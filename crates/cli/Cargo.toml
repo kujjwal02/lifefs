@@ -20,8 +20,11 @@ lifefs-agents = { path = "../agents" }
 lifefs-core = { path = "../core" }
 lifefs-import-mc = { path = "../import-mc" }
 lifefs-settings = { path = "../settings" }
+lifefs-source-google-calendar = { path = "../sources/google-calendar" }
+lifefs-source-sdk = { path = "../source-sdk" }
 lifefs-store = { path = "../store" }
 lifefs-store-import-mc = { path = "../store-import-mc" }
+open = "5.3"
 telemetry = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }

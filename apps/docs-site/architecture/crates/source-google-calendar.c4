@@ -1,0 +1,44 @@
+model {
+  extend lifefs {
+    source-google-calendar = module 'source-google-calendar' {
+      #crate
+      technology 'Rust, oauth2, axum'
+      description 'Google Calendar as a source. Sign-in through the browser with PKCE and a loopback redirect served by axum; the caller seals the refresh token into the secrets table. Each signed-in account is one Source that lists its primary calendar from 30 days back to 7 days ahead and stores every event version as one observation. A refused refresh token is NeedsAuth. Matching is a pure function over stored events.'
+      summary 'Google sign-in, events, calendar match'
+      metadata { cargo 'lifefs-source-google-calendar' }
+
+      oauth = module 'OAuth' {
+        technology 'oauth2'
+        description 'The Desktop app OAuth client, sign-in with PKCE and a loopback redirect on 127.0.0.1, and the refresh-token exchange. invalid_grant gives NeedsAuth Revoked; a dropped network gives a Network fault.'
+        summary 'PKCE, loopback, refresh'
+      }
+      events = module 'Event pull' {
+        technology 'Calendar API v3'
+        description 'events.list with singleEvents and showDeleted, 250 per page, at most 20 pages. external_id is <account>/<event id>@<updated>, so an edit is a new observation; stream_key is <account>/<event id>.'
+        summary 'Event versions as observations'
+      }
+      matching = module 'Calendar match' {
+        technology 'Rust'
+        description 'latest_events keeps the newest version of each event; match_call ranks events that overlap the call: same Meet code, then overlap, then a Meet link, then the account listed first. Huddles never match. Skips all-day, cancelled and self-declined events.'
+        summary 'Pure rank over stored events'
+      }
+    }
+  }
+
+  lifefs.source-google-calendar -> lifefs.source-sdk 'implements Source'
+  lifefs.source-google-calendar -> lifefs.core 'reads Platform, Transcript and ObservationId'
+  // The CLI's outgoing edges to the source crates live here, beside the commands they serve.
+  lifefs.cli -> lifefs.source-google-calendar 'signs in and pulls through'
+  lifefs.cli -> lifefs.source-sdk 'runs pull_once and lists connections through'
+  lifefs.check -> lifefs.source-google-calendar 'clippy, cargo deny' { #runtime }
+  lifefs.source-google-calendar.matching -> lifefs.source-google-calendar.events 'reads the observations of' { #runtime }
+}
+
+views {
+  view source-google-calendar of lifefs.source-google-calendar {
+    title 'Google Calendar source'
+    description 'Sign-in, the event pull and the pure calendar match.'
+    include *, lifefs.source-sdk, lifefs.core
+    autoLayout LeftRight
+  }
+}
