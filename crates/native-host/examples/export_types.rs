@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use lifefs_native_host::message::{Appearance, ExtensionMessage, HostMessage};
+use lifefs_native_host::message::{Appearance, CallStatusState, ExtensionMessage, HostMessage};
 use ts_rs::{Config, TS as _};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -16,5 +16,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     ExtensionMessage::export_all(&config)?;
     HostMessage::export_all(&config)?;
     Appearance::export_all(&config)?;
+    CallStatusState::export_all(&config)?;
     Ok(())
 }

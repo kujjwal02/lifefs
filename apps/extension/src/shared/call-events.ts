@@ -33,8 +33,18 @@ export type CaptionLine = EventOfKind<"caption">;
 export type ChatLine = EventOfKind<"chat">;
 export type Roster = EventOfKind<"roster">;
 export type Health = EventOfKind<"health">;
+export type RecordingStopped = EventOfKind<"recording_stopped">;
+export type RecordingResumed = EventOfKind<"recording_resumed">;
 
-export type CallEvent = CallStarted | CallEnded | CaptionLine | ChatLine | Roster | Health;
+export type CallEvent =
+  | CallStarted
+  | CallEnded
+  | CaptionLine
+  | ChatLine
+  | Roster
+  | Health
+  | RecordingStopped
+  | RecordingResumed;
 
 const iso = (atMs: number): string => new Date(atMs).toISOString();
 
@@ -51,6 +61,14 @@ export function callStarted(atMs: number, meetingCode: string, title: string): C
 
 export function callEnded(atMs: number, reason: CallEndReason): CallEnded {
   return { kind: "call_ended", at: iso(atMs), reason };
+}
+
+export function recordingStopped(atMs: number): RecordingStopped {
+  return { kind: "recording_stopped", at: iso(atMs) };
+}
+
+export function recordingResumed(atMs: number): RecordingResumed {
+  return { kind: "recording_resumed", at: iso(atMs) };
 }
 
 export interface CaptionReading {

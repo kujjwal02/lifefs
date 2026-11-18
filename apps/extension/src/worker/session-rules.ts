@@ -30,6 +30,7 @@ export type SessionInput =
   | { readonly kind: "pending_due" }
   | { readonly kind: "tabs_missing"; readonly tabIds: readonly number[] }
   | { readonly kind: "stop"; readonly tabId: number }
+  | { readonly kind: "stop_session"; readonly sessionId: string }
   | { readonly kind: "resume_recording"; readonly tabId: number };
 
 export interface Decision {
@@ -140,14 +141,20 @@ function onPendingDue(outcome: Outcome, nowMs: number) {
 
 function onStop(outcome: Outcome, tabId: number, nowMs: number) {
   const held = sessionOfTab(outcome.book, tabId);
-  if (held?.[1].phase !== "attached" || held[1].recording.kind === "stopped") return;
-  const [sessionId, session] = held;
+  if (held) stopSession(outcome, held[0], nowMs);
+}
+
+// stop_session is the desktop app's Stop: the popup's Stop, found by session instead of tab.
+function stopSession(outcome: Outcome, sessionId: string, nowMs: number) {
+  const session = outcome.book.sessions[sessionId];
+  if (session?.phase !== "attached" || session.recording.kind === "stopped") return;
+  const tabId = session.tabId;
   outcome.book = withSession(outcome.book, sessionId, {
     ...session,
     recording: { kind: "stopped", stoppedAtMs: nowMs },
   });
   outcome.effects.push(
-    { kind: "recording_state", tabId, sessionId, isStopped: true },
+    { kind: "recording_changed", tabId, sessionId, isStopped: true },
     { kind: "tell_app", type: "stop_recording", sessionId },
   );
 }
@@ -169,7 +176,7 @@ function onResumeRecording(outcome: Outcome, tabId: number, nowMs: number) {
     recording: { kind: "capturing" },
   });
   outcome.effects.push(
-    { kind: "recording_state", tabId, sessionId, isStopped: false },
+    { kind: "recording_changed", tabId, sessionId, isStopped: false },
     { kind: "tell_app", type: "resume_recording", sessionId },
   );
 }
@@ -201,6 +208,9 @@ function apply(outcome: Outcome, input: SessionInput, nowMs: number): void {
       return;
     case "stop":
       onStop(outcome, input.tabId, nowMs);
+      return;
+    case "stop_session":
+      stopSession(outcome, input.sessionId, nowMs);
       return;
     case "resume_recording":
       onResumeRecording(outcome, input.tabId, nowMs);

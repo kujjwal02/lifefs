@@ -27,6 +27,13 @@ async function runEffect(context: WorkerContext, effect: Effect): Promise<void> 
         is_stopped: effect.isStopped,
       });
       return;
+    case "recording_changed":
+      context.tabs.tell(effect.tabId, {
+        type: "recording_changed",
+        session_id: effect.sessionId,
+        is_stopped: effect.isStopped,
+      });
+      return;
     case "set_discardable":
       await chrome.tabs
         .update(effect.tabId, { autoDiscardable: effect.isDiscardable })

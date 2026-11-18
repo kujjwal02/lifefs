@@ -58,6 +58,8 @@ export const callEventSchema = z.discriminatedUnion("kind", [
     parse_failures: z.number(),
     detail: z.string().nullable().exactOptional(),
   }),
+  z.object({ kind: z.literal("recording_stopped"), at: z.string() }),
+  z.object({ kind: z.literal("recording_resumed"), at: z.string() }),
 ]) satisfies z.ZodType<CallEvent>;
 
 const sessionId = z.string().regex(/^[A-Za-z0-9-]{1,64}$/);
@@ -104,6 +106,12 @@ export const workerToTabSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("stored"), session_id: z.string(), n: z.number() }),
   z.object({ type: z.literal("session_ended"), session_id: z.string() }),
   z.object({ type: z.literal("recording_state"), session_id: z.string(), is_stopped: z.boolean() }),
+  // The user pressed Stop or Resume: the tab records it as an event with its next number.
+  z.object({
+    type: z.literal("recording_changed"),
+    session_id: z.string(),
+    is_stopped: z.boolean(),
+  }),
   z.object({ type: z.literal("snapshot_request"), session_id: z.string() }),
   z.object({ type: z.literal("debug_mode"), until_ms: z.number() }),
   z.object({ type: z.literal("app_connected") }),

@@ -66,7 +66,7 @@ pub fn run_in(data_dir: &Path) -> ExitCode {
 fn serve_stdio(data_dir: &Path) -> Result<(), HostError> {
     let outbox = Outbox::open(&data_dir.join(OUTBOX_FILE))?;
     serve(
-        &mut std::io::stdin().lock(),
+        std::io::stdin(),
         &mut std::io::stdout().lock(),
         &outbox,
         data_dir,

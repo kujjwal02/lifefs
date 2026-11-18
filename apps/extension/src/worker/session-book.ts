@@ -59,6 +59,12 @@ export type Effect =
       readonly sessionId: string;
       readonly isStopped: boolean;
     }
+  | {
+      readonly kind: "recording_changed";
+      readonly tabId: number;
+      readonly sessionId: string;
+      readonly isStopped: boolean;
+    }
   | { readonly kind: "set_discardable"; readonly tabId: number; readonly isDiscardable: boolean }
   | { readonly kind: "set_pending_alarm"; readonly whenMs: number }
   | { readonly kind: "clear_pending_alarm" }
