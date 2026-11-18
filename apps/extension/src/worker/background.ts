@@ -1,0 +1,177 @@
+// Service worker. It keeps each call event in chrome.storage.local until the desktop app acks
+// it, and holds the native messaging port to the app. session-rules.ts decides what each tab
+// message, tab change, alarm and popup press does; the modules here run storage and effects.
+// Chrome registers listeners only from the worker's first run, so they all register at load.
+import { MEET_ORIGIN, MEET_TABS, POPUP_PORT_NAME, TAB_PORT_NAME } from "../shared/names";
+import { tabToWorkerSchema } from "../shared/tab-messages";
+import { DEBUG_MODE_KEY, popupToWorkerSchema } from "../shared/worker-state";
+import { closeIfIdle, onAppMessage } from "./app-messages";
+import { NativeConnection } from "./native-port";
+import { apply, PENDING_END_ALARM } from "./session-runner";
+import { relayTelemetry, tellDebugMode } from "./telemetry-relay";
+import { hasWork, refreshLooks, serially, TabPorts, type WorkerContext } from "./worker-context";
+import { readBook } from "./worker-storage";
+
+const RECONNECT_ALARM = "lifefs-meet-reconnect";
+// The isolated-world content script, as scripts/build.ts names it.
+const CONTENT_SCRIPT_FILE = "content.js";
+
+const popups = new Set<chrome.runtime.Port>();
+const tabs = new TabPorts();
+const native: NativeConnection = new NativeConnection({
+  openSessionIds: async () => {
+    const book = await readBook();
+    return Object.entries(book.sessions).flatMap(([id, s]) => (s.phase === "ended" ? [] : [id]));
+  },
+  hasWork: () => hasWork(popups),
+  onMessage: (message) => {
+    onAppMessage(context, message);
+  },
+  onLinkChanged: () => {
+    serially(refreshLooks);
+  },
+});
+const context: WorkerContext = { tabs, popups, native };
+
+function connectTab(port: chrome.runtime.Port): void {
+  const tabId = port.sender?.tab?.id;
+  if (tabId === undefined) return;
+  tabs.set(tabId, port);
+  void tellDebugMode(port);
+  port.onMessage.addListener((raw: unknown) => {
+    const parsed = tabToWorkerSchema.safeParse(raw);
+    if (!parsed.success) return;
+    const message = parsed.data;
+    switch (message.type) {
+      // Debug material: sent when the app listens, dropped otherwise.
+      case "frame_failed":
+      case "page_snapshot":
+        native.send(message);
+        return;
+      // On the chain, so telemetry never overtakes the call_started it belongs to.
+      case "telemetry":
+        serially(() => relayTelemetry(context, message));
+        return;
+      case "ping":
+        void native.ensure();
+        return;
+      case "resume":
+      case "event":
+        serially(async () => {
+          await apply(context, { kind: "tab_message", tabId, message });
+        });
+        return;
+    }
+  });
+  port.onDisconnect.addListener(() => {
+    // A newer port of the same tab, from a reinjected script, still holds the session.
+    if (!tabs.forget(tabId, port)) return;
+    serially(async () => {
+      await apply(context, { kind: "tab_gone", tabId });
+    });
+  });
+}
+
+// Only the popup page may stop or resume capture. A content script has a tab.
+function isPopupPage(port: chrome.runtime.Port): boolean {
+  const sender = port.sender;
+  return (
+    sender?.id === chrome.runtime.id &&
+    sender.tab === undefined &&
+    sender.url?.startsWith(chrome.runtime.getURL("popup/")) === true
+  );
+}
+
+function connectPopup(port: chrome.runtime.Port): void {
+  popups.add(port);
+  // The popup follows the app's theme, so it asks afresh on each open.
+  if (!native.send({ type: "get_appearance" })) void native.ensure();
+  port.onMessage.addListener((raw: unknown) => {
+    const parsed = popupToWorkerSchema.safeParse(raw);
+    if (!parsed.success) return;
+    const kind = parsed.data.type === "stop_recording" ? "stop" : "resume_recording";
+    const tabId = parsed.data.tab_id;
+    serially(async () => {
+      await apply(context, { kind, tabId });
+    });
+  });
+  port.onDisconnect.addListener(() => {
+    popups.delete(port);
+    serially(() => closeIfIdle(context));
+  });
+}
+
+chrome.runtime.onConnect.addListener((port) => {
+  if (port.name === POPUP_PORT_NAME) {
+    if (isPopupPage(port)) connectPopup(port);
+    else port.disconnect();
+    return;
+  }
+  if (port.name === TAB_PORT_NAME) connectTab(port);
+});
+
+chrome.tabs.onRemoved.addListener((tabId) => {
+  tabs.forget(tabId);
+  serially(async () => {
+    await apply(context, { kind: "tab_closed", tabId });
+  });
+});
+
+// Chrome may reset a tab's icon when the tab loads a page.
+chrome.tabs.onUpdated.addListener((_tabId, change, tab) => {
+  if (change.status === "complete" && tab.url?.startsWith(MEET_ORIGIN) === true) {
+    serially(refreshLooks);
+  }
+});
+
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== "session" || !(DEBUG_MODE_KEY in changes)) return;
+  for (const port of tabs.ports()) void tellDebugMode(port);
+});
+
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === PENDING_END_ALARM) {
+    serially(async () => {
+      await apply(context, { kind: "pending_due" });
+    });
+  }
+  if (alarm.name === RECONNECT_ALARM) void native.ensure();
+});
+
+// An update or reload orphans the content scripts in open Meet tabs. Inject fresh ones; they
+// resume the tab's session from sessionStorage. The old page hook keeps running.
+chrome.runtime.onInstalled.addListener((details) => {
+  if (details.reason !== "update") return;
+  void chrome.tabs.query({ url: MEET_TABS }).then((meetTabs) => {
+    for (const tab of meetTabs) {
+      if (tab.id === undefined) continue;
+      chrome.scripting
+        .executeScript({ target: { tabId: tab.id }, files: [CONTENT_SCRIPT_FILE] })
+        .catch(() => undefined);
+    }
+  });
+});
+
+// Sessions whose tab no longer exists wait for a restored tab to resume them. After a browser
+// start every tab id is new, and Chrome may reuse an old id for another tab, so all count.
+async function holdSessionsOfMissingTabs(isBrowserStart: boolean): Promise<void> {
+  const book = await readBook();
+  const tabIds: number[] = [];
+  for (const session of Object.values(book.sessions)) {
+    if (session.phase !== "attached") continue;
+    const tab = isBrowserStart
+      ? undefined
+      : await chrome.tabs.get(session.tabId).catch(() => undefined);
+    if (tab?.url?.startsWith(MEET_ORIGIN) !== true) tabIds.push(session.tabId);
+  }
+  await apply(context, { kind: "tabs_missing", tabIds });
+}
+
+chrome.runtime.onStartup.addListener(() => {
+  serially(() => holdSessionsOfMissingTabs(true));
+});
+
+void chrome.alarms.create(RECONNECT_ALARM, { periodInMinutes: 0.5 });
+serially(() => holdSessionsOfMissingTabs(false));
+serially(refreshLooks);
+void native.ensure();

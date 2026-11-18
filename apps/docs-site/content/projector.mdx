@@ -1,0 +1,67 @@
+# Projector
+
+`crates/projector` (package `lifefs-projector`) turns one meeting into a markdown note and writes
+it to the notes folder. The format is meeting-capture's, so a note made by either app reads the
+same and later copies need no conversion. The crate reads no store, clock or settings: the caller
+passes the notes folder, the meeting's facts, the hashes stored last time and the current time.
+
+<ArchitectureView viewId="projector" />
+
+## The note
+
+The path is `YYYY/MM/yyyy-mm-dd-hhmm-<title>.md` under the notes folder, in the user's time zone.
+The title becomes a slug of at most 60 characters. When a file already has the name, the meeting
+id is appended. A note keeps its path once written.
+
+Frontmatter holds 25 keys the app owns and 6 tags. The first 23 keys and all 6 tags are
+meeting-capture's. `lifefs_id` carries the lifefs meeting id. `status: partial` marks a note
+whose summary step failed or has not run (decision 18): it holds the transcript alone and has
+the tag `status/needs-extraction`. `meeting_id` appears only on imported notes, with the mc id.
+Any other key or tag is the user's and stays.
+
+The body has nine sections between `%% mc:begin <name> %%` and `%% mc:end <name> %%` lines:
+`details`, `recording`, `summary`, `decisions`, `action-items`, `open-questions`,
+`my-commitments`, `caption-fixes` and `transcript`. Each transcript line ends with a block id
+`^s<n>`, which the citations in the other sections link to.
+
+Everything a person said, and everything the model wrote, passes through one escape. A line
+cannot open a heading, list, code block, link, tag, math, HTML, a marker or a second block id.
+
+## Edits survive
+
+A write splices the fresh render into the file on disk.
+
+| The user changed | Result |
+|---|---|
+| Text outside the markers | Kept |
+| A frontmatter key or tag the app does not own | Kept |
+| Text inside a marked section | The write stops with `NoteEdited` and the file is untouched |
+| A whole section, markers included | The section stays deleted |
+| The note's line endings or a BOM | Normalised to LF, then spliced |
+
+Two hashes tell lifefs's text from the user's: the SHA-256 of each section as last written, and
+the SHA-256 of every whole note it wrote. The caller stores both, in `NoteOwnership`, and saves
+the `OwnershipUpdate` that a write returns. A plan exposes the new note hash before the write,
+so a crash between the write and the store update leaves the note recognised as lifefs's own.
+
+`EditPolicy::Overwrite` is the way to discard the user's edits. `WriteScope::OneSection` writes
+one section into an edited note and leaves the others as they are on disk.
+
+## Writing
+
+The note is staged in a hidden file next to its final path, synced, renamed over the note, and
+the folder is synced. A reader sees the old note or the new one. Just before the rename, the
+write checks that the file still has a hash lifefs expects, so an edit made during the write is
+not lost.
+
+A render that matches the file, apart from the `updated` date, writes 0 bytes. A reprocess the
+next day does not touch the file.
+
+## Known limits
+
+- The template is built in. meeting-capture let the user override it from a file.
+- The staging file sits in the note's folder under a dot name, so a sync tool may see it for a
+  moment. meeting-capture staged outside the vault.
+- A note the user deleted is written again when the caller still holds its hashes. Tombstones
+  belong to the store.
+- Folder sync and the hidden staging name assume macOS or Linux.

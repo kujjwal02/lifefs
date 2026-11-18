@@ -1,0 +1,127 @@
+// Call events in their wire shapes. Every event the extension sends is built here, so the schema
+// has one owner, the Rust types in crates/sources/meet. Times go in as milliseconds and out as RFC 3339 UTC strings.
+
+import type { CallEvent as WireCallEvent } from "../gen/CallEvent";
+import type { EndReason } from "../gen/EndReason";
+import type { HealthSource } from "../gen/HealthSource";
+import type { ReadSource } from "../gen/ReadSource";
+import type { RosterParticipant } from "../gen/RosterParticipant";
+
+export type { RosterParticipant };
+
+/** Which reader produced a caption or chat line. */
+export type LineSource = ReadSource;
+/** The caption source the policy picked. "none" until a reader delivers. */
+export type CaptionSource = HealthSource;
+
+/**
+ * Why a call ended, from the ones this extension sends. The content script sends left and
+ * kicked; the worker sends tab_closed, page_unload and stopped (a stopped call resumed after the
+ * resume window). The app writes idle and app_restarted itself.
+ */
+export type CallEndReason = Exclude<EndReason, "idle" | "app_restarted">;
+
+type EventOfKind<Kind extends WireCallEvent["kind"]> = Extract<WireCallEvent, { kind: Kind }>;
+
+export type CallStarted = EventOfKind<"call_started"> & {
+  readonly title: string;
+  /** The worker fills it in: a content script cannot read its tab id. */
+  readonly tab_id: number | null;
+};
+export type CallEnded = EventOfKind<"call_ended"> & { readonly reason: CallEndReason };
+export type CaptionLine = EventOfKind<"caption">;
+export type ChatLine = EventOfKind<"chat">;
+export type Roster = EventOfKind<"roster">;
+export type Health = EventOfKind<"health">;
+
+export type CallEvent = CallStarted | CallEnded | CaptionLine | ChatLine | Roster | Health;
+
+const iso = (atMs: number): string => new Date(atMs).toISOString();
+
+export function callStarted(atMs: number, meetingCode: string, title: string): CallStarted {
+  return {
+    kind: "call_started",
+    at: iso(atMs),
+    platform: "meet",
+    meeting_code: meetingCode,
+    title,
+    tab_id: null,
+  };
+}
+
+export function callEnded(atMs: number, reason: CallEndReason): CallEnded {
+  return { kind: "call_ended", at: iso(atMs), reason };
+}
+
+export interface CaptionReading {
+  readonly atMs: number;
+  readonly deviceId: string;
+  readonly utteranceId: string;
+  readonly version: number;
+  readonly speaker: string;
+  readonly text: string;
+  readonly source: LineSource;
+}
+
+export function captionLine(reading: CaptionReading): CaptionLine {
+  return {
+    kind: "caption",
+    at: iso(reading.atMs),
+    device_id: reading.deviceId,
+    utterance_id: reading.utteranceId,
+    version: reading.version,
+    speaker: reading.speaker,
+    text: reading.text,
+    source: reading.source,
+  };
+}
+
+export interface ChatReading {
+  readonly atMs: number;
+  readonly messageId: string;
+  readonly deviceId?: string;
+  readonly sender: string;
+  readonly text: string;
+  readonly source: LineSource;
+}
+
+export function chatLine(reading: ChatReading): ChatLine {
+  const device = reading.deviceId === undefined ? {} : { device_id: reading.deviceId };
+  return {
+    kind: "chat",
+    at: iso(reading.atMs),
+    message_id: reading.messageId,
+    ...device,
+    sender: reading.sender,
+    text: reading.text,
+    source: reading.source,
+  };
+}
+
+export function roster(atMs: number, participants: readonly RosterParticipant[]): Roster {
+  return { kind: "roster", at: iso(atMs), participants: [...participants] };
+}
+
+export interface HealthReading {
+  readonly source: CaptionSource;
+  readonly captionsOn: boolean;
+  readonly captionBoxShown: boolean;
+  readonly captionsUnavailable: boolean;
+  readonly captionFramesFailing: boolean;
+  readonly parseFailures: number;
+  readonly detail: string | null;
+}
+
+export function health(atMs: number, reading: HealthReading): Health {
+  return {
+    kind: "health",
+    at: iso(atMs),
+    source: reading.source,
+    captions_on: reading.captionsOn,
+    caption_box_shown: reading.captionBoxShown,
+    captions_unavailable: reading.captionsUnavailable,
+    caption_frames_failing: reading.captionFramesFailing,
+    parse_failures: reading.parseFailures,
+    detail: reading.detail,
+  };
+}

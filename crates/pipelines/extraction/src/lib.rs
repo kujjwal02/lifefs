@@ -1,0 +1,165 @@
+//! Meeting notes from a transcript: a summary, decisions, action items, open questions, the
+//! owner's commitments and caption fixes, each item citing the transcript by quote. Ported from
+//! meeting-capture F13 (`crates/pipeline/src/extraction/`, mc `9ea7e3a`).
+//!
+//! [`extract`] is the one entry. It sends the transcript through an [`AgentRunner`], checks
+//! every quote against the transcript, and sends the errors back for at most
+//! [`MAX_REPAIR_TURNS`] repair turns. It never fails: a reply that never fits, a truncated
+//! reply or a runner failure is an [`ExtractionOutcome::Partial`], so the note still gets
+//! written with the transcript only (decision 18).
+
+mod notes;
+mod prompt;
+mod quotes;
+mod reply;
+mod run;
+mod stored;
+mod words;
+
+use lifefs_agents::{Failure, RunnerKind};
+use lifefs_core::FailureKind;
+use serde::{Deserialize, Serialize};
+
+pub use notes::{
+    ActionItem, CaptionFix, CheckedCitation, CheckedNotes, Citation, CitationVerdict, Commitment,
+    CommitmentStrength, Decision, MeetingNotes, OpenQuestion,
+};
+pub use prompt::{CallContext, Prompt};
+pub use quotes::{QuoteCheck, QuoteVerdict, check_quotes};
+pub use run::extract;
+pub use stored::{StoredExtraction, StoredExtractionError, StoredOutcome, latest, save};
+
+/// The version of the system prompt, the envelope and the reply schema. Stored with each
+/// extraction. Raise it when any of the three changes.
+pub const PROMPT_VERSION: &str = "notes-1";
+
+/// Repair turns after the first reply. Two fixed every bad reply in mc's testing; more only
+/// burns plan usage.
+pub const MAX_REPAIR_TURNS: u8 = 2;
+
+/// One extraction run: what ran, and what came of it.
+#[derive(Debug, Clone)]
+pub struct ExtractionRun {
+    pub prompt_version: &'static str,
+    pub runner: RunnerKind,
+    pub model: String,
+    /// Repair turns sent, from 0 to [`MAX_REPAIR_TURNS`].
+    pub repair_turns: u8,
+    pub outcome: ExtractionOutcome,
+}
+
+#[derive(Debug, Clone)]
+pub enum ExtractionOutcome {
+    /// Notes with every kept quote found in the transcript.
+    Complete(Extraction),
+    /// No notes. The note is written with the transcript only and `status: partial`, and the
+    /// job fails with [`ExtractionFailure::failure_kind`] (decision 18).
+    Partial(ExtractionFailure),
+    /// The transcript has no spoken line, so no model call was made.
+    Empty,
+}
+
+/// The accepted reply after the quote check.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Extraction {
+    pub notes: CheckedNotes,
+    /// The verdict on every citation of the accepted reply, failed ones included.
+    pub quote_checks: Vec<QuoteCheck>,
+    /// Items dropped because none of their quotes was found.
+    pub dropped_item_count: usize,
+    /// Caption fixes the last turn dropped for breaking a rule.
+    pub dropped_caption_fix_count: usize,
+}
+
+impl Extraction {
+    /// Quotes per verdict, in the order exact, neighbour, fuzzy, moved, failed.
+    #[must_use]
+    pub fn verdict_counts(&self) -> VerdictCounts {
+        let mut counts = VerdictCounts::default();
+        for check in &self.quote_checks {
+            match check.verdict {
+                QuoteVerdict::Exact { .. } => counts.exact += 1,
+                QuoteVerdict::Neighbour { .. } => counts.neighbour += 1,
+                QuoteVerdict::Fuzzy { .. } => counts.fuzzy += 1,
+                QuoteVerdict::Moved { .. } => counts.moved += 1,
+                QuoteVerdict::Failed => counts.failed += 1,
+            }
+        }
+        counts
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct VerdictCounts {
+    pub exact: usize,
+    pub neighbour: usize,
+    pub fuzzy: usize,
+    pub moved: usize,
+    pub failed: usize,
+}
+
+/// Why an extraction gave no notes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum ExtractionFailure {
+    /// The runner reported that the model stopped at its output limit. Judged from the
+    /// runner's finish reason, never from the reply text.
+    #[error("the reply stopped at the output limit")]
+    Truncated,
+    /// The runner failed for another reason.
+    #[error(transparent)]
+    Runner(Failure),
+    /// The last reply still broke the rules, or most of its items cited quotes not in the
+    /// transcript.
+    #[error("the reply still broke {error_count} rules after the repair turns")]
+    ReplyRejected { error_count: usize },
+}
+
+impl ExtractionFailure {
+    pub(crate) fn from_runner(failure: Failure) -> Self {
+        match failure {
+            Failure::Truncated => Self::Truncated,
+            Failure::NotInstalled
+            | Failure::Environment(_)
+            | Failure::SignIn
+            | Failure::RateLimit
+            | Failure::Unavailable
+            | Failure::Exited
+            | Failure::Timeout
+            | Failure::InvalidReply
+            | Failure::Rejected => Self::Runner(failure),
+        }
+    }
+
+    /// The value of the `error.kind` log field and the stored failure code.
+    #[must_use]
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::Truncated => "truncated",
+            Self::Runner(failure) => failure.code(),
+            Self::ReplyRejected { .. } => "reply_rejected",
+        }
+    }
+
+    /// How the extraction job fails. A truncated reply fails the same way on every retry, so it
+    /// needs a code change (chunking); the user fixes a missing or signed-out CLI.
+    #[must_use]
+    pub const fn failure_kind(self) -> FailureKind {
+        match self {
+            Self::Truncated | Self::Runner(Failure::Truncated) => FailureKind::NeedsCodeFix,
+            Self::Runner(
+                Failure::NotInstalled
+                | Failure::Environment(_)
+                | Failure::SignIn
+                | Failure::Rejected,
+            ) => FailureKind::NeedsUser,
+            Self::Runner(
+                Failure::RateLimit
+                | Failure::Unavailable
+                | Failure::Exited
+                | Failure::Timeout
+                | Failure::InvalidReply,
+            )
+            | Self::ReplyRejected { .. } => FailureKind::Transient,
+        }
+    }
+}

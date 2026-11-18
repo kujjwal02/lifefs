@@ -5,12 +5,11 @@
 use std::path::Path;
 
 use jiff::Timestamp;
-use lifefs_core::SourceKind;
 use serde_json::Value;
 
 use crate::error::ImportError;
 use crate::files;
-use crate::records::{ImportRecord, ObservationRecord};
+use crate::records::{ImportRecord, ImportedSource, ObservationRecord};
 use crate::report::ProblemKind;
 use crate::selection::StreamFilter;
 use crate::sink::ImportSink;
@@ -36,10 +35,10 @@ impl CallLog {
         }
     }
 
-    const fn source_kind(self) -> SourceKind {
+    const fn imported_source(self) -> ImportedSource {
         match self {
-            Self::Meet => SourceKind::Meet,
-            Self::Huddle => SourceKind::SlackHuddle,
+            Self::Meet => ImportedSource::Meet,
+            Self::Huddle => ImportedSource::SlackHuddle,
         }
     }
 
@@ -158,7 +157,7 @@ fn log_records<S>(
             continue;
         };
         records.push(ImportRecord::Observation(ObservationRecord::new(
-            log.source_kind(),
+            log.imported_source(),
             format!("{stem}:{line_no}"),
             stem.to_owned(),
             observed_at,

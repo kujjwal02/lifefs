@@ -7,8 +7,8 @@ use anyhow::Context as _;
 use lifefs_store::Store;
 
 use crate::commands::{
-    agents_check, debug_journey, debug_timeline, import_mc, jobs, retry, search, secrets_init_key,
-    tokens_issue, tokens_list, tokens_revoke,
+    agents_check, check_quotes, debug_journey, debug_timeline, import_mc, jobs, retry, search,
+    secrets_init_key, secrets_set, sources, tokens_issue, tokens_list, tokens_revoke,
 };
 use crate::config::CliConfig;
 
@@ -68,9 +68,13 @@ command_registry! {
         Retry(retry::Retry),
         /// Search imported observations and meeting titles.
         Search(search::Search),
-        /// Create the key file that seals stored secrets.
+        /// Print the verdict on every quote of a meeting's newest extraction.
+        CheckQuotes(check_quotes::CheckQuotes),
+        /// Create the key file that seals stored secrets, and store the Google OAuth client.
         #[command(subcommand)]
         Secrets(SecretsCommand),
+        /// List sources with their connection state; sign in and pull with its subcommands.
+        Sources(sources::Sources),
         /// Issue, list and revoke API tokens.
         #[command(subcommand)]
         Tokens(TokensCommand),
@@ -113,6 +117,8 @@ command_registry! {
     pub(crate) enum SecretsCommand {
         /// Create a new key file with mode 0600. Never overwrites a file.
         InitKey(secrets_init_key::SecretsInitKey),
+        /// Store `google.client_id` or `google.client_secret`, read from stdin.
+        Set(secrets_set::SecretsSet),
     }
 }
 

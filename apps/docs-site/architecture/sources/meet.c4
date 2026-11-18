@@ -2,12 +2,43 @@ model {
   extend lifefs {
     meet = module 'meet' {
       #source
-      technology 'Chrome extension'
-      description 'Meet captions, chat and roster lines. In phase 1 the meeting-capture importer stores old Meet logs under this source.'
-      summary 'Meet call lines'
-      metadata { sourceKind 'Meet' }
+      technology 'Rust, Chrome extension'
+      description 'Meet captions, chat and roster lines. The Meet extension sends one observation per event, and `lifefs-source-meet` parses the stored bodies into a Transcript. The meeting-capture importer stores old Meet logs under this source.'
+      summary 'Meet call lines and their parser'
+      metadata {
+        sourceKind 'Meet'
+      }
+
+      meet-parser = module 'Meet parser' {
+        #crate
+        technology 'Rust'
+        description 'The crate `lifefs-source-meet`: pure functions from stored observation bodies to a Transcript. It reads no file and opens no connection.'
+        summary 'Bodies to a Transcript'
+        metadata { cargo 'lifefs-source-meet' }
+      }
+      meet-lines = module 'Line reader' {
+        technology 'Rust, serde_path_to_error'
+        description 'Reads each body as one line: a call event with its sequence number and receive time. An invalid body fails with its position and the field path. Unknown fields and event kinds are skipped, so a newer extension still parses.'
+        summary 'Bodies to call events'
+      }
+      meet-collect = module 'Transcript builder' {
+        technology 'Rust'
+        description 'Keeps the highest caption version for each utterance, drops repeated chat ids, takes attendees from the roster and names lines from the roster when the speaker was empty. Segment times are offsets from the call start.'
+        summary 'Events to a Transcript'
+      }
+      meet-lines -> meet-collect 'call events'
     }
   }
 
-  lifefs.meet -> lifefs.core 'kind named by SourceKind' { #runtime }
+  lifefs.meet.meet-parser -> lifefs.core 'Transcript and SourceKind'
+  lifefs.meet -> lifefs.core 'kind named by SourceKind; builds Transcript' { #runtime }
+}
+
+views {
+  view meet of lifefs.meet {
+    title 'Meet parser'
+    description 'How the stored bodies of one Meet call become a Transcript.'
+    include *, lifefs.core
+    autoLayout LeftRight
+  }
 }

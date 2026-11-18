@@ -129,7 +129,7 @@ export interface components {
             /** Format: date-time */
             observed_at: string;
             /** @enum {string} */
-            source: "meet" | "slack-huddle" | "mc-legacy";
+            source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy";
             stream_key: string;
         } | {
             /** @enum {string} */
@@ -193,7 +193,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                source: "meet" | "slack-huddle" | "mc-legacy";
+                source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy";
                 /** @description The source's own id for it, unique within the source. */
                 external_id: string;
             };

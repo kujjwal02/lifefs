@@ -3,8 +3,8 @@ model {
     core = module 'core' {
       #crate
       technology 'Rust'
-      description 'Domain types with no IO: ids, closed enums, the common transcript format, the Job lifecycle with its pure step function and transition table, retry schedules as data, and the meeting-capture row mapping for the importer and the oracle.'
-      summary 'Domain types and the Job lifecycle'
+      description 'Domain types with no IO: ids, closed enums, the common transcript format, the Job, Call and SourceConnection lifecycles, each with a pure step function and a transition table, retry schedules as data, and the meeting-capture row mapping for the importer and the oracle.'
+      summary 'Domain types and the Job, Call and SourceConnection lifecycles'
       metadata { cargo 'lifefs-core' }
     }
   }

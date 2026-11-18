@@ -1,0 +1,22 @@
+[package]
+name = "lifefs-native-host"
+description = "Chrome native messaging host: frames from the Meet extension go into the outbox, then are acked"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+directories = { workspace = true }
+jiff = { workspace = true }
+lifefs-core = { path = "../core" }
+lifefs-outbox = { path = "../outbox" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+ts-rs = { workspace = true }
+
+[lints]
+workspace = true

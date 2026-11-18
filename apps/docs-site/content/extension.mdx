@@ -1,0 +1,69 @@
+# Meet extension
+
+`apps/extension` (package `@lifefs/extension`) is a Chrome extension for Google Meet. It reads a
+call's captions, chat and participant list, and sends each line to the desktop app through the
+native messaging host `app.lifefs.host`. It ports meeting-capture's extension to strict
+TypeScript.
+
+<ArchitectureView viewId="extension" />
+
+## Three scripts and a popup
+
+| Part | Runs in | Job |
+|---|---|---|
+| Page hook | The Meet page's own world | Wraps `RTCPeerConnection` data channels and `fetch`, decodes caption, chat and roster frames, and posts readings to the content script |
+| Content script | The extension's isolated world | Detects the call, picks the caption source, reads captions from the DOM when the channels fail, and numbers each event |
+| Service worker | The extension | Runs the session lifecycle, keeps the event queue, and holds the native port |
+| Popup | The toolbar | Shows the call, the desktop app link and the unsent lines. Has Stop, Resume and a debug report |
+
+The page hook and the content script talk through DOM events named `lifefs-meet:*`. The page
+hook guard is `__lifefsMeetHookInstalled`, so meeting-capture's extension in the same Chrome
+profile cannot block it.
+
+## Caption source
+
+`caption-source.ts` is a pure step, `decide(state, fact)`. Meet streams captions on a data
+channel. The extension opens its own caption channels and decodes them. When no channel caption
+arrives within 20 s, or the frames fail to parse, the policy switches to the DOM reader. While it
+waits, it presses Meet's captions button, up to 3 times.
+
+## Session and seq
+
+A session is one call in one tab. The content script numbers the session's events 1, 2, 3, and
+that number is the event's `seq`. It keeps the session and its next number in the tab's
+`sessionStorage`, so a reload within 5 min resumes the same session and the numbering goes on.
+
+`session-rules.ts` holds the worker's lifecycle: one union per session, `attached`, `away` or
+`ended`, and a pure `decide` step. A session whose page stays away for 5 min ends with a
+`call_ended` that the worker makes at the next seq.
+
+## Queue until ack
+
+The worker writes each event to `chrome.storage.local` as `q:<session_id>:<seq>`, in the same
+write as the session book. It sends the event when the native port is open and removes the entry
+only when the app acks it. A dropped port, a stopped worker or a closed desktop app loses no line:
+on the next welcome the worker sends every unacked entry again. The host stores each
+`<session_id>:<seq>` once.
+
+The native link is its own union, `closed`, `connecting`, `welcomed` or `retry_wait`, with a
+pure step. Retries back off from 1 s to 60 s.
+
+## Stop and resume
+
+Stop marks the session stopped and tells the tab, which drops captions and chat until Resume.
+Resume within 5 min continues the same session. A later Resume ends the stopped session with
+`call_ended` reason `stopped`, and the tab starts a new one.
+
+## Theme and debug report
+
+The worker asks the app for its appearance with `get_appearance` and stores the answer. The
+popup follows it, and follows the system theme when the app is not reachable.
+
+The debug report holds ids, versions, counts, states and fault kinds. It never holds caption
+text, chat text, titles or names. The popup copies it to the clipboard.
+
+## Build
+
+`bun run build` in `apps/extension` writes the unpacked extension to `dist/`. Bun bundles the
+scripts. Tailwind's own compiler builds the popup CSS, because Bun's CSS bundler drops
+`color-mix()` over custom properties.

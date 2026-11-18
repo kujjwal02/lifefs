@@ -1,0 +1,123 @@
+// The worker's storage. Chrome may stop the worker at any time, so every piece of state that
+// matters lives here, and what comes back is parsed before use.
+//
+// chrome.storage.local:
+//   sessions            the session book
+//   q:<session>:<seq>   an event message waiting for the app's ack
+//   settings            the app's Meet settings, which the content script reads
+//   reloaded_for        the folder version the extension last reloaded itself for
+// chrome.storage.session (cleared when the browser quits):
+//   link                the native link as the popup shows it
+//   debugModeUntil      the end of the app's debug mode, RFC 3339 UTC
+//   appearance          the app's appearance setting
+import { z } from "zod";
+import { noteError } from "./error-log";
+import { callEventSchema } from "../shared/tab-messages";
+import { type QueuedEvent, type SessionBook, emptyBook } from "./session-book";
+
+const QUEUE_PREFIX = "q:";
+const BOOK_KEY = "sessions";
+
+const recordingSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("capturing") }),
+  z.object({ kind: z.literal("stopped"), stoppedAtMs: z.number() }),
+]);
+
+const sessionSchema = z.discriminatedUnion("phase", [
+  z.object({
+    phase: z.literal("attached"),
+    tabId: z.number(),
+    lastSeq: z.number(),
+    recording: recordingSchema,
+  }),
+  z.object({
+    phase: z.literal("away"),
+    tab: z.discriminatedUnion("kind", [
+      z.object({ kind: z.literal("known"), tabId: z.number() }),
+      z.object({ kind: z.literal("lost") }),
+    ]),
+    awayAtMs: z.number(),
+    lastSeq: z.number(),
+    recording: recordingSchema,
+  }),
+  z.object({ phase: z.literal("ended"), lastSeq: z.number(), endedAtMs: z.number() }),
+]);
+
+const bookSchema = z.object({ sessions: z.record(z.string(), sessionSchema) });
+
+export const queuedEventSchema = z.object({
+  type: z.literal("event"),
+  seq: z.number(),
+  session_id: z.string(),
+  event: callEventSchema,
+});
+
+const queueKey = (sessionId: string, seq: number) => `${QUEUE_PREFIX}${sessionId}:${String(seq)}`;
+
+export async function readBook(): Promise<SessionBook> {
+  const stored = await chrome.storage.local.get(BOOK_KEY);
+  const parsed = bookSchema.safeParse(stored[BOOK_KEY]);
+  if (parsed.success) return parsed.data;
+  if (stored[BOOK_KEY] !== undefined) {
+    console.error("lifefs-meet: stored session book is invalid");
+    await noteError({ kind: "session_book_invalid" });
+  }
+  return emptyBook;
+}
+
+/** The book and its queued events land in one write, so a stop between them loses nothing. */
+export async function commit(book: SessionBook, queued: readonly QueuedEvent[]): Promise<void> {
+  const messages = Object.fromEntries(queued.map((m) => [queueKey(m.session_id, m.seq), m]));
+  await chrome.storage.local.set({ [BOOK_KEY]: book, ...messages });
+}
+
+/** Returns the acked event, or undefined when it was already gone. */
+export async function removeAcked(
+  sessionId: string,
+  seq: number,
+): Promise<QueuedEvent | undefined> {
+  const key = queueKey(sessionId, seq);
+  const stored = await chrome.storage.local.get(key);
+  await chrome.storage.local.remove(key);
+  const parsed = queuedEventSchema.safeParse(stored[key]);
+  return parsed.success ? parsed.data : undefined;
+}
+
+/** Every event still waiting for its ack, by session and then seq. */
+export async function unacked(): Promise<QueuedEvent[]> {
+  const stored = await chrome.storage.local.get(null);
+  return Object.entries(stored)
+    .filter(([key]) => key.startsWith(QUEUE_PREFIX))
+    .flatMap(([, message]) => {
+      const parsed = queuedEventSchema.safeParse(message);
+      return parsed.success ? [parsed.data] : [];
+    })
+    .sort((a, b) => a.session_id.localeCompare(b.session_id) || a.seq - b.seq);
+}
+
+/** Unacked events per session, counted from the keys alone. */
+export async function unackedCounts(): Promise<Map<string, number>> {
+  const keys = await chrome.storage.local.getKeys();
+  const counts = new Map<string, number>();
+  for (const key of keys) {
+    if (!key.startsWith(QUEUE_PREFIX)) continue;
+    const sessionId = key.slice(QUEUE_PREFIX.length, key.lastIndexOf(":"));
+    counts.set(sessionId, (counts.get(sessionId) ?? 0) + 1);
+  }
+  return counts;
+}
+
+export async function readSessionValue<T>(
+  key: string,
+  schema: z.ZodType<T>,
+): Promise<T | undefined> {
+  const stored = await chrome.storage.session.get(key);
+  const parsed = schema.safeParse(stored[key]);
+  return parsed.success ? parsed.data : undefined;
+}
+
+export async function readLocalValue<T>(key: string, schema: z.ZodType<T>): Promise<T | undefined> {
+  const stored = await chrome.storage.local.get(key);
+  const parsed = schema.safeParse(stored[key]);
+  return parsed.success ? parsed.data : undefined;
+}

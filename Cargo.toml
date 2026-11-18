@@ -1,9 +1,16 @@
 [workspace]
 resolver = "3"
-# A member glob must match at least one crate. The first source and pipeline crates add
-# "crates/sources/*" and "crates/pipelines/*". The oracle is its own workspace in `tools/oracle`,
-# because its legacy mc crates would fail this workspace's deny lints.
-members = ["crates/*", "apps/desktop/src-tauri"]
+# Crates under `crates/sources` and `crates/pipelines` are listed one by one: `exclude` keeps the
+# `crates/*` glob off those folders, and it also hides any glob below them. The oracle is its own
+# workspace in `tools/oracle`, because its legacy mc crates would fail this workspace's deny lints.
+members = [
+  "apps/desktop/src-tauri",
+  "crates/*",
+  "crates/pipelines/extraction",
+  "crates/sources/google-calendar",
+  "crates/sources/meet",
+  "crates/sources/slack-huddle",
+]
 exclude = ["crates/sources", "crates/pipelines"]
 
 [workspace.package]

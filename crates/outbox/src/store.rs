@@ -1,0 +1,330 @@
+use std::path::Path;
+use std::str::FromStr as _;
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+use jiff::Timestamp;
+use lifefs_core::SourceKind;
+use rusqlite::{Connection, OptionalExtension as _, Row, Transaction, TransactionBehavior, params};
+
+use crate::entry::{OutboxEntry, OutboxEvent, RejectReason};
+use crate::{OutboxError, OutboxId, schema};
+
+// The host and the drainer wait on each other's commits for a few milliseconds at most.
+const LOCK_WAIT: Duration = Duration::from_secs(5);
+
+/// What `POST /observations` takes, plus the source kind it goes under.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingUpload {
+    pub source: SourceKind,
+    /// The source's own id, unique within the source: `<session_id>:<seq>` for Meet.
+    pub external_id: String,
+    /// Groups the observations of one stream, such as one Meet session.
+    pub stream_key: String,
+    pub observed_at: Timestamp,
+    /// A JSON object, kept byte for byte: the server hashes the exact bytes.
+    pub body: String,
+}
+
+/// A row a drainer holds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClaimedUpload {
+    pub id: OutboxId,
+    pub upload: PendingUpload,
+    /// How many times a drainer has claimed the row, this claim included.
+    pub attempt: u32,
+}
+
+/// The outbox file. Safe to share between threads.
+pub struct Outbox {
+    connection: Mutex<Connection>,
+}
+
+impl Outbox {
+    /// Opens the file, creating it and its folder when absent, and migrates it.
+    ///
+    /// # Errors
+    ///
+    /// Returns the database error, or `CreateFolder` when the folder cannot be made.
+    pub fn open(path: &Path) -> Result<Self, OutboxError> {
+        if let Some(folder) = path
+            .parent()
+            .filter(|folder| !folder.as_os_str().is_empty())
+        {
+            std::fs::create_dir_all(folder).map_err(OutboxError::CreateFolder)?;
+        }
+        let mut connection = Connection::open(path)?;
+        connection.busy_timeout(LOCK_WAIT)?;
+        // FULL: a commit survives power loss, not only a killed process.
+        connection.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;")?;
+        schema::migrate(&mut connection)?;
+        Ok(Self {
+            connection: Mutex::new(connection),
+        })
+    }
+
+    /// Stores the upload and commits before it returns. The caller acks its producer only after
+    /// `Ok` (decision 8). A second upload with the same source and `external_id` stores nothing
+    /// and returns the first row's id, so a producer may resend after a reconnect.
+    ///
+    /// # Errors
+    ///
+    /// Returns `InvalidUpload` naming the field, or the database error.
+    pub fn enqueue(&self, upload: PendingUpload) -> Result<OutboxId, OutboxError> {
+        check_upload(&upload)?;
+        let PendingUpload {
+            source,
+            external_id,
+            stream_key,
+            observed_at,
+            body,
+        } = upload;
+        let source: &'static str = source.into();
+        self.write(|transaction| {
+            transaction.execute(
+                "INSERT INTO outbox (source, external_id, stream_key, observed_at, body, state, enqueued_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, 'pending', ?6)
+                 ON CONFLICT (source, external_id) DO NOTHING",
+                params![
+                    source,
+                    external_id,
+                    stream_key,
+                    observed_at.to_string(),
+                    body,
+                    Timestamp::now().to_string(),
+                ],
+            )?;
+            let id: i64 = transaction.query_row(
+                "SELECT id FROM outbox WHERE source = ?1 AND external_id = ?2",
+                params![source, external_id],
+                |row| row.get(0),
+            )?;
+            Ok(OutboxId::from_row(id))
+        })
+    }
+
+    /// Takes up to `max` pending rows, oldest first, and marks them `Sending`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the database error, or `CorruptRow` for a row it cannot read.
+    pub fn claim_batch(&self, max: usize) -> Result<Vec<ClaimedUpload>, OutboxError> {
+        let limit = i64::try_from(max).unwrap_or(i64::MAX);
+        self.write(|transaction| {
+            let mut claimed = Vec::new();
+            {
+                let mut statement = transaction.prepare(
+                    "SELECT id, source, external_id, stream_key, observed_at, body, attempts
+                     FROM outbox WHERE state = 'pending' ORDER BY id LIMIT ?1",
+                )?;
+                let mut rows = statement.query(params![limit])?;
+                while let Some(row) = rows.next()? {
+                    claimed.push(read_claimed(row)?);
+                }
+            }
+            for upload in &mut claimed {
+                set_state(transaction, upload.id, OutboxEvent::Claimed)?;
+                transaction.execute(
+                    "UPDATE outbox SET attempts = attempts + 1 WHERE id = ?1",
+                    params![upload.id.as_row()],
+                )?;
+                upload.attempt += 1;
+            }
+            Ok(claimed)
+        })
+    }
+
+    /// Marks rows the server stored.
+    ///
+    /// # Errors
+    ///
+    /// Returns `UnknownId`, `InvalidTransition` for a row that is not `Sending`, or the database
+    /// error. Nothing changes on an error.
+    pub fn mark_sent(&self, ids: &[OutboxId]) -> Result<(), OutboxError> {
+        self.write(|transaction| {
+            ids.iter()
+                .try_for_each(|id| set_state(transaction, *id, OutboxEvent::Delivered))
+        })
+    }
+
+    /// Marks a row the server refused for good.
+    ///
+    /// # Errors
+    ///
+    /// As `mark_sent`.
+    pub fn mark_rejected(&self, id: OutboxId, reason: RejectReason) -> Result<(), OutboxError> {
+        self.write(|transaction| set_state(transaction, id, OutboxEvent::Refused { reason }))
+    }
+
+    /// Gives rows back after a transport failure.
+    ///
+    /// # Errors
+    ///
+    /// As `mark_sent`.
+    pub fn release(&self, ids: &[OutboxId]) -> Result<(), OutboxError> {
+        self.write(|transaction| {
+            ids.iter()
+                .try_for_each(|id| set_state(transaction, *id, OutboxEvent::TransportFailed))
+        })
+    }
+
+    /// Returns every `Sending` row to `Pending`. The drainer calls it once at start, because no
+    /// earlier drainer is alive. `open` never does it: the host opens the file while a drainer
+    /// is running.
+    ///
+    /// # Errors
+    ///
+    /// Returns the database error.
+    pub fn requeue_interrupted(&self) -> Result<u64, OutboxError> {
+        self.write(|transaction| {
+            let ids = ids_in_state(transaction, "sending")?;
+            for id in &ids {
+                set_state(transaction, *id, OutboxEvent::Restarted)?;
+            }
+            Ok(ids.len() as u64)
+        })
+    }
+
+    /// Rows waiting for a drainer.
+    ///
+    /// # Errors
+    ///
+    /// Returns the database error.
+    pub fn pending_count(&self) -> Result<u64, OutboxError> {
+        self.count_in_state("pending")
+    }
+
+    /// Rows in any state, for the inspector and live checks. State names are those of
+    /// `OutboxEntry::name`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the database error.
+    pub fn count_in_state(&self, state: &str) -> Result<u64, OutboxError> {
+        let connection = self.lock();
+        let count: i64 = connection.query_row(
+            "SELECT COUNT(*) FROM outbox WHERE state = ?1",
+            params![state],
+            |row| row.get(0),
+        )?;
+        Ok(u64::try_from(count).unwrap_or(0))
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Connection> {
+        self.connection
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    // IMMEDIATE takes the write lock at BEGIN, so two processes never fail on a late upgrade.
+    fn write<T>(
+        &self,
+        body: impl FnOnce(&Transaction<'_>) -> Result<T, OutboxError>,
+    ) -> Result<T, OutboxError> {
+        let mut connection = self.lock();
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let value = body(&transaction)?;
+        transaction.commit()?;
+        Ok(value)
+    }
+}
+
+fn check_upload(upload: &PendingUpload) -> Result<(), OutboxError> {
+    let invalid = |field, reason: &str| OutboxError::InvalidUpload {
+        field,
+        reason: reason.to_owned(),
+    };
+    if upload.external_id.is_empty() {
+        return Err(invalid("external_id", "must not be empty"));
+    }
+    if upload.stream_key.is_empty() {
+        return Err(invalid("stream_key", "must not be empty"));
+    }
+    match serde_json::from_str::<serde_json::Value>(&upload.body) {
+        Ok(serde_json::Value::Object(_)) => Ok(()),
+        Ok(_) => Err(invalid("body", "must be a JSON object")),
+        Err(error) => Err(OutboxError::InvalidUpload {
+            field: "body",
+            reason: error.to_string(),
+        }),
+    }
+}
+
+fn ids_in_state(transaction: &Transaction<'_>, state: &str) -> Result<Vec<OutboxId>, OutboxError> {
+    let mut statement =
+        transaction.prepare("SELECT id FROM outbox WHERE state = ?1 ORDER BY id")?;
+    let ids = statement
+        .query_map(params![state], |row| row.get::<_, i64>(0))?
+        .map(|id| id.map(OutboxId::from_row))
+        .collect::<Result<_, _>>()?;
+    Ok(ids)
+}
+
+fn set_state(
+    transaction: &Transaction<'_>,
+    id: OutboxId,
+    event: OutboxEvent,
+) -> Result<(), OutboxError> {
+    let stored: Option<(String, Option<String>)> = transaction
+        .query_row(
+            "SELECT state, reject_reason FROM outbox WHERE id = ?1",
+            params![id.as_row()],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    let (state, reason) = stored.ok_or(OutboxError::UnknownId(id))?;
+    let next = read_entry(id, &state, reason)?.step(event)?;
+    let next_reason = match &next {
+        OutboxEntry::Rejected { reason } => Some(reason.0.as_str()),
+        OutboxEntry::Pending | OutboxEntry::Sending | OutboxEntry::Sent => None,
+    };
+    transaction.execute(
+        "UPDATE outbox SET state = ?2, reject_reason = ?3 WHERE id = ?1",
+        params![id.as_row(), next.name(), next_reason],
+    )?;
+    Ok(())
+}
+
+fn read_entry(
+    id: OutboxId,
+    state: &str,
+    reason: Option<String>,
+) -> Result<OutboxEntry, OutboxError> {
+    match (state, reason) {
+        ("pending", None) => Ok(OutboxEntry::Pending),
+        ("sending", None) => Ok(OutboxEntry::Sending),
+        ("sent", None) => Ok(OutboxEntry::Sent),
+        ("rejected", Some(reason)) => Ok(OutboxEntry::Rejected {
+            reason: RejectReason(reason),
+        }),
+        _ => Err(OutboxError::CorruptRow {
+            id,
+            field: "state",
+            reason: format!("{state} with a mismatched reject_reason"),
+        }),
+    }
+}
+
+fn read_claimed(row: &Row<'_>) -> Result<ClaimedUpload, OutboxError> {
+    let id = OutboxId::from_row(row.get(0)?);
+    let corrupt = |field, reason: String| OutboxError::CorruptRow { id, field, reason };
+    let source_text: String = row.get(1)?;
+    let source =
+        SourceKind::from_str(&source_text).map_err(|error| corrupt("source", error.to_string()))?;
+    let observed_at_text: String = row.get(4)?;
+    let observed_at = observed_at_text
+        .parse::<Timestamp>()
+        .map_err(|error| corrupt("observed_at", error.to_string()))?;
+    let attempts: i64 = row.get(6)?;
+    Ok(ClaimedUpload {
+        id,
+        upload: PendingUpload {
+            source,
+            external_id: row.get(2)?,
+            stream_key: row.get(3)?,
+            observed_at,
+            body: row.get(5)?,
+        },
+        attempt: u32::try_from(attempts).unwrap_or(u32::MAX),
+    })
+}

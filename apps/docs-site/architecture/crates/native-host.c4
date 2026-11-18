@@ -1,0 +1,37 @@
+model {
+  extend lifefs {
+    native-host = module 'native-host' {
+      #crate
+      technology 'Rust, Chrome native messaging'
+      description 'Host mode for the Meet extension. Reads length-prefixed frames from Chrome, commits each call event to the outbox, then acks it. Answers the appearance request from the desktop settings file.'
+      summary 'Extension to outbox, then ack'
+      metadata { cargo 'lifefs-native-host' }
+
+      host-frames = module 'Frames' {
+        technology 'std::io'
+        description 'The 32-bit length frame. Refuses more than 8 MiB from the extension and sends no more than 1 MiB to it.'
+        summary 'Native messaging framing'
+      }
+      host-serve = module 'Serve loop' {
+        technology 'Rust'
+        description 'Maps each message to a reply. An event gets its ack only after the outbox commit returned. An outbox failure ends the port, so the extension resends what it holds.'
+        summary 'Ack after commit'
+      }
+    }
+  }
+
+  lifefs.check -> lifefs.native-host 'clippy, cargo deny' { #runtime }
+  lifefs.native-host -> lifefs.core 'source kinds'
+  lifefs.native-host -> lifefs.outbox 'enqueues events into'
+  lifefs.native-host.host-serve -> lifefs.native-host.host-frames 'reads and writes through' { #runtime }
+  lifefs.native-host.host-serve -> lifefs.outbox.outbox-store 'enqueues events into' { #runtime }
+}
+
+views {
+  view native-host of lifefs.native-host {
+    title 'Native messaging host'
+    description 'How a call event travels from Chrome to the outbox and back as an ack.'
+    include *, lifefs.outbox.outbox-store
+    autoLayout LeftRight
+  }
+}

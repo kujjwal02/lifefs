@@ -1,0 +1,64 @@
+// The popup's desktop app section: is the app reachable, and what it has not saved yet.
+import { Badge } from "@lifefs/ui";
+import type { LinkStatus } from "../shared/native-messages";
+import { sinceLabel } from "./call-section";
+
+interface DesktopProps {
+  readonly link: LinkStatus | undefined;
+  readonly unackedLines: number;
+  readonly isInCall: boolean;
+  readonly nowMs: number;
+}
+
+function linkBadge(link: LinkStatus | undefined) {
+  switch (link?.kind) {
+    case undefined:
+    case "connecting":
+      return <Badge tone="working">Connecting</Badge>;
+    case "connected":
+      return <Badge tone="success">Connected</Badge>;
+    case "not_reachable":
+      return <Badge tone="danger">Not reachable</Badge>;
+  }
+}
+
+function lineLabel(count: number): string {
+  return count === 1 ? "1 line" : `${String(count)} lines`;
+}
+
+function SentLine({ link, unackedLines, nowMs }: Omit<DesktopProps, "isInCall">) {
+  if (link?.kind === "connected") {
+    const sent = unackedLines === 0 ? "All" : `all but ${lineLabel(unackedLines)}`;
+    return (
+      <p className="text-body text-muted">
+        Sent to desktop: <span className="text-ink">{sent}</span> ·{" "}
+        {sinceLabel(link.last_ack_ms, nowMs)} ago
+      </p>
+    );
+  }
+  return (
+    <>
+      <p className="text-body text-muted">
+        Not sent yet: <span className="tabular-nums text-ink">{lineLabel(unackedLines)}</span>
+      </p>
+      <p className="text-caption text-muted">
+        Lines stay in the extension queue until the desktop app saves them, so a dropped connection
+        loses no lines.
+      </p>
+    </>
+  );
+}
+
+export function DesktopSection(props: DesktopProps) {
+  return (
+    <section className="flex flex-col gap-1.5 border-t border-line pt-3" aria-label="Desktop app">
+      <p className="flex items-center justify-between text-body text-ink">
+        <span>Desktop app</span>
+        {linkBadge(props.link)}
+      </p>
+      {props.isInCall && (
+        <SentLine link={props.link} unackedLines={props.unackedLines} nowMs={props.nowMs} />
+      )}
+    </section>
+  );
+}

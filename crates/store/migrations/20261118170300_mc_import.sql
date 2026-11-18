@@ -9,7 +9,7 @@ CREATE TABLE import_records (
   namespace text NOT NULL CHECK (namespace <> ''),
   record_id text NOT NULL CHECK (record_id <> ''),
   record_kind text NOT NULL CHECK (record_kind IN (
-    'meet-line', 'huddle-line', 'calendar-match-observation',
+    'meet-line', 'huddle-line', 'transcriptonic-payload', 'calendar-match-observation',
     'legacy-meeting', 'calendar-match', 'extraction', 'stt-cache-entry', 'media-index',
     'projection', 'tombstone', 'settings', 'secret'
   )),
@@ -33,7 +33,7 @@ CREATE TABLE legacy_mc_meetings (
   meeting_id uuid PRIMARY KEY REFERENCES meetings (id),
   legacy_mc_id bigint NOT NULL UNIQUE,
   input_kind text NOT NULL
-    CHECK (input_kind IN ('browser-call-log', 'slack-huddle-log')),
+    CHECK (input_kind IN ('browser-call-log', 'slack-huddle-log', 'transcriptonic-payload')),
   -- Under the mc data folder, such as `browser-calls/<stem>.jsonl`.
   input_file text NOT NULL CHECK (input_file <> ''),
   mc_created_at timestamptz NOT NULL,

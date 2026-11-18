@@ -9,6 +9,7 @@
 mod access;
 mod clock;
 mod error;
+mod extractions;
 pub mod import;
 mod jobs;
 mod journey;
@@ -16,6 +17,7 @@ mod meetings;
 mod observations;
 mod search;
 mod settings;
+mod sources;
 mod token;
 
 use std::time::Duration;
@@ -27,11 +29,13 @@ pub use access::{
     ActiveToken, IssuedToken, NewToken, Revocation, TokenGrant, TokenListing, TokenStatus,
 };
 pub use error::{Error, Result};
+pub use extractions::{ExtractionBody, ExtractionRecord, NewExtraction};
 pub use jobs::{ControlEvent, JobChange, JobFilter, JobLease, JobSummary, JobTransition};
 pub use journey::{JobJourney, Journey, JourneySubject, MeetingRecord, SourceObservations};
 pub use meetings::NewMeeting;
 pub use observations::{NewObservation, ObservationWrite};
 pub use search::{SearchHit, SearchQuery, SearchTarget};
+pub use sources::StoredObservation;
 pub use token::{MintError, MintedToken, SecretHash, TOKEN_PREFIX};
 
 /// How long a caller waits for a free connection before the call fails.
