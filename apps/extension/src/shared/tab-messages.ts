@@ -35,7 +35,7 @@ export const callEventSchema = z.discriminatedUnion("kind", [
     kind: z.literal("chat"),
     at: z.string(),
     message_id: z.string(),
-    device_id: z.string().optional(),
+    device_id: z.string().exactOptional(),
     sender: z.string(),
     text: z.string(),
     source: lineSource,
@@ -43,9 +43,9 @@ export const callEventSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("roster"),
     at: z.string(),
-    participants: z
-      .array(z.object({ device_id: z.string(), name: z.string(), is_self: z.boolean() }))
-      .readonly(),
+    participants: z.array(
+      z.object({ device_id: z.string(), name: z.string(), is_self: z.boolean() }),
+    ),
   }),
   z.object({
     kind: z.literal("health"),
@@ -56,7 +56,7 @@ export const callEventSchema = z.discriminatedUnion("kind", [
     captions_unavailable: z.boolean(),
     caption_frames_failing: z.boolean(),
     parse_failures: z.number(),
-    detail: z.string().nullable(),
+    detail: z.string().nullable().exactOptional(),
   }),
 ]) satisfies z.ZodType<CallEvent>;
 

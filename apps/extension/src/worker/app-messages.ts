@@ -10,7 +10,7 @@ import {
   serially,
   type WorkerContext,
 } from "./worker-context";
-import { readBook, readLocalValue, removeAcked, sessionOfSeq, unacked } from "./worker-storage";
+import { readBook, readLocalValue, removeAcked, unacked } from "./worker-storage";
 
 const SETTINGS_KEY = "settings";
 const RELOADED_FOR_KEY = "reloaded_for";
@@ -33,12 +33,9 @@ async function resendUnacked(context: WorkerContext): Promise<void> {
   for (const message of await unacked()) context.native.send(message);
 }
 
-// seq counts one session's events. Until the host's ack names the session, an ack whose seq
-// several sessions hold removes nothing; the event is resent and the host stores it once.
-async function onAck(context: WorkerContext, sessionId: string | undefined, seq: number) {
-  const owner = sessionId ?? (await sessionOfSeq(seq));
-  if (owner === undefined) return;
-  const acked = await removeAcked(owner, seq);
+// seq counts one session's events, so an ack names the event by (session_id, seq).
+async function onAck(context: WorkerContext, sessionId: string, seq: number) {
+  const acked = await removeAcked(sessionId, seq);
   await context.native.noteAck();
   // Only a call_ended ack can make the worker idle, so only it pays for the full check.
   if (acked?.event.kind !== "call_ended") return;
@@ -103,7 +100,7 @@ export function onAppMessage(context: WorkerContext, message: AppMessage): void 
       void noteError({
         kind: "event_rejected",
         seq: message.seq,
-        ...(message.session_id === undefined ? {} : { session_id: message.session_id }),
+        session_id: message.session_id,
       });
       serially(() => onAck(context, message.session_id, message.seq));
       return;
