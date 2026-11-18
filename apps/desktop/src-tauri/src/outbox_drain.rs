@@ -111,7 +111,7 @@ impl Drain {
 }
 
 /// Runs one SQLite call off the async workers. `None` when the call failed or its task died.
-async fn on_outbox<T: Send + 'static>(
+pub(crate) async fn on_outbox<T: Send + 'static>(
     outbox: &Arc<Outbox>,
     call: impl FnOnce(&Outbox) -> Result<T, OutboxError> + Send + 'static,
 ) -> Option<T> {

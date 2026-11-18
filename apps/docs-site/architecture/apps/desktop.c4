@@ -12,7 +12,7 @@ model {
 
       tray = module 'Tray popover' {
         technology 'React, Motion'
-        description 'Now, Sources and Last notes, read from the server every 5 s while open. Stop ends the live call; Retry reruns a failed summary.'
+        description 'Now, Sources and Last notes, read from the server every 5 s while open. Stop ends the live call and asks the Meet tab to stop through the outbox; Retry reruns a failed summary or a failed note.'
         summary 'One click to stop'
       }
       settings-window = module 'Settings window' {
@@ -37,7 +37,7 @@ model {
   lifefs.desktop -> lifefs.core 'source kinds'
   lifefs.desktop -> lifefs.desktop-macos 'notifications, activation, modifier keys'
   lifefs.desktop -> lifefs.native-host 'host mode, host name, extension origin'
-  lifefs.desktop -> lifefs.outbox 'drains rows'
+  lifefs.desktop -> lifefs.outbox 'drains rows, writes tray stop requests'
   lifefs.desktop -> lifefs.telemetry 'logs and crash dumps'
   lifefs.desktop -> lifefs.ui 'tokens and components'
   lifefs.desktop -> lifefs.api-client 'error shape'

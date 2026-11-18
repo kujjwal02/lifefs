@@ -5,14 +5,17 @@
 #![allow(clippy::needless_pass_by_value)]
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
+use lifefs_outbox::Outbox;
 use lifefs_settings::{Appearance, NotesSettings};
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager as _, State};
 use tauri_plugin_autostart::ManagerExt as _;
 use tauri_plugin_dialog::DialogExt as _;
 use tauri_plugin_opener::OpenerExt as _;
 
+use crate::outbox_drain::on_outbox;
 use crate::state::{DesktopState, apply_appearance};
 use crate::windows::{self, SettingsPane};
 
@@ -220,4 +223,24 @@ pub async fn choose_notes_folder(app: AppHandle, current: Option<String>) -> Opt
         .into_path()
         .ok()
         .map(|path| path.display().to_string())
+}
+
+/// The outbox the drainer empties, shared with the tray's Stop. Absent when it did not open.
+pub struct SharedOutbox(pub Arc<Outbox>);
+
+/// Asks the Meet tab capturing `session_id` to stop: the native host reads the request from the
+/// outbox and tells the extension. The server has already ended the call.
+#[tauri::command]
+#[specta::specta]
+pub async fn request_tab_stop(app: AppHandle, session_id: String) -> Result<(), CommandError> {
+    let Some(outbox) = app.try_state::<SharedOutbox>() else {
+        return Err(CommandError::new(
+            "The call ended, but the Meet tab keeps capturing: the outbox did not open.",
+        ));
+    };
+    on_outbox(&outbox.0, move |outbox| outbox.request_stop(&session_id))
+        .await
+        .ok_or_else(|| {
+            CommandError::new("The call ended, but the Meet tab could not be told to stop.")
+        })
 }

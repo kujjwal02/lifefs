@@ -24,11 +24,11 @@ function useClockMs(): number {
 }
 
 function callState(call: LiveCall): string {
-  switch (call.state) {
+  switch (call.status.state) {
     case "detected":
       return "Waiting for captions";
     case "recording":
-      return `${call.caption_line_count.toLocaleString("en-IN")} lines`;
+      return `${call.observation_count.toLocaleString("en-IN")} lines`;
     case "paused":
       return "Paused";
   }
@@ -43,7 +43,7 @@ function LiveCallRows({ call }: { readonly call: LiveCall }) {
         name={
           <span className="flex min-w-0 items-center gap-2">
             <Badge tone="recording">Live</Badge>
-            <span className="truncate font-medium">{call.title}</span>
+            <span className="truncate font-medium">{call.title ?? "Untitled call"}</span>
           </span>
         }
         state={
@@ -98,7 +98,7 @@ export function NowSection() {
               <TrayQuiet>No call right now. lifefs records the next one on its own.</TrayQuiet>
             </motion.div>
           ) : (
-            <LiveCallRows key={call.call_id} call={call} />
+            <LiveCallRows key={call.id} call={call} />
           )}
         </AnimatePresence>
       )}

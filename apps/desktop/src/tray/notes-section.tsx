@@ -7,8 +7,24 @@ import { RECENT_NOTE_LIMIT, useRecentNotes, useRetryJob } from "../server/querie
 import type { RecentNote } from "../server/schema";
 import { TrayQuiet, TrayReadError, TraySection, TraySkeleton } from "./parts";
 
-function NoteStatus({ note }: { readonly note: RecentNote }) {
+function RetryButton({ jobId, title }: { readonly jobId: string; readonly title: string }) {
   const retry = useRetryJob();
+  return (
+    <button
+      type="button"
+      disabled={retry.isPending}
+      title={retry.isError ? failureMessage(retry.error) : title}
+      onClick={() => {
+        retry.mutate(jobId);
+      }}
+      className="h-5.5 rounded-sm px-1.5 text-caption font-medium text-accent hover:bg-accent-soft disabled:opacity-50"
+    >
+      {retry.isPending ? "Retrying…" : "Retry"}
+    </button>
+  );
+}
+
+function NoteStatus({ note }: { readonly note: RecentNote }) {
   switch (note.note.state) {
     case "ready":
       return <Badge tone="success">Note ready</Badge>;
@@ -16,25 +32,23 @@ function NoteStatus({ note }: { readonly note: RecentNote }) {
       return <Badge tone="working">Writing note</Badge>;
     case "too_short":
       return <span className="text-caption text-muted">Too short for a note</span>;
-    case "summary_failed": {
-      const jobId = note.note.job_id;
+    case "summary_failed":
       return (
         <span className="flex items-center gap-1">
           <Badge tone="danger">Summary failed</Badge>
-          <button
-            type="button"
-            disabled={retry.isPending}
-            title={retry.isError ? failureMessage(retry.error) : "Write the summary again"}
-            onClick={() => {
-              retry.mutate(jobId);
-            }}
-            className="h-5.5 rounded-sm px-1.5 text-caption font-medium text-accent hover:bg-accent-soft disabled:opacity-50"
-          >
-            {retry.isPending ? "Retrying…" : "Retry"}
-          </button>
+          <RetryButton jobId={note.note.job_id} title="Write the summary again" />
         </span>
       );
-    }
+    case "note_failed":
+      return (
+        <span className="flex items-center gap-1">
+          <Badge tone="danger">Note failed</Badge>
+          <span aria-hidden="true" className="text-caption text-muted">
+            ·
+          </span>
+          <RetryButton jobId={note.note.job_id} title="Run the failed step again" />
+        </span>
+      );
   }
 }
 
@@ -45,6 +59,7 @@ function notePath(note: RecentNote): string | null {
       return note.note.path;
     case "writing":
     case "too_short":
+    case "note_failed":
       return null;
   }
 }
