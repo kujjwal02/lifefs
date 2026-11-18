@@ -13,6 +13,7 @@ use crate::document::{
     DriveSettings, Effort, GoogleSettings, LlmProvider, LlmSettings, Settings, SlackSettings,
     TranscriptionProvider, TranscriptionSettings,
 };
+use crate::notes::NotesSettings;
 use crate::secret::{SecretSlot, SecretValue};
 
 /// mc's settings, mapped.
@@ -191,6 +192,7 @@ impl McFile {
             my_name: self.my_name,
             vault_dir: self.vault_dir,
             time_zone: self.time_zone,
+            notes: NotesSettings::default(),
             google: GoogleSettings {
                 client_id: self.google.client_id,
                 accounts: self.google.accounts,

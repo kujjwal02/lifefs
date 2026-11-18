@@ -54,6 +54,7 @@ const fn field(key: &'static str, class: FieldClass, doc: &'static str) -> Field
 static FIELDS: &[FieldSpec] = &[
     field("agent.runner", FieldClass::Code, "AgentRunner that made a model call, such as claude-code"),
     field("ax.error", FieldClass::Code, "Accessibility API error code of a failed read or press"),
+    field("browser.count", FieldClass::Count, "Browsers the native messaging manifest was written for"),
     field("call.id", FieldClass::Id, "ULID made by the desktop at Call::Detected"),
     field("caption.overlay_lines", FieldClass::Count, "Overlay caption lines a huddle sent"),
     field("caption.row_edits", FieldClass::Count, "Times a caption row grew after it was first read"),
@@ -140,6 +141,7 @@ static FIELDS: &[FieldSpec] = &[
     field("telemetry.dropped.unknown_fields", FieldClass::Count, "Unknown keys dropped since start"),
     field("thread.name", FieldClass::Code, "Thread name of a panic"),
     field("trace.id", FieldClass::Id, "Trace id from an inbound W3C traceparent header"),
+    field("update.version", FieldClass::Version, "App version an update check downloaded or installed"),
 ];
 
 /// The whole registry, sorted by key.

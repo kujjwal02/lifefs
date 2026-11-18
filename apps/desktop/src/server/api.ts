@@ -1,0 +1,66 @@
+// What the desktop asks the server. The tray and Settings hold no state of their own: every row
+// they show is one of these replies.
+import type {
+  AgentHealth,
+  LiveCall,
+  NotesSettings,
+  RecentNote,
+  SourceHealth,
+  SourceKind,
+} from "./schema";
+
+/** Each operation's input and reply. The mock engine and the HTTP client both implement it. */
+export interface ServerOperations {
+  readonly liveCalls: { readonly params: null; readonly output: LiveCall[] };
+  readonly stopCall: { readonly params: { readonly callId: string }; readonly output: null };
+  readonly recentNotes: {
+    readonly params: { readonly limit: number };
+    readonly output: RecentNote[];
+  };
+  readonly sourcesHealth: { readonly params: null; readonly output: SourceHealth[] };
+  readonly setSourcePaused: {
+    readonly params: { readonly source: SourceKind; readonly isPaused: boolean };
+    readonly output: null;
+  };
+  readonly retryJob: { readonly params: { readonly jobId: string }; readonly output: null };
+  readonly notesSettings: { readonly params: null; readonly output: NotesSettings };
+  readonly setNotesFolder: {
+    readonly params: { readonly folder: string };
+    readonly output: NotesSettings;
+  };
+  readonly agentHealth: { readonly params: null; readonly output: AgentHealth };
+}
+
+export type OperationName = keyof ServerOperations;
+
+/** One function per operation. A failure rejects with `ServerFailure`. */
+export type ServerApi = {
+  readonly [K in OperationName]: (
+    params: ServerOperations[K]["params"],
+    signal?: AbortSignal,
+  ) => Promise<ServerOperations[K]["output"]>;
+};
+
+/** Why a call failed, in words the user can act on. */
+export type FailureKind = "no_token" | "unreachable" | "refused" | "not_built" | "bad_reply";
+
+export class ServerFailure extends Error {
+  override readonly name = "ServerFailure";
+
+  constructor(
+    readonly kind: FailureKind,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+/** The message a view shows for a failure. */
+export function failureMessage(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  // A Tauri command rejects with its `CommandError` object, which is not an `Error`.
+  const message: unknown =
+    typeof error === "object" && error !== null ? Reflect.get(error, "message") : undefined;
+  if (typeof message === "string") return message;
+  return "Something failed that lifefs does not recognise. Reopen the window to try again.";
+}

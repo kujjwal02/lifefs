@@ -16,7 +16,7 @@ mod settings;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use directories::ProjectDirs;
+use directories::BaseDirs;
 use lifefs_outbox::Outbox;
 
 pub use serve::{HostError, serve};
@@ -31,6 +31,10 @@ pub const EXTENSION_ORIGIN: &str = "chrome-extension://cgificjpdmkmkalgdmikmpfnc
 /// The folder holding `outbox.sqlite` and `settings.json`. `LIFEFS_DATA_DIR` overrides it for
 /// dev and live runs.
 pub const DATA_DIR_VARIABLE: &str = "LIFEFS_DATA_DIR";
+
+/// The installed desktop app's bundle identifier. The data folder is named after it, so the host
+/// and the app's drainer share one outbox file.
+pub const APP_IDENTIFIER: &str = "app.lifefs.desktop";
 
 const OUTBOX_FILE: &str = "outbox.sqlite";
 
@@ -77,5 +81,5 @@ fn data_dir() -> Option<PathBuf> {
     if let Some(folder) = std::env::var_os(DATA_DIR_VARIABLE) {
         return Some(PathBuf::from(folder));
     }
-    ProjectDirs::from("dev", "lifefs", "desktop").map(|dirs| dirs.data_dir().to_path_buf())
+    BaseDirs::new().map(|dirs| dirs.data_dir().join(APP_IDENTIFIER))
 }

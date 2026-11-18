@@ -61,6 +61,7 @@ impl Settings {
                 format!("{name:?} is not an IANA time zone such as \"Asia/Kolkata\""),
             ));
         }
+        self.notes.validate()?;
         self.google.validate()?;
         self.llm.validate()?;
         self.transcription.validate()?;

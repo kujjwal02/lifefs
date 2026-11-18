@@ -1,0 +1,106 @@
+// The real server, reached through the Tauri HTTP plugin so the loopback call needs no CORS. The
+// base URL and device token come from the Rust side, asked once per call, so a token reread
+// from the Keychain by Reconnect applies at once.
+import type { ApiError } from "@lifefs/api-client";
+import { fetch as tauriFetch } from "@tauri-apps/plugin-http";
+import type { z } from "zod";
+import { commands } from "../gen/bindings";
+import { type ServerApi, ServerFailure } from "./api";
+import { agentHealth, liveCalls, notesSettings, recentNotes, sourcesHealth } from "./schema";
+
+type Method = "GET" | "POST" | "PUT";
+
+async function failureFrom(response: Response): Promise<ServerFailure> {
+  if (response.status === 401 || response.status === 403) {
+    return new ServerFailure(
+      "refused",
+      "The server refused this Mac's device token. Add a new token, then reconnect.",
+    );
+  }
+  if (response.status === 404 || response.status === 405) {
+    return new ServerFailure(
+      "not_built",
+      "This server does not have this view yet. Update the server.",
+    );
+  }
+  const reply: unknown = await response.json().catch(() => null);
+  const message: unknown =
+    typeof reply === "object" && reply !== null ? Reflect.get(reply, "message") : undefined;
+  const apiMessage: ApiError["message"] | undefined =
+    typeof message === "string" ? message : undefined;
+  return new ServerFailure(
+    "bad_reply",
+    apiMessage ?? `The server answered ${String(response.status)}.`,
+  );
+}
+
+async function send(
+  method: Method,
+  path: string,
+  body: unknown,
+  signal?: AbortSignal,
+): Promise<unknown> {
+  const connection = await commands.serverConnection();
+  if (connection.status === "no_token") {
+    throw new ServerFailure(
+      "no_token",
+      "This Mac has no device token yet. Add one, then reconnect.",
+    );
+  }
+  const headers: Record<string, string> = { Authorization: `Bearer ${connection.token}` };
+  const init: RequestInit = { method, headers };
+  if (signal !== undefined) init.signal = signal;
+  if (body !== undefined) {
+    headers["Content-Type"] = "application/json";
+    init.body = JSON.stringify(body);
+  }
+  const response = await tauriFetch(`${connection.base_url}${path}`, init).catch(() => {
+    throw new ServerFailure(
+      "unreachable",
+      "The lifefs server is not running. Start it, then try again.",
+    );
+  });
+  if (!response.ok) throw await failureFrom(response);
+  return response.status === 204 ? null : response.json();
+}
+
+async function read<T>(path: string, schema: z.ZodType<T>, signal?: AbortSignal): Promise<T> {
+  const reply = await send("GET", path, undefined, signal);
+  return parse(schema, reply);
+}
+
+async function act(method: Method, path: string, body?: unknown): Promise<null> {
+  await send(method, path, body);
+  return null;
+}
+
+function parse<T>(schema: z.ZodType<T>, reply: unknown): T {
+  const parsed = schema.safeParse(reply);
+  if (!parsed.success) {
+    throw new ServerFailure(
+      "bad_reply",
+      "The server sent a reply this app cannot read. Update lifefs.",
+    );
+  }
+  return parsed.data;
+}
+
+const segment = encodeURIComponent;
+
+/** The server API over HTTP. */
+export function httpServerApi(): ServerApi {
+  return {
+    liveCalls: (_params, signal) => read("/calls/live", liveCalls, signal),
+    stopCall: ({ callId }) => act("POST", `/calls/${segment(callId)}/stop`),
+    recentNotes: ({ limit }, signal) =>
+      read(`/notes/recent?limit=${String(limit)}`, recentNotes, signal),
+    sourcesHealth: (_params, signal) => read("/sources/health", sourcesHealth, signal),
+    setSourcePaused: ({ source, isPaused }) =>
+      act("POST", `/sources/${segment(source)}/${isPaused ? "pause" : "resume"}`),
+    retryJob: ({ jobId }) => act("POST", `/jobs/${segment(jobId)}/retry`),
+    notesSettings: (_params, signal) => read("/settings/notes", notesSettings, signal),
+    setNotesFolder: async ({ folder }) =>
+      parse(notesSettings, await send("PUT", "/settings/notes", { folder })),
+    agentHealth: (_params, signal) => read("/agents/health", agentHealth, signal),
+  };
+}

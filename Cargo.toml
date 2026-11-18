@@ -4,6 +4,7 @@ resolver = "3"
 # `crates/*` glob off those folders, and it also hides any glob below them. The oracle is its own
 # workspace in `tools/oracle`, because its legacy mc crates would fail this workspace's deny lints.
 members = [
+  "apps/desktop/src-tauri",
   "crates/*",
   "crates/pipelines/extraction",
   "crates/sources/google-calendar",

@@ -1,0 +1,65 @@
+// Replies of the server routes the desktop reads that openapi.json does not have yet. Each one is
+// parsed with Zod at the edge, so a server change fails loudly here, not as a blank row.
+// When a route lands in openapi.json, its schema here gives way to the generated type.
+import { z } from "zod";
+
+const timestamp = z.iso.datetime({ offset: true });
+
+/** The sources lifefs reads, as `SourceKind` serialises them (kebab-case). */
+export const sourceKind = z.enum(["meet", "slack-huddle", "google-calendar", "mc-legacy"]);
+export type SourceKind = z.infer<typeof sourceKind>;
+
+export const liveCall = z.strictObject({
+  call_id: z.string().min(1),
+  title: z.string(),
+  source: sourceKind,
+  state: z.enum(["detected", "recording", "paused"]),
+  started_at: timestamp,
+  caption_line_count: z.int().nonnegative(),
+});
+export type LiveCall = z.infer<typeof liveCall>;
+
+export const noteState = z.discriminatedUnion("state", [
+  z.strictObject({ state: z.literal("ready"), path: z.string() }),
+  z.strictObject({ state: z.literal("writing") }),
+  z.strictObject({ state: z.literal("too_short") }),
+  z.strictObject({ state: z.literal("summary_failed"), path: z.string(), job_id: z.string() }),
+]);
+export type NoteState = z.infer<typeof noteState>;
+
+export const recentNote = z.strictObject({
+  meeting_id: z.string().min(1),
+  title: z.string(),
+  ended_at: timestamp,
+  note: noteState,
+});
+export type RecentNote = z.infer<typeof recentNote>;
+
+export const sourceConnection = z.enum(["needs_auth", "healthy", "degraded", "paused"]);
+export type SourceConnection = z.infer<typeof sourceConnection>;
+
+export const sourceHealth = z.strictObject({
+  source: sourceKind,
+  connection: sourceConnection,
+  last_synced_at: timestamp.nullable(),
+});
+export type SourceHealth = z.infer<typeof sourceHealth>;
+
+/** The notes settings, with the folder resolved to an absolute path by the server. */
+export const notesSettings = z.strictObject({
+  folder: z.string().min(1),
+  file_name: z.literal("YYYY/MM/yyyy-mm-dd-hhmm-<title>.md"),
+});
+export type NotesSettings = z.infer<typeof notesSettings>;
+
+/** The runner that writes summaries, as `AgentRunner` reports it. */
+export const agentHealth = z.strictObject({
+  runner: z.string().min(1),
+  status: z.enum(["ready", "signed_out", "missing"]),
+  checked_at: timestamp,
+});
+export type AgentHealth = z.infer<typeof agentHealth>;
+
+export const liveCalls = z.array(liveCall);
+export const recentNotes = z.array(recentNote);
+export const sourcesHealth = z.array(sourceHealth);

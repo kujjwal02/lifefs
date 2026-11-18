@@ -1,0 +1,26 @@
+@import "tailwindcss";
+@import "@lifefs/ui/tokens.css";
+
+@source "./";
+
+/* The tray window is transparent; macOS draws its glass behind the page. */
+:root[data-window="tray"] {
+  background: transparent;
+}
+
+/* Glass shows whatever sits behind the menu bar. An 88% surface veil keeps muted text at
+   4.5:1 or better over a white or a black backdrop, in both themes. */
+:root[data-window="tray"] body {
+  background: color-mix(in oklab, var(--surface) 88%, transparent);
+}
+
+/* Desktop windows never show a page scroll bounce or text cursor on chrome. */
+html,
+body {
+  overscroll-behavior: none;
+  cursor: default;
+}
+
+#root {
+  min-height: 100dvh;
+}

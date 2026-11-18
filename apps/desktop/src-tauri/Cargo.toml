@@ -1,0 +1,57 @@
+[package]
+name = "lifefs-desktop"
+description = "The lifefs menu bar app: tray popover, Settings, notifications, updater and the outbox drainer"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lib]
+name = "lifefs_desktop"
+
+[[bin]]
+name = "lifefs-desktop"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = { workspace = true }
+directories = { workspace = true }
+jiff = { workspace = true }
+lifefs-core = { path = "../../../crates/core" }
+lifefs-native-host = { path = "../../../crates/native-host" }
+lifefs-outbox = { path = "../../../crates/outbox" }
+lifefs-settings = { path = "../../../crates/settings", features = ["specta"] }
+reqwest = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true, features = ["raw_value"] }
+specta = { version = "=2.0.0-rc.28", features = ["derive"] }
+specta-typescript = "0.0.15"
+tauri = { workspace = true, features = ["image-png", "macos-private-api"] }
+tauri-plugin-autostart = { workspace = true }
+tauri-plugin-dialog = "2.8"
+tauri-plugin-http = "2.9"
+tauri-plugin-notification = { workspace = true }
+tauri-plugin-opener = { workspace = true }
+tauri-plugin-positioner = { version = "2.4", features = ["tray-icon"] }
+tauri-plugin-single-instance = { workspace = true }
+tauri-plugin-updater = { workspace = true }
+tauri-specta = { version = "=2.0.0-rc.29", features = ["derive", "typescript"] }
+telemetry = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+url = { workspace = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3.6", features = ["apple-native"] }
+lifefs-desktop-macos = { path = "../../../crates/desktop-macos" }
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+keyring = { version = "3.6", features = ["linux-native"] }
+
+[build-dependencies]
+tauri-build = { workspace = true }
+
+[lints]
+workspace = true

@@ -1,0 +1,142 @@
+// Server state for the views, through TanStack Query. Views never copy a reply into local state.
+import type { AsyncState } from "@lifefs/ui";
+import {
+  type QueryClient,
+  type UseQueryResult,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import { createContext, useContext } from "react";
+import { failureMessage, type ServerApi } from "./api";
+import type { LiveCall, SourceKind } from "./schema";
+import { relayStopToTab } from "./stop-relay";
+
+export const ServerApiContext = createContext<ServerApi | null>(null);
+
+function useServerApi(): ServerApi {
+  const api = useContext(ServerApiContext);
+  if (api === null) throw new Error("ServerApiContext: wrap the window in its provider");
+  return api;
+}
+
+/** How often an open window rereads the server. The menu bar icon polls on its own. */
+const REFRESH_MS = 5_000;
+export const RECENT_NOTE_LIMIT = 5;
+
+const keys = {
+  liveCalls: ["calls", "live"],
+  recentNotes: ["notes", "recent"],
+  sourcesHealth: ["sources", "health"],
+  notesSettings: ["settings", "notes"],
+  agentHealth: ["agents", "health"],
+} as const;
+
+export function useLiveCalls() {
+  const api = useServerApi();
+  return useQuery({
+    queryKey: keys.liveCalls,
+    queryFn: ({ signal }) => api.liveCalls(null, signal),
+    refetchInterval: REFRESH_MS,
+  });
+}
+
+export function useRecentNotes() {
+  const api = useServerApi();
+  return useQuery({
+    queryKey: keys.recentNotes,
+    queryFn: ({ signal }) => api.recentNotes({ limit: RECENT_NOTE_LIMIT }, signal),
+    refetchInterval: REFRESH_MS,
+  });
+}
+
+export function useSourcesHealth() {
+  const api = useServerApi();
+  return useQuery({
+    queryKey: keys.sourcesHealth,
+    queryFn: ({ signal }) => api.sourcesHealth(null, signal),
+    refetchInterval: REFRESH_MS,
+  });
+}
+
+export function useNotesSettings() {
+  const api = useServerApi();
+  return useQuery({
+    queryKey: keys.notesSettings,
+    queryFn: ({ signal }) => api.notesSettings(null, signal),
+  });
+}
+
+export function useAgentHealth() {
+  const api = useServerApi();
+  return useQuery({
+    queryKey: keys.agentHealth,
+    queryFn: ({ signal }) => api.agentHealth(null, signal),
+  });
+}
+
+function refresh(client: QueryClient, key: readonly string[]): Promise<void> {
+  return client.invalidateQueries({ queryKey: key });
+}
+
+export function useStopCall() {
+  const api = useServerApi();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (call: LiveCall) => {
+      await api.stopCall({ callId: call.call_id });
+      await relayStopToTab(call);
+    },
+    onSettled: () =>
+      Promise.all([refresh(client, keys.liveCalls), refresh(client, keys.recentNotes)]),
+  });
+}
+
+export function useSetSourcePaused() {
+  const api = useServerApi();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (change: { readonly source: SourceKind; readonly isPaused: boolean }) =>
+      api.setSourcePaused(change),
+    onSettled: () => refresh(client, keys.sourcesHealth),
+  });
+}
+
+export function useRetryJob() {
+  const api = useServerApi();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (jobId: string) => api.retryJob({ jobId }),
+    onSettled: () => refresh(client, keys.recentNotes),
+  });
+}
+
+export function useSetNotesFolder() {
+  const api = useServerApi();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (folder: string) => api.setNotesFolder({ folder }),
+    onSuccess: (saved) => {
+      client.setQueryData(keys.notesSettings, saved);
+    },
+  });
+}
+
+/** Maps a query onto the four states `AsyncView` renders. */
+export function asyncState<T>(
+  query: UseQueryResult<T>,
+  isEmpty: (value: T) => boolean,
+): AsyncState<T> {
+  switch (query.status) {
+    case "pending":
+      return { status: "loading" };
+    case "error":
+      return {
+        status: "error",
+        message: failureMessage(query.error),
+        retry: () => void query.refetch(),
+      };
+    case "success":
+      return isEmpty(query.data) ? { status: "empty" } : { status: "ready", value: query.data };
+  }
+}
