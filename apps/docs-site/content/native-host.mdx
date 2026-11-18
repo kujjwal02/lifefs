@@ -1,0 +1,32 @@
+# Native messaging host
+
+`crates/native-host` (package `lifefs-native-host`) is host mode for the Meet extension. Chrome
+starts the app binary with the extension's origin as its first argument. The desktop checks that
+argument before Tauri starts and calls `run()`.
+
+<ArchitectureView viewId="native-host" />
+
+## Frames
+
+A frame is a 32-bit length in the machine's byte order, then UTF-8 JSON. The host refuses a frame
+over 8 MiB from the extension and sends none over 1 MiB. A frame that is not JSON ends the port.
+
+## Messages
+
+| From the extension | Reply |
+|---|---|
+| `ping` | `pong` |
+| `hello` | `welcome` |
+| `event` with `seq` and `session_id` | `ack` after the outbox commit, or `rejected` when the event can never be stored |
+| `get_appearance` | `appearance`: `system`, `light` or `dark`. `system` when the setting is missing |
+| any other type | none |
+
+An event becomes one observation of source `meet`, with `external_id` `<session_id>:<seq>` and
+`stream_key` `<session_id>`. Its body is `{seq, received_at, event}`. Every event kind is stored,
+so `seq` has no gaps. If the outbox cannot commit, the host stops without an ack. The extension
+reconnects and resends every event it holds unacked, and the outbox drops repeats.
+
+## Run it without Chrome
+
+`examples/host.rs` runs `run()`. `examples/frames.rs` turns JSON lines into frames and back. Point
+`LIFEFS_DATA_DIR` at a scratch folder. `examples/export_types.rs` writes the TypeScript types.

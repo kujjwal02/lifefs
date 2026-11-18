@@ -1,0 +1,35 @@
+//! The desktop app's outbox. Every observation is committed here before its producer is told it
+//! is safe (decision 8), then a drainer uploads it. The native messaging host and the drainer
+//! are different processes and open the same file, so every write takes the database lock up
+//! front.
+
+mod entry;
+mod error;
+mod schema;
+mod store;
+
+pub use entry::{InvalidTransition, OutboxEntry, OutboxEvent, RejectReason};
+pub use error::OutboxError;
+pub use store::{ClaimedUpload, Outbox, PendingUpload};
+
+/// A row's id. Rows keep their order: a lower id was enqueued first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct OutboxId(i64);
+
+impl OutboxId {
+    #[must_use]
+    pub const fn from_row(raw: i64) -> Self {
+        Self(raw)
+    }
+
+    #[must_use]
+    pub const fn as_row(self) -> i64 {
+        self.0
+    }
+}
+
+impl std::fmt::Display for OutboxId {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(formatter)
+    }
+}

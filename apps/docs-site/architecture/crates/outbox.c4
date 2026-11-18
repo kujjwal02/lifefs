@@ -1,0 +1,35 @@
+model {
+  extend lifefs {
+    outbox = module 'outbox' {
+      #crate
+      technology 'Rust, SQLite'
+      description 'The desktop outbox: one SQLite row per observation to upload. A commit comes before any ack to the producer (decision 8). Each row follows the OutboxEntry lifecycle, Pending to Sending to Sent or Rejected, through one pure step.'
+      summary 'Durable upload queue'
+      metadata { cargo 'lifefs-outbox' }
+
+      outbox-entry = module 'Outbox entry' {
+        technology 'Rust'
+        description 'OutboxEntry and OutboxEvent with a pure step. Sending returns to Pending on a transport failure or a restart.'
+        summary 'Row lifecycle'
+      }
+      outbox-store = module 'Outbox store' {
+        technology 'rusqlite'
+        description 'WAL file with synchronous FULL. Every write takes the lock at BEGIN, because the host and the drainer are different processes. A repeat of source and external id stores nothing.'
+        summary 'Commit before return'
+      }
+    }
+  }
+
+  lifefs.check -> lifefs.outbox 'clippy, cargo deny' { #runtime }
+  lifefs.outbox -> lifefs.core 'source kinds'
+  lifefs.outbox.outbox-store -> lifefs.outbox.outbox-entry 'steps each row through' { #runtime }
+}
+
+views {
+  view outbox of lifefs.outbox {
+    title 'Outbox'
+    description 'The outbox file and the row lifecycle its store applies.'
+    include *
+    autoLayout LeftRight
+  }
+}
