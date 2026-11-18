@@ -26,6 +26,9 @@ pub enum CallRejection {
     NotIdleYet,
     #[error("the call ended longer ago than the rejoin window")]
     RejoinWindowClosed,
+    /// The user stopped the call on purpose, so the next join starts a new call.
+    #[error("the user stopped the call, so a rejoin starts a new call")]
+    StoppedByUser,
 }
 
 /// Applies `event` to `current` and returns the state to write. The caller writes it and one
@@ -34,7 +37,8 @@ pub enum CallRejection {
 /// # Errors
 /// Returns [`CallTransitionError`] when the move is missing from
 /// [`CALL_TRANSITIONS`](super::CALL_TRANSITIONS), an idle check comes before
-/// [`IDLE_CALL_END`] has passed, or a rejoin comes after [`REJOIN_WINDOW`].
+/// [`IDLE_CALL_END`] has passed, or a rejoin comes after [`REJOIN_WINDOW`] or after a
+/// `user_stopped` end.
 pub fn step(current: &Call, event: &CallEvent) -> Result<Call, CallTransitionError> {
     let refuse = |reason| CallTransitionError {
         from: current.kind(),
@@ -76,9 +80,12 @@ fn propose(current: &Call, event: &CallEvent) -> Result<Call, CallRejection> {
         CallEvent::UserStopped { at } => end(current, CallEndReason::UserStopped, *at),
         CallEvent::AppRestarted { at } => end(current, CallEndReason::AppRestarted, *at),
         CallEvent::Rejoined { at } => {
-            let Call::Ended { ended_at, .. } = current else {
+            let Call::Ended { reason, ended_at } = current else {
                 return Err(CallRejection::NotInTable);
             };
+            if *reason == CallEndReason::UserStopped {
+                return Err(CallRejection::StoppedByUser);
+            }
             if at.duration_since(*ended_at) > REJOIN_WINDOW {
                 return Err(CallRejection::RejoinWindowClosed);
             }

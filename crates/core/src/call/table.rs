@@ -37,7 +37,9 @@ pub const CALL_TRANSITIONS: &[CallTransitionRule] = &[
     rule(S::Detected, E::AppRestarted, S::Ended),
     rule(S::Recording, E::AppRestarted, S::Ended),
     rule(S::Paused, E::AppRestarted, S::Ended),
-    // A rejoin keeps the call's id, so one meeting stays one call.
+    // A rejoin keeps the call's id, so one meeting stays one call. The table names states, not
+    // end reasons: `step` refuses this move after a `user_stopped` end, and the next join
+    // starts a new call.
     rule(S::Ended, E::Rejoined, S::Detected),
 ];
 
