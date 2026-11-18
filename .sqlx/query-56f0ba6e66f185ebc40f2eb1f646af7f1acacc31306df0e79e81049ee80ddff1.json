@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO note_projections (meeting_id, note_path, known_note_sha256s,\n                                           section_sha256s)\n             VALUES ($1, $2, ARRAY[$3], $4)\n             ON CONFLICT (meeting_id) DO UPDATE SET\n               note_path = EXCLUDED.note_path,\n               known_note_sha256s = CASE\n                 WHEN $3 = ANY(note_projections.known_note_sha256s)\n                   THEN note_projections.known_note_sha256s\n                 ELSE array_append(note_projections.known_note_sha256s, $3) END,\n               section_sha256s = EXCLUDED.section_sha256s,\n               updated_at = now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "56f0ba6e66f185ebc40f2eb1f646af7f1acacc31306df0e79e81049ee80ddff1"
+}
