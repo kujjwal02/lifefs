@@ -14,33 +14,34 @@ members that use it. `just check-arch` writes this page from `cargo metadata` an
 | `base64` | 0.22.1 | MIT OR Apache-2.0 | `lifefs-settings`, `lifefs-store` |
 | `chacha20poly1305` | 0.11.0 | Apache-2.0 OR MIT | `lifefs-settings` |
 | `clap` | 4.6.8 | MIT OR Apache-2.0 | `lifefs-cli`, `lifefs-server`, `lifefs-settings` |
-| `directories` | 6.0.0 | MIT OR Apache-2.0 | `lifefs-cli`, `lifefs-import-mc` |
+| `directories` | 6.0.0 | MIT OR Apache-2.0 | `lifefs-cli`, `lifefs-import-mc`, `lifefs-native-host` |
 | `futures` | 0.3.34 | MIT OR Apache-2.0 | `lifefs-agents` |
 | `getrandom` | 0.3.4 | MIT OR Apache-2.0 | `lifefs-store` |
 | `hkdf` | 0.13.0 | MIT OR Apache-2.0 | `lifefs-settings` |
 | `hmac` | 0.13.0 | MIT OR Apache-2.0 | `lifefs-settings` |
-| `jiff` | 0.2.46 | Unlicense OR MIT | `lifefs-agents`, `lifefs-cli`, `lifefs-core`, `lifefs-huddle-captions`, `lifefs-import-mc`, `lifefs-server`, `lifefs-settings`, `lifefs-store`, `lifefs-telemetry` |
+| `jiff` | 0.2.46 | Unlicense OR MIT | `lifefs-agents`, `lifefs-cli`, `lifefs-core`, `lifefs-huddle-captions`, `lifefs-import-mc`, `lifefs-native-host`, `lifefs-outbox`, `lifefs-server`, `lifefs-settings`, `lifefs-source-meet`, `lifefs-source-slack-huddle`, `lifefs-store`, `lifefs-telemetry` |
 | `objc2` | 0.6.5 | MIT | `lifefs-huddle-captions` |
 | `objc2-app-kit` | 0.3.2 | Zlib OR Apache-2.0 OR MIT | `lifefs-huddle-captions` |
 | `objc2-application-services` | 0.3.2 | Zlib OR Apache-2.0 OR MIT | `lifefs-huddle-captions` |
 | `objc2-core-foundation` | 0.3.2 | Zlib OR Apache-2.0 OR MIT | `lifefs-huddle-captions` |
 | `objc2-foundation` | 0.3.2 | MIT | `lifefs-huddle-captions` |
-| `rusqlite` | 0.42.0 | MIT | `lifefs-import-mc` |
+| `rusqlite` | 0.42.0 | MIT | `lifefs-import-mc`, `lifefs-outbox` |
 | `schemars` | 1.2.3 | MIT | `lifefs-agents`, `lifefs-core`, `lifefs-settings` |
-| `serde` | 1.0.229 | MIT OR Apache-2.0 | `lifefs-agents`, `lifefs-core`, `lifefs-huddle-captions`, `lifefs-import-mc`, `lifefs-server`, `lifefs-settings`, `lifefs-telemetry` |
-| `serde_json` | 1.0.154 | MIT OR Apache-2.0 | `lifefs-agents`, `lifefs-huddle-captions`, `lifefs-import-mc`, `lifefs-server`, `lifefs-settings`, `lifefs-store`, `lifefs-store-import-mc`, `lifefs-telemetry` |
-| `serde_path_to_error` | 0.1.20 | MIT OR Apache-2.0 | `lifefs-agents`, `lifefs-import-mc`, `lifefs-server`, `lifefs-settings` |
+| `serde` | 1.0.229 | MIT OR Apache-2.0 | `lifefs-agents`, `lifefs-core`, `lifefs-huddle-captions`, `lifefs-import-mc`, `lifefs-native-host`, `lifefs-server`, `lifefs-settings`, `lifefs-source-meet`, `lifefs-source-slack-huddle`, `lifefs-telemetry` |
+| `serde_json` | 1.0.154 | MIT OR Apache-2.0 | `lifefs-agents`, `lifefs-huddle-captions`, `lifefs-import-mc`, `lifefs-native-host`, `lifefs-outbox`, `lifefs-server`, `lifefs-settings`, `lifefs-source-meet`, `lifefs-source-slack-huddle`, `lifefs-store`, `lifefs-store-import-mc`, `lifefs-telemetry` |
+| `serde_path_to_error` | 0.1.20 | MIT OR Apache-2.0 | `lifefs-agents`, `lifefs-import-mc`, `lifefs-server`, `lifefs-settings`, `lifefs-source-meet`, `lifefs-source-slack-huddle` |
 | `sha2` | 0.11.1 | MIT OR Apache-2.0 | `lifefs-huddle-captions`, `lifefs-import-mc`, `lifefs-settings`, `lifefs-store`, `lifefs-telemetry` |
 | `sqlx` | 0.9.1 | MIT OR Apache-2.0 | `lifefs-server`, `lifefs-store`, `lifefs-store-import-mc` |
 | `strum` | 0.28.0 | MIT | `lifefs-core`, `lifefs-import-mc` |
 | `tempfile` | 3.27.0 | MIT OR Apache-2.0 | `lifefs-agents`, `lifefs-settings` |
-| `thiserror` | 2.0.21 | MIT OR Apache-2.0 | `lifefs-agents`, `lifefs-cli`, `lifefs-core`, `lifefs-huddle-captions`, `lifefs-import-mc`, `lifefs-server`, `lifefs-settings`, `lifefs-store`, `lifefs-store-import-mc`, `lifefs-telemetry` |
+| `thiserror` | 2.0.21 | MIT OR Apache-2.0 | `lifefs-agents`, `lifefs-cli`, `lifefs-core`, `lifefs-huddle-captions`, `lifefs-import-mc`, `lifefs-native-host`, `lifefs-outbox`, `lifefs-server`, `lifefs-settings`, `lifefs-source-meet`, `lifefs-source-slack-huddle`, `lifefs-store`, `lifefs-store-import-mc`, `lifefs-telemetry` |
 | `time` | 0.3.55 | MIT OR Apache-2.0 | `lifefs-store`, `lifefs-store-import-mc` |
 | `tokio` | 1.54.1 | MIT | `lifefs-agents`, `lifefs-cli`, `lifefs-import-mc`, `lifefs-server`, `lifefs-settings`, `lifefs-store`, `lifefs-store-import-mc` |
 | `tokio-util` | 0.7.20 | MIT | `lifefs-agents`, `lifefs-server` |
 | `toml` | 1.2.1+spec-1.1.0 | MIT OR Apache-2.0 | `lifefs-huddle-captions`, `lifefs-import-mc`, `lifefs-server`, `lifefs-settings` |
-| `tracing` | 0.1.44 | MIT | `lifefs-agents`, `lifefs-cli`, `lifefs-huddle-captions`, `lifefs-server`, `lifefs-telemetry` |
+| `tracing` | 0.1.44 | MIT | `lifefs-agents`, `lifefs-cli`, `lifefs-huddle-captions`, `lifefs-native-host`, `lifefs-server`, `lifefs-telemetry` |
 | `tracing-subscriber` | 0.3.23 | MIT | `lifefs-huddle-captions`, `lifefs-telemetry` |
+| `ts-rs` | 12.0.1 | MIT | `lifefs-native-host` |
 | `url` | 2.5.8 | MIT OR Apache-2.0 | `lifefs-cli`, `lifefs-import-mc`, `lifefs-server`, `lifefs-settings` |
 | `utoipa` | 6.0.0 | MIT OR Apache-2.0 | `lifefs-server` |
 | `utoipa-axum` | 0.3.0 | MIT OR Apache-2.0 | `lifefs-server` |
