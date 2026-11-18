@@ -1,0 +1,102 @@
+//! Extraction runs in the store: one append-only row per run, with the prompt version.
+
+use jiff::Timestamp;
+use lifefs_core::{InputRevision, MeetingId};
+use lifefs_store::{ExtractionBody, NewExtraction, Store};
+
+use crate::{Extraction, ExtractionOutcome, ExtractionRun};
+
+/// A stored extraction run, read back.
+#[derive(Debug, Clone)]
+pub struct StoredExtraction {
+    pub id: i64,
+    pub input_revision: InputRevision,
+    pub prompt_version: String,
+    pub runner: String,
+    pub model: String,
+    pub repair_turns: u8,
+    pub recorded_at: Timestamp,
+    pub outcome: StoredOutcome,
+}
+
+#[derive(Debug, Clone)]
+pub enum StoredOutcome {
+    Complete(Extraction),
+    /// The failure code, such as `truncated` or `sign_in`.
+    Partial {
+        failure_code: String,
+    },
+    Empty,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum StoredExtractionError {
+    #[error(transparent)]
+    Store(#[from] lifefs_store::Error),
+    /// The stored notes do not match this crate's `Extraction`: the schema changed.
+    #[error("stored extraction {id} does not match the extraction shape")]
+    Shape { id: i64 },
+}
+
+/// Records `run` for `meeting`, read at `input_revision`. Returns the row id.
+///
+/// # Errors
+/// Returns [`StoredExtractionError::Store`] when the meeting does not exist or the write fails.
+pub async fn save(
+    store: &Store,
+    meeting: MeetingId,
+    input_revision: InputRevision,
+    run: &ExtractionRun,
+) -> Result<i64, StoredExtractionError> {
+    let body = match &run.outcome {
+        ExtractionOutcome::Complete(extraction) => ExtractionBody::Complete(
+            serde_json::to_value(extraction).map_err(lifefs_store::Error::Json)?,
+        ),
+        ExtractionOutcome::Partial(failure) => ExtractionBody::Partial {
+            failure_code: failure.code().to_owned(),
+        },
+        ExtractionOutcome::Empty => ExtractionBody::Empty,
+    };
+    let new = NewExtraction {
+        meeting_id: meeting,
+        input_revision,
+        prompt_version: run.prompt_version.to_owned(),
+        runner: run.runner.as_str().to_owned(),
+        model: run.model.clone(),
+        repair_turns: run.repair_turns,
+        body,
+    };
+    Ok(store.add_extraction(&new).await?)
+}
+
+/// The newest extraction run of `meeting`, or `None` when it has none.
+///
+/// # Errors
+/// Returns [`StoredExtractionError::Shape`] when the stored notes no longer parse, and
+/// [`StoredExtractionError::Store`] when the read fails.
+pub async fn latest(
+    store: &Store,
+    meeting: MeetingId,
+) -> Result<Option<StoredExtraction>, StoredExtractionError> {
+    let Some(record) = store.latest_extraction(meeting).await? else {
+        return Ok(None);
+    };
+    let outcome = match record.body {
+        ExtractionBody::Complete(document) => StoredOutcome::Complete(
+            serde_json::from_value(document)
+                .map_err(|_| StoredExtractionError::Shape { id: record.id })?,
+        ),
+        ExtractionBody::Partial { failure_code } => StoredOutcome::Partial { failure_code },
+        ExtractionBody::Empty => StoredOutcome::Empty,
+    };
+    Ok(Some(StoredExtraction {
+        id: record.id,
+        input_revision: record.input_revision,
+        prompt_version: record.prompt_version,
+        runner: record.runner,
+        model: record.model,
+        repair_turns: record.repair_turns,
+        recorded_at: record.recorded_at,
+        outcome,
+    }))
+}

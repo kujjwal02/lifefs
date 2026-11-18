@@ -5,6 +5,7 @@ resolver = "3"
 # workspace in `tools/oracle`, because its legacy mc crates would fail this workspace's deny lints.
 members = [
   "crates/*",
+  "crates/pipelines/extraction",
   "crates/sources/google-calendar",
   "crates/sources/meet",
   "crates/sources/slack-huddle",
