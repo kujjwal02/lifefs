@@ -6,6 +6,7 @@ import? 'just/docs.just'
 import 'just/dev.just'
 import 'just/mc.just'
 import 'just/db.just'
+import 'just/vm.just'
 
 default:
     @just --list
