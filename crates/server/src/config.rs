@@ -12,6 +12,9 @@
 //!
 //! [worker]
 //! poll_interval_ms = 2000
+//!
+//! [calls]                       # optional
+//! idle_sweep_interval_ms = 30000
 //! ```
 
 use std::net::SocketAddr;
@@ -22,6 +25,9 @@ use serde::Deserialize;
 
 const MIN_POLL_INTERVAL_MS: u64 = 100;
 const MAX_POLL_INTERVAL_MS: u64 = 60_000;
+const DEFAULT_IDLE_SWEEP_INTERVAL_MS: u64 = 30_000;
+const MIN_IDLE_SWEEP_INTERVAL_MS: u64 = 1_000;
+const MAX_IDLE_SWEEP_INTERVAL_MS: u64 = 300_000;
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -32,6 +38,8 @@ pub struct ServerConfig {
     pub secrets_key_path: PathBuf,
     pub logs: LogsConfig,
     pub worker: WorkerConfig,
+    #[serde(default)]
+    pub calls: CallsConfig,
 }
 
 /// The Postgres URL. `Debug` masks its password, so a logged or printed config leaks no secret.
@@ -72,6 +80,21 @@ pub enum LogsConfig {
 pub struct WorkerConfig {
     /// How long the worker sleeps when no job is due.
     pub poll_interval_ms: u64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CallsConfig {
+    /// How often the sweeper looks for calls idle for 5 min. An idle end lands up to this late.
+    pub idle_sweep_interval_ms: u64,
+}
+
+impl Default for CallsConfig {
+    fn default() -> Self {
+        Self {
+            idle_sweep_interval_ms: DEFAULT_IDLE_SWEEP_INTERVAL_MS,
+        }
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -159,6 +182,15 @@ impl ServerConfig {
             return Err(ConfigError::Invalid {
                 field: "worker.poll_interval_ms",
                 reason: format!("must be {MIN_POLL_INTERVAL_MS} to {MAX_POLL_INTERVAL_MS}"),
+            });
+        }
+        let sweep_ms = self.calls.idle_sweep_interval_ms;
+        if !(MIN_IDLE_SWEEP_INTERVAL_MS..=MAX_IDLE_SWEEP_INTERVAL_MS).contains(&sweep_ms) {
+            return Err(ConfigError::Invalid {
+                field: "calls.idle_sweep_interval_ms",
+                reason: format!(
+                    "must be {MIN_IDLE_SWEEP_INTERVAL_MS} to {MAX_IDLE_SWEEP_INTERVAL_MS}"
+                ),
             });
         }
         Ok(())

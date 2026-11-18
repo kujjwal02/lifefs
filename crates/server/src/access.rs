@@ -16,7 +16,17 @@ pub enum ApiRoute {
     Health,
     PutObservation,
     Search,
+    LiveCalls,
+    RecentCalls,
+    CallTransitions,
+    StopCall,
+    SourceConnections,
+    PutReaderState,
+    GetReaderState,
 }
+
+/// The desktop's tray and inspector read with its device token; agents read too.
+const DEVICE_OR_READER: &[TokenScope] = &[TokenScope::Device, TokenScope::AgentRead];
 
 const EVERY_SCOPE: &[TokenScope] = &[
     TokenScope::Device,
@@ -30,8 +40,15 @@ impl ApiRoute {
     #[must_use]
     pub const fn method(self) -> &'static str {
         match self {
-            Self::Health | Self::Search => "GET",
-            Self::PutObservation => "PUT",
+            Self::Health
+            | Self::Search
+            | Self::LiveCalls
+            | Self::RecentCalls
+            | Self::CallTransitions
+            | Self::SourceConnections
+            | Self::GetReaderState => "GET",
+            Self::PutObservation | Self::PutReaderState => "PUT",
+            Self::StopCall => "POST",
         }
     }
 
@@ -42,6 +59,12 @@ impl ApiRoute {
             Self::Health => "/health",
             Self::PutObservation => "/observations/{source}/{external_id}",
             Self::Search => "/search",
+            Self::LiveCalls => "/calls/live",
+            Self::RecentCalls => "/calls/recent",
+            Self::CallTransitions => "/calls/{call_id}/transitions",
+            Self::StopCall => "/calls/{call_id}/stop",
+            Self::SourceConnections => "/sources",
+            Self::PutReaderState | Self::GetReaderState => "/sources/{source}/reader-state",
         }
     }
 
@@ -50,8 +73,14 @@ impl ApiRoute {
     pub const fn accepts(self) -> &'static [TokenScope] {
         match self {
             Self::Health => EVERY_SCOPE,
-            Self::PutObservation => &[TokenScope::Device],
+            Self::PutObservation | Self::StopCall | Self::PutReaderState | Self::GetReaderState => {
+                &[TokenScope::Device]
+            }
             Self::Search => &[TokenScope::AgentRead],
+            Self::LiveCalls
+            | Self::RecentCalls
+            | Self::CallTransitions
+            | Self::SourceConnections => DEVICE_OR_READER,
         }
     }
 

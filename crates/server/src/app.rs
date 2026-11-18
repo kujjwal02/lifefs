@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use axum::{Extension, Router, middleware};
 use jiff::Timestamp;
+use lifefs_core::PipelineVersion;
 use utoipa::openapi::security::{HttpAuthScheme, HttpBuilder, SecurityScheme};
 use utoipa::{Modify, OpenApi};
 use utoipa_axum::router::OpenApiRouter;
@@ -11,14 +12,18 @@ use utoipa_axum::routes;
 
 use crate::access::ApiRoute;
 use crate::api_error::{ApiError, ErrorCode};
+use crate::call_port::CallStore;
 use crate::guard::guard;
-use crate::routes::{health, observations, search};
+use crate::routes::{calls, health, observations, search, sources};
 use crate::store_port::ServerStore;
 
 /// What every handler shares.
 #[derive(Clone)]
 pub struct AppState {
     pub store: Arc<dyn ServerStore>,
+    pub calls: Arc<dyn CallStore>,
+    /// Recorded on the meeting a call's end creates.
+    pub pipeline_version: PipelineVersion,
     pub started_at: Timestamp,
 }
 
@@ -73,6 +78,41 @@ fn api_routes() -> OpenApiRouter<AppState> {
             OpenApiRouter::new()
                 .routes(routes!(search::search))
                 .route_layer(guarded(ApiRoute::Search)),
+        )
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(calls::live_calls))
+                .route_layer(guarded(ApiRoute::LiveCalls)),
+        )
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(calls::recent_calls))
+                .route_layer(guarded(ApiRoute::RecentCalls)),
+        )
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(calls::call_transitions))
+                .route_layer(guarded(ApiRoute::CallTransitions)),
+        )
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(calls::stop_call))
+                .route_layer(guarded(ApiRoute::StopCall)),
+        )
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(sources::source_connections))
+                .route_layer(guarded(ApiRoute::SourceConnections)),
+        )
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(sources::put_reader_state))
+                .route_layer(guarded(ApiRoute::PutReaderState)),
+        )
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(sources::get_reader_state))
+                .route_layer(guarded(ApiRoute::GetReaderState)),
         )
 }
 

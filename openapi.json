@@ -10,6 +10,326 @@
     "version": "0.0.0"
   },
   "paths": {
+    "/calls/live": {
+      "get": {
+        "tags": ["calls"],
+        "summary": "Calls that have not ended, newest first.",
+        "operationId": "live_calls",
+        "responses": {
+          "200": {
+            "description": "Open calls",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CallView"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token's scopes do not open this route",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/calls/recent": {
+      "get": {
+        "tags": ["calls"],
+        "summary": "The newest calls with how far each note got.",
+        "operationId": "recent_calls",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Most calls, 1 to 100. Default 5, the tray's Last notes.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Newest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RecentCallView"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token's scopes do not open this route",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The limit is outside 1 to 100",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/calls/{call_id}/stop": {
+      "post": {
+        "tags": ["calls"],
+        "summary": "The tray's Stop: ends the call with `user_stopped`. The note follows from its jobs. A later\nsession of the same meeting opens a new call.",
+        "operationId": "stop_call",
+        "parameters": [
+          {
+            "name": "call_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The ended call",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token's scopes do not open this route",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No call has this id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The call already ended",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "call_id is not a UUID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/calls/{call_id}/transitions": {
+      "get": {
+        "tags": ["calls"],
+        "summary": "Every state change of one call, oldest first.",
+        "operationId": "call_transitions",
+        "parameters": [
+          {
+            "name": "call_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Oldest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CallTransitionView"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token's scopes do not open this route",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No call has this id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "call_id is not a UUID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/health": {
       "get": {
         "tags": ["health"],
@@ -253,6 +573,224 @@
           }
         ]
       }
+    },
+    "/sources": {
+      "get": {
+        "tags": ["sources"],
+        "summary": "Every source connection, by source kind and account.",
+        "operationId": "source_connections",
+        "responses": {
+          "200": {
+            "description": "By source",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SourceConnectionView"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token's scopes do not open this route",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/sources/{source}/reader-state": {
+      "get": {
+        "tags": ["sources"],
+        "summary": "The reader state the source stored last.",
+        "operationId": "get_reader_state",
+        "parameters": [
+          {
+            "name": "source",
+            "in": "path",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": ["meet", "slack-huddle", "google-calendar", "mc-legacy"]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The stored JSON object",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token's scopes do not open this route",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The source stored none",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The source keeps no reader state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": ["sources"],
+        "summary": "Store the reader state the source resumes from after a restart, replacing the last one.\nThe server keeps the JSON object as sent and never reads inside it.",
+        "operationId": "put_reader_state",
+        "parameters": [
+          {
+            "name": "source",
+            "in": "path",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": ["meet", "slack-huddle", "google-calendar", "mc-legacy"]
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Stored"
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token's scopes do not open this route",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The source keeps no reader state, or the body is not a JSON object",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -270,6 +808,219 @@
             "description": "A sentence a client can show as is."
           }
         }
+      },
+      "AuthProblemView": {
+        "type": "string",
+        "description": "Why a connection needs a sign-in.",
+        "enum": ["not_signed_in", "revoked", "missing_scope", "client_refused"]
+      },
+      "CallStatus": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "A source reported the call open; no caption or roster line yet.",
+            "required": ["last_heard_at", "state"],
+            "properties": {
+              "last_heard_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "state": {
+                "type": "string",
+                "enum": ["detected"]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["last_heard_at", "state"],
+            "properties": {
+              "last_heard_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "state": {
+                "type": "string",
+                "enum": ["recording"]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Paused from the extension popup.",
+            "required": ["last_heard_at", "state"],
+            "properties": {
+              "last_heard_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "state": {
+                "type": "string",
+                "enum": ["paused"]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["reason", "ended_at", "state"],
+            "properties": {
+              "ended_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "reason": {
+                "type": "string",
+                "enum": [
+                  "left",
+                  "tab_closed",
+                  "kicked",
+                  "page_unload",
+                  "window_closed",
+                  "idle",
+                  "user_stopped",
+                  "app_restarted"
+                ]
+              },
+              "state": {
+                "type": "string",
+                "enum": ["ended"]
+              }
+            }
+          }
+        ],
+        "description": "Where a call is: core's `Call`, tagged by `state`."
+      },
+      "CallTransitionView": {
+        "type": "object",
+        "required": ["at", "from", "to", "cause", "event"],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "cause": {
+            "type": "string",
+            "enum": [
+              "heard",
+              "pause_requested",
+              "resume_requested",
+              "source_ended",
+              "idle_checked",
+              "user_stopped",
+              "app_restarted",
+              "rejoined"
+            ]
+          },
+          "event": {
+            "type": "object",
+            "description": "Core's `CallEvent` as stored. Holds times and closed codes, no content."
+          },
+          "from": {
+            "type": "string",
+            "enum": ["detected", "recording", "paused", "ended"]
+          },
+          "observation_id": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "The observation that caused it. Absent for the idle sweep, Stop and a restart."
+          },
+          "to": {
+            "type": "string",
+            "enum": ["detected", "recording", "paused", "ended"]
+          }
+        }
+      },
+      "CallView": {
+        "type": "object",
+        "required": ["id", "source", "status", "started_at", "updated_at", "observation_count"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "observation_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Observations stored for the call across its sessions.",
+            "minimum": 0
+          },
+          "source": {
+            "type": "string",
+            "enum": ["meet", "slack-huddle", "google-calendar", "mc-legacy"]
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "$ref": "#/components/schemas/CallStatus"
+          },
+          "title": {
+            "type": ["string", "null"],
+            "description": "The Meet title or the huddle channel. Absent when the source gave none."
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ConnectionStatus": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": ["problem", "state"],
+            "properties": {
+              "problem": {
+                "$ref": "#/components/schemas/AuthProblemView"
+              },
+              "state": {
+                "type": "string",
+                "enum": ["needs_auth"]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["state"],
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": ["healthy"]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The last `failures` pulls in a row failed.",
+            "required": ["failures", "fault", "state"],
+            "properties": {
+              "failures": {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 0
+              },
+              "fault": {
+                "$ref": "#/components/schemas/PullFaultView"
+              },
+              "state": {
+                "type": "string",
+                "enum": ["degraded"]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["state"],
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": ["paused"]
+              }
+            }
+          }
+        ],
+        "description": "The source SDK's `ConnectionState`, tagged by `state`."
       },
       "DatabaseReach": {
         "type": "string",
@@ -308,6 +1059,11 @@
           }
         }
       },
+      "NoteState": {
+        "type": "string",
+        "description": "How far a call's note got.",
+        "enum": ["call_open", "writing", "ready", "failed"]
+      },
       "ObservationReceipt": {
         "type": "object",
         "required": ["observation_id", "outcome"],
@@ -341,6 +1097,28 @@
           }
         },
         "additionalProperties": false
+      },
+      "PullFaultView": {
+        "type": "string",
+        "description": "A pull failure that clears by itself.",
+        "enum": ["network", "rate_limited", "service", "unreadable"]
+      },
+      "RecentCallView": {
+        "type": "object",
+        "required": ["call", "note"],
+        "properties": {
+          "call": {
+            "$ref": "#/components/schemas/CallView"
+          },
+          "meeting_id": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "The meeting made when the call first ended."
+          },
+          "note": {
+            "$ref": "#/components/schemas/NoteState"
+          }
+        }
       },
       "SearchHitView": {
         "type": "object",
@@ -445,6 +1223,28 @@
           }
         ],
         "description": "What a hit matched."
+      },
+      "SourceConnectionView": {
+        "type": "object",
+        "required": ["source", "account", "status"],
+        "properties": {
+          "account": {
+            "type": "string",
+            "description": "The account, such as a calendar's email; empty for a source with one connection."
+          },
+          "last_success_at": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "When a pull last finished. Absent before the first one."
+          },
+          "source": {
+            "type": "string",
+            "enum": ["meet", "slack-huddle", "google-calendar", "mc-legacy"]
+          },
+          "status": {
+            "$ref": "#/components/schemas/ConnectionStatus"
+          }
+        }
       },
       "WriteOutcome": {
         "type": "string",

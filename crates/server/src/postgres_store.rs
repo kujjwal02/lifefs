@@ -44,7 +44,6 @@ fn classify(error: Error) -> StoreError {
         | Error::MeetingNotFound(_)
         | Error::CallNotFound(_)
         | Error::CallTransition(_)
-        | Error::SourceConnectionTransition(_)
         | Error::StoredVariant(_)
         | Error::StoredPipelineVersion(_)
         | Error::Corrupt { .. }

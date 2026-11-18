@@ -1335,6 +1335,7 @@ dependencies = [
  "lifefs-store-import-mc",
  "lifefs-telemetry",
  "open",
+ "serde_json",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
@@ -1447,6 +1448,9 @@ dependencies = [
  "jiff",
  "lifefs-core",
  "lifefs-settings",
+ "lifefs-source-meet",
+ "lifefs-source-sdk",
+ "lifefs-source-slack-huddle",
  "lifefs-store",
  "lifefs-telemetry",
  "serde",
@@ -1461,6 +1465,7 @@ dependencies = [
  "url",
  "utoipa",
  "utoipa-axum",
+ "uuid",
 ]
 
 [[package]]

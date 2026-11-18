@@ -15,6 +15,7 @@ jiff = { workspace = true }
 lifefs-core = { path = "../core" }
 lifefs-settings = { path = "../settings" }
 lifefs-source-meet = { path = "../sources/meet" }
+lifefs-source-sdk = { path = "../source-sdk" }
 lifefs-source-slack-huddle = { path = "../sources/slack-huddle" }
 lifefs-store = { path = "../store" }
 serde = { workspace = true }
