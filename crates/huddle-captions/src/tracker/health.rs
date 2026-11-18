@@ -2,7 +2,7 @@
 
 use std::time::{Duration, Instant};
 
-use crate::slack_huddle::HuddleHealth;
+use crate::line::HuddleHealth;
 
 use super::panel::Panel;
 use super::{ListMatch, WindowSight};

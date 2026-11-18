@@ -1,23 +1,23 @@
 //! The OS-free half of a huddle: caption bookkeeping, the caption panel's state and the health
 //! verdict. An OS reader turns what it sees into the plain observations here and passes the time
-//! in. The tracker writes the huddle log and returns health changes for the watcher to report.
+//! in. The tracker collects the lines to send and returns health changes for the watcher to report.
 
+mod buffer;
 mod captions;
 mod health;
 mod panel;
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Instant;
 
+use crate::line::{self as huddle_line, HuddleLine};
 use jiff::Timestamp;
-use crate::slack_huddle::{self, LogLine};
 
+use self::buffer::LineBuffer;
 pub(crate) use self::health::HealthChange;
-use crate::Notice;
-use crate::log::HuddleLog;
 use crate::profile::LayoutProfile;
+use crate::state::HuddleId;
 
 /// One reading of the clock, so every check in a step sees the same time.
 #[derive(Debug, Clone, Copy)]
@@ -95,7 +95,8 @@ pub(crate) struct WindowTitle {
 }
 
 pub(crate) struct HuddleTracker {
-    log: HuddleLog,
+    huddle_id: HuddleId,
+    buffer: LineBuffer,
     slack_version: String,
     profile: Option<Rc<LayoutProfile>>,
     panel: panel::Panel,
@@ -103,54 +104,56 @@ pub(crate) struct HuddleTracker {
     /// The list was found since the last row read, so every row is read, not just the last few.
     unread_list: Option<ListFind>,
     judge: health::Judge,
-    /// A log that cannot be written fails again every poll; one notification is enough.
-    has_reported_log_error: bool,
 }
 
 impl HuddleTracker {
-    /// Creates the huddle's log and writes its first line.
+    /// Begins tracking a huddle. A new huddle gets its `started` line first; a resumed one was
+    /// started in an earlier run, so it gets none.
     pub(crate) fn start(
-        log_dir: &Path,
+        huddle_id: HuddleId,
+        is_resumed: bool,
         moment: Moment,
         slack_version: String,
         profile: Option<Rc<LayoutProfile>>,
         window_title: WindowTitle,
-    ) -> std::io::Result<Self> {
-        let mut log = HuddleLog::create(log_dir, moment.seen_at)?;
-        log.append(&LogLine::Started {
-            schema: slack_huddle::SCHEMA,
-            seen_at: moment.seen_at,
-            slack_version: slack_version.clone(),
-            layout_profile: profile_id(profile.as_deref()).to_owned(),
-            window_title: window_title.title,
-            channel: window_title.channel,
-            workspace: window_title.workspace,
-        })?;
-        Ok(Self {
-            log,
+    ) -> Self {
+        let mut buffer = LineBuffer::default();
+        if !is_resumed {
+            buffer.append(HuddleLine::Started {
+                schema: huddle_line::SCHEMA,
+                seen_at: moment.seen_at,
+                slack_version: slack_version.clone(),
+                layout_profile: profile_id(profile.as_deref()).to_owned(),
+                window_title: window_title.title,
+                channel: window_title.channel,
+                workspace: window_title.workspace,
+            });
+        }
+        Self {
+            huddle_id,
+            buffer,
             slack_version,
             profile,
             panel: panel::Panel::default(),
             book: captions::Book::default(),
             unread_list: None,
             judge: health::Judge::new(moment.instant),
-            has_reported_log_error: false,
-        })
+        }
     }
 
-    pub(crate) fn log_path(&self) -> &Path {
-        self.log.path()
+    pub(crate) fn huddle_id(&self) -> &HuddleId {
+        &self.huddle_id
     }
 
-    pub(crate) fn set_recording_stopped(
-        &mut self,
-        is_stopped: bool,
-        seen_at: Timestamp,
-    ) -> std::io::Result<()> {
-        if self.log.set_recording_stopped(is_stopped, seen_at)? {
+    /// The lines produced since the last call, oldest first.
+    pub(crate) fn take_lines(&mut self) -> Vec<HuddleLine> {
+        self.buffer.take()
+    }
+
+    pub(crate) fn set_recording_stopped(&mut self, is_stopped: bool, seen_at: Timestamp) {
+        if self.buffer.set_recording_stopped(is_stopped, seen_at) {
             self.book.cut_live_overlay();
         }
-        Ok(())
     }
 
     pub(crate) fn profile(&self) -> Option<Rc<LayoutProfile>> {
@@ -161,52 +164,26 @@ impl HuddleTracker {
         profile_id(self.profile.as_deref())
     }
 
-    pub(crate) fn report_log_error(
-        &mut self,
-        notify: &mut impl FnMut(Notice),
-        error: &std::io::Error,
-    ) {
-        tracing::error!(
-            file.path = %self.log.path().display(),
-            exception.message = %error,
-            "could not write the huddle log"
-        );
-        if !std::mem::replace(&mut self.has_reported_log_error, true) {
-            notify(Notice::Problem {
-                message: format!("could not write the huddle log: {error}"),
-            });
-        }
-    }
-
     /// A layout profile matched. The first match after the start is logged; the tracker keeps
     /// that one. A late match means the window's tree was still being built at the start.
-    pub(crate) fn saw_profile(
-        &mut self,
-        profile: Rc<LayoutProfile>,
-        seen_at: Timestamp,
-    ) -> std::io::Result<()> {
+    pub(crate) fn saw_profile(&mut self, profile: Rc<LayoutProfile>, seen_at: Timestamp) {
         if self.profile.is_some() {
-            return Ok(());
+            return;
         }
         tracing::info!(
             slack.layout_profile = profile.id,
             "Slack huddle layout matched"
         );
-        self.log.append(&LogLine::LayoutProfile {
+        self.buffer.append(HuddleLine::LayoutProfile {
             seen_at,
             layout_profile: profile.id.clone(),
-        })?;
+        });
         self.profile = Some(profile);
-        Ok(())
     }
 
     /// Takes the participant tiles by Slack user id.
-    pub(crate) fn saw_tiles(
-        &mut self,
-        tiles: BTreeMap<String, Tile>,
-        seen_at: Timestamp,
-    ) -> std::io::Result<()> {
-        self.book.saw_tiles(&mut self.log, tiles, seen_at)
+    pub(crate) fn saw_tiles(&mut self, tiles: BTreeMap<String, Tile>, seen_at: Timestamp) {
+        self.book.saw_tiles(&mut self.buffer, tiles, seen_at);
     }
 
     /// Caption rows and overlay lines logged so far.
@@ -244,8 +221,9 @@ impl HuddleTracker {
         self.panel.count_press(now);
     }
 
-    pub(crate) fn captions_tab_pressed(&mut self, seen_at: Timestamp) -> std::io::Result<()> {
-        self.log.append(&LogLine::CaptionsTabPressed { seen_at })
+    pub(crate) fn captions_tab_pressed(&mut self, seen_at: Timestamp) {
+        self.buffer
+            .append(HuddleLine::CaptionsTabPressed { seen_at });
     }
 
     /// Works out the health from one walk of the window.
@@ -253,7 +231,7 @@ impl HuddleTracker {
         &mut self,
         sight: WindowSight,
         moment: Moment,
-    ) -> std::io::Result<Option<HealthChange>> {
+    ) -> Option<HealthChange> {
         let Some(profile) = &self.profile else {
             return self.saw_unreadable_window(moment);
         };
@@ -270,10 +248,7 @@ impl HuddleTracker {
 
     /// Works out the health when no layout profile matches the window, so nothing could be read.
     /// The huddle is broken once the captions grace has passed.
-    pub(crate) fn saw_unreadable_window(
-        &mut self,
-        moment: Moment,
-    ) -> std::io::Result<Option<HealthChange>> {
+    pub(crate) fn saw_unreadable_window(&mut self, moment: Moment) -> Option<HealthChange> {
         let verdict = self
             .judge
             .no_profile_verdict(&self.slack_version, moment.instant);
@@ -281,10 +256,7 @@ impl HuddleTracker {
     }
 
     /// Works out the health while the user has closed the huddle window and the huddle goes on.
-    pub(crate) fn saw_window_closed(
-        &mut self,
-        moment: Moment,
-    ) -> std::io::Result<Option<HealthChange>> {
+    pub(crate) fn saw_window_closed(&mut self, moment: Moment) -> Option<HealthChange> {
         let verdict = health::closed_window_verdict(&self.panel, moment.instant);
         self.set_health(verdict, moment)
     }
@@ -296,38 +268,29 @@ impl HuddleTracker {
         row_ids: &[Option<String>],
         read_row: impl FnMut(usize) -> RowSight,
         seen_at: Timestamp,
-    ) -> std::io::Result<()> {
+    ) {
         let found = self.unread_list.take();
         self.book
-            .saw_rows(&mut self.log, row_ids, found, read_row, seen_at)
+            .saw_rows(&mut self.buffer, row_ids, found, read_row, seen_at);
     }
 
     /// Takes the overlay's lines, oldest first. No lines means the overlay is gone or empty.
-    pub(crate) fn saw_overlay(
-        &mut self,
-        lines: &[Caption],
-        seen_at: Timestamp,
-    ) -> std::io::Result<()> {
-        self.book.saw_overlay(&mut self.log, lines, seen_at)
+    pub(crate) fn saw_overlay(&mut self, lines: &[Caption], seen_at: Timestamp) {
+        self.book.saw_overlay(&mut self.buffer, lines, seen_at);
     }
 
     /// Logs the overlay's newest line, which no newer line will finish: the caption list is read
     /// instead.
-    pub(crate) fn flush_overlay(&mut self) -> std::io::Result<()> {
-        self.book.flush_overlay(&mut self.log)
+    pub(crate) fn flush_overlay(&mut self) {
+        self.book.flush_overlay(&mut self.buffer);
     }
 
-    /// Writes the last overlay line and the `ended` line, and returns the log's path.
-    pub(crate) fn end(mut self, ended_at: Timestamp, notify: &mut impl FnMut(Notice)) -> PathBuf {
-        let written = self
-            .book
-            .flush_overlay(&mut self.log)
-            .and_then(|()| self.log.append(&LogLine::Ended { seen_at: ended_at }));
-        if let Err(error) = written {
-            self.report_log_error(notify, &error);
-        }
+    /// Adds the last overlay line and the `ended` line, and returns every line not yet taken.
+    pub(crate) fn end(mut self, ended_at: Timestamp) -> Vec<HuddleLine> {
+        self.book.flush_overlay(&mut self.buffer);
+        self.buffer.append(HuddleLine::Ended { seen_at: ended_at });
         self.book.trace_ended();
-        self.log.path().to_path_buf()
+        self.buffer.take()
     }
 
     /// Logs a health change and returns it for the watcher to report.
@@ -335,22 +298,20 @@ impl HuddleTracker {
         &mut self,
         verdict: Option<HealthChange>,
         moment: Moment,
-    ) -> std::io::Result<Option<HealthChange>> {
-        let Some(change) = self.judge.settle(verdict, moment.instant) else {
-            return Ok(None);
-        };
+    ) -> Option<HealthChange> {
+        let change = self.judge.settle(verdict, moment.instant)?;
         tracing::info!(
             slack.version = self.slack_version,
             slack.layout_profile = profile_id(self.profile.as_deref()),
             huddle.health = change.state.as_str(),
             "Slack huddle health changed"
         );
-        self.log.append(&LogLine::Health {
+        self.buffer.append(HuddleLine::Health {
             seen_at: moment.seen_at,
             state: change.state,
             reason: change.reason.clone(),
-        })?;
-        Ok(Some(change))
+        });
+        Some(change)
     }
 }
 

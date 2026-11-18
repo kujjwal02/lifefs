@@ -1,51 +1,75 @@
 //! Finds Slack and its huddle windows, follows the Accessibility permission, and starts and ends
 //! huddles.
 
-use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use jiff::Timestamp;
-use crate::slack_huddle;
 
 use super::ax::{self, Element, SlackProcess};
 use super::huddle::Huddle;
 use super::tree;
+use crate::emitter::Emitter;
+use crate::lifecycle::{DiscoveryEvent, HuddlePhase};
+use crate::line::split_window_title;
+use crate::outbox::LineOutbox;
 use crate::profile::{self, LayoutProfile};
+use crate::state::ReaderState;
 use crate::tracker::{HealthChange, Moment, WindowTitle};
-use crate::{HuddleWindow, Notice, WatchPaths, WatchSettings};
+use crate::{HuddleStart, HuddleWindow, Notice, WatchPaths, WatchSettings};
 
 // Walking a window costs one IPC call per attribute per node, so windows are walked less often
 // than the cached caption list is read.
 const DISCOVERY_INTERVAL: Duration = Duration::from_secs(2);
 const PERMISSION_CHECK_INTERVAL: Duration = Duration::from_secs(5);
-// One failed read of Slack's window list or a busy Slack must not end a huddle.
-const MISSED_DISCOVERIES_TO_END: u32 = 3;
+// After a restart, Slack may still be starting. A resumed huddle that shows no window within this
+// time is over.
+const RESUME_WAIT: Duration = Duration::from_secs(60);
 
-pub(super) struct Watcher<N> {
-    log_dir: PathBuf,
-    profiles: Vec<Rc<LayoutProfile>>,
-    notify: N,
+/// A huddle from an earlier run, waiting for its window to show again.
+pub(super) struct PendingResume {
+    pub(super) state: ReaderState,
+    pub(super) since: Instant,
+}
+
+pub(super) struct Watcher<O, N> {
+    pub(super) profiles: Vec<Rc<LayoutProfile>>,
+    pub(super) outbox: O,
+    pub(super) notify: N,
     is_trusted: Option<bool>,
     permission_checked_at: Option<Instant>,
     discovered_at: Option<Instant>,
-    huddles: Vec<Huddle>,
-    /// A log that cannot be created fails again every discovery; one notification is enough.
-    has_reported_start_error: bool,
+    /// A person is in one huddle at a time, so the watcher follows one.
+    pub(super) huddle: Option<Huddle>,
+    pub(super) resume: Option<PendingResume>,
+    /// Ended huddles whose last lines the outbox has not taken yet.
+    pub(super) draining: Vec<Emitter>,
+    /// The outbox refused a line, and the app heard of it. Cleared when the outbox takes a line.
+    pub(super) has_reported_refusal: bool,
 }
 
-impl<N: FnMut(Notice)> Watcher<N> {
-    pub(super) fn new(paths: &WatchPaths, notify: N) -> Self {
+impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
+    pub(super) fn new(
+        paths: &WatchPaths,
+        resume: Option<ReaderState>,
+        outbox: O,
+        notify: N,
+    ) -> Self {
         let (profiles, errors) = profile::load(&paths.layout_override_dir);
         let mut watcher = Self {
-            log_dir: paths.log_dir.clone(),
             profiles: profiles.into_iter().map(Rc::new).collect(),
+            outbox,
             notify,
             is_trusted: None,
             permission_checked_at: None,
             discovered_at: None,
-            huddles: Vec::new(),
-            has_reported_start_error: false,
+            huddle: None,
+            resume: resume.map(|state| PendingResume {
+                state,
+                since: Instant::now(),
+            }),
+            draining: Vec::new(),
+            has_reported_refusal: false,
         };
         for error in errors {
             tracing::warn!(exception.message = %error, "layout profile skipped");
@@ -57,8 +81,9 @@ impl<N: FnMut(Notice)> Watcher<N> {
     }
 
     pub(super) fn tick(&mut self, settings: &WatchSettings) {
+        self.drain_ended();
         if !settings.read_captions {
-            self.end_huddles(|_| true);
+            self.end_huddle();
             return;
         }
         if !self.check_permission() {
@@ -71,11 +96,16 @@ impl<N: FnMut(Notice)> Watcher<N> {
             self.discovered_at = Some(Instant::now());
             self.discover(settings);
         }
-        for huddle in &mut self.huddles {
-            let is_stopped = settings.stopped_logs.contains(huddle.tracker.log_path());
-            if let Err(error) = huddle.read_captions(is_stopped) {
-                huddle.tracker.report_log_error(&mut self.notify, &error);
-            }
+        if let Some(huddle) = &mut self.huddle {
+            huddle.read_captions(settings.is_recording_stopped);
+        }
+        self.send_lines();
+        if self
+            .resume
+            .as_ref()
+            .is_some_and(|pending| pending.since.elapsed() >= RESUME_WAIT)
+        {
+            self.discard_resume();
         }
     }
 
@@ -90,26 +120,30 @@ impl<N: FnMut(Notice)> Watcher<N> {
         self.permission_checked_at = Some(Instant::now());
         let is_trusted = ax::is_trusted();
         match (self.is_trusted, is_trusted) {
-            (None | Some(true), false) => {
-                tracing::warn!("the Accessibility permission is missing");
-                ax::ask_for_trust();
-                (self.notify)(Notice::PermissionMissing);
-                // Nothing can be read until the grant, so the logs so far become notes.
-                self.end_huddles(|_| true);
-            }
-            (Some(false), true) => {
-                tracing::info!("the Accessibility permission was granted");
-                (self.notify)(Notice::PermissionGranted);
-            }
+            (None | Some(true), false) => self.on_permission_missing(),
+            (Some(false), true) => self.on_permission_granted(),
             (None | Some(true), true) | (Some(false), false) => {}
         }
         self.is_trusted = Some(is_trusted);
         is_trusted
     }
 
+    fn on_permission_missing(&mut self) {
+        tracing::warn!("the Accessibility permission is missing");
+        ax::ask_for_trust();
+        (self.notify)(Notice::PermissionMissing);
+        // Nothing can be read until the grant, so the huddle's lines so far are final.
+        self.end_huddle();
+    }
+
+    fn on_permission_granted(&mut self) {
+        tracing::info!("the Accessibility permission was granted");
+        (self.notify)(Notice::PermissionGranted);
+    }
+
     fn discover(&mut self, settings: &WatchSettings) {
         let Some(slack) = ax::find_slack() else {
-            self.end_huddles(|_| true);
+            self.end_huddle();
             return;
         };
         let app = Element::application(slack.pid);
@@ -121,34 +155,47 @@ impl<N: FnMut(Notice)> Watcher<N> {
                 return;
             }
         };
-        let seen: Vec<usize> = windows
+        let is_seen = windows
             .iter()
-            .filter_map(|window| self.discover_window(&slack, &windows, window, settings))
-            .collect();
-        self.handle_missing_windows(&windows, &seen);
+            .any(|window| self.discover_window(&slack, &windows, window, settings));
+        if !is_seen {
+            self.handle_missing_window(&windows);
+        }
     }
 
-    /// Returns the index of the huddle this window belongs to.
+    /// Returns whether this window belongs to the huddle.
     fn discover_window(
         &mut self,
         slack: &SlackProcess,
         windows: &[Element],
         window: &Element,
         settings: &WatchSettings,
-    ) -> Option<usize> {
-        let known = self
-            .huddles
-            .iter()
-            .position(|huddle| huddle.window.as_ref() == Some(window));
+    ) -> bool {
+        let is_known = self
+            .huddle
+            .as_ref()
+            .is_some_and(|huddle| huddle.window.as_ref() == Some(window));
         let mut place = None;
-        if known.is_none() {
+        if !is_known {
+            // A second huddle window is ignored: a person is in one huddle at a time.
+            if self
+                .huddle
+                .as_ref()
+                .is_some_and(|huddle| huddle.window.is_some())
+            {
+                return false;
+            }
             // The sharing toolbar ("Slack") and an untitled window open with a screen share; a
             // huddle window is titled "<channel> - <workspace> - Slack".
-            let title = window.title()?;
-            let (channel, workspace) = slack_huddle::split_window_title(&title)?;
+            let Some(title) = window.title() else {
+                return false;
+            };
+            let Some((channel, workspace)) = split_window_title(&title) else {
+                return false;
+            };
             // The main window can carry the same title shape; a huddle window is a child window.
             if !tree::is_child_window(window, &self.profiles) {
-                return None;
+                return false;
             }
             place = Some(WindowTitle {
                 title,
@@ -158,7 +205,7 @@ impl<N: FnMut(Notice)> Watcher<N> {
         }
         let Some(nodes) = tree::walk(window, &self.profiles) else {
             // Slack is busy, or the tree is still being built. Try again next time.
-            return known;
+            return is_known;
         };
         let profile = profile::probe_order(&self.profiles, &slack.version)
             .into_iter()
@@ -168,23 +215,39 @@ impl<N: FnMut(Notice)> Watcher<N> {
                     .any(|node| node.has_class(&profile.huddle_window.content_class))
             })
             .cloned();
-        let index = match (known, place) {
-            (Some(index), _) => index,
-            (None, Some(window_title)) => {
-                // A conversation opened in its own window is a child window too. An unreadable
-                // child window counts as a huddle only while Slack offers "Leave huddle".
-                if profile.is_none() && !tree::is_in_huddle(windows, Some(window), &self.profiles) {
-                    return None;
-                }
-                self.attach_window(slack, window, window_title, profile.clone())?
+        if let Some(window_title) = place {
+            // A conversation opened in its own window is a child window too. An unreadable child
+            // window counts as a huddle only while Slack offers "Leave huddle".
+            if profile.is_none() && !tree::is_in_huddle(windows, Some(window), &self.profiles) {
+                return false;
             }
-            (None, None) => return None,
+            if !self.attach_window(slack, window, window_title, profile.clone()) {
+                return false;
+            }
+        }
+        self.note_window_content(slack, window, profile.is_some());
+        let Some(huddle) = &mut self.huddle else {
+            return false;
         };
-        let huddle = &mut self.huddles[index];
-        if profile.is_some() && !huddle.is_window_hinted {
+        huddle.apply(DiscoveryEvent::WindowSeen);
+        huddle.last_seen_at = Timestamp::now();
+        if let Some(profile) = profile {
+            huddle.tracker.saw_profile(profile, Timestamp::now());
+        }
+        let checked = huddle.check_window(&nodes, settings);
+        self.report_check(checked);
+        true
+    }
+
+    /// Tells the app the huddle's window once its content shows.
+    fn note_window_content(&mut self, slack: &SlackProcess, window: &Element, has_profile: bool) {
+        let Some(huddle) = &mut self.huddle else {
+            return;
+        };
+        if has_profile && !huddle.is_window_hinted {
             huddle.is_window_hinted = true;
             (self.notify)(Notice::HuddleWindowFound {
-                log_path: huddle.tracker.log_path().to_path_buf(),
+                huddle_id: huddle.tracker.huddle_id().clone(),
                 window: HuddleWindow {
                     pid: slack.pid,
                     title: huddle.window_title.clone(),
@@ -192,120 +255,97 @@ impl<N: FnMut(Notice)> Watcher<N> {
                 },
             });
         }
-        huddle.missed_discoveries = 0;
-        huddle.last_seen_at = Timestamp::now();
-        let checked = profile
-            .map_or(Ok(()), |profile| {
-                huddle.tracker.saw_profile(profile, Timestamp::now())
-            })
-            .and_then(|()| huddle.check_window(&nodes, settings));
-        self.report_check(index, checked);
-        Some(index)
     }
 
     /// Gives a window to the huddle whose window was closed while it went on, else starts a new
-    /// huddle. Returns the huddle's index.
+    /// huddle, or continues the one from the earlier run. Returns whether a huddle has the window.
     fn attach_window(
         &mut self,
         slack: &SlackProcess,
         window: &Element,
         window_title: WindowTitle,
         profile: Option<Rc<LayoutProfile>>,
-    ) -> Option<usize> {
-        if let Some(index) = self
-            .huddles
-            .iter()
-            .position(|huddle| huddle.window.is_none() && huddle.channel == window_title.channel)
-        {
-            tracing::info!("Slack huddle window reopened");
-            let huddle = &mut self.huddles[index];
-            huddle.window = Some(window.clone());
-            huddle.window_title = window_title.title;
-            // Without huddle content seen, `discover_window` sends the window once it shows.
-            huddle.is_window_hinted = false;
-            return Some(index);
+    ) -> bool {
+        if let Some(huddle) = &mut self.huddle {
+            return huddle.reopen_window(window, window_title);
         }
+        self.start_huddle(slack, window, window_title, profile);
+        true
+    }
+
+    fn start_huddle(
+        &mut self,
+        slack: &SlackProcess,
+        window: &Element,
+        window_title: WindowTitle,
+        profile: Option<Rc<LayoutProfile>>,
+    ) {
+        let resumed = self.take_resume(&window_title.channel);
+        let start = if resumed.is_some() {
+            HuddleStart::Resumed
+        } else {
+            HuddleStart::New
+        };
         let window_title_text = window_title.title.clone();
-        match Huddle::start(&self.log_dir, slack, window, window_title, profile) {
-            Ok(huddle) => {
-                self.has_reported_start_error = false;
-                tracing::info!(
-                    slack.version = slack.version,
-                    slack.layout_profile = huddle.tracker.layout_profile_id(),
-                    "Slack huddle started"
-                );
-                (self.notify)(Notice::HuddleStarted {
-                    log_path: huddle.tracker.log_path().to_path_buf(),
-                    channel: huddle.channel.clone(),
-                    window: HuddleWindow {
-                        pid: slack.pid,
-                        title: window_title_text,
-                        window_id: huddle
-                            .is_window_hinted
-                            .then(|| window.window_id())
-                            .flatten(),
-                    },
-                });
-                self.huddles.push(huddle);
-                Some(self.huddles.len() - 1)
-            }
-            Err(error) => {
-                tracing::error!(exception.message = %error, "could not start a huddle log");
-                if !std::mem::replace(&mut self.has_reported_start_error, true) {
-                    (self.notify)(Notice::Problem {
-                        message: format!("could not start a huddle log: {error}"),
-                    });
-                }
-                None
-            }
-        }
+        let huddle = Huddle::start(resumed, slack, window, window_title, profile);
+        tracing::info!(
+            slack.version = slack.version,
+            slack.layout_profile = huddle.tracker.layout_profile_id(),
+            huddle.is_resumed = matches!(start, HuddleStart::Resumed),
+            "Slack huddle started"
+        );
+        (self.notify)(Notice::HuddleStarted {
+            huddle_id: huddle.tracker.huddle_id().clone(),
+            channel: huddle.channel.clone(),
+            start,
+            window: HuddleWindow {
+                pid: slack.pid,
+                title: window_title_text,
+                window_id: huddle
+                    .is_window_hinted
+                    .then(|| window.window_id())
+                    .flatten(),
+            },
+        });
+        self.huddle = Some(huddle);
     }
 
     // A huddle whose window is gone ends, unless Slack still offers "Leave huddle": the user
     // closed the window and the huddle goes on in the sidebar.
-    fn handle_missing_windows(&mut self, windows: &[Element], seen: &[usize]) {
-        let mut is_in_huddle = None;
-        let mut over = Vec::new();
-        for index in 0..self.huddles.len() {
-            if seen.contains(&index) {
-                continue;
+    fn handle_missing_window(&mut self, windows: &[Element]) {
+        let Some(huddle) = &mut self.huddle else {
+            return;
+        };
+        let is_still_in_huddle =
+            huddle.phase.needs_sidebar_check() && tree::is_in_huddle(windows, None, &self.profiles);
+        huddle.apply(DiscoveryEvent::WindowNotFound { is_still_in_huddle });
+        match huddle.phase {
+            HuddlePhase::Ended => self.end_huddle(),
+            HuddlePhase::WindowClosed => {
+                let moment = Moment::now();
+                huddle.last_seen_at = moment.seen_at;
+                if huddle.window.take().is_some() {
+                    tracing::info!("Slack huddle window closed; the huddle goes on");
+                    huddle.detach(moment.instant);
+                }
+                let checked = huddle.tracker.saw_window_closed(moment);
+                self.report_check(checked);
             }
-            let huddle = &mut self.huddles[index];
-            huddle.missed_discoveries += 1;
-            if huddle.missed_discoveries < MISSED_DISCOVERIES_TO_END {
-                continue;
-            }
-            let is_in_huddle = *is_in_huddle
-                .get_or_insert_with(|| tree::is_in_huddle(windows, None, &self.profiles));
-            if !is_in_huddle {
-                over.push(huddle.tracker.log_path().to_path_buf());
-                continue;
-            }
-            let moment = Moment::now();
-            huddle.last_seen_at = moment.seen_at;
-            if huddle.window.take().is_some() {
-                tracing::info!("Slack huddle window closed; the huddle goes on");
-                huddle.detach(moment.instant);
-            }
-            let checked = huddle.tracker.saw_window_closed(moment);
-            self.report_check(index, checked);
+            HuddlePhase::WindowShown | HuddlePhase::WindowMissed { .. } => {}
         }
-        self.end_huddles(|huddle| over.iter().any(|path| path == huddle.tracker.log_path()));
     }
 
-    fn report_check(&mut self, index: usize, checked: std::io::Result<Option<HealthChange>>) {
-        let huddle = &mut self.huddles[index];
-        match checked {
-            Ok(None) => {}
-            Ok(Some(HealthChange { state, reason })) => {
-                (self.notify)(Notice::Health {
-                    log_path: huddle.tracker.log_path().to_path_buf(),
-                    channel: huddle.channel.clone(),
-                    state,
-                    reason,
-                });
-            }
-            Err(error) => huddle.tracker.report_log_error(&mut self.notify, &error),
+    fn report_check(&mut self, checked: Option<HealthChange>) {
+        let Some(huddle) = &mut self.huddle else {
+            return;
+        };
+        if let Some(HealthChange { state, reason }) = checked {
+            (self.notify)(Notice::Health {
+                huddle_id: huddle.tracker.huddle_id().clone(),
+                channel: huddle.channel.clone(),
+                state,
+                reason,
+            });
         }
         // The app tells a recording huddle from a silent one by captions arriving. A row that
         // grows is a caption arriving too, though the line count stays.
@@ -313,27 +353,8 @@ impl<N: FnMut(Notice)> Watcher<N> {
         if caption_changes > huddle.reported_caption_changes {
             huddle.reported_caption_changes = caption_changes;
             (self.notify)(Notice::CaptionsRead {
-                log_path: huddle.tracker.log_path().to_path_buf(),
+                huddle_id: huddle.tracker.huddle_id().clone(),
                 caption_lines: huddle.tracker.caption_lines(),
-            });
-        }
-    }
-
-    fn end_huddles(&mut self, is_over: impl Fn(&Huddle) -> bool) {
-        let (ended, open): (Vec<Huddle>, Vec<Huddle>) = std::mem::take(&mut self.huddles)
-            .into_iter()
-            .partition(is_over);
-        self.huddles = open;
-        for huddle in ended {
-            let ended_at = if huddle.missed_discoveries > 0 {
-                huddle.last_seen_at
-            } else {
-                Timestamp::now()
-            };
-            let log_path = huddle.tracker.end(ended_at, &mut self.notify);
-            (self.notify)(Notice::HuddleEnded {
-                log_path,
-                channel: huddle.channel,
             });
         }
     }

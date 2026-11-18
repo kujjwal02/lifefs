@@ -1135,6 +1135,7 @@ name = "lifefs-huddle-captions"
 version = "0.0.0"
 dependencies = [
  "jiff",
+ "lifefs-core",
  "objc2",
  "objc2-app-kit",
  "objc2-application-services",
@@ -1142,6 +1143,7 @@ dependencies = [
  "objc2-foundation",
  "serde",
  "serde_json",
+ "sha2",
  "thiserror",
  "toml",
  "tracing",

@@ -2,11 +2,11 @@
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
 
+use crate::line::HuddleLine;
 use jiff::Timestamp;
-use crate::slack_huddle::LogLine;
 
+use super::buffer::LineBuffer;
 use super::{Caption, ListFind, RowSight, Tile};
-use crate::log::HuddleLog;
 
 // A row that grows is one of the last few; earlier rows are final.
 const LIVE_ROWS: usize = 3;
@@ -55,45 +55,44 @@ impl Book {
 
     pub(super) fn saw_tiles(
         &mut self,
-        log: &mut HuddleLog,
+        log: &mut LineBuffer,
         seen: BTreeMap<String, Tile>,
         seen_at: Timestamp,
-    ) -> std::io::Result<()> {
+    ) {
         // Every huddle shows at least the user's own tile. None at all is a window still being
         // built, such as a reopened one, not everyone leaving.
         if seen.is_empty() {
-            return Ok(());
+            return;
         }
         for (user_id, tile) in &seen {
             if self.tiles.get(user_id) != Some(tile) {
-                log.append(&LogLine::Tile {
+                log.append(HuddleLine::Tile {
                     seen_at,
                     slack_user_id: user_id.clone(),
                     name: tile.name.clone(),
                     is_self: tile.is_self,
-                })?;
+                });
             }
         }
         for user_id in self.tiles.keys() {
             if !seen.contains_key(user_id) {
-                log.append(&LogLine::TileGone {
+                log.append(HuddleLine::TileGone {
                     seen_at,
                     slack_user_id: user_id.clone(),
-                })?;
+                });
             }
         }
         self.tiles = seen;
-        Ok(())
     }
 
     pub(super) fn saw_rows(
         &mut self,
-        log: &mut HuddleLog,
+        log: &mut LineBuffer,
         row_ids: &[Option<String>],
         found: Option<ListFind>,
         mut read_row: impl FnMut(usize) -> RowSight,
         seen_at: Timestamp,
-    ) -> std::io::Result<()> {
+    ) {
         let is_list_new = found.is_some();
         // Rows found when the panel comes back were said during the watch.
         let is_backlog = match found {
@@ -114,7 +113,7 @@ impl Book {
                 RowSight::Language(language) => {
                     if self.language.as_deref() != Some(language.as_str()) {
                         self.language = Some(language.clone());
-                        log.append(&LogLine::Language { seen_at, language })?;
+                        log.append(HuddleLine::Language { seen_at, language });
                     }
                     continue;
                 }
@@ -128,16 +127,15 @@ impl Book {
             if previous.is_some() {
                 self.row_edits += 1;
             }
-            log.append(&LogLine::Row {
+            log.append(HuddleLine::Row {
                 seen_at,
                 row: id.clone(),
                 speaker: caption.speaker.clone(),
                 text: caption.text.clone(),
                 backlog: is_backlog && previous.is_none(),
-            })?;
+            });
             self.row_captions.insert(id.clone(), caption);
         }
-        Ok(())
     }
 
     // Slack rewrites the newest overlay line while the person talks, sometimes changing earlier
@@ -145,10 +143,10 @@ impl Book {
     // overlay is no longer read.
     pub(super) fn saw_overlay(
         &mut self,
-        log: &mut HuddleLog,
+        log: &mut LineBuffer,
         lines: &[Caption],
         seen_at: Timestamp,
-    ) -> std::io::Result<()> {
+    ) {
         let Some((newest, finals)) = lines.split_last() else {
             return self.flush_overlay(log);
         };
@@ -165,7 +163,7 @@ impl Book {
                 }
                 Some(_) | None => (seen_at, false),
             };
-            if self.log_overlay(log, line.clone(), line_seen_at, is_cut)? && is_live_speaker {
+            if self.log_overlay(log, line.clone(), line_seen_at, is_cut) && is_live_speaker {
                 is_live_finished = true;
             }
         }
@@ -187,7 +185,7 @@ impl Book {
                         previous.caption,
                         previous.first_seen_at,
                         previous.is_cut,
-                    )?;
+                    );
                 }
                 LiveOverlay {
                     caption: newest.clone(),
@@ -197,16 +195,12 @@ impl Book {
             }
         };
         self.overlay_live = Some(live);
-        Ok(())
     }
 
     /// Logs the newest overlay line, which no newer line will finish.
-    pub(super) fn flush_overlay(&mut self, log: &mut HuddleLog) -> std::io::Result<()> {
-        match self.overlay_live.take() {
-            Some(live) => self
-                .log_overlay(log, live.caption, live.first_seen_at, live.is_cut)
-                .map(|_| ()),
-            None => Ok(()),
+    pub(super) fn flush_overlay(&mut self, log: &mut LineBuffer) {
+        if let Some(live) = self.overlay_live.take() {
+            self.log_overlay(log, live.caption, live.first_seen_at, live.is_cut);
         }
     }
 
@@ -230,26 +224,26 @@ impl Book {
     /// line is remembered as seen and not written.
     fn log_overlay(
         &mut self,
-        log: &mut HuddleLog,
+        log: &mut LineBuffer,
         caption: Caption,
         seen_at: Timestamp,
         is_cut: bool,
-    ) -> std::io::Result<bool> {
+    ) -> bool {
         if self.overlay_logged.contains(&caption) {
-            return Ok(false);
+            return false;
         }
         if !is_cut {
-            log.append(&LogLine::Overlay {
+            log.append(HuddleLine::Overlay {
                 seen_at,
                 speaker: caption.speaker.clone(),
                 text: caption.text.clone(),
-            })?;
+            });
             self.overlay_lines += 1;
         }
         self.overlay_logged.push_back(caption);
         if self.overlay_logged.len() > OVERLAY_MEMORY {
             self.overlay_logged.pop_front();
         }
-        Ok(true)
+        true
     }
 }

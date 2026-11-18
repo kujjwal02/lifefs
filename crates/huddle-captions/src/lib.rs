@@ -1,31 +1,36 @@
 //! Reads Slack huddle captions from the Slack desktop app through the OS accessibility API and
-//! writes one log per huddle. The log is the huddle's raw input; `sources::slack_huddle` parses
-//! it. macOS only for now; on other OSes `spawn` starts nothing.
+//! hands each line to the outbox as one numbered observation. macOS only for now; on other OSes
+//! `spawn` starts nothing.
+//!
+//! The caller stores the `ReaderState` the reader reports and passes it to `spawn` after a
+//! restart. The reader then continues the same huddle with the next seq and skips the lines
+//! Slack still shows that the outbox already took.
 
-// Only the macOS reader writes huddle logs and feeds the tracker. Neither needs macOS, so a
-// Windows reader can use both.
+mod emitter;
+// Only the macOS reader drives the lifecycle and the tracker. Neither needs macOS, so a Windows
+// reader can use both.
 #[cfg_attr(
     not(target_os = "macos"),
-    expect(dead_code, reason = "only the macOS reader writes huddle logs")
+    expect(dead_code, reason = "only the macOS reader drives the lifecycle")
 )]
-mod log;
-pub mod append_log;
-pub mod slack_huddle;
+mod lifecycle;
+pub mod line;
 #[cfg(target_os = "macos")]
 mod mac;
+pub mod outbox;
 pub mod profile;
+pub mod state;
 #[cfg_attr(
     not(target_os = "macos"),
     expect(dead_code, reason = "only the macOS reader feeds the tracker")
 )]
 mod tracker;
 
-use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
-pub use log::finish_open_logs;
-pub use crate::append_log::FinishedLogs;
-pub use crate::slack_huddle::HuddleHealth;
+pub use line::HuddleHealth;
+pub use outbox::{LineOutbox, OutboxRefused, PendingUpload};
+pub use state::{HuddleId, ReaderState};
 
 /// Read before each huddle step, so a settings change applies without a restart.
 #[derive(Debug, Clone)]
@@ -33,15 +38,13 @@ pub struct WatchSettings {
     pub read_captions: bool,
     /// Press Slack's Captions tab when captions are on but the caption panel is hidden.
     pub auto_start_captions: bool,
-    /// The logs of huddles the user stopped recording. Their captions are read but not logged,
-    /// so a resume does not log what was said while stopped.
-    pub stopped_logs: BTreeSet<PathBuf>,
+    /// The user stopped recording the huddle. Captions are read but not sent, so a resume does
+    /// not send what was said while stopped.
+    pub is_recording_stopped: bool,
 }
 
 #[derive(Debug, Clone)]
 pub struct WatchPaths {
-    /// One log per huddle goes here.
-    pub log_dir: PathBuf,
     /// Layout profile files here override the built-in ones.
     pub layout_override_dir: PathBuf,
 }
@@ -57,50 +60,67 @@ pub struct HuddleWindow {
     pub window_id: Option<u32>,
 }
 
-/// What the watcher tells the app. Each huddle is named by its log path.
+/// Whether a started huddle is new or the one a stored `ReaderState` named.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HuddleStart {
+    New,
+    Resumed,
+}
+
+/// What the watcher tells the app. Each huddle is named by its id.
 #[derive(Debug, Clone)]
 pub enum Notice {
     /// The app lacks the Accessibility permission. The watcher showed the system prompt once.
     PermissionMissing,
     PermissionGranted,
     HuddleStarted {
-        log_path: PathBuf,
+        huddle_id: HuddleId,
         /// A channel name, or the other people's names in a DM.
         channel: String,
+        start: HuddleStart,
         /// The huddle window, so video records that window and no other.
         window: HuddleWindow,
     },
     /// The huddle content showed in the huddle's window, after the start or after the user
     /// reopened a closed window. Video records this window; it never looks for one by title.
     HuddleWindowFound {
-        log_path: PathBuf,
+        huddle_id: HuddleId,
         window: HuddleWindow,
     },
     /// The huddle's health changed. Reported once per change.
     Health {
-        log_path: PathBuf,
+        huddle_id: HuddleId,
         channel: String,
         state: HuddleHealth,
         reason: String,
     },
-    /// Caption lines were logged or changed since the last report.
+    /// Caption lines were read or changed since the last report.
     CaptionsRead {
-        log_path: PathBuf,
-        /// Caption rows and overlay lines logged in the huddle so far.
+        huddle_id: HuddleId,
+        /// Caption rows and overlay lines read in the huddle so far.
         caption_lines: u64,
     },
-    /// The huddle window closed, or reading stopped. The log is complete.
+    /// The outbox took lines. Store this value: it is what `spawn` takes after a restart.
+    StateAdvanced(ReaderState),
+    /// The huddle window closed and Slack offers no huddle, or reading stopped. Its `ended` line
+    /// is sent or waiting for the outbox.
     HuddleEnded {
-        log_path: PathBuf,
+        huddle_id: HuddleId,
         channel: String,
     },
-    /// A layout profile file is invalid, or a log could not be written.
+    /// The outbox refused a line. The reader keeps it and tries again. Reported once until the
+    /// outbox takes a line.
+    OutboxRefused {
+        reason: String,
+    },
+    /// A layout profile file is invalid.
     Problem {
         message: String,
     },
 }
 
-/// Starts the watcher on its own thread. It runs until the process exits.
+/// Starts the watcher on its own thread. It runs until the process exits. `resume` is the last
+/// `StateAdvanced` value the app stored, if a huddle was open when the app stopped.
 ///
 /// # Errors
 ///
@@ -108,33 +128,19 @@ pub enum Notice {
 pub fn spawn(
     paths: WatchPaths,
     settings: impl Fn() -> WatchSettings + Send + 'static,
+    resume: Option<ReaderState>,
+    outbox: impl LineOutbox + Send + 'static,
     notify: impl FnMut(Notice) + Send + 'static,
 ) -> std::io::Result<Option<std::thread::JoinHandle<()>>> {
     #[cfg(target_os = "macos")]
     return std::thread::Builder::new()
         .name("huddle-captions".to_owned())
-        .spawn(move || mac::run(&paths, &settings, notify))
+        .spawn(move || mac::run(&paths, &settings, resume, outbox, notify))
         .map(Some);
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (paths, settings, notify);
+        let _ = (paths, settings, resume, outbox, notify);
         tracing::info!("Slack huddle captions are read on macOS only");
         Ok(None)
     }
-}
-
-/// The files in `dir` with `extension`, sorted. A missing folder has none.
-fn files_with_extension(dir: &Path, extension: &str) -> std::io::Result<Vec<PathBuf>> {
-    let entries = match std::fs::read_dir(dir) {
-        Ok(entries) => entries,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(error) => return Err(error),
-    };
-    let mut paths: Vec<PathBuf> = entries
-        .filter_map(Result::ok)
-        .map(|entry| entry.path())
-        .filter(|path| path.extension().is_some_and(|found| found == extension))
-        .collect();
-    paths.sort();
-    Ok(paths)
 }

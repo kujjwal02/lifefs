@@ -164,7 +164,10 @@ pub(super) fn find_list<'a>(
                 .iter()
                 .any(|row| {
                     let texts = static_texts(row, 3);
-                    texts.len() >= 2 && names.contains(&texts[0].as_str())
+                    texts.len() >= 2
+                        && texts
+                            .first()
+                            .is_some_and(|first| names.contains(&first.as_str()))
                 })
         })
         .map(|list| (list.element.clone(), ListMatch::Structure))
@@ -177,7 +180,7 @@ fn ancestor<'a>(
 ) -> Option<&'a Node> {
     let mut parent = node.parent;
     while let Some(index) = parent {
-        let candidate = &nodes[index];
+        let candidate = nodes.get(index)?;
         if is_match(candidate) {
             return Some(candidate);
         }

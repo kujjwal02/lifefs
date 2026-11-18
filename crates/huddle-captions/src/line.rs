@@ -1,18 +1,16 @@
-//! The Slack huddle log: one JSON line per thing the huddle watcher saw in Slack's huddle window,
-//! appended while the huddle runs. The log is the raw input; `parse` turns it into a transcript.
-
+//! One line per thing the watcher saw in Slack's huddle window. Each line is the body of one
+//! observation the reader hands to the outbox.
 
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
-
-/// The log format version, written on the `started` line.
+/// The line format version, written on the `started` line.
 pub const SCHEMA: u32 = 1;
 
-/// One line of the huddle log.
+/// One thing the watcher saw.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "event", rename_all = "snake_case")]
-pub enum LogLine {
+pub enum HuddleLine {
     /// The first line. `channel` is a channel name, or the other people's names in a DM.
     Started {
         schema: u32,
@@ -85,22 +83,22 @@ pub enum LogLine {
     },
 }
 
-impl LogLine {
+impl HuddleLine {
     #[must_use]
     pub fn seen_at(&self) -> Timestamp {
         match self {
-            LogLine::Started { seen_at, .. }
-            | LogLine::Health { seen_at, .. }
-            | LogLine::Tile { seen_at, .. }
-            | LogLine::TileGone { seen_at, .. }
-            | LogLine::Language { seen_at, .. }
-            | LogLine::Row { seen_at, .. }
-            | LogLine::Overlay { seen_at, .. }
-            | LogLine::LayoutProfile { seen_at, .. }
-            | LogLine::CaptionsTabPressed { seen_at }
-            | LogLine::RecordingStopped { seen_at }
-            | LogLine::RecordingResumed { seen_at }
-            | LogLine::Ended { seen_at } => *seen_at,
+            HuddleLine::Started { seen_at, .. }
+            | HuddleLine::Health { seen_at, .. }
+            | HuddleLine::Tile { seen_at, .. }
+            | HuddleLine::TileGone { seen_at, .. }
+            | HuddleLine::Language { seen_at, .. }
+            | HuddleLine::Row { seen_at, .. }
+            | HuddleLine::Overlay { seen_at, .. }
+            | HuddleLine::LayoutProfile { seen_at, .. }
+            | HuddleLine::CaptionsTabPressed { seen_at }
+            | HuddleLine::RecordingStopped { seen_at }
+            | HuddleLine::RecordingResumed { seen_at }
+            | HuddleLine::Ended { seen_at } => *seen_at,
         }
     }
 }
@@ -144,21 +142,6 @@ impl HuddleHealth {
     }
 }
 
-
-
-/// The log's file name: its start time, with no channel name, since a channel name can name a
-/// client.
-#[must_use]
-pub fn log_file_name(started_at: Timestamp) -> String {
-    // No colons: Windows rejects them in file names.
-    format!(
-        "{}-slack-huddle.jsonl",
-        started_at.strftime("%Y%m%dT%H%M%S%.3fZ")
-    )
-}
-
-
-
 /// Splits a huddle window title, `<channel> - <workspace> - Slack`, into channel and workspace.
 /// The workspace is read from the right, since a channel or DM title can hold " - " too.
 #[must_use]
@@ -170,4 +153,3 @@ pub fn split_window_title(title: &str) -> Option<(String, String)> {
     (!channel.is_empty() && !workspace.is_empty())
         .then(|| (channel.to_owned(), workspace.to_owned()))
 }
-

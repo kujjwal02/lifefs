@@ -109,18 +109,20 @@ pub enum ProfileError {
 /// The built-in profiles, with any file in `override_dir` replacing the built-in one of the same
 /// id or adding a new one. Each bad file is reported and skipped, so one typo does not stop the
 /// watcher.
-///
-/// # Panics
-///
-/// Panics when a built-in profile is not valid, which a build with it never ships.
 #[must_use]
 pub fn load(override_dir: &Path) -> (Vec<LayoutProfile>, Vec<ProfileError>) {
     let mut errors = Vec::new();
-    let mut profiles: Vec<LayoutProfile> = BUILT_IN
-        .iter()
-        .map(|text| toml::from_str(text).expect("built-in layout profiles are valid TOML"))
-        .collect();
-    let paths = match crate::files_with_extension(override_dir, "toml") {
+    let mut profiles = Vec::new();
+    for text in BUILT_IN {
+        match toml::from_str::<LayoutProfile>(text) {
+            Ok(profile) => profiles.push(profile),
+            Err(source) => errors.push(ProfileError::Invalid {
+                path: PathBuf::from("<built-in>"),
+                source,
+            }),
+        }
+    }
+    let paths = match files_with_extension(override_dir, "toml") {
         Ok(paths) => paths,
         Err(source) => {
             errors.push(ProfileError::Read {
@@ -165,4 +167,20 @@ pub fn probe_order<'a, P: AsRef<LayoutProfile>>(
             .then_with(|| right.id.cmp(&left.id))
     });
     ordered
+}
+
+/// The files in `dir` with `extension`, sorted. A missing folder has none.
+fn files_with_extension(dir: &Path, extension: &str) -> std::io::Result<Vec<PathBuf>> {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error),
+    };
+    let mut paths: Vec<PathBuf> = entries
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|found| found == extension))
+        .collect();
+    paths.sort();
+    Ok(paths)
 }
