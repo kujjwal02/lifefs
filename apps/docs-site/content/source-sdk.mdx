@@ -1,0 +1,57 @@
+# Source SDK
+
+`crates/source-sdk` (package `lifefs-source-sdk`) is what every source crate implements, and the
+runner that drives it. It holds no SQL: the store implements its `SourceRepository` trait.
+
+<ArchitectureView viewId="source-sdk" />
+
+## The Source trait
+
+```rust
+pub trait Source: Send + Sync {
+    type Cursor: Serialize + DeserializeOwned + Send + Sync;
+
+    fn pull(
+        &self,
+        cursor: Option<Self::Cursor>,
+        sink: &mut ObservationSink,
+    ) -> impl Future<Output = Result<PullOutcome<Self::Cursor>, SourceError>> + Send;
+}
+```
+
+A pull starts from the stored cursor, or from the start when there is none. It pushes each record
+into the sink as a `SourceObservation` and returns the next cursor. The runner pairs the source with
+its `SourceKind`, so a source never names the kind it stores under.
+
+`SourceObservation::new` checks `external_id` and `stream_key` and encodes the body once. The
+content hash covers those bytes. The same record pulled again is a no-op. A changed record needs a
+new `external_id`, such as `<id>@<version>`, because observations are immutable.
+
+A pull fails with one of three errors:
+
+| Error | Meaning | What the runner does |
+|---|---|---|
+| `NeedsAuth` | The credential is missing, revoked or short of a scope | The connection moves to `NeedsAuth`. No pull runs until a sign-in |
+| `CursorExpired` | The source refused the cursor | Drops the cursor. The next pull starts over at once |
+| `Fault` | Network, rate limit, server error or an unreadable reply | The connection moves to `Degraded` and backs off |
+
+## Connection lifecycle
+
+| State | Next pull |
+|---|---|
+| `Healthy` | After 5 min |
+| `Degraded { failures, fault }` | After 1, 5, 15, then 60 min |
+| `NeedsAuth { problem }` | After a sign-in |
+| `Paused` | After a resume |
+
+`step` is pure and total. A pause holds until a resume, whatever a running pull reports. A fault
+cannot clear `NeedsAuth`: only a sign-in can.
+
+## The runner
+
+`pull_once` loads the connection, skips it when it needs a sign-in or is paused, and pulls. It
+writes what the sink holds, even after a failed pull, then stores the next state. The cursor
+advances only on success. The server scheduler and `lifefs sources pull` call the same function.
+
+`source_connections` keeps one row per kind and account: the state as JSON, the cursor, and the
+times of the last attempt and the last success. `lifefs sources` lists them with times in IST.
