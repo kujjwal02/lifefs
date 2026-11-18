@@ -62,13 +62,16 @@ pub enum HostMessage {
         app_version: &'static str,
         open_sessions: Vec<String>,
     },
-    /// The event is in the outbox on disk. The extension may drop it.
+    /// The event is in the outbox on disk. The extension may drop it. `seq` counts one session, so
+    /// the extension matches on `(session_id, seq)`.
     Ack {
+        session_id: String,
         #[ts(type = "number")]
         seq: u64,
     },
     /// The event can never be stored, so the extension drops it instead of resending it.
     Rejected {
+        session_id: String,
         #[ts(type = "number")]
         seq: u64,
         reason: String,

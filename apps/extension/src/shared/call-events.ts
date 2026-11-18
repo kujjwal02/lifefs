@@ -1,78 +1,38 @@
 // Call events in their wire shapes. Every event the extension sends is built here, so the schema
-// has one owner. Times go in as milliseconds and out as RFC 3339 UTC strings.
+// has one owner, the Rust types in crates/sources/meet. Times go in as milliseconds and out as RFC 3339 UTC strings.
+
+import type { CallEvent as WireCallEvent } from "../gen/CallEvent";
+import type { EndReason } from "../gen/EndReason";
+import type { HealthSource } from "../gen/HealthSource";
+import type { ReadSource } from "../gen/ReadSource";
+import type { RosterParticipant } from "../gen/RosterParticipant";
+
+export type { RosterParticipant };
 
 /** Which reader produced a caption or chat line. */
-export type LineSource = "channel" | "dom";
+export type LineSource = ReadSource;
 /** The caption source the policy picked. "none" until a reader delivers. */
-export type CaptionSource = "none" | LineSource;
+export type CaptionSource = HealthSource;
 
 /**
- * Why a call ended. The content script sends left and kicked; the worker sends tab_closed,
- * page_unload and stopped (a stopped call resumed after the resume window).
+ * Why a call ended, from the ones this extension sends. The content script sends left and
+ * kicked; the worker sends tab_closed, page_unload and stopped (a stopped call resumed after the
+ * resume window). The app writes idle and app_restarted itself.
  */
-export type CallEndReason = "left" | "kicked" | "tab_closed" | "page_unload" | "stopped";
+export type CallEndReason = Exclude<EndReason, "idle" | "app_restarted">;
 
-export interface RosterParticipant {
-  readonly device_id: string;
-  readonly name: string;
-  readonly is_self: boolean;
-}
+type EventOfKind<Kind extends WireCallEvent["kind"]> = Extract<WireCallEvent, { kind: Kind }>;
 
-export interface CallStarted {
-  readonly kind: "call_started";
-  readonly at: string;
-  readonly platform: "meet";
-  readonly meeting_code: string;
+export type CallStarted = EventOfKind<"call_started"> & {
   readonly title: string;
   /** The worker fills it in: a content script cannot read its tab id. */
   readonly tab_id: number | null;
-}
-
-export interface CallEnded {
-  readonly kind: "call_ended";
-  readonly at: string;
-  readonly reason: CallEndReason;
-}
-
-export interface CaptionLine {
-  readonly kind: "caption";
-  readonly at: string;
-  readonly device_id: string;
-  readonly utterance_id: string;
-  readonly version: number;
-  readonly speaker: string;
-  readonly text: string;
-  readonly source: LineSource;
-}
-
-export interface ChatLine {
-  readonly kind: "chat";
-  readonly at: string;
-  readonly message_id: string;
-  /** Absent for a DOM chat line, which has no device. */
-  readonly device_id?: string | undefined;
-  readonly sender: string;
-  readonly text: string;
-  readonly source: LineSource;
-}
-
-export interface Roster {
-  readonly kind: "roster";
-  readonly at: string;
-  readonly participants: readonly RosterParticipant[];
-}
-
-export interface Health {
-  readonly kind: "health";
-  readonly at: string;
-  readonly source: CaptionSource;
-  readonly captions_on: boolean;
-  readonly caption_box_shown: boolean;
-  readonly captions_unavailable: boolean;
-  readonly caption_frames_failing: boolean;
-  readonly parse_failures: number;
-  readonly detail: string | null;
-}
+};
+export type CallEnded = EventOfKind<"call_ended"> & { readonly reason: CallEndReason };
+export type CaptionLine = EventOfKind<"caption">;
+export type ChatLine = EventOfKind<"chat">;
+export type Roster = EventOfKind<"roster">;
+export type Health = EventOfKind<"health">;
 
 export type CallEvent = CallStarted | CallEnded | CaptionLine | ChatLine | Roster | Health;
 
@@ -139,7 +99,7 @@ export function chatLine(reading: ChatReading): ChatLine {
 }
 
 export function roster(atMs: number, participants: readonly RosterParticipant[]): Roster {
-  return { kind: "roster", at: iso(atMs), participants };
+  return { kind: "roster", at: iso(atMs), participants: [...participants] };
 }
 
 export interface HealthReading {

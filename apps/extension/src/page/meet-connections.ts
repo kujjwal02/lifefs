@@ -218,9 +218,9 @@ export class MeetConnections {
     if (this.#meetingConnection !== connection || this.#withOwnChannels.has(connection)) return;
     if (connection.signalingState === "closed") return;
     this.#withOwnChannels.add(connection);
-    this.telemetry.noteEvent("mc.caption.channels.opened", {
-      "mc.caption.channels.wait_ms": Date.now() - this.#adoptedAtMs,
-      "mc.caption.channels.is_meet_channel_seen": this.#withMeetChannel.has(connection),
+    this.telemetry.noteEvent("meet.caption.channels.opened", {
+      "meet.caption.channels.wait_ms": Date.now() - this.#adoptedAtMs,
+      "meet.caption.channels.is_meet_channel_seen": this.#withMeetChannel.has(connection),
     });
     for (const label of CAPTION_LABELS) this.#openCaptionChannel(connection, label, 0);
   }

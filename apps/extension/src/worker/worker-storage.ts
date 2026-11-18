@@ -83,16 +83,6 @@ export async function removeAcked(
   return parsed.success ? parsed.data : undefined;
 }
 
-/** The queued session that holds this seq, when exactly one does. */
-export async function sessionOfSeq(seq: number): Promise<string | undefined> {
-  const suffix = `:${String(seq)}`;
-  const keys = (await chrome.storage.local.getKeys()).filter(
-    (key) => key.startsWith(QUEUE_PREFIX) && key.endsWith(suffix),
-  );
-  const only = keys.length === 1 ? keys[0] : undefined;
-  return only?.slice(QUEUE_PREFIX.length, only.length - suffix.length);
-}
-
 /** Every event still waiting for its ack, by session and then seq. */
 export async function unacked(): Promise<QueuedEvent[]> {
   const stored = await chrome.storage.local.get(null);

@@ -4,6 +4,7 @@
 
 use jiff::Timestamp;
 use serde::{Deserialize, Deserializer, Serialize};
+use ts_rs::TS;
 
 /// One body of a call. The app's own lines, such as the end it writes for an idle call, have no
 /// `seq`.
@@ -17,24 +18,31 @@ pub struct MeetLine {
 /// One call event, as the extension sent it. The wire form has a `kind` field; `read_lines`
 /// nests the event under its kind first, because serde loses the field path inside a tagged enum. Unknown fields are ignored, so a newer extension
 /// still parses.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
+#[ts(export, tag = "kind", rename_all = "snake_case")]
 pub enum CallEvent {
     CallStarted {
+        #[ts(type = "string")]
         at: Timestamp,
         platform: CallPlatform,
         meeting_code: String,
         #[serde(default)]
+        #[ts(optional = nullable)]
         title: Option<String>,
     },
     /// A caption with a higher `version` for the same `device_id` and `utterance_id` replaces
     /// the earlier text.
     Caption {
+        #[ts(type = "string")]
         at: Timestamp,
         #[serde(deserialize_with = "id_text")]
+        #[ts(type = "string")]
         device_id: String,
         #[serde(deserialize_with = "id_text")]
+        #[ts(type = "string")]
         utterance_id: String,
+        #[ts(type = "number")]
         version: u64,
         /// Empty when the device had no name yet. The parser then takes the roster's name.
         speaker: String,
@@ -42,11 +50,14 @@ pub enum CallEvent {
         source: ReadSource,
     },
     Chat {
+        #[ts(type = "string")]
         at: Timestamp,
         #[serde(deserialize_with = "id_text")]
+        #[ts(type = "string")]
         message_id: String,
         /// Only channel chat carries the sender's device.
         #[serde(default)]
+        #[ts(optional)]
         device_id: Option<String>,
         /// Empty when the device had no name yet, as for a caption's `speaker`.
         sender: String,
@@ -55,10 +66,12 @@ pub enum CallEvent {
     },
     /// The whole participant list, each time it changes.
     Roster {
+        #[ts(type = "string")]
         at: Timestamp,
         participants: Vec<RosterParticipant>,
     },
     Health {
+        #[ts(type = "string")]
         at: Timestamp,
         source: HealthSource,
         /// Meet's captions button is on, and Meet does not refuse captions.
@@ -74,24 +87,30 @@ pub enum CallEvent {
         /// Frames on a caption channel fail to decode in a row, with no channel caption since.
         #[serde(default)]
         caption_frames_failing: bool,
+        #[ts(type = "number")]
         parse_failures: u64,
         #[serde(default)]
+        #[ts(optional = nullable)]
         detail: Option<String>,
     },
     /// Written by the app: the user stopped recording the call. Captions and chat are not
     /// stored until `recording_resumed`.
     RecordingStopped {
+        #[ts(type = "string")]
         at: Timestamp,
     },
     /// Written by the app: the user resumed recording the call.
     RecordingResumed {
+        #[ts(type = "string")]
         at: Timestamp,
     },
     CallEnded {
+        #[ts(type = "string")]
         at: Timestamp,
         reason: EndReason,
     },
     /// A kind this app does not know, from a newer extension.
+    #[ts(skip)]
     Unknown,
 }
 
@@ -135,15 +154,17 @@ impl CallEvent {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
+#[ts(export)]
 pub enum CallPlatform {
     Meet,
 }
 
 /// Where the extension read a caption or a chat message.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
+#[ts(export)]
 pub enum ReadSource {
     /// Meet's data channels.
     Channel,
@@ -152,8 +173,9 @@ pub enum ReadSource {
 }
 
 /// Where captions come from right now, or `None` when the extension reads none.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
+#[ts(export)]
 pub enum HealthSource {
     Channel,
     Dom,
@@ -171,22 +193,27 @@ impl HealthSource {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
+#[ts(export)]
 pub enum EndReason {
     Left,
     TabClosed,
     Kicked,
     PageUnload,
+    /// The user pressed Stop, then Resume after the 5 minute resume window.
+    Stopped,
     /// Written by the app: no extension port had the call open for 5 minutes.
     Idle,
     /// Written by the app: it found the call open at start, after a quit or a crash.
     AppRestarted,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, TS)]
+#[ts(export)]
 pub struct RosterParticipant {
     #[serde(deserialize_with = "id_text")]
+    #[ts(type = "string")]
     pub device_id: String,
     pub name: String,
     #[serde(default)]

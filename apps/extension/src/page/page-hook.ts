@@ -69,7 +69,7 @@ function patchChannels(connections: MeetConnections): void {
       (this.label === "captions" || this.label === "captions_v2") && !connections.isOwn(this);
     if (isMeetCaptionChannel) {
       const attributes = connections.telemetry.channelOptionAttributes(this);
-      connections.telemetry.noteEvent("mc.caption.channel.close_blocked", attributes);
+      connections.telemetry.noteEvent("meet.caption.channel.close_blocked", attributes);
       return;
     }
     nativeClose.call(this);

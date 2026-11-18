@@ -98,8 +98,8 @@ export class CaptionsPresser {
       control,
       { isShortcut: true, hasFocus, isVisible },
       {
-        "mc.caption.press.is_key_default_prevented": isKeyDefaultPrevented,
-        "mc.caption.press.active_element": activeElement,
+        "meet.caption.press.is_key_default_prevented": isKeyDefaultPrevented,
+        "meet.caption.press.active_element": activeElement,
       },
     );
     return true;
@@ -108,8 +108,8 @@ export class CaptionsPresser {
   /** Meet took no press on these channels. New channels open after Meet's own. */
   reopenChannels(): void {
     this.channelReopens += 1;
-    this.#telemetry.note("mc.caption.channels.reopen", {
-      "mc.caption.channels.reopen_number": this.channelReopens,
+    this.#telemetry.note("meet.caption.channels.reopen", {
+      "meet.caption.channels.reopen_number": this.channelReopens,
     });
     postToPage({ t: "reopen_caption_channels" });
   }
@@ -124,12 +124,12 @@ export class CaptionsPresser {
     const isSame =
       last?.state === now.state && last.kind === now.kind && last.labelCode === now.labelCode;
     if (isSame) return;
-    this.#telemetry.note("mc.caption.control.changed", {
-      "mc.caption.control.state": now.state,
-      "mc.caption.control.state_before": last?.state ?? "none",
-      "mc.caption.control.kind": now.kind,
-      "mc.caption.control.label": now.labelCode,
-      "mc.caption.control.notice": noticeCode,
+    this.#telemetry.note("meet.caption.control.changed", {
+      "meet.caption.control.state": now.state,
+      "meet.caption.control.state_before": last?.state ?? "none",
+      "meet.caption.control.kind": now.kind,
+      "meet.caption.control.label": now.labelCode,
+      "meet.caption.control.notice": noticeCode,
     });
     this.#lastControl = now;
   }
@@ -153,14 +153,14 @@ export class CaptionsPresser {
       is_visible: facts.isVisible,
     };
     this.presses.push(press);
-    this.#telemetry.note("mc.caption.press", {
-      "mc.caption.press.kind": facts.isShortcut ? "shortcut" : "click",
-      "mc.caption.press.reason": press.reason,
-      "mc.caption.press.has_focus": press.has_focus,
-      "mc.caption.press.is_visible": press.is_visible,
-      "mc.caption.control.state_before": press.control_state_before,
-      "mc.caption.control.kind": control.kind,
-      "mc.caption.press.number": this.presses.length,
+    this.#telemetry.note("meet.caption.press", {
+      "meet.caption.press.kind": facts.isShortcut ? "shortcut" : "click",
+      "meet.caption.press.reason": press.reason,
+      "meet.caption.press.has_focus": press.has_focus,
+      "meet.caption.press.is_visible": press.is_visible,
+      "meet.caption.control.state_before": press.control_state_before,
+      "meet.caption.control.kind": control.kind,
+      "meet.caption.press.number": this.presses.length,
       ...keyOutcome,
     });
   }

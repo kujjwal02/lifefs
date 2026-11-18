@@ -13,7 +13,7 @@ default:
     @just --list
 
 # Every static check. The gate for a change until the hardening phase.
-check: check-rust check-oracle check-openapi check-ts check-files check-arch
+check: check-rust check-oracle check-openapi check-extension-types check-ts check-files check-arch
 
 # The oracle workspace holds unrefactored mc code, so only its own package is linted.
 check-oracle:
@@ -35,6 +35,17 @@ openapi:
 # Fails when openapi.json or the generated client differs from what the server's routes produce.
 check-openapi: openapi
     git diff --exit-code -- openapi.json packages/api-client/src/gen
+
+# Write the extension's wire types from the Rust host messages and Meet call events.
+extension-types:
+    rm -rf apps/extension/src/gen
+    cargo run --quiet --locked -p lifefs-native-host --example export_types -- apps/extension/src/gen
+    cargo run --quiet --locked -p lifefs-source-meet --example export_types -- apps/extension/src/gen
+
+# Fails when apps/extension/src/gen differs from what the Rust types produce.
+check-extension-types: extension-types
+    git diff --exit-code -- apps/extension/src/gen
+    test -z "$(git ls-files --others --exclude-standard apps/extension/src/gen)"
 
 # Package typecheck runs first: it generates the types that ESLint reads.
 check-ts:

@@ -26,8 +26,7 @@ pub use settings::read_appearance;
 pub const HOST_NAME: &str = "app.lifefs.host";
 
 /// The only origin allowed to start the host. The `key` in the extension's manifest pins the id.
-/// The Meet extension agent sets the real value at merge.
-pub const EXTENSION_ORIGIN: &str = "chrome-extension://pbpjeihgfeefjehjnjknnefomhkblcfk/";
+pub const EXTENSION_ORIGIN: &str = "chrome-extension://cgificjpdmkmkalgdmikmpfncgmgcflm/";
 
 /// The folder holding `outbox.sqlite` and `settings.json`. `LIFEFS_DATA_DIR` overrides it for
 /// dev and live runs.
