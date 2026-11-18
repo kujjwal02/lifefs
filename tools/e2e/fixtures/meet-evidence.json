@@ -1,0 +1,14 @@
+{
+  "kind": "meet",
+  "runId": "fixture",
+  "callCode": "abc-defg-hij",
+  "callEndedAtUtc": "2026-11-19T10:00:00.000Z",
+  "noteCount": 1,
+  "noteWrittenAtUtc": "2026-11-19T10:02:10.000Z",
+  "noteText": "## Transcript\n\nPriya: The harbour survey starts on Monday morning. Will confirm the budget with finance by Thursday, we decided to keep the pilot limited to two warehouses.\n\nMarcus owns the vendor contract review! The risk register needs a new entry about delayed shipments. Let us meet again next Wednesday at ten.\n\nPriya will confirm the budget with finance by Thursday.",
+  "observationCount": 412,
+  "lastSeq": 412,
+  "failedQuotes": 0,
+  "reprocessBytesWritten": 0,
+  "rejoinCount": 1
+}
