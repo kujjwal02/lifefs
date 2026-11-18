@@ -33,6 +33,8 @@ export const appMessageSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("snapshot_request"), session_ids: z.array(z.string()) }),
   z.object({ type: z.literal("app_unavailable") }),
   z.object({ type: z.literal("appearance"), appearance: appearanceSchema }),
+  // The user stopped the call in the desktop app.
+  z.object({ type: z.literal("call_status"), session_id: z.string(), state: z.literal("stopped") }),
 ]);
 export type AppMessage = z.infer<typeof appMessageSchema>;
 

@@ -1,6 +1,7 @@
 // Content script, isolated world. Connects the page hook, the call tracker, the worker port and
 // the popup. Events go to the worker as they happen. Debug material (failed frames, page
 // snapshots) and telemetry go the same way but are never queued.
+import { recordingResumed, recordingStopped } from "../shared/call-events";
 import { z } from "zod";
 import { HOOK_READY_EVENT, PAGE_EVENT } from "../shared/names";
 import {
@@ -46,6 +47,14 @@ function onWorkerMessage(message: WorkerToTab): void {
     case "recording_state":
       if (sessionId === message.session_id) {
         tracker.setRecording(message.is_stopped ? "stopped" : "capturing");
+      }
+      return;
+    case "recording_changed":
+      if (sessionId === message.session_id) {
+        tracker.setRecording(message.is_stopped ? "stopped" : "capturing");
+        tracker.session?.send(
+          message.is_stopped ? recordingStopped(Date.now()) : recordingResumed(Date.now()),
+        );
       }
       return;
     case "snapshot_request":

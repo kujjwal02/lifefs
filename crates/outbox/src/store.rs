@@ -217,7 +217,7 @@ impl Outbox {
     }
 
     // IMMEDIATE takes the write lock at BEGIN, so two processes never fail on a late upgrade.
-    fn write<T>(
+    pub(crate) fn write<T>(
         &self,
         body: impl FnOnce(&Transaction<'_>) -> Result<T, OutboxError>,
     ) -> Result<T, OutboxError> {

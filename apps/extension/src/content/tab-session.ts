@@ -155,6 +155,8 @@ export class TabSession {
       case "call_started":
       case "call_ended":
       case "health":
+      case "recording_stopped":
+      case "recording_resumed":
         return;
     }
   }

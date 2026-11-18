@@ -79,4 +79,18 @@ pub enum HostMessage {
     Appearance {
         appearance: Appearance,
     },
+    /// The user changed the call from the desktop. The extension maps `stopped` to its Stop for
+    /// that session.
+    CallStatus {
+        session_id: String,
+        state: CallStatusState,
+    },
+}
+
+/// What the desktop says about a session's capture.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum CallStatusState {
+    Stopped,
 }

@@ -6,6 +6,7 @@
 mod entry;
 mod error;
 mod schema;
+mod stop_requests;
 mod store;
 
 pub use entry::{InvalidTransition, OutboxEntry, OutboxEvent, RejectReason};

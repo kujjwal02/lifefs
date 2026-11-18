@@ -5,7 +5,8 @@ use rusqlite::Connection;
 
 use crate::OutboxError;
 
-const MIGRATIONS: [&str; 1] = ["
+const MIGRATIONS: [&str; 2] = [
+    "
 CREATE TABLE outbox (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
     source        TEXT NOT NULL,
@@ -21,7 +22,15 @@ CREATE TABLE outbox (
     CHECK ((state = 'rejected') = (reject_reason IS NOT NULL))
 );
 CREATE INDEX outbox_by_state ON outbox (state, id);
-"];
+",
+    "
+CREATE TABLE stop_requests (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id   TEXT NOT NULL,
+    requested_at TEXT NOT NULL
+);
+",
+];
 
 pub fn migrate(connection: &mut Connection) -> Result<(), OutboxError> {
     let supported = i64::try_from(MIGRATIONS.len()).unwrap_or(i64::MAX);

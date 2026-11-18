@@ -93,13 +93,13 @@ pub enum CallEvent {
         #[ts(optional = nullable)]
         detail: Option<String>,
     },
-    /// Written by the app: the user stopped recording the call. Captions and chat are not
-    /// stored until `recording_resumed`.
+    /// The user stopped recording the call, in the popup or the desktop app. Captions and chat
+    /// are not stored until `recording_resumed`.
     RecordingStopped {
         #[ts(type = "string")]
         at: Timestamp,
     },
-    /// Written by the app: the user resumed recording the call.
+    /// The user resumed recording the call.
     RecordingResumed {
         #[ts(type = "string")]
         at: Timestamp,

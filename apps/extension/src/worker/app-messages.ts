@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { AppMessage } from "../shared/native-messages";
 import { APPEARANCE_KEY, DEBUG_MODE_KEY } from "../shared/worker-state";
 import { noteError } from "./error-log";
+import { apply } from "./session-runner";
 import {
   forgetSentPagesAway,
   refreshLooks,
@@ -117,6 +118,11 @@ export function onAppMessage(context: WorkerContext, message: AppMessage): void 
       return;
     case "appearance":
       void chrome.storage.session.set({ [APPEARANCE_KEY]: message.appearance });
+      return;
+    case "call_status":
+      serially(async () => {
+        await apply(context, { kind: "stop_session", sessionId: message.session_id });
+      });
       return;
     case "app_unavailable":
     case "pong":
