@@ -1231,6 +1231,7 @@ dependencies = [
  "lifefs-store",
  "serde_json",
  "sqlx",
+ "thiserror",
  "time",
  "tokio",
  "uuid",

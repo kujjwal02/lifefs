@@ -29,7 +29,7 @@ members that use it. `just check-arch` writes this page from `cargo metadata` an
 | `sqlx` | 0.9.1 | MIT OR Apache-2.0 | `lifefs-server`, `lifefs-store`, `lifefs-store-import-mc` |
 | `strum` | 0.28.0 | MIT | `lifefs-core`, `lifefs-import-mc` |
 | `tempfile` | 3.27.0 | MIT OR Apache-2.0 | `lifefs-agents`, `lifefs-settings` |
-| `thiserror` | 2.0.21 | MIT OR Apache-2.0 | `lifefs-agents`, `lifefs-cli`, `lifefs-core`, `lifefs-import-mc`, `lifefs-server`, `lifefs-settings`, `lifefs-store`, `lifefs-telemetry` |
+| `thiserror` | 2.0.21 | MIT OR Apache-2.0 | `lifefs-agents`, `lifefs-cli`, `lifefs-core`, `lifefs-import-mc`, `lifefs-server`, `lifefs-settings`, `lifefs-store`, `lifefs-store-import-mc`, `lifefs-telemetry` |
 | `time` | 0.3.55 | MIT OR Apache-2.0 | `lifefs-store`, `lifefs-store-import-mc` |
 | `tokio` | 1.54.1 | MIT | `lifefs-agents`, `lifefs-cli`, `lifefs-import-mc`, `lifefs-server`, `lifefs-settings`, `lifefs-store`, `lifefs-store-import-mc` |
 | `tokio-util` | 0.7.20 | MIT | `lifefs-agents`, `lifefs-server` |
