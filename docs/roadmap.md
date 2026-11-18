@@ -10,7 +10,7 @@ port both predecessor apps and switch over. New sources and actions follow.
   [port/mrec-spec.md](port/mrec-spec.md).
 - Every port follows [port/method.md](port/method.md): pass 1 brings the code in, pass 2 refactors
   it to lifefs rules. Each pass runs in its own worktree. A 2-hour slot fits about 70% of features.
-- Switch-over stages S0 to S6 refer to [port/cutover.md](port/cutover.md).
+- Switch-over stages S0, S1, S5 and S6 refer to [port/cutover.md](port/cutover.md).
 - Open choices are in [decisions.md](decisions.md). Port agents start only after the decisions
   they depend on are accepted.
 
@@ -64,26 +64,60 @@ Done when: `lifefs import mc --recent 10` matches the S0 counts for those meetin
 type, payloads, job rows, STT caches, call folders), and a re-run adds 0 rows. The full import
 runs at cutover (decision 40).
 
-### Phase 2: meetings from captions (about 20 slots)
+### Phase 2: meetings from captions (about 26 slots)
+
+lifefs stands alone in phase 2. It never connects to meeting-capture and the two apps never run
+at the same time. Old transcripts and notes are copied by hand later, not by a pipeline.
 
 | Work | From | Slots |
 |---|---|---|
-| Desktop shell: tray, windows, single instance, notifications, updater, outbox | mc F26, m9.8, m9.9, m9.11 | 2 |
-| Dev inspector: lifecycles, transitions, event stream, retry and dump buttons | new | 2 |
+| Core additions (wave 0): the `Call` enum and its pure `step`, new `SourceKind` and `JobKind` values | mc F10, decisions 33 and 34 | 1.5 |
+| Phase 1 leftovers and docs (wave 0): a forward migration, `LegacyMeetingNotFound` moved to `store-import-mc`, these docs | phase 1 review | 0.5 |
+| Meet and huddle parsers: observation bodies into `Transcript` | mc F4, decision 30 | 1.5 |
+| Desktop shell: tray popover, Settings window, single instance, notifications, signed updater, SQLite outbox, Appearance setting | mc F26, m9.8, m9.9, m9.11 | 2 |
 | Native messaging host | mc F8 | 1 |
-| Meet extension in strict TypeScript | mc F7 | 3 |
-| Meet intake and the `Call` enum; call stream and status | mc F9, F10 | 4 |
-| Slack huddle captions | mc F11 | 1 |
+| Meet extension in strict TypeScript with a React popup | mc F7 | 3 |
 | Google OAuth, calendar events as observations, calendar match | mc F12, m7.1, m7.2 | 2 |
 | Extraction with citations, quote check, repair turns | mc F13, m6.2 | 2 |
-| Projector: render, section markers, hashes, atomic vault write | mc F14 | 1 |
-| Pipeline orchestration, reprocess, merge | mc F15, m2.4 | 2 |
+| Projector: render, section markers, hashes, atomic write to the notes folder | mc F14 | 1 |
+| Meet intake and the `Call` book: rejoin, idle end, call stream and status | mc F9, F10 | 4 |
+| Slack huddle captions | mc F11 | 1 |
+| Dev inspector: lifecycles, transitions, event stream, retry and dump buttons | new | 2 |
+| Pipeline orchestration, reprocess, merge, short-call rule | mc F15, m2.4 | 2 |
+| End-to-end drivers: `just e2e meet`, `just e2e huddle` on patchrome | mc F28 | 2.5 |
 
-Switch-over: S2 (shadow render of all imported meetings into `~/lifefs-shadow`) and S3 (lifefs
-tails mc's live logs read-only for 2 weeks).
+Phase 2 builds no tool that reads mc data, logs or settings. The Google OAuth client is copied
+into lifefs by hand once, for testing. The desktop app is a tray only: the popover is the main page
+and Settings and the inspector open from it. The main window arrives in phase 4. The notes folder is
+a setting that defaults to `~/Documents/lifefs/Meetings`. The app follows the system theme, with
+Light and Dark pins in Settings.
 
-Done when: 111 unedited mc notes render byte-identical, 26 edited notes keep every edit, and two
-weeks of live calls give one matching shadow note per mc note.
+Proof: one week of real calls with mc quit. Zoom and Teams calls still use mc during that week,
+with lifefs quit, because audio capture arrives in phase 3.
+
+Done when, with the evidence each check needs:
+
+| Check | Evidence |
+|---|---|
+| E1 Real calls give notes | Over the proof week, at least 5 Meet calls and 3 huddles each give one note within 5 min of the call's end |
+| E2 Every quote checks out | Verdicts per note (exact, neighbour, fuzzy, moved). 0 failed after at most 2 repair turns |
+| E3 Notes match the mc format | Same path scheme, `%% mc:begin %%` markers, section names and frontmatter keys as mc's notes |
+| E4 No caption line is lost | Observations `<session_id>:<seq>` have no gaps. After `kill -9` of the server mid-call and a restart, the outbox drains and the count matches the extension's |
+| E5 Rejoin and idle end | Rejoin within 10 min gives one `Call`. 5 min idle ends it. Restarting the app ends open Meet calls with `app_restarted` |
+| E6 Huddle survives an app restart | One `Call` across the restart, with its source state read from the store |
+| E7 Google OAuth on the server | The refresh token sits in the secrets table. Events arrive as observations. A revoked token moves the source to `NeedsAuth` and the tray shows it |
+| E8 `lifefs reprocess <meeting>` | A second run reports 0 changes and writes 0 bytes |
+| E9 Tray, single instance, notifications, updater | A second launch focuses the first. A note-written notification fires. The updater refuses to install while a call is live. A new notes folder gets the next note |
+| E10 Dev inspector | Live `Call` and job transitions. Retry moves a failed job to `Queued`. Dump writes a bundle with no content in its logs |
+| E11 Parsers on lifefs's own calls | Each test call parses into a `Transcript` whose line count equals the observation count |
+| E12 `just check` green on the Mac and on `afk-agents` | LikeC4 elements, views and concept pages for each new crate, app and source. `/impeccable audit` passes on the tray, Settings, inspector and popup |
+| E13 `just e2e meet` passes 3 runs in a row | A bot joins a test Meet, leaves and rejoins once. Observation count equals the extension's last seq, one note within 5 min, every scripted sentence in the transcript, 0 failed quotes, a reprocess writes 0 bytes |
+| E14 `just e2e huddle` passes once | The same assertions for a huddle. If Slack blocks automation, huddles stay on the manual proof (E1) |
+| E15 Light and dark themes | With Appearance on System, switching macOS to dark turns the tray, Settings, inspector and popup dark with no restart. Light and Dark pin the theme. Both pass WCAG AA in `/impeccable audit` |
+
+Dropped from phase 2: the shadow render of mc history (S2), the two-week shadow run on mc's live
+logs and its log reader (S3), and the full mc import for the shadow render. The proof week
+replaces them.
 
 ### Phase 3: call audio and transcripts, then switch (about 20 slots)
 
@@ -100,8 +134,8 @@ weeks of live calls give one matching shadow note per mc note.
 | macOS permissions, login item, first-run prompts | m3.10 | 1 |
 | Call and host metrics | mc F27 | 1 |
 
-Switch-over: S4 (lifefs capture beside mc, no shared extension profile), then S5 (the 9-step
-switch in a quiet hour, with a rollback per step).
+Switch-over: S5 (the 9-step switch in a quiet hour, with a rollback per step). It runs once lifefs
+covers Zoom and Teams. mc and lifefs never run at the same time.
 
 Done when: Teams, Zoom, Meet and a huddle each give one lifefs note; a `kill -9` of the helper
 leaves stems that play; mc is stopped and lifefs records every call.
@@ -135,7 +169,6 @@ plan in [engineering-standards.md](engineering-standards.md). Add the telemetry 
 |---|---|
 | Dictation: hotkey, session, insertion, notch overlay | m8.1 to m8.4 |
 | Self-voice isolation | m4.9 |
-| Meet end-to-end driver | mc F28 |
 
 Not ported: the Wispr Flow provider (mc F17, against Wispr's terms) and mrec's pi extension
 (replaced by the MCP server).

@@ -81,7 +81,8 @@ for a hand-written file needs a line in that list with a reason. Split a large f
 No automated tests until the hardening phase in `docs/roadmap.md`. Until then:
 
 - `just check` (types, lints, file caps, codegen diffs, `just arch-check`) is the gate.
-- Features are checked by hand on real data, and the port by the cutover shadow diff.
+- Features are checked by hand on real data. Phase 2 adds a proof week of real calls and the e2e
+  drivers.
 - Keep code testable: pure `step` functions, IO in the shell, no global state.
 
 The plan for that phase:

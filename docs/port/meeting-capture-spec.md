@@ -269,7 +269,8 @@ repo-relative (GitHub style). Feature status and traps come from its `docs/03-ro
    `vault/splice.rs` (`%% mc:begin/end %%` markers, frontmatter merge), `vault/durable_write.rs`
    (stage in `note-staging/`, rename, fsync dir), `vault/note_path.rs`
    (`YYYY/MM/yyyy-mm-dd-hhmm-<slug>.md`, id suffix on clash).
-2. Adapt. Marker prefix to `lifefs`. Note path and hashes move to a projection table.
+2. Adapt. Keep the `mc` marker prefix (`%% mc:begin %%`), so notes need no conversion. Note path
+   and hashes move to a projection table.
 3. `crates/projector`.
 4. F13 output, F12 match, F4.
 5. `note_path`, `note_sha256`, `note_section_sha256s`, `pending_note_sha256s` columns. Keep them,
@@ -473,7 +474,7 @@ repo-relative (GitHub style). Feature status and traps come from its `docs/03-ro
 
 1. `tools/meet-e2e/run.mjs` (920, patchrome), `fake-mic.js`, `second-mc-meet.mjs`,
    `driving-meet.md` (traps).
-2. Lift; port to TS later.
+2. Lift; port to TypeScript in phase 2 as `tools/e2e` (`just e2e meet`).
 3. `tools/meet-e2e`.
 4. F7, F8, F9; F21 for the video case.
 5. None.

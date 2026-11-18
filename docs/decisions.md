@@ -43,10 +43,16 @@ it. `open` needs a spike or data first.
 | 36 | Import source | accepted | `lifefs import mc` reads only an S0 backup. A read-only reader of the live mc database still writes its `-shm` file |
 | 37 | Login environment | accepted | When the captured login environment has no `USER`, the runner fills it from `id -un`. claude-code needs `USER` to read its Keychain sign-in |
 | 38 | Free text in logs | accepted | Panic and error messages go to per-service files in `<log dir>/text/`, never to the daily log. Code logs `error.kind` codes |
-| 39 | Retry limits | proposed | Network waits give up after 291 tries (the 3-step list, then a day at 5 minutes). A job that runs out of run time is resumed at most 12 times. The 6th lease expiry fails the job as `NeedsCodeFix` |
+| 39 | Retry limits | accepted | Network waits give up after 291 tries (the 3-step list, then a day at 5 minutes). A job that runs out of run time is resumed at most 12 times. The 6th lease expiry fails the job as `NeedsCodeFix` |
 | 40 | Import size in phase 1 | accepted | Phase 1 imports a sample: `lifefs import mc --recent <n>` brings the n most recent meetings with everything they link to. The schema will change while features are built, so the full import waits for cutover, as a fresh re-import |
 | 41 | TranscripTonic | accepted | lifefs does not integrate TranscripTonic. The importer skips its meetings, payloads and job rows. `SourceKind` has no TranscripTonic variant |
 | 42 | Imported mc rows | accepted | Rows the mc import writes to `meetings`, `legacy_extractions`, `calendar_matches`, projections and tombstones are frozen. No observation backs them, and a rebuild does not recreate them. The S0 backup is their source |
 | 43 | Device token reach | accepted | A device token may write observations for any source, and observations do not record their uploader. Revisit with the device apps |
 | 44 | Server transport | accepted | The server binds loopback only. Remote clients use an SSH tunnel until the device apps arrive |
 | 45 | mc import writer | accepted | `McImportSink` lives in its own crate, `store-import-mc`, that depends on `store` and `import-mc`. `store` has no mc code. The crate is deleted after cutover |
+| 46 | No parallel run | accepted | lifefs never connects to meeting-capture and the two never run at the same time. Phase 2 builds no tool that reads mc data, logs or settings. Test credentials are copied by hand once. Old transcripts are copied by hand later. The cutover follows the proof, once lifefs covers Zoom and Teams in phase 3. S2, S3 and S4 do not exist |
+| 47 | Note marker prefix | accepted | Notes keep `%% mc:begin <name> %%` and `%% mc:end <name> %%`, so mc's notes need no conversion (P2-1) |
+| 48 | Desktop windows | accepted | Phase 2 is a tray only. The tray popover is the main page, and Settings and the dev inspector open from it. The main window arrives in phase 4 (P2-7) |
+| 49 | Phase 2 proof | accepted | One proof week on real calls, with mc used only for Zoom and Teams while lifefs is quit. Done at 5 Meet calls and 3 huddles. The e2e drivers (`just e2e meet`, `just e2e huddle`) test every build before and during the week (P2-8) |
+| 50 | Notes folder | accepted | The notes folder is a setting. It defaults to `~/Documents/lifefs/Meetings`, stays there through the proof week and moves to the vault at cutover (P2-9) |
+| 51 | Themes | accepted | The tray, windows and extension popup have a light and a dark theme. Appearance in Settings defaults to System and can pin Light or Dark |

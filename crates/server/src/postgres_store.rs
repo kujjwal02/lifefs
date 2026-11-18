@@ -44,7 +44,6 @@ fn classify(error: Error) -> StoreError {
         | Error::Invalid { .. }
         | Error::Json(_)
         | Error::TimeRange { .. }
-        | Error::LegacyMeetingNotFound(_)
         | Error::ImportedSecretConflict { .. }
         | Error::Settings(_) => StoreError::Internal,
     }
