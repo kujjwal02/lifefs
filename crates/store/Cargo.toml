@@ -1,0 +1,29 @@
+[package]
+name = "lifefs-store"
+description = "Postgres layer: observations, jobs and leases, tokens, sealed secrets, import tables, search"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+base64 = { workspace = true }
+getrandom = { workspace = true }
+jiff = { workspace = true }
+lifefs-core = { path = "../core" }
+lifefs-settings = { path = "../settings" }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+sqlx = { workspace = true }
+thiserror = { workspace = true }
+# sqlx has no jiff support; timestamps cross the store edge as `time::OffsetDateTime`.
+time = "0.3"
+uuid = { workspace = true }
+
+[dev-dependencies]
+anyhow = { workspace = true }
+tokio = { workspace = true }
+
+[lints]
+workspace = true

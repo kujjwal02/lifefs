@@ -1,5 +1,14 @@
 [files]
-extend-exclude = ["*.lock", "bun.lock", ".scratch/", "**/gen/**", "openapi.json"]
+# tools/oracle/legacy is meeting-capture code kept unchanged for the parity oracle, so its
+# spellings (and those of the APIs it calls) stay as written.
+extend-exclude = [
+  "*.lock",
+  "bun.lock",
+  ".scratch/",
+  "**/gen/**",
+  "openapi.json",
+  "tools/oracle/legacy/",
+]
 
 [default.extend-words]
 IST = "IST"

@@ -1,8 +1,54 @@
-//! Telemetry for every lifefs process.
+//! Telemetry for every lifefs process: the server, the CLI and the desktop. Each process calls
+//! [`init`] once, first thing.
 //!
-//! The field registry is the only list of keys a log record may carry. Each key has a class,
-//! and the class decides where the value may go. See `docs/telemetry.md`.
+//! Lines follow the OpenTelemetry log data model without the OpenTelemetry SDK: a severity, a UTC
+//! timestamp, a body, attributes with registry keys, and a `trace_id` and `span_id` inside a call
+//! or a pipeline run. A call's trace id is derived from its `call.id`, so every process that logs
+//! the call joins the same trace with no id passed around. [`spans`] makes the spans that start
+//! a trace.
+//!
+//! The field registry is the only list of keys a line may carry. Each key has a class, and the
+//! class decides where the value may go: `Text` values reach only the local text file. Unknown
+//! keys and keys that name a token, secret, key or authorization are dropped and counted.
+//!
+//! Sinks:
+//!
+//! - The log file, `logs/<service>-<UTC date>.jsonl`, 0600, at INFO. A service keeps 14 days and
+//!   at most 1 GB. Debug mode turns the level to DEBUG through [`debug_mode::DebugModeSwitch`].
+//! - The flight recorder: the last 10 minutes or 8 MB of DEBUG lines, in memory, written out by
+//!   [`dump_recorder_into`].
+//! - A panic writes one fsynced FATAL line, then dumps the recorder.
+//!
+//! [`timeline::Timeline`] reads the files back for `lifefs debug timeline`. See
+//! `docs/telemetry.md`.
 
+pub mod debug_mode;
+mod drop_count;
+mod field_policy;
+mod init;
+mod keys;
+mod line;
+mod log_file;
+mod panic_hook;
+pub mod parsed;
+mod private_file;
+mod recorder;
 mod registry;
+mod resource;
+mod span_context;
+pub mod spans;
+mod tap;
+pub mod timeline;
+pub mod trace;
 
+pub use drop_count::{DropCounts, drop_counts};
+pub use init::{
+    FileLevel, FileLevelHandle, InitError, LogSink, TelemetryConfig, dump_recorder,
+    dump_recorder_into, init,
+};
+pub use log_file::daily_log_files;
+pub use private_file::redacted_path;
+pub use recorder::{DumpError, DumpReason};
 pub use registry::{FieldClass, FieldSpec, KeyCheck, check_key, fields, lookup};
+pub use resource::{Service, ServiceError};
+pub use tap::{LineTap, install_line_tap};

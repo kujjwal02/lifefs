@@ -10,6 +10,7 @@
       "**",
       "!**/*.md",
       "!**/gen/**",
+      "!.sqlx/**",
       "!**/.react-router/**",
       "!**/.source/**",
       "!apps/docs-site/build/**",

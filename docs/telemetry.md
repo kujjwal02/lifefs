@@ -85,7 +85,7 @@ journey check.
 | Phase | Work |
 |---|---|
 | 0 | Field registry type, unknown-key `debug_assert`, telemetry lint script in `just check` |
-| 1 | Port the `telemetry` crate with the registry, server spans for HTTP and jobs, panic hook, `lifefs debug timeline`, `replay`, `journey` |
+| 1 | Port the `telemetry` crate with the registry, server spans for HTTP and jobs, panic hook, `lifefs debug timeline`, `journey`. `replay` comes in phase 3 with the detectors |
 | 2 | Webview events, error boundaries, UI heartbeat, crash sidecars, consent setting, bundle v1. Upload, relay and a backend wait for the decision after phase 2 |
 | 3 | Extension ring, native host logs, caption detectors, journey check, note bundle |
 | 4 | Helper recorder and crash sidecar, `.ips` collection, `capture-check` with its 13 inject cases |

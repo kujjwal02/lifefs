@@ -1,0 +1,16 @@
+//! Live check of the claude-code runner, as `lifefs agents check` will run it.
+//! Run it under `env -i HOME=$HOME PATH=/usr/bin:/bin` to mimic a launchd agent.
+
+use std::io::Write as _;
+
+use lifefs_agents::{ClaudeCode, ClaudeModel, HealthOutcome, check};
+
+#[tokio::main(flavor = "current_thread")]
+async fn main() -> std::io::Result<std::process::ExitCode> {
+    let health = check(&ClaudeCode::new(ClaudeModel::default())).await;
+    writeln!(std::io::stdout(), "{health}")?;
+    Ok(match health.outcome {
+        HealthOutcome::Ready => std::process::ExitCode::SUCCESS,
+        HealthOutcome::Failing(_) => std::process::ExitCode::FAILURE,
+    })
+}

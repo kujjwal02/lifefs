@@ -1,0 +1,462 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "lifefs",
+    "description": "The lifefs server API. Every route needs `Authorization: Bearer lfs_<token>`. A route lists the token scopes it accepts; `admin` opens every route and `agent_control` includes `agent_read`.",
+    "license": {
+      "name": "MIT",
+      "identifier": "MIT"
+    },
+    "version": "0.0.0"
+  },
+  "paths": {
+    "/health": {
+      "get": {
+        "tags": ["health"],
+        "summary": "Health of the server and its database. Any valid token opens it.",
+        "operationId": "health",
+        "responses": {
+          "200": {
+            "description": "The server and its database work",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/observations/{source}/{external_id}": {
+      "put": {
+        "tags": ["observations"],
+        "summary": "Store one observation. Device tokens open it.",
+        "operationId": "put_observation",
+        "parameters": [
+          {
+            "name": "source",
+            "in": "path",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": ["meet", "slack-huddle", "mc-legacy"]
+            }
+          },
+          {
+            "name": "external_id",
+            "in": "path",
+            "description": "The source's own id for it, unique within the source.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ObservationUpload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The same bytes are already stored",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObservationReceipt"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Stored",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObservationReceipt"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token has no device scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Other bytes are stored under this key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObservationReceipt"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The key or body is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/search": {
+      "get": {
+        "tags": ["search"],
+        "summary": "Search observations and meeting titles, best first. Agent-read tokens open it.",
+        "operationId": "search",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Words, `\"a phrase\"` or `prefix*`, 1 to 256 characters. Every term must match.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Most hits to return, 1 to 100. Default 20.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Hits, best first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchResults"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token has no read scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A parameter is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "ApiError": {
+        "type": "object",
+        "description": "Why a request failed. Messages are short, hold no secrets and no observation content.",
+        "required": ["code", "message"],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "message": {
+            "type": "string",
+            "description": "A sentence a client can show as is."
+          }
+        }
+      },
+      "DatabaseReach": {
+        "type": "string",
+        "enum": ["reachable"]
+      },
+      "ErrorCode": {
+        "type": "string",
+        "description": "Failure kinds. Clients decide wording and retry behaviour from these.",
+        "enum": [
+          "invalid_params",
+          "unauthenticated",
+          "forbidden",
+          "not_found",
+          "conflict",
+          "unavailable",
+          "timeout",
+          "cancelled",
+          "internal"
+        ]
+      },
+      "Health": {
+        "type": "object",
+        "required": ["version", "started_at", "database"],
+        "properties": {
+          "database": {
+            "$ref": "#/components/schemas/DatabaseReach"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When this process started, UTC."
+          },
+          "version": {
+            "type": "string",
+            "description": "The server's crate version."
+          }
+        }
+      },
+      "ObservationReceipt": {
+        "type": "object",
+        "required": ["observation_id", "outcome"],
+        "properties": {
+          "observation_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/WriteOutcome"
+          }
+        }
+      },
+      "ObservationUpload": {
+        "type": "object",
+        "description": "The request body. The exact bytes of `payload` are kept and hashed, as an import keeps a source\nline, so an upload sent again must carry the same payload bytes to count as unchanged.",
+        "required": ["stream_key", "observed_at", "payload"],
+        "properties": {
+          "observed_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the source observed it, UTC."
+          },
+          "payload": {
+            "type": "object",
+            "description": "The source's raw record, a JSON object, kept byte for byte as sent."
+          },
+          "stream_key": {
+            "type": "string",
+            "description": "Groups observations of one stream, such as a call's log stem."
+          }
+        },
+        "additionalProperties": false
+      },
+      "SearchHitView": {
+        "type": "object",
+        "required": ["target", "rank", "snippet", "highlights"],
+        "properties": {
+          "highlights": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 0
+              }
+            },
+            "description": "Matches in `snippet` as `[start, end)` Unicode scalar offsets."
+          },
+          "rank": {
+            "type": "number",
+            "format": "float"
+          },
+          "snippet": {
+            "type": "string",
+            "description": "Up to 200 characters around the first match."
+          },
+          "target": {
+            "$ref": "#/components/schemas/SearchTargetView"
+          }
+        }
+      },
+      "SearchResults": {
+        "type": "object",
+        "required": ["hits"],
+        "properties": {
+          "hits": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SearchHitView"
+            }
+          }
+        }
+      },
+      "SearchTargetView": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "observation_id",
+              "source",
+              "external_id",
+              "stream_key",
+              "observed_at",
+              "kind"
+            ],
+            "properties": {
+              "external_id": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "enum": ["observation"]
+              },
+              "meeting_id": {
+                "type": ["string", "null"],
+                "format": "uuid",
+                "description": "The meeting fed by the observation's stream, once one exists."
+              },
+              "observation_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "observed_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "source": {
+                "type": "string",
+                "enum": ["meet", "slack-huddle", "mc-legacy"]
+              },
+              "stream_key": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["meeting_id", "started_at", "kind"],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["meeting_title"]
+              },
+              "meeting_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "started_at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          }
+        ],
+        "description": "What a hit matched."
+      },
+      "WriteOutcome": {
+        "type": "string",
+        "enum": ["inserted", "unchanged", "conflict"]
+      }
+    },
+    "securitySchemes": {
+      "bearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "lfs_<base64url secret>"
+      }
+    }
+  }
+}

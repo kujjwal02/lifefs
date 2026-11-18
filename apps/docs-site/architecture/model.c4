@@ -40,10 +40,237 @@ model {
     // Rust crates under crates/.
     telemetry = module 'telemetry' {
       #crate
-      technology 'Rust'
-      description 'Log field registry: the fields a log line may carry.'
-      summary 'Log field registry'
+      technology 'Rust, tracing'
+      description 'Logging runtime for the server, CLI and desktop: field registry, JSON-lines layer, daily 0600 log files, flight recorder, panic line and the timeline reader.'
+      summary 'Logging runtime and field registry'
       metadata { cargo 'lifefs-telemetry' }
+
+      field-policy = module 'Field policy' {
+        technology 'Rust'
+        description 'Drops keys that name a token, secret, key or authorization, drops and counts keys not in the registry, keeps Text fields apart, caps values at 4 KiB and lines at 64 fields.'
+        summary 'Registry check and redaction'
+      }
+      line-layer = module 'Line layer' {
+        technology 'tracing-subscriber'
+        description 'Encodes each event and closed span once as an OTel-shaped JSON line with trace and span ids. A trace id is a hash of call.id, or of meeting.id with input.revision. Lines over 16 KiB become a short line with their size.'
+        summary 'JSON lines with trace ids'
+      }
+      daily-files = module 'Daily log files' {
+        technology 'JSON lines'
+        description '<service>-<UTC date>.jsonl, 0600 in a 0700 folder, 14 days and at most 1 GB per service. Text fields go to text/ beside them, never to the daily log.'
+        summary '0600 JSONL, 14 days, 1 GB'
+      }
+      recorder = module 'Flight recorder' {
+        technology 'Rust'
+        description 'The last 10 minutes or 8 MB of DEBUG lines in memory. A dump appends the lines since the last dump to a 0600 file, headed by the reason and the drop counts.'
+        summary '10 min / 8 MB ring'
+      }
+      panic-hook = module 'Panic hook' {
+        technology 'Rust'
+        description 'Writes one fsynced FATAL line with the location and thread, the message and backtrace to the text file, then dumps the recorder.'
+        summary 'Fsynced panic line'
+      }
+      timeline = module 'Timeline reader' {
+        technology 'Rust'
+        description 'Reads the daily files of chosen services in a time window, merges them on one clock and prints them in IST. The CLI calls it for lifefs debug timeline.'
+        summary 'Log lines in IST'
+      }
+    }
+
+    agents = module 'agents' {
+      #crate
+      technology 'Rust, tokio'
+      description 'The AgentRunner trait: a typed call with a system prompt, a JSON envelope and a deadline. Captures the login shell environment once for every runner process.'
+      summary 'Typed model calls'
+      metadata { cargo 'lifefs-agents' }
+
+      claude-code = module 'claude-code runner' {
+        #agent
+        technology 'Rust'
+        description 'Runs `claude -p` in stream-json mode with a JSON schema, no tools and no settings. Billed to the signed-in Claude plan.'
+        summary 'claude -p with a JSON schema'
+        metadata { agentRunner 'ClaudeCode' }
+      }
+    }
+
+    core = module 'core' {
+      #crate
+      technology 'Rust'
+      description 'Domain types with no IO: ids, closed enums, the common transcript format, the Job lifecycle with its pure step function and transition table, retry schedules as data, and the meeting-capture row mapping for the importer and the oracle.'
+      summary 'Domain types and the Job lifecycle'
+      metadata { cargo 'lifefs-core' }
+    }
+
+    cli = module 'cli' {
+      #crate
+      technology 'Rust, clap'
+      description 'The lifefs binary. One file per command in a registry. Lists and retries jobs, searches, traces a call, issues, lists and revokes API tokens, and creates the secrets key. Reads DATABASE_URL and LIFEFS_LOG_DIR once at start, logs as service cli, and prints every time in IST.'
+      summary 'The lifefs command line'
+      metadata { cargo 'lifefs-cli' }
+    }
+
+    settings = module 'settings' {
+      #crate
+      technology 'Rust, XChaCha20-Poly1305'
+      description 'The server settings document with one validate at entry, settings commands with named effects, secrets sealed under a 0600 key file, and the reader for meeting-capture settings. Storage goes through the SettingsRepository trait; the store owns the SQL.'
+      summary 'Typed settings and sealed secrets'
+      metadata { cargo 'lifefs-settings' }
+
+      settings-document = module 'Settings document' {
+        technology 'serde, schemars'
+        description 'Settings::parse: serde with deny_unknown_fields, then validate. Errors name the dotted field and what it accepts.'
+        summary 'Parse, then validate'
+      }
+      settings-commands = module 'Settings commands' {
+        technology 'Rust'
+        description 'Save, ChangeLlmEndpoint, ChangeGoogleClient and QueueMissingExtractions. A pure apply returns the next settings and the effects: secrets to delete, extractions to queue.'
+        summary 'Changes as values'
+      }
+      secret-sealing = module 'Secret sealing' {
+        technology 'chacha20poly1305'
+        description 'Seals each secret with a new random 24-byte nonce, bound to its kind and account. Refuses a key file whose mode is not 0600.'
+        summary 'XChaCha20-Poly1305'
+      }
+      mc-settings = module 'mc settings reader' {
+        technology 'toml'
+        description 'Reads meeting-capture settings.toml read-only and splits it into settings, secrets and the desktop switches phase 2 takes.'
+        summary 'Import of mc settings'
+      }
+    }
+
+    import-mc = module 'import-mc' {
+      #crate
+      technology 'Rust, rusqlite, tokio'
+      description 'lifefs import mc: reads a meeting-capture backup read-only and hands every record to an ImportSink with its natural key and content digest. A second run adds nothing. The report checks the found counts against the backup counts file.'
+      summary 'Imports a meeting-capture backup'
+      metadata { cargo 'lifefs-import-mc' }
+
+      import-reader = module 'Backup reader' {
+        technology 'Rust, rusqlite'
+        description 'Walks mc/ and the job store copy, opened mode=ro. Meet and huddle lines become raw observations, one per line. Job rows become meetings with one job per step, frozen calendar matches, extractions, and note projections or tombstones. Call folders give the media index and the STT cache. settings.toml gives settings and secrets.'
+        summary 'Backup files to records'
+      }
+      import-sink = module 'ImportSink' {
+        technology 'Rust trait'
+        description 'The one interface to storage: write a batch of keyed records, get inserted, unchanged or conflict per record. A conflict never overwrites.'
+        summary 'Inserted, unchanged or conflict'
+      }
+      import-report = module 'Import report' {
+        technology 'Rust'
+        description 'Added, unchanged and conflict per record kind, found against expected counts, skipped items, and a pass or fail verdict. Counts and names only, never content.'
+        summary 'Counts and a verdict'
+      }
+    }
+
+    store = module 'store' {
+      #crate
+      technology 'Rust, sqlx, Postgres 17'
+      description 'The Postgres layer. Timestamped sqlx migrations, queries checked at compile time against an offline cache. Observations written once by (source_id, external_id) and hash, meetings, one job row per meeting step with fenced leases, API tokens, the settings row and sealed secrets, the meeting-capture import tables and full-text search.'
+      summary 'Postgres tables, leases and search'
+      metadata { cargo 'lifefs-store' }
+
+      observations = module 'Observations' {
+        technology 'SQL'
+        description 'Immutable facts keyed by (source_id, external_id) with a SHA-256 of the raw bytes. The same bytes again change nothing; other bytes are recorded in observation_conflicts and never applied.'
+        summary 'Write once, conflicts recorded'
+      }
+      jobs = module 'Meetings, jobs and leases' {
+        technology 'SQL, core::step'
+        description 'Meetings keyed by source and stream. One job row per (meeting, step). A worker leases the oldest due job with FOR UPDATE SKIP LOCKED. Every write is fenced by job id, lease token and an unexpired lease, and goes through core::step with one job_transitions row.'
+        summary 'Fenced leases, transitions'
+      }
+      search = module 'Search' {
+        technology 'tsvector, GIN'
+        description 'Generated tsvector over observation strings and meeting titles, ranked with ts_rank_cd. Every term is quoted, so no user operator reaches to_tsquery. Snippets come from ts_headline, cropped to 200 characters with scalar offsets.'
+        summary 'Ranked full-text search'
+      }
+      imports = module 'Import tables' {
+        technology 'SQL'
+        description 'What lifefs import mc writes besides observations and jobs: a ledger of record keys and digests with conflicts, the legacy meeting row, the frozen extraction and calendar match, the STT reply cache, call archives with the media index, note ownership with section hashes, and tombstones.'
+        summary 'meeting-capture history'
+      }
+      access = module 'Tokens, settings and secrets' {
+        technology 'SQL'
+        description 'API tokens by SHA-256 with a set of scopes and a revoke time, issued with their device in one transaction, listed with their status and revoked once, and devices. The one settings row with a revision, so a stale write changes nothing. Secrets as ciphertext with a 24-byte nonce; lifefs-settings seals them.'
+        summary 'Token hashes, settings, ciphertext'
+      }
+    }
+
+    store-import-mc = module 'store-import-mc' {
+      #crate
+      technology 'Rust, sqlx'
+      description 'The ImportSink of lifefs import mc over Postgres, kept apart so the store holds no meeting-capture code. It writes the import tables with its own queries, and the shared tables through the store import API. Deleted after cutover.'
+      summary 'mc records into the store'
+      metadata { cargo 'lifefs-store-import-mc' }
+
+      mc-import-sink = module 'mc import sink' {
+        technology 'Rust, SQL'
+        description 'The ImportSink of lifefs import mc. One transaction per batch. The ledger decides each outcome first with one UNNEST statement per 5000 keys; only new records reach their tables, observations in bulk with their search documents. Settings and secrets go through lifefs-settings; a secret enters the ledger as an HMAC under a subkey of the secrets key, never a plain hash.'
+        summary 'Ledger first, bulk writes'
+      }
+    }
+
+    postgres = tool 'Postgres' {
+      technology 'Postgres 17'
+      description 'The database the store migrates and queries. In development a docker container on afk-agents, one database per worktree.'
+      summary 'Source of truth'
+    }
+
+    server = module 'server' {
+      #crate
+      technology 'Rust, axum, utoipa'
+      description 'The HTTP API: bearer tokens with scopes, the idempotent observation upload, search, /health, the OpenAPI document, and the job worker. Binds loopback only; remote clients use an SSH tunnel (decision 44). Storage sits behind the ServerStore trait.'
+      summary 'HTTP API and job worker'
+      metadata { cargo 'lifefs-server' }
+
+      guard = module 'Route guard' {
+        technology 'axum middleware'
+        description 'On every route: opens the request span, joins an inbound traceparent, hashes the bearer secret, looks the token up, and checks its scopes against the route table. 401 for no or unknown token, 403 for a missing scope.'
+        summary 'Token, scopes, request span'
+      }
+      routes = module 'Routes' {
+        technology 'axum, utoipa'
+        description 'GET /health, PUT /observations/{source}/{external_id} (201 inserted, 200 unchanged, 409 conflict) and GET /search. Each validates its input once and calls the store.'
+        summary 'health, observations, search'
+      }
+      worker = module 'Job worker' {
+        technology 'tokio'
+        description 'Holds one step handler per JobKind and leases only those kinds. Runs the step while renewing the lease every 30 s, then records success or the failure kind. Stops the step the moment a renewal is refused or the lease runs out, and fires its cancellation token. A run past the 15 min maximum is recorded as out_of_run_time. Phase 1 registers no handlers, so it idles.'
+        summary 'Lease, run, renew, report'
+      }
+      lease-sweeper = module 'Lease sweeper' {
+        technology 'tokio'
+        description 'Every 60 s, half the 2 min lease, steps leases that ran out so job lists never show a dead worker as running. Beside it, the server runs the deploy check once at start, after migrations: NeedsCodeFix jobs from another pipeline version are queued again.'
+        summary 'Expire leases, deploy at start'
+      }
+      store-port = module 'ServerStore' {
+        technology 'Rust trait'
+        description 'What the server needs from the store: token lookup by secret hash, observation write, search, the job lease calls, deploy and lease expiry. PostgresStore implements it over lifefs-store.'
+        summary 'The store calls the server makes'
+      }
+    }
+
+    // Observation sources, one per SourceKind variant in core.
+    meet = module 'meet' {
+      #source
+      technology 'Chrome extension'
+      description 'Meet captions, chat and roster lines. In phase 1 the meeting-capture importer stores old Meet logs under this source.'
+      summary 'Meet call lines'
+      metadata { sourceKind 'Meet' }
+    }
+    slack-huddle = module 'slack-huddle' {
+      #source
+      technology 'macOS accessibility'
+      description 'Slack huddle caption lines. In phase 1 the meeting-capture importer stores old huddle logs under this source.'
+      summary 'Huddle caption lines'
+      metadata { sourceKind 'SlackHuddle' }
+    }
+    mc-legacy = module 'mc-legacy' {
+      #source
+      technology 'Imported JSON'
+      description 'Facts meeting-capture computed that lifefs cannot recompute, such as a calendar event as it was at match time.'
+      summary 'meeting-capture facts'
+      metadata { sourceKind 'McLegacy' }
     }
 
     // TypeScript packages under apps/ and packages/.
@@ -53,6 +280,13 @@ model {
       description 'This site: engineering guides, architecture views, library list.'
       summary 'This site'
       metadata { npm '@lifefs/docs-site' }
+    }
+    api-client = module 'api-client' {
+      #package
+      technology 'TypeScript, openapi-fetch'
+      description 'The typed client for the server, generated from openapi.json by openapi-typescript. `just check-openapi` fails when either is stale.'
+      summary 'Typed server client'
+      metadata { npm '@lifefs/api-client' }
     }
     ui = module 'ui' {
       #package
@@ -68,6 +302,26 @@ model {
       description 'The gate for every change: format, lints, types, file sizes and the architecture check.'
       summary 'The gate for every change'
     }
+    claude-cli = tool 'claude CLI' {
+      technology 'Claude Code'
+      description 'The Claude Code CLI the user installed and signed in to. lifefs never installs or signs it in.'
+      summary 'Signed-in Claude Code'
+    }
+    login-shell = tool 'login shell' {
+      technology 'zsh, bash'
+      description 'The user\'s $SHELL, run once as `-l -i -c` so a runner process gets the PATH and variables a terminal has.'
+      summary 'Source of PATH'
+    }
+    secrets-key = tool 'secrets key file' {
+      technology 'File, mode 0600'
+      description '32 random bytes in base64. The server config holds its path (decision 28). Losing it makes every stored secret unreadable.'
+      summary 'Seals the secrets table'
+    }
+    mc-backup = tool 'meeting-capture backup' {
+      technology 'just mc-backup'
+      description 'Stage 0 of the cutover: an APFS clone of the meeting-capture data folder, a rollback-journal copy of its job store, and counts.json from scripts/mc-counts.ts. Read only.'
+      summary 'Frozen mc data and its counts'
+    }
     arch-check = tool 'arch-check' {
       technology 'Bun, LikeC4'
       description 'scripts/arch-check.ts: the model matches the workspace, and the library list is fresh.'
@@ -76,13 +330,76 @@ model {
   }
 
   // Code dependencies: dependent -> dependency.
+  lifefs.store -> lifefs.core 'uses ids, Job and step'
+  lifefs.store -> lifefs.settings 'implements SettingsRepository over the settings and secrets tables'
+  lifefs.store-import-mc -> lifefs.import-mc 'implements ImportSink'
+  lifefs.store-import-mc -> lifefs.store 'writes shared tables through store::import'
+  lifefs.store-import-mc -> lifefs.core 'legacy meeting ids, job kinds'
+  lifefs.store-import-mc -> lifefs.settings 'writes settings and secrets through SettingsService'
   lifefs.docs-site -> lifefs.ui 'uses tokens'
+  lifefs.cli -> lifefs.agents 'agents check'
+  lifefs.cli -> lifefs.core 'job, meeting and search types'
+  lifefs.cli -> lifefs.telemetry 'logs as cli, reads the timeline'
+  lifefs.cli -> lifefs.store 'jobs, retry, search, journey, tokens'
+  lifefs.cli -> lifefs.settings 'creates the secrets key file'
+  lifefs.cli -> lifefs.import-mc 'import mc'
+  lifefs.cli -> lifefs.store-import-mc 'import mc into Postgres'
+
+  lifefs.import-mc -> lifefs.core 'maps job rows with job_from_legacy'
+  lifefs.server -> lifefs.core 'ids, TokenScope, SourceKind, Job'
+  lifefs.server -> lifefs.telemetry 'request and job spans'
+  lifefs.server -> lifefs.store 'tokens, observations, search, leases'
+  lifefs.server -> lifefs.settings 'loads the secrets key at start'
 
   // Runtime links the code cannot show.
+  lifefs.telemetry.line-layer -> lifefs.telemetry.field-policy 'filters fields through' { #runtime }
+  lifefs.telemetry.line-layer -> lifefs.telemetry.daily-files 'writes INFO, or DEBUG in debug mode' { #runtime }
+  lifefs.telemetry.line-layer -> lifefs.telemetry.recorder 'keeps DEBUG lines in' { #runtime }
+  lifefs.telemetry.panic-hook -> lifefs.telemetry.daily-files 'appends an fsynced FATAL line' { #runtime }
+  lifefs.telemetry.panic-hook -> lifefs.telemetry.recorder 'dumps' { #runtime }
+  lifefs.telemetry.timeline -> lifefs.telemetry.daily-files 'reads' { #runtime }
   owner -> lifefs.docs-site 'reads' { #runtime }
   owner -> lifefs.check 'runs' { #runtime }
   lifefs.check -> lifefs.telemetry 'clippy, cargo deny' { #runtime }
+  lifefs.check -> lifefs.agents 'clippy, cargo deny' { #runtime }
+  lifefs.agents -> lifefs.login-shell 'captures the environment once' { #runtime }
+  lifefs.agents.claude-code -> lifefs.claude-cli 'one process per call, stream-json' { #runtime }
+  lifefs.check -> lifefs.core 'clippy, cargo deny' { #runtime }
+  lifefs.check -> lifefs.cli 'clippy, cargo deny' { #runtime }
+  owner -> lifefs.cli 'runs' { #runtime }
+  lifefs.check -> lifefs.settings 'clippy, cargo deny' { #runtime }
+  lifefs.settings.settings-commands -> lifefs.settings.settings-document 'validates the result with' { #runtime }
+  lifefs.settings.settings-commands -> lifefs.settings.secret-sealing 'drops secrets through' { #runtime }
+  lifefs.settings.mc-settings -> lifefs.settings.settings-document 'maps mc keys into' { #runtime }
+  lifefs.settings.mc-settings -> lifefs.settings.secret-sealing 'hands secrets to' { #runtime }
+  lifefs.settings.secret-sealing -> lifefs.secrets-key 'loads once at start' { #runtime }
+  lifefs.check -> lifefs.import-mc 'clippy, cargo deny' { #runtime }
+  lifefs.import-mc.import-reader -> lifefs.mc-backup 'reads, mode=ro' { #runtime }
+  lifefs.import-mc.import-reader -> lifefs.import-mc.import-sink 'writes keyed batches to' { #runtime }
+  lifefs.import-mc.import-sink -> lifefs.import-mc.import-report 'outcomes tallied in' { #runtime }
+  lifefs.import-mc.import-reader -> lifefs.meet 'stores old Meet lines as' { #runtime }
+  lifefs.import-mc.import-reader -> lifefs.slack-huddle 'stores old huddle lines as' { #runtime }
+  lifefs.import-mc.import-reader -> lifefs.mc-legacy 'stores calendar snapshots as' { #runtime }
+  lifefs.check -> lifefs.store 'clippy, cargo deny, sqlx offline cache' { #runtime }
+  lifefs.check -> lifefs.store-import-mc 'clippy, cargo deny, sqlx offline cache' { #runtime }
+  lifefs.store -> lifefs.postgres 'migrates and queries' { #runtime }
+  lifefs.store.search -> lifefs.store.observations 'indexes the strings of' { #runtime }
+  lifefs.store-import-mc.mc-import-sink -> lifefs.store.imports 'claims keys in the ledger, writes' { #runtime }
+  lifefs.store-import-mc.mc-import-sink -> lifefs.store.observations 'bulk inserts' { #runtime }
+  lifefs.store-import-mc.mc-import-sink -> lifefs.settings.secret-sealing 'seals secrets and keys ledger digests through' { #runtime }
+  lifefs.store.search -> lifefs.store.jobs 'indexes meeting titles from' { #runtime }
+  lifefs.meet -> lifefs.core 'kind named by SourceKind' { #runtime }
+  lifefs.slack-huddle -> lifefs.core 'kind named by SourceKind' { #runtime }
+  lifefs.mc-legacy -> lifefs.core 'kind named by SourceKind' { #runtime }
   lifefs.check -> lifefs.ui 'biome, eslint, tsc' { #runtime }
+  lifefs.check -> lifefs.server 'clippy, openapi.json up to date' { #runtime }
+  lifefs.check -> lifefs.api-client 'regenerates, tsc' { #runtime }
+  lifefs.api-client -> lifefs.server.guard 'HTTP with a bearer token' { #runtime }
+  lifefs.server.guard -> lifefs.server.routes 'passes authorized requests' { #runtime }
+  lifefs.server.guard -> lifefs.server.store-port 'looks tokens up by hash' { #runtime }
+  lifefs.server.routes -> lifefs.server.store-port 'writes and searches observations' { #runtime }
+  lifefs.server.worker -> lifefs.server.store-port 'leases, renews, reports jobs' { #runtime }
+  lifefs.server.lease-sweeper -> lifefs.server.store-port 'expires leases, deploys' { #runtime }
   lifefs.check -> lifefs.arch-check 'runs' { #runtime }
   lifefs.arch-check -> lifefs.docs-site 'validates the model, builds the site' { #runtime }
 }

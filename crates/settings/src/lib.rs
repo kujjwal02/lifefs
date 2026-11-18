@@ -1,0 +1,66 @@
+//! The server's typed settings and its sealed secrets.
+//!
+//! - `Settings` is the settings document. `Settings::parse` is the one entry: serde with
+//!   `deny_unknown_fields`, then `validate`, with errors that name the field and what it accepts.
+//! - `SettingsCommand` is every change a caller can ask for. Dropping a secret and queueing
+//!   extractions are commands of their own, never side effects of a save.
+//! - Secrets are sealed with XChaCha20-Poly1305 under a key file of mode 0600 (decision 28).
+//! - `SettingsService` runs it all over a `SettingsRepository`, which the store implements.
+//! - `McSettings` reads meeting-capture's settings file for `lifefs import mc`.
+
+mod command;
+mod document;
+mod key_file;
+mod mc_import;
+mod repository;
+mod secret;
+mod service;
+mod validate;
+
+use std::path::PathBuf;
+
+pub use command::SettingsCommand;
+pub use document::{
+    DriveSettings, Effort, GoogleSettings, LlmProvider, LlmSettings, Settings, SlackSettings,
+    TranscriptionProvider, TranscriptionSettings,
+};
+pub use key_file::SecretKey;
+pub use mc_import::{McDesktopSwitches, McSettings};
+pub use repository::{SettingsRepository, SettingsRevision, SettingsRow, SettingsWrite};
+pub use secret::{SealedSecret, SecretKind, SecretSlot, SecretValue};
+pub use service::{FollowUp, SettingsService, WriteOutcome};
+
+/// Every error names its input: a settings field, a key file path, or a secret kind. None carries
+/// a secret value or an account email.
+#[derive(Debug, thiserror::Error)]
+pub enum SettingsError {
+    #[error("settings field {field}: {reason}")]
+    Invalid { field: String, reason: String },
+    #[error("secrets key file {}: {reason}", .path.display())]
+    KeyFile { path: PathBuf, reason: String },
+    #[error(
+        "secrets key file {shown} has mode {mode:04o}; it must be 0600. Run `chmod 600 {shown}`",
+        shown = .path.display()
+    )]
+    KeyFileMode { path: PathBuf, mode: u32 },
+    #[error("could not seal a {kind} secret: {reason}")]
+    Seal { kind: SecretKind, reason: String },
+    #[error(
+        "a stored {kind} secret does not open with this key file: the key file is not the one that sealed it, or the row changed"
+    )]
+    Open { kind: SecretKind },
+    #[error("the settings changed since they were read; read them again and retry")]
+    StaleWrite,
+    #[error("other settings are already stored; the import does not overwrite them")]
+    ImportConflict,
+    #[error("meeting-capture settings file {}: {reason}", .path.display())]
+    McFile { path: PathBuf, reason: String },
+    #[error("settings storage failed: {0}")]
+    Repository(Box<dyn std::error::Error + Send + Sync>),
+}
+
+impl SettingsError {
+    fn repository(error: impl std::error::Error + Send + Sync + 'static) -> Self {
+        Self::Repository(Box::new(error))
+    }
+}

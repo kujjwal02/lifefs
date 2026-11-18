@@ -51,6 +51,9 @@ crates/
     meetings/      transcript merge, STT fallback, calendar match, extraction, citation check
   stt/             SpeechToText trait: Deepgram, local Parakeet
   agents/          AgentRunner trait: claude-code, codex, pi
+  settings/        typed server settings, settings commands, secrets sealed with a key file
+  import-mc/       reads a meeting-capture backup read-only into keyed records
+  store-import-mc/ the ImportSink over Postgres for import-mc; deleted after cutover
   projector/       markdown writer for ~/knowledge
   server/          axum routes, auth, OpenAPI, scheduler
   desktop/         Tauri shell (src-tauri), device source host, outbox
@@ -61,7 +64,8 @@ crates/
   actions/         (phase A1) proposals, policy, executors
 tools/
   port/            crate import script, rename codemod
-  oracle/          replays mc's recorded calls through lifefs and diffs the notes
+  oracle/          its own Cargo workspace: unchanged mc code as legacy crates beside lifefs,
+                   so each stage diffs both engines on mc's recorded calls
 apps/
   desktop-ui/      React app for the main window and tray popover
   extension/       Chrome extension

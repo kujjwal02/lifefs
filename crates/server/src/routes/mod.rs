@@ -1,0 +1,43 @@
+//! One module per route. Handlers validate their input once, call the store, and shape the
+//! reply; authorization already happened in [`crate::guard`].
+
+pub mod health;
+pub mod observations;
+pub mod search;
+
+use lifefs_core::{ClosedSet, SourceKind, VariantArray};
+use utoipa::openapi::schema::{ObjectBuilder, Type};
+use utoipa::openapi::{RefOr, Schema};
+
+use crate::api_error::{ApiError, ErrorCode};
+
+/// `SourceKind` as an `OpenAPI` string enum, from core's own list of names.
+pub(crate) fn source_kind_schema() -> RefOr<Schema> {
+    ObjectBuilder::new()
+        .schema_type(Type::String)
+        .enum_values(Some(SourceKind::VARIANTS.iter().map(|kind| kind.as_str())))
+        .build()
+        .into()
+}
+
+/// Parses a source name, with an error that lists the valid names.
+pub(crate) fn parse_source(text: &str) -> Result<SourceKind, ApiError> {
+    text.parse::<SourceKind>()
+        .map_err(|unknown| ApiError::new(ErrorCode::InvalidParams, unknown.to_string()))
+}
+
+/// A key such as an external id: 1 to `max_chars` characters, no control characters.
+pub(crate) fn checked_key(
+    field: &'static str,
+    text: &str,
+    max_chars: usize,
+) -> Result<(), ApiError> {
+    let char_count = text.chars().count();
+    if char_count == 0 || char_count > max_chars || text.chars().any(char::is_control) {
+        return Err(ApiError::new(
+            ErrorCode::InvalidParams,
+            format!("{field} must be 1 to {max_chars} characters with no control characters."),
+        ));
+    }
+    Ok(())
+}

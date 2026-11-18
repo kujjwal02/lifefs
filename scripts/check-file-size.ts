@@ -29,6 +29,10 @@ const EXEMPT: readonly { readonly pattern: RegExp; readonly reason: string }[] =
   { pattern: /(^|\/)openapi\.json$/, reason: "generated contract" },
   { pattern: /\.lock$|(^|\/)bun\.lock$/, reason: "lockfile" },
   {
+    pattern: /^tools\/oracle\/legacy\//,
+    reason: "unchanged meeting-capture code the parity oracle runs as the legacy engine",
+  },
+  {
     pattern: /^docs\/port\/(meeting-capture|mrec)-spec\.md$/,
     reason: "port reference specs; removed before the public release",
   },

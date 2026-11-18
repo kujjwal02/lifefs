@@ -8,8 +8,39 @@ members that use it. `just check-arch` writes this page from `cargo metadata` an
 
 | Crate | Version | Licence | Used by |
 |---|---|---|---|
-| `serde` | 1.0.229 | MIT OR Apache-2.0 | `lifefs-telemetry` |
-| `serde_json` | 1.0.154 | MIT OR Apache-2.0 | `lifefs-telemetry` |
+| `anyhow` | 1.0.104 | MIT OR Apache-2.0 | `lifefs-cli`, `lifefs-import-mc`, `lifefs-server`, `lifefs-settings`, `lifefs-store`, `lifefs-store-import-mc` |
+| `async-trait` | 0.1.92 | MIT OR Apache-2.0 | `lifefs-server` |
+| `axum` | 0.8.9 | MIT | `lifefs-server` |
+| `base64` | 0.22.1 | MIT OR Apache-2.0 | `lifefs-settings`, `lifefs-store` |
+| `chacha20poly1305` | 0.11.0 | Apache-2.0 OR MIT | `lifefs-settings` |
+| `clap` | 4.6.8 | MIT OR Apache-2.0 | `lifefs-cli`, `lifefs-server`, `lifefs-settings` |
+| `directories` | 6.0.0 | MIT OR Apache-2.0 | `lifefs-cli`, `lifefs-import-mc` |
+| `futures` | 0.3.34 | MIT OR Apache-2.0 | `lifefs-agents` |
+| `getrandom` | 0.3.4 | MIT OR Apache-2.0 | `lifefs-store` |
+| `hkdf` | 0.13.0 | MIT OR Apache-2.0 | `lifefs-settings` |
+| `hmac` | 0.13.0 | MIT OR Apache-2.0 | `lifefs-settings` |
+| `jiff` | 0.2.46 | Unlicense OR MIT | `lifefs-agents`, `lifefs-cli`, `lifefs-core`, `lifefs-import-mc`, `lifefs-server`, `lifefs-settings`, `lifefs-store`, `lifefs-telemetry` |
+| `rusqlite` | 0.42.0 | MIT | `lifefs-import-mc` |
+| `schemars` | 1.2.3 | MIT | `lifefs-agents`, `lifefs-core`, `lifefs-settings` |
+| `serde` | 1.0.229 | MIT OR Apache-2.0 | `lifefs-agents`, `lifefs-core`, `lifefs-import-mc`, `lifefs-server`, `lifefs-settings`, `lifefs-telemetry` |
+| `serde_json` | 1.0.154 | MIT OR Apache-2.0 | `lifefs-agents`, `lifefs-import-mc`, `lifefs-server`, `lifefs-settings`, `lifefs-store`, `lifefs-store-import-mc`, `lifefs-telemetry` |
+| `serde_path_to_error` | 0.1.20 | MIT OR Apache-2.0 | `lifefs-agents`, `lifefs-import-mc`, `lifefs-server`, `lifefs-settings` |
+| `sha2` | 0.11.1 | MIT OR Apache-2.0 | `lifefs-import-mc`, `lifefs-settings`, `lifefs-store`, `lifefs-telemetry` |
+| `sqlx` | 0.9.1 | MIT OR Apache-2.0 | `lifefs-server`, `lifefs-store`, `lifefs-store-import-mc` |
+| `strum` | 0.28.0 | MIT | `lifefs-core`, `lifefs-import-mc` |
+| `tempfile` | 3.27.0 | MIT OR Apache-2.0 | `lifefs-agents`, `lifefs-settings` |
+| `thiserror` | 2.0.21 | MIT OR Apache-2.0 | `lifefs-agents`, `lifefs-cli`, `lifefs-core`, `lifefs-import-mc`, `lifefs-server`, `lifefs-settings`, `lifefs-store`, `lifefs-telemetry` |
+| `time` | 0.3.55 | MIT OR Apache-2.0 | `lifefs-store`, `lifefs-store-import-mc` |
+| `tokio` | 1.54.1 | MIT | `lifefs-agents`, `lifefs-cli`, `lifefs-import-mc`, `lifefs-server`, `lifefs-settings`, `lifefs-store`, `lifefs-store-import-mc` |
+| `tokio-util` | 0.7.20 | MIT | `lifefs-agents`, `lifefs-server` |
+| `toml` | 1.2.1+spec-1.1.0 | MIT OR Apache-2.0 | `lifefs-import-mc`, `lifefs-server`, `lifefs-settings` |
+| `tracing` | 0.1.44 | MIT | `lifefs-agents`, `lifefs-cli`, `lifefs-server`, `lifefs-telemetry` |
+| `tracing-subscriber` | 0.3.23 | MIT | `lifefs-telemetry` |
+| `url` | 2.5.8 | MIT OR Apache-2.0 | `lifefs-cli`, `lifefs-import-mc`, `lifefs-server`, `lifefs-settings` |
+| `utoipa` | 6.0.0 | MIT OR Apache-2.0 | `lifefs-server` |
+| `utoipa-axum` | 0.3.0 | MIT OR Apache-2.0 | `lifefs-server` |
+| `uuid` | 1.29.3 | Apache-2.0 OR MIT | `lifefs-core`, `lifefs-store`, `lifefs-store-import-mc` |
+| `zeroize` | 1.9.2 | Apache-2.0 OR MIT | `lifefs-settings` |
 
 ## TypeScript packages
 
@@ -42,6 +73,8 @@ members that use it. `just check-arch` writes this page from `cargo metadata` an
 | `mdast-util-to-string` | 4.0.0 | MIT | `@lifefs/docs-site` |
 | `motion` | 12.43.0 | MIT | `@lifefs/docs-site`, `@lifefs/ui` |
 | `next-validate-link` | 1.6.7 | MIT | `@lifefs/docs-site` |
+| `openapi-fetch` | 0.17.0 | MIT | `@lifefs/api-client` |
+| `openapi-typescript` | 7.13.0 | MIT | `@lifefs/api-client` |
 | `radix-ui` | 1.8.1 | MIT | `@lifefs/ui` |
 | `react` | 19.3.1 | MIT | `@lifefs/docs-site`, `@lifefs/ui` |
 | `react-dom` | 19.3.1 | MIT | `@lifefs/docs-site`, `@lifefs/ui` |

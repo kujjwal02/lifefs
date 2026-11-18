@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO projection_tombstones (note_path, legacy_mc_id)\n         SELECT * FROM UNNEST($1::text[], $2::bigint[])",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d7a47684972d81f425395c18e9519c6d0b53b9c3179e0a6f8d557b949027d2e0"
+}

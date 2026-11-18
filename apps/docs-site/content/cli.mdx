@@ -1,0 +1,51 @@
+# CLI
+
+`lifefs` is the command line for the owner. It lives in the `lifefs-cli` crate. Each command is
+one file under `crates/cli/src/commands/`. A one-line entry in the registry adds it to the
+command tree.
+
+<ArchitectureView viewId="cli" />
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `lifefs agents check [--model opus\|sonnet\|haiku]` | Runs one tiny typed call through the claude-code runner. Prints the runner, model, IST time and the outcome. Exits 1 when the check fails |
+| `lifefs jobs [--failed] [--kind <k>] [--limit <n>]` | Lists jobs: state, tries per wait kind, last error, lease or due time, all in IST |
+| `lifefs retry <job>` | Queues one failed job again through the job lifecycle. A job in another state is refused with the reason |
+| `lifefs retry --failed [--kind <k>]` | Queues every failed job again, or those of one step, and prints each state change |
+| `lifefs search <words>` | Searches imported observations and meeting titles. `"a phrase"` keeps word order; `road*` matches a prefix. Matches print in `[ ]` |
+| `lifefs debug journey <meeting id or call id>` | Prints a call's meetings, its observations per source, and every job's transitions with IST times |
+| `lifefs debug timeline` | Prints log lines of every service on one clock, in IST |
+| `lifefs tokens issue --scope <s>... --name <n>` | Issues an API token and prints it once. The store keeps only the SHA-256 of its secret. The `device` scope also adds a device with that name |
+| `lifefs tokens list` | Lists every token: id, label, scopes, device, creation time in IST, and active or revoked with the IST revoke time. Never the hash |
+| `lifefs tokens revoke <token id>` | Revokes a token, so its next request gets 401. A second revoke keeps the first time. Exits 1 for an unknown id |
+| `lifefs secrets init-key <path>` | Creates the 0600 key file that seals stored secrets. It never overwrites a file |
+| `lifefs import mc --data-dir <backup> --secrets-key <file> [--recent <n>]` | Loads a meeting-capture S0 backup. `--recent` takes the n most recent meetings and what they link to. Prints the report and exits 1 when stored counts differ from expected. A second run adds 0 |
+
+`debug timeline` takes these options:
+
+- `--log-dir <folder>`: the folder to read. A missing folder is an error that names it.
+- `--service <name>`, repeatable: `desktop`, `server` or `cli`. Default: all three.
+- `--since` and `--until`: a span back from now (`90m`), an IST time (`2026-11-18 16:00`), or an
+  RFC 3339 time with its offset. Default: the last hour.
+- `--trace <32 hex digits>` or `--call <call id>`: only the lines of one trace.
+
+## Settings
+
+The CLI reads two environment variables once at start. A value that is not valid stops it with
+an error that names the variable.
+
+| Variable | Use | Default |
+|---|---|---|
+| `DATABASE_URL` | The Postgres database for `jobs`, `retry`, `search`, `debug journey`, `tokens` and `import mc`. `postgres://` or `postgresql://`. The CLI does not migrate it | Unset. Only those commands need it |
+| `LIFEFS_LOG_DIR` | Where every service writes its daily log files | The desktop app's dev log folder, as `just logs` reads it |
+
+## Logs
+
+The CLI logs as service `cli` into the log folder, beside the desktop and the server. A panic
+writes a FATAL line and dumps the flight recorder into `<log folder>/panics/`.
+
+Each command runs in a span with `cli.command`: the subcommand path, such as `tokens issue`. A
+`command done` or `command failed` line with `duration_ms` ends the run. Argument values and error
+text stay out of the log; the error prints on stderr only.

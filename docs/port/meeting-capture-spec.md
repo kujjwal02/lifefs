@@ -99,9 +99,9 @@ repo-relative (GitHub style). Feature status and traps come from its `docs/03-ro
    `SpeakerNaming`:88, `Segment`:99, `ChatMessage`:107), `browser_call.rs` (`CallEvent`:26,
    `LogLine`:16, `summarize`:213, `caption_refusal`:257, `parse`:400, `EndReason`:340),
    `slack_huddle.rs` (`LogLine`:18, `parse`:184, `is_dm`:460), `append_log.rs` (`AppendLog`:73,
-   flush per line, fsync by interval and on last), `transcriptonic.rs`.
+   flush per line, fsync by interval and on last).
+   `transcriptonic.rs` is out of scope and not ported (decision 41).
 2. Adapt. `Transcript` moves to core. Parsers read observation bodies instead of files.
-   `transcriptonic.rs`: drop, or keep as a one-off `lifefs import` for old payloads.
 3. `Transcript` in `crates/core`; Meet parser in `crates/sources/meet`; huddle parser in
    `crates/sources/slack-huddle`; `AppendLog` only if D1 keeps JSONL.
 4. F3 for ids; nothing else.
@@ -142,8 +142,9 @@ repo-relative (GitHub style). Feature status and traps come from its `docs/03-ro
 1. `extension/`: `page-hook.js` (531, hooks `RTCPeerConnection`, opens own `captions` and
    `captions_v2` channels), `page/wire.js` (667, protobuf decode), `content/main.js` (656),
    `content/caption-source.js` (pure; 20 s caption wait, 45 s press answer, 3 presses, 2 channel
-   reopens), `content/dom-readers.js` + `selectors.js` (TranscripTonic, MIT `0cb5eb5`, keep
-   `LICENSE-transcriptonic`), `background.js` (660, worker, native port, queue), `session-rules.js`
+   reopens), `content/dom-readers.js` + `selectors.js` (MIT `0cb5eb5`, with their licence file
+   `LICENSE-transcriptonic` kept for attribution; the project itself is out of scope, decision 41),
+   `background.js` (660, worker, native port, queue), `session-rules.js`
    (pure: `decide`:52, `restoreState`:36, `RESUME_WINDOW_MS` 5 min, `STATE_KEYS`:31),
    `call-events.js`, `telemetry-rows.js`, `popup/`, `manifest.json`, `PROTOCOL-NOTES.md`.
 2. Adapt. JS to TypeScript with strict types; popup to React. Keep `session-rules` and

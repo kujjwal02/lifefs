@@ -16,7 +16,7 @@ docs. Everything was read only. `MC` below means
 | `browser-calls/` | 86 MB | 80 `.jsonl` + 4 `.rejoin` | Meet event logs, 2026-10-19 to 2026-11-18. 298,100 `caption`, 1,889 `health`, 483 `roster`, 84 `call_started`, 84 `call_ended`, 41 `chat` lines. 3 `call_ended` lines have no `seq` (app-written idle ends) |
 | `browser-calls.sock` | socket | 1 | Native host to app socket, 0600 |
 | `huddles/` | 9.9 MB | 44 `.jsonl` | Huddle logs (schema 1), 2026-10-17 to 2026-11-18. 51,606 `row`, 148 `overlay`, 112 `tile`, 44 `started`, 44 `ended`, 45 `captions_tab_pressed`, 41 `health`, 41 `language` lines |
-| `payloads/` | 856 KB | 35 `.json` | Retired TranscripTonic webhook bodies, 2026-10-16 to 10-19 |
+| `payloads/` | 856 KB | 35 `.json` | Retired TranscripTonic webhook bodies, 2026-10-16 to 10-19. TranscripTonic is out of scope for lifefs (decision 41) |
 | `calls/` | 3.1 GB | 72 folders, 4,763 files | 53 Meet + 19 huddle folders, plus `media-purge-run.json`. 38 WAV (1.35 GB), 14 `call.mp4` (1.27 GB), 3,944 `.m4s` fragments (0.5 GB), 72 `audio.json`, 61 `video.json`, 72 `finalize.json`, 29 `media-first-seen.json`, 55 `drive.json` (54 `media_deleted`, 1 `uploaded`), 37 `stt/` folders (37 `choice.json`, 34+34 window replies, 32+30 clip replies, 25 `coherence.json`) |
 | `debug/` | 530 MB | 61 call folders, 287 files | Flight recorder, frames, metrics, 2026-11-04 onward |
 | `logs/` | 89 MB | 64 files | `app`, `env`, `mc`, `mc-capture`, `metrics`, `native-host` daily JSONL, 14-day retention |
@@ -40,7 +40,7 @@ One table `meetings` with 24 columns: `id`, `input_kind`, `input_path` (absolute
 |---|---|---|
 | `browser-call-log` | 63 | 9 |
 | `slack-huddle-log` | 34 (now 35) | 2 |
-| `transcriptonic-payload` | 33 | 0 |
+| `transcriptonic-payload` (TranscripTonic, out of scope: decision 41) | 33 | 0 |
 
 - All rows have `note_path`; 130 have `extraction_json`; all 11 failures read "claude-code/sonnet is
   not signed in". No row is leased, pending or waiting for retry. 7 rows have `input_revision > 1`.
@@ -57,8 +57,8 @@ One table `meetings` with 24 columns: `id`, `input_kind`, `input_path` (absolute
   `my-commitments`, `caption-fixes`, `transcript` (137 each), `recording` (66).
 - 66 notes hold 100 `meetingcapture://call/<folder>/<target>` links: 66 `folder`, 12 `mic`,
   12 `remote`, 10 `video`.
-- Frontmatter `source`: 67 `meet-extension`, 35 `slack-huddle`, 30 `transcriptonic`, 5 `recorder`.
-  `meeting_id` is the job row id.
+- Frontmatter `source`: 67 `meet-extension`, 35 `slack-huddle`, 5 `recorder`, and 30
+  `transcriptonic` (out of scope: decision 41). `meeting_id` is the job row id.
 - 111 of 137 tracked notes match `note_sha256`; 26 differ (user edits or rewrites since).
 - 4 rows point at deleted notes (ids 1, 2, 3, 29). One marked note sits in `inbox/_trash/` with
   `meeting_id: 33`, a row that no longer exists (merged away).
@@ -114,7 +114,7 @@ Rule that follows: one capture owner at a time for Meet. Huddle and audio may du
 
 ## 3. Import
 
-lifefs imports with `lifefs import meeting-capture --data-dir MC`, opening SQLite with
+lifefs imports with `lifefs import mc --data-dir MC`, opening SQLite with
 `mode=ro` and never writing under `MC`. Re-import is a no-op by `(source_id, external_id)` and hash.
 
 | Item | Format | lifefs mapping | Reprocess safe? |
@@ -122,8 +122,8 @@ lifefs imports with `lifefs import meeting-capture --data-dir MC`, opening SQLit
 | Meet logs `browser-calls/*.jsonl` | JSONL `{seq, received_at, event}`, append-only | One observation per line, source `meet`, `external_id = <log stem>:<line no>` (3 lines lack `seq`). A line whose hash changes is a conflict to report, never an overwrite. Call id = log stem = call folder name | Yes, parsing is pure |
 | `.rejoin` files | session id to log name | Not imported. Live-only; history already sits in the log. Switch with no call in the last 10 min |  |
 | Huddle logs `huddles/*.jsonl` | JSONL schema 1 | Observation per line, source `slack-huddle`, same key scheme | Yes |
-| TranscripTonic `payloads/*.json` | JSON webhook body | Observation per file, source `transcriptonic` (legacy, read only), port `crates/sources/src/transcriptonic.rs` (314 lines) | Yes |
-| Job rows | SQLite | Derived `Meeting` with `legacy_mc_id`, `input_revision`, state `Succeeded` or `NeedsExtraction`, pipeline version `mc-0.14.0` | Row import yes; recompute no |
+| TranscripTonic `payloads/*.json` and their job rows | JSON webhook body | Out of scope (decision 41). Skipped legacy input: a full import counts the files as `skipped_legacy.payload_files` and the rows under `jobs.by_input_kind`, and writes no record | Not imported |
+| Job rows | SQLite | Derived `Meeting` with `legacy_mc_id`, `input_revision`, one job row per step: `Succeeded`, or `Failed { kind: Transient }` for a failed extraction, pipeline version `mc-0.14.0` | Row import yes; recompute no |
 | `calendar_match_json` | JSON | Observation `mc-legacy/<id>/calendar-match` (event snapshot at match time) plus derived match record. Never re-match history: edited or deleted events would change titles and paths | No |
 | `extraction_json` | JSON, 6 lists with line citations | Derived extraction record, provider `claude-code/sonnet`, version `mc-0.14.0` | No for 130 rows (non-deterministic, rewrites text). Yes for the 11 `needs-extraction` rows, after the switch |
 | Transcript | Rendered from log plus `stt/` | Recomputed by the ported parser and timeline; must equal the note's `transcript` section byte for byte | Yes once parity holds |
@@ -162,19 +162,30 @@ Before every stage that touches the vault: APFS snapshot (`tmutil localsnapshot`
 
 ### Stage 0: freeze and back up (no lifefs needed)
 
-- `sqlite3 'file:MC/jobs.sqlite?mode=ro' ".backup <lifefs backups>/mc-jobs-<date>.sqlite"`.
-- Clone `MC` without the socket to a lifefs backup folder (`cp -c`, APFS clone, near zero space).
+`just mc-backup [dest]` runs these steps. `dest` defaults to `~/lifefs-backups/mc-<UTC date>`,
+and the recipe stops when `dest` exists.
+
+- `sqlite3 'file:MC/jobs.sqlite?mode=ro' ".backup <dest>/mc-jobs-<UTC date>.sqlite"`, then
+  `PRAGMA journal_mode=DELETE` on the copy. The copy keeps WAL mode otherwise, and a read-only open
+  of it fails without a `-shm` file.
+- Clone each entry of `MC` except the socket into `<dest>/mc` (`cp -c`, APFS clone, near zero
+  space).
+- `scripts/mc-counts.ts` counts the clone and the job copy into `<dest>/counts.json`: Meet lines
+  per `event.kind`, lines without `seq`, `.rejoin` files skipped, huddle lines per `event`,
+  `payloads/` files as `skipped_legacy.payload_files`, job rows by state and by `input_kind`, call
+  folders and `stt/` folders.
+  It prints the same JSON. S1 compares against this file.
 - Decide on the lifefs Dev prototype: quit it, remove its 6 host manifests, or rename the new
   lifefs ids so they never reuse `app.lifefs.*.dev`.
 - Rollback: nothing changed.
 
 ### Stage 1: import dry run
 
-Needs: phase 1 spine (`core`, `store`, observations, CLI), parsers for Meet, huddle and
-TranscripTonic logs, the importer.
+Needs: phase 1 spine (`core`, `store`, observations, CLI) and the importer. The importer stores
+raw lines; the Meet and huddle parsers come in phase 2.
 
-- Run the import twice. Counts must equal section 1 (lines per type, 35 payloads, 142+ rows,
-  37 STT caches, 72 folders). The second run adds 0.
+- Run the import twice. Counts must equal the S0 counts file (lines per type, skipped payload
+  files, job rows, STT caches, call folders). The second run adds 0.
 - Rollback: drop the lifefs database.
 
 ### Stage 2: shadow render
@@ -319,3 +330,7 @@ Low:
 - `logs/` and `debug/` are not imported, so replay of old calls needs the archive.
 - An mc release during the cutover changes the baseline.
 - Shortcut and aggregate UID reuse if constants are copied.
+
+Run `lifefs import mc` on the Mac that holds the notes vault. The importer reads note files outside
+the backup to tell kept notes from deleted ones, and the vault folder defaults to the home folder of
+the importing machine.

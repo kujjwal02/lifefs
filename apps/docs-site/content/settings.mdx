@@ -1,0 +1,77 @@
+# Settings
+
+`crates/settings` (package `lifefs-settings`) holds the server's settings and its secrets. The
+server and the CLI read settings through it. `lifefs import mc` writes meeting-capture's settings
+and secrets through it. It writes no SQL: the store implements its `SettingsRepository` trait.
+
+<ArchitectureView viewId="settings" />
+
+## The settings document
+
+One document holds every server setting: the user's name, the vault folder, the time zone, the
+Google client and calendar accounts, the note model, the speech-to-text service, the Drive
+account and the shortest huddle that gets a note. Secrets are not in it.
+
+`Settings::parse` is the one way in, for a request body and for the stored row alike:
+
+1. Serde reads the JSON and refuses unknown fields. A wrong enum value fails with every valid
+   option, such as `llm.provider: unknown variant "gpt", expected one of "anthropic",
+   "openai-compatible", "claude-code"`.
+2. `validate` checks what serde cannot: an IANA time zone, a Google client id, email-shaped
+   accounts, an https model URL, a speech model name and language code, a Drive folder name.
+   Each error names the dotted field and what it accepts. It reads no file and no clock.
+
+## Changes are commands
+
+A caller changes settings with one `SettingsCommand`. `Settings::apply` is pure: it returns the
+next settings and a list of effects, and the service runs them.
+
+| Command | What it does | Effects |
+|---|---|---|
+| `Save` | Replaces every setting | None. Refused when it changes `llm.provider`, `llm.base_url` or `google.client_id` |
+| `ChangeLlmEndpoint` | Sets the note model's provider and base URL | Deletes the model API key unless the endpoint is the same and takes a key. The old key would leak to a new host |
+| `ChangeGoogleClient` | Sets the Google OAuth client id | Deletes the client secret and every calendar and Drive refresh token. Google issued them to the old client |
+| `QueueMissingExtractions` | Nothing in settings | Asks the caller to queue extraction for every note without one. Refused while no provider is set |
+
+The settings write and the secret deletes it causes are one transaction. Two writers cannot
+overwrite each other: each write names the revision it read. A stale write fails with
+`StaleWrite` and changes nothing, so no secret is lost to a write that did not happen.
+
+## Secrets
+
+The secrets are the Google client secret, a refresh token per calendar account, the Drive refresh
+token, and the API keys for the note model and for speech-to-text. `SecretKind` is the closed
+set; a `SecretSlot` adds the account for the per-account kinds.
+
+Each secret is sealed with XChaCha20-Poly1305. Every seal draws a new random 24-byte nonce. The
+kind and account are bound in as associated data, so a sealed value copied to another row does
+not open. The store keeps the nonce and the ciphertext and never sees the clear text.
+`SecretValue` prints as `<set>`, so a log line cannot show one.
+
+The key is 32 random bytes, base64 in a file of mode 0600. The server config holds its path. The
+server loads it once at start. A file with any other mode is refused, with the `chmod` command to
+fix it. Creating a key file never replaces an existing one. The key is written to a temp file in
+the same folder and linked into place, so a failed write leaves no partial key file. The key
+text, the decoded bytes and the derived ledger subkey are zeroized once the cipher holds the key.
+
+## Importing meeting-capture
+
+`McSettings::read` opens meeting-capture's `settings.toml` read-only. It splits the file into the
+settings document, the secrets by slot, and three desktop switches (Slack caption reading,
+pressing the Captions tab, hiding Meet captions) that the desktop app takes in phase 2. A key
+lifefs does not map fails the read. A parse error gives the line and column, never the line's
+text, which can hold a secret. `SettingsService::import` writes the settings only when none are
+stored yet, and importing the same settings again changes nothing.
+
+## Known limits
+
+- Losing the key file makes every stored secret unreadable. The error names the kind and says the
+  key file is not the one that sealed it. Signing in or entering a key again replaces the row.
+- Changing the Google client deletes the old tokens without revoking them at Google. They stop
+  working when Google expires them.
+- The import refuses to overwrite settings that differ from the mc file. Delete the settings row to
+  import again.
+- `ChangeLlmEndpoint` does not clear `llm.effort`. Moving from `claude-code` to `anthropic` with an
+  effort set fails validation until a save removes it.
+- Missing secrets show up when a feature uses them, not when settings are saved: a `deepgram`
+  provider with no key saves fine and fails at the first transcription.

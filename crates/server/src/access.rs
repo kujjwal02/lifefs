@@ -1,0 +1,71 @@
+//! The route table: each route, its template, and the token scopes that open it. Authorization
+//! happens once, in [`crate::guard`], from this table; handlers never check callers.
+//!
+//! The truth table is lifted from mrec `crates/rpc/src/lib.rs` `authorize`, with mrec's
+//! callers and agent access setting replaced by token scopes (decision 29): a route accepts a
+//! token when any one scope matches, `Admin` opens every route, and `AgentControl` includes
+//! `AgentRead`.
+
+use std::collections::BTreeSet;
+
+use lifefs_core::TokenScope;
+
+/// Every route the server serves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ApiRoute {
+    Health,
+    PutObservation,
+    Search,
+}
+
+const EVERY_SCOPE: &[TokenScope] = &[
+    TokenScope::Device,
+    TokenScope::Admin,
+    TokenScope::AgentRead,
+    TokenScope::AgentControl,
+];
+
+impl ApiRoute {
+    /// The HTTP method, for the request span.
+    #[must_use]
+    pub const fn method(self) -> &'static str {
+        match self {
+            Self::Health | Self::Search => "GET",
+            Self::PutObservation => "PUT",
+        }
+    }
+
+    /// The route template, for the request span. Never the path with ids in it.
+    #[must_use]
+    pub const fn template(self) -> &'static str {
+        match self {
+            Self::Health => "/health",
+            Self::PutObservation => "/observations/{source}/{external_id}",
+            Self::Search => "/search",
+        }
+    }
+
+    /// The scopes this route accepts. `Admin` is implied for every route.
+    #[must_use]
+    pub const fn accepts(self) -> &'static [TokenScope] {
+        match self {
+            Self::Health => EVERY_SCOPE,
+            Self::PutObservation => &[TokenScope::Device],
+            Self::Search => &[TokenScope::AgentRead],
+        }
+    }
+
+    /// Whether a token with `scopes` may call this route.
+    #[must_use]
+    pub fn permits(self, scopes: &BTreeSet<TokenScope>) -> bool {
+        let accepts = self.accepts();
+        scopes.iter().any(|held| match held {
+            TokenScope::Admin => true,
+            TokenScope::AgentControl => {
+                accepts.contains(&TokenScope::AgentControl)
+                    || accepts.contains(&TokenScope::AgentRead)
+            }
+            TokenScope::Device | TokenScope::AgentRead => accepts.contains(held),
+        })
+    }
+}

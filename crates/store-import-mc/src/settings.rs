@@ -1,0 +1,134 @@
+//! mc's settings and secrets, mapped to `lifefs-settings` and written through its service, which
+//! validates the settings and seals each secret. An import never overwrites settings or a secret
+//! that differ from what it offers.
+
+use std::path::PathBuf;
+
+use lifefs_import_mc::records::{
+    LlmProvider as McLlmProvider, McEffort, SecretKind as McSecretKind, SecretRecord,
+    SettingsRecord, TranscriptionProvider as McTranscriptionProvider,
+};
+use lifefs_settings::{
+    DriveSettings, Effort, GoogleSettings, LlmProvider, LlmSettings, SecretSlot, SecretValue,
+    Settings, SettingsService, SlackSettings, TranscriptionProvider, TranscriptionSettings,
+};
+
+use lifefs_store::{Error, Result, Store};
+
+pub(super) async fn write_settings(
+    service: &SettingsService<Store>,
+    record: &SettingsRecord,
+) -> Result<()> {
+    service.import(&settings_document(record)?).await?;
+    Ok(())
+}
+
+pub(super) async fn write_secret(
+    service: &SettingsService<Store>,
+    record: &SecretRecord,
+) -> Result<()> {
+    let slot = secret_slot(record)?;
+    let value = secret_value(record);
+    match service.secret(&slot).await? {
+        Some(stored) if stored == value => Ok(()),
+        Some(_) => Err(Error::ImportedSecretConflict { kind: slot.kind() }),
+        None => {
+            service.put_secret(&slot, &value).await?;
+            Ok(())
+        }
+    }
+}
+
+pub(super) fn secret_value(record: &SecretRecord) -> SecretValue {
+    SecretValue::new(record.value.expose().to_owned())
+}
+
+/// mc's Deepgram key is lifefs's transcription key: Deepgram is the one transcription provider.
+pub(super) fn secret_slot(record: &SecretRecord) -> Result<SecretSlot> {
+    let account = || record.subject.clone();
+    let slot = match record.kind {
+        McSecretKind::GoogleClientSecret => SecretSlot::GoogleClientSecret,
+        McSecretKind::GoogleRefreshToken => SecretSlot::GoogleRefreshToken { account: account() },
+        McSecretKind::DriveRefreshToken => SecretSlot::DriveRefreshToken { account: account() },
+        McSecretKind::DeepgramApiKey => SecretSlot::TranscriptionApiKey,
+        McSecretKind::LlmApiKey => SecretSlot::LlmApiKey,
+    };
+    if slot.subject() == record.subject {
+        Ok(slot)
+    } else {
+        Err(Error::Invalid {
+            field: "secret subject",
+            reason: "set for a secret kind that has one value",
+        })
+    }
+}
+
+fn settings_document(record: &SettingsRecord) -> Result<Settings> {
+    if record.llm.claude_path.is_some() {
+        return Err(Error::Invalid {
+            field: "llm.claude_path",
+            reason: "lifefs finds claude through the login shell PATH; remove it",
+        });
+    }
+    Ok(Settings {
+        my_name: record.my_name.clone(),
+        vault_dir: record.vault_dir.as_ref().map(PathBuf::from),
+        time_zone: record.time_zone.clone(),
+        google: GoogleSettings {
+            client_id: record.google_client_id.clone(),
+            accounts: record.google_accounts.clone(),
+        },
+        llm: LlmSettings {
+            provider: record.llm.provider.map(llm_provider),
+            model: record.llm.model.clone(),
+            base_url: record.llm.base_url.clone(),
+            effort: record.llm.effort.map(effort),
+            glossary: record.llm.glossary.clone(),
+        },
+        transcription: TranscriptionSettings {
+            provider: record
+                .transcription
+                .provider
+                .map(transcription_provider)
+                .transpose()?,
+            model: record.transcription.model.clone(),
+            language: record.transcription.language.clone(),
+        },
+        drive: DriveSettings {
+            enabled: record.drive.enabled,
+            account: record.drive.account.clone(),
+            root_folder: record.drive.root_folder.clone(),
+        },
+        slack: SlackSettings {
+            min_huddle_seconds: record.slack.min_huddle_seconds,
+        },
+    })
+}
+
+const fn llm_provider(provider: McLlmProvider) -> LlmProvider {
+    match provider {
+        McLlmProvider::Anthropic => LlmProvider::Anthropic,
+        McLlmProvider::OpenaiCompatible => LlmProvider::OpenaiCompatible,
+        McLlmProvider::ClaudeCode => LlmProvider::ClaudeCode,
+    }
+}
+
+const fn effort(effort: McEffort) -> Effort {
+    match effort {
+        McEffort::Low => Effort::Low,
+        McEffort::Medium => Effort::Medium,
+        McEffort::High => Effort::High,
+    }
+}
+
+const fn transcription_provider(
+    provider: McTranscriptionProvider,
+) -> Result<TranscriptionProvider> {
+    match provider {
+        McTranscriptionProvider::Deepgram => Ok(TranscriptionProvider::Deepgram),
+        McTranscriptionProvider::Wispr => Err(Error::Invalid {
+            field: "transcription.provider",
+            reason: "wispr has no lifefs provider; valid options: deepgram",
+        }),
+    }
+}

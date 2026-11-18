@@ -1,0 +1,33 @@
+[package]
+name = "lifefs-settings"
+description = "Typed server settings and sealed secrets"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+base64 = { workspace = true }
+chacha20poly1305 = { workspace = true, features = ["zeroize"] }
+hkdf = "0.13"
+hmac = "0.13"
+jiff = { workspace = true }
+schemars = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+serde_path_to_error = { workspace = true }
+sha2 = { workspace = true }
+tempfile = { workspace = true }
+thiserror = { workspace = true }
+toml = { workspace = true }
+url = { workspace = true }
+zeroize = "1.8"
+
+[dev-dependencies]
+anyhow = { workspace = true }
+clap = { workspace = true }
+tokio = { workspace = true }
+
+[lints]
+workspace = true

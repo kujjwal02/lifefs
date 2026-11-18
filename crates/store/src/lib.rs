@@ -1,0 +1,87 @@
+//! The Postgres layer: observations, meetings, jobs with fenced leases, API tokens and
+//! full-text search. The migrations also hold the settings, secrets and import tables. The
+//! `SettingsRepository` impl lives in this crate; each importer writes through [`import`].
+//!
+//! Every query is checked against the schema at compile time (`sqlx::query!`, offline cache in
+//! `.sqlx/`). Times cross this crate's edge as `jiff::Timestamp` and are stored as `timestamptz`
+//! in UTC. Error messages never hold stored content.
+
+mod access;
+mod clock;
+mod error;
+pub mod import;
+mod jobs;
+mod journey;
+mod meetings;
+mod observations;
+mod search;
+mod settings;
+mod token;
+
+use std::time::Duration;
+
+use sqlx::PgPool;
+use sqlx::postgres::PgPoolOptions;
+
+pub use access::{
+    ActiveToken, IssuedToken, NewToken, Revocation, TokenGrant, TokenListing, TokenStatus,
+};
+pub use error::{Error, Result};
+pub use jobs::{ControlEvent, JobChange, JobFilter, JobLease, JobSummary, JobTransition};
+pub use journey::{JobJourney, Journey, JourneySubject, MeetingRecord, SourceObservations};
+pub use meetings::NewMeeting;
+pub use observations::{NewObservation, ObservationWrite};
+pub use search::{SearchHit, SearchQuery, SearchTarget};
+pub use token::{MintError, MintedToken, SecretHash, TOKEN_PREFIX};
+
+/// How long a caller waits for a free connection before the call fails.
+const ACQUIRE_TIMEOUT: Duration = Duration::from_secs(5);
+const MAX_CONNECTIONS: u32 = 8;
+
+/// A row write that is a no-op when the row exists: re-running an import adds nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Recorded<T> {
+    Inserted(T),
+    Existing(T),
+}
+
+/// A pool of Postgres connections. Cheap to clone.
+#[derive(Debug, Clone)]
+pub struct Store {
+    pool: PgPool,
+}
+
+impl Store {
+    /// Connects to `database_url`. Does not migrate.
+    ///
+    /// # Errors
+    /// Returns [`Error::Database`] when no connection can be opened.
+    pub async fn connect(database_url: &str) -> Result<Self> {
+        let pool = PgPoolOptions::new()
+            .max_connections(MAX_CONNECTIONS)
+            .acquire_timeout(ACQUIRE_TIMEOUT)
+            .connect(database_url)
+            .await?;
+        Ok(Self { pool })
+    }
+
+    /// Applies every migration in `crates/store/migrations` that the database lacks.
+    ///
+    /// # Errors
+    /// Returns [`Error::Migrate`] when a migration fails or an applied one changed.
+    pub async fn migrate(&self) -> Result<()> {
+        sqlx::migrate!().run(&self.pool).await?;
+        Ok(())
+    }
+
+    /// One `SELECT 1` round trip: whether the database answers.
+    ///
+    /// # Errors
+    /// Returns [`Error::Database`] when no connection is free or the query fails.
+    pub async fn ping(&self) -> Result<()> {
+        sqlx::query_scalar!("SELECT 1 AS answer")
+            .fetch_one(&self.pool)
+            .await?;
+        Ok(())
+    }
+}

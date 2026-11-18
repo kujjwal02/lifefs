@@ -1,0 +1,94 @@
+//! The router and the `OpenAPI` document, built from one route list so the two cannot drift.
+
+use std::sync::Arc;
+
+use axum::{Extension, Router, middleware};
+use jiff::Timestamp;
+use utoipa::openapi::security::{HttpAuthScheme, HttpBuilder, SecurityScheme};
+use utoipa::{Modify, OpenApi};
+use utoipa_axum::router::OpenApiRouter;
+use utoipa_axum::routes;
+
+use crate::access::ApiRoute;
+use crate::api_error::{ApiError, ErrorCode};
+use crate::guard::guard;
+use crate::routes::{health, observations, search};
+use crate::store_port::ServerStore;
+
+/// What every handler shares.
+#[derive(Clone)]
+pub struct AppState {
+    pub store: Arc<dyn ServerStore>,
+    pub started_at: Timestamp,
+}
+
+/// The `OpenAPI` name of the bearer scheme every route lists.
+pub const BEARER_SCHEME: &str = "bearer";
+
+#[derive(OpenApi)]
+#[openapi(
+    info(
+        title = "lifefs",
+        description = "The lifefs server API. Every route needs `Authorization: Bearer lfs_<token>`. \
+            A route lists the token scopes it accepts; `admin` opens every route and \
+            `agent_control` includes `agent_read`."
+    ),
+    modifiers(&BearerScheme),
+    components(schemas(ApiError, ErrorCode))
+)]
+struct ApiDoc;
+
+struct BearerScheme;
+
+impl Modify for BearerScheme {
+    fn modify(&self, openapi: &mut utoipa::openapi::OpenApi) {
+        let components = openapi.components.get_or_insert_with(Default::default);
+        components.add_security_scheme(
+            BEARER_SCHEME,
+            SecurityScheme::Http(
+                HttpBuilder::new()
+                    .scheme(HttpAuthScheme::Bearer)
+                    .bearer_format("lfs_<base64url secret>")
+                    .build(),
+            ),
+        );
+    }
+}
+
+// Each route sits in its own router, so its guard layer sees only its own `ApiRoute`.
+fn api_routes() -> OpenApiRouter<AppState> {
+    let guarded = |route: ApiRoute| middleware::from_fn_with_state(route, guard);
+    OpenApiRouter::with_openapi(ApiDoc::openapi())
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(health::health))
+                .route_layer(guarded(ApiRoute::Health)),
+        )
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(observations::put_observation))
+                .route_layer(guarded(ApiRoute::PutObservation)),
+        )
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(search::search))
+                .route_layer(guarded(ApiRoute::Search)),
+        )
+}
+
+/// The served router.
+pub fn router(app: AppState) -> Router {
+    let (router, _openapi) = api_routes()
+        .layer(Extension(app.clone()))
+        .with_state(app)
+        .split_for_parts();
+    router
+}
+
+/// The `OpenAPI` document, as `openapi.json` holds it.
+///
+/// # Errors
+/// When the document does not serialize, which a schema bug would cause.
+pub fn openapi_json() -> Result<String, serde_json::Error> {
+    api_routes().into_openapi().to_pretty_json()
+}

@@ -27,6 +27,42 @@ export const PUBLISHED_PAGES: readonly PublishedPage[] = [
     reason: "Views of the model, which holds built code only",
   },
   {
+    repoPath: "apps/docs-site/content/telemetry.mdx",
+    reason: "Concept page for the built telemetry crate",
+  },
+  {
+    repoPath: "apps/docs-site/content/agents.mdx",
+    reason: "The agents crate and its claude-code runner exist",
+  },
+  {
+    repoPath: "apps/docs-site/content/core.mdx",
+    reason: "Concept page for crates/core, which exists",
+  },
+  {
+    repoPath: "apps/docs-site/content/cli.mdx",
+    reason: "Concept page for crates/cli, which exists",
+  },
+  {
+    repoPath: "apps/docs-site/content/settings.mdx",
+    reason: "Concept page for crates/settings, which exists",
+  },
+  {
+    repoPath: "apps/docs-site/content/import-mc.mdx",
+    reason: "Concept page for crates/import-mc, which exists",
+  },
+  {
+    repoPath: "apps/docs-site/content/store-import-mc.mdx",
+    reason: "Concept page for crates/store-import-mc, which exists",
+  },
+  {
+    repoPath: "apps/docs-site/content/store.mdx",
+    reason: "Concept page for crates/store, which exists",
+  },
+  {
+    repoPath: "apps/docs-site/content/server.mdx",
+    reason: "Concept page for crates/server and packages/api-client, which exist",
+  },
+  {
     repoPath: "apps/docs-site/generated/libraries.md",
     reason: "Generated from the workspace by check-arch",
   },

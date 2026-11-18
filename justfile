@@ -4,12 +4,18 @@ set shell := ["bash", "-euo", "pipefail", "-c"]
 
 import? 'just/docs.just'
 import 'just/dev.just'
+import 'just/mc.just'
+import 'just/db.just'
 
 default:
     @just --list
 
 # Every static check. The gate for a change until the hardening phase.
-check: check-rust check-ts check-files check-arch
+check: check-rust check-oracle check-openapi check-ts check-files check-arch
+
+# The oracle workspace holds unrefactored mc code, so only its own package is linted.
+check-oracle:
+    cargo clippy --manifest-path tools/oracle/Cargo.toml -p lifefs-oracle --no-deps --locked --quiet -- -D warnings
 
 check-rust:
     cargo fmt --all -- --check
@@ -17,6 +23,16 @@ check-rust:
     cargo deny --log-level error check
     bun scripts/check-unused-deps.ts
     bun scripts/check-log-fields.ts
+
+# Write openapi.json from the server's routes and regenerate the TypeScript client from it.
+openapi:
+    cargo run --quiet --locked -p lifefs-server -- write-openapi openapi.json
+    bun x --bun biome format --write openapi.json
+    bun run --filter '@lifefs/api-client' generate
+
+# Fails when openapi.json or the generated client differs from what the server's routes produce.
+check-openapi: openapi
+    git diff --exit-code -- openapi.json packages/api-client/src/gen
 
 # Package typecheck runs first: it generates the types that ESLint reads.
 check-ts:

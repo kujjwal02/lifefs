@@ -176,7 +176,7 @@ in-process, so the oracle needs no running mc app and no network.
 
 | Stage | Input | Compare | Determinism |
 |---|---|---|---|
-| Parse | browser-call, huddle, TranscripTonic logs | transcript JSON equal | full |
+| Parse | browser-call and huddle logs (TranscripTonic is out of scope: decision 41) | transcript JSON equal | full |
 | Job state | `meetings` rows | `legacy::job_from_legacy(row)` equals the state lifefs imports | full |
 | Timeline merge, echo drop | parsed transcript + stored STT replies (cached by SHA-256) | segment list equal | full |
 | STT window decision | stems metadata + cached replies | chosen windows equal; zero new requests | full |
@@ -187,7 +187,11 @@ in-process, so the oracle needs no running mc app and no network.
 ### Output
 
 - `oracle run --stage <s> [--meeting <id>]` writes `.scratch/<date>-oracle/<stage>.json`: per
-  meeting `equal`, `differs` (with section names and field paths), or `missing`.
+  meeting `equal`, `expected`, `differs` (with section names and field paths), `missing`, or
+  `not-built` (no lifefs code for the stage yet).
+- The job-state stage reads the store `lifefs import mc` wrote, through `--database-url` or
+  `DATABASE_URL`. It compares the meetings the store holds plus every TranscripTonic row;
+  `--expect transcriptonic-skipped` accepts those as absent (decision 41).
 - The terminal prints counts per stage. It never prints transcript or note text.
 - `oracle show <meeting> <section>` opens one diff for the user, on request only.
 - Single-meeting mode is the pass-2 manual run. Bulk mode runs before each cutover stage.

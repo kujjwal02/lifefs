@@ -1,0 +1,27 @@
+# mc import into the store
+
+`crates/store-import-mc` (package `lifefs-store-import-mc`) holds `McImportSink`, the
+`ImportSink` that writes a meeting-capture backup into Postgres. It depends on `lifefs-store` and
+`lifefs-import-mc`. The store does not depend on it, so the store holds no meeting-capture code.
+The crate is deleted after cutover.
+
+<ArchitectureView viewId="store-import-mc" />
+
+## What lives where
+
+- This crate runs the queries on the import tables: the ledger, legacy meeting rows, calendar
+  matches, extractions, projections, tombstones, STT replies and the media index. It also maps mc
+  settings and secrets to `lifefs-settings`.
+- `lifefs_store::import` holds the store rules for the shared tables. It opens the batch
+  transaction, inserts imported jobs, checks keys, builds search text and converts times.
+- The migrations for every table stay in the store. There is one migration set.
+
+## A batch
+
+Each batch is one transaction. The ledger decides each record's outcome first. Only records new
+to the ledger reach their tables, so a second run writes nothing. Settings and secrets go through
+the settings service, which seals each secret. The [store page](/store) describes the import
+tables and the ledger digest.
+
+`lifefs import mc` uses the sink. So does the live check
+`cargo run -p lifefs-store-import-mc --example import_mc_live`.

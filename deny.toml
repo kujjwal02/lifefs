@@ -28,6 +28,8 @@ allow = [
   "Unicode-3.0",
   "MPL-2.0",
   "Unlicense",
+  # webpki-roots ships the Mozilla CA list as data under CDLA-Permissive-2.0; sqlx TLS needs it.
+  "CDLA-Permissive-2.0",
 ]
 
 [bans]

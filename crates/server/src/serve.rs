@@ -1,0 +1,162 @@
+//! The composition root: telemetry, the store, the router, the job worker and the lease sweeper
+//! under one shutdown signal.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use jiff::Timestamp;
+use lifefs_core::{LEASE_RENEW_INTERVAL, PipelineVersion};
+use lifefs_store::Store;
+use telemetry::{LogSink, Service, TelemetryConfig};
+use tokio::sync::watch;
+
+use crate::app::{AppState, router};
+use crate::config::{LogsConfig, ServerConfig};
+use crate::lease_sweeper::{LEASE_SWEEP_INTERVAL, LeaseSweeper};
+use crate::postgres_store::PostgresStore;
+use crate::store_port::{ServerStore, StoreError};
+use crate::worker::{StepHandlers, Worker};
+
+#[derive(Debug, thiserror::Error)]
+pub enum ServeError {
+    #[error("telemetry did not start: {0}")]
+    Telemetry(#[from] telemetry::InitError),
+    #[error("the store did not open: {0}")]
+    Store(#[from] lifefs_store::Error),
+    #[error("cannot listen on the configured address: {0}")]
+    Listen(std::io::Error),
+    #[error("the server stopped with an error: {0}")]
+    Serve(std::io::Error),
+    #[error("the pipeline deploy check failed: {0}")]
+    Deploy(StoreError),
+    #[error("the crate version is not a pipeline version: {0}")]
+    PipelineVersion(#[from] lifefs_core::InvalidPipelineVersion),
+}
+
+/// Starts telemetry, then the store. Telemetry first, so every later failure is logged.
+///
+/// # Errors
+/// [`ServeError`] when telemetry, the database or its migrations fail.
+pub async fn open_store(config: &ServerConfig) -> Result<Store, ServeError> {
+    let log_sink = match &config.logs {
+        LogsConfig::Stderr => LogSink::Stderr,
+        LogsConfig::DailyFiles { dir } => LogSink::DailyFiles { dir: dir.clone() },
+    };
+    let panic_dump_dir = match &config.logs {
+        LogsConfig::Stderr => None,
+        LogsConfig::DailyFiles { dir } => Some(dir.join("dumps")),
+    };
+    telemetry::init(TelemetryConfig {
+        service: Service::Server,
+        service_version: env!("CARGO_PKG_VERSION"),
+        log_sink,
+        panic_dump_dir,
+    })?;
+    let store = Store::connect(config.database_url.as_str()).await?;
+    store.migrate().await?;
+    Ok(store)
+}
+
+/// Runs the deploy check, then serves until SIGINT or SIGTERM with the job worker and the lease
+/// sweeper beside it.
+///
+/// # Errors
+/// [`ServeError`] when the deploy check fails, the address cannot be bound, or the server fails.
+pub async fn serve(config: ServerConfig, store: Store) -> Result<(), ServeError> {
+    let store = Arc::new(PostgresStore(store));
+    let pipeline_version = PipelineVersion::parse(env!("CARGO_PKG_VERSION"))?;
+    deploy(store.as_ref(), &pipeline_version).await?;
+    let app = AppState {
+        store: store.clone(),
+        started_at: Timestamp::now(),
+    };
+    let (stop, stopping) = watch::channel(false);
+    let sweeper = LeaseSweeper {
+        store: store.clone(),
+        pipeline_version: pipeline_version.clone(),
+        interval: LEASE_SWEEP_INTERVAL,
+    };
+    let sweeper_task = tokio::spawn(sweeper.run(stop.subscribe()));
+    let worker = Worker {
+        store,
+        handlers: StepHandlers::none(),
+        pipeline_version,
+        poll_interval: Duration::from_millis(config.worker.poll_interval_ms),
+        renew_interval: LEASE_RENEW_INTERVAL,
+    };
+    let worker_task = tokio::spawn(worker.run(stopping));
+    let served = serve_http(config.listen_addr, app).await;
+    let _was_stopping = stop.send(true);
+    let worker_ended = worker_task.await;
+    let sweeper_ended = sweeper_task.await;
+    log_stopped(worker_ended.is_ok() && sweeper_ended.is_ok());
+    served
+}
+
+/// Runs once at start, after migrations: a new pipeline version gets another try at the jobs
+/// an older version failed with `NeedsCodeFix` (decision 18).
+async fn deploy(store: &dyn ServerStore, version: &PipelineVersion) -> Result<(), ServeError> {
+    let requeued_count = store.deploy(version).await.map_err(ServeError::Deploy)?;
+    log_deployed(requeued_count);
+    Ok(())
+}
+
+fn log_deployed(requeued_count: u64) {
+    tracing::info!(
+        job.count = requeued_count,
+        "pipeline version deployed; needs_code_fix jobs from other versions queued again"
+    );
+}
+
+async fn serve_http(listen_addr: std::net::SocketAddr, app: AppState) -> Result<(), ServeError> {
+    let listener = tokio::net::TcpListener::bind(listen_addr)
+        .await
+        .map_err(ServeError::Listen)?;
+    log_listening();
+    axum::serve(listener, router(app))
+        .with_graceful_shutdown(shutdown_signal())
+        .await
+        .map_err(ServeError::Serve)
+}
+
+fn log_listening() {
+    tracing::info!("server listening");
+}
+
+fn log_stopped(is_clean: bool) {
+    if is_clean {
+        log_clean_stop();
+    } else {
+        log_worker_panic();
+    }
+}
+
+// One macro per function: with tracing's `log` feature each macro adds enough branches to push
+// a function holding two over the cognitive complexity cap.
+fn log_clean_stop() {
+    tracing::info!("server stopped");
+}
+
+fn log_worker_panic() {
+    tracing::warn!(
+        error.kind = "background_task_panicked",
+        "server stopped; the job worker or the lease sweeper panicked"
+    );
+}
+
+async fn shutdown_signal() {
+    let interrupt = tokio::signal::ctrl_c();
+    let terminate = async {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut signal) => {
+                signal.recv().await;
+            }
+            // Without a SIGTERM handler, SIGINT still stops the server.
+            Err(_unavailable) => std::future::pending::<()>().await,
+        }
+    };
+    tokio::select! {
+        _interrupted = interrupt => {}
+        () = terminate => {}
+    }
+}

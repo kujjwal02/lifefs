@@ -1,0 +1,56 @@
+# Core
+
+`crates/core` (package `lifefs-core`) holds the domain types every other crate builds on. It does
+no IO: no files, no network, no database. The store, the server, the CLI, the importer and the
+parity oracle all read and write these types.
+
+<ArchitectureView viewId="core" />
+
+## What it holds
+
+- Ids. `MeetingId`, `ObservationId`, `DeviceId` and `TokenId` are time-ordered uuids (v7).
+  `JobId` is a database sequence, so a person can type it. `LeaseToken` fences one lease.
+- Closed sets. `SourceKind`, `Platform`, `TokenScope`, `JobKind`, `FailureKind` and `WaitKind`
+  each store one string per variant. Strum derives the string conversions and serde the wire
+  names, from one `rename_all` case. The `ClosedSet` trait gives `as_str` and the field name.
+  Parsing an unknown string fails with the field name and every valid option.
+- The common transcript format. `Transcript` is the same shape whatever produced it: a Meet
+  call, a Slack huddle, a recording or an audio file.
+- The `Job` lifecycle, described below.
+- `legacy::job_from_legacy`, which maps one meeting-capture row to the jobs lifefs imports.
+
+## The job lifecycle
+
+Each pipeline step of a meeting is its own job: transcribe, match the calendar, extract notes,
+render the note. A job is in one of six states:
+
+| State | Meaning |
+|---|---|
+| `Queued` | Due now. The next free worker leases it |
+| `Leased` | A worker runs it. The lease lasts 2 minutes and is renewed every 30 seconds, for at most 15 minutes |
+| `WaitingRetry` | A try failed in a way that may pass. It runs again at its due time |
+| `Succeeded` | Done |
+| `Failed` | It cannot finish. The kind says how it comes back: `Transient` by a manual retry, `NeedsUser` after the user acts, `NeedsCodeFix` after a deploy with a new pipeline version |
+| `Cancelled` | Stopped by a person. Final: a new capture of the meeting skips it |
+
+The pure `step` function takes a job row and one event, and returns the next row. It reads no
+clock: every event carries its time. A table beside `step` lists every legal move, and `step`
+refuses a move missing from it. It also refuses an event from a worker whose lease no longer
+holds the job, so a worker that was presumed dead cannot overwrite newer work.
+
+Retry delays are data. A transient error waits 5 minutes, 30 minutes, then 2 hours, and then
+fails. A network fault uses the same start, then retries every 5 minutes for a day; a service that
+repeats the same error doubles its wait up to 24 hours. A held resource is tried 12 times, 5
+minutes apart. A step that runs out of run time resumes at once, up to 12 times. Each wait kind
+counts its own tries on the job row. A job whose lease runs out 6 times fails as `NeedsCodeFix`.
+
+## Known limits
+
+- A network try that saved part of its work restarts the network count, so a slow link that keeps
+  moving retries every 5 minutes for as long as it moves.
+- A Mac that sleeps mid-run lets the lease run out. Each such expiry counts toward the 6 that fail
+  the job as `NeedsCodeFix`. A manual retry clears the count.
+- Pipeline versions are labels, not ordered numbers. A deploy treats any other version as newer.
+- `job_from_legacy` refuses meeting-capture rows whose column combination no rule covers, such as
+  a written note with a step failure. Its error names the row id and the columns, never the
+  error text the row holds.

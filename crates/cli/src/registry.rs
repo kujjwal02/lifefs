@@ -1,0 +1,128 @@
+//! The command registry. A command is one file under `commands/` with an args type that
+//! implements [`RunCommand`], plus one line in a [`command_registry!`] list.
+
+use std::process::ExitCode;
+
+use anyhow::Context as _;
+use lifefs_store::Store;
+
+use crate::commands::{
+    agents_check, debug_journey, debug_timeline, import_mc, jobs, retry, search, secrets_init_key,
+    tokens_issue, tokens_list, tokens_revoke,
+};
+use crate::config::CliConfig;
+
+/// What every command may use.
+pub(crate) struct Context {
+    pub config: CliConfig,
+}
+
+impl Context {
+    /// Connects to the database in `DATABASE_URL`. Only the commands that need it call this.
+    pub(crate) async fn store(&self) -> anyhow::Result<Store> {
+        let url = self.config.require_database()?;
+        Store::connect(url.as_str())
+            .await
+            .with_context(|| format!("could not connect to DATABASE_URL {url:?}"))
+    }
+}
+
+pub(crate) trait RunCommand {
+    /// Runs the command and prints its output. The exit code reports a failed check.
+    async fn run(self, context: &Context) -> anyhow::Result<ExitCode>;
+}
+
+/// Declares a clap subcommand enum whose variants each hold one [`RunCommand`], and runs the
+/// chosen one.
+macro_rules! command_registry {
+    (
+        $(#[$meta:meta])*
+        $vis:vis enum $name:ident {
+            $( $(#[$variant_meta:meta])* $variant:ident($command:ty), )+
+        }
+    ) => {
+        $(#[$meta])*
+        #[derive(clap::Subcommand)]
+        $vis enum $name {
+            $( $(#[$variant_meta])* $variant($command), )+
+        }
+
+        impl $crate::registry::RunCommand for $name {
+            async fn run(
+                self,
+                context: &$crate::registry::Context,
+            ) -> anyhow::Result<::std::process::ExitCode> {
+                match self {
+                    $( Self::$variant(command) => command.run(context).await, )+
+                }
+            }
+        }
+    };
+}
+
+command_registry! {
+    pub(crate) enum Command {
+        /// List jobs with their state, tries, last error and IST times.
+        Jobs(jobs::Jobs),
+        /// Queue failed jobs again.
+        Retry(retry::Retry),
+        /// Search imported observations and meeting titles.
+        Search(search::Search),
+        /// Create the key file that seals stored secrets.
+        #[command(subcommand)]
+        Secrets(SecretsCommand),
+        /// Issue, list and revoke API tokens.
+        #[command(subcommand)]
+        Tokens(TokensCommand),
+        /// Check the agent runners.
+        #[command(subcommand)]
+        Agents(AgentsCommand),
+        /// Read logs and trace pipeline runs.
+        #[command(subcommand)]
+        Debug(DebugCommand),
+        /// Import history from other tools.
+        #[command(subcommand)]
+        Import(ImportCommand),
+    }
+}
+
+command_registry! {
+    pub(crate) enum ImportCommand {
+        /// Load a meeting-capture S0 backup. A second run adds nothing.
+        Mc(import_mc::ImportMc),
+    }
+}
+
+command_registry! {
+    pub(crate) enum AgentsCommand {
+        /// Run one tiny typed call through the claude-code runner and report ok or the failure.
+        Check(agents_check::AgentsCheck),
+    }
+}
+
+command_registry! {
+    pub(crate) enum DebugCommand {
+        /// Print log lines of every service on one clock, in IST.
+        Timeline(debug_timeline::DebugTimeline),
+        /// Show a meeting's observations and each job's transitions, in IST.
+        Journey(debug_journey::DebugJourney),
+    }
+}
+
+command_registry! {
+    pub(crate) enum SecretsCommand {
+        /// Create a new key file with mode 0600. Never overwrites a file.
+        InitKey(secrets_init_key::SecretsInitKey),
+    }
+}
+
+command_registry! {
+    pub(crate) enum TokensCommand {
+        /// Issue a token, print it once, and store only its SHA-256.
+        Issue(tokens_issue::TokensIssue),
+        /// List every token with its scopes, device, IST creation time and status.
+        List(tokens_list::TokensList),
+        /// Revoke a token. Its next request gets 401.
+        Revoke(tokens_revoke::TokensRevoke),
+    }
+}

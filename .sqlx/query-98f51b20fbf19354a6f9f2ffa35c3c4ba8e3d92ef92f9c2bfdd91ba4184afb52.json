@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE jobs SET transient_tries = $2, network_tries = $3, resource_held_tries = $4,\n             out_of_run_time_tries = $5, lease_expiries = $6, last_error = $7, updated_at = $8\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int4",
+        "Int4",
+        "Int4",
+        "Int4",
+        "Int4",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "98f51b20fbf19354a6f9f2ffa35c3c4ba8e3d92ef92f9c2bfdd91ba4184afb52"
+}

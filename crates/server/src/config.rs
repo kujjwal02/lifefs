@@ -1,0 +1,166 @@
+//! The server config file: TOML, read once at start and validated once. Every error names the
+//! field, and a closed field lists its valid options.
+//!
+//! ```toml
+//! listen_addr = "127.0.0.1:7420"   # loopback only (decision 44)
+//! database_url = "postgres://lifefs@127.0.0.1:5432/lifefs"
+//! secrets_key_path = "/Users/me/.config/lifefs/secrets.key"
+//!
+//! [logs]
+//! sink = "daily_files"          # or "stderr"
+//! dir = "/Users/me/Library/Logs/lifefs"
+//!
+//! [worker]
+//! poll_interval_ms = 2000
+//! ```
+
+use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
+
+use lifefs_settings::SecretKey;
+use serde::Deserialize;
+
+const MIN_POLL_INTERVAL_MS: u64 = 100;
+const MAX_POLL_INTERVAL_MS: u64 = 60_000;
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ServerConfig {
+    pub listen_addr: SocketAddr,
+    pub database_url: DatabaseUrl,
+    /// The 0600 key file that seals the secrets table (decision 28).
+    pub secrets_key_path: PathBuf,
+    pub logs: LogsConfig,
+    pub worker: WorkerConfig,
+}
+
+/// The Postgres URL. `Debug` masks its password, so a logged or printed config leaks no secret.
+#[derive(Clone, Deserialize)]
+#[serde(transparent)]
+pub struct DatabaseUrl(String);
+
+impl DatabaseUrl {
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Debug for DatabaseUrl {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let Ok(mut url) = url::Url::parse(&self.0) else {
+            // An unparsed URL may still hold a password, so none of it is shown.
+            return formatter.write_str("DatabaseUrl(<not a URL>)");
+        };
+        if url.password().is_some() {
+            // `set_password` fails only for URLs that cannot hold one, which this one does.
+            let _masked = url.set_password(Some("***"));
+        }
+        write!(formatter, "DatabaseUrl({url})")
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(tag = "sink", rename_all = "snake_case", deny_unknown_fields)]
+pub enum LogsConfig {
+    Stderr,
+    DailyFiles { dir: PathBuf },
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorkerConfig {
+    /// How long the worker sleeps when no job is due.
+    pub poll_interval_ms: u64,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum ConfigError {
+    #[error("cannot read the config file {path}: {source}")]
+    Read {
+        path: PathBuf,
+        source: std::io::Error,
+    },
+    #[error("config field `{field}`: {reason}")]
+    Parse { field: String, reason: String },
+    #[error("config field `{field}`: {reason}")]
+    Invalid { field: &'static str, reason: String },
+}
+
+impl ServerConfig {
+    /// Reads and validates the file at `path`, then loads the secrets key it names.
+    ///
+    /// # Errors
+    /// [`ConfigError`] naming the field that is missing, unknown or invalid.
+    pub fn load(path: &Path) -> Result<(Self, SecretKey), ConfigError> {
+        let text = std::fs::read_to_string(path).map_err(|source| ConfigError::Read {
+            path: path.to_owned(),
+            source,
+        })?;
+        let config: Self = serde_path_to_error::deserialize(
+            toml::Deserializer::parse(&text).map_err(|error| ConfigError::Parse {
+                field: "(file)".to_owned(),
+                reason: error.message().to_owned(),
+            })?,
+        )
+        .map_err(|error| ConfigError::Parse {
+            field: error.path().to_string(),
+            reason: error.inner().message().to_owned(),
+        })?;
+        config.validate()?;
+        // lifefs-settings owns the key file rules: 0600, a regular file, 32 bytes of base64.
+        let secret_key =
+            SecretKey::load(&config.secrets_key_path).map_err(|error| ConfigError::Invalid {
+                field: "secrets_key_path",
+                reason: error.to_string(),
+            })?;
+        Ok((config, secret_key))
+    }
+
+    fn validate(&self) -> Result<(), ConfigError> {
+        // Plain HTTP carries bearer tokens and observation content, so only this host may
+        // connect (decision 44).
+        if !self.listen_addr.ip().is_loopback() {
+            return Err(ConfigError::Invalid {
+                field: "listen_addr",
+                reason: format!(
+                    "{} is not a loopback address; use 127.0.0.1 or [::1] and reach the server \
+                     over an SSH tunnel (decision 44)",
+                    self.listen_addr.ip()
+                ),
+            });
+        }
+        let database_url = self.database_url.as_str();
+        if !(database_url.starts_with("postgres://") || database_url.starts_with("postgresql://")) {
+            return Err(ConfigError::Invalid {
+                field: "database_url",
+                reason: "must start with postgres:// or postgresql://".to_owned(),
+            });
+        }
+        if !self.secrets_key_path.is_absolute() {
+            return Err(ConfigError::Invalid {
+                field: "secrets_key_path",
+                reason: "must be an absolute path".to_owned(),
+            });
+        }
+        match &self.logs {
+            LogsConfig::Stderr => {}
+            LogsConfig::DailyFiles { dir } => {
+                if !dir.is_absolute() {
+                    return Err(ConfigError::Invalid {
+                        field: "logs.dir",
+                        reason: "must be an absolute path".to_owned(),
+                    });
+                }
+            }
+        }
+        let interval_ms = self.worker.poll_interval_ms;
+        if !(MIN_POLL_INTERVAL_MS..=MAX_POLL_INTERVAL_MS).contains(&interval_ms) {
+            return Err(ConfigError::Invalid {
+                field: "worker.poll_interval_ms",
+                reason: format!("must be {MIN_POLL_INTERVAL_MS} to {MAX_POLL_INTERVAL_MS}"),
+            });
+        }
+        Ok(())
+    }
+}

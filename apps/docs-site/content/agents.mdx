@@ -1,0 +1,67 @@
+# Agents
+
+All model work in lifefs goes through one trait, `AgentRunner` in the `lifefs-agents` crate. A
+caller sends a system prompt, a JSON envelope and a deadline. It gets back its own Rust type, or
+an `AgentFailure` that names the runner, the model and a `Failure` from a closed set. The first
+runner wraps the Claude Code CLI, so calls bill the user's Claude plan.
+
+<ArchitectureView viewId="agents" />
+
+## A typed call
+
+`run_typed::<T>(system, envelope, deadline)` does four things:
+
+1. It generates the JSON schema of `T` with schemars, as draft-07.
+2. It starts `claude -p` with that schema, no tools, no settings and no session file. The process
+   runs in a new empty folder, so Claude Code reads no project files.
+3. It sends the envelope as the one user message. The envelope is data, never instructions.
+4. It reads the reply into `T`. A reply that does not fit gets one repair turn in the same
+   conversation, with the field path that failed. A second miss is `Failure::InvalidReply`.
+
+## The login environment
+
+A process started by launchd has almost no environment, so `claude` is not on its `PATH`. The
+runner runs `$SHELL -l -i -c` once and keeps the environment that shell prints. Every runner
+process starts with exactly that environment. Variables that would move billing off the plan,
+such as `ANTHROPIC_API_KEY`, are removed. When the shell sets no `USER`, the runner adds it from
+`id -un`: Claude Code finds its sign-in in the macOS keychain by `USER`.
+
+The environment has three states: `Unknown`, `Captured` and `Failed`. The first call captures it.
+A failure stays until `refresh_environment` runs, so a broken shell file costs one 30 s capture,
+not one per call.
+
+## Failures
+
+| Failure | Meaning | What the user does |
+|---|---|---|
+| `NotInstalled` | No `claude` in the login `PATH` or the install folders | Install Claude Code |
+| `Environment` | The login shell could not be read, or `id -un` failed | Fix the shell startup files |
+| `SignIn` | 401, 403 or a sign-in error | Run `claude` and sign in |
+| `RateLimit` | 429 or the plan limit | Wait for the reset |
+| `Unavailable` | 408 or 5xx | Try again later |
+| `Exited` | `claude` stopped before it replied | Check that `claude` runs in a terminal |
+| `Timeout` | The deadline passed | Try again |
+| `Truncated` | The reply hit the output limit | Shorten the input |
+| `InvalidReply` | The reply did not fit after the repair turn | Try again |
+| `Rejected` | Any other refusal from the provider | Check the model name and plan |
+
+The provider's own error text is dropped: it can quote the prompt.
+
+Each call logs one line with `agent.runner`, `gen_ai.request.model`, `gen_ai.usage.input_tokens`,
+`gen_ai.usage.output_tokens` and `duration_ms`. A failed call adds `error.kind`. Claude Code
+reports usage per turn, so the counts sum every turn of the call, the repair turn included. Input
+counts cached tokens too, as the OpenTelemetry GenAI convention asks.
+
+## Health check
+
+`check(runner)` runs one tiny typed call and returns a `RunnerHealth`: the runner, the model, the
+check time, the duration, and `Ready` or `Failing(failure)`. The CLI shows it as
+`lifefs agents check`.
+
+## Known limits
+
+- A shell startup file that waits for input runs into the 30 s capture limit. The call fails with
+  `Environment`, and the user fixes the file, then refreshes.
+- Shell exports changed after the first call apply only after a refresh or a restart.
+- The model is one of the `opus`, `sonnet` and `haiku` aliases. A pinned model id is not
+  supported yet.

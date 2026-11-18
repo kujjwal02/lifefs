@@ -1,0 +1,59 @@
+# Telemetry
+
+Every lifefs process logs through the `telemetry` crate: the server, the CLI and later the
+desktop. A bug should be clear from one occurrence, from the logs alone, without a repro. The
+logs hold ids, codes, counts and times. They never hold the content of meetings, mail or notes.
+
+<ArchitectureView viewId="telemetry" />
+
+## A log line
+
+Each process calls `telemetry::init` once at start. After that, every `tracing` event becomes one
+JSON line in the OpenTelemetry log shape: a UTC timestamp, a severity, a body, the service, the
+process instance, and attributes.
+
+A line inside a call carries a trace id. The trace id is a hash of the `call.id`, so the
+desktop, the server and the extension find the same trace with no id passed between them. A
+pipeline run's trace is a hash of its `meeting.id` and `input.revision`. The helpers in
+`telemetry::spans` open these spans.
+
+## Which fields a line may carry
+
+The field registry lists every key a line may carry, and each key's class. The class decides
+where a value may go.
+
+- A key that is not in the registry is dropped and counted. A debug build stops on it, so it is
+  fixed before release. `just check` also scans every `tracing` macro for unknown keys.
+- A key that names a token, secret, key or authorization is dropped. One exception: a number
+  under a registered `Count` key, such as `gen_ai.usage.input_tokens`, is kept.
+- A `Text` value, such as a panic message, goes only to the text file. It never reaches the
+  daily log or the recorder.
+- A value holds at most 4 KiB, and a line at most 64 fields and 16 KiB. A longer line is
+  replaced by a short line with its size.
+
+## Where lines go
+
+| Sink | What it keeps |
+|---|---|
+| Daily log file, `<service>-<UTC date>.jsonl` | INFO and above, or the workspace's DEBUG lines too in debug mode. Mode 0600, 14 days, 1 GB per service |
+| Text file, `text/<service>-<UTC date>.jsonl` | The same lines with their `Text` fields. Same mode and limits. Never uploaded |
+| Flight recorder | The last 10 minutes or 8 MB of DEBUG lines, in memory. A dump writes them to a 0600 file |
+
+A panic writes one FATAL line with the source location and the thread, and syncs it to disk
+before the process goes on. The message and backtrace go to the text file. Then the recorder is
+dumped into a `panic-*` folder.
+
+## Reading the logs back
+
+`telemetry::timeline::Timeline` reads the daily files of chosen services for a time window,
+merges them on one clock and prints each line in IST. The CLI shows it as
+`lifefs debug timeline`.
+
+## Known limits
+
+- The panic line has no trace id: the hook does not read the span the panic happened in.
+- The 1 GB cap is checked when a process opens a day's file. Two processes of one service that
+  write on the same day can pass it by what each writes that day.
+- A log body is free text. The registry cannot check it, so a body must never format content
+  into the message.
+- Drop counts are not logged as they happen. They appear on each recorder dump's first line.

@@ -1,0 +1,128 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH q AS (SELECT to_tsquery('simple', $1) AS q),\n               best AS (\n                 SELECT d.id, ts_rank_cd(d.tsv, q.q) AS rank\n                 FROM search_documents d, q\n                 WHERE d.tsv @@ q.q\n                 ORDER BY rank DESC, d.id\n                 LIMIT $2)\n               SELECT best.rank AS \"rank!\",\n                      ts_headline('simple', d.body, q.q, $3) AS \"marked!\",\n                      d.meeting_id AS \"title_meeting?\",\n                      t.started_at AS \"title_started_at?\",\n                      o.id AS \"observation_id?\",\n                      o.source_kind AS \"source_kind?\",\n                      o.external_id AS \"external_id?\",\n                      o.stream_key AS \"stream_key?\",\n                      o.observed_at AS \"observed_at?\",\n                      m.id AS \"observation_meeting?\"\n               FROM best\n               JOIN search_documents d ON d.id = best.id\n               CROSS JOIN q\n               LEFT JOIN meetings t ON t.id = d.meeting_id\n               LEFT JOIN observations o ON o.id = d.observation_id\n               LEFT JOIN meetings m ON m.source_id = o.source_id AND m.stream_key = o.stream_key\n               ORDER BY best.rank DESC, best.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "rank!",
+        "type_info": "Float4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "marked!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "title_meeting?",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "search_documents",
+            "name": "meeting_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "title_started_at?",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "meetings",
+            "name": "started_at"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "observation_id?",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "observations",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "source_kind?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "observations",
+            "name": "source_kind"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "external_id?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "observations",
+            "name": "external_id"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "stream_key?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "observations",
+            "name": "stream_key"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "observed_at?",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "observations",
+            "name": "observed_at"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "observation_meeting?",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "meetings",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "6a1f4dbb465f4b92d5ac1afd7bbe80f086833423242dc3956839b7c81829e141"
+}

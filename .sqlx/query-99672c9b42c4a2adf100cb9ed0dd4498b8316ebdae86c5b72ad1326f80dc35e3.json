@@ -1,0 +1,36 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH offered AS (\n             SELECT * FROM UNNEST($1::uuid[], $2::text[], $3::text[], $4::text[],\n                                  $5::timestamptz[], $6::bigint[])\n               WITH ORDINALITY AS o(id, source_kind, stream_key, title, started_at,\n                                    input_revision, position)),\n           inserted AS (\n             INSERT INTO meetings (id, source_kind, source_id, stream_key, title, started_at,\n                                   input_revision, pipeline_version)\n             SELECT id, source_kind, source_kind, stream_key, title, started_at, input_revision,\n                    $7\n             FROM offered\n             ON CONFLICT (source_id, stream_key) DO NOTHING\n             RETURNING id, title),\n           indexed AS (\n             INSERT INTO search_documents (field, meeting_id, body)\n             SELECT 'title', id, title FROM inserted WHERE title IS NOT NULL)\n           SELECT o.position AS \"position!\", COALESCE(i.id, m.id) AS \"id!\"\n           FROM offered o\n           LEFT JOIN inserted i ON i.id = o.id\n           LEFT JOIN meetings m ON m.source_id = o.source_kind AND m.stream_key = o.stream_key\n           ORDER BY o.position",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "position!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "id!",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "TextArray",
+        "TextArray",
+        "TextArray",
+        "TimestamptzArray",
+        "Int8Array",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "99672c9b42c4a2adf100cb9ed0dd4498b8316ebdae86c5b72ad1326f80dc35e3"
+}

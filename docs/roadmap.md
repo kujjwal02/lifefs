@@ -33,24 +33,36 @@ Estimates are 2-hour slots. Six slots can run at once: three worktrees on the Ma
 Done when: `just check` passes on the Mac and on `afk-agents`. A 401-line `.rs` file, an `any`, a
 missing model element and a GPL crate each fail it.
 
-### Phase 1: spine (about 13 slots)
+### Phase 1: spine (about 14.5 slots)
+
+Status: built on branch `phase1`, not yet merged to `main`. All work rows are built, S0 is done
+and S1 ran on a 10-meeting sample (decision 40). Live checks E2 to E13 pass on afk-agents. The
+oracle's job-state stage reports 10 of 10 meetings equal; its parse stage reports "not built"
+until the phase 2 parsers. Two correctness and security reviews ran; their open lows are in the
+phase 1 handoffs.
 
 | Work | From | Slots |
 |---|---|---|
 | `core`: ids, closed enums, transcript types, `Job` enum and `step` | mc F4 types, F3 (trial sketch), m2.3 | 2 |
 | `telemetry` crate with registry, panic hook, recorder | mc F1, m1.6 | 1 |
 | `store`: Postgres, sqlx, observations, jobs, transitions, leases, search | mc F3, m2.1, m2.2, m2.3 | 2 |
+| `store` import tables: legacy meeting, STT reply cache, media index, projection record, tombstone | [port/cutover.md](port/cutover.md) section 3 | 1 |
 | Server skeleton: device tokens, scopes, `PUT /observations`, `/health`, OpenAPI, TS client | m1.1, m1.2, new | 2 |
 | Settings as typed config; secrets table | mc F5, m1.5 | 1 |
-| CLI: `lifefs jobs`, `reprocess`, `debug timeline`, `debug replay` | mc F6, m6.9 | 1 |
+| CLI: `lifefs jobs`, `debug timeline`, `agents check`, `search` and `GET /search` | mc F6, m6.9 | 1.5 |
 | claude-code `AgentRunner` | mc F13 provider code, m6.1 | 1 |
-| DB snapshots; `lifefs jobs`, `retry`, `reprocess`, `debug journey` | [live-testing-and-review.md](live-testing-and-review.md) | 1 |
+| DB snapshots, `just mc-backup`; `lifefs retry`, `debug journey` | [live-testing-and-review.md](live-testing-and-review.md) | 1 |
 | mc importer and parity oracle skeleton | [port/cutover.md](port/cutover.md) section 3, [port/method.md](port/method.md) oracle | 2 |
 
-Switch-over: S0 (back up mc data) and S1 (import twice; the second run adds nothing).
+`debug replay` is built in phase 3 with the detectors. `reprocess` is built in phase 2 with
+pipeline orchestration.
 
-Done when: the import of mc's history matches its counts (calls, payloads, job rows, STT caches),
-and a re-run adds 0 rows.
+Switch-over: S0 (back up mc data and count it) and S1 on a sample (import twice; the second run
+adds nothing).
+
+Done when: `lifefs import mc --recent 10` matches the S0 counts for those meetings (lines per
+type, payloads, job rows, STT caches, call folders), and a re-run adds 0 rows. The full import
+runs at cutover (decision 40).
 
 ### Phase 2: meetings from captions (about 20 slots)
 

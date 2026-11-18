@@ -155,6 +155,10 @@ function checkEdges(
 async function rustSources(): Promise<{ file: string; text: string }[]> {
   const sources = [];
   for await (const file of new Glob("{crates,tools}/**/*.rs").scan(".")) {
+    // The oracle's legacy crates are unchanged meeting-capture code, not lifefs sources or runners.
+    if (file.startsWith("tools/oracle/legacy/")) {
+      continue;
+    }
     sources.push({ file, text: await Bun.file(file).text() });
   }
   return sources;

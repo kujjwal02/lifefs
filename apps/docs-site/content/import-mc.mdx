@@ -1,0 +1,89 @@
+# Import from meeting-capture
+
+`crates/import-mc` (package `lifefs-import-mc`) moves the history of meeting-capture (mc) into
+lifefs. It reads a frozen backup of mc's data folder, turns each file, line and job row into a
+record, and hands the records to an `ImportSink`. [`store-import-mc`](/store-import-mc)
+implements the sink over Postgres.
+`lifefs import mc --data-dir <backup>` runs it.
+
+<ArchitectureView viewId="import-mc" />
+
+## The input
+
+The importer reads a backup made by `just mc-backup`, never mc's live folder. The backup holds:
+
+- `mc/`: an APFS clone of mc's data folder.
+- `mc-jobs-<date>.sqlite`: a copy of mc's job store in rollback-journal mode.
+- `counts.json`: the counts that `scripts/mc-counts.ts` took of the two.
+
+The job store copy opens with `mode=ro`. The importer writes nothing under the backup. It reads
+one thing outside it: whether each note mc wrote still exists in the vault.
+
+## What it imports
+
+| Input | Record |
+|---|---|
+| Meet logs, `browser-calls/*.jsonl` | One observation per line, source `meet`, external id `<log stem>:<line no>` |
+| Huddle logs, `huddles/*.jsonl` | One observation per line, source `slack-huddle`, same key scheme |
+| Job rows | A legacy meeting with one job per pipeline step, from core's `job_from_legacy` |
+| `calendar_match_json` | An observation `<row id>/calendar-match` from source `mc-legacy`, and a match record |
+| `extraction_json` | An extraction record, provider `claude-code/sonnet`, pipeline version `mc-0.14.0` |
+| `note_path` and its hashes | A projection record with the note and section hashes from the job store, or a tombstone when the note was deleted |
+| `calls/<id>/stt/*.json` | An STT cache entry; a reply keeps its request options and sample SHA-256 |
+| `calls/<id>/` | A media index entry: each media file, local, on Drive, or both |
+| `settings.toml` | A settings record, and one secret record per secret |
+
+Meet and huddle lines are stored raw. Their parsers come later. The importer reads only the
+envelope time and the line type, for the counts. `.rejoin` files, `logs/` and `debug/` are left
+out.
+
+mc's `payloads/` folder and the job rows of its third input kind are skipped legacy input. A
+full import counts them for `counts.json`, under `skipped_legacy.payload_files` and
+`jobs.by_input_kind`, and writes no record for them.
+
+## Selecting meetings
+
+`MeetingSelection::Recent(n)` imports the n most recent meetings by start time, skipped legacy
+input left out. A meeting's log stem names its job row, its log file and its call folder, so the
+selection takes those and everything that hangs off the row. Settings come along.
+`MeetingSelection::All` imports everything.
+
+## Running it twice
+
+Every record has a natural key: the source and external id for an observation, or the mc row id,
+call folder or note path for the rest. It also has a SHA-256 of its content. The sink answers
+each record with one of three outcomes:
+
+- `Inserted`: the key was new.
+- `Unchanged`: the key exists with the same digest.
+- `Conflict`: the key exists with another digest. The stored record stays, and the report counts
+  the conflict.
+
+So a second run adds nothing, and a changed file shows up as a conflict, never as an overwrite.
+
+## The report
+
+The report lists added, unchanged and conflict counts per record kind. It counts what it read by
+the rules of `scripts/mc-counts.ts` and sets each count beside the one in `counts.json`. It also
+lists skipped items, such as a line that is not JSON. The verdict is `pass` when every count
+matches, nothing conflicts and nothing was skipped.
+
+A selection has no `counts.json` of its own. The report lists the counts it found for the
+selected meetings, then sets the records stored per kind (added or unchanged) beside what those
+counts give: Meet and huddle lines from the line counts, legacy meetings from `jobs.rows`, media
+index entries from `calls.folders`. A kind with no `counts.json` rule expects every record the
+reader offered. So a second run of a selection passes too.
+
+The report holds counts, schema names, file names and row ids. Captions, titles, notes and
+secret values never reach it, the terminal or the logs.
+
+## Known limits
+
+- The importer reads a backup only. To import mc's current state, make a fresh backup first. A
+  read-only reader of the live job store would still write into its `-shm` file.
+- A note moved inside the vault after mc wrote it counts as deleted and gets a tombstone. The
+  cutover finds moved notes by frontmatter later.
+- The calendar match observation takes the job row's creation time, because mc kept no match
+  time.
+- The media index stores paths relative to each call folder. The data folder they live under is
+  not part of the record.

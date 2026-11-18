@@ -1,0 +1,133 @@
+# Store
+
+`crates/store` (package `lifefs-store`) is the Postgres layer. Every other crate reads and writes
+the database through it. Its migrations live in `crates/store/migrations`, one timestamped file
+per table group, and `Store::migrate` applies the ones a database lacks.
+
+<ArchitectureView viewId="store" />
+
+## Checked queries
+
+Every query is a `sqlx::query!`, `query_as!` or `query_scalar!` macro. The compiler checks it
+against the schema: on a machine with `DATABASE_URL` it asks the database, and elsewhere it reads
+the offline cache in `.sqlx/`. Regenerate the cache with `cargo sqlx prepare --workspace` after
+a query or migration changes.
+
+Closed sets are `text` columns with a `CHECK` that lists the allowed values. The Rust side parses
+them with the enums in `lifefs-core`, so a bad value fails with the field name and every valid
+option. Times are `timestamptz` in UTC. The store converts them to `jiff::Timestamp` at its edge.
+
+## Observations
+
+An observation is written once. Its raw bytes are the source's record alone: an upload's
+`payload` or an import's line, never an envelope. `put_observation` hashes them with SHA-256 and
+answers one of three ways:
+
+| Answer | Meaning |
+|---|---|
+| `Inserted` | A new `(source_id, external_id)` |
+| `Unchanged` | The same bytes were stored before. Nothing changes |
+| `Conflict` | Other bytes are stored under this key. The stored row stays, and the offer goes to `observation_conflicts` for a report |
+
+Each observation carries a `stream_key`, such as the log stem of a call. Meetings link to their
+observations through it, and `journey` counts the observations of one call per source.
+
+## Jobs and leases
+
+Each pipeline step of a meeting is one job row. The `state` column holds the `Job` state from
+`lifefs-core`. The lease, wait and failure columns hold that state's values, and `CHECK`
+constraints tie each one to its state. Each wait kind has its own retry counter.
+
+Every change goes through `core::step`, and each accepted step adds a row to `job_transitions`.
+Rows are never deleted.
+
+- `lease_next` takes the oldest due job of the kinds the caller can run, with
+  `FOR UPDATE SKIP LOCKED`, so two workers never take the same row. An empty set of kinds
+  leases nothing. A due job is a queued job, a waiting job whose retry time has come, or a leased
+  job whose lease ran out. The store does not know the pipeline order. Orchestration adds the
+  next step's job after a success.
+- A lease lasts 2 minutes. The worker renews it every 30 seconds, for at most 15 minutes.
+- `renew`, `succeed` and `fail` first lock the row by job id, lease token and an unexpired lease.
+  When no row matches, the call fails with `LeaseLost` and writes nothing. A worker that stalled
+  past its lease cannot overwrite the work of the worker that took over.
+- Times come from the database clock at the start of each transaction, so workers on two hosts
+  agree.
+
+## Search
+
+`search_documents` holds one row per observation and one per meeting title. A generated
+`tsvector` column with a GIN index covers the text. For an observation, the text is every JSON
+string in the payload. The `simple` configuration does no stemming.
+
+The query rules come from mrec. Each word, `"quoted phrase"` or `prefix*` becomes a quoted term,
+and every term must match. Operators and punctuation in the input never reach `to_tsquery`. Hits
+are ranked with `ts_rank_cd`. A title's terms carry weight A and an observation's weight D, so
+one title hit scores ten times one body hit, and a meeting named for the query ranks above the
+captions that mention it. Each snippet comes from `ts_headline`, cropped to 200 characters
+around the first match, with match offsets counted in Unicode scalar values.
+
+## Import tables
+
+`lifefs import mc` writes the meeting-capture history through `McImportSink` in
+[`store-import-mc`](/store-import-mc). The migrations for these tables stay here. `import_records`
+holds each record key with the SHA-256 of its content. The same digest again is a no-op. Another
+digest goes to `import_conflicts`, and the stored record stays.
+
+A secret's ledger digest is an HMAC-SHA256 of kind, subject and value under a subkey of the
+secrets key (HKDF, info `lifefs import ledger`). A re-import still compares equal, and without the
+key file no guess at a secret can be checked against the ledger. The value itself is sealed by
+`lifefs-settings` into `secrets`.
+
+Each batch is one transaction. The ledger claims up to 5000 keys per statement with `UNNEST` arrays,
+and only records new to it reach their tables. Every table then takes one statement per kind and
+batch: meetings with their title documents, legacy rows and jobs; observations with their search
+documents; calendar matches, extractions, projections with their sections, tombstones, STT replies,
+call archives and media files. Rows that hang off an mc meeting find it by mc row id in
+`legacy_mc_meetings`. Settings and secrets go through `SettingsService` on its own connection; both
+writes are no-ops when the same value is stored, so a rolled-back batch re-runs safely. An import
+never overwrites settings or a secret that differ from what it offers: it stops with an error.
+
+The other tables hold:
+
+- the legacy meeting row, its extraction as mc wrote it, and its frozen calendar match;
+- the speech-to-text reply cache of each call folder, with the key a new request is matched by;
+- each call folder's archive state, and where each media file is: on disk, on Drive, or both;
+- note ownership with whole-note and section hashes, and tombstones for deleted notes.
+
+## Tokens, settings and secrets
+
+The store keeps the SHA-256 of each API token, its set of scopes and a revoke time. A token with
+the `device` scope names its device, and only such a token does. The database never holds a token
+in the clear. `issue_token` is the one issue path, for the server and the CLI: a `device` token
+and its device go in one transaction, so a failed token insert leaves no device behind.
+`list_tokens` returns every token with its status, active or revoked at a time.
+`revoke_token` sets the revoke time once and reports whether it revoked the token, found it
+revoked already, or found no such token.
+
+The token format lives here, so the server and the CLI mint the same tokens. `MintedToken::mint`
+makes `lfs_` plus 32 random bytes in base64url, and a `SecretHash`: the SHA-256 of the bytes.
+`SecretHash::of_token_text` hashes a presented token, or returns `None` when the text is not one.
+
+The `settings` table has one row: the settings document and a revision. A write names the
+revision it read and raises it by one, so a write that lost a race changes nothing. The secret
+kinds a write drops are deleted in the same transaction, after the revision check.
+
+Secrets are stored per kind and subject as a 24-byte nonce and the ciphertext. Sealing and the key
+file stay in `lifefs-settings`, so the store never sees a secret in the clear.
+
+## Errors
+
+`Store::ping` runs one `SELECT 1`. The server's `/health` uses it.
+
+An `Error::Database` message names the class of its cause: the sqlx error kind, the io error kind,
+the SQLSTATE code, and the constraint and table when Postgres sends them. A missing table prints
+`database error, SQLSTATE 42P01`. A refused connection prints `no connection free before the
+timeout` after 5 s: the pool retries until then and keeps no io error. The message never
+holds the Postgres message or DETAIL, because those can quote stored values. For the same reason
+the sqlx error is not chained as the `source`.
+
+## Known limits
+
+- Observation search text is every string in the payload, ids and event names included, until
+  the phase 2 parsers write cleaner text.
+- `lease_next` takes one job per call. A worker that wants several calls it again.

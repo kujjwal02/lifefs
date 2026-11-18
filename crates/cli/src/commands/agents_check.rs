@@ -1,0 +1,50 @@
+//! `lifefs agents check`: one tiny typed call through the claude-code runner.
+
+use std::io::Write as _;
+use std::process::ExitCode;
+
+use lifefs_agents::{ClaudeCode, ClaudeModel, HealthOutcome, RunnerHealth, check};
+
+use crate::ist::ist_time;
+use crate::registry::{Context, RunCommand};
+
+#[derive(clap::Args)]
+pub(crate) struct AgentsCheck {
+    /// The model alias: opus, sonnet or haiku.
+    #[arg(long, default_value = "sonnet", value_parser = parse_model)]
+    model: ClaudeModel,
+}
+
+fn parse_model(text: &str) -> Result<ClaudeModel, lifefs_agents::UnknownClaudeModel> {
+    text.parse()
+}
+
+impl RunCommand for AgentsCheck {
+    async fn run(self, _context: &Context) -> anyhow::Result<ExitCode> {
+        let health = check(&ClaudeCode::new(self.model)).await;
+        writeln!(std::io::stdout().lock(), "{}", health_line(&health))?;
+        Ok(match health.outcome {
+            HealthOutcome::Ready => ExitCode::SUCCESS,
+            HealthOutcome::Failing(_) => ExitCode::FAILURE,
+        })
+    }
+}
+
+/// `claude-code (sonnet) at 2026-11-18 21:26:17 IST: ok in 2601 ms`. The runner's own
+/// `Display` uses the system zone, which is UTC on a server.
+fn health_line(health: &RunnerHealth) -> String {
+    let head = format!(
+        "{} ({}) at {}",
+        health.runner.as_str(),
+        health.model,
+        ist_time(health.checked_at)
+    );
+    match health.outcome {
+        HealthOutcome::Ready => format!("{head}: ok in {} ms", health.duration_ms),
+        HealthOutcome::Failing(failure) => format!(
+            "{head}: failed after {} ms: {failure} [{}]",
+            health.duration_ms,
+            failure.code()
+        ),
+    }
+}

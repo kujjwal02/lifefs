@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO search_documents (field, observation_id, body)\n         VALUES ('observation', $1, $2) ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "16fad1183eabdbd1029dd6a8d4b666bd7205ebcdf514e5717084dae9bf324e05"
+}

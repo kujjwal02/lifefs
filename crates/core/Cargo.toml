@@ -1,0 +1,19 @@
+[package]
+name = "lifefs-core"
+description = "Domain types: ids, closed enums, transcripts and the job lifecycle. No IO"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+jiff = { workspace = true }
+schemars = { workspace = true, features = ["jiff02", "uuid1"] }
+serde = { workspace = true }
+strum = { workspace = true }
+thiserror = { workspace = true }
+uuid = { workspace = true }
+
+[lints]
+workspace = true

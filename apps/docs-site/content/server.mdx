@@ -1,0 +1,109 @@
+# Server
+
+`lifefs-server` is the HTTP API every client talks to. It checks bearer tokens, stores
+observations, searches them, and runs the job worker. It reaches storage only through the
+`ServerStore` trait. The `@lifefs/api-client` package is the typed TypeScript client, generated
+from the server's `openapi.json`.
+
+<ArchitectureView viewId="server" />
+
+## Tokens and scopes
+
+A token is `lfs_` followed by 32 random bytes in base64url. The store keeps only the SHA-256 of
+the 32 bytes, and looks a token up by that hash. A slow hash adds nothing for a 256-bit secret.
+`lifefs tokens issue` prints a new token once. `lifefs tokens list` and `lifefs tokens revoke`
+manage them.
+
+A token holds a set of scopes. A route lists the scopes it accepts, and one match opens it.
+
+| Scope | Opens |
+|---|---|
+| `device` | `/health`, `PUT /observations/...` |
+| `admin` | every route |
+| `agent_read` | `/health`, `/search` |
+| `agent_control` | every route `agent_read` opens |
+
+A request sends `Authorization: Bearer lfs_<token>`. The scheme name matches in any case, so
+`bearer` works too. A request with no token, a malformed one, or an unknown or revoked one gets
+401.
+`lifefs tokens list` shows every token and whether it is revoked, and
+`lifefs tokens revoke <token id>` revokes one. A valid token
+without a matching scope gets 403.
+
+## Routes
+
+| Route | Replies |
+|---|---|
+| `GET /health` | 200 with the version, start time and database reach from one `SELECT 1`. 503 when the database is down |
+| `PUT /observations/{source}/{external_id}` | 201 stored, 200 the same bytes are already stored, 409 other bytes are stored under this key |
+| `GET /search?q=&limit=` | 200 with observation and meeting title hits, best first. `limit` 1 to 100, default 20 |
+
+The upload body is `{ stream_key, observed_at, payload }`, where `payload` is a JSON object. The
+store keeps the exact bytes of `payload` and their SHA-256; `stream_key` and `observed_at` go to
+their own columns. An import keeps a source line the same way, so a line uploaded after its import
+answers 200. A conflict never replaces the stored observation: observations are immutable.
+
+Every error body is `{ code, message }`. `code` is one of `invalid_params` (422),
+`unauthenticated` (401), `forbidden` (403), `not_found` (404), `conflict` (409), `unavailable`
+(503), `timeout` (504), `cancelled` (503) and `internal` (500).
+
+## Tracing
+
+Each request runs in an `http_request` span with the route template, never the path with ids in
+it. A request with a W3C `traceparent` header joins that trace, so an upload from the desktop
+outbox and the server's lines share one trace id.
+
+## The job worker
+
+The worker holds one step handler per `JobKind`. It leases only jobs of kinds that have a
+handler, runs the step, and renews the lease every 30 s while the step runs. It then records
+success or the failure kind. A job whose step is not built stays queued. Phase 1 registers no
+handlers, so the worker idles.
+
+A step stops the moment the worker loses its lease. Two things end a lease: the store refuses a
+renewal because the lease expired or another event took the job, or the lease reaches its
+`expires_at` while renewals keep failing. The worker then drops the step's future and fires the
+`CancellationToken` the step was given, so a thread or child process the step started stops too.
+It records nothing for that run, because another worker may hold the job by then. A renewal
+refused because the run passed the 15 min maximum (decision 25) ends the run differently: the
+lease still holds, so the worker stops the step and records an `out_of_run_time` failure, which
+the retry schedule handles.
+
+At start, after migrations, the server runs the deploy check: every job that failed with
+`needs_code_fix` on another pipeline version is queued again (decision 18). The start log has a
+`pipeline version deployed` line with the count in `job.count`. A lease sweeper then steps
+expired leases every 60 s, half of the 2 min lease. `lease_next` catches an expired lease only
+when a worker asks for that job kind, so without the sweep `lifefs jobs` would show a dead
+worker's job as leased.
+
+`cargo run -p lifefs-server --example lease_drill -- expire` (or `run-time-over`) drills both
+cases on a dev database with a 3 s renew interval, and prints the gap between the failed renewal
+and the step's stop.
+
+## Config
+
+The server reads one TOML file at start and validates it once. An error names the field, such as
+`config field 'worker.poll_interval_ms': must be 100 to 60000`. It then loads the secrets key
+with `lifefs-settings`, which refuses a key file whose mode is not 0600. The key only gates the
+start for now: no route reads a secret yet. The config's `Debug` output masks the password in
+`database_url`.
+
+`listen_addr` must be a loopback address, such as `127.0.0.1:7420` or `[::1]:7420`. The server
+serves plain HTTP, so tokens and observation content must not cross a network. A client on
+another machine opens an SSH tunnel, such as `ssh -N -L 7420:127.0.0.1:7420 <host>`, and talks to
+its own end. The server refuses any other address at start, and the error names `listen_addr`
+and decision 44.
+
+## The TypeScript client
+
+`just openapi` writes `openapi.json` from the server's routes and regenerates
+`packages/api-client/src/gen/schema.d.ts` with openapi-typescript. `just check-openapi` fails
+when either file differs from what the routes produce. `createLifefsClient(baseUrl, token)`
+returns an openapi-fetch client typed by those paths.
+
+## Known limits
+
+- A token lookup is one database query per request, with no cache. A revoked token stops working
+  on its next request.
+- Search has no source filter. It takes words, `"a phrase"` and `prefix*`, and every term must
+  match.

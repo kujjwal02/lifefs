@@ -1,0 +1,37 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH inserted AS (\n             INSERT INTO observations (id, source_kind, source_id, external_id, stream_key,\n                                       observed_at, content_sha256, raw, body)\n             VALUES ($1, $2, $2, $3, $4, $5, $6, $7, $8)\n             ON CONFLICT (source_id, external_id) DO NOTHING\n             RETURNING id)\n           SELECT 'inserted' AS \"outcome!\", id AS \"id!\" FROM inserted\n           UNION ALL\n           SELECT CASE WHEN content_sha256 = $6 THEN 'unchanged' ELSE 'conflict' END, id\n           FROM observations\n           WHERE source_id = $2 AND external_id = $3 AND NOT EXISTS (SELECT 1 FROM inserted)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "outcome!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "id!",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Timestamptz",
+        "Bytea",
+        "Bytea",
+        "Jsonb"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "6c83ffb59f9ca976079d3785cb82f8b32ae9e176055982c5f9ad22f42fb3748c"
+}

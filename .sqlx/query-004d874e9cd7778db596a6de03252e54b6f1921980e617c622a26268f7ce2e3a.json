@@ -1,0 +1,33 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH offered AS (\n             SELECT * FROM UNNEST($1::text[], $2::text[], $3::text[], $4::bytea[])\n               WITH ORDINALITY AS o(namespace, record_id, record_kind, content_sha256, position)),\n           inserted AS (\n             INSERT INTO import_records (namespace, record_id, record_kind, content_sha256)\n             SELECT namespace, record_id, record_kind, content_sha256 FROM offered\n             ON CONFLICT DO NOTHING\n             RETURNING namespace, record_id)\n           SELECT o.position AS \"position!\",\n                  CASE WHEN i.record_id IS NOT NULL THEN 'inserted'\n                       WHEN s.content_sha256 = o.content_sha256 THEN 'unchanged'\n                       WHEN s.content_sha256 IS NOT NULL THEN 'conflict'\n                       ELSE 'raced' END AS \"outcome!\"\n           FROM offered o\n           LEFT JOIN inserted i ON i.namespace = o.namespace AND i.record_id = o.record_id\n           LEFT JOIN import_records s ON s.namespace = o.namespace AND s.record_id = o.record_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "position!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "outcome!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "TextArray",
+        "TextArray",
+        "ByteaArray"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "004d874e9cd7778db596a6de03252e54b6f1921980e617c622a26268f7ce2e3a"
+}

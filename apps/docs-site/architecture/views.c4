@@ -17,6 +17,7 @@ views {
     description 'The crates and packages that exist, and who uses them.'
     include *, owner
     exclude element.kind = tool
+    exclude element.tag = #source
     exclude * -> * where tag is #runtime and not source.kind = person
     autoLayout TopBottom
   }
@@ -26,7 +27,72 @@ views {
     description 'What `just check` runs on every change.'
     include *, owner
     exclude owner -> lifefs.docs-site
+    exclude lifefs.claude-cli, lifefs.login-shell, lifefs.mc-backup
+    exclude element.tag = #source
     exclude * -> * where tag is not #runtime
+    autoLayout LeftRight
+  }
+
+  view telemetry of lifefs.telemetry {
+    title 'Telemetry'
+    description 'How a log line reaches the daily files and the recorder, and how the timeline reads it back.'
+    include *
+    autoLayout LeftRight
+  }
+
+  view agents of lifefs.agents {
+    title 'Agents'
+    description 'How a typed call reaches a model: the runner, the login environment and the CLI.'
+    include *, lifefs.claude-cli, lifefs.login-shell
+    autoLayout LeftRight
+  }
+
+  view core of lifefs.core {
+    title 'Core'
+    description 'The domain types every other crate builds on, and the sources its SourceKind names.'
+    include lifefs.core, element.tag = #source
+    autoLayout LeftRight
+  }
+
+  view cli of lifefs.cli {
+    title 'CLI'
+    description 'The lifefs command line and the crates its commands call.'
+    include lifefs.cli, owner, lifefs.agents, lifefs.core, lifefs.store, lifefs.settings, lifefs.import-mc, lifefs.store-import-mc, lifefs.telemetry, lifefs.telemetry.timeline
+    autoLayout LeftRight
+  }
+
+  view settings of lifefs.settings {
+    title 'Settings'
+    description 'How a settings change is validated, which secrets it drops, and how secrets are sealed under the key file.'
+    include *, lifefs.secrets-key
+    autoLayout LeftRight
+  }
+
+  view import-mc of lifefs.import-mc {
+    title 'Import from meeting-capture'
+    description 'How a meeting-capture backup becomes keyed records, and how the report checks them against the backup counts.'
+    include *, lifefs.mc-backup, element.tag = #source
+    autoLayout LeftRight
+  }
+
+  view store-import-mc of lifefs.store-import-mc {
+    title 'mc import into the store'
+    description 'How the mc import sink writes records into the store tables in one transaction per batch.'
+    include *, lifefs.import-mc.import-sink, lifefs.store.imports, lifefs.store.observations, lifefs.settings.secret-sealing
+    autoLayout LeftRight
+  }
+
+  view store of lifefs.store {
+    title 'Store'
+    description 'The Postgres layer: what it writes, how leases are fenced, and what search reads.'
+    include *, lifefs.core, lifefs.postgres
+    autoLayout LeftRight
+  }
+
+  view server of lifefs.server {
+    title 'Server'
+    description 'How a request passes the guard to a route, and how routes and the worker reach the store.'
+    include *, lifefs.api-client, lifefs.store, lifefs.settings
     autoLayout LeftRight
   }
 }

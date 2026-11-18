@@ -1,0 +1,289 @@
+//! The import report: write outcomes per record kind, found counts against a baseline, and
+//! problems. It holds counts, schema names, file names and row ids only, so it is safe to print.
+
+use std::collections::BTreeMap;
+use std::fmt;
+
+use lifefs_core::legacy::LegacyRowError;
+use lifefs_core::{ClosedSet, VariantArray};
+
+use crate::backup::CountsByPath;
+use crate::records::RecordKind;
+use crate::sink::WriteOutcome;
+
+pub struct ImportReport {
+    /// Every kind, in [`RecordKind::VARIANTS`] order, zeros included.
+    pub writes: BTreeMap<RecordKind, WriteCounts>,
+    pub baseline_source: BaselineSource,
+    /// [`BaselineSource::CountsFile`]: every path in `counts.json` or in the found counts.
+    /// [`BaselineSource::Selection`]: one check per record kind, expected against stored.
+    pub baseline: Vec<BaselineCheck>,
+    /// Every count the import found, by dotted `counts.json` path.
+    pub found: BTreeMap<String, u64>,
+    pub problems: Vec<ImportProblem>,
+    pub verdict: Verdict,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct WriteCounts {
+    pub added: u64,
+    pub unchanged: u64,
+    pub conflict: u64,
+}
+
+/// What the baseline checks compare.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BaselineSource {
+    /// A full import: found counts against `counts.json`.
+    CountsFile,
+    /// A selection: records stored (added or unchanged) per kind against the count the
+    /// `counts.json` rules give for the selected meetings. A kind with no `counts.json` rule
+    /// expects every record the reader offered.
+    Selection,
+}
+
+pub(crate) enum Baseline {
+    CountsFile(CountsByPath),
+    Selection,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BaselineCheck {
+    /// Dotted `counts.json` path, such as `meet.lines_by_kind.caption`.
+    pub path: String,
+    /// `None`: the path is not in `counts.json`.
+    pub expected: Option<u64>,
+    /// `None`: the import found nothing under this path.
+    pub found: Option<u64>,
+}
+
+impl BaselineCheck {
+    #[must_use]
+    pub fn is_match(&self) -> bool {
+        self.expected == self.found
+    }
+}
+
+/// `Pass` when every baseline count matches, no write conflicted and nothing was skipped.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Verdict {
+    Pass,
+    Fail,
+}
+
+/// Something the importer skipped. The import goes on; the verdict fails.
+#[derive(Debug)]
+pub struct ImportProblem {
+    /// A file under the data folder, with a line number where it applies, or `jobs row <id>`.
+    pub location: String,
+    pub kind: ProblemKind,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum ProblemKind {
+    #[error("not JSON")]
+    NotJson,
+    /// `at` is the serde path of the field, never its value.
+    #[error("unexpected shape at {at}")]
+    UnexpectedShape { at: String },
+    #[error("{0}")]
+    Row(LegacyRowError),
+    #[error("column {field} {reason}")]
+    InvalidColumn {
+        field: &'static str,
+        reason: &'static str,
+    },
+    #[error("note path is not under the vault folder")]
+    NoteOutsideVault,
+    #[error("file name matches no known call folder file")]
+    UnknownCallFile,
+}
+
+impl ImportReport {
+    #[must_use]
+    pub fn added_total(&self) -> u64 {
+        self.writes.values().map(|counts| counts.added).sum()
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct ReportBuilder {
+    writes: BTreeMap<RecordKind, WriteCounts>,
+    found: CountsByPath,
+    problems: Vec<ImportProblem>,
+}
+
+impl ReportBuilder {
+    pub(crate) fn record_write(&mut self, kind: RecordKind, outcome: WriteOutcome) {
+        let counts = self.writes.entry(kind).or_default();
+        match outcome {
+            WriteOutcome::Inserted => counts.added += 1,
+            WriteOutcome::Unchanged => counts.unchanged += 1,
+            WriteOutcome::Conflict => counts.conflict += 1,
+        }
+    }
+
+    /// Adds `count` to a found path, creating it at 0 first so an empty tally still shows.
+    pub(crate) fn count(&mut self, path: impl Into<String>, count: u64) {
+        *self.found.entry(path.into()).or_default() += count;
+    }
+
+    pub(crate) fn problem(&mut self, location: impl Into<String>, kind: ProblemKind) {
+        self.problems.push(ImportProblem {
+            location: location.into(),
+            kind,
+        });
+    }
+
+    pub(crate) fn finish(mut self, baseline: Baseline) -> ImportReport {
+        for kind in RecordKind::VARIANTS {
+            self.writes.entry(*kind).or_default();
+        }
+        let (baseline_source, checks) = match baseline {
+            Baseline::CountsFile(expected) => (
+                BaselineSource::CountsFile,
+                self.counts_file_checks(&expected),
+            ),
+            Baseline::Selection => (BaselineSource::Selection, self.selection_checks()),
+        };
+        let is_pass = checks.iter().all(BaselineCheck::is_match)
+            && self.writes.values().all(|counts| counts.conflict == 0)
+            && self.problems.is_empty();
+        ImportReport {
+            writes: self.writes,
+            baseline_source,
+            baseline: checks,
+            found: self.found,
+            problems: self.problems,
+            verdict: if is_pass {
+                Verdict::Pass
+            } else {
+                Verdict::Fail
+            },
+        }
+    }
+
+    fn counts_file_checks(&self, expected: &CountsByPath) -> Vec<BaselineCheck> {
+        let mut paths: Vec<&String> = expected.keys().chain(self.found.keys()).collect();
+        paths.sort();
+        paths.dedup();
+        paths
+            .into_iter()
+            .map(|path| BaselineCheck {
+                path: path.clone(),
+                expected: expected.get(path).copied(),
+                found: self.found.get(path).copied(),
+            })
+            .collect()
+    }
+
+    fn selection_checks(&self) -> Vec<BaselineCheck> {
+        self.writes
+            .iter()
+            .map(|(kind, counts)| BaselineCheck {
+                path: kind.as_str().to_owned(),
+                expected: Some(self.selection_expected(*kind, counts)),
+                found: Some(counts.added + counts.unchanged),
+            })
+            .collect()
+    }
+
+    /// The `counts.json` rule for a kind, applied to the found counts of the selection.
+    fn selection_expected(&self, kind: RecordKind, counts: &WriteCounts) -> u64 {
+        let offered = counts.added + counts.unchanged + counts.conflict;
+        match kind {
+            RecordKind::MeetLine => {
+                self.found_sum("meet.lines_by_kind.") + self.found_at("meet.lines_without_kind")
+            }
+            RecordKind::HuddleLine => {
+                self.found_sum("huddle.lines_by_event.")
+                    + self.found_at("huddle.lines_without_event")
+            }
+            RecordKind::LegacyMeeting => self.found_at("jobs.rows"),
+            RecordKind::MediaIndex => self.found_at("calls.folders"),
+            RecordKind::CalendarMatchObservation
+            | RecordKind::CalendarMatch
+            | RecordKind::Extraction
+            | RecordKind::SttCacheEntry
+            | RecordKind::Projection
+            | RecordKind::Tombstone
+            | RecordKind::Settings
+            | RecordKind::Secret => offered,
+        }
+    }
+
+    fn found_at(&self, path: &str) -> u64 {
+        self.found.get(path).copied().unwrap_or(0)
+    }
+
+    fn found_sum(&self, prefix: &str) -> u64 {
+        self.found
+            .iter()
+            .filter(|(path, _)| path.starts_with(prefix))
+            .map(|(_, count)| count)
+            .sum()
+    }
+}
+
+fn count_text(count: Option<u64>) -> String {
+    count.map_or_else(|| "-".to_owned(), |count| count.to_string())
+}
+
+impl fmt::Display for ImportReport {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        writeln!(
+            formatter,
+            "{:<28} {:>8} {:>10} {:>9}",
+            "record kind", "added", "unchanged", "conflict"
+        )?;
+        for (kind, counts) in &self.writes {
+            writeln!(
+                formatter,
+                "{:<28} {:>8} {:>10} {:>9}",
+                kind.as_str(),
+                counts.added,
+                counts.unchanged,
+                counts.conflict
+            )?;
+        }
+        writeln!(formatter)?;
+        if self.baseline_source == BaselineSource::Selection {
+            writeln!(
+                formatter,
+                "{:<44} {:>9}",
+                "selection counts.json path", "found"
+            )?;
+            for (path, count) in &self.found {
+                writeln!(formatter, "{path:<44} {count:>9}")?;
+            }
+            writeln!(formatter)?;
+        }
+        let (label, found) = match self.baseline_source {
+            BaselineSource::CountsFile => ("counts.json path", "found"),
+            BaselineSource::Selection => ("record kind", "stored"),
+        };
+        writeln!(formatter, "{label:<44} {:>9} {found:>9}", "expected")?;
+        for check in &self.baseline {
+            let mark = if check.is_match() { "" } else { "  MISMATCH" };
+            writeln!(
+                formatter,
+                "{:<44} {:>9} {:>9}{mark}",
+                check.path,
+                count_text(check.expected),
+                count_text(check.found)
+            )?;
+        }
+        if !self.problems.is_empty() {
+            writeln!(formatter)?;
+            writeln!(formatter, "problems: {}", self.problems.len())?;
+            for problem in &self.problems {
+                writeln!(formatter, "  {}: {}", problem.location, problem.kind)?;
+            }
+        }
+        let verdict = match self.verdict {
+            Verdict::Pass => "pass",
+            Verdict::Fail => "fail",
+        };
+        write!(formatter, "\nverdict: {verdict}")
+    }
+}
