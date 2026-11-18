@@ -1,0 +1,21 @@
+@import "tailwindcss";
+@import "@lifefs/ui/tokens.css";
+
+@source "./";
+
+/* The tray window is transparent; macOS draws its glass behind the page. */
+:root[data-window="tray"],
+:root[data-window="tray"] body {
+  background: transparent;
+}
+
+/* Desktop windows never show a page scroll bounce or text cursor on chrome. */
+html,
+body {
+  overscroll-behavior: none;
+  cursor: default;
+}
+
+#root {
+  min-height: 100dvh;
+}

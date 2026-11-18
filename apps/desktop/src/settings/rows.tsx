@@ -1,0 +1,79 @@
+import { cn } from "@lifefs/ui";
+import type { ReactNode } from "react";
+
+/** A pane's heading and the one sentence under it. */
+export function PaneHeading({
+  title,
+  children,
+  className,
+}: {
+  readonly title: string;
+  readonly children?: ReactNode;
+  readonly className?: string;
+}) {
+  return (
+    <div className={cn("flex flex-col gap-0.5", className)}>
+      <h2 className="text-title font-semibold">{title}</h2>
+      {children === undefined ? null : <p className="text-muted">{children}</p>}
+    </div>
+  );
+}
+
+/** A bordered group of setting rows with hairlines between them. */
+export function SettingList({
+  label,
+  children,
+}: {
+  readonly label: string;
+  readonly children: ReactNode;
+}) {
+  return (
+    <div
+      role="group"
+      aria-label={label}
+      className="flex flex-col divide-y divide-line rounded-md border border-line bg-surface"
+    >
+      {children}
+    </div>
+  );
+}
+
+/** Title and subtitle on the left, the control on the right. */
+export function SettingRow({
+  title,
+  subtitle,
+  control,
+}: {
+  readonly title: ReactNode;
+  readonly subtitle?: ReactNode;
+  readonly control?: ReactNode;
+}) {
+  return (
+    <div className="flex min-h-12 items-center justify-between gap-4 px-3 py-2.5">
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <span className="font-medium">{title}</span>
+        {subtitle === undefined ? null : (
+          <span className="truncate text-caption text-muted">{subtitle}</span>
+        )}
+      </div>
+      {control === undefined ? null : (
+        <div className="flex shrink-0 items-center gap-2">{control}</div>
+      )}
+    </div>
+  );
+}
+
+/** Wraps a full-row control, such as `Switch`, in the row's padding. */
+export function SettingCell({ children }: { readonly children: ReactNode }) {
+  return <div className="px-3 py-2.5">{children}</div>;
+}
+
+/** A failed save or read, shown under the group it belongs to. */
+export function SettingError({ message }: { readonly message: string | null }) {
+  if (message === null) return null;
+  return (
+    <p role="alert" className="text-caption text-danger">
+      {message}
+    </p>
+  );
+}

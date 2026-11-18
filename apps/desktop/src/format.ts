@@ -1,0 +1,20 @@
+// Times shown to the user are IST. Stored and sent times stay UTC.
+const clock = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Asia/Kolkata",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+
+/** "15:40 IST". */
+export function istClock(utc: string): string {
+  return `${clock.format(new Date(utc))} IST`;
+}
+
+/** "23 min" or "1 h 05 min" since `utc`. */
+export function elapsed(utc: string, nowMs: number): string {
+  const minutes = Math.max(0, Math.floor((nowMs - Date.parse(utc)) / 60_000));
+  if (minutes < 60) return `${String(minutes)} min`;
+  const hours = Math.floor(minutes / 60);
+  return `${String(hours)} h ${String(minutes % 60).padStart(2, "0")} min`;
+}

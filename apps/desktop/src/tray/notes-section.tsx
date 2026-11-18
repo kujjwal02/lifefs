@@ -1,0 +1,112 @@
+import { Badge, cn, layoutTransition } from "@lifefs/ui";
+import { useMutation } from "@tanstack/react-query";
+import { motion } from "motion/react";
+import { commands } from "../gen/bindings";
+import { failureMessage } from "../server/api";
+import { RECENT_NOTE_LIMIT, useRecentNotes, useRetryJob } from "../server/queries";
+import type { RecentNote } from "../server/schema";
+import { TrayQuiet, TrayReadError, TraySection, TraySkeleton } from "./parts";
+
+function NoteStatus({ note }: { readonly note: RecentNote }) {
+  const retry = useRetryJob();
+  switch (note.note.state) {
+    case "ready":
+      return <Badge tone="success">Note ready</Badge>;
+    case "writing":
+      return <Badge tone="working">Writing note</Badge>;
+    case "too_short":
+      return <span className="text-caption text-muted">Too short for a note</span>;
+    case "summary_failed": {
+      const jobId = note.note.job_id;
+      return (
+        <span className="flex items-center gap-1">
+          <Badge tone="danger">Summary failed</Badge>
+          <button
+            type="button"
+            disabled={retry.isPending}
+            title={retry.isError ? failureMessage(retry.error) : "Write the summary again"}
+            onClick={() => {
+              retry.mutate(jobId);
+            }}
+            className="h-5.5 rounded-sm px-1.5 text-caption font-medium text-accent hover:bg-accent-soft disabled:opacity-50"
+          >
+            {retry.isPending ? "Retrying…" : "Retry"}
+          </button>
+        </span>
+      );
+    }
+  }
+}
+
+function notePath(note: RecentNote): string | null {
+  switch (note.note.state) {
+    case "ready":
+    case "summary_failed":
+      return note.note.path;
+    case "writing":
+    case "too_short":
+      return null;
+  }
+}
+
+function NoteRow({ note, isFocused }: { readonly note: RecentNote; readonly isFocused: boolean }) {
+  const path = notePath(note);
+  const open = useMutation({ mutationFn: (notePath: string) => commands.openNote(notePath) });
+  const name = <span className="min-w-0 flex-1 truncate text-left">{note.title}</span>;
+  return (
+    <motion.li
+      layout="position"
+      transition={layoutTransition}
+      className={cn(
+        "-mx-1.5 flex flex-col rounded-sm px-1.5 transition-colors duration-(--duration-change)",
+        isFocused && "bg-accent-soft",
+      )}
+    >
+      <div className="flex min-h-7 items-center justify-between gap-3">
+        {path === null ? (
+          name
+        ) : (
+          <button
+            type="button"
+            title="Open the note"
+            onClick={() => {
+              open.mutate(path);
+            }}
+            className="flex min-w-0 flex-1 rounded-xs hover:underline"
+          >
+            {name}
+          </button>
+        )}
+        <NoteStatus note={note} />
+      </div>
+      {open.isError ? (
+        <p role="alert" className="pb-1 text-caption text-danger">
+          {failureMessage(open.error)}
+        </p>
+      ) : null}
+    </motion.li>
+  );
+}
+
+/** The last five meetings and what happened to each note. */
+export function NotesSection({ focusedMeetingId }: { readonly focusedMeetingId: string | null }) {
+  const notes = useRecentNotes();
+  return (
+    <TraySection title="Last notes">
+      {notes.isPending ? <TraySkeleton rows={RECENT_NOTE_LIMIT} label="Loading notes" /> : null}
+      <TrayReadError query={notes} />
+      {notes.data?.length === 0 ? (
+        <TrayQuiet>Notes appear here a few minutes after a call ends.</TrayQuiet>
+      ) : null}
+      <ul className="flex flex-col">
+        {notes.data?.map((note) => (
+          <NoteRow
+            key={note.meeting_id}
+            note={note}
+            isFocused={note.meeting_id === focusedMeetingId}
+          />
+        ))}
+      </ul>
+    </TraySection>
+  );
+}

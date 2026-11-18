@@ -53,6 +53,7 @@ const fn field(key: &'static str, class: FieldClass, doc: &'static str) -> Field
 #[rustfmt::skip]
 static FIELDS: &[FieldSpec] = &[
     field("agent.runner", FieldClass::Code, "AgentRunner that made a model call, such as claude-code"),
+    field("browser.count", FieldClass::Count, "Browsers the native messaging manifest was written for"),
     field("call.id", FieldClass::Id, "ULID made by the desktop at Call::Detected"),
     field("cli.command", FieldClass::Code, "CLI subcommand path, such as tokens issue"),
     field("code.column", FieldClass::Count, "Source column of a panic"),
@@ -99,6 +100,7 @@ static FIELDS: &[FieldSpec] = &[
     field("telemetry.dropped.unknown_fields", FieldClass::Count, "Unknown keys dropped since start"),
     field("thread.name", FieldClass::Code, "Thread name of a panic"),
     field("trace.id", FieldClass::Id, "Trace id from an inbound W3C traceparent header"),
+    field("update.version", FieldClass::Version, "App version an update check downloaded or installed"),
 ];
 
 /// The whole registry, sorted by key.
