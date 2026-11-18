@@ -37,7 +37,7 @@ model {
   }
 
   lifefs.check -> lifefs.projector 'clippy, cargo deny' { #runtime }
-  lifefs.projector -> lifefs.core 'reads Transcript and MeetingId from' { #runtime }
+  lifefs.projector -> lifefs.core 'reads Transcript and MeetingId from'
   lifefs.projector.note-splice -> lifefs.projector.note-renderer 'merges the render of' { #runtime }
   lifefs.projector.note-splice -> lifefs.projector.note-path 'takes a new path from' { #runtime }
   lifefs.projector.durable-write -> lifefs.projector.note-splice 'writes the result of' { #runtime }
