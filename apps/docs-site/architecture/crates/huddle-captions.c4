@@ -1,0 +1,48 @@
+model {
+  extend lifefs {
+    huddle-captions = module 'huddle-captions' {
+      #crate
+      technology 'Rust, macOS accessibility API'
+      description 'Reads Slack huddle captions through the accessibility API every 0.5 s and hands each new line to an outbox port as a numbered observation. The caller stores the reader state, so a restart resumes the same huddle.'
+      summary 'Slack huddle caption reader'
+      metadata { cargo 'lifefs-huddle-captions' }
+
+      ax-watcher = module 'AX watcher' {
+        technology 'objc2, accessibility API'
+        description 'Finds the Slack process and its huddle windows, matches a layout profile, reads the caption list and the overlay, and presses the Captions tab when captions are on but hidden.'
+        summary 'Reads Slack windows'
+      }
+      huddle-lifecycle = module 'Huddle lifecycle' {
+        technology 'Rust'
+        description 'One enum for the huddle window: shown, missed for n polls, closed while the huddle goes on, ended. A pure step takes each discovery result.'
+        summary 'Window phase, pure step'
+      }
+      caption-tracker = module 'Caption tracker' {
+        technology 'Rust'
+        description 'Turns what the watcher saw into lines: rows that grew, overlay lines once final, tiles, health. It does no IO and takes the time as an argument.'
+        summary 'Rows to lines'
+      }
+      line-emitter = module 'Line emitter' {
+        technology 'Rust'
+        description 'Numbers each line with the next seq, enqueues it through the LineOutbox port and moves the reader state only after the outbox accepts. After a restart it skips lines up to the stored hash.'
+        summary 'Seq, enqueue, resume'
+      }
+    }
+  }
+
+  lifefs.check -> lifefs.huddle-captions 'clippy, cargo deny' { #runtime }
+  lifefs.huddle-captions.ax-watcher -> lifefs.huddle-captions.huddle-lifecycle 'moves the phase with' { #runtime }
+  lifefs.huddle-captions.ax-watcher -> lifefs.huddle-captions.caption-tracker 'reports sightings to' { #runtime }
+  lifefs.huddle-captions.ax-watcher -> lifefs.huddle-captions.line-emitter 'passes new lines to' { #runtime }
+  lifefs.huddle-captions -> lifefs.slack-huddle 'produces lines for' { #runtime }
+  lifefs.huddle-captions -> lifefs.core 'uses SourceKind'
+}
+
+views {
+  view huddle-captions of lifefs.huddle-captions {
+    title 'Huddle captions'
+    description 'How the reader turns Slack huddle windows into numbered lines, and where the state a restart needs lives.'
+    include *, lifefs.slack-huddle
+    autoLayout LeftRight
+  }
+}

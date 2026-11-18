@@ -3,7 +3,7 @@
 CREATE TABLE observations (
   id uuid PRIMARY KEY,
   source_kind text NOT NULL
-    CHECK (source_kind IN ('meet', 'slack-huddle', 'mc-legacy')),
+    CHECK (source_kind IN ('meet', 'slack-huddle', 'transcriptonic', 'mc-legacy')),
   -- One instance per kind in phase 1, so the id equals the kind.
   source_id text NOT NULL CHECK (source_id <> ''),
   external_id text NOT NULL CHECK (external_id <> ''),

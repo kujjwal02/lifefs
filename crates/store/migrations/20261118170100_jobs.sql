@@ -3,7 +3,7 @@
 CREATE TABLE meetings (
   id uuid PRIMARY KEY,
   source_kind text NOT NULL
-    CHECK (source_kind IN ('meet', 'slack-huddle', 'mc-legacy')),
+    CHECK (source_kind IN ('meet', 'slack-huddle', 'transcriptonic', 'mc-legacy')),
   source_id text NOT NULL,
   stream_key text NOT NULL,
   -- Null when the source gave none, as some mc rows.

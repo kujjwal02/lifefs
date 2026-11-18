@@ -12,12 +12,13 @@ use lifefs_import_mc::records::{
 };
 use sqlx::PgConnection;
 
-use lifefs_store::{Error, Result};
+use crate::error::{ImportError, ImportResult};
+use lifefs_store::Error;
 
 pub(super) async fn write_calendar_matches(
     connection: &mut PgConnection,
     records: &[&CalendarMatchRecord],
-) -> Result<()> {
+) -> ImportResult<()> {
     if records.is_empty() {
         return Ok(());
     }
@@ -74,7 +75,7 @@ pub(super) async fn write_calendar_matches(
 pub(super) async fn write_extractions(
     connection: &mut PgConnection,
     records: &[&ExtractionRecord],
-) -> Result<()> {
+) -> ImportResult<()> {
     if records.is_empty() {
         return Ok(());
     }
@@ -115,7 +116,7 @@ pub(super) async fn write_extractions(
 pub(super) async fn write_projections(
     connection: &mut PgConnection,
     records: &[&ProjectionRecord],
-) -> Result<()> {
+) -> ImportResult<()> {
     if records.is_empty() {
         return Ok(());
     }
@@ -208,7 +209,7 @@ fn section_columns<'a>(
 pub(super) async fn write_tombstones(
     connection: &mut PgConnection,
     records: &[&TombstoneRecord],
-) -> Result<()> {
+) -> ImportResult<()> {
     if records.is_empty() {
         return Ok(());
     }
@@ -237,7 +238,7 @@ async fn check_all_found(
     connection: &mut PgConnection,
     legacy_ids: &[i64],
     rows_written: u64,
-) -> Result<()> {
+) -> ImportResult<()> {
     if rows_written == legacy_ids.len() as u64 {
         return Ok(());
     }
@@ -254,7 +255,7 @@ async fn check_all_found(
         .ok_or(Error::Corrupt {
             field: "rows written per mc meeting",
         })?;
-    Err(Error::LegacyMeetingNotFound(LegacyMeetingId::from_i64(
-        missing,
-    )))
+    Err(ImportError::LegacyMeetingNotFound(
+        LegacyMeetingId::from_i64(missing),
+    ))
 }

@@ -5,6 +5,13 @@ docs. Everything was read only. `MC` below means
 `~/Library/Application Support/com.ujjwalkumar.meetingcapture`. Source paths are relative to
 `~/Documents/personal/meeting-capture`.
 
+lifefs never connects to meeting-capture, and the two apps never run at the same time. Phase 2
+builds no tool that reads mc's data, logs or settings. lifefs runs alone for a proof week on real
+calls, with mc used only for Zoom and Teams while lifefs is quit. Old transcripts and notes are
+copied by hand later. The cutover follows the proof, once lifefs covers Zoom and Teams in phase 3.
+Stages S2 (shadow render), S3 (shadow run on live logs) and S4 (side-by-side capture) do not
+exist. The stage numbers S0, S1, S5 and S6 stay.
+
 ## 1. Live state inventory
 
 ### Data folder (`MC`)
@@ -87,7 +94,7 @@ One table `meetings` with 24 columns: `id`, `input_kind`, `input_path` (absolute
 `bnoemepjmelkpfgbblminicepkbjjbfi` in 6 browsers, 5 Keychain items. Not running now. The lifefs repo
 has no commits, so this is an earlier build. Its app, data folders and 6 host manifests were moved
 to `~/.Trash/lifefs-dev-old-2026-11-18` on 2026-11-18. Its 5 Keychain items and its loaded extension
-remain; remove both before stage 4.
+remain; remove both before stage 5.
 
 ## 2. Coexistence
 
@@ -108,14 +115,15 @@ remain; remove both before stage 4.
 | `meetingcapture://` scheme | Clash | LaunchServices picks one claimant; with 7 bundles listed the handler is not deterministic |
 | Single instance, LaunchAgent, updater | Safe | Keyed by bundle id and product name |
 | Google OAuth client | Safe if not revoked | Several refresh tokens per client and account are allowed. Revoking mc's grant revokes every token of that grant, including an imported one |
-| claude-code subscription | Safe, doubled cost | Both apps would extract the same meeting in shadow mode |
 
-Rule that follows: one capture owner at a time for Meet. Huddle and audio may dual-run read only.
+Rule that follows: one app runs at a time. Quit mc before starting lifefs, and the reverse.
 
 ## 3. Import
 
-lifefs imports with `lifefs import mc --data-dir MC`, opening SQLite with
-`mode=ro` and never writing under `MC`. Re-import is a no-op by `(source_id, external_id)` and hash.
+This table is the format reference for the phase 1 sample importer and for the hand copy of old
+transcripts and notes. The sample importer, `lifefs import mc --data-dir <backup>`, reads an S0
+backup, opens SQLite with `mode=ro` and never writes under `MC`. Re-import is a no-op by
+`(source_id, external_id)` and hash. Phase 2 does not run it against live mc data.
 
 | Item | Format | lifefs mapping | Reprocess safe? |
 |---|---|---|---|
@@ -188,52 +196,18 @@ raw lines; the Meet and huddle parsers come in phase 2.
   files, job rows, STT caches, call folders). The second run adds 0.
 - Rollback: drop the lifefs database.
 
-### Stage 2: shadow render
+### Stages 2 to 4
 
-Needs: `projector` with marker, hash and frontmatter rules, render template ported, transcript
-timeline ported (phase 3 render plus phase 5 timeline code, fed by the imported STT cache).
-
-- Render every imported meeting from imported extraction and calendar records into
-  `~/lifefs-shadow/meetings/`, outside the Syncthing vault.
-- Parity:
-  - 111 unedited notes: byte-identical.
-  - 26 edited notes: lifefs's splice keeps every edited section and the user frontmatter.
-  - All 137: section hashes equal `note_section_sha256s`.
-  - 0 extra files; 4 tombstones produce nothing.
-- Rollback: delete the shadow folder.
-
-### Stage 3: shadow pipeline on live logs
-
-Needs: a device source that tails `MC/browser-calls/` and `MC/huddles/` read only, the meetings
-pipeline (calendar match, extraction through `AgentRunner` claude-code, quote check), outbox to the
-server. A log counts as open until `call_ended` plus 10 min (rejoin) and while `open-calls.json`
-names it.
-
-- Run 2 weeks and at least 5 Meet calls and 3 huddles (the phase 3 done-when).
-- Parity per meeting mc writes:
-  - Exactly one shadow note, at the same file name.
-  - Same `event_id`.
-  - Byte-equal `details` and `transcript` for caption-only calls.
-  - Every extraction citation passes the quote check.
-  - Note within 5 min of mc's.
-  - 0 shadow notes without an mc counterpart.
-- Rollback: stop the tail source.
-
-### Stage 4: lifefs capture checks without touching mc's capture
-
-Needs: phase 2 desktop, phase 3 extension and huddle reader, phase 4 capture helper, phase 5 STT
-fallback, the `meetingcapture://` handler. Video (phase 6) and the Drive archive are optional; a
-gap means calls in that window keep no video, or local media grows by about 230 MB per hour.
-Sign that off with the user before stage 5.
-
-- Huddles: run the lifefs reader with auto press off next to mc. Its caption rows must match mc's
-  log within 2% per huddle.
-- Meet: test only in a patchrome Chrome profile without mc-meet (`tools/meet-e2e`). Never enable
-  both extensions in one profile.
-- Audio: one solo call with both taps running. Compare stems. Check Zoom and Slack still join.
-- Rollback: quit lifefs capture.
+None. The shadow render, the shadow run and side-by-side capture are dropped. The proof week in
+phase 2 (5 Meet calls and 3 huddles, with the e2e drivers) and the phase 3 capture tests take
+their place. Test Meet calls run in a patchrome Chrome profile without mc-meet. Never enable both
+extensions in one profile.
 
 ### Stage 5: switch (quiet hour, no event in the next 2 h on either calendar)
+
+Needs: phase 3, so that lifefs covers Zoom, Teams, Meet and huddles. Sign off any video or Drive
+archive gap with the user first: calls in that window keep no video, or local media grows by about
+230 MB per hour.
 
 | # | Step | Check | Rollback |
 |---|---|---|---|
@@ -242,14 +216,14 @@ Sign that off with the user before stage 5.
 | 3 | Turn off "Start at login" in the mc tray | plist gone or disabled | Turn it on |
 | 4 | Disable (not remove) mc-meet in every browser that has it | `chrome://extensions` shows it off | Enable it |
 | 5 | Quit mc from the tray | `pgrep -f "Meeting Capture.app"` prints nothing, 2 min later still nothing | Open the app |
-| 6 | Final incremental import | Row count equals mc's; note hashes re-read from the DB | Re-run, it is idempotent |
+| 6 | Copy old transcripts and notes by hand. Point the lifefs notes folder at the vault | Copied notes open; the next lifefs note lands at the expected path | Point the notes folder back |
 | 7 | Point `meetingcapture:` at lifefs (`lsregister -f` on lifefs.app) | `open meetingcapture://call/<folder>/folder` opens the folder | `lsregister -f` on mc's app |
 | 8 | Enable the lifefs extension, huddle reader (auto press on), capture, projector to the vault | lifefs tray shows ready | Disable all four |
 | 9 | Solo Meet test call and solo huddle | One note each, at the expected path | See below |
 
 Rollback of the whole switch: run steps 8, 7, 5, 4, 3 in reverse with their rollback column. Notes
 lifefs wrote stay: mc has no row for them and never touches them. If lifefs spliced an old note, mc
-treats it as edited and leaves it. To switch again, run steps 1 to 9; step 6 picks up the meetings
+treats it as edited and leaves it. To switch again, run steps 1 to 9; step 6 copies the meetings
 mc recorded in between.
 
 ### Stage 6: soak, then uninstall mc
@@ -288,7 +262,7 @@ High:
 1. `--zap` or deleting `MC` early loses 3.1 GB of media. 17 call folders have no Drive copy, and
    the job store holds the only record of which note text mc wrote. Fix: never zap; archive first.
 2. Two capture owners for one meeting give a second note with an id suffix. mc then sees lifefs
-   writes as user edits. Fix: shadow output outside the vault, single owner, switch checklist.
+   writes as user edits. Fix: one app at a time, the switch checklist.
 3. Two Meet extensions in one tab: a guard collision, a double captions press that stops the stream,
    or a failed tab capture. Each loses a meeting's captions or video. Fix: never both enabled;
    disable mc-meet before enabling lifefs.
@@ -299,22 +273,22 @@ High:
 6. Re-running calendar match or extraction on history rewrites 111 unedited notes and can move
    paths. Syncthing spreads the churn. Fix: freeze imported derived records.
 7. Switching before audio capture and STT fallback works. 34 of 72 calls sent windows to Deepgram;
-   without it, calls whose captions failed lose their transcript. Fix: gate stage 5 on phases 4 and
-   5.
+   without it, calls whose captions failed lose their transcript. Fix: gate stage 5 on phase 3.
 
 Medium:
 
 1. Deep links break: 100 links in 66 notes; 54 calls resolve only through `drive.json`; 7 bundles
    claim the scheme.
-2. The projector recreates the 4 deleted notes or the trashed note. Fix: tombstones.
+2. The projector recreates the 4 deleted notes or the trashed note. Fix: tombstones, or leave
+   them out of the hand copy.
 3. Ownership recomputed from disk turns the 26 edited notes into "app-written", and the next write
    overwrites the edits. Fix: hashes from the DB only.
 4. Secrets: Google refresh tokens break when the consent screen is in Testing or the grant is
    revoked. Token values must never reach logs or `.scratch`.
 5. claude-code "not signed in" for a tray process (all 11 current failures) recurs in lifefs's
    runner.
-6. Import races a live call: logs append on rejoin, and the job store is in WAL. Fix: read-only
-   connection, open-log rule, incremental re-import.
+6. A copy races a live call: logs append on rejoin, and the job store is in WAL. Fix: quit mc
+   first, copy from the S0 backup.
 7. The lifefs Dev prototype has meeting capture settings and a registered host. Launching it would
    add a third writer, and reusing its ids would clash.
 8. Huddle duplicates inside lifefs: mic-holder detection for Slack plus the AX reader open two calls

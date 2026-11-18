@@ -1,6 +1,5 @@
 use std::fmt;
 
-use lifefs_core::legacy::LegacyMeetingId;
 use lifefs_core::{InvalidPipelineVersion, JobId, JobTransitionError, MeetingId, UnknownVariant};
 use sqlx::error::ErrorKind;
 
@@ -39,9 +38,6 @@ pub enum Error {
     },
     #[error("a JSON value could not be encoded or decoded")]
     Json(#[from] serde_json::Error),
-    /// An imported record names an mc row whose meeting was not imported first.
-    #[error("mc meeting {} was not imported", .0.as_i64())]
-    LegacyMeetingNotFound(LegacyMeetingId),
     /// The store holds another value for a secret the import offers. The stored one stays.
     #[error("another {kind} secret is already stored; the import does not overwrite it")]
     ImportedSecretConflict { kind: lifefs_settings::SecretKind },
