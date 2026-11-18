@@ -54,6 +54,7 @@ const fn field(key: &'static str, class: FieldClass, doc: &'static str) -> Field
 static FIELDS: &[FieldSpec] = &[
     field("agent.runner", FieldClass::Code, "AgentRunner that made a model call, such as claude-code"),
     field("ax.error", FieldClass::Code, "Accessibility API error code of a failed read or press"),
+    field("calendar.unreadable_events", FieldClass::Count, "Stored calendar event bodies a match could not read"),
     field("call.id", FieldClass::Id, "ULID made by the desktop at Call::Detected"),
     field("caption.overlay_lines", FieldClass::Count, "Overlay caption lines a huddle sent"),
     field("caption.row_edits", FieldClass::Count, "Times a caption row grew after it was first read"),
@@ -98,7 +99,10 @@ static FIELDS: &[FieldSpec] = &[
     field("log.line_bytes", FieldClass::Bytes, "Size of a line dropped for the line cap"),
     field("meet.session.id", FieldClass::Id, "Extension session id per Meet tab"),
     field("meeting.id", FieldClass::Id, "Meeting id written to note frontmatter"),
+    field("note.bytes_written", FieldClass::Bytes, "Bytes a note render wrote, 0 when the note was unchanged"),
+    field("note.status", FieldClass::Code, "Whether a written note is complete or partial"),
     field("observation.id", FieldClass::Id, "Outbox and observation id"),
+    field("pipeline.outcome", FieldClass::Code, "What a meeting pipeline step did, such as too_short or reused"),
     field("process.pid", FieldClass::Count, "Process id"),
     field("recorder.is_file_full", FieldClass::Code, "A recorder dump file reached its cap"),
     field("recorder.line_count", FieldClass::Count, "Lines a recorder dump added"),
@@ -116,6 +120,7 @@ static FIELDS: &[FieldSpec] = &[
     field("telemetry.dropped.unknown_fields", FieldClass::Count, "Unknown keys dropped since start"),
     field("thread.name", FieldClass::Code, "Thread name of a panic"),
     field("trace.id", FieldClass::Id, "Trace id from an inbound W3C traceparent header"),
+    field("transcript.segments", FieldClass::Count, "Segments in a parsed transcript"),
 ];
 
 /// The whole registry, sorted by key.

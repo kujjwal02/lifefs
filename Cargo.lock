@@ -1329,6 +1329,7 @@ dependencies = [
  "lifefs-core",
  "lifefs-extraction",
  "lifefs-import-mc",
+ "lifefs-meetings",
  "lifefs-settings",
  "lifefs-source-google-calendar",
  "lifefs-source-sdk",
@@ -1414,6 +1415,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "lifefs-meetings"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "directories",
+ "jiff",
+ "lifefs-agents",
+ "lifefs-core",
+ "lifefs-extraction",
+ "lifefs-projector",
+ "lifefs-settings",
+ "lifefs-source-google-calendar",
+ "lifefs-source-meet",
+ "lifefs-source-slack-huddle",
+ "lifefs-store",
+ "serde_json",
+ "sha2 0.11.1",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "lifefs-native-host"
 version = "0.0.0"
 dependencies = [
@@ -1466,7 +1491,10 @@ dependencies = [
  "clap",
  "jiff",
  "lifefs-core",
+ "lifefs-meetings",
  "lifefs-settings",
+ "lifefs-source-google-calendar",
+ "lifefs-source-sdk",
  "lifefs-store",
  "lifefs-telemetry",
  "serde",
