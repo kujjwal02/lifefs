@@ -85,6 +85,7 @@ A source is one crate that implements one trait. It never imports another source
 
 ```rust
 pub trait Source: Send + Sync {
+    const KIND: SourceKind; // closed enum in core
     type Cursor: Serialize + DeserializeOwned + Send + Sync;
 
     fn pull(&self, cursor: Option<Self::Cursor>, sink: &mut ObservationSink)
@@ -93,8 +94,8 @@ pub trait Source: Send + Sync {
 ```
 
 The trait lives in `crates/source-sdk`. A source holds its own config and credentials, given by
-the code that builds it. The runner (`pull_once`) pairs the source with its `SourceKind`, stores
-the cursor and steps the connection state, so a source never touches the store.
+the code that builds it. The runner (`pull_once`) writes under `KIND`, stores the cursor and steps
+the connection state, so a source never touches the store.
 
 Where a source runs is a property of the source, not of the code that calls it:
 

@@ -7,8 +7,9 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use anyhow::Context as _;
+use lifefs_core::SourceKind;
 use lifefs_settings::{SecretSlot, SecretValue, Settings, SettingsCommand, SettingsService};
-use lifefs_source_google_calendar::{OAuthClient, sign_in, source_kind};
+use lifefs_source_google_calendar::{OAuthClient, sign_in};
 use lifefs_source_sdk::{ConnectionEvent, ConnectionKey, record};
 use lifefs_store::Store;
 
@@ -58,7 +59,7 @@ impl RunCommand for SourcesSignIn {
             .await?;
         add_account(&settings, &account).await?;
         let key = ConnectionKey {
-            kind: source_kind()?,
+            kind: SourceKind::GoogleCalendar,
             account: account.clone(),
         };
         let state = record(&context.store().await?, &key, ConnectionEvent::SignedIn)
