@@ -1,0 +1,176 @@
+// The worker's book of call sessions and the step helpers `decide` builds on. Pure.
+import { callEnded, type CallEndReason, type CallEvent } from "../shared/call-events";
+import { RESUME_WINDOW_MS } from "../shared/names";
+
+// Ended sessions kept so a late resend of one is dropped, not taken for a new session.
+const ENDED_SESSIONS_KEPT = 50;
+const MIN_ALARM_DELAY_MS = 1000;
+
+export type Recording =
+  | { readonly kind: "capturing" }
+  | { readonly kind: "stopped"; readonly stoppedAtMs: number };
+
+/** The tab of a session whose page went away. "lost" after a browser restart or crash. */
+export type AwayTab =
+  | { readonly kind: "known"; readonly tabId: number }
+  | { readonly kind: "lost" };
+
+export type Session =
+  | {
+      readonly phase: "attached";
+      readonly tabId: number;
+      readonly lastSeq: number;
+      readonly recording: Recording;
+    }
+  | {
+      readonly phase: "away";
+      readonly tab: AwayTab;
+      readonly awayAtMs: number;
+      readonly lastSeq: number;
+      readonly recording: Recording;
+    }
+  | { readonly phase: "ended"; readonly lastSeq: number; readonly endedAtMs: number };
+
+export interface SessionBook {
+  readonly sessions: Readonly<Record<string, Session>>;
+}
+
+export const emptyBook: SessionBook = { sessions: {} };
+
+/** An event message for the app, as it is queued and sent. */
+export interface QueuedEvent {
+  readonly type: "event";
+  readonly seq: number;
+  readonly session_id: string;
+  readonly event: CallEvent;
+}
+
+export type Effect =
+  | {
+      readonly kind: "stored";
+      readonly tabId: number;
+      readonly sessionId: string;
+      readonly n: number;
+    }
+  | { readonly kind: "session_ended"; readonly tabId: number; readonly sessionId: string }
+  | {
+      readonly kind: "recording_state";
+      readonly tabId: number;
+      readonly sessionId: string;
+      readonly isStopped: boolean;
+    }
+  | { readonly kind: "set_discardable"; readonly tabId: number; readonly isDiscardable: boolean }
+  | { readonly kind: "set_pending_alarm"; readonly whenMs: number }
+  | { readonly kind: "clear_pending_alarm" }
+  | {
+      readonly kind: "tell_app";
+      readonly type: "stop_recording" | "resume_recording";
+      readonly sessionId: string;
+    };
+
+/** A decision in progress. `start` is the book the step began with. */
+export interface Outcome {
+  readonly start: SessionBook;
+  book: SessionBook;
+  readonly queued: QueuedEvent[];
+  readonly effects: Effect[];
+}
+
+export function withSession(book: SessionBook, sessionId: string, session: Session): SessionBook {
+  return { sessions: { ...book.sessions, [sessionId]: session } };
+}
+
+/** The session the tab holds now: attached to it, or away from it with the tab known. */
+export function sessionOfTab(book: SessionBook, tabId: number): [string, Session] | undefined {
+  return Object.entries(book.sessions).find(([, session]) => {
+    if (session.phase === "attached") return session.tabId === tabId;
+    if (session.phase === "away")
+      return session.tab.kind === "known" && session.tab.tabId === tabId;
+    return false;
+  });
+}
+
+export function isOpen(session: Session): boolean {
+  return session.phase !== "ended";
+}
+
+export function hasOpenSessions(book: SessionBook): boolean {
+  return Object.values(book.sessions).some(isOpen);
+}
+
+export function queueEvent(
+  outcome: Outcome,
+  sessionId: string,
+  seq: number,
+  event: CallEvent,
+): void {
+  outcome.queued.push({ type: "event", seq, session_id: sessionId, event });
+}
+
+export function pruneEnded(book: SessionBook): SessionBook {
+  const ended = Object.entries(book.sessions).flatMap(([sessionId, session]) =>
+    session.phase === "ended" ? [{ sessionId, endedAtMs: session.endedAtMs }] : [],
+  );
+  if (ended.length <= ENDED_SESSIONS_KEPT) return book;
+  const dropped = new Set(
+    ended
+      .sort((a, b) => a.endedAtMs - b.endedAtMs)
+      .slice(0, ended.length - ENDED_SESSIONS_KEPT)
+      .map((entry) => entry.sessionId),
+  );
+  const kept = Object.entries(book.sessions).filter(([sessionId]) => !dropped.has(sessionId));
+  return { sessions: Object.fromEntries(kept) };
+}
+
+/** Ends a session the worker tracks, with a call_ended of its own at the next seq. */
+export function endSession(
+  outcome: Outcome,
+  sessionId: string,
+  reason: CallEndReason,
+  atMs: number,
+): void {
+  const session = outcome.book.sessions[sessionId];
+  if (!session || session.phase === "ended") return;
+  const seq = session.lastSeq + 1;
+  if (session.phase === "attached") {
+    outcome.effects.push({ kind: "set_discardable", tabId: session.tabId, isDiscardable: true });
+  }
+  const ended: Session = { phase: "ended", lastSeq: seq, endedAtMs: atMs };
+  outcome.book = pruneEnded(withSession(outcome.book, sessionId, ended));
+  queueEvent(outcome, sessionId, seq, callEnded(atMs, reason));
+}
+
+/** A tab starts or resumes a session. Any other session of that tab is over. */
+export function attachTab(outcome: Outcome, tabId: number, sessionId: string, nowMs: number): void {
+  const previous = sessionOfTab(outcome.book, tabId);
+  if (previous && previous[0] !== sessionId) {
+    const unloadedMs = previous[1].phase === "away" ? previous[1].awayAtMs : nowMs;
+    endSession(outcome, previous[0], "page_unload", unloadedMs);
+  }
+  const known = outcome.book.sessions[sessionId];
+  const lastSeq = known?.lastSeq ?? 0;
+  const recording: Recording =
+    known && known.phase !== "ended" ? known.recording : { kind: "capturing" };
+  outcome.book = withSession(outcome.book, sessionId, {
+    phase: "attached",
+    tabId,
+    lastSeq,
+    recording,
+  });
+  outcome.effects.push({ kind: "set_discardable", tabId, isDiscardable: false });
+}
+
+/** The pending end alarm falls due at the earliest away session's window end. */
+export function schedulePendingEnds(outcome: Outcome, nowMs: number): void {
+  const dueTimes = Object.values(outcome.book.sessions).flatMap((session) =>
+    session.phase === "away" ? [session.awayAtMs + RESUME_WINDOW_MS] : [],
+  );
+  if (dueTimes.length === 0) {
+    outcome.effects.push({ kind: "clear_pending_alarm" });
+    return;
+  }
+  outcome.effects.push({
+    kind: "set_pending_alarm",
+    whenMs: Math.max(Math.min(...dueTimes), nowMs + MIN_ALARM_DELAY_MS),
+  });
+}

@@ -60,16 +60,20 @@ members that use it. `just check-arch` writes this page from `cargo metadata` an
 |---|---|---|---|
 | `@ast-grep/cli` | 0.51.3 | MIT | `lifefs` |
 | `@biomejs/biome` | 2.6.8 | MIT OR Apache-2.0 | `lifefs` |
+| `@bufbuild/protobuf` | 2.17.0 | (Apache-2.0 AND BSD-3-Clause) | `@lifefs/extension` |
 | `@eslint/js` | 9.39.5 | MIT | `lifefs` |
 | `@fontsource-variable/newsreader` | 5.3.0 | OFL-1.1 | `@lifefs/docs-site` |
 | `@react-router/dev` | 8.5.1 | MIT | `@lifefs/docs-site` |
-| `@tabler/icons-react` | 3.52.0 | MIT | `@lifefs/docs-site`, `@lifefs/ui` |
+| `@tabler/icons-react` | 3.52.0 | MIT | `@lifefs/docs-site`, `@lifefs/extension`, `@lifefs/ui` |
+| `@tailwindcss/node` | 4.3.5 | MIT | `@lifefs/extension` |
+| `@tailwindcss/oxide` | 4.3.5 | MIT | `@lifefs/extension` |
 | `@tailwindcss/vite` | 4.3.5 | MIT | `@lifefs/docs-site` |
-| `@types/bun` | 1.4.4 | MIT | `lifefs` |
+| `@types/bun` | 1.4.4 | MIT | `@lifefs/extension`, `lifefs` |
+| `@types/chrome` | 0.3.7 | MIT | `@lifefs/extension` |
 | `@types/mdast` | 4.0.4 | MIT | `@lifefs/docs-site` |
 | `@types/mdx` | 2.0.14 | MIT | `@lifefs/docs-site` |
-| `@types/react` | 19.3.0 | MIT | `@lifefs/docs-site`, `@lifefs/ui` |
-| `@types/react-dom` | 19.3.0 | MIT | `@lifefs/docs-site`, `@lifefs/ui` |
+| `@types/react` | 19.3.0 | MIT | `@lifefs/docs-site`, `@lifefs/extension`, `@lifefs/ui` |
+| `@types/react-dom` | 19.3.0 | MIT | `@lifefs/docs-site`, `@lifefs/extension`, `@lifefs/ui` |
 | `class-variance-authority` | 0.7.1 | Apache-2.0 | `@lifefs/ui` |
 | `clsx` | 2.1.1 | MIT | `@lifefs/ui` |
 | `elkjs` | 0.12.1 | EPL-2.0 OR GPL-3.0-or-later | `@lifefs/docs-site` |
@@ -88,13 +92,13 @@ members that use it. `just check-arch` writes this page from `cargo metadata` an
 | `openapi-fetch` | 0.17.0 | MIT | `@lifefs/api-client` |
 | `openapi-typescript` | 7.13.0 | MIT | `@lifefs/api-client` |
 | `radix-ui` | 1.8.1 | MIT | `@lifefs/ui` |
-| `react` | 19.3.1 | MIT | `@lifefs/docs-site`, `@lifefs/ui` |
-| `react-dom` | 19.3.1 | MIT | `@lifefs/docs-site`, `@lifefs/ui` |
+| `react` | 19.3.1 | MIT | `@lifefs/docs-site`, `@lifefs/extension`, `@lifefs/ui` |
+| `react-dom` | 19.3.1 | MIT | `@lifefs/docs-site`, `@lifefs/extension`, `@lifefs/ui` |
 | `react-router` | 8.5.1 | MIT | `@lifefs/docs-site` |
 | `tailwind-merge` | 3.7.0 | MIT | `@lifefs/ui` |
-| `tailwindcss` | 4.3.5 | MIT | `@lifefs/docs-site`, `@lifefs/ui` |
-| `typescript` | 5.9.3 | Apache-2.0 | `@lifefs/docs-site`, `lifefs` |
+| `tailwindcss` | 4.3.5 | MIT | `@lifefs/docs-site`, `@lifefs/extension`, `@lifefs/ui` |
+| `typescript` | 5.9.3 | Apache-2.0 | `@lifefs/docs-site`, `@lifefs/extension`, `lifefs` |
 | `typescript-eslint` | 8.73.0 | MIT | `lifefs` |
 | `vite` | 8.3.8 | MIT | `@lifefs/docs-site` |
 | `wrangler` | 4.164.0 | MIT OR Apache-2.0 | `@lifefs/docs-site` |
-| `zod` | 4.6.7 | MIT | `@lifefs/docs-site`, `lifefs` |
+| `zod` | 4.6.7 | MIT | `@lifefs/docs-site`, `@lifefs/extension`, `lifefs` |

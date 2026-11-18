@@ -1,0 +1,161 @@
+// The tab's call session. The content script creates the session id (a UUID) when the call
+// starts and keeps it in sessionStorage with the meeting code, so a reload of the same meeting in
+// this tab within the resume window continues the session. Events are numbered n = 1, 2, ... per
+// session; the worker uses n as the event's seq, so the numbers survive a worker restart and an
+// extension reload.
+import { z } from "zod";
+import { type CallEvent, callEnded, callStarted, type CallEndReason } from "../shared/call-events";
+import { RESUME_WINDOW_MS, TAB_SESSION_KEY } from "../shared/names";
+import type { WorkerPort } from "./worker-port";
+
+const storedSessionSchema = z.object({
+  session_id: z.string(),
+  meeting_code: z.string(),
+  title: z.string(),
+  started_ms: z.number(),
+  next_n: z.number().int().positive(),
+  last_seen_ms: z.number(),
+  caption_lines: z.number(),
+  chat_lines: z.number(),
+});
+export type StoredSession = z.infer<typeof storedSessionSchema>;
+
+// Meet serves calls at /<code> and at /meet/<code>.
+const MEETING_CODE_PATTERN = /^(?:\/meet)?\/([a-z]{3}-[a-z]{4}-[a-z]{3})(?:\/|$)/;
+
+export function meetingCode(): string {
+  const match = MEETING_CODE_PATTERN.exec(location.pathname);
+  if (match?.[1]) return match[1];
+  return location.pathname.replace(/^\/+|\/+$/g, "") || "unknown";
+}
+
+export function meetingTitle(code: string): string {
+  const fromAttribute = document
+    .querySelector("[data-meeting-title]")
+    ?.getAttribute("data-meeting-title")
+    ?.trim();
+  if (fromAttribute) return fromAttribute;
+  const fromDocument = document.title.replace(/^(Google )?Meet\s*[-–:]\s*/, "").trim();
+  if (!fromDocument || fromDocument === code || /^(Google )?Meet$/.test(fromDocument)) return "";
+  return fromDocument;
+}
+
+function readStored(): StoredSession | undefined {
+  try {
+    const parsed = storedSessionSchema.safeParse(
+      JSON.parse(sessionStorage.getItem(TAB_SESSION_KEY) ?? "null"),
+    );
+    return parsed.success ? parsed.data : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function forgetStored(): void {
+  try {
+    sessionStorage.removeItem(TAB_SESSION_KEY);
+  } catch {
+    // Storage off for the site: a reload then starts a new session.
+  }
+}
+
+/** One call in this tab, from its start or resume to its end. */
+export class TabSession {
+  readonly #session: StoredSession;
+  readonly pageStartedMs: number;
+  readonly #port: WorkerPort;
+  readonly #captionKeys = new Set<string>();
+  readonly #chatIds = new Set<string>();
+  people = 0;
+
+  private constructor(session: StoredSession, port: WorkerPort) {
+    this.#session = session;
+    this.pageStartedMs = Date.now();
+    this.#port = port;
+  }
+
+  /** Resumes the stored session of this meeting, or starts a new one with a call_started. */
+  static begin(port: WorkerPort, nowMs: number): TabSession {
+    const code = meetingCode();
+    const stored = readStored();
+    if (stored?.meeting_code === code && nowMs - stored.last_seen_ms < RESUME_WINDOW_MS) {
+      const resumed = new TabSession(stored, port);
+      resumed.store(nowMs);
+      port.post({ type: "resume", session_id: stored.session_id });
+      return resumed;
+    }
+    const title = meetingTitle(code);
+    const session: StoredSession = {
+      session_id: crypto.randomUUID(),
+      meeting_code: code,
+      title,
+      started_ms: nowMs,
+      next_n: 1,
+      last_seen_ms: nowMs,
+      caption_lines: 0,
+      chat_lines: 0,
+    };
+    const started = new TabSession(session, port);
+    started.send(callStarted(nowMs, code, title));
+    return started;
+  }
+
+  get sessionId(): string {
+    return this.#session.session_id;
+  }
+
+  get session(): Readonly<StoredSession> {
+    return this.#session;
+  }
+
+  store(nowMs: number): void {
+    this.#session.last_seen_ms = nowMs;
+    try {
+      sessionStorage.setItem(TAB_SESSION_KEY, JSON.stringify(this.#session));
+    } catch {
+      // Storage off for the site: a reload then starts a new session.
+    }
+  }
+
+  send(event: CallEvent): void {
+    const n = this.#session.next_n;
+    this.#count(event);
+    this.#session.next_n = n + 1;
+    this.store(Date.now());
+    this.#port.sendEvent({ type: "event", session_id: this.sessionId, n, event });
+  }
+
+  end(reason: CallEndReason): void {
+    this.send(callEnded(Date.now(), reason));
+    forgetStored();
+  }
+
+  /** The worker ended the session while the page was away. */
+  drop(): void {
+    forgetStored();
+  }
+
+  #count(event: CallEvent): void {
+    switch (event.kind) {
+      case "caption": {
+        const key = `${event.device_id}/${event.utterance_id}`;
+        if (this.#captionKeys.has(key)) return;
+        this.#captionKeys.add(key);
+        this.#session.caption_lines += 1;
+        return;
+      }
+      case "chat":
+        if (this.#chatIds.has(event.message_id)) return;
+        this.#chatIds.add(event.message_id);
+        this.#session.chat_lines += 1;
+        return;
+      case "roster":
+        this.people = event.participants.length;
+        return;
+      case "call_started":
+      case "call_ended":
+      case "health":
+        return;
+    }
+  }
+}
