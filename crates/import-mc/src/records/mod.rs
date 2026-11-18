@@ -15,13 +15,13 @@ pub use meeting::{
     CalendarMatchOutcome, CalendarMatchRecord, ExtractionProvider, ExtractionRecord,
     LegacyMeetingRecord, NoteSection, ProjectionRecord, SectionDigest, TombstoneRecord,
 };
-pub use observation::ObservationRecord;
+pub use observation::{ImportedSource, ObservationRecord};
 pub use settings::{
     DriveConfig, LlmConfig, LlmProvider, McEffort, MeetConfig, SecretKind, SecretRecord, SecretRef,
     SecretValue, SettingsRecord, SlackConfig, TranscriptionConfig, TranscriptionProvider,
 };
 
-use lifefs_core::{ClosedSet, SourceKind};
+use lifefs_core::ClosedSet;
 use serde::Serialize;
 use strum::{IntoStaticStr, VariantArray};
 
@@ -104,16 +104,6 @@ impl ClosedSet for RecordKind {
     const FIELD: &'static str = "record_kind";
 }
 
-impl RecordKind {
-    const fn of_source(source: SourceKind) -> Self {
-        match source {
-            SourceKind::Meet => Self::MeetLine,
-            SourceKind::SlackHuddle => Self::HuddleLine,
-            SourceKind::McLegacy => Self::CalendarMatchObservation,
-        }
-    }
-}
-
 /// The idempotency key. Observations use `(source_id, external_id)`, where `source_id` is the
 /// source kind name while each kind has one instance. Other records use their kind name and a
 /// natural id from mc (row id, call folder, note path).
@@ -127,7 +117,7 @@ impl ImportRecord {
     #[must_use]
     pub fn kind(&self) -> RecordKind {
         match self {
-            Self::Observation(observation) => RecordKind::of_source(observation.source_kind),
+            Self::Observation(observation) => observation.record_kind(),
             Self::LegacyMeeting(_) => RecordKind::LegacyMeeting,
             Self::CalendarMatch(_) => RecordKind::CalendarMatch,
             Self::Extraction(_) => RecordKind::Extraction,
