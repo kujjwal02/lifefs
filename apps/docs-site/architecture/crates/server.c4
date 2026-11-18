@@ -14,7 +14,7 @@ model {
       }
       routes = module 'Routes' {
         technology 'axum, utoipa'
-        description 'GET /health, PUT /observations/{source}/{external_id} (201 inserted, 200 unchanged, 409 conflict), GET /search, the job routes the dev inspector uses (GET /jobs, GET /jobs/{job_id}/transitions, POST /jobs/{job_id}/retry) and GET /debug/journey/{subject}. Job replies carry ids, states and failure kinds, never a job's error text. Each validates its input once and calls the store.'
+        description 'GET /health, PUT /observations/{source}/{external_id} (201 inserted, 200 unchanged, 409 conflict), GET /search, the job routes the dev inspector uses (GET /jobs, GET /jobs/{job_id}/transitions, POST /jobs/{job_id}/retry) and GET /debug/journey/{subject}. Job replies carry ids, states and failure kinds, never the error text of a job. Each validates its input once and calls the store.'
         summary 'health, observations, search, jobs'
       }
       worker = module 'Job worker' {
