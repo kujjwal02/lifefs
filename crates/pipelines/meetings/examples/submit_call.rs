@@ -83,7 +83,11 @@ async fn main() -> anyhow::Result<()> {
     let store = Store::connect(&database_url).await?;
     store.migrate().await?;
     let started_at = Timestamp::now() - SignedDuration::from_mins(20);
-    let session = format!("live-{}", started_at.as_second());
+    let session = format!(
+        "live-{}-{}",
+        Timestamp::now().as_nanosecond(),
+        args.captions
+    );
     let bodies = call_bodies(started_at, args.captions.min(SCRIPT.len()))?;
     let mut ids: Vec<ObservationId> = Vec::with_capacity(bodies.len());
     for (offset_s, body) in bodies {
