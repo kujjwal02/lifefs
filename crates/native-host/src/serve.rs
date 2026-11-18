@@ -65,9 +65,10 @@ pub fn serve<R: Read, W: Write>(
                 match observation_of(&session_id, seq, &event, Timestamp::now()) {
                     Ok(upload) => {
                         outbox.enqueue(upload)?;
-                        HostMessage::Ack { seq }
+                        HostMessage::Ack { session_id, seq }
                     }
                     Err(error) => HostMessage::Rejected {
+                        session_id,
                         seq,
                         reason: error.to_string(),
                     },
