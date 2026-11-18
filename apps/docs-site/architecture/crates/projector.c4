@@ -1,0 +1,54 @@
+model {
+  extend lifefs {
+    projector = module 'projector' {
+      #crate
+      technology 'Rust, minijinja'
+      description 'Renders a meeting into a markdown note in meeting-capture format and writes it without losing the user edits. It reads no store, clock or settings: the caller passes the notes folder, a note model, the stored ownership hashes and the time.'
+      summary 'Meeting notes as markdown files'
+      metadata { cargo 'lifefs-projector' }
+
+      note-renderer = module 'Note renderer' {
+        technology 'minijinja, serde-saphyr'
+        description 'One template with nine marked sections and the frontmatter. Everything a person said is escaped, so a transcript line cannot open a heading, link or marker.'
+        summary 'Template to note text'
+      }
+      note-splice = module 'Note splice' {
+        technology 'Rust'
+        description 'Puts a fresh render into the file on disk. Replaces the text between each pair of markers and the frontmatter keys the app owns. Keeps the user text and tags. Refuses when the user edited inside a section.'
+        summary 'Edit-safe merge'
+      }
+      note-path = module 'Note path' {
+        technology 'Rust'
+        description 'YYYY/MM/yyyy-mm-dd-hhmm-title.md under the notes folder, the title cut at 60 characters. A taken name gets the meeting id as a suffix.'
+        summary 'Path scheme'
+      }
+      durable-write = module 'Durable write' {
+        technology 'tempfile, fsync'
+        description 'Stages the note next to its final path, syncs it, renames it and syncs the folder. A write that finds the same text writes nothing.'
+        summary 'Stage, rename, fsync'
+      }
+    }
+
+    notes-folder = tool 'Notes folder' {
+      technology 'Markdown files'
+      description 'The notes folder from settings. The user edits notes here in any markdown app.'
+      summary 'Where notes live'
+    }
+  }
+
+  lifefs.check -> lifefs.projector 'clippy, cargo deny' { #runtime }
+  lifefs.projector -> lifefs.core 'reads Transcript and MeetingId from' { #runtime }
+  lifefs.projector.note-splice -> lifefs.projector.note-renderer 'merges the render of' { #runtime }
+  lifefs.projector.note-splice -> lifefs.projector.note-path 'takes a new path from' { #runtime }
+  lifefs.projector.durable-write -> lifefs.projector.note-splice 'writes the result of' { #runtime }
+  lifefs.projector.durable-write -> lifefs.notes-folder 'renames the note into' { #runtime }
+}
+
+views {
+  view projector of lifefs.projector {
+    title 'Projector'
+    description 'How a meeting becomes a note: render, splice into the user edited file, then stage, rename and sync.'
+    include *, lifefs.notes-folder
+    autoLayout LeftRight
+  }
+}
