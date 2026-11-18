@@ -1,0 +1,130 @@
+//! Transcribe: parse the input's observations into a `Transcript` and store it with its
+//! short-call verdict. Captions only in phase 2; speech-to-text joins in phase 3.
+
+use lifefs_core::{
+    ClosedSet as _, InputRevision, MeetingId, PipelineVersion, SourceKind, Transcript,
+};
+use lifefs_store::{NewTranscript, Store, TranscriptVerdict};
+use sha2::{Digest as _, Sha256};
+
+use crate::fault::StepFault;
+use crate::short_call;
+
+pub(crate) async fn run(
+    store: &Store,
+    pipeline_version: &PipelineVersion,
+    meeting: MeetingId,
+    revision: InputRevision,
+) -> Result<TranscriptVerdict, StepFault> {
+    let observations = store
+        .input_observations(meeting, revision)
+        .await
+        .map_err(|error| StepFault::store(&error))?;
+    let Some(first) = observations.first() else {
+        return Err(StepFault::needs_code_fix(
+            "the meeting input has no observations".to_owned(),
+        ));
+    };
+    let source_kind = first.source_kind;
+    if observations
+        .iter()
+        .any(|observation| observation.source_kind != source_kind)
+    {
+        return Err(StepFault::needs_code_fix(
+            "the meeting input mixes source kinds".to_owned(),
+        ));
+    }
+    let bodies: Vec<&[u8]> = observations
+        .iter()
+        .map(|observation| observation.raw.as_slice())
+        .collect();
+    let transcript = parse(source_kind, &bodies)?;
+    let verdict = short_call::judge(&transcript);
+    let transcript_json = serde_json::to_value(&transcript)
+        .map_err(|error| StepFault::needs_code_fix(format!("transcript json: {error}")))?;
+    let transcript_sha256: [u8; 32] = Sha256::digest(transcript_json.to_string().as_bytes()).into();
+    let new = NewTranscript {
+        meeting,
+        input_revision: revision,
+        pipeline_version: pipeline_version.clone(),
+        verdict,
+        segment_count: u32::try_from(transcript.segments.len()).unwrap_or(u32::MAX),
+        duration_ms: transcript
+            .duration()
+            .as_millis()
+            .try_into()
+            .unwrap_or(i64::MAX),
+        transcript_sha256,
+        transcript: transcript_json,
+    };
+    store
+        .put_transcript(&new)
+        .await
+        .map_err(|error| StepFault::store(&error))?;
+    log_transcribed(source_kind, &new);
+    Ok(verdict)
+}
+
+// A parse error names the body position and field, never content; it still stays out of logs
+// because the reason can quote a value.
+fn parse(source_kind: SourceKind, bodies: &[&[u8]]) -> Result<Transcript, StepFault> {
+    match source_kind {
+        SourceKind::Meet => lifefs_source_meet::parse(bodies)
+            .map_err(|error| StepFault::needs_code_fix(error.to_string())),
+        SourceKind::SlackHuddle => lifefs_source_slack_huddle::parse(bodies)
+            .map_err(|error| StepFault::needs_code_fix(error.to_string())),
+        SourceKind::GoogleCalendar | SourceKind::McLegacy => Err(StepFault::needs_code_fix(
+            format!("source kind {source_kind} has no transcript parser"),
+        )),
+    }
+}
+
+fn log_transcribed(source_kind: SourceKind, new: &NewTranscript) {
+    let outcome = match new.verdict {
+        TranscriptVerdict::Kept => "kept",
+        TranscriptVerdict::TooShort => "too_short",
+    };
+    tracing::info!(
+        source.kind = source_kind.as_str(),
+        transcript.segments = new.segment_count,
+        pipeline.outcome = outcome,
+        "transcript stored"
+    );
+}
+
+/// A transcript the transcribe step stored, with its hash.
+pub(crate) struct KeptTranscript {
+    pub transcript: Transcript,
+    pub sha256: Vec<u8>,
+}
+
+/// The kept transcript of `revision`. The steps after transcribe run only on a kept one.
+pub(crate) async fn kept(
+    store: &Store,
+    meeting: MeetingId,
+    revision: InputRevision,
+) -> Result<KeptTranscript, StepFault> {
+    let Some(stored) = store
+        .transcript(meeting, revision)
+        .await
+        .map_err(|error| StepFault::store(&error))?
+    else {
+        return Err(StepFault::needs_code_fix(
+            "the step ran before its transcript was stored".to_owned(),
+        ));
+    };
+    match stored.verdict {
+        TranscriptVerdict::Kept => {}
+        TranscriptVerdict::TooShort => {
+            return Err(StepFault::needs_code_fix(
+                "the step ran on a call too short for a note".to_owned(),
+            ));
+        }
+    }
+    let transcript = serde_json::from_value(stored.transcript)
+        .map_err(|error| StepFault::needs_code_fix(format!("stored transcript: {error}")))?;
+    Ok(KeptTranscript {
+        transcript,
+        sha256: stored.transcript_sha256,
+    })
+}

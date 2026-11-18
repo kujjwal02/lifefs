@@ -16,7 +16,8 @@ pub struct Settings {
     /// The name that replaces the local user's speaker label in notes.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub my_name: Option<String>,
-    /// The Obsidian vault the notes go into, as an absolute path on the server.
+    /// meeting-capture's vault folder, as an absolute path. Only the mc importer reads it, to
+    /// find the notes mc wrote; new notes go to `notes.folder`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub vault_dir: Option<PathBuf>,
     /// The IANA time zone for note names and shown times. Absent: the server's own zone.

@@ -12,9 +12,9 @@ A click on the menu bar icon opens the popover under it. It has three sections a
 
 | Section | Shows |
 |---|---|
-| Now | The live call, how long it has run, its caption lines and a Stop button |
+| Now | The live call, how long it has run, its lines and a Stop button. Stop ends the server's call, then writes a stop request for the call's session into the outbox; the native host tells the Meet tab to stop |
 | Sources | Each source with its health: Healthy, Degraded, Sign in needed or Paused |
-| Last notes | The last five meetings: Note ready, Writing note, Too short for a note, or Summary failed with Retry |
+| Last notes | The last five meetings: Note ready, Writing note, Too short for a note, Summary failed with Retry, or Note failed · Retry when a step before the note failed |
 | Footer | Notes opens the notes folder, Inspector the dev inspector, Settings the Settings window |
 
 The popover holds no state of its own. Every row is a server reply, read again every 5 s while
@@ -97,8 +97,6 @@ The data dir and the notes folder stay. Delete them by hand to remove every note
 
 ## Known limits
 
-- Stop on a Meet call ends the server's call, but the Meet tab keeps capturing until the stop
-  relay to the tab is built.
 - Updates are off until a release endpoint is set. `tauri.updater-test.conf.json` points a
   build at a local endpoint for testing.
 - Debug builds do not install the native messaging manifest.

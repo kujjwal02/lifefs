@@ -29,6 +29,11 @@ export const commands = {
 	openNotesFolder: (path: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("open_notes_folder", { path }, options),
 	/**  Asks for a new notes folder. `None` when the user cancels. */
 	chooseNotesFolder: (current: string | null, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("choose_notes_folder", { current }, options),
+	/**
+	 *  Asks the Meet tab capturing `session_id` to stop: the native host reads the request from the
+	 *  outbox and tells the extension. The server has already ended the call.
+	 */
+	requestTabStop: (sessionId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("request_tab_stop", { sessionId }, options),
 };
 
 /** Events */

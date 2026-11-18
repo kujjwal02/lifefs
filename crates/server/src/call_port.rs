@@ -1,0 +1,118 @@
+//! What the call routes, the idle sweeper and the start-up need from the store. Separate from
+//! [`crate::store_port::ServerStore`], so the job worker's port stays as it is.
+
+pub use lifefs_core::CallId;
+use lifefs_core::{PipelineVersion, SourceKind};
+pub use lifefs_source_sdk::{ConnectionKey, StoredConnection};
+pub use lifefs_store::{
+    CallIntake, CallRecord, CallTransitionRecord, NoteProgress, NoteState as StoredNoteState,
+    RecentCall,
+};
+
+use crate::api_error::{ApiError, ErrorCode};
+use crate::store_port::{NewObservation, ObservationWrite};
+
+/// Why a call book or source call failed. Logged as `error.kind`; no store message reaches a
+/// client.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum CallStoreError {
+    #[error("the database cannot be reached")]
+    Unreachable,
+    #[error("no call has this id")]
+    CallNotFound,
+    /// The lifecycle does not take the event in its current state, such as Stop on an ended
+    /// call.
+    #[error("the state does not take this event")]
+    TransitionRefused,
+    #[error("an argument is outside its bounds")]
+    Invalid,
+    #[error("the store failed")]
+    Internal,
+}
+
+impl CallStoreError {
+    /// The `error.kind` log value.
+    #[must_use]
+    pub const fn kind(self) -> &'static str {
+        match self {
+            Self::Unreachable => "store_unreachable",
+            Self::CallNotFound => "call_not_found",
+            Self::TransitionRefused => "transition_refused",
+            Self::Invalid => "store_invalid_argument",
+            Self::Internal => "store_internal",
+        }
+    }
+}
+
+/// Logs the failure kind and turns it into the client's error.
+pub fn call_failure(error: CallStoreError) -> ApiError {
+    tracing::warn!(error.kind = error.kind(), "call store call failed");
+    match error {
+        CallStoreError::Unreachable => {
+            ApiError::new(ErrorCode::Unavailable, "The database cannot be reached.")
+        }
+        CallStoreError::CallNotFound => ApiError::new(ErrorCode::NotFound, "No call has this id."),
+        CallStoreError::TransitionRefused => ApiError::new(
+            ErrorCode::Conflict,
+            "The current state does not take this event, for example the call already ended.",
+        ),
+        CallStoreError::Invalid => ApiError::new(
+            ErrorCode::InvalidParams,
+            "An argument is outside its bounds.",
+        ),
+        CallStoreError::Internal => ApiError::new(
+            ErrorCode::Internal,
+            "The store failed. The server log has the kind.",
+        ),
+    }
+}
+
+#[async_trait::async_trait]
+pub trait CallStore: Send + Sync + 'static {
+    /// Stores the observation and moves its call in one transaction.
+    async fn put_call_observation(
+        &self,
+        observation: &NewObservation,
+        intake: &CallIntake,
+        version: &PipelineVersion,
+    ) -> Result<ObservationWrite, CallStoreError>;
+
+    async fn stop_call(
+        &self,
+        id: CallId,
+        version: &PipelineVersion,
+    ) -> Result<CallRecord, CallStoreError>;
+
+    async fn end_idle_calls(&self, version: &PipelineVersion) -> Result<u64, CallStoreError>;
+
+    async fn end_calls_at_restart(
+        &self,
+        source: SourceKind,
+        version: &PipelineVersion,
+    ) -> Result<u64, CallStoreError>;
+
+    async fn live_calls(&self) -> Result<Vec<CallRecord>, CallStoreError>;
+
+    async fn recent_calls(&self, limit: u32) -> Result<Vec<RecentCall>, CallStoreError>;
+
+    async fn call_transitions(
+        &self,
+        id: CallId,
+    ) -> Result<Vec<CallTransitionRecord>, CallStoreError>;
+
+    /// Every source connection, by source kind and account.
+    async fn source_connections(
+        &self,
+    ) -> Result<Vec<(ConnectionKey, StoredConnection)>, CallStoreError>;
+
+    async fn put_reader_state(
+        &self,
+        source: SourceKind,
+        reader_state: &serde_json::Value,
+    ) -> Result<(), CallStoreError>;
+
+    async fn reader_state(
+        &self,
+        source: SourceKind,
+    ) -> Result<Option<serde_json::Value>, CallStoreError>;
+}

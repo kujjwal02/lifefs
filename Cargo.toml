@@ -7,6 +7,7 @@ members = [
   "apps/desktop/src-tauri",
   "crates/*",
   "crates/pipelines/extraction",
+  "crates/pipelines/meetings",
   "crates/sources/google-calendar",
   "crates/sources/meet",
   "crates/sources/slack-huddle",

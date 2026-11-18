@@ -1,18 +1,26 @@
-//! The composition root: telemetry, the store, the router, the job worker and the lease sweeper
-//! under one shutdown signal.
+//! The composition root: telemetry, the store, the router, the job worker with the meeting
+//! steps, the lease sweeper, the idle call sweeper and the pipeline sweep under one shutdown
+//! signal.
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use jiff::Timestamp;
-use lifefs_core::{LEASE_RENEW_INTERVAL, PipelineVersion};
+use lifefs_core::{LEASE_RENEW_INTERVAL, PipelineVersion, SWEEP_INTERVAL, SourceKind};
+use lifefs_meetings::MeetingPipeline;
+use lifefs_settings::{SecretKey, SettingsService};
 use lifefs_store::Store;
 use telemetry::{LogSink, Service, TelemetryConfig};
 use tokio::sync::watch;
+use tokio::task::JoinHandle;
 
 use crate::app::{AppState, router};
+use crate::call_port::{CallStore, CallStoreError};
+use crate::call_sweeper::CallSweeper;
 use crate::config::{LogsConfig, ServerConfig};
 use crate::lease_sweeper::{LEASE_SWEEP_INTERVAL, LeaseSweeper};
+use crate::meeting_steps::MeetingStep;
+use crate::pipeline_sweep::PipelineSweep;
 use crate::postgres_store::PostgresStore;
 use crate::store_port::{ServerStore, StoreError};
 use crate::worker::{StepHandlers, Worker};
@@ -29,6 +37,8 @@ pub enum ServeError {
     Serve(std::io::Error),
     #[error("the pipeline deploy check failed: {0}")]
     Deploy(StoreError),
+    #[error("open Meet calls could not be ended at start: {0}")]
+    EndCalls(CallStoreError),
     #[error("the crate version is not a pipeline version: {0}")]
     PipelineVersion(#[from] lifefs_core::InvalidPipelineVersion),
 }
@@ -57,29 +67,48 @@ pub async fn open_store(config: &ServerConfig) -> Result<Store, ServeError> {
     Ok(store)
 }
 
-/// Runs the deploy check, then serves until SIGINT or SIGTERM with the job worker and the lease
-/// sweeper beside it.
+/// Runs the deploy check and ends open Meet calls, then serves until SIGINT or SIGTERM with the
+/// job worker, the lease sweeper, the idle call sweeper and the pipeline sweep beside it.
 ///
 /// # Errors
 /// [`ServeError`] when the deploy check fails, the address cannot be bound, or the server fails.
-pub async fn serve(config: ServerConfig, store: Store) -> Result<(), ServeError> {
+pub async fn serve(
+    config: ServerConfig,
+    store: Store,
+    secret_key: SecretKey,
+) -> Result<(), ServeError> {
+    let settings = Arc::new(SettingsService::new(store.clone(), secret_key));
+    let meetings = store.clone();
     let store = Arc::new(PostgresStore(store));
     let pipeline_version = PipelineVersion::parse(env!("CARGO_PKG_VERSION"))?;
     deploy(store.as_ref(), &pipeline_version).await?;
+    end_meet_calls(store.as_ref(), &pipeline_version).await?;
     let app = AppState {
         store: store.clone(),
+        calls: store.clone(),
+        pipeline_version: pipeline_version.clone(),
         started_at: Timestamp::now(),
     };
     let (stop, stopping) = watch::channel(false);
-    let sweeper = LeaseSweeper {
+    let pipeline = MeetingPipeline::new(meetings.clone(), pipeline_version.clone());
+    let sweeper_tasks = spawn_sweepers(
+        &config,
+        &store,
+        meetings,
+        &settings,
+        &pipeline,
+        &pipeline_version,
+        &stop,
+    );
+    let handlers = MeetingStep {
+        pipeline,
+        settings,
         store: store.clone(),
-        pipeline_version: pipeline_version.clone(),
-        interval: LEASE_SWEEP_INTERVAL,
-    };
-    let sweeper_task = tokio::spawn(sweeper.run(stop.subscribe()));
+    }
+    .register(StepHandlers::none());
     let worker = Worker {
         store,
-        handlers: StepHandlers::none(),
+        handlers,
         pipeline_version,
         poll_interval: Duration::from_millis(config.worker.poll_interval_ms),
         renew_interval: LEASE_RENEW_INTERVAL,
@@ -87,10 +116,52 @@ pub async fn serve(config: ServerConfig, store: Store) -> Result<(), ServeError>
     let worker_task = tokio::spawn(worker.run(stopping));
     let served = serve_http(config.listen_addr, app).await;
     let _was_stopping = stop.send(true);
-    let worker_ended = worker_task.await;
-    let sweeper_ended = sweeper_task.await;
-    log_stopped(worker_ended.is_ok() && sweeper_ended.is_ok());
+    let mut is_clean_stop = worker_task.await.is_ok();
+    for task in sweeper_tasks {
+        is_clean_stop &= task.await.is_ok();
+    }
+    log_stopped(is_clean_stop);
     served
+}
+
+/// The loops beside the worker: idle calls, expired leases, and broken chains with calendar
+/// pulls. Each stops when `stop` flips.
+fn spawn_sweepers(
+    config: &ServerConfig,
+    store: &Arc<PostgresStore>,
+    meetings: Store,
+    settings: &Arc<SettingsService<Store>>,
+    pipeline: &MeetingPipeline,
+    pipeline_version: &PipelineVersion,
+    stop: &watch::Sender<bool>,
+) -> [JoinHandle<()>; 3] {
+    [
+        tokio::spawn(
+            CallSweeper {
+                calls: store.clone(),
+                pipeline_version: pipeline_version.clone(),
+                interval: Duration::from_millis(config.calls.idle_sweep_interval_ms),
+            }
+            .run(stop.subscribe()),
+        ),
+        tokio::spawn(
+            LeaseSweeper {
+                store: store.clone(),
+                pipeline_version: pipeline_version.clone(),
+                interval: LEASE_SWEEP_INTERVAL,
+            }
+            .run(stop.subscribe()),
+        ),
+        tokio::spawn(
+            PipelineSweep {
+                pipeline: pipeline.clone(),
+                store: meetings,
+                settings: settings.clone(),
+                interval: SWEEP_INTERVAL,
+            }
+            .run(stop.subscribe()),
+        ),
+    ]
 }
 
 /// Runs once at start, after migrations: a new pipeline version gets another try at the jobs
@@ -99,6 +170,29 @@ async fn deploy(store: &dyn ServerStore, version: &PipelineVersion) -> Result<()
     let requeued_count = store.deploy(version).await.map_err(ServeError::Deploy)?;
     log_deployed(requeued_count);
     Ok(())
+}
+
+/// A Meet session cannot carry on across a server restart: its open calls end with
+/// `app_restarted` and queue their jobs. A line that still arrives for one rejoins it. Huddle
+/// calls stay open, since the huddle reader resumes from its stored state.
+async fn end_meet_calls(
+    calls: &dyn CallStore,
+    version: &PipelineVersion,
+) -> Result<(), ServeError> {
+    let ended = calls
+        .end_calls_at_restart(SourceKind::Meet, version)
+        .await
+        .map_err(ServeError::EndCalls)?;
+    log_calls_ended_at_start(ended);
+    Ok(())
+}
+
+fn log_calls_ended_at_start(count: u64) {
+    tracing::info!(
+        call.count = count,
+        source.kind = "meet",
+        "open Meet calls ended with app_restarted"
+    );
 }
 
 fn log_deployed(requeued_count: u64) {
@@ -140,7 +234,7 @@ fn log_clean_stop() {
 fn log_worker_panic() {
     tracing::warn!(
         error.kind = "background_task_panicked",
-        "server stopped; the job worker or the lease sweeper panicked"
+        "server stopped; the job worker or a sweeper panicked"
     );
 }
 

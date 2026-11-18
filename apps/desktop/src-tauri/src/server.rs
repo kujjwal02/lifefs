@@ -48,24 +48,28 @@ impl ServerError {
     }
 }
 
-/// A call the server holds in `Detected`, `Recording` or `Paused`.
+/// A call the server holds in `Detected`, `Recording` or `Paused`: the server's `CallView` from
+/// `GET /calls/live`.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LiveCall {
-    pub call_id: String,
-    pub title: String,
+    pub id: String,
     pub source: SourceKind,
-    pub state: LiveCallState,
+    pub title: Option<String>,
+    pub status: LiveCallStatus,
     pub started_at: Timestamp,
-    pub caption_line_count: u32,
+    pub updated_at: Timestamp,
+    /// The capture session linked to the call last. The tray's Stop relays to it.
+    pub session_id: String,
+    pub observation_count: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum LiveCallState {
-    Detected,
-    Recording,
-    Paused,
+#[serde(tag = "state", rename_all = "snake_case", deny_unknown_fields)]
+pub enum LiveCallStatus {
+    Detected { last_heard_at: Timestamp },
+    Recording { last_heard_at: Timestamp },
+    Paused { last_heard_at: Timestamp },
 }
 
 /// One of the last notes, newest first.
@@ -78,7 +82,8 @@ pub struct RecentNote {
     pub note: NoteState,
 }
 
-/// Where a call's note stands. A failed summary still leaves a note with the transcript.
+/// Where a call's note stands. A failed summary still leaves a note with the transcript; a
+/// failed note has none.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(tag = "state", rename_all = "snake_case", deny_unknown_fields)]
 pub enum NoteState {
@@ -86,6 +91,7 @@ pub enum NoteState {
     Writing,
     TooShort,
     SummaryFailed { path: String, job_id: String },
+    NoteFailed { job_id: String },
 }
 
 /// One source's connection state.

@@ -1,0 +1,99 @@
+# Meeting pipeline
+
+`crates/pipelines/meetings` (package `lifefs-meetings`) turns a call's observations into a
+Markdown note. It runs four steps, one per job kind: transcribe, match calendar, extract and
+render note. The server's job worker runs them. The CLI runs extract and render again with
+`lifefs reprocess`.
+
+<ArchitectureView viewId="meetings" />
+
+## The input
+
+Intake records a meeting and submits its observation ids as the meeting's input:
+
+```rust
+store.submit_input(meeting, &observation_ids, Resubmit::WhenChanged).await?
+```
+
+The set is kept per revision in `meeting_inputs`. The first submission keeps the meeting's input
+revision. A submission with a different set opens the next revision. `Resubmit::Always` opens
+one even for an equal set. Both queue the transcribe job on the new revision in the same
+transaction. Jobs on an old revision are superseded: the store moves the transcribe job forward,
+and each later step checks the revision when it runs.
+
+`submit_input` returns `Submission::Unchanged(revision)` or `Submission::Revised(revision)`.
+
+## The steps
+
+| Step | Reads | Writes | Next |
+|---|---|---|---|
+| `transcribe` | The input observations, ordered by time | `meeting_transcripts`: kept or too short | `match_calendar`, unless too short |
+| `match_calendar` | Google Calendar events from 24 h before the call to its end | `meeting_calendar_matches` | `extract` |
+| `extract` | The transcript, the invitees, `llm` settings | `extractions` | `render_note`, also after a failure |
+| `render_note` | All of the above | The note file, `note_projections`, `note_writes` | none |
+
+Each step first checks that its revision is the meeting's current one. If it is not, the step
+does nothing and succeeds.
+
+## Too short
+
+A call with fewer than 3 caption segments, or a huddle under 120 s, gets a `too_short`
+transcript. The chain stops there, so no note is written.
+
+## Failures
+
+A step failure carries a failure kind, which picks the retry schedule (decision 39). A store
+error is a network failure. A parser rejection is `NeedsCodeFix`. A runner that is not set up,
+or a notes folder that is not absolute, is `NeedsUser`.
+
+A failed extraction still queues `render_note`, so a partial note with the transcript is written
+(decision 18). When a retried extraction later succeeds, the pipeline opens a new revision over
+the same observations, so the full note replaces the partial one.
+
+## The runner
+
+`settings.llm.provider` picks the runner. No provider means no extraction: the step succeeds and
+the note has the transcript only. `claude-code` runs Claude Code with `llm.model`, Sonnet by
+default. Any other provider fails as `NeedsUser`.
+
+A complete extraction is reused when its prompt version matches and its transcript sha256 equals
+the current one. So a rerun of an unchanged call makes no model call and writes 0 bytes.
+
+## The note
+
+The notes folder is the setting `notes.folder`, by default `~/Documents/lifefs/Meetings` under the
+server's home folder. Each step reads it again, so a change reaches the next note.
+The render step plans the note, stores the new note's sha256 as a pending hash, confirms the
+lease, and then writes the file. A crash after the write still leaves a hash lifefs knows, so
+the next run does not see the note as edited by the user.
+
+## Note states
+
+The view `meeting_note_states` gives one state per meeting for the tray:
+
+| State | When |
+|---|---|
+| `too_short` | The current transcript is too short |
+| `note_ready` | A complete note was written on the current revision |
+| `writing_note` | A job of the current revision is queued, running or waiting |
+| `summary_failed` | Only a partial note was written |
+| `note_failed` | A step failed before any note was written |
+
+`Store::note_states(&meetings)` reads it.
+
+## Reprocess
+
+`lifefs reprocess <meeting>` runs extract and render on the current revision, in the CLI process.
+It refuses while a job of the meeting is queued, running or waiting. It does not change job rows.
+`--json` prints `{"bytes_written":N}`.
+
+## The sweep
+
+The server sweeps at start and every 5 min. It queues the next step of each chain a crash broke,
+and pulls Google Calendar for each signed-in account that is due.
+
+## Logs
+
+Steps log `job.kind`, `pipeline.outcome`, `source.kind`, `transcript.segments`,
+`calendar.unreadable_events`, `note.status` and `note.bytes_written`. Transcript text, titles,
+names and paths never reach a log.
