@@ -1,5 +1,5 @@
 {
   "extends": "./tsconfig.base.json",
   "compilerOptions": { "types": ["bun"] },
-  "include": ["scripts/**/*.ts", "eslint.config.js"]
+  "include": ["scripts/**/*.ts", "tools/e2e/src/**/*.ts", "eslint.config.js"]
 }
