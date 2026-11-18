@@ -2,8 +2,8 @@
 
 `lifefs-server` is the HTTP API every client talks to. It checks bearer tokens, stores
 observations, keeps the call book, searches, and runs the job worker. It reaches storage only
-through the `ServerStore` and `CallStore` traits. The `@lifefs/api-client` package is the typed TypeScript client, generated
-from the server's `openapi.json`.
+through the `ServerStore` and `CallStore` traits. The `@lifefs/api-client` package is the typed
+TypeScript client, generated from the server's `openapi.json`.
 
 <ArchitectureView viewId="server" />
 
@@ -67,6 +67,9 @@ stores the observation. The upload answers only after both commit.
   the session opens a new call.
 - A line on a call the server ended itself (idle, restart) rejoins that call: the source was still
   on it.
+- A Meet `call_ended` with reason `stopped` (popup Stop, not resumed within 5 min) ends the call
+  `user_stopped`, as the tray's Stop does. `recording_stopped` and `recording_resumed` pause
+  and resume it.
 - A call no source heard for 5 min ends `idle`. The sweeper runs every
   `calls.idle_sweep_interval_ms` (default 30000) in the server config.
 - At start the server ends every open Meet call with `app_restarted`. Huddle calls stay open,

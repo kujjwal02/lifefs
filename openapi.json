@@ -932,7 +932,15 @@
       },
       "CallView": {
         "type": "object",
-        "required": ["id", "source", "status", "started_at", "updated_at", "observation_count"],
+        "required": [
+          "id",
+          "source",
+          "status",
+          "started_at",
+          "updated_at",
+          "session_id",
+          "observation_count"
+        ],
         "properties": {
           "id": {
             "type": "string",
@@ -943,6 +951,10 @@
             "format": "int64",
             "description": "Observations stored for the call across its sessions.",
             "minimum": 0
+          },
+          "session_id": {
+            "type": "string",
+            "description": "The session linked to the call last: the Meet tab session or the huddle id. The tray\nrelays a Stop to this session."
           },
           "source": {
             "type": "string",

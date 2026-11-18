@@ -78,6 +78,9 @@ pub struct CallView {
     pub status: CallStatus,
     pub started_at: Timestamp,
     pub updated_at: Timestamp,
+    /// The session linked to the call last: the Meet tab session or the huddle id. The tray
+    /// relays a Stop to this session.
+    pub session_id: String,
     /// Observations stored for the call across its sessions.
     pub observation_count: u64,
 }
@@ -91,6 +94,7 @@ impl From<&CallRecord> for CallView {
             status: CallStatus::from(&record.call),
             started_at: record.started_at,
             updated_at: record.updated_at,
+            session_id: record.session_id.clone(),
             observation_count: record.observation_count,
         }
     }

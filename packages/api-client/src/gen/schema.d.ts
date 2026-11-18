@@ -228,6 +228,11 @@ export interface components {
              * @description Observations stored for the call across its sessions.
              */
             observation_count: number;
+            /**
+             * @description The session linked to the call last: the Meet tab session or the huddle id. The tray
+             *     relays a Stop to this session.
+             */
+            session_id: string;
             /** @enum {string} */
             source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy";
             /** Format: date-time */

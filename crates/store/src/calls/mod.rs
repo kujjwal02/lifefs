@@ -63,6 +63,9 @@ pub enum CallLine {
     PauseRequested,
     ResumeRequested,
     SourceEnded(SourceEndReason),
+    /// The user pressed the extension's Stop and did not resume within 5 min: the same end as
+    /// the tray's Stop.
+    UserStopped,
     /// A line that says nothing about the call, such as a kind from a newer extension.
     Unrecognised,
 }
@@ -83,6 +86,9 @@ pub struct CallRecord {
     pub call: Call,
     pub started_at: Timestamp,
     pub updated_at: Timestamp,
+    /// The stream key of the session linked last: the Meet tab session or the huddle id. A
+    /// stop for the call goes to this session.
+    pub session_id: String,
     /// Observations of every session linked to the call.
     pub observation_count: u64,
 }

@@ -116,6 +116,7 @@ fn events_for(current: &Call, intake: &CallIntake) -> Vec<CallEvent> {
             reason: *reason,
             at,
         },
+        CallLine::UserStopped => CallEvent::UserStopped { at },
         CallLine::Unrecognised => return Vec::new(),
     };
     let is_app_ended = matches!(current, Call::Ended { reason, .. } if reopens_on_line(*reason));

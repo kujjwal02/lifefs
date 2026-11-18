@@ -38,6 +38,7 @@ struct RecordRow {
     call: serde_json::Value,
     started_at: OffsetDateTime,
     updated_at: OffsetDateTime,
+    session_id: String,
     observation_count: i64,
 }
 
@@ -50,6 +51,7 @@ impl RecordRow {
             call: serde_json::from_value::<Call>(self.call)?,
             started_at: clock::from_db(self.started_at, "started_at")?,
             updated_at: clock::from_db(self.updated_at, "updated_at")?,
+            session_id: self.session_id,
             observation_count: u64::try_from(self.observation_count).map_err(|_| {
                 Error::Corrupt {
                     field: "observation_count",
@@ -65,6 +67,8 @@ macro_rules! select_records {
         sqlx::query_as!(
             RecordRow,
             r#"SELECT c.id, c.source_kind, c.title, c.call, c.started_at, c.updated_at,
+                      (SELECT s.stream_key FROM call_sessions s WHERE s.call_id = c.id
+                       ORDER BY s.linked_at DESC, s.stream_key DESC LIMIT 1) AS "session_id!",
                       (SELECT count(*) FROM call_sessions s
                        JOIN observations o
                          ON o.source_id = s.source_kind AND o.stream_key = s.stream_key
