@@ -19,6 +19,8 @@ pub enum SourceKind {
     Meet,
     /// Slack huddle caption lines read from the huddle window.
     SlackHuddle,
+    /// Google Calendar events, stored as observations so a calendar match is rebuildable.
+    GoogleCalendar,
     /// Facts meeting-capture computed and lifefs cannot recompute, such as the calendar event
     /// as it was at match time. Written once by `lifefs import mc`.
     McLegacy,

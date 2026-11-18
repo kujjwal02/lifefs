@@ -1,0 +1,229 @@
+//! The call lifecycle: one stored state per call, a pure [`step`], and the legal moves as a
+//! table.
+//!
+//! Rewritten from meeting-capture `crates/app` (`calls.rs`, `call_status.rs`,
+//! `browser_calls/call_book.rs`), which kept the call book and the status board in memory and
+//! rebuilt them from logs at launch. Here the state is the stored value, so a restart reads it
+//! back. The shell decides which call an event belongs to (session to call link, meeting code);
+//! `step` only decides what the event does to that call.
+
+mod step;
+mod table;
+
+use jiff::{SignedDuration, Timestamp};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use strum::{Display, EnumString, IntoStaticStr, VariantArray};
+
+use crate::{ClosedSet, UnknownVariant};
+
+pub use step::{CallRejection, CallTransitionError, step};
+pub use table::{CALL_TRANSITIONS, CallTransitionRule};
+
+/// A call no extension port held and no source heard for this long ends with
+/// [`CallEndReason::Idle`]: the browser quit or crashed without a `call_ended`.
+pub const IDLE_CALL_END: SignedDuration = SignedDuration::from_mins(5);
+
+/// A call that ended this long ago or less opens again on a rejoin and keeps its id.
+pub const REJOIN_WINDOW: SignedDuration = SignedDuration::from_mins(10);
+
+/// Where a call is. Every change goes through [`step`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum Call {
+    /// A source reported the call open. No caption or roster line has arrived yet.
+    Detected { last_heard_at: Timestamp },
+    /// A caption or roster line arrived.
+    Recording { last_heard_at: Timestamp },
+    /// The user paused it from the extension popup. Lines that still arrive are not expected.
+    Paused { last_heard_at: Timestamp },
+    /// It ended. A rejoin within [`REJOIN_WINDOW`] of `ended_at` opens it again.
+    Ended {
+        reason: CallEndReason,
+        ended_at: Timestamp,
+    },
+}
+
+impl Call {
+    /// A call a source reported open at `at`.
+    #[must_use]
+    pub fn detected(at: Timestamp) -> Self {
+        Call::Detected { last_heard_at: at }
+    }
+
+    /// The state without its data: the stored `state` column.
+    #[must_use]
+    pub fn kind(&self) -> CallState {
+        match self {
+            Call::Detected { .. } => CallState::Detected,
+            Call::Recording { .. } => CallState::Recording,
+            Call::Paused { .. } => CallState::Paused,
+            Call::Ended { .. } => CallState::Ended,
+        }
+    }
+}
+
+/// The name of a [`Call`] state, for the `state` column, the transition table and filters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[derive(JsonSchema, EnumString, IntoStaticStr, Display, VariantArray)]
+#[strum(serialize_all = "snake_case")]
+#[strum(parse_err_ty = UnknownVariant, parse_err_fn = UnknownVariant::of::<Self>)]
+pub enum CallState {
+    Detected,
+    Recording,
+    Paused,
+    Ended,
+}
+
+impl ClosedSet for CallState {
+    const FIELD: &'static str = "call_state";
+}
+
+/// Why a call ended. The first five come from the source; the rest the app decides.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[derive(JsonSchema, EnumString, IntoStaticStr, Display, VariantArray)]
+#[strum(serialize_all = "snake_case")]
+#[strum(parse_err_ty = UnknownVariant, parse_err_fn = UnknownVariant::of::<Self>)]
+pub enum CallEndReason {
+    Left,
+    TabClosed,
+    Kicked,
+    PageUnload,
+    /// The huddle window closed, or the watcher stopped reading it.
+    WindowClosed,
+    /// No port held the call and no source heard it for [`IDLE_CALL_END`].
+    Idle,
+    /// The user pressed Stop on the tray's live call row.
+    UserStopped,
+    /// The app found the call open at launch, after a quit or a crash.
+    AppRestarted,
+}
+
+impl ClosedSet for CallEndReason {
+    const FIELD: &'static str = "call_end_reason";
+}
+
+/// An end the source itself reports. A subset of [`CallEndReason`], so a source cannot claim
+/// an end only the app may decide.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[derive(JsonSchema, EnumString, IntoStaticStr, Display, VariantArray)]
+#[strum(serialize_all = "snake_case")]
+#[strum(parse_err_ty = UnknownVariant, parse_err_fn = UnknownVariant::of::<Self>)]
+pub enum SourceEndReason {
+    Left,
+    TabClosed,
+    Kicked,
+    PageUnload,
+    WindowClosed,
+}
+
+impl ClosedSet for SourceEndReason {
+    const FIELD: &'static str = "source_end_reason";
+}
+
+impl From<SourceEndReason> for CallEndReason {
+    fn from(reason: SourceEndReason) -> Self {
+        match reason {
+            SourceEndReason::Left => CallEndReason::Left,
+            SourceEndReason::TabClosed => CallEndReason::TabClosed,
+            SourceEndReason::Kicked => CallEndReason::Kicked,
+            SourceEndReason::PageUnload => CallEndReason::PageUnload,
+            SourceEndReason::WindowClosed => CallEndReason::WindowClosed,
+        }
+    }
+}
+
+/// What a source heard on an open call. Captions and roster lines show the call is live and
+/// move it to `Recording`; the others only keep it from going idle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[derive(JsonSchema, EnumString, IntoStaticStr, Display, VariantArray)]
+#[strum(serialize_all = "snake_case")]
+#[strum(parse_err_ty = UnknownVariant, parse_err_fn = UnknownVariant::of::<Self>)]
+pub enum CallSignal {
+    Caption,
+    Roster,
+    Chat,
+    Health,
+}
+
+impl ClosedSet for CallSignal {
+    const FIELD: &'static str = "call_signal";
+}
+
+/// Everything that can happen to a call. Time comes in with the event, so `step` stays pure.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "event", rename_all = "snake_case")]
+pub enum CallEvent {
+    Heard {
+        signal: CallSignal,
+        at: Timestamp,
+    },
+    PauseRequested {
+        at: Timestamp,
+    },
+    ResumeRequested {
+        at: Timestamp,
+    },
+    SourceEnded {
+        reason: SourceEndReason,
+        at: Timestamp,
+    },
+    /// The shell's periodic check, sent only for calls no extension port holds.
+    IdleChecked {
+        at: Timestamp,
+    },
+    UserStopped {
+        at: Timestamp,
+    },
+    /// Sent at launch for each call still open. The shell sends it only for calls whose source
+    /// cannot carry on across a restart, such as Meet; a huddle keeps its stored state.
+    AppRestarted {
+        at: Timestamp,
+    },
+    /// A new session of the same meeting, or late events after an idle end.
+    Rejoined {
+        at: Timestamp,
+    },
+}
+
+impl CallEvent {
+    #[must_use]
+    pub fn kind(&self) -> CallEventKind {
+        match self {
+            CallEvent::Heard { .. } => CallEventKind::Heard,
+            CallEvent::PauseRequested { .. } => CallEventKind::PauseRequested,
+            CallEvent::ResumeRequested { .. } => CallEventKind::ResumeRequested,
+            CallEvent::SourceEnded { .. } => CallEventKind::SourceEnded,
+            CallEvent::IdleChecked { .. } => CallEventKind::IdleChecked,
+            CallEvent::UserStopped { .. } => CallEventKind::UserStopped,
+            CallEvent::AppRestarted { .. } => CallEventKind::AppRestarted,
+            CallEvent::Rejoined { .. } => CallEventKind::Rejoined,
+        }
+    }
+}
+
+/// The name of a [`CallEvent`], for the transition table and the `cause` column of a call
+/// transitions table.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[derive(JsonSchema, EnumString, IntoStaticStr, Display, VariantArray)]
+#[strum(serialize_all = "snake_case")]
+#[strum(parse_err_ty = UnknownVariant, parse_err_fn = UnknownVariant::of::<Self>)]
+pub enum CallEventKind {
+    Heard,
+    PauseRequested,
+    ResumeRequested,
+    SourceEnded,
+    IdleChecked,
+    UserStopped,
+    AppRestarted,
+    Rejoined,
+}
+
+impl ClosedSet for CallEventKind {
+    const FIELD: &'static str = "call_event";
+}

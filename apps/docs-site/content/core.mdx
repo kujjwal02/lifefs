@@ -10,13 +10,14 @@ parity oracle all read and write these types.
 
 - Ids. `MeetingId`, `ObservationId`, `DeviceId` and `TokenId` are time-ordered uuids (v7).
   `JobId` is a database sequence, so a person can type it. `LeaseToken` fences one lease.
-- Closed sets. `SourceKind`, `Platform`, `TokenScope`, `JobKind`, `FailureKind` and `WaitKind`
-  each store one string per variant. Strum derives the string conversions and serde the wire
-  names, from one `rename_all` case. The `ClosedSet` trait gives `as_str` and the field name.
+- Closed sets. `SourceKind`, `Platform`, `TokenScope`, `JobKind`, `FailureKind`, `WaitKind`,
+  `CallEndReason` and the lifecycle state names each store one string per variant. Strum derives
+  the string conversions and serde the wire names, from one `rename_all` case. The `ClosedSet`
+  trait gives `as_str` and the field name.
   Parsing an unknown string fails with the field name and every valid option.
 - The common transcript format. `Transcript` is the same shape whatever produced it: a Meet
   call, a Slack huddle, a recording or an audio file.
-- The `Job` lifecycle, described below.
+- The `Job`, `Call` and `SourceConnection` lifecycles, described below.
 - `legacy::job_from_legacy`, which maps one meeting-capture row to the jobs lifefs imports.
 
 ## The job lifecycle
@@ -44,6 +45,52 @@ repeats the same error doubles its wait up to 24 hours. A held resource is tried
 minutes apart. A step that runs out of run time resumes at once, up to 12 times. Each wait kind
 counts its own tries on the job row. A job whose lease runs out 6 times fails as `NeedsCodeFix`.
 
+## The call lifecycle
+
+A `Call` is one Meet call or Slack huddle, from the first report of a source to its end. It is in
+one of four states:
+
+| State | Meaning |
+|---|---|
+| `Detected` | A source reported the call open. No caption or roster line has arrived yet |
+| `Recording` | A caption or roster line arrived |
+| `Paused` | The user paused it from the extension popup |
+| `Ended` | It ended. The state carries the end time and a `CallEndReason` |
+
+`call::step` takes the stored state and one `CallEvent`, and returns the next state. Like the job
+`step`, it reads no clock and refuses a move missing from `CALL_TRANSITIONS`. Its rules:
+
+- A caption or roster line moves `Detected` to `Recording`. Chat and health lines only keep the
+  call from going idle.
+- An idle check ends a call nobody heard for 5 minutes (`IDLE_CALL_END`) with reason `idle`. The
+  desktop sends it only for calls no extension port holds.
+- A rejoin within 10 minutes of the end (`REJOIN_WINDOW`) opens the call again with the same id.
+  A later rejoin is refused, and the desktop starts a new call.
+- Stop on the tray ends the call with `user_stopped`. At launch the desktop ends each open Meet
+  call with `app_restarted`. A huddle keeps its stored state across a restart.
+- The source reports the other ends: `left`, `tab_closed`, `kicked`, `page_unload` and
+  `window_closed`. The source end reasons are a separate enum, so a source cannot claim an
+  end only the app decides.
+
+Which call an event belongs to (the session, the meeting code) is the desktop's job. `step`
+decides only what the event does to that call.
+
+## The source connection lifecycle
+
+A `SourceConnection` says whether one source can deliver observations now. The tray's Sources rows
+show it.
+
+| State | Meaning |
+|---|---|
+| `NeedsAuth` | No working sign-in. Only the user can fix it |
+| `Healthy` | Checks pass |
+| `Degraded` | Checks fail with a `NetworkFault`. The source retries on its own |
+| `Paused` | The user paused it |
+
+`connection::step` works like the others. A move that stays in the same state keeps its start
+time, so repeated reports do not reset how long a problem has lasted. A resume goes to `Healthy`,
+and the source checks at once, which moves it on if the resume was too hopeful.
+
 ## Known limits
 
 - A network try that saved part of its work restarts the network count, so a slow link that keeps
@@ -51,6 +98,7 @@ counts its own tries on the job row. A job whose lease runs out 6 times fails as
 - A Mac that sleeps mid-run lets the lease run out. Each such expiry counts toward the 6 that fail
   the job as `NeedsCodeFix`. A manual retry clears the count.
 - Pipeline versions are labels, not ordered numbers. A deploy treats any other version as newer.
+- A check result that lands after a pause is refused, and the source drops it.
 - `job_from_legacy` refuses meeting-capture rows whose column combination no rule covers, such as
   a written note with a step failure. Its error names the row id and the columns, never the
   error text the row holds.

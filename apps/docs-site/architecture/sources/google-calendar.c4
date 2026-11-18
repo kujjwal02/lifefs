@@ -1,0 +1,13 @@
+model {
+  extend lifefs {
+    google-calendar = module 'google-calendar' {
+      #source
+      technology 'Google Calendar API'
+      description 'Calendar events, stored as observations so the calendar match of a call can be rebuilt from them.'
+      summary 'Calendar events'
+      metadata { sourceKind 'GoogleCalendar' }
+    }
+  }
+
+  lifefs.google-calendar -> lifefs.core 'kind named by SourceKind' { #runtime }
+}

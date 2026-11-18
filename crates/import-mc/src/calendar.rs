@@ -3,14 +3,15 @@
 //! deleted event would change titles and note paths.
 
 use jiff::Timestamp;
-use lifefs_core::SourceKind;
 use lifefs_core::legacy::LegacyMeetingId;
 use serde::Deserialize;
 use serde::de::IgnoredAny;
 
 use crate::jobs_db::McRow;
 use crate::meetings::RowFault;
-use crate::records::{CalendarMatchOutcome, CalendarMatchRecord, ImportRecord, ObservationRecord};
+use crate::records::{
+    CalendarMatchOutcome, CalendarMatchRecord, ImportRecord, ImportedSource, ObservationRecord,
+};
 use crate::report::ProblemKind;
 
 /// mc `pipeline::calendar::CalendarMatch`, read for the derived record's ids only.
@@ -61,7 +62,7 @@ pub(crate) fn calendar_records(
         None => CalendarMatchOutcome::NoEvent,
     };
     let observation = ObservationRecord::new(
-        SourceKind::McLegacy,
+        ImportedSource::McLegacy,
         external_id.clone(),
         stream_key.to_owned(),
         row_created_at,
