@@ -30,7 +30,7 @@ model {
     }
   }
 
-  lifefs.slack-huddle.huddle-parser -> lifefs.core 'Transcript and SourceKind' { #runtime }
+  lifefs.slack-huddle.huddle-parser -> lifefs.core 'Transcript and SourceKind'
   lifefs.slack-huddle -> lifefs.core 'kind named by SourceKind; builds Transcript' { #runtime }
 }
 

@@ -30,7 +30,7 @@ model {
     }
   }
 
-  lifefs.meet.meet-parser -> lifefs.core 'Transcript and SourceKind' { #runtime }
+  lifefs.meet.meet-parser -> lifefs.core 'Transcript and SourceKind'
   lifefs.meet -> lifefs.core 'kind named by SourceKind; builds Transcript' { #runtime }
 }
 
