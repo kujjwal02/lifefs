@@ -5,6 +5,8 @@ pub(crate) mod debug_journey;
 pub(crate) mod debug_timeline;
 pub(crate) mod import_mc;
 pub(crate) mod jobs;
+pub(crate) mod meetings;
+pub(crate) mod observations_stats;
 pub(crate) mod retry;
 pub(crate) mod search;
 pub(crate) mod secrets_init_key;
