@@ -1,0 +1,97 @@
+# Desktop app
+
+`apps/desktop` is the menu bar app. It holds two workspace members: `@lifefs/desktop`, the React
+pages, and `src-tauri` (package `lifefs-desktop`), the Tauri shell. The app has no Dock icon
+until a normal window opens, and closing the last one returns it to the menu bar.
+
+<ArchitectureView viewId="desktop" />
+
+## The tray popover
+
+A click on the menu bar icon opens the popover under it. It has three sections and a footer:
+
+| Section | Shows |
+|---|---|
+| Now | The live call, how long it has run, its caption lines and a Stop button |
+| Sources | Each source with its health: Healthy, Degraded, Sign in needed or Paused |
+| Last notes | The last five meetings: Note ready, Writing note, Too short for a note, or Summary failed with Retry |
+| Footer | Notes opens the notes folder, Inspector the dev inspector, Settings the Settings window |
+
+The popover holds no state of its own. Every row is a server reply, read again every 5 s while
+the popover is open. When the server cannot answer, one notice replaces the sections and says
+how to recover.
+
+A right-click opens the menu: Pause all sources, Settings…, Inspector, Install update when one
+is ready, and Quit. An Option-click or ⌥⌘I opens the inspector. ⌘, opens Settings.
+
+The icon shows a record dot while a call is live. The Rust side polls the server every 10 s for
+this, for the pause item's label, and for notes to announce.
+
+## Settings
+
+| Pane | Setting | Stored in |
+|---|---|---|
+| General | Appearance: System, Light or Dark | `settings.json` in the app's data folder |
+| General | Open at login | A macOS login item (`LaunchAgent`) |
+| General | Notify when a note is ready | `settings.json` |
+| Sources | Pause or resume each source | The server |
+| Sources | Notes folder | The server settings, `notes.folder` |
+| Sources | File names | Fixed: `YYYY/MM/yyyy-mm-dd-hhmm-<title>.md` |
+
+Appearance applies to every window at once. System removes `data-theme`, so the tokens follow
+macOS as it changes. The native messaging host reads the same `settings.json`, so the extension
+matches.
+
+## Notifications
+
+When a note is written or its summary fails, the app posts a macOS notification. A click opens
+the popover with that note's row marked. Clicks route only from the signed app bundle; a
+`cargo tauri dev` run shows the notification without click routing.
+
+## Updates
+
+A release build checks for an update every hour and downloads it. It installs at quit, or from
+the menu. While a call is live it refuses to install and says why in a notification.
+
+## Uploads
+
+The outbox drainer sends claimed rows to `PUT /observations/{source}/{external_id}`. A stored or
+unchanged row is marked sent. A conflict, an invalid row or any other final 4xx (such as 400, 404 or
+413) is marked rejected with the reason, so one bad row never blocks the queue. A 408 or 429 is
+retried. A transport failure releases the unsent rows and backs off from 1 s, doubling to 60 s. A
+refused token waits 60 s for a new one.
+
+## Launch modes
+
+| Launch | What runs |
+|---|---|
+| No arguments | The menu bar app. A second launch opens the popover in the first |
+| `--settings general` or `--settings sources` | In a running app, opens Settings on that pane |
+| A `chrome-extension://` origin | Reserved for the native messaging host. This build exits with an error |
+| `write-bindings <path>` | Writes the TypeScript command bindings and exits |
+
+## First run
+
+1. Start the server and store a device token in the Keychain.
+2. Open lifefs. The menu bar icon appears; the app has no Dock icon.
+3. Click the icon. Without a token the popover shows Reconnect.
+4. Open Settings with ⌘, and pick the notes folder.
+
+A settings file that does not parse is kept as `settings.json.unreadable` next to it, and the app
+starts on defaults.
+
+## Uninstall
+
+1. Quit lifefs from the right-click menu.
+2. Turn off Open at login first, or delete the lifefs plist in `~/Library/LaunchAgents`.
+3. Delete `~/Library/Application Support/<browser>/NativeMessagingHosts/app.lifefs.host.json`.
+4. Move `lifefs.app` to the Bin.
+
+The data dir and the notes folder stay. Delete them by hand to remove every note.
+
+## Known limits
+
+- Host mode is a stub: a browser launch exits with an error.
+- The outbox drainer runs against an empty outbox until the outbox crate is wired in.
+- Debug builds do not install the native messaging manifest.
+- The notes folder is a path on the Mac. A server on another machine cannot write there.
