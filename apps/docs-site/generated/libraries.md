@@ -47,7 +47,7 @@ members that use it. `just check-arch` writes this page from `cargo metadata` an
 | `toml` | 1.2.1+spec-1.1.0 | MIT OR Apache-2.0 | `lifefs-huddle-captions`, `lifefs-import-mc`, `lifefs-server`, `lifefs-settings` |
 | `tracing` | 0.1.44 | MIT | `lifefs-agents`, `lifefs-cli`, `lifefs-extraction`, `lifefs-huddle-captions`, `lifefs-native-host`, `lifefs-server`, `lifefs-telemetry` |
 | `tracing-subscriber` | 0.3.23 | MIT | `lifefs-huddle-captions`, `lifefs-telemetry` |
-| `ts-rs` | 12.0.1 | MIT | `lifefs-native-host` |
+| `ts-rs` | 12.0.1 | MIT | `lifefs-native-host`, `lifefs-source-meet` |
 | `url` | 2.5.8 | MIT OR Apache-2.0 | `lifefs-cli`, `lifefs-import-mc`, `lifefs-server`, `lifefs-settings`, `lifefs-source-google-calendar` |
 | `utoipa` | 6.0.0 | MIT OR Apache-2.0 | `lifefs-server` |
 | `utoipa-axum` | 0.3.0 | MIT OR Apache-2.0 | `lifefs-server` |
@@ -60,20 +60,16 @@ members that use it. `just check-arch` writes this page from `cargo metadata` an
 |---|---|---|---|
 | `@ast-grep/cli` | 0.51.3 | MIT | `lifefs` |
 | `@biomejs/biome` | 2.6.8 | MIT OR Apache-2.0 | `lifefs` |
-| `@bufbuild/protobuf` | 2.17.0 | (Apache-2.0 AND BSD-3-Clause) | `@lifefs/extension` |
 | `@eslint/js` | 9.39.5 | MIT | `lifefs` |
 | `@fontsource-variable/newsreader` | 5.3.0 | OFL-1.1 | `@lifefs/docs-site` |
 | `@react-router/dev` | 8.5.1 | MIT | `@lifefs/docs-site` |
-| `@tabler/icons-react` | 3.52.0 | MIT | `@lifefs/docs-site`, `@lifefs/extension`, `@lifefs/ui` |
-| `@tailwindcss/node` | 4.3.5 | MIT | `@lifefs/extension` |
-| `@tailwindcss/oxide` | 4.3.5 | MIT | `@lifefs/extension` |
+| `@tabler/icons-react` | 3.52.0 | MIT | `@lifefs/docs-site`, `@lifefs/ui` |
 | `@tailwindcss/vite` | 4.3.5 | MIT | `@lifefs/docs-site` |
 | `@types/bun` | 1.4.4 | MIT | `@lifefs/extension`, `lifefs` |
-| `@types/chrome` | 0.3.7 | MIT | `@lifefs/extension` |
 | `@types/mdast` | 4.0.4 | MIT | `@lifefs/docs-site` |
 | `@types/mdx` | 2.0.14 | MIT | `@lifefs/docs-site` |
-| `@types/react` | 19.3.0 | MIT | `@lifefs/docs-site`, `@lifefs/extension`, `@lifefs/ui` |
-| `@types/react-dom` | 19.3.0 | MIT | `@lifefs/docs-site`, `@lifefs/extension`, `@lifefs/ui` |
+| `@types/react` | 19.3.0 | MIT | `@lifefs/docs-site`, `@lifefs/ui` |
+| `@types/react-dom` | 19.3.0 | MIT | `@lifefs/docs-site`, `@lifefs/ui` |
 | `class-variance-authority` | 0.7.1 | Apache-2.0 | `@lifefs/ui` |
 | `clsx` | 2.1.1 | MIT | `@lifefs/ui` |
 | `elkjs` | 0.12.1 | EPL-2.0 OR GPL-3.0-or-later | `@lifefs/docs-site` |
@@ -92,11 +88,11 @@ members that use it. `just check-arch` writes this page from `cargo metadata` an
 | `openapi-fetch` | 0.17.0 | MIT | `@lifefs/api-client` |
 | `openapi-typescript` | 7.13.0 | MIT | `@lifefs/api-client` |
 | `radix-ui` | 1.8.1 | MIT | `@lifefs/ui` |
-| `react` | 19.3.1 | MIT | `@lifefs/docs-site`, `@lifefs/extension`, `@lifefs/ui` |
-| `react-dom` | 19.3.1 | MIT | `@lifefs/docs-site`, `@lifefs/extension`, `@lifefs/ui` |
+| `react` | 19.3.1 | MIT | `@lifefs/docs-site`, `@lifefs/ui` |
+| `react-dom` | 19.3.1 | MIT | `@lifefs/docs-site`, `@lifefs/ui` |
 | `react-router` | 8.5.1 | MIT | `@lifefs/docs-site` |
 | `tailwind-merge` | 3.7.0 | MIT | `@lifefs/ui` |
-| `tailwindcss` | 4.3.5 | MIT | `@lifefs/docs-site`, `@lifefs/extension`, `@lifefs/ui` |
+| `tailwindcss` | 4.3.5 | MIT | `@lifefs/docs-site`, `@lifefs/ui` |
 | `typescript` | 5.9.3 | Apache-2.0 | `@lifefs/docs-site`, `@lifefs/extension`, `lifefs` |
 | `typescript-eslint` | 8.73.0 | MIT | `lifefs` |
 | `vite` | 8.3.8 | MIT | `@lifefs/docs-site` |
