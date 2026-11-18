@@ -1,0 +1,30 @@
+# Outbox
+
+`crates/outbox` (package `lifefs-outbox`) is the desktop app's queue of observations that wait
+for upload. A producer calls `enqueue`. The row is committed to the SQLite file before `enqueue`
+returns, and only then does the producer get its ack (decision 8).
+
+<ArchitectureView viewId="outbox" />
+
+## Row lifecycle
+
+`OutboxEntry` is one enum with a pure `step`.
+
+| State | Event | Next state |
+|---|---|---|
+| `Pending` | `Claimed` | `Sending` |
+| `Sending` | `Delivered` | `Sent` |
+| `Sending` | `Refused { reason }` | `Rejected { reason }` |
+| `Sending` | `TransportFailed` or `Restarted` | `Pending` |
+
+Every other pair is an `InvalidTransition` error and changes nothing.
+
+## The file
+
+- One row per observation, unique on source and `external_id`. A producer that resends after a
+  reconnect gets the first row's id and no second row.
+- WAL mode and `synchronous = FULL`, so a commit survives power loss.
+- The native messaging host and the drainer open the same file from two processes. Every write
+  takes the lock at `BEGIN`, and waits up to 5 s for it.
+- `open` never moves `Sending` rows back. The drainer calls `requeue_interrupted` once at start.
+- Sent and rejected rows stay. The file is a ledger of what left the machine.

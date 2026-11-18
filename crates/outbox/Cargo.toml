@@ -1,0 +1,18 @@
+[package]
+name = "lifefs-outbox"
+description = "SQLite outbox: observations wait here, committed to disk, until the drainer uploads them"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+jiff = { workspace = true }
+lifefs-core = { path = "../core" }
+rusqlite = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[lints]
+workspace = true
