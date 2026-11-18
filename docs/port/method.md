@@ -152,7 +152,7 @@ meeting, and the handoff lists any behaviour change on purpose.
 ## Parity oracle
 
 Purpose: check features once, in bulk, against months of real calls. It is a cutover check tool.
-It follows the shadow stages in `cutover-plan.md`.
+It follows the import stages in `cutover.md`.
 
 ### Inputs
 
