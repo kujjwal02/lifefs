@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO meeting_inputs (meeting_id, input_revision, observation_id)\n         SELECT $1, $2, o.id\n         FROM call_sessions s\n         JOIN observations o ON o.source_id = s.source_kind AND o.stream_key = s.stream_key\n         WHERE s.call_id = $3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int8",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c21b50aae31011c4a39cadf2c9387e1065a7de5627c04c5b65d688ed217551ba"
+}

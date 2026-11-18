@@ -1,12 +1,14 @@
-//! The Postgres layer: observations, meetings, jobs with fenced leases, API tokens and
-//! full-text search. The migrations also hold the settings, secrets and import tables. The
-//! `SettingsRepository` impl lives in this crate; each importer writes through [`import`].
+//! The Postgres layer: observations, the call book, meetings, jobs with fenced leases, source
+//! connections, API tokens and full-text search. The migrations also hold the settings, secrets
+//! and import tables. The `SettingsRepository` impl lives in this crate; each importer writes
+//! through [`import`].
 //!
 //! Every query is checked against the schema at compile time (`sqlx::query!`, offline cache in
 //! `.sqlx/`). Times cross this crate's edge as `jiff::Timestamp` and are stored as `timestamptz`
 //! in UTC. Error messages never hold stored content.
 
 mod access;
+mod calls;
 mod clock;
 mod error;
 pub mod import;
@@ -14,6 +16,7 @@ mod jobs;
 mod journey;
 mod meetings;
 mod observations;
+mod reader_state;
 mod search;
 mod settings;
 mod sources;
@@ -27,11 +30,15 @@ use sqlx::postgres::PgPoolOptions;
 pub use access::{
     ActiveToken, IssuedToken, NewToken, Revocation, TokenGrant, TokenListing, TokenStatus,
 };
+pub use calls::{
+    CallId, CallIntake, CallLine, CallRecord, CallTransitionRecord, NoteProgress, RecentCall,
+};
 pub use error::{Error, Result};
 pub use jobs::{ControlEvent, JobChange, JobFilter, JobLease, JobSummary, JobTransition};
 pub use journey::{JobJourney, Journey, JourneySubject, MeetingRecord, SourceObservations};
 pub use meetings::NewMeeting;
 pub use observations::{NewObservation, ObservationWrite};
+pub use reader_state::ObservationStats;
 pub use search::{SearchHit, SearchQuery, SearchTarget};
 pub use sources::StoredObservation;
 pub use token::{MintError, MintedToken, SecretHash, TOKEN_PREFIX};

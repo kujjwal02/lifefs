@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH streams AS (\n                 SELECT count(*) AS line_count,\n                        max(substring(external_id FROM ':([0-9]+)$')::bigint) AS last_seq\n                 FROM observations WHERE source_id = $1\n                 GROUP BY stream_key HAVING min(observed_at) >= $2)\n               SELECT COALESCE(sum(line_count), 0)::bigint AS \"count!\",\n                      COALESCE(sum(last_seq), 0)::bigint AS \"last_seq!\"\n               FROM streams",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "last_seq!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "7726b0137d35d99ff04ffceeb53cf7412175e39b4039556023c9da7d87e768cb"
+}
