@@ -48,6 +48,7 @@ pub struct ReaderState {
     pub last_seen_at: Timestamp,
 }
 
+#[cfg(target_os = "macos")]
 impl ReaderState {
     #[must_use]
     pub(crate) fn new(huddle_id: HuddleId, channel: String, seen_at: Timestamp) -> Self {

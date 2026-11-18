@@ -6,13 +6,10 @@
 //! restart. The reader then continues the same huddle with the next seq and skips the lines
 //! Slack still shows that the outbox already took.
 
+#[cfg(target_os = "macos")]
 mod emitter;
-// Only the macOS reader drives the lifecycle and the tracker. Neither needs macOS, so a Windows
-// reader can use both.
-#[cfg_attr(
-    not(target_os = "macos"),
-    expect(dead_code, reason = "only the macOS reader drives the lifecycle")
-)]
+// Only the macOS reader drives the lifecycle and the tracker, so other systems do not build them.
+#[cfg(target_os = "macos")]
 mod lifecycle;
 pub mod line;
 #[cfg(target_os = "macos")]
@@ -20,10 +17,7 @@ mod mac;
 pub mod outbox;
 pub mod profile;
 pub mod state;
-#[cfg_attr(
-    not(target_os = "macos"),
-    expect(dead_code, reason = "only the macOS reader feeds the tracker")
-)]
+#[cfg(target_os = "macos")]
 mod tracker;
 
 use std::path::PathBuf;
