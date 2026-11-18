@@ -3,7 +3,6 @@
 //! banner showed: Focus and the user's settings decide that.
 
 #[cfg(target_os = "macos")]
-#[allow(unsafe_code)]
 mod mac;
 
 use std::time::Duration;
@@ -71,11 +70,14 @@ pub fn take_clicks(app: &tauri::AppHandle) -> Clicks {
     }
 }
 
-/// The next clicked meeting id. Never returns once the native center is gone.
+/// The next clicked meeting id. A click target that is no meeting id is skipped. Never returns
+/// once the native center is gone.
 pub async fn next_click(clicks: &mut Clicks) -> String {
     if let Some(receiver) = clicks {
-        if let Some(meeting_id) = receiver.recv().await {
-            return meeting_id;
+        while let Some(target) = receiver.recv().await {
+            if is_meeting_id(&target) {
+                return target;
+            }
         }
         *clicks = None;
     }
@@ -111,7 +113,7 @@ pub async fn send(app: &tauri::AppHandle, alert: NoteAlert) -> Result<(), Notify
     validate(&alert)?;
     #[cfg(target_os = "macos")]
     let submitted = if mac::is_available(app) {
-        mac::send(alert).await
+        mac::send(app, alert).await
     } else {
         fallback(app, alert).await
     };

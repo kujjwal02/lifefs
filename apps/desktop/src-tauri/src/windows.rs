@@ -282,11 +282,7 @@ fn set_dock_icon(app: &AppHandle, is_shown: bool) {
 /// it the popover takes no keys and never sees the click elsewhere that closes it.
 #[cfg(target_os = "macos")]
 fn activate(app: &AppHandle) {
-    let ran = app.run_on_main_thread(|| {
-        if let Some(main_thread) = objc2::MainThreadMarker::new() {
-            objc2_app_kit::NSApplication::sharedApplication(main_thread).activate();
-        }
-    });
+    let ran = app.run_on_main_thread(lifefs_desktop_macos::activate_app);
     if ran.is_err() {
         crate::log::debug(
             "window.activate_failed",

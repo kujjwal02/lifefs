@@ -105,8 +105,7 @@ fn on_icon_event(app: &AppHandle, event: &TrayIconEvent) {
 
 #[cfg(target_os = "macos")]
 fn is_option_held() -> bool {
-    use objc2_app_kit::{NSEvent, NSEventModifierFlags};
-    NSEvent::modifierFlags_class().contains(NSEventModifierFlags::Option)
+    lifefs_desktop_macos::is_option_held()
 }
 
 #[cfg(not(target_os = "macos"))]

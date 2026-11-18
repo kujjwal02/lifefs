@@ -1,0 +1,52 @@
+[package]
+name = "lifefs-desktop-macos"
+description = "The desktop app's AppKit and UserNotifications calls, the only unsafe code it links"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = { workspace = true }
+objc2 = { workspace = true }
+objc2-app-kit = { workspace = true, features = ["NSApplication", "NSEvent", "NSResponder"] }
+objc2-foundation = { workspace = true, features = [
+  "NSBundle",
+  "NSDictionary",
+  "NSError",
+  "NSString",
+] }
+objc2-user-notifications = { workspace = true, features = [
+  "UNNotification",
+  "UNNotificationContent",
+  "UNNotificationRequest",
+  "UNNotificationResponse",
+  "UNNotificationSound",
+  "UNNotificationTrigger",
+  "UNUserNotificationCenter",
+  "UNNotificationSettings",
+  "block2",
+] }
+tokio = { workspace = true }
+tracing = { workspace = true }
+uuid = { workspace = true }
+
+# The workspace forbids unsafe code, and `forbid` cannot be lifted below it. This crate restates
+# the workspace lints with `deny`, so its crate root can allow unsafe code for the Objective-C calls.
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+dbg_macro = "deny"
+print_stdout = "deny"
+wildcard_enum_match_arm = "deny"
+let_underscore_must_use = "deny"
+indexing_slicing = "deny"
+too_many_lines = "warn"
+cognitive_complexity = "warn"

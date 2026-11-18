@@ -1,0 +1,22 @@
+model {
+  extend lifefs {
+    desktop-macos = module 'desktop-macos' {
+      #crate
+      technology 'Rust, objc2'
+      description 'The desktop app calls into AppKit and UserNotifications through here: the notification click delegate, alert submission, app activation and the ⌥ key state. It is the only crate the app links that allows unsafe code, so the app crate stays free of it. Empty on other OSes.'
+      summary 'macOS calls for the desktop app'
+      metadata { cargo 'lifefs-desktop-macos' }
+    }
+  }
+
+  lifefs.check -> lifefs.desktop-macos 'clippy, cargo deny' { #runtime }
+}
+
+views {
+  view desktop-macos of lifefs.desktop-macos {
+    title 'desktop-macos'
+    description 'The macOS adapter the desktop app links.'
+    include *
+    autoLayout LeftRight
+  }
+}
