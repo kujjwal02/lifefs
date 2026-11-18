@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 /// `lifefs_native_host`.
 pub const HOST_NAME: &str = "app.lifefs.host";
 /// The only origin allowed to start the host. The `key` in the extension's manifest pins the id.
-pub const EXTENSION_ORIGIN: &str = "chrome-extension://pbpjeihgfeefjehjnjknnefomhkblcfk/";
+pub const EXTENSION_ORIGIN: &str = "chrome-extension://cgificjpdmkmkalgdmikmpfncgmgcflm/";
 
 const MANIFEST_FILE_NAME: &str = "app.lifefs.host.json";
 
