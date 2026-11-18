@@ -1,0 +1,33 @@
+[package]
+name = "lifefs-meetings"
+description = "The meeting pipeline: transcribe, calendar match, extract and render steps over stored observations"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+directories = { workspace = true }
+jiff = { workspace = true }
+lifefs-agents = { path = "../../agents" }
+lifefs-core = { path = "../../core" }
+lifefs-extraction = { path = "../extraction" }
+lifefs-projector = { path = "../../projector" }
+lifefs-settings = { path = "../../settings" }
+lifefs-source-google-calendar = { path = "../../sources/google-calendar" }
+lifefs-source-meet = { path = "../../sources/meet" }
+lifefs-source-slack-huddle = { path = "../../sources/slack-huddle" }
+lifefs-store = { path = "../../store" }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+anyhow = { workspace = true }
+clap = { workspace = true }
+
+[lints]
+workspace = true

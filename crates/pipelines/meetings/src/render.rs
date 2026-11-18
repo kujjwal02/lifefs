@@ -1,0 +1,224 @@
+//! `RenderNote`: the projector's plan, the pending hash stored, the lease confirmed, then the
+//! write. A note with no standing extraction is written partial (decision 18).
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
+
+use jiff::Timestamp;
+use jiff::tz::TimeZone;
+use lifefs_core::{FailureKind, InputRevision, MeetingId, PipelineVersion, StepFailure};
+use lifefs_extraction::StoredOutcome;
+use lifefs_projector::{
+    EditPolicy, Extraction, NoteModel, NoteOwnership, NotePlan, OwnershipUpdate, ProjectorError,
+    TranscriptionSource, WriteOutcome, WriteScope, plan_note,
+};
+use lifefs_settings::Settings;
+use lifefs_store::{NewNoteWrite, NoteStatus, NoteWriteOutcome, Store};
+
+use crate::extract::complete_extraction;
+use crate::fault::StepFault;
+use crate::{LeaseCheck, StepSettings, note_model, transcribe};
+
+/// What a render wrote.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct RenderReport {
+    pub status: NoteStatus,
+    pub outcome: NoteWriteOutcome,
+    pub bytes_written: u64,
+}
+
+pub(crate) async fn run<L: LeaseCheck>(
+    store: &Store,
+    pipeline_version: &PipelineVersion,
+    meeting: MeetingId,
+    revision: InputRevision,
+    step_settings: &StepSettings,
+    lease: &L,
+) -> Result<RenderReport, StepFault> {
+    if !step_settings.notes_folder.is_absolute() {
+        return Err(StepFault::needs_user(
+            "notes.folder must be an absolute path".to_owned(),
+        ));
+    }
+    let model = note(store, meeting, revision, &step_settings.settings).await?;
+    let status = match model.extraction {
+        Extraction::Complete { .. } => NoteStatus::Complete,
+        Extraction::Partial => NoteStatus::Partial,
+    };
+    let ownership = ownership(store, meeting).await?;
+    let plan = plan_note(
+        &step_settings.notes_folder,
+        &model,
+        &ownership,
+        WriteScope::WholeNote,
+        EditPolicy::Keep,
+        Timestamp::now(),
+    )
+    .map_err(|error| projector_fault(&error))?;
+    let note_path = path_text(plan.note_path())?;
+    if let Some(note_sha256) = plan.pending_note_sha256() {
+        store
+            .add_pending_note_sha256(meeting, &note_path, note_sha256)
+            .await
+            .map_err(|error| StepFault::store(&error))?;
+    }
+    lease.confirm().await.map_err(|lost| StepFault {
+        failure: StepFailure::Transient,
+        error_text: lost.to_string(),
+    })?;
+    let on_disk = commit(plan)?;
+    store
+        .record_note_write(&NewNoteWrite {
+            meeting,
+            input_revision: revision,
+            note_path,
+            note_sha256: on_disk.note_sha256,
+            section_sha256s: on_disk.section_sha256s,
+            status,
+            outcome: on_disk.outcome,
+            bytes_written: on_disk.bytes_written,
+            pipeline_version: pipeline_version.clone(),
+        })
+        .await
+        .map_err(|error| StepFault::store(&error))?;
+    let report = RenderReport {
+        status,
+        outcome: on_disk.outcome,
+        bytes_written: on_disk.bytes_written,
+    };
+    log_rendered(report);
+    Ok(report)
+}
+
+struct NoteOnDisk {
+    outcome: NoteWriteOutcome,
+    bytes_written: u64,
+    note_sha256: String,
+    section_sha256s: BTreeMap<String, String>,
+}
+
+/// Writes the planned note and returns what to record.
+fn commit(plan: NotePlan) -> Result<NoteOnDisk, StepFault> {
+    let projection = plan.commit().map_err(|error| projector_fault(&error))?;
+    let outcome = match projection.outcome {
+        WriteOutcome::Created => NoteWriteOutcome::Created,
+        WriteOutcome::Updated => NoteWriteOutcome::Updated,
+        WriteOutcome::Unchanged => NoteWriteOutcome::Unchanged,
+    };
+    let bytes_written = match outcome {
+        NoteWriteOutcome::Unchanged => 0,
+        NoteWriteOutcome::Created | NoteWriteOutcome::Updated => {
+            std::fs::metadata(&projection.note_path)
+                .map_err(|error| {
+                    StepFault::of_kind(
+                        FailureKind::Transient,
+                        format!("reading the written note's size: {error}"),
+                    )
+                })?
+                .len()
+        }
+    };
+    let OwnershipUpdate::WholeNote {
+        note_sha256,
+        section_sha256s,
+    } = projection.ownership_update
+    else {
+        return Err(StepFault::needs_code_fix(
+            "a whole-note write returned a one-section update".to_owned(),
+        ));
+    };
+    Ok(NoteOnDisk {
+        outcome,
+        bytes_written,
+        note_sha256,
+        section_sha256s,
+    })
+}
+
+async fn note(
+    store: &Store,
+    meeting: MeetingId,
+    revision: InputRevision,
+    settings: &Settings,
+) -> Result<NoteModel, StepFault> {
+    let kept = transcribe::kept(store, meeting, revision).await?;
+    let calendar = store
+        .calendar_match(meeting, revision)
+        .await
+        .map_err(|error| StepFault::store(&error))?;
+    let extraction = match complete_extraction(store, meeting, &kept.sha256).await? {
+        Some(stored) => match stored.outcome {
+            StoredOutcome::Complete(extraction) => Extraction::Complete {
+                notes: note_model::extracted_notes(extraction.notes),
+                provider_label: format!("{}/{}", stored.runner, stored.model),
+            },
+            StoredOutcome::Partial { .. } | StoredOutcome::Empty => Extraction::Partial,
+        },
+        None => Extraction::Partial,
+    };
+    let time_zone = match settings.time_zone.as_deref() {
+        Some(name) => TimeZone::get(name)
+            .map_err(|error| StepFault::needs_user(format!("time_zone: {error}")))?,
+        None => TimeZone::system(),
+    };
+    Ok(NoteModel {
+        meeting_id: meeting,
+        legacy_meeting_id: None,
+        transcript: kept.transcript,
+        calendar_match: note_model::calendar_match(calendar),
+        extraction,
+        my_name: settings.my_name.clone(),
+        time_zone,
+        recording: None,
+        transcription: TranscriptionSource::Captions,
+    })
+}
+
+async fn ownership(store: &Store, meeting: MeetingId) -> Result<NoteOwnership, StepFault> {
+    let stored = store
+        .note_projection(meeting)
+        .await
+        .map_err(|error| StepFault::store(&error))?;
+    Ok(match stored {
+        Some(stored) => NoteOwnership {
+            note_path: Some(PathBuf::from(stored.note_path)),
+            known_note_sha256s: stored
+                .known_note_sha256s
+                .into_iter()
+                .collect::<BTreeSet<_>>(),
+            section_sha256s: stored.section_sha256s,
+        },
+        None => NoteOwnership::default(),
+    })
+}
+
+fn path_text(path: &std::path::Path) -> Result<String, StepFault> {
+    path.to_str()
+        .map(str::to_owned)
+        .ok_or_else(|| StepFault::needs_user("the note path is not valid UTF-8".to_owned()))
+}
+
+/// An edit inside a marked section waits for the user; a failed read or write may pass.
+fn projector_fault(error: &ProjectorError) -> StepFault {
+    let kind = match error {
+        ProjectorError::NoteEdited { .. } | ProjectorError::NoteNameTaken { .. } => {
+            FailureKind::NeedsUser
+        }
+        ProjectorError::ReadNote { .. } | ProjectorError::WriteNote { .. } => {
+            FailureKind::Transient
+        }
+        ProjectorError::Template(_)
+        | ProjectorError::Frontmatter(_)
+        | ProjectorError::TemplateMarkers(_) => FailureKind::NeedsCodeFix,
+    };
+    StepFault::of_kind(kind, error.to_string())
+}
+
+fn log_rendered(report: RenderReport) {
+    tracing::info!(
+        pipeline.outcome = report.outcome.as_str(),
+        note.status = report.status.as_str(),
+        note.bytes_written = report.bytes_written,
+        "note rendered"
+    );
+}

@@ -1,0 +1,252 @@
+//! Layer 2 records the meeting pipeline derives per input revision: the parsed transcript and
+//! the calendar match. Each is rebuilt from observations by running its step again.
+
+use lifefs_core::{InputRevision, MeetingId, ObservationId, PipelineVersion};
+
+use crate::{Error, Result, Store};
+
+/// Whether a transcript is long enough for a note.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TranscriptVerdict {
+    Kept,
+    /// Under 3 segments, or a huddle under 120 s. The call ends with no note.
+    TooShort,
+}
+
+impl TranscriptVerdict {
+    const fn as_str(self) -> &'static str {
+        match self {
+            Self::Kept => "kept",
+            Self::TooShort => "too_short",
+        }
+    }
+
+    fn parse(stored: &str) -> Result<Self> {
+        match stored {
+            "kept" => Ok(Self::Kept),
+            "too_short" => Ok(Self::TooShort),
+            _ => Err(Error::Corrupt { field: "verdict" }),
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct NewTranscript {
+    pub meeting: MeetingId,
+    pub input_revision: InputRevision,
+    pub pipeline_version: PipelineVersion,
+    pub verdict: TranscriptVerdict,
+    pub segment_count: u32,
+    pub duration_ms: i64,
+    pub transcript_sha256: [u8; 32],
+    /// A `lifefs_core::Transcript` as JSON.
+    pub transcript: serde_json::Value,
+}
+
+#[derive(Debug, Clone)]
+pub struct StoredTranscript {
+    pub verdict: TranscriptVerdict,
+    pub transcript_sha256: Vec<u8>,
+    pub transcript: serde_json::Value,
+}
+
+/// Why no calendar event matched.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoMatchReason {
+    Huddle,
+    NoAccount,
+    NoOverlappingEvent,
+}
+
+impl NoMatchReason {
+    const fn as_str(self) -> &'static str {
+        match self {
+            Self::Huddle => "huddle",
+            Self::NoAccount => "no_account",
+            Self::NoOverlappingEvent => "no_overlapping_event",
+        }
+    }
+}
+
+/// The stored outcome of a calendar match.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CalendarMatchRecord {
+    Matched {
+        event_observation: ObservationId,
+        title: Option<String>,
+        invited_names: Vec<String>,
+    },
+    Unmatched(NoMatchReason),
+}
+
+impl Store {
+    /// Records the transcript of one input revision. A rerun on the same revision replaces it.
+    ///
+    /// # Errors
+    /// [`Error::Database`], for one when the revision has no input.
+    pub async fn put_transcript(&self, new: &NewTranscript) -> Result<()> {
+        sqlx::query!(
+            "INSERT INTO meeting_transcripts (meeting_id, input_revision, pipeline_version,
+                                              verdict, segment_count, duration_ms,
+                                              transcript_sha256, transcript)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+             ON CONFLICT (meeting_id, input_revision) DO UPDATE SET
+               pipeline_version = EXCLUDED.pipeline_version, verdict = EXCLUDED.verdict,
+               segment_count = EXCLUDED.segment_count, duration_ms = EXCLUDED.duration_ms,
+               transcript_sha256 = EXCLUDED.transcript_sha256,
+               transcript = EXCLUDED.transcript, made_at = now()",
+            new.meeting.as_uuid(),
+            new.input_revision.as_i64(),
+            new.pipeline_version.as_str(),
+            new.verdict.as_str(),
+            i32::try_from(new.segment_count).unwrap_or(i32::MAX),
+            new.duration_ms,
+            new.transcript_sha256.as_slice(),
+            new.transcript,
+        )
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// The transcript of one input revision, if its step ran.
+    ///
+    /// # Errors
+    /// [`Error::Database`] or [`Error::Corrupt`].
+    pub async fn transcript(
+        &self,
+        meeting: MeetingId,
+        revision: InputRevision,
+    ) -> Result<Option<StoredTranscript>> {
+        let row = sqlx::query!(
+            "SELECT verdict, transcript_sha256, transcript FROM meeting_transcripts
+             WHERE meeting_id = $1 AND input_revision = $2",
+            meeting.as_uuid(),
+            revision.as_i64(),
+        )
+        .fetch_optional(&self.pool)
+        .await?;
+        row.map(|row| {
+            Ok(StoredTranscript {
+                verdict: TranscriptVerdict::parse(&row.verdict)?,
+                transcript_sha256: row.transcript_sha256,
+                transcript: row.transcript,
+            })
+        })
+        .transpose()
+    }
+
+    /// The transcript hash of one input revision, if its step ran.
+    ///
+    /// # Errors
+    /// [`Error::Database`].
+    pub async fn transcript_sha256(
+        &self,
+        meeting: MeetingId,
+        revision: InputRevision,
+    ) -> Result<Option<Vec<u8>>> {
+        Ok(sqlx::query_scalar!(
+            "SELECT transcript_sha256 FROM meeting_transcripts
+             WHERE meeting_id = $1 AND input_revision = $2",
+            meeting.as_uuid(),
+            revision.as_i64(),
+        )
+        .fetch_optional(&self.pool)
+        .await?)
+    }
+
+    /// Records the calendar match of one input revision. A rerun replaces it.
+    ///
+    /// # Errors
+    /// [`Error::Database`].
+    pub async fn put_calendar_match(
+        &self,
+        meeting: MeetingId,
+        revision: InputRevision,
+        record: &CalendarMatchRecord,
+    ) -> Result<()> {
+        let (verdict, reason, event, title, invited) = match record {
+            CalendarMatchRecord::Matched {
+                event_observation,
+                title,
+                invited_names,
+            } => (
+                "matched",
+                None,
+                Some(event_observation.as_uuid()),
+                title.as_deref(),
+                serde_json::to_value(invited_names)?,
+            ),
+            CalendarMatchRecord::Unmatched(reason) => (
+                "unmatched",
+                Some(reason.as_str()),
+                None,
+                None,
+                serde_json::Value::Array(Vec::new()),
+            ),
+        };
+        sqlx::query!(
+            "INSERT INTO meeting_calendar_matches (meeting_id, input_revision, verdict, no_match_reason,
+                                           event_observation_id, event_title, invited_names)
+             VALUES ($1, $2, $3, $4, $5, $6, $7)
+             ON CONFLICT (meeting_id, input_revision) DO UPDATE SET
+               verdict = EXCLUDED.verdict, no_match_reason = EXCLUDED.no_match_reason,
+               event_observation_id = EXCLUDED.event_observation_id,
+               event_title = EXCLUDED.event_title, invited_names = EXCLUDED.invited_names,
+               made_at = now()",
+            meeting.as_uuid(),
+            revision.as_i64(),
+            verdict,
+            reason,
+            event,
+            title,
+            invited,
+        )
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// The calendar match of one input revision, if its step ran.
+    ///
+    /// # Errors
+    /// [`Error::Database`] or [`Error::Corrupt`].
+    pub async fn calendar_match(
+        &self,
+        meeting: MeetingId,
+        revision: InputRevision,
+    ) -> Result<Option<CalendarMatchRecord>> {
+        let row = sqlx::query!(
+            "SELECT verdict, no_match_reason, event_observation_id, event_title, invited_names
+             FROM meeting_calendar_matches WHERE meeting_id = $1 AND input_revision = $2",
+            meeting.as_uuid(),
+            revision.as_i64(),
+        )
+        .fetch_optional(&self.pool)
+        .await?;
+        let Some(row) = row else {
+            return Ok(None);
+        };
+        let record = match (row.verdict.as_str(), row.event_observation_id) {
+            ("matched", Some(event)) => CalendarMatchRecord::Matched {
+                event_observation: ObservationId::from_uuid(event),
+                title: row.event_title,
+                invited_names: serde_json::from_value(row.invited_names)?,
+            },
+            ("unmatched", None) => {
+                CalendarMatchRecord::Unmatched(match row.no_match_reason.as_deref() {
+                    Some("huddle") => NoMatchReason::Huddle,
+                    Some("no_account") => NoMatchReason::NoAccount,
+                    Some("no_overlapping_event") => NoMatchReason::NoOverlappingEvent,
+                    _ => {
+                        return Err(Error::Corrupt {
+                            field: "no_match_reason",
+                        });
+                    }
+                })
+            }
+            _ => return Err(Error::Corrupt { field: "verdict" }),
+        };
+        Ok(Some(record))
+    }
+}

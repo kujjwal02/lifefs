@@ -1,6 +1,7 @@
 //! The lifefs API server: bearer tokens with scopes, the observation upload and the call book,
-//! call and source reads, search, `/health`, the `OpenAPI` document, the idle call sweeper and
-//! the job worker. Storage is behind [`store_port::ServerStore`] and [`call_port::CallStore`].
+//! call and source reads, search, `/health`, the `OpenAPI` document, the idle call sweeper, the
+//! job worker with the meeting steps and the pipeline sweep. Storage is behind
+//! [`store_port::ServerStore`] and [`call_port::CallStore`].
 
 pub mod access;
 pub mod api_error;
@@ -12,6 +13,8 @@ pub mod call_sweeper;
 pub mod config;
 pub mod guard;
 pub mod lease_sweeper;
+pub mod meeting_steps;
+pub mod pipeline_sweep;
 pub mod postgres_calls;
 pub mod postgres_store;
 mod routes;

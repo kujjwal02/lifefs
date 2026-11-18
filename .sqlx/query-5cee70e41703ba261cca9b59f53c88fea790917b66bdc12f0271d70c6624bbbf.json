@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT input_revision, observation_ids FROM meeting_inputs\n         WHERE meeting_id = $1 ORDER BY input_revision DESC LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "input_revision",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "meeting_inputs",
+            "name": "input_revision"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "observation_ids",
+        "type_info": "UuidArray",
+        "origin": {
+          "Table": {
+            "table": "meeting_inputs",
+            "name": "observation_ids"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "5cee70e41703ba261cca9b59f53c88fea790917b66bdc12f0271d70c6624bbbf"
+}

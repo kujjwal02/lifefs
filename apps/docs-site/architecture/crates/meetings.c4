@@ -1,0 +1,51 @@
+model {
+  extend lifefs {
+    meetings = module 'meetings' {
+      #crate
+      technology 'Rust'
+      description 'The meeting pipeline: transcribe, calendar match, extract and render note, one step per job kind. Each step checks that its revision is still the meeting\'s current one, does its work, and queues the next step on the same revision. A call under 3 caption lines, or a huddle under 120 s, stops after transcribe as too short. A failed extraction still renders a partial note. Reprocess reruns extract and render in place, and reuses a complete extraction of an equal transcript, so a second run writes 0 bytes.'
+      summary 'The four meeting steps and reprocess'
+      metadata { cargo 'lifefs-meetings' }
+
+      steps = module 'Steps' {
+        technology 'Rust'
+        description 'transcribe parses the input observations with the Meet or huddle parser and stores the transcript with its sha256. match_calendar matches stored Google Calendar events. extract calls lifefs-extraction with the runner from settings. render_note plans the note, stores the pending hash, confirms the lease, then commits.'
+        summary 'One step per job kind'
+      }
+      chain = module 'Chain' {
+        technology 'Rust'
+        description 'Queues the next job on success or after a failed extraction. A later extraction success after a partial note opens a new revision, so the note is rendered again. repair_chains queues the next step of chains a crash broke.'
+        summary 'Next step, superseding, repair'
+      }
+    }
+  }
+
+  extend lifefs.store {
+    meeting-pipeline = module 'Meeting pipeline tables' {
+      technology 'SQL'
+      description 'meeting_inputs: the observation ids of each input revision, the job input intake submits. meeting_transcripts and meeting_calendar_matches: derived per revision, rebuildable from observations. note_projections: the note path and the hashes lifefs wrote. note_writes: append-only note writes with status and bytes. The view meeting_note_states gives the tray state of each meeting.'
+      summary 'Inputs, transcripts, matches, notes'
+    }
+  }
+
+  lifefs.meetings -> lifefs.meet.meet-parser 'parses Meet observations'
+  lifefs.meetings -> lifefs.slack-huddle.huddle-parser 'parses huddle observations'
+  lifefs.meetings -> lifefs.core 'Transcript, JobKind, StepFailure'
+  lifefs.meetings -> lifefs.source-google-calendar 'match_call over stored events'
+  lifefs.meetings -> lifefs.extraction 'extract, then saves the run'
+  lifefs.meetings -> lifefs.projector 'plan_note, then commit'
+  lifefs.meetings -> lifefs.agents 'ClaudeCode runner from settings'
+  lifefs.meetings -> lifefs.settings 'llm, google accounts, time zone'
+  lifefs.meetings -> lifefs.store 'inputs, transcripts, matches, note writes, jobs'
+  lifefs.server -> lifefs.meetings 'step handlers and the pipeline sweep'
+  lifefs.cli -> lifefs.meetings 'reprocess'
+}
+
+views {
+  view meetings of lifefs.meetings {
+    title 'Meeting pipeline'
+    description 'How a submitted call input moves through transcribe, calendar match, extract and render note to a Markdown note.'
+    include *, lifefs.meet, lifefs.slack-huddle, lifefs.source-google-calendar, lifefs.extraction, lifefs.projector, lifefs.store.meeting-pipeline, lifefs.server, lifefs.cli
+    autoLayout LeftRight
+  }
+}
