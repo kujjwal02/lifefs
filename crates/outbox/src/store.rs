@@ -12,6 +12,9 @@ use crate::{OutboxError, OutboxId, schema};
 
 // The host and the drainer wait on each other's commits for a few milliseconds at most.
 const LOCK_WAIT: Duration = Duration::from_secs(5);
+// SQLite skips the busy handler when two connections race to switch the file to WAL, because
+// waiting could deadlock. The loser gets `SQLITE_BUSY` at once, so `open` retries it.
+const OPEN_RETRY_PAUSE: Duration = Duration::from_millis(10);
 
 /// What `POST /observations` takes, plus the source kind it goes under.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,9 +58,18 @@ impl Outbox {
         }
         let mut connection = Connection::open(path)?;
         connection.busy_timeout(LOCK_WAIT)?;
-        // FULL: a commit survives power loss, not only a killed process.
-        connection.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;")?;
-        schema::migrate(&mut connection)?;
+        let deadline = std::time::Instant::now() + LOCK_WAIT;
+        loop {
+            match prepare_file(&mut connection) {
+                Err(OutboxError::Sqlite(error))
+                    if error.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseBusy)
+                        && std::time::Instant::now() < deadline =>
+                {
+                    std::thread::sleep(OPEN_RETRY_PAUSE);
+                }
+                done => break done?,
+            }
+        }
         Ok(Self {
             connection: Mutex::new(connection),
         })
@@ -227,6 +239,12 @@ impl Outbox {
         transaction.commit()?;
         Ok(value)
     }
+}
+
+fn prepare_file(connection: &mut Connection) -> Result<(), OutboxError> {
+    // FULL: a commit survives power loss, not only a killed process.
+    connection.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;")?;
+    schema::migrate(connection)
 }
 
 fn check_upload(upload: &PendingUpload) -> Result<(), OutboxError> {
