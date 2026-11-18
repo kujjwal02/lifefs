@@ -17,6 +17,11 @@ model {
         description 'Meetings keyed by source and stream. One job row per (meeting, step). A worker leases the oldest due job with FOR UPDATE SKIP LOCKED. Every write is fenced by job id, lease token and an unexpired lease, and goes through core::step with one job_transitions row.'
         summary 'Fenced leases, transitions'
       }
+      calls = module 'Call book' {
+        technology 'SQL, core::call::step'
+        description 'calls hold core Call as JSON; call_sessions link each source stream (a Meet tab session, a huddle id) to one call; call_transitions get a row when the state name changes. A new observation finds or opens its call and steps it in the transaction that stores it, under one advisory lock. A session with a known Meet code joins the open call or rejoins it within 10 min; after user_stopped or the window it opens a new call. A line on a call the app ended (idle, app_restarted) rejoins it. An end creates or revises the meeting keyed by the call id, freezes the observation ids into meeting_inputs, and queues Transcribe.'
+        summary 'Calls, sessions, transitions, first job'
+      }
       search = module 'Search' {
         technology 'tsvector, GIN'
         description 'Generated tsvector over observation strings and meeting titles, ranked with ts_rank_cd. Every term is quoted, so no user operator reaches to_tsquery. Snippets come from ts_headline, cropped to 200 characters with scalar offsets.'
@@ -47,6 +52,8 @@ model {
   lifefs.store -> lifefs.postgres 'migrates and queries' { #runtime }
   lifefs.store.search -> lifefs.store.observations 'indexes the strings of' { #runtime }
   lifefs.store.search -> lifefs.store.jobs 'indexes meeting titles from' { #runtime }
+  lifefs.store.calls -> lifefs.store.observations 'stores the line with the call step' { #runtime }
+  lifefs.store.calls -> lifefs.store.jobs 'meeting, inputs and Transcribe at call end' { #runtime }
 }
 
 views {
