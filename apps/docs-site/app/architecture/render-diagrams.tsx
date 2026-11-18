@@ -16,6 +16,16 @@ const markupByView = Object.fromEntries(
     renderToStaticMarkup(<ArchitectureDiagram layout={layout} />),
   ]),
 );
-process.stdout.write(JSON.stringify(markupByView));
+// Bun can exit before a pipe drains: stdout was cut at a 64 KiB multiple and the plugin got
+// unterminated JSON. Waiting for the write callback keeps the process alive until the reader has it.
+await new Promise<void>((resolve, reject) => {
+  process.stdout.write(JSON.stringify(markupByView), (error) => {
+    if (error === null || error === undefined) {
+      resolve();
+    } else {
+      reject(error);
+    }
+  });
+});
 // LikeC4 keeps its language server alive; the markup is out, so the process ends here.
 process.exit(0);
