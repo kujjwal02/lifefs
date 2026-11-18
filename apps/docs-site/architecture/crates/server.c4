@@ -1,0 +1,57 @@
+model {
+  extend lifefs {
+    server = module 'server' {
+      #crate
+      technology 'Rust, axum, utoipa'
+      description 'The HTTP API: bearer tokens with scopes, the idempotent observation upload, search, /health, the OpenAPI document, and the job worker. Binds loopback only; remote clients use an SSH tunnel (decision 44). Storage sits behind the ServerStore trait.'
+      summary 'HTTP API and job worker'
+      metadata { cargo 'lifefs-server' }
+
+      guard = module 'Route guard' {
+        technology 'axum middleware'
+        description 'On every route: opens the request span, joins an inbound traceparent, hashes the bearer secret, looks the token up, and checks its scopes against the route table. 401 for no or unknown token, 403 for a missing scope.'
+        summary 'Token, scopes, request span'
+      }
+      routes = module 'Routes' {
+        technology 'axum, utoipa'
+        description 'GET /health, PUT /observations/{source}/{external_id} (201 inserted, 200 unchanged, 409 conflict) and GET /search. Each validates its input once and calls the store.'
+        summary 'health, observations, search'
+      }
+      worker = module 'Job worker' {
+        technology 'tokio'
+        description 'Holds one step handler per JobKind and leases only those kinds. Runs the step while renewing the lease every 30 s, then records success or the failure kind. Stops the step the moment a renewal is refused or the lease runs out, and fires its cancellation token. A run past the 15 min maximum is recorded as out_of_run_time. Phase 1 registers no handlers, so it idles.'
+        summary 'Lease, run, renew, report'
+      }
+      lease-sweeper = module 'Lease sweeper' {
+        technology 'tokio'
+        description 'Every 60 s, half the 2 min lease, steps leases that ran out so job lists never show a dead worker as running. Beside it, the server runs the deploy check once at start, after migrations: NeedsCodeFix jobs from another pipeline version are queued again.'
+        summary 'Expire leases, deploy at start'
+      }
+      store-port = module 'ServerStore' {
+        technology 'Rust trait'
+        description 'What the server needs from the store: token lookup by secret hash, observation write, search, the job lease calls, deploy and lease expiry. PostgresStore implements it over lifefs-store.'
+        summary 'The store calls the server makes'
+      }
+    }
+  }
+
+  lifefs.server -> lifefs.core 'ids, TokenScope, SourceKind, Job'
+  lifefs.server -> lifefs.telemetry 'request and job spans'
+  lifefs.server -> lifefs.store 'tokens, observations, search, leases'
+  lifefs.server -> lifefs.settings 'loads the secrets key at start'
+  lifefs.check -> lifefs.server 'clippy, openapi.json up to date' { #runtime }
+  lifefs.server.guard -> lifefs.server.routes 'passes authorized requests' { #runtime }
+  lifefs.server.guard -> lifefs.server.store-port 'looks tokens up by hash' { #runtime }
+  lifefs.server.routes -> lifefs.server.store-port 'writes and searches observations' { #runtime }
+  lifefs.server.worker -> lifefs.server.store-port 'leases, renews, reports jobs' { #runtime }
+  lifefs.server.lease-sweeper -> lifefs.server.store-port 'expires leases, deploys' { #runtime }
+}
+
+views {
+  view server of lifefs.server {
+    title 'Server'
+    description 'How a request passes the guard to a route, and how routes and the worker reach the store.'
+    include *, lifefs.api-client, lifefs.store, lifefs.settings
+    autoLayout LeftRight
+  }
+}

@@ -1,0 +1,44 @@
+model {
+  extend lifefs {
+    agents = module 'agents' {
+      #crate
+      technology 'Rust, tokio'
+      description 'The AgentRunner trait: a typed call with a system prompt, a JSON envelope and a deadline. Captures the login shell environment once for every runner process.'
+      summary 'Typed model calls'
+      metadata { cargo 'lifefs-agents' }
+
+      claude-code = module 'claude-code runner' {
+        #agent
+        technology 'Rust'
+        description 'Runs `claude -p` in stream-json mode with a JSON schema, no tools and no settings. Billed to the signed-in Claude plan.'
+        summary 'claude -p with a JSON schema'
+        metadata { agentRunner 'ClaudeCode' }
+      }
+    }
+
+    claude-cli = tool 'claude CLI' {
+      technology 'Claude Code'
+      description 'The Claude Code CLI the user installed and signed in to. lifefs never installs or signs it in.'
+      summary 'Signed-in Claude Code'
+    }
+
+    login-shell = tool 'login shell' {
+      technology 'zsh, bash'
+      description 'The user\'s $SHELL, run once as `-l -i -c` so a runner process gets the PATH and variables a terminal has.'
+      summary 'Source of PATH'
+    }
+  }
+
+  lifefs.check -> lifefs.agents 'clippy, cargo deny' { #runtime }
+  lifefs.agents -> lifefs.login-shell 'captures the environment once' { #runtime }
+  lifefs.agents.claude-code -> lifefs.claude-cli 'one process per call, stream-json' { #runtime }
+}
+
+views {
+  view agents of lifefs.agents {
+    title 'Agents'
+    description 'How a typed call reaches a model: the runner, the login environment and the CLI.'
+    include *, lifefs.claude-cli, lifefs.login-shell
+    autoLayout LeftRight
+  }
+}

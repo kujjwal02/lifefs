@@ -15,7 +15,7 @@ type ViewModel = ReturnType<ComputedModel["views"]> extends Iterable<infer View>
 type NodeModel = ReturnType<ViewModel["nodes"]> extends Iterable<infer Node> ? Node : never;
 type EdgeModel = ReturnType<ViewModel["edges"]> extends Iterable<infer Edge> ? Edge : never;
 
-/** Element kinds declared in architecture/model.c4, mapped to a drawn shape. */
+/** Element kinds declared in architecture/lifefs.c4, mapped to a drawn shape. */
 const SHAPE_BY_KIND: Readonly<Record<string, NodeShape>> = {
   person: "person",
   system: "system",

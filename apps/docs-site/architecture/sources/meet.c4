@@ -1,0 +1,13 @@
+model {
+  extend lifefs {
+    meet = module 'meet' {
+      #source
+      technology 'Chrome extension'
+      description 'Meet captions, chat and roster lines. In phase 1 the meeting-capture importer stores old Meet logs under this source.'
+      summary 'Meet call lines'
+      metadata { sourceKind 'Meet' }
+    }
+  }
+
+  lifefs.meet -> lifefs.core 'kind named by SourceKind' { #runtime }
+}

@@ -1,0 +1,59 @@
+model {
+  extend lifefs {
+    telemetry = module 'telemetry' {
+      #crate
+      technology 'Rust, tracing'
+      description 'Logging runtime for the server, CLI and desktop: field registry, JSON-lines layer, daily 0600 log files, flight recorder, panic line and the timeline reader.'
+      summary 'Logging runtime and field registry'
+      metadata { cargo 'lifefs-telemetry' }
+
+      field-policy = module 'Field policy' {
+        technology 'Rust'
+        description 'Drops keys that name a token, secret, key or authorization, drops and counts keys not in the registry, keeps Text fields apart, caps values at 4 KiB and lines at 64 fields.'
+        summary 'Registry check and redaction'
+      }
+      line-layer = module 'Line layer' {
+        technology 'tracing-subscriber'
+        description 'Encodes each event and closed span once as an OTel-shaped JSON line with trace and span ids. A trace id is a hash of call.id, or of meeting.id with input.revision. Lines over 16 KiB become a short line with their size.'
+        summary 'JSON lines with trace ids'
+      }
+      daily-files = module 'Daily log files' {
+        technology 'JSON lines'
+        description '<service>-<UTC date>.jsonl, 0600 in a 0700 folder, 14 days and at most 1 GB per service. Text fields go to text/ beside them, never to the daily log.'
+        summary '0600 JSONL, 14 days, 1 GB'
+      }
+      recorder = module 'Flight recorder' {
+        technology 'Rust'
+        description 'The last 10 minutes or 8 MB of DEBUG lines in memory. A dump appends the lines since the last dump to a 0600 file, headed by the reason and the drop counts.'
+        summary '10 min / 8 MB ring'
+      }
+      panic-hook = module 'Panic hook' {
+        technology 'Rust'
+        description 'Writes one fsynced FATAL line with the location and thread, the message and backtrace to the text file, then dumps the recorder.'
+        summary 'Fsynced panic line'
+      }
+      timeline = module 'Timeline reader' {
+        technology 'Rust'
+        description 'Reads the daily files of chosen services in a time window, merges them on one clock and prints them in IST. The CLI calls it for lifefs debug timeline.'
+        summary 'Log lines in IST'
+      }
+    }
+  }
+
+  lifefs.telemetry.line-layer -> lifefs.telemetry.field-policy 'filters fields through' { #runtime }
+  lifefs.telemetry.line-layer -> lifefs.telemetry.daily-files 'writes INFO, or DEBUG in debug mode' { #runtime }
+  lifefs.telemetry.line-layer -> lifefs.telemetry.recorder 'keeps DEBUG lines in' { #runtime }
+  lifefs.telemetry.panic-hook -> lifefs.telemetry.daily-files 'appends an fsynced FATAL line' { #runtime }
+  lifefs.telemetry.panic-hook -> lifefs.telemetry.recorder 'dumps' { #runtime }
+  lifefs.telemetry.timeline -> lifefs.telemetry.daily-files 'reads' { #runtime }
+  lifefs.check -> lifefs.telemetry 'clippy, cargo deny' { #runtime }
+}
+
+views {
+  view telemetry of lifefs.telemetry {
+    title 'Telemetry'
+    description 'How a log line reaches the daily files and the recorder, and how the timeline reads it back.'
+    include *
+    autoLayout LeftRight
+  }
+}

@@ -1,0 +1,54 @@
+model {
+  extend lifefs {
+    settings = module 'settings' {
+      #crate
+      technology 'Rust, XChaCha20-Poly1305'
+      description 'The server settings document with one validate at entry, settings commands with named effects, secrets sealed under a 0600 key file, and the reader for meeting-capture settings. Storage goes through the SettingsRepository trait; the store owns the SQL.'
+      summary 'Typed settings and sealed secrets'
+      metadata { cargo 'lifefs-settings' }
+
+      settings-document = module 'Settings document' {
+        technology 'serde, schemars'
+        description 'Settings::parse: serde with deny_unknown_fields, then validate. Errors name the dotted field and what it accepts.'
+        summary 'Parse, then validate'
+      }
+      settings-commands = module 'Settings commands' {
+        technology 'Rust'
+        description 'Save, ChangeLlmEndpoint, ChangeGoogleClient and QueueMissingExtractions. A pure apply returns the next settings and the effects: secrets to delete, extractions to queue.'
+        summary 'Changes as values'
+      }
+      secret-sealing = module 'Secret sealing' {
+        technology 'chacha20poly1305'
+        description 'Seals each secret with a new random 24-byte nonce, bound to its kind and account. Refuses a key file whose mode is not 0600.'
+        summary 'XChaCha20-Poly1305'
+      }
+      mc-settings = module 'mc settings reader' {
+        technology 'toml'
+        description 'Reads meeting-capture settings.toml read-only and splits it into settings, secrets and the desktop switches phase 2 takes.'
+        summary 'Import of mc settings'
+      }
+    }
+
+    secrets-key = tool 'secrets key file' {
+      technology 'File, mode 0600'
+      description '32 random bytes in base64. The server config holds its path (decision 28). Losing it makes every stored secret unreadable.'
+      summary 'Seals the secrets table'
+    }
+  }
+
+  lifefs.check -> lifefs.settings 'clippy, cargo deny' { #runtime }
+  lifefs.settings.settings-commands -> lifefs.settings.settings-document 'validates the result with' { #runtime }
+  lifefs.settings.settings-commands -> lifefs.settings.secret-sealing 'drops secrets through' { #runtime }
+  lifefs.settings.mc-settings -> lifefs.settings.settings-document 'maps mc keys into' { #runtime }
+  lifefs.settings.mc-settings -> lifefs.settings.secret-sealing 'hands secrets to' { #runtime }
+  lifefs.settings.secret-sealing -> lifefs.secrets-key 'loads once at start' { #runtime }
+}
+
+views {
+  view settings of lifefs.settings {
+    title 'Settings'
+    description 'How a settings change is validated, which secrets it drops, and how secrets are sealed under the key file.'
+    include *, lifefs.secrets-key
+    autoLayout LeftRight
+  }
+}

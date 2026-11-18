@@ -1,0 +1,13 @@
+model {
+  extend lifefs {
+    slack-huddle = module 'slack-huddle' {
+      #source
+      technology 'macOS accessibility'
+      description 'Slack huddle caption lines. In phase 1 the meeting-capture importer stores old huddle logs under this source.'
+      summary 'Huddle caption lines'
+      metadata { sourceKind 'SlackHuddle' }
+    }
+  }
+
+  lifefs.slack-huddle -> lifefs.core 'kind named by SourceKind' { #runtime }
+}

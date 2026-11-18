@@ -1,0 +1,96 @@
+// The lifefs architecture model. It holds built code only: `just check-arch` fails when an
+// element has no workspace member, or a member has no element.
+// LikeC4 merges every .c4 file under this folder. This file holds the specification, the owner,
+// the lifefs system, the checks and the workspace-wide views. Each crate, app, package and source
+// has its own file under crates/, apps/, packages/ or sources/: its elements inside
+// `extend lifefs`, its outgoing relations, the relations into it from the owner and `just check`,
+// and its view.
+// #crate and #package elements name their workspace member in metadata `cargo` or `npm`.
+// A code edge needs a relation dependent -> dependency.
+// #runtime marks a relation the code cannot show (a tool run, a person reading).
+// `summary` is the one line a diagram node shows. `description` holds the detail for its tooltip.
+
+specification {
+  element person {
+    style {
+      shape person
+      color muted
+      textSize lg
+    }
+  }
+  element system {
+    style {
+      textSize lg
+    }
+  }
+  element module {
+    style {
+      textSize lg
+    }
+  }
+  element tool {
+    style {
+      color slate
+      textSize lg
+    }
+  }
+
+  tag crate
+  tag package
+  tag runtime
+  tag source
+  tag agent
+}
+
+model {
+  owner = person 'Owner' {
+    description 'One person who stores their work and life context in lifefs.'
+    summary 'Builds and reads lifefs'
+  }
+
+  lifefs = system 'lifefs' {
+    description 'Personal context store: meetings, chat, mail, calendars, and later actions.'
+    summary 'Personal context store'
+
+    // Checks that run on every change.
+    check = tool 'just check' {
+      technology 'just'
+      description 'The gate for every change: format, lints, types, file sizes and the architecture check.'
+      summary 'The gate for every change'
+    }
+
+    arch-check = tool 'arch-check' {
+      technology 'Bun, LikeC4'
+      description 'scripts/arch-check.ts: the model matches the workspace, and the library list is fresh.'
+      summary 'Model matches the workspace'
+    }
+  }
+
+  owner -> lifefs.check 'runs' { #runtime }
+  lifefs.check -> lifefs.arch-check 'runs' { #runtime }
+}
+
+views {
+  // The docs site draws these views with its own renderer (apps/docs-site/app/architecture).
+  // Element styles live in the specification, so views in every file share them.
+  view index of lifefs {
+    title 'Workspace'
+    description 'The crates and packages that exist, and who uses them.'
+    include *, owner
+    exclude element.kind = tool
+    exclude element.tag = #source
+    exclude * -> * where tag is #runtime and not source.kind = person
+    autoLayout TopBottom
+  }
+
+  view checks of lifefs {
+    title 'Checks'
+    description 'What `just check` runs on every change.'
+    include *, owner
+    exclude owner -> lifefs.docs-site
+    exclude lifefs.claude-cli, lifefs.login-shell, lifefs.mc-backup
+    exclude element.tag = #source
+    exclude * -> * where tag is not #runtime
+    autoLayout LeftRight
+  }
+}

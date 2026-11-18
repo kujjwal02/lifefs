@@ -1,0 +1,15 @@
+model {
+  extend lifefs {
+    docs-site = module 'docs-site' {
+      #package
+      technology 'React Router, Fumadocs, LikeC4'
+      description 'This site: engineering guides, architecture views, library list.'
+      summary 'This site'
+      metadata { npm '@lifefs/docs-site' }
+    }
+  }
+
+  lifefs.docs-site -> lifefs.ui 'uses tokens'
+  owner -> lifefs.docs-site 'reads' { #runtime }
+  lifefs.arch-check -> lifefs.docs-site 'validates the model, builds the site' { #runtime }
+}

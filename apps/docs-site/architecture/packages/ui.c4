@@ -1,0 +1,13 @@
+model {
+  extend lifefs {
+    ui = module 'ui' {
+      #package
+      technology 'React, Motion'
+      description 'Design tokens, Motion presets, shared components.'
+      summary 'Tokens and components'
+      metadata { npm '@lifefs/ui' }
+    }
+  }
+
+  lifefs.check -> lifefs.ui 'biome, eslint, tsc' { #runtime }
+}

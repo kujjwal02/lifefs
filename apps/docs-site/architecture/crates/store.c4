@@ -1,0 +1,59 @@
+model {
+  extend lifefs {
+    store = module 'store' {
+      #crate
+      technology 'Rust, sqlx, Postgres 17'
+      description 'The Postgres layer. Timestamped sqlx migrations, queries checked at compile time against an offline cache. Observations written once by (source_id, external_id) and hash, meetings, one job row per meeting step with fenced leases, API tokens, the settings row and sealed secrets, the meeting-capture import tables and full-text search.'
+      summary 'Postgres tables, leases and search'
+      metadata { cargo 'lifefs-store' }
+
+      observations = module 'Observations' {
+        technology 'SQL'
+        description 'Immutable facts keyed by (source_id, external_id) with a SHA-256 of the raw bytes. The same bytes again change nothing; other bytes are recorded in observation_conflicts and never applied.'
+        summary 'Write once, conflicts recorded'
+      }
+      jobs = module 'Meetings, jobs and leases' {
+        technology 'SQL, core::step'
+        description 'Meetings keyed by source and stream. One job row per (meeting, step). A worker leases the oldest due job with FOR UPDATE SKIP LOCKED. Every write is fenced by job id, lease token and an unexpired lease, and goes through core::step with one job_transitions row.'
+        summary 'Fenced leases, transitions'
+      }
+      search = module 'Search' {
+        technology 'tsvector, GIN'
+        description 'Generated tsvector over observation strings and meeting titles, ranked with ts_rank_cd. Every term is quoted, so no user operator reaches to_tsquery. Snippets come from ts_headline, cropped to 200 characters with scalar offsets.'
+        summary 'Ranked full-text search'
+      }
+      imports = module 'Import tables' {
+        technology 'SQL'
+        description 'What lifefs import mc writes besides observations and jobs: a ledger of record keys and digests with conflicts, the legacy meeting row, the frozen extraction and calendar match, the STT reply cache, call archives with the media index, note ownership with section hashes, and tombstones.'
+        summary 'meeting-capture history'
+      }
+      access = module 'Tokens, settings and secrets' {
+        technology 'SQL'
+        description 'API tokens by SHA-256 with a set of scopes and a revoke time, issued with their device in one transaction, listed with their status and revoked once, and devices. The one settings row with a revision, so a stale write changes nothing. Secrets as ciphertext with a 24-byte nonce; lifefs-settings seals them.'
+        summary 'Token hashes, settings, ciphertext'
+      }
+    }
+
+    postgres = tool 'Postgres' {
+      technology 'Postgres 17'
+      description 'The database the store migrates and queries. In development a docker container on afk-agents, one database per worktree.'
+      summary 'Source of truth'
+    }
+  }
+
+  lifefs.store -> lifefs.core 'uses ids, Job and step'
+  lifefs.store -> lifefs.settings 'implements SettingsRepository over the settings and secrets tables'
+  lifefs.check -> lifefs.store 'clippy, cargo deny, sqlx offline cache' { #runtime }
+  lifefs.store -> lifefs.postgres 'migrates and queries' { #runtime }
+  lifefs.store.search -> lifefs.store.observations 'indexes the strings of' { #runtime }
+  lifefs.store.search -> lifefs.store.jobs 'indexes meeting titles from' { #runtime }
+}
+
+views {
+  view store of lifefs.store {
+    title 'Store'
+    description 'The Postgres layer: what it writes, how leases are fenced, and what search reads.'
+    include *, lifefs.core, lifefs.postgres
+    autoLayout LeftRight
+  }
+}

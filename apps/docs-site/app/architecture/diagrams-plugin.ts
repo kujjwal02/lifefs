@@ -28,9 +28,11 @@ async function renderViews(root: string): Promise<string> {
 
 function reloadOnModelEdit(server: ViteDevServer, root: string): void {
   const workspace = path.join(root, WORKSPACE_DIR);
-  server.watcher.add(path.join(workspace, "*.c4"));
-  server.watcher.on("change", (file) => {
-    if (path.dirname(file) !== workspace || !file.endsWith(".c4")) {
+  // The model spans subfolders (crates/, packages/, ...), so the whole folder is watched.
+  server.watcher.add(workspace);
+  server.watcher.on("all", (_event, file) => {
+    const isInWorkspace = !path.relative(workspace, file).startsWith("..");
+    if (!isInWorkspace || !file.endsWith(".c4")) {
       return;
     }
     for (const environment of Object.values(server.environments)) {

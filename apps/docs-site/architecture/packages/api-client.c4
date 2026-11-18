@@ -1,0 +1,14 @@
+model {
+  extend lifefs {
+    api-client = module 'api-client' {
+      #package
+      technology 'TypeScript, openapi-fetch'
+      description 'The typed client for the server, generated from openapi.json by openapi-typescript. `just check-openapi` fails when either is stale.'
+      summary 'Typed server client'
+      metadata { npm '@lifefs/api-client' }
+    }
+  }
+
+  lifefs.check -> lifefs.api-client 'regenerates, tsc' { #runtime }
+  lifefs.api-client -> lifefs.server.guard 'HTTP with a bearer token' { #runtime }
+}

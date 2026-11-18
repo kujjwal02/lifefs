@@ -20,8 +20,10 @@ from it. A check fails when the model and the code disagree.
   `just docs-preview` serves that folder through the local Workers runtime.
 - `docs/` stays the source. The site reads the files in place, so the repo and the site never hold
   two copies. A page has no front matter: its first level-one heading is its title.
-- `apps/docs-site/app/lib/site-pages.ts` lists every published page, each with the reason it is
-  true now. A relative link to an unpublished file renders as plain text.
+- Every `.mdx` file in `apps/docs-site/content/` is published. A new concept page needs no list
+  edit. `apps/docs-site/app/lib/site-pages.ts` lists the published pages outside that folder,
+  each with the reason it is true now. A relative link to an unpublished file renders as plain
+  text.
 
 ### Hosted (after the repo is published on GitHub)
 
@@ -44,12 +46,15 @@ When the repo goes public:
 
 ```text
 apps/docs-site/
-  content/                site pages: the overview and the architecture views
+  content/                site pages, all published: the overview, views, concept pages
   app/                    routes, layout, search, the SVG view renderer
-  app/lib/site-pages.ts   the published pages and why each is true now
-  architecture/
-    model.c4              people, the workspace, its crates, packages and tools
-    views.c4              one view per built flow
+  app/lib/site-pages.ts   the published pages outside content/ and why each is true now
+  architecture/           LikeC4 merges every .c4 file below this folder
+    lifefs.c4             specification, owner, the lifefs system, checks, workspace views
+    crates/<crate>.c4     one file per crate under crates/
+    apps/<app>.c4         one file per app under apps/
+    packages/<pkg>.c4     one file per package under packages/
+    sources/<source>.c4   one file per source element
   generated/libraries.md  from cargo metadata and package.json
   scripts/check-links.ts  link check for every published page
 ```
@@ -74,11 +79,27 @@ The model and the site cover built code only. A plan stays in `docs/` for agents
 published. A feature adds its model elements, its view and its concept page in the change that
 builds it.
 
+## Model files
+
+Each crate, app, package or source owns one model file, named after its folder:
+`architecture/crates/store.c4` for `crates/store`. Parallel features add files and never edit a
+shared one. The file holds:
+
+- its elements inside `extend lifefs { ... }` in a `model` block, with tools only it uses;
+- its outgoing relations, plus the relations into it from `owner` and `lifefs.check`;
+- its view in a `views` block.
+
+`lifefs.c4` holds the specification, including the element styles. LikeC4 applies a `style` rule
+in a `views` block only to the views in that block, so styles go in the specification.
+
+Elements are ordered by file path, then by position in the file. The view layout breaks ties
+by that order, so a new file can shift node positions in the workspace views.
+
 ## Per feature
 
 A feature is not done until:
 
-- The model has its new elements and relations.
+- Its model file has its new elements and relations.
 - A view shows its flow, from source to stored record to projection.
 - A concept page explains it for a new user, with the view embedded. The concept page ends with
   a "Known limits" section: rare edge cases the feature handles by failing cleanly instead of

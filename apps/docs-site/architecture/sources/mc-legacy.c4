@@ -1,0 +1,13 @@
+model {
+  extend lifefs {
+    mc-legacy = module 'mc-legacy' {
+      #source
+      technology 'Imported JSON'
+      description 'Facts meeting-capture computed that lifefs cannot recompute, such as a calendar event as it was at match time.'
+      summary 'meeting-capture facts'
+      metadata { sourceKind 'McLegacy' }
+    }
+  }
+
+  lifefs.mc-legacy -> lifefs.core 'kind named by SourceKind' { #runtime }
+}

@@ -1,0 +1,35 @@
+model {
+  extend lifefs {
+    store-import-mc = module 'store-import-mc' {
+      #crate
+      technology 'Rust, sqlx'
+      description 'The ImportSink of lifefs import mc over Postgres, kept apart so the store holds no meeting-capture code. It writes the import tables with its own queries, and the shared tables through the store import API. Deleted after cutover.'
+      summary 'mc records into the store'
+      metadata { cargo 'lifefs-store-import-mc' }
+
+      mc-import-sink = module 'mc import sink' {
+        technology 'Rust, SQL'
+        description 'The ImportSink of lifefs import mc. One transaction per batch. The ledger decides each outcome first with one UNNEST statement per 5000 keys; only new records reach their tables, observations in bulk with their search documents. Settings and secrets go through lifefs-settings; a secret enters the ledger as an HMAC under a subkey of the secrets key, never a plain hash.'
+        summary 'Ledger first, bulk writes'
+      }
+    }
+  }
+
+  lifefs.store-import-mc -> lifefs.import-mc 'implements ImportSink'
+  lifefs.store-import-mc -> lifefs.store 'writes shared tables through store::import'
+  lifefs.store-import-mc -> lifefs.core 'legacy meeting ids, job kinds'
+  lifefs.store-import-mc -> lifefs.settings 'writes settings and secrets through SettingsService'
+  lifefs.check -> lifefs.store-import-mc 'clippy, cargo deny, sqlx offline cache' { #runtime }
+  lifefs.store-import-mc.mc-import-sink -> lifefs.store.imports 'claims keys in the ledger, writes' { #runtime }
+  lifefs.store-import-mc.mc-import-sink -> lifefs.store.observations 'bulk inserts' { #runtime }
+  lifefs.store-import-mc.mc-import-sink -> lifefs.settings.secret-sealing 'seals secrets and keys ledger digests through' { #runtime }
+}
+
+views {
+  view store-import-mc of lifefs.store-import-mc {
+    title 'mc import into the store'
+    description 'How the mc import sink writes records into the store tables in one transaction per batch.'
+    include *, lifefs.import-mc.import-sink, lifefs.store.imports, lifefs.store.observations, lifefs.settings.secret-sealing
+    autoLayout LeftRight
+  }
+}

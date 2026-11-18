@@ -1,0 +1,22 @@
+model {
+  extend lifefs {
+    core = module 'core' {
+      #crate
+      technology 'Rust'
+      description 'Domain types with no IO: ids, closed enums, the common transcript format, the Job lifecycle with its pure step function and transition table, retry schedules as data, and the meeting-capture row mapping for the importer and the oracle.'
+      summary 'Domain types and the Job lifecycle'
+      metadata { cargo 'lifefs-core' }
+    }
+  }
+
+  lifefs.check -> lifefs.core 'clippy, cargo deny' { #runtime }
+}
+
+views {
+  view core of lifefs.core {
+    title 'Core'
+    description 'The domain types every other crate builds on, and the sources its SourceKind names.'
+    include lifefs.core, element.tag = #source
+    autoLayout LeftRight
+  }
+}
