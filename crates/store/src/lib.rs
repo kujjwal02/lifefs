@@ -16,6 +16,7 @@ mod meetings;
 mod observations;
 mod search;
 mod settings;
+mod sources;
 mod token;
 
 use std::time::Duration;
@@ -32,6 +33,7 @@ pub use journey::{JobJourney, Journey, JourneySubject, MeetingRecord, SourceObse
 pub use meetings::NewMeeting;
 pub use observations::{NewObservation, ObservationWrite};
 pub use search::{SearchHit, SearchQuery, SearchTarget};
+pub use sources::StoredObservation;
 pub use token::{MintError, MintedToken, SecretHash, TOKEN_PREFIX};
 
 /// How long a caller waits for a free connection before the call fails.

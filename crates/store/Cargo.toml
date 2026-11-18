@@ -13,6 +13,7 @@ getrandom = { workspace = true }
 jiff = { workspace = true }
 lifefs-core = { path = "../core" }
 lifefs-settings = { path = "../settings" }
+lifefs-source-sdk = { path = "../source-sdk" }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
 sqlx = { workspace = true }
