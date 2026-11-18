@@ -1,7 +1,8 @@
 # Meet data channel notes
 
-`page/wire.js` decodes Meet's protobuf frames by field number. Google publishes no schema. The
-numbers below come from reading other extensions' shipped code. No code was copied from them.
+`src/page/meet-decoders.ts` decodes Meet's protobuf frames by field number. Google publishes no
+schema. The numbers below come from reading other extensions' shipped code. No code was copied from
+them.
 
 Sources:
 
@@ -117,6 +118,5 @@ final counts and a `closed` event.
 `health.detail` carries a skeleton of a failing frame after 10 failures in a row on one channel:
 the tag and wire type tree with lengths, three levels deep, no text. Compare it with the table.
 
-The app also keeps the first 20 failing caption frames of each call, bytes included, in the
-call's debug folder. Save a debug report with caption text from the tray, then run `just replay-frames
-<report folder>` after a decoder change to see which frames decode now.
+The extension also sends the first 20 failing caption frames of each session to the host as
+`frame_failed` messages, bytes included, so a decoder change can be checked against them.
