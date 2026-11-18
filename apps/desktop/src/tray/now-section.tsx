@@ -63,7 +63,7 @@ function LiveCallRows({ call }: { readonly call: LiveCall }) {
             type="button"
             disabled={stop.isPending}
             onClick={() => {
-              stop.mutate(call.call_id);
+              stop.mutate(call);
             }}
             // White on the record red is under 4.5:1, so the button uses the record ink on its tint.
             className="inline-flex h-6.5 items-center gap-1.5 rounded-sm bg-rec-soft px-2.5 text-caption font-semibold text-rec-ink transition-[transform,background-color] duration-(--duration-press) ease-out hover:bg-rec/25 active:scale-[0.97] disabled:opacity-60 motion-reduce:active:scale-100"

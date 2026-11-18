@@ -2888,17 +2888,15 @@ name = "lifefs-desktop"
 version = "0.0.0"
 dependencies = [
  "anyhow",
- "block2",
  "directories",
  "jiff",
  "keyring",
  "lifefs-core",
+ "lifefs-desktop-macos",
+ "lifefs-native-host",
+ "lifefs-outbox",
  "lifefs-settings",
  "lifefs-telemetry",
- "objc2",
- "objc2-app-kit",
- "objc2-foundation",
- "objc2-user-notifications",
  "reqwest 0.13.5",
  "serde",
  "serde_json",
@@ -2919,6 +2917,19 @@ dependencies = [
  "tokio",
  "tracing",
  "url",
+]
+
+[[package]]
+name = "lifefs-desktop-macos"
+version = "0.0.0"
+dependencies = [
+ "block2",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
+ "objc2-user-notifications",
+ "tokio",
+ "tracing",
  "uuid",
 ]
 

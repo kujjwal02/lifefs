@@ -10,7 +10,6 @@ mod log;
 mod native_manifest;
 mod notifications;
 pub mod outbox_drain;
-pub mod outbox_port;
 mod server;
 mod server_watch;
 mod state;
@@ -45,11 +44,14 @@ pub enum Launch {
 impl Launch {
     #[must_use]
     pub fn from_arguments(first: Option<&str>, second: Option<&str>) -> Self {
+        if lifefs_native_host::is_host_mode(first) {
+            return Self::NativeHost;
+        }
         match (first, second) {
-            (Some(origin), _) if origin.starts_with("chrome-extension://") => Self::NativeHost,
             (Some("write-bindings"), Some(path)) => Self::WriteBindings {
                 path: PathBuf::from(path),
             },
+            // Any other argv, such as `--settings general`, is the app.
             _ => Self::App,
         }
     }
@@ -186,6 +188,44 @@ fn install_manifest() {
     }
 }
 
+/// The host writes the same `outbox.sqlite`; SQLite's WAL lets both open it at once.
+fn start_drainer(app: &tauri::AppHandle) {
+    let Ok(dirs) = app_dirs::AppDirs::locate() else {
+        log::error(
+            "outbox.open_failed",
+            "no data folder, so the outbox drainer is off",
+        );
+        return;
+    };
+    let Ok(outbox) = lifefs_outbox::Outbox::open(&dirs.outbox()) else {
+        log::error(
+            "outbox.open_failed",
+            "could not open the outbox, so the drainer is off",
+        );
+        return;
+    };
+    let drainer = app.clone();
+    tauri::async_runtime::spawn(outbox_drain::run(Arc::new(outbox), move || {
+        drainer.state::<DesktopState>().server()
+    }));
+}
+
+/// Lets the tray and Settings fetch from the configured server's origin only. The address comes
+/// from the environment at start, so a static capability file cannot name it.
+fn allow_server_http(app: &tauri::AppHandle, base_url: &url::Url) -> tauri::Result<()> {
+    let server_urls =
+        serde_json::json!({ "url": format!("{}/*", base_url.origin().ascii_serialization()) });
+    app.add_capability(
+        tauri::ipc::CapabilityBuilder::new("server-http")
+            .windows(["tray", "settings"])
+            .permission_scoped(
+                "http:default",
+                vec![server_urls],
+                Vec::<serde_json::Value>::new(),
+            ),
+    )
+}
+
 fn route_notification_clicks(app: &tauri::AppHandle) {
     let mut clicks = notifications::take_clicks(app);
     let app = app.clone();
@@ -210,6 +250,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     }
     let handle = app.handle().clone();
     let state = handle.state::<DesktopState>();
+    allow_server_http(&handle, state.server().base_url())?;
     state::apply_appearance(&handle, state.settings().appearance);
     notifications::initialize(&handle);
     tray::install(&handle)?;
@@ -223,11 +264,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     }
     route_notification_clicks(&handle);
     tauri::async_runtime::spawn(server_watch::run(handle.clone()));
-    let outbox: Arc<dyn outbox_port::OutboxPort> = Arc::new(outbox_port::NoOutboxYet);
-    let drainer = handle.clone();
-    tauri::async_runtime::spawn(outbox_drain::run(outbox, move || {
-        drainer.state::<DesktopState>().server()
-    }));
+    start_drainer(&handle);
     updater::start(&handle);
     Ok(())
 }

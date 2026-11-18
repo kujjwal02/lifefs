@@ -6,7 +6,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::log;
-use crate::outbox_port::{ClaimedUpload, OutboxId, OutboxPort, OutboxPortError, RejectReason};
+use lifefs_outbox::{ClaimedUpload, Outbox, OutboxError, OutboxId, RejectReason};
+
 use crate::server::{Refusal, ServerClient, ServerError, UploadOutcome};
 
 const BATCH_SIZE: usize = 64;
@@ -70,11 +71,11 @@ impl Drain {
 }
 
 /// Drains until the app quits. `server` is read per batch, so a token added later is used.
-pub async fn run(outbox: Arc<dyn OutboxPort>, server: impl Fn() -> ServerClient + Send + 'static) {
+pub async fn run(outbox: Arc<Outbox>, server: impl Fn() -> ServerClient + Send + 'static) {
     // Only this process sends, so a row still `Sending` at start was cut off by a crash.
-    if on_outbox(&outbox, OutboxPort::requeue_interrupted)
+    if on_outbox(&outbox, Outbox::requeue_interrupted)
         .await
-        .is_err()
+        .is_none()
     {
         log::error(
             "outbox.requeue_failed",
@@ -109,18 +110,20 @@ impl Drain {
     }
 }
 
+/// Runs one SQLite call off the async workers. `None` when the call failed or its task died.
 async fn on_outbox<T: Send + 'static>(
-    outbox: &Arc<dyn OutboxPort>,
-    call: impl FnOnce(&dyn OutboxPort) -> Result<T, OutboxPortError> + Send + 'static,
-) -> Result<T, OutboxPortError> {
+    outbox: &Arc<Outbox>,
+    call: impl FnOnce(&Outbox) -> Result<T, OutboxError> + Send + 'static,
+) -> Option<T> {
     let outbox = Arc::clone(outbox);
     tokio::task::spawn_blocking(move || call(outbox.as_ref()))
         .await
-        .map_err(|error| OutboxPortError(error.to_string()))?
+        .ok()
+        .and_then(Result::ok)
 }
 
-async fn drain_batch(outbox: &Arc<dyn OutboxPort>, server: &ServerClient) -> BatchEnd {
-    let Ok(claimed) = on_outbox(outbox, |outbox| outbox.claim_batch(BATCH_SIZE)).await else {
+async fn drain_batch(outbox: &Arc<Outbox>, server: &ServerClient) -> BatchEnd {
+    let Some(claimed) = on_outbox(outbox, |outbox| outbox.claim_batch(BATCH_SIZE)).await else {
         log::warn("outbox.claim_failed", "could not claim outbox rows");
         return BatchEnd::TransportFailed;
     };
@@ -138,7 +141,7 @@ async fn drain_batch(outbox: &Arc<dyn OutboxPort>, server: &ServerClient) -> Bat
 
 /// Sends rows in order. Stops at the first transport failure and releases the rest.
 async fn upload(
-    outbox: &Arc<dyn OutboxPort>,
+    outbox: &Arc<Outbox>,
     server: &ServerClient,
     claimed: &[ClaimedUpload],
 ) -> (Vec<OutboxId>, Option<BatchEnd>) {
@@ -169,11 +172,11 @@ const fn batch_end(error: &ServerError) -> BatchEnd {
     }
 }
 
-async fn mark_sent(outbox: &Arc<dyn OutboxPort>, sent: Vec<OutboxId>) {
+async fn mark_sent(outbox: &Arc<Outbox>, sent: Vec<OutboxId>) {
     if !sent.is_empty()
         && on_outbox(outbox, move |outbox| outbox.mark_sent(&sent))
             .await
-            .is_err()
+            .is_none()
     {
         // The rows stay `Sending` and return to `Pending` at the next start; the server takes the
         // same bytes again as a no-op.
@@ -181,13 +184,13 @@ async fn mark_sent(outbox: &Arc<dyn OutboxPort>, sent: Vec<OutboxId>) {
     }
 }
 
-async fn reject(outbox: &Arc<dyn OutboxPort>, row: &ClaimedUpload, refusal: Refusal) {
+async fn reject(outbox: &Arc<Outbox>, row: &ClaimedUpload, refusal: Refusal) {
     log_rejection(row, refusal);
     let id = row.id;
     let reason = RejectReason(refusal.code().to_owned());
     if on_outbox(outbox, move |outbox| outbox.mark_rejected(id, reason))
         .await
-        .is_err()
+        .is_none()
     {
         log::error(
             "outbox.mark_rejected_failed",
@@ -198,18 +201,18 @@ async fn reject(outbox: &Arc<dyn OutboxPort>, row: &ClaimedUpload, refusal: Refu
 
 fn log_rejection(row: &ClaimedUpload, refusal: Refusal) {
     tracing::warn!(
-        observation.id = row.id.0,
+        observation.id = row.id.as_row(),
         source.kind = row.upload.source.to_string(),
         error.kind = refusal.code(),
         "the server refused an outbox row for good"
     );
 }
 
-async fn release(outbox: &Arc<dyn OutboxPort>, rows: &[ClaimedUpload]) {
+async fn release(outbox: &Arc<Outbox>, rows: &[ClaimedUpload]) {
     let ids: Vec<OutboxId> = rows.iter().map(|row| row.id).collect();
     if on_outbox(outbox, move |outbox| outbox.release(&ids))
         .await
-        .is_err()
+        .is_none()
     {
         log::error("outbox.release_failed", "could not release outbox rows");
     }

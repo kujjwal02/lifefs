@@ -35,6 +35,9 @@ model {
 
   lifefs.desktop -> lifefs.settings 'reads appearance and notes settings'
   lifefs.desktop -> lifefs.core 'source kinds'
+  lifefs.desktop -> lifefs.desktop-macos 'notifications, activation, modifier keys'
+  lifefs.desktop -> lifefs.native-host 'host mode, host name, extension origin'
+  lifefs.desktop -> lifefs.outbox 'drains rows'
   lifefs.desktop -> lifefs.telemetry 'logs and crash dumps'
   lifefs.desktop -> lifefs.ui 'tokens and components'
   lifefs.desktop -> lifefs.api-client 'error shape'
@@ -45,6 +48,7 @@ model {
   lifefs.desktop.tray -> lifefs.server 'reads calls, sources and notes' { #runtime }
   lifefs.desktop.settings-window -> lifefs.server 'reads and saves the notes folder' { #runtime }
   lifefs.desktop.outbox-drain -> lifefs.server 'PUT /observations' { #runtime }
+  lifefs.desktop.outbox-drain -> lifefs.outbox 'claims and marks rows' { #runtime }
   lifefs.desktop.shell -> lifefs.server 'polls live calls and notes for alerts and the update guard' { #runtime }
 }
 

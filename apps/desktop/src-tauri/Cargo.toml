@@ -19,6 +19,8 @@ anyhow = { workspace = true }
 directories = { workspace = true }
 jiff = { workspace = true }
 lifefs-core = { path = "../../../crates/core" }
+lifefs-native-host = { path = "../../../crates/native-host" }
+lifefs-outbox = { path = "../../../crates/outbox" }
 lifefs-settings = { path = "../../../crates/settings", features = ["specta"] }
 reqwest = { workspace = true }
 serde = { workspace = true }
@@ -40,30 +42,10 @@ thiserror = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
 url = { workspace = true }
-uuid = { workspace = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-block2 = { workspace = true }
 keyring = { version = "3.6", features = ["apple-native"] }
-objc2 = { workspace = true }
-objc2-app-kit = { workspace = true, features = ["NSApplication", "NSEvent", "NSResponder"] }
-objc2-foundation = { workspace = true, features = [
-  "NSBundle",
-  "NSDictionary",
-  "NSError",
-  "NSString",
-] }
-objc2-user-notifications = { workspace = true, features = [
-  "UNNotification",
-  "UNNotificationContent",
-  "UNNotificationRequest",
-  "UNNotificationResponse",
-  "UNNotificationSound",
-  "UNNotificationTrigger",
-  "UNUserNotificationCenter",
-  "UNNotificationSettings",
-  "block2",
-] }
+lifefs-desktop-macos = { path = "../../../crates/desktop-macos" }
 
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 keyring = { version = "3.6", features = ["linux-native"] }
@@ -71,21 +53,5 @@ keyring = { version = "3.6", features = ["linux-native"] }
 [build-dependencies]
 tauri-build = { workspace = true }
 
-# The workspace forbids unsafe code. This crate restates the workspace lints with `deny`, so the
-# one module that registers the macOS notification delegate can allow it (see notifications/mac.rs).
-[lints.rust]
-unsafe_code = "deny"
-
-[lints.clippy]
-pedantic = { level = "warn", priority = -1 }
-unwrap_used = "deny"
-expect_used = "deny"
-panic = "deny"
-todo = "deny"
-dbg_macro = "deny"
-print_stdout = "deny"
-wildcard_enum_match_arm = "deny"
-let_underscore_must_use = "deny"
-indexing_slicing = "deny"
-too_many_lines = "warn"
-cognitive_complexity = "warn"
+[lints]
+workspace = true

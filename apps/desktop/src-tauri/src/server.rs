@@ -261,7 +261,7 @@ impl ServerClient {
     /// back to `Pending`.
     pub async fn put_observation(
         &self,
-        upload: &crate::outbox_port::PendingUpload,
+        upload: &lifefs_outbox::PendingUpload,
     ) -> Result<UploadOutcome, ServerError> {
         let mut url = self.base_url.clone();
         url.path_segments_mut()

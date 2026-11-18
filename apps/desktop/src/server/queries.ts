@@ -9,7 +9,8 @@ import {
 } from "@tanstack/react-query";
 import { createContext, useContext } from "react";
 import { failureMessage, type ServerApi } from "./api";
-import type { SourceKind } from "./schema";
+import type { LiveCall, SourceKind } from "./schema";
+import { relayStopToTab } from "./stop-relay";
 
 export const ServerApiContext = createContext<ServerApi | null>(null);
 
@@ -82,7 +83,10 @@ export function useStopCall() {
   const api = useServerApi();
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (callId: string) => api.stopCall({ callId }),
+    mutationFn: async (call: LiveCall) => {
+      await api.stopCall({ callId: call.call_id });
+      await relayStopToTab(call);
+    },
     onSettled: () =>
       Promise.all([refresh(client, keys.liveCalls), refresh(client, keys.recentNotes)]),
   });

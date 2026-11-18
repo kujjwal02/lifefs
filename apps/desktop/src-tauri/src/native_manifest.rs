@@ -5,12 +5,9 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
-/// The host name the extension connects to. At merge both constants come from
-/// `lifefs_native_host`.
-pub const HOST_NAME: &str = "app.lifefs.host";
-/// The only origin allowed to start the host. The `key` in the extension's manifest pins the id.
-pub const EXTENSION_ORIGIN: &str = "chrome-extension://cgificjpdmkmkalgdmikmpfncgmgcflm/";
+use lifefs_native_host::{EXTENSION_ORIGIN, HOST_NAME};
 
+// Chrome reads `<host name>.json`.
 const MANIFEST_FILE_NAME: &str = "app.lifefs.host.json";
 
 // Config folders under ~/Library/Application Support.
