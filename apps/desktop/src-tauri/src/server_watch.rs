@@ -8,6 +8,7 @@ use std::time::Duration;
 use tauri::{AppHandle, Manager as _};
 
 use crate::DesktopState;
+use crate::job_watch::{self, JobWatch};
 use crate::notifications::{self, NoteAlert};
 use crate::server::{NoteState, RecentNote, ServerClient, SourceConnection};
 use crate::tray;
@@ -65,12 +66,12 @@ fn alert(found: Announcement, title: String) -> NoteAlert {
         Announcement::NoteReady { meeting_id } => NoteAlert {
             title: "Note ready".to_owned(),
             body: title,
-            meeting_id,
+            click_target: meeting_id,
         },
         Announcement::SummaryFailed { meeting_id } => NoteAlert {
             title: "Summary failed".to_owned(),
             body: format!("{title}: the note has the transcript. Retry from the menu bar."),
-            meeting_id,
+            click_target: meeting_id,
         },
     }
 }
@@ -78,9 +79,11 @@ fn alert(found: Announcement, title: String) -> NoteAlert {
 /// Polls until the app quits.
 pub async fn run(app: AppHandle) {
     let mut watch = NoteWatch::Unprimed;
+    let mut jobs = JobWatch::Unprimed;
     loop {
         let server = app.state::<DesktopState>().server();
         watch = announce_notes(&app, &server, watch).await;
+        jobs = job_watch::announce_failed_jobs(&app, &server, jobs).await;
         refresh_menu_bar(&app, &server).await;
         tokio::time::sleep(POLL_INTERVAL).await;
     }

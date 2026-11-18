@@ -16,7 +16,14 @@ pub enum ApiRoute {
     Health,
     PutObservation,
     Search,
+    ListJobs,
+    JobTransitions,
+    RetryJob,
+    Journey,
 }
+
+/// The desktop's inspector reads with its device token; agents read too.
+const DEVICE_OR_READER: &[TokenScope] = &[TokenScope::Device, TokenScope::AgentRead];
 
 const EVERY_SCOPE: &[TokenScope] = &[
     TokenScope::Device,
@@ -30,8 +37,11 @@ impl ApiRoute {
     #[must_use]
     pub const fn method(self) -> &'static str {
         match self {
-            Self::Health | Self::Search => "GET",
+            Self::Health | Self::Search | Self::ListJobs | Self::JobTransitions | Self::Journey => {
+                "GET"
+            }
             Self::PutObservation => "PUT",
+            Self::RetryJob => "POST",
         }
     }
 
@@ -42,6 +52,10 @@ impl ApiRoute {
             Self::Health => "/health",
             Self::PutObservation => "/observations/{source}/{external_id}",
             Self::Search => "/search",
+            Self::ListJobs => "/jobs",
+            Self::JobTransitions => "/jobs/{job_id}/transitions",
+            Self::RetryJob => "/jobs/{job_id}/retry",
+            Self::Journey => "/debug/journey/{subject}",
         }
     }
 
@@ -50,8 +64,9 @@ impl ApiRoute {
     pub const fn accepts(self) -> &'static [TokenScope] {
         match self {
             Self::Health => EVERY_SCOPE,
-            Self::PutObservation => &[TokenScope::Device],
+            Self::PutObservation | Self::RetryJob => &[TokenScope::Device],
             Self::Search => &[TokenScope::AgentRead],
+            Self::ListJobs | Self::JobTransitions | Self::Journey => DEVICE_OR_READER,
         }
     }
 

@@ -6,6 +6,15 @@ import { fetch as tauriFetch } from "@tauri-apps/plugin-http";
 import type { z } from "zod";
 import { commands } from "../gen/bindings";
 import { type ServerApi, ServerFailure } from "./api";
+import {
+  callTransitions,
+  callViews,
+  type InspectorCall,
+  jobTransitions,
+  jobViews,
+  journey,
+  recentCallViews,
+} from "./inspector-schema";
 import { agentHealth, liveCalls, notesSettings, recentNotes, sourcesHealth } from "./schema";
 
 type Method = "GET" | "POST" | "PUT";
@@ -87,6 +96,24 @@ function parse<T>(schema: z.ZodType<T>, reply: unknown): T {
 
 const segment = encodeURIComponent;
 
+/** Calls in the inspector's list: every live call, then the most recent ended ones. */
+const INSPECTOR_CALL_LIMIT = 30;
+
+async function inspectorCalls(signal?: AbortSignal): Promise<InspectorCall[]> {
+  const [live, recent] = await Promise.all([
+    read("/calls/live", callViews, signal),
+    read(`/calls/recent?limit=${String(INSPECTOR_CALL_LIMIT)}`, recentCallViews, signal),
+  ]);
+  const recentIds = new Set(recent.map((entry) => entry.call.id));
+  const liveOnly = live
+    .filter((call) => !recentIds.has(call.id))
+    .map((call): InspectorCall => ({ call, meetingId: null }));
+  const listed = recent.map(
+    (entry): InspectorCall => ({ call: entry.call, meetingId: entry.meeting_id ?? null }),
+  );
+  return [...liveOnly, ...listed];
+}
+
 /** The server API over HTTP. */
 export function httpServerApi(): ServerApi {
   return {
@@ -102,5 +129,13 @@ export function httpServerApi(): ServerApi {
     setNotesFolder: async ({ folder }) =>
       parse(notesSettings, await send("PUT", "/settings/notes", { folder })),
     agentHealth: (_params, signal) => read("/agents/health", agentHealth, signal),
+    inspectorCalls: (_params, signal) => inspectorCalls(signal),
+    callTransitions: ({ callId }, signal) =>
+      read(`/calls/${segment(callId)}/transitions`, callTransitions, signal),
+    jobs: ({ state }, signal) =>
+      read(state === null ? "/jobs" : `/jobs?state=${state}`, jobViews, signal),
+    jobTransitions: ({ jobId }, signal) =>
+      read(`/jobs/${String(jobId)}/transitions`, jobTransitions, signal),
+    journey: ({ subject }, signal) => read(`/debug/journey/${segment(subject)}`, journey, signal),
   };
 }

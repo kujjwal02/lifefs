@@ -12,13 +12,15 @@ use utoipa_axum::routes;
 use crate::access::ApiRoute;
 use crate::api_error::{ApiError, ErrorCode};
 use crate::guard::guard;
-use crate::routes::{health, observations, search};
+use crate::job_port::JobControl;
+use crate::routes::{health, jobs, journey, observations, search};
 use crate::store_port::ServerStore;
 
 /// What every handler shares.
 #[derive(Clone)]
 pub struct AppState {
     pub store: Arc<dyn ServerStore>,
+    pub jobs: Arc<dyn JobControl>,
     pub started_at: Timestamp,
 }
 
@@ -73,6 +75,26 @@ fn api_routes() -> OpenApiRouter<AppState> {
             OpenApiRouter::new()
                 .routes(routes!(search::search))
                 .route_layer(guarded(ApiRoute::Search)),
+        )
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(jobs::list_jobs))
+                .route_layer(guarded(ApiRoute::ListJobs)),
+        )
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(jobs::job_transitions))
+                .route_layer(guarded(ApiRoute::JobTransitions)),
+        )
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(jobs::retry_job))
+                .route_layer(guarded(ApiRoute::RetryJob)),
+        )
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(journey::journey))
+                .route_layer(guarded(ApiRoute::Journey)),
         )
 }
 

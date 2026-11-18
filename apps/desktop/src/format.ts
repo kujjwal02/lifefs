@@ -18,3 +18,31 @@ export function elapsed(utc: string, nowMs: number): string {
   const hours = Math.floor(minutes / 60);
   return `${String(hours)} h ${String(minutes % 60).padStart(2, "0")} min`;
 }
+
+const stamp = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Asia/Kolkata",
+  day: "2-digit",
+  month: "short",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hourCycle: "h23",
+});
+
+const timeOfDay = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Asia/Kolkata",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hourCycle: "h23",
+});
+
+/** "15:34:40", the IST time of day. */
+export function istSeconds(utc: string): string {
+  return timeOfDay.format(new Date(utc));
+}
+
+/** "19 Nov, 15:34:40 IST". Logs and journeys carry the date; rows show `istSeconds`. */
+export function istStamp(utc: string): string {
+  return `${stamp.format(new Date(utc))} IST`;
+}

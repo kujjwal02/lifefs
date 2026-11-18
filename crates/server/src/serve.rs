@@ -68,6 +68,7 @@ pub async fn serve(config: ServerConfig, store: Store) -> Result<(), ServeError>
     deploy(store.as_ref(), &pipeline_version).await?;
     let app = AppState {
         store: store.clone(),
+        jobs: store.clone(),
         started_at: Timestamp::now(),
     };
     let (stop, stopping) = watch::channel(false);

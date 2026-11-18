@@ -7,6 +7,7 @@ import {
   type Scenario,
 } from "@lifefs/ui/mock";
 import type { ServerApi, ServerOperations } from "./api";
+import { inspectorHandlers } from "./inspector-mock";
 import type { LiveCall, NotesSettings, RecentNote, SourceHealth } from "./schema";
 
 const FOLDER = "/Users/you/Documents/lifefs/Meetings";
@@ -93,13 +94,13 @@ function handlers(scenario: DataScenario): MockHandlers<ServerOperations> {
       );
       return null;
     },
-    retryJob: () => null,
     notesSettings: () => settings,
     setNotesFolder: ({ folder }) => {
       settings = { ...settings, folder };
       return settings;
     },
     agentHealth: () => ({ runner: "Claude Code", status: "ready", checked_at: minutesAgo(1) }),
+    ...inspectorHandlers(isPopulated),
   };
 }
 
@@ -116,5 +117,10 @@ export function mockServerApi(scenario: Scenario): ServerApi {
     notesSettings: (params, signal) => engine.call("notesSettings", params, signal),
     setNotesFolder: (params, signal) => engine.call("setNotesFolder", params, signal),
     agentHealth: (params, signal) => engine.call("agentHealth", params, signal),
+    inspectorCalls: (params, signal) => engine.call("inspectorCalls", params, signal),
+    callTransitions: (params, signal) => engine.call("callTransitions", params, signal),
+    jobs: (params, signal) => engine.call("jobs", params, signal),
+    jobTransitions: (params, signal) => engine.call("jobTransitions", params, signal),
+    journey: (params, signal) => engine.call("journey", params, signal),
   };
 }

@@ -1,6 +1,14 @@
 // What the desktop asks the server. The tray and Settings hold no state of their own: every row
 // they show is one of these replies.
 import type {
+  CallTransition,
+  InspectorCall,
+  JobState,
+  JobTransition,
+  JobView,
+  Journey,
+} from "./inspector-schema";
+import type {
   AgentHealth,
   LiveCall,
   NotesSettings,
@@ -29,6 +37,25 @@ export interface ServerOperations {
     readonly output: NotesSettings;
   };
   readonly agentHealth: { readonly params: null; readonly output: AgentHealth };
+  /** Live and recent calls, the live ones first. */
+  readonly inspectorCalls: { readonly params: null; readonly output: InspectorCall[] };
+  readonly callTransitions: {
+    readonly params: { readonly callId: string };
+    readonly output: CallTransition[];
+  };
+  /** Jobs, the most recently changed first. `null` lists every state. */
+  readonly jobs: {
+    readonly params: { readonly state: JobState | null };
+    readonly output: JobView[];
+  };
+  readonly jobTransitions: {
+    readonly params: { readonly jobId: number };
+    readonly output: JobTransition[];
+  };
+  readonly journey: {
+    readonly params: { readonly subject: string };
+    readonly output: Journey;
+  };
 }
 
 export type OperationName = keyof ServerOperations;

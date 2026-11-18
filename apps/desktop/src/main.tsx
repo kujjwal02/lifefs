@@ -2,7 +2,7 @@ import "./app.css";
 import { UiProvider } from "@lifefs/ui";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { InspectorPlaceholder } from "./inspector";
+import { InspectorWindow } from "./inspector/inspector-window";
 import { ServerProvider } from "./server/provider";
 import { useAppearance } from "./shell/appearance";
 import { type Route, routeFrom, windowKind } from "./shell/route";
@@ -17,7 +17,7 @@ function Page({ route }: { readonly route: Route }) {
     case "settings":
       return <SettingsWindow initialPane={route.pane} />;
     case "inspector":
-      return <InspectorPlaceholder />;
+      return <InspectorWindow initialJobId={route.jobId} />;
   }
 }
 

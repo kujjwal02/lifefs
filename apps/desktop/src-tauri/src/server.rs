@@ -8,7 +8,7 @@
 use std::time::Duration;
 
 use jiff::Timestamp;
-use lifefs_core::{ClosedSet as _, SourceKind};
+use lifefs_core::{ClosedSet as _, JobKind, SourceKind};
 use reqwest::StatusCode;
 use serde::Deserialize;
 use url::Url;
@@ -86,6 +86,14 @@ pub enum NoteState {
     Writing,
     TooShort,
     SummaryFailed { path: String, job_id: String },
+}
+
+/// A job in `failed`, from `GET /jobs?state=failed`. The reply holds more fields; the watcher
+/// reads these.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct FailedJob {
+    pub id: i64,
+    pub kind: JobKind,
 }
 
 /// One source's connection state.
@@ -222,6 +230,20 @@ impl ServerClient {
             reqwest::Method::GET,
             &format!("/notes/recent?limit={limit}"),
         )?;
+        Self::send(request)
+            .await?
+            .json()
+            .await
+            .map_err(ServerError::Reply)
+    }
+
+    /// Failed jobs, up to 200, the most recently changed first.
+    ///
+    /// # Errors
+    ///
+    /// `ServerError` when the server cannot answer.
+    pub async fn failed_jobs(&self) -> Result<Vec<FailedJob>, ServerError> {
+        let request = self.request(reqwest::Method::GET, "/jobs?state=failed&limit=200")?;
         Self::send(request)
             .await?
             .json()
