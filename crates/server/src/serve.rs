@@ -1,16 +1,18 @@
-//! The composition root: telemetry, the store, the router, the job worker and the lease sweeper
-//! under one shutdown signal.
+//! The composition root: telemetry, the store, the router, the job worker, the lease sweeper and
+//! the idle call sweeper under one shutdown signal.
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use jiff::Timestamp;
-use lifefs_core::{LEASE_RENEW_INTERVAL, PipelineVersion};
+use lifefs_core::{LEASE_RENEW_INTERVAL, PipelineVersion, SourceKind};
 use lifefs_store::Store;
 use telemetry::{LogSink, Service, TelemetryConfig};
 use tokio::sync::watch;
 
 use crate::app::{AppState, router};
+use crate::call_port::{CallStore, CallStoreError};
+use crate::call_sweeper::CallSweeper;
 use crate::config::{LogsConfig, ServerConfig};
 use crate::lease_sweeper::{LEASE_SWEEP_INTERVAL, LeaseSweeper};
 use crate::postgres_store::PostgresStore;
@@ -29,6 +31,8 @@ pub enum ServeError {
     Serve(std::io::Error),
     #[error("the pipeline deploy check failed: {0}")]
     Deploy(StoreError),
+    #[error("open Meet calls could not be ended at start: {0}")]
+    EndCalls(CallStoreError),
     #[error("the crate version is not a pipeline version: {0}")]
     PipelineVersion(#[from] lifefs_core::InvalidPipelineVersion),
 }
@@ -66,11 +70,20 @@ pub async fn serve(config: ServerConfig, store: Store) -> Result<(), ServeError>
     let store = Arc::new(PostgresStore(store));
     let pipeline_version = PipelineVersion::parse(env!("CARGO_PKG_VERSION"))?;
     deploy(store.as_ref(), &pipeline_version).await?;
+    end_meet_calls(store.as_ref(), &pipeline_version).await?;
     let app = AppState {
         store: store.clone(),
+        calls: store.clone(),
+        pipeline_version: pipeline_version.clone(),
         started_at: Timestamp::now(),
     };
     let (stop, stopping) = watch::channel(false);
+    let call_sweeper = CallSweeper {
+        calls: store.clone(),
+        pipeline_version: pipeline_version.clone(),
+        interval: Duration::from_millis(config.calls.idle_sweep_interval_ms),
+    };
+    let call_sweeper_task = tokio::spawn(call_sweeper.run(stop.subscribe()));
     let sweeper = LeaseSweeper {
         store: store.clone(),
         pipeline_version: pipeline_version.clone(),
@@ -89,7 +102,8 @@ pub async fn serve(config: ServerConfig, store: Store) -> Result<(), ServeError>
     let _was_stopping = stop.send(true);
     let worker_ended = worker_task.await;
     let sweeper_ended = sweeper_task.await;
-    log_stopped(worker_ended.is_ok() && sweeper_ended.is_ok());
+    let call_sweeper_ended = call_sweeper_task.await;
+    log_stopped(worker_ended.is_ok() && sweeper_ended.is_ok() && call_sweeper_ended.is_ok());
     served
 }
 
@@ -99,6 +113,29 @@ async fn deploy(store: &dyn ServerStore, version: &PipelineVersion) -> Result<()
     let requeued_count = store.deploy(version).await.map_err(ServeError::Deploy)?;
     log_deployed(requeued_count);
     Ok(())
+}
+
+/// A Meet session cannot carry on across a server restart: its open calls end with
+/// `app_restarted` and queue their jobs. A line that still arrives for one rejoins it. Huddle
+/// calls stay open, since the huddle reader resumes from its stored state.
+async fn end_meet_calls(
+    calls: &dyn CallStore,
+    version: &PipelineVersion,
+) -> Result<(), ServeError> {
+    let ended = calls
+        .end_calls_at_restart(SourceKind::Meet, version)
+        .await
+        .map_err(ServeError::EndCalls)?;
+    log_calls_ended_at_start(ended);
+    Ok(())
+}
+
+fn log_calls_ended_at_start(count: u64) {
+    tracing::info!(
+        call.count = count,
+        source.kind = "meet",
+        "open Meet calls ended with app_restarted"
+    );
 }
 
 fn log_deployed(requeued_count: u64) {
@@ -140,7 +177,7 @@ fn log_clean_stop() {
 fn log_worker_panic() {
     tracing::warn!(
         error.kind = "background_task_panicked",
-        "server stopped; the job worker or the lease sweeper panicked"
+        "server stopped; the job worker or a sweeper panicked"
     );
 }
 

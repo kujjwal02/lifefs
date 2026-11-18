@@ -53,6 +53,28 @@ Rows are never deleted.
 - Times come from the database clock at the start of each transaction, so workers on two hosts
   agree.
 
+## Calls
+
+`put_call_observation` stores a Meet or huddle observation and steps its call in one
+transaction. Every call write first takes one transaction-level advisory lock, so two lines of a
+new session cannot open two calls. Call traffic is a few lines a second, so the lock costs
+nothing.
+
+| Table | Holds |
+|---|---|
+| `calls` | core's `Call` as JSON in `call`, its tag in `state`, the Meet code or huddle id in `meeting_key`, the title |
+| `call_sessions` | one row per source stream, linking it to its call. A table, not an observations column: observations are immutable, and a session links once while it has many lines |
+| `call_transitions` | one row per change of state name, with the `CallEvent` and the observation that caused it |
+| `meeting_inputs` | the observation ids each revision of a call's meeting reads, frozen when the call ends |
+
+A call that ends creates its meeting (stream key: the call id), writes `meeting_inputs` in one
+statement, and queues `transcribe`. A call that ends again after a rejoin raises the meeting's
+input revision, and every job of the meeting moves to `queued` on it through `core::step`.
+
+A desktop source's reader state, such as the huddle reader's resume point, is the `cursor` of its
+`source_connections` row (account `''`). `observation_stats` counts a call source's observations
+for the e2e driver.
+
 ## Search
 
 `search_documents` holds one row per observation and one per meeting title. A generated

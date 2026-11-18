@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO source_connections (source_kind, account, state, cursor)\n             VALUES ($1, $2, $3, $4)\n             ON CONFLICT (source_kind, account)\n               DO UPDATE SET cursor = excluded.cursor, updated_at = now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Jsonb",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "982dff1be1e413651d5836d4b2f3bfea01371627184c298e59d38be41844b111"
+}

@@ -15,6 +15,8 @@ use utoipa::{IntoParams, ToSchema};
 use super::{checked_key, parse_source, source_kind_schema};
 use crate::api_error::{ApiError, ErrorCode};
 use crate::app::AppState;
+use crate::call_intake::call_intake;
+use crate::call_port::call_failure;
 use crate::guard::store_failure;
 use crate::store_port::{NewObservation, ObservationWrite};
 
@@ -114,11 +116,7 @@ pub async fn put_observation(
         observed_at: upload.observed_at,
         raw: upload.payload.get().as_bytes().to_vec(),
     };
-    let write = app
-        .store
-        .put_observation(&observation)
-        .await
-        .map_err(store_failure)?;
+    let write = store_upload(&app, &observation).await?;
     let (status, observation_id, outcome) = match write {
         ObservationWrite::Inserted(id) => (StatusCode::CREATED, id, WriteOutcome::Inserted),
         ObservationWrite::Unchanged(id) => (StatusCode::OK, id, WriteOutcome::Unchanged),
@@ -138,4 +136,23 @@ pub async fn put_observation(
             outcome,
         }),
     ))
+}
+
+/// A Meet or huddle line moves its call in the transaction that stores it.
+async fn store_upload(
+    app: &AppState,
+    observation: &NewObservation,
+) -> Result<ObservationWrite, ApiError> {
+    match call_intake(observation) {
+        Some(intake) => app
+            .calls
+            .put_call_observation(observation, &intake, &app.pipeline_version)
+            .await
+            .map_err(call_failure),
+        None => app
+            .store
+            .put_observation(observation)
+            .await
+            .map_err(store_failure),
+    }
 }

@@ -45,48 +45,56 @@ impl Store {
     /// Returns [`Error::Invalid`] for an empty or over-long key or bytes that are not JSON,
     /// and [`Error::Database`] when the write fails.
     pub async fn put_observation(&self, new: &NewObservation) -> Result<ObservationWrite> {
-        check_key(&new.external_id, "external_id")?;
-        check_key(&new.stream_key, "stream_key")?;
-        let body: serde_json::Value =
-            serde_json::from_slice(&new.raw).map_err(|_| Error::Invalid {
-                field: "raw",
-                reason: "not a JSON document",
-            })?;
-        let sha256 = Sha256::digest(&new.raw).to_vec();
         let mut transaction = self.pool.begin().await?;
-        // A concurrent writer of the same key can hide its row from this statement's snapshot,
-        // so a second statement, with a new snapshot, sees it.
-        let mut outcome = write(&mut transaction, new, &body, &sha256).await?;
-        if outcome.is_none() {
-            outcome = write(&mut transaction, new, &body, &sha256).await?;
-        }
-        let Some((kind, id)) = outcome else {
-            return Err(Error::Corrupt {
-                field: "observation write race",
-            });
-        };
-        let id_value = ObservationId::from_uuid(id);
-        let written = match kind.as_str() {
-            "inserted" => {
-                index(&mut transaction, id, &body).await?;
-                ObservationWrite::Inserted(id_value)
-            }
-            "unchanged" => ObservationWrite::Unchanged(id_value),
-            "conflict" => {
-                sqlx::query!(
-                    "INSERT INTO observation_conflicts (observation_id, offered_sha256)
-                     VALUES ($1, $2) ON CONFLICT DO NOTHING",
-                    id,
-                    sha256,
-                )
-                .execute(&mut *transaction)
-                .await?;
-                ObservationWrite::Conflict(id_value)
-            }
-            _ => return Err(Error::Corrupt { field: "outcome" }),
-        };
+        let written = put_in(&mut transaction, new).await?;
         transaction.commit().await?;
         Ok(written)
+    }
+}
+
+/// [`Store::put_observation`] inside the caller's transaction, so a call book update commits
+/// with the observation or not at all.
+pub(crate) async fn put_in(
+    transaction: &mut PgConnection,
+    new: &NewObservation,
+) -> Result<ObservationWrite> {
+    check_key(&new.external_id, "external_id")?;
+    check_key(&new.stream_key, "stream_key")?;
+    let body: serde_json::Value = serde_json::from_slice(&new.raw).map_err(|_| Error::Invalid {
+        field: "raw",
+        reason: "not a JSON document",
+    })?;
+    let sha256 = Sha256::digest(&new.raw).to_vec();
+    // A concurrent writer of the same key can hide its row from this statement's snapshot,
+    // so a second statement, with a new snapshot, sees it.
+    let mut outcome = write(&mut *transaction, new, &body, &sha256).await?;
+    if outcome.is_none() {
+        outcome = write(&mut *transaction, new, &body, &sha256).await?;
+    }
+    let Some((kind, id)) = outcome else {
+        return Err(Error::Corrupt {
+            field: "observation write race",
+        });
+    };
+    let id_value = ObservationId::from_uuid(id);
+    match kind.as_str() {
+        "inserted" => {
+            index(&mut *transaction, id, &body).await?;
+            Ok(ObservationWrite::Inserted(id_value))
+        }
+        "unchanged" => Ok(ObservationWrite::Unchanged(id_value)),
+        "conflict" => {
+            sqlx::query!(
+                "INSERT INTO observation_conflicts (observation_id, offered_sha256)
+                 VALUES ($1, $2) ON CONFLICT DO NOTHING",
+                id,
+                sha256,
+            )
+            .execute(&mut *transaction)
+            .await?;
+            Ok(ObservationWrite::Conflict(id_value))
+        }
+        _ => Err(Error::Corrupt { field: "outcome" }),
     }
 }
 

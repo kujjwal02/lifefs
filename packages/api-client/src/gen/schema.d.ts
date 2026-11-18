@@ -4,6 +4,77 @@
  */
 
 export interface paths {
+    "/calls/live": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Calls that have not ended, newest first. */
+        get: operations["live_calls"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/calls/recent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The newest calls with how far each note got. */
+        get: operations["recent_calls"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/calls/{call_id}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The tray's Stop: ends the call with `user_stopped`. The note follows from its jobs. A later
+         *     session of the same meeting opens a new call.
+         */
+        post: operations["stop_call"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/calls/{call_id}/transitions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every state change of one call, oldest first. */
+        get: operations["call_transitions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -55,6 +126,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every source connection, by source kind and account. */
+        get: operations["source_connections"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sources/{source}/reader-state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The reader state the source stored last. */
+        get: operations["get_reader_state"];
+        /**
+         * Store the reader state the source resumes from after a restart, replacing the last one.
+         *     The server keeps the JSON object as sent and never reads inside it.
+         */
+        put: operations["put_reader_state"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -64,6 +173,93 @@ export interface components {
             code: components["schemas"]["ErrorCode"];
             /** @description A sentence a client can show as is. */
             message: string;
+        };
+        /**
+         * @description Why a connection needs a sign-in.
+         * @enum {string}
+         */
+        AuthProblemView: "not_signed_in" | "revoked" | "missing_scope" | "client_refused";
+        /** @description Where a call is: core's `Call`, tagged by `state`. */
+        CallStatus: {
+            /** Format: date-time */
+            last_heard_at: string;
+            /** @enum {string} */
+            state: "detected";
+        } | {
+            /** Format: date-time */
+            last_heard_at: string;
+            /** @enum {string} */
+            state: "recording";
+        } | {
+            /** Format: date-time */
+            last_heard_at: string;
+            /** @enum {string} */
+            state: "paused";
+        } | {
+            /** Format: date-time */
+            ended_at: string;
+            /** @enum {string} */
+            reason: "left" | "tab_closed" | "kicked" | "page_unload" | "window_closed" | "idle" | "user_stopped" | "app_restarted";
+            /** @enum {string} */
+            state: "ended";
+        };
+        CallTransitionView: {
+            /** Format: date-time */
+            at: string;
+            /** @enum {string} */
+            cause: "heard" | "pause_requested" | "resume_requested" | "source_ended" | "idle_checked" | "user_stopped" | "app_restarted" | "rejoined";
+            /** @description Core's `CallEvent` as stored. Holds times and closed codes, no content. */
+            event: Record<string, never>;
+            /** @enum {string} */
+            from: "detected" | "recording" | "paused" | "ended";
+            /**
+             * Format: uuid
+             * @description The observation that caused it. Absent for the idle sweep, Stop and a restart.
+             */
+            observation_id?: string | null;
+            /** @enum {string} */
+            to: "detected" | "recording" | "paused" | "ended";
+        };
+        CallView: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: int64
+             * @description Observations stored for the call across its sessions.
+             */
+            observation_count: number;
+            /**
+             * @description The session linked to the call last: the Meet tab session or the huddle id. The tray
+             *     relays a Stop to this session.
+             */
+            session_id: string;
+            /** @enum {string} */
+            source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy";
+            /** Format: date-time */
+            started_at: string;
+            status: components["schemas"]["CallStatus"];
+            /** @description The Meet title or the huddle channel. Absent when the source gave none. */
+            title?: string | null;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        /** @description The source SDK's `ConnectionState`, tagged by `state`. */
+        ConnectionStatus: {
+            problem: components["schemas"]["AuthProblemView"];
+            /** @enum {string} */
+            state: "needs_auth";
+        } | {
+            /** @enum {string} */
+            state: "healthy";
+        } | {
+            /** Format: int32 */
+            failures: number;
+            fault: components["schemas"]["PullFaultView"];
+            /** @enum {string} */
+            state: "degraded";
+        } | {
+            /** @enum {string} */
+            state: "paused";
         };
         /** @enum {string} */
         DatabaseReach: "reachable";
@@ -82,6 +278,11 @@ export interface components {
             /** @description The server's crate version. */
             version: string;
         };
+        /**
+         * @description How far a call's note got.
+         * @enum {string}
+         */
+        NoteState: "call_open" | "writing" | "ready" | "failed";
         ObservationReceipt: {
             /** Format: uuid */
             observation_id: string;
@@ -101,6 +302,20 @@ export interface components {
             payload: Record<string, never>;
             /** @description Groups observations of one stream, such as a call's log stem. */
             stream_key: string;
+        };
+        /**
+         * @description A pull failure that clears by itself.
+         * @enum {string}
+         */
+        PullFaultView: "network" | "rate_limited" | "service" | "unreadable";
+        RecentCallView: {
+            call: components["schemas"]["CallView"];
+            /**
+             * Format: uuid
+             * @description The meeting made when the call first ended.
+             */
+            meeting_id?: string | null;
+            note: components["schemas"]["NoteState"];
         };
         SearchHitView: {
             /** @description Matches in `snippet` as `[start, end)` Unicode scalar offsets. */
@@ -139,6 +354,18 @@ export interface components {
             /** Format: date-time */
             started_at: string;
         };
+        SourceConnectionView: {
+            /** @description The account, such as a calendar's email; empty for a source with one connection. */
+            account: string;
+            /**
+             * Format: date-time
+             * @description When a pull last finished. Absent before the first one.
+             */
+            last_success_at?: string | null;
+            /** @enum {string} */
+            source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy";
+            status: components["schemas"]["ConnectionStatus"];
+        };
         /** @enum {string} */
         WriteOutcome: "inserted" | "unchanged" | "conflict";
     };
@@ -150,6 +377,255 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    live_calls: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Open calls */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CallView"][];
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token's scopes do not open this route */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The database cannot be reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    recent_calls: {
+        parameters: {
+            query?: {
+                /** @description Most calls, 1 to 100. Default 5, the tray's Last notes. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Newest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecentCallView"][];
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token's scopes do not open this route */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The limit is outside 1 to 100 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The database cannot be reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    stop_call: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                call_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The ended call */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CallView"];
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token's scopes do not open this route */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No call has this id */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The call already ended */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description call_id is not a UUID */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The database cannot be reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    call_transitions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                call_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Oldest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CallTransitionView"][];
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token's scopes do not open this route */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No call has this id */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description call_id is not a UUID */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The database cannot be reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     health: {
         parameters: {
             query?: never;
@@ -312,6 +788,180 @@ export interface operations {
                 };
             };
             /** @description A parameter is invalid */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The database cannot be reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    source_connections: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description By source */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceConnectionView"][];
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token's scopes do not open this route */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The database cannot be reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_reader_state: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The stored JSON object */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token's scopes do not open this route */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The source stored none */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The source keeps no reader state */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The database cannot be reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    put_reader_state: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description Stored */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token's scopes do not open this route */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The source keeps no reader state, or the body is not a JSON object */
             422: {
                 headers: {
                     [name: string]: unknown;

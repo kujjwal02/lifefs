@@ -7,8 +7,9 @@ use anyhow::Context as _;
 use lifefs_store::Store;
 
 use crate::commands::{
-    agents_check, check_quotes, debug_journey, debug_timeline, import_mc, jobs, retry, search,
-    secrets_init_key, secrets_set, sources, tokens_issue, tokens_list, tokens_revoke,
+    agents_check, check_quotes, debug_journey, debug_timeline, import_mc, jobs, meetings,
+    observations_stats, retry, search, secrets_init_key, secrets_set, sources, tokens_issue,
+    tokens_list, tokens_revoke,
 };
 use crate::config::CliConfig;
 
@@ -66,6 +67,11 @@ command_registry! {
         Jobs(jobs::Jobs),
         /// Queue failed jobs again.
         Retry(retry::Retry),
+        /// List recent calls with their state and note progress, in IST.
+        Meetings(meetings::Meetings),
+        /// Count stored observations.
+        #[command(subcommand)]
+        Observations(ObservationsCommand),
         /// Search imported observations and meeting titles.
         Search(search::Search),
         /// Print the verdict on every quote of a meeting's newest extraction.
@@ -87,6 +93,13 @@ command_registry! {
         /// Import history from other tools.
         #[command(subcommand)]
         Import(ImportCommand),
+    }
+}
+
+command_registry! {
+    pub(crate) enum ObservationsCommand {
+        /// Count a call source's observations and sum each stream's last seq.
+        Stats(observations_stats::ObservationsStats),
     }
 }
 

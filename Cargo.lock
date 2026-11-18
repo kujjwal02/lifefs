@@ -3045,6 +3045,9 @@ dependencies = [
  "jiff",
  "lifefs-core",
  "lifefs-settings",
+ "lifefs-source-meet",
+ "lifefs-source-sdk",
+ "lifefs-source-slack-huddle",
  "lifefs-store",
  "lifefs-telemetry",
  "serde",
@@ -3059,6 +3062,7 @@ dependencies = [
  "url",
  "utoipa",
  "utoipa-axum",
+ "uuid",
 ]
 
 [[package]]

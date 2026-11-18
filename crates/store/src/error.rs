@@ -1,6 +1,9 @@
 use std::fmt;
 
+use lifefs_core::call::CallTransitionError;
 use lifefs_core::{InvalidPipelineVersion, JobId, JobTransitionError, MeetingId, UnknownVariant};
+
+use crate::calls::CallId;
 use sqlx::error::ErrorKind;
 
 /// A store failure. Messages name fields and ids, never stored content.
@@ -22,6 +25,11 @@ pub enum Error {
     JobNotFound(JobId),
     #[error("meeting {0} does not exist")]
     MeetingNotFound(MeetingId),
+    #[error("call {0} does not exist")]
+    CallNotFound(CallId),
+    /// The call's state does not take the event, such as a Stop on an ended call.
+    #[error(transparent)]
+    CallTransition(#[from] CallTransitionError),
     /// A stored closed-set value outside the set: the schema and the code disagree.
     #[error("stored value: {0}")]
     StoredVariant(#[from] UnknownVariant),

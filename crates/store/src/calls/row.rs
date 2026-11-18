@@ -1,0 +1,212 @@
+//! A `calls` row to and from core's `Call`, and the one write path: `core::call::step`, then the
+//! row update, a `call_transitions` row when the state name changed, and the first job when the
+//! call ended. All in the caller's transaction, under the call book lock.
+
+use jiff::Timestamp;
+use lifefs_core::{
+    Call, CallEvent, CallTransitionError, ClosedSet, ObservationId, PipelineVersion, SourceKind,
+    call::step,
+};
+use sqlx::PgConnection;
+use time::OffsetDateTime;
+use uuid::Uuid;
+
+use super::{CallId, end};
+use crate::{Result, clock};
+
+#[derive(Debug)]
+pub(crate) struct CallRow {
+    pub id: Uuid,
+    pub source_kind: String,
+    pub title: Option<String>,
+    pub call: serde_json::Value,
+    pub started_at: OffsetDateTime,
+}
+
+impl CallRow {
+    pub fn call(&self) -> Result<Call> {
+        Ok(serde_json::from_value(self.call.clone())?)
+    }
+
+    pub fn call_id(&self) -> CallId {
+        CallId::from_uuid(self.id)
+    }
+}
+
+pub(crate) async fn by_id(connection: &mut PgConnection, id: CallId) -> Result<Option<CallRow>> {
+    Ok(sqlx::query_as!(
+        CallRow,
+        "SELECT id, source_kind, title, call, started_at FROM calls WHERE id = $1 FOR UPDATE",
+        id.as_uuid(),
+    )
+    .fetch_optional(connection)
+    .await?)
+}
+
+/// The call a session is linked to.
+pub(crate) async fn linked(
+    connection: &mut PgConnection,
+    source: SourceKind,
+    stream_key: &str,
+) -> Result<Option<CallRow>> {
+    Ok(sqlx::query_as!(
+        CallRow,
+        "SELECT c.id, c.source_kind, c.title, c.call, c.started_at
+         FROM call_sessions s JOIN calls c ON c.id = s.call_id
+         WHERE s.source_kind = $1 AND s.stream_key = $2
+         FOR UPDATE OF c",
+        source.as_str(),
+        stream_key,
+    )
+    .fetch_optional(connection)
+    .await?)
+}
+
+/// The newest call with this meeting key: the one a new session may join or rejoin.
+pub(crate) async fn latest_for_key(
+    connection: &mut PgConnection,
+    source: SourceKind,
+    meeting_key: &str,
+) -> Result<Option<CallRow>> {
+    Ok(sqlx::query_as!(
+        CallRow,
+        "SELECT id, source_kind, title, call, started_at FROM calls
+         WHERE source_kind = $1 AND meeting_key = $2
+         ORDER BY started_at DESC, id DESC LIMIT 1 FOR UPDATE",
+        source.as_str(),
+        meeting_key,
+    )
+    .fetch_optional(connection)
+    .await?)
+}
+
+/// Open calls, of one source or of all.
+pub(crate) async fn open(
+    connection: &mut PgConnection,
+    source: Option<SourceKind>,
+) -> Result<Vec<CallRow>> {
+    Ok(sqlx::query_as!(
+        CallRow,
+        "SELECT id, source_kind, title, call, started_at FROM calls
+         WHERE state <> 'ended' AND ($1::text IS NULL OR source_kind = $1)
+         ORDER BY started_at, id FOR UPDATE",
+        source.map(SourceKind::as_str),
+    )
+    .fetch_all(connection)
+    .await?)
+}
+
+/// A new call in `Detected`. Not a transition: no state came before it, as an imported job.
+pub(crate) async fn insert(
+    connection: &mut PgConnection,
+    source: SourceKind,
+    meeting_key: &str,
+    title: Option<&str>,
+    at: Timestamp,
+) -> Result<CallRow> {
+    let call = Call::detected(at);
+    let started_at = clock::to_db(at, "started_at")?;
+    Ok(sqlx::query_as!(
+        CallRow,
+        "INSERT INTO calls (id, source_kind, meeting_key, title, state, call, started_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
+         RETURNING id, source_kind, title, call, started_at",
+        Uuid::now_v7(),
+        source.as_str(),
+        meeting_key,
+        title,
+        call.kind().as_str(),
+        serde_json::to_value(&call)?,
+        started_at,
+    )
+    .fetch_one(connection)
+    .await?)
+}
+
+pub(crate) async fn link_session(
+    connection: &mut PgConnection,
+    source: SourceKind,
+    stream_key: &str,
+    call: CallId,
+) -> Result<()> {
+    sqlx::query!(
+        "INSERT INTO call_sessions (source_kind, stream_key, call_id) VALUES ($1, $2, $3)",
+        source.as_str(),
+        stream_key,
+        call.as_uuid(),
+    )
+    .execute(connection)
+    .await?;
+    Ok(())
+}
+
+/// Steps `current`, the row's state as the caller last wrote it, with `event`. A refusal writes
+/// nothing and comes back as the inner `Err`, for the caller to judge.
+pub(crate) async fn apply(
+    connection: &mut PgConnection,
+    row: &CallRow,
+    current: &Call,
+    event: &CallEvent,
+    observation: Option<ObservationId>,
+    version: &PipelineVersion,
+) -> Result<std::result::Result<Call, CallTransitionError>> {
+    let next = match step(current, event) {
+        Ok(next) => next,
+        Err(refused) => return Ok(Err(refused)),
+    };
+    sqlx::query!(
+        "UPDATE calls SET state = $2, call = $3, updated_at = now() WHERE id = $1",
+        row.id,
+        next.kind().as_str(),
+        serde_json::to_value(&next)?,
+    )
+    .execute(&mut *connection)
+    .await?;
+    if next.kind() != current.kind() {
+        record_transition(connection, row, current, &next, event, observation).await?;
+    }
+    let has_ended = matches!(next, Call::Ended { .. }) && !matches!(current, Call::Ended { .. });
+    if has_ended {
+        end::queue_first_job(connection, row, version).await?;
+    }
+    Ok(Ok(next))
+}
+
+async fn record_transition(
+    connection: &mut PgConnection,
+    row: &CallRow,
+    current: &Call,
+    next: &Call,
+    event: &CallEvent,
+    observation: Option<ObservationId>,
+) -> Result<()> {
+    let at = clock::to_db(event_at(event), "at")?;
+    sqlx::query!(
+        "INSERT INTO call_transitions (call_id, at, from_state, to_state, cause, event,
+                                       observation_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)",
+        row.id,
+        at,
+        current.kind().as_str(),
+        next.kind().as_str(),
+        event.kind().as_str(),
+        serde_json::to_value(event)?,
+        observation.map(ObservationId::as_uuid),
+    )
+    .execute(connection)
+    .await?;
+    Ok(())
+}
+
+fn event_at(event: &CallEvent) -> Timestamp {
+    match event {
+        CallEvent::Heard { at, .. }
+        | CallEvent::PauseRequested { at }
+        | CallEvent::ResumeRequested { at }
+        | CallEvent::SourceEnded { at, .. }
+        | CallEvent::IdleChecked { at }
+        | CallEvent::UserStopped { at }
+        | CallEvent::AppRestarted { at }
+        | CallEvent::Rejoined { at } => *at,
+    }
+}

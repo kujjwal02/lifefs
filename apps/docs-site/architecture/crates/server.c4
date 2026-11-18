@@ -3,7 +3,7 @@ model {
     server = module 'server' {
       #crate
       technology 'Rust, axum, utoipa'
-      description 'The HTTP API: bearer tokens with scopes, the idempotent observation upload, search, /health, the OpenAPI document, and the job worker. Binds loopback only; remote clients use an SSH tunnel (decision 44). Storage sits behind the ServerStore trait.'
+      description 'The HTTP API: bearer tokens with scopes, the idempotent observation upload with the call book, call and source reads for the tray and inspector, search, /health, the OpenAPI document, the idle call sweeper and the job worker. Binds loopback only; remote clients use an SSH tunnel (decision 44). Storage sits behind the ServerStore and CallStore traits.'
       summary 'HTTP API and job worker'
       metadata { cargo 'lifefs-server' }
 
@@ -14,8 +14,8 @@ model {
       }
       routes = module 'Routes' {
         technology 'axum, utoipa'
-        description 'GET /health, PUT /observations/{source}/{external_id} (201 inserted, 200 unchanged, 409 conflict) and GET /search. Each validates its input once and calls the store.'
-        summary 'health, observations, search'
+        description 'GET /health, PUT /observations/{source}/{external_id} (201 inserted, 200 unchanged, 409 conflict), GET /search, GET /calls/live, GET /calls/recent, GET /calls/{call_id}/transitions, POST /calls/{call_id}/stop, GET /sources and GET or PUT /sources/{source}/reader-state. Each validates its input once and calls the store.'
+        summary 'health, observations, calls, sources, search'
       }
       worker = module 'Job worker' {
         technology 'tokio'
@@ -26,6 +26,21 @@ model {
         technology 'tokio'
         description 'Every 60 s, half the 2 min lease, steps leases that ran out so job lists never show a dead worker as running. Beside it, the server runs the deploy check once at start, after migrations: NeedsCodeFix jobs from another pipeline version are queued again.'
         summary 'Expire leases, deploy at start'
+      }
+      call-intake = module 'Call intake' {
+        technology 'Rust'
+        description 'Reads a Meet or huddle observation body with the source parser and names what it says about its call: opened (with the Meet code or huddle id), heard caption, roster, chat or health, pause, resume, or a source end. An unreadable body is still stored and moves no call.'
+        summary 'Body to call line'
+      }
+      call-sweeper = module 'Idle call sweeper' {
+        technology 'tokio'
+        description 'Every calls.idle_sweep_interval_ms (default 30 s) sends an idle check to each open call; core::call::step ends those no source heard for 5 min. At start, before serving, the server ends open Meet calls with app_restarted; huddle calls stay open for the reader to resume.'
+        summary 'Idle end, restart end'
+      }
+      call-port = module 'CallStore' {
+        technology 'Rust trait'
+        description 'What the call routes, the intake and the sweeper need: the call observation write, Stop, idle and restart ends, live and recent calls, transitions, source connections and reader state. PostgresStore implements it over lifefs-store.'
+        summary 'The call book calls the server makes'
       }
       store-port = module 'ServerStore' {
         technology 'Rust trait'
@@ -45,6 +60,12 @@ model {
   lifefs.server.routes -> lifefs.server.store-port 'writes and searches observations' { #runtime }
   lifefs.server.worker -> lifefs.server.store-port 'leases, renews, reports jobs' { #runtime }
   lifefs.server.lease-sweeper -> lifefs.server.store-port 'expires leases, deploys' { #runtime }
+  lifefs.server.routes -> lifefs.server.call-intake 'reads Meet and huddle bodies' { #runtime }
+  lifefs.server.routes -> lifefs.server.call-port 'call writes, reads, Stop' { #runtime }
+  lifefs.server.call-sweeper -> lifefs.server.call-port 'ends idle and restarted calls' { #runtime }
+  lifefs.server -> lifefs.source-sdk 'connection state of the Sources rows'
+  lifefs.server -> lifefs.meet.meet-parser 'reads a Meet body into a call line'
+  lifefs.server -> lifefs.slack-huddle.huddle-parser 'reads a huddle body into a call line'
 }
 
 views {
