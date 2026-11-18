@@ -2,6 +2,7 @@
 //! stores every event version as one observation.
 
 use jiff::{SignedDuration, Timestamp};
+use lifefs_core::SourceKind;
 use lifefs_source_sdk::{
     Backlog, ObservationSink, PullFault, PullOutcome, Source, SourceError, SourceObservation,
 };
@@ -69,6 +70,8 @@ impl GoogleCalendar {
 }
 
 impl Source for GoogleCalendar {
+    const KIND: SourceKind = SourceKind::GoogleCalendar;
+
     type Cursor = CalendarCursor;
 
     async fn pull(
