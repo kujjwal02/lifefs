@@ -2,6 +2,7 @@
 
 use std::future::Future;
 
+use lifefs_core::SourceKind;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -9,10 +10,10 @@ use crate::connection::{AuthProblem, PullFault};
 use crate::observation::ObservationSink;
 
 /// One source connection, such as one signed-in calendar account.
-///
-/// The runner pairs the source with its `SourceKind` when it writes, so the source never names
-/// the kind it stores under, and one registry line holds the pairing.
 pub trait Source: Send + Sync {
+    /// The kind every observation of this source is stored under.
+    const KIND: SourceKind;
+
     /// Where the source left off: a sync token, a history id, a time. The runner stores it as
     /// JSON and hands it back on the next pull.
     type Cursor: Serialize + DeserializeOwned + Send + Sync;

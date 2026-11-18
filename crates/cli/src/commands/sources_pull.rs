@@ -7,7 +7,8 @@ use std::process::ExitCode;
 
 use jiff::Timestamp;
 use lifefs_settings::SecretSlot;
-use lifefs_source_google_calendar::{GoogleCalendar, source_kind};
+use lifefs_source_google_calendar::GoogleCalendar;
+use lifefs_source_sdk::Source as _;
 use lifefs_source_sdk::{
     AuthProblem, ConnectionEvent, ConnectionKey, PullReport, WriteCounts, pull_once, record,
 };
@@ -29,7 +30,6 @@ impl RunCommand for SourcesPull {
         match self.source {
             SignInSource::GoogleCalendar => {}
         }
-        let kind = source_kind()?;
         let settings = settings_service(context, &self.secrets_key).await?;
         let store = context.store().await?;
         let accounts = settings.settings().await?.google.accounts;
@@ -45,7 +45,7 @@ impl RunCommand for SourcesPull {
         let mut has_failure = false;
         for account in accounts {
             let key = ConnectionKey {
-                kind,
+                kind: GoogleCalendar::KIND,
                 account: account.clone(),
             };
             let slot = SecretSlot::GoogleRefreshToken {
@@ -67,7 +67,7 @@ impl RunCommand for SourcesPull {
                 account.clone(),
                 refresh_token.expose().to_owned(),
             );
-            let report = pull_once(&source, &key, &store, Timestamp::now()).await?;
+            let report = pull_once(&source, &account, &store, Timestamp::now()).await?;
             has_failure |= matches!(report, PullReport::Failed { .. });
             writeln!(out, "{account}  {}", report_text(&report))?;
         }

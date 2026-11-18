@@ -1,0 +1,48 @@
+{
+  "manifest_version": 3,
+  "name": "lifefs Meet",
+  "version": "0.1.0",
+  "description": "Sends Google Meet captions, chat and participants to the lifefs desktop app.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAo24ikWQppzwBgEynxiS2iH+WJhuzAHTsyLbYbXkBjjBGzPCYpSXgplxk+BNdzjlaEyfcZy9X4f1xUACnij/OH11lGfHqiRD2ddJdzGY2qu0hQmjaXaJdydpGGGNy/1NO7p5IhBcamRGLIG7f9iiZOs1Y9IoE2/iKtRHrP2011qceQlH7FvSFVXQc6AoVl4jxlRRsshbyyBqe2enVKBNpzs3+jAwWYx72dvsIAAykVWy2L+wVNvyM3tTGCUADpRs0GnByt7iZnu3ajM6mURSdV0ac5ox/d+Txzo8uOmezcpTrXXmBUoE18Vs+T6NR2Ih5VMhDdOlviViC3jYCTvK5QwIDAQAB",
+  "minimum_chrome_version": "116",
+  "permissions": [
+    "nativeMessaging",
+    "storage",
+    "unlimitedStorage",
+    "alarms",
+    "scripting",
+    "notifications"
+  ],
+  "host_permissions": ["https://meet.google.com/*"],
+  "icons": {
+    "16": "icons/extension-16.png",
+    "32": "icons/extension-32.png",
+    "48": "icons/extension-48.png",
+    "128": "icons/extension-128.png"
+  },
+  "action": {
+    "default_icon": {
+      "16": "icons/extension-16.png",
+      "32": "icons/extension-32.png"
+    },
+    "default_title": "lifefs Meet",
+    "default_popup": "popup/popup.html"
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://meet.google.com/*"],
+      "js": ["page-hook.js"],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": ["https://meet.google.com/*"],
+      "js": ["content.js"],
+      "run_at": "document_start"
+    }
+  ]
+}

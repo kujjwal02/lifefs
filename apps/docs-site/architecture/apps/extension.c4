@@ -1,0 +1,46 @@
+model {
+  extend lifefs {
+    extension = module 'extension' {
+      #package
+      technology 'Chrome MV3, TypeScript, React'
+      description 'The Meet extension. It reads captions, chat and the participant list from a Meet tab, numbers each line per session, and keeps it in a storage queue until the desktop app acks it.'
+      summary 'Meet capture in Chrome'
+      metadata { npm '@lifefs/extension' }
+
+      page-hook = module 'page hook' {
+        technology 'MAIN world script'
+        description 'Wraps the page data channels and fetch to decode caption, chat and roster frames.'
+      }
+      content = module 'content script' {
+        technology 'isolated world script'
+        description 'Picks the caption source, reads the DOM as fallback, and numbers the session events.'
+      }
+      worker = module 'service worker' {
+        technology 'MV3 service worker'
+        description 'Runs the session lifecycle, holds the event queue and the native port.'
+      }
+      popup = module 'popup' {
+        technology 'React'
+        description 'Call state, Stop and Resume, and the debug report.'
+      }
+    }
+  }
+
+  lifefs.extension.page-hook -> lifefs.extension.content 'decoded readings'
+  lifefs.extension.content -> lifefs.extension.worker 'numbered events'
+  lifefs.extension.popup -> lifefs.extension.worker 'stop and resume'
+  lifefs.extension.popup -> lifefs.extension.content 'reads tab status'
+  lifefs.extension -> lifefs.ui 'uses tokens'
+  lifefs.extension.worker -> lifefs.meet 'sends Meet lines over native messaging' { #runtime }
+  owner -> lifefs.extension.popup 'stops, resumes, copies a debug report' { #runtime }
+  lifefs.check -> lifefs.extension 'biome, eslint, tsc' { #runtime }
+}
+
+views {
+  view extension of lifefs.extension {
+    title 'Meet extension'
+    description 'How a Meet line travels from the page to the native messaging port.'
+    include *, lifefs.meet, lifefs.ui, owner
+    autoLayout LeftRight
+  }
+}

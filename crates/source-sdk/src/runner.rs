@@ -136,17 +136,21 @@ pub enum RunError<E: std::error::Error + 'static> {
     CursorEncode(serde_json::Error),
 }
 
-/// Runs one pull of `source` as the connection `key`, at `now`.
+/// Runs one pull of `source` for `account` (empty for single-instance sources), at `now`.
 ///
 /// # Errors
 /// [`RunError`] when storage fails. A source failure is not an error here: it is recorded on the
 /// connection and returned as [`PullReport::Failed`].
 pub async fn pull_once<S: Source, R: SourceRepository>(
     source: &S,
-    key: &ConnectionKey,
+    account: &str,
     repository: &R,
     now: Timestamp,
 ) -> Result<PullReport, RunError<R::Error>> {
+    let key = &ConnectionKey {
+        kind: S::KIND,
+        account: account.to_owned(),
+    };
     let mut stored = repository
         .connection(key)
         .await
@@ -168,7 +172,7 @@ pub async fn pull_once<S: Source, R: SourceRepository>(
         .and_then(|cursor| serde_json::from_value(cursor).ok());
     let mut sink = ObservationSink::default();
     let pulled = source.pull(cursor, &mut sink).await;
-    let counts = write_all(repository, key.kind, &mut sink).await?;
+    let counts = write_all(repository, S::KIND, &mut sink).await?;
     let report = apply_outcome(&mut stored, pulled, counts, now)?;
     repository
         .put_connection(key, &stored)

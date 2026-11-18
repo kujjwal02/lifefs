@@ -1,0 +1,44 @@
+model {
+  extend lifefs {
+    extraction = module 'extraction' {
+      #crate
+      technology 'Rust, schemars'
+      description 'Meeting notes from a core Transcript through AgentRunner: summary, decisions, action items, open questions, the owner\'s commitments and caption fixes, each item citing transcript lines by quote. Every quote gets one verdict: exact, neighbour, fuzzy, moved or failed. Failed quotes and other rule errors go back for at most 2 repair turns. A truncated reply, a runner failure or a reply that never fits is a partial outcome, so the note is still written with the transcript only.'
+      summary 'Checked notes from a transcript'
+      metadata { cargo 'lifefs-extraction' }
+
+      quote-check = module 'Quote check' {
+        technology 'Rust'
+        description 'Normalises words (lower case, punctuation as spaces, fillers gone) and finds each quote in the cited line, a neighbour, by 75 percent word coverage, or anywhere in the call. Points a kept citation at the segment that holds the quote.'
+        summary 'One verdict per quote'
+      }
+      repair-loop = module 'Repair loop' {
+        technology 'Rust, AgentRunner'
+        description 'Sends the instructions as the system prompt and the numbered transcript, roster and glossary as the envelope. Judges each reply, and sends the reply with its errors back at most twice.'
+        summary 'At most 2 repair turns'
+      }
+    }
+  }
+
+  extend lifefs.store {
+    extractions = module 'Extractions' {
+      technology 'SQL, jsonb'
+      description 'One append-only row per extraction run: meeting, input revision, prompt version, runner, model, repair turns and status (complete, partial, empty). A complete row holds the checked notes and every quote verdict; a partial row holds the failure code.'
+      summary 'Extraction runs with the prompt version'
+    }
+  }
+
+  lifefs.extraction -> lifefs.agents 'run_typed for each turn'
+  lifefs.extraction -> lifefs.core 'Transcript, FailureKind'
+  lifefs.extraction -> lifefs.store 'saves and reads runs in extractions'
+  lifefs.cli -> lifefs.extraction 'check-quotes'
+}
+
+views {
+  view extraction of lifefs.extraction {
+    title 'Extraction'
+    description 'How a transcript becomes checked notes: the repair loop, the quote check, the runner and the stored run.'
+    include *, lifefs.agents, lifefs.core, lifefs.store.extractions, lifefs.cli
+    autoLayout LeftRight
+  }
+}

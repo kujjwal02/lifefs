@@ -11,6 +11,7 @@ mod access;
 mod calls;
 mod clock;
 mod error;
+mod extractions;
 pub mod import;
 mod jobs;
 mod journey;
@@ -34,6 +35,7 @@ pub use calls::{
     CallId, CallIntake, CallLine, CallRecord, CallTransitionRecord, NoteProgress, RecentCall,
 };
 pub use error::{Error, Result};
+pub use extractions::{ExtractionBody, ExtractionRecord, NewExtraction};
 pub use jobs::{ControlEvent, JobChange, JobFilter, JobLease, JobSummary, JobTransition};
 pub use journey::{JobJourney, Journey, JourneySubject, MeetingRecord, SourceObservations};
 pub use meetings::NewMeeting;

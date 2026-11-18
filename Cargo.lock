@@ -1327,6 +1327,7 @@ dependencies = [
  "jiff",
  "lifefs-agents",
  "lifefs-core",
+ "lifefs-extraction",
  "lifefs-import-mc",
  "lifefs-settings",
  "lifefs-source-google-calendar",
@@ -1352,6 +1353,24 @@ dependencies = [
  "strum",
  "thiserror 2.0.21",
  "uuid",
+]
+
+[[package]]
+name = "lifefs-extraction"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "jiff",
+ "lifefs-agents",
+ "lifefs-core",
+ "lifefs-store",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

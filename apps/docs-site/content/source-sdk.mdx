@@ -9,6 +9,7 @@ runner that drives it. It holds no SQL: the store implements its `SourceReposito
 
 ```rust
 pub trait Source: Send + Sync {
+    const KIND: SourceKind; // closed enum in core
     type Cursor: Serialize + DeserializeOwned + Send + Sync;
 
     fn pull(
@@ -20,8 +21,8 @@ pub trait Source: Send + Sync {
 ```
 
 A pull starts from the stored cursor, or from the start when there is none. It pushes each record
-into the sink as a `SourceObservation` and returns the next cursor. The runner pairs the source with
-its `SourceKind`, so a source never names the kind it stores under.
+into the sink as a `SourceObservation` and returns the next cursor. The runner writes every
+observation under the source's `KIND`.
 
 `SourceObservation::new` checks `external_id` and `stream_key` and encodes the body once. The
 content hash covers those bytes. The same record pulled again is a no-op. A changed record needs a
