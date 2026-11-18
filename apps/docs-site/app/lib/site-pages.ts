@@ -1,9 +1,10 @@
-// The pages the site publishes, and their URLs. The site documents built code only: a page joins
-// this list when the code it describes exists, or when it states a rule or direction that applies
-// to every change now. Plans stay in the repo for agents, unpublished.
+// The pages the site publishes, and their URLs. The site documents built code only. Every page in
+// content/ is published: a concept page lands there in the change that builds its code. A page
+// elsewhere joins the list below when it states a rule or direction that applies to every change
+// now. Plans stay in the repo for agents, unpublished.
 // The collections, the prerender list, the link rewriter and the link check all read this module.
 // Node only: it resolves paths against the working directory.
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
 
 /** Every site command runs from apps/docs-site. */
@@ -17,51 +18,19 @@ interface PublishedPage {
   readonly reason: string;
 }
 
+const CONTENT_DIR = "apps/docs-site/content";
+
+// A new concept page needs no list edit, so parallel features never touch this file.
+const contentPages: readonly PublishedPage[] = readdirSync(path.join(REPO_ROOT, CONTENT_DIR))
+  .filter((name) => name.endsWith(".mdx"))
+  .toSorted()
+  .map((name) => ({
+    repoPath: `${CONTENT_DIR}/${name}`,
+    reason: "Site page in content/, which holds pages about built code only",
+  }));
+
 export const PUBLISHED_PAGES: readonly PublishedPage[] = [
-  {
-    repoPath: "apps/docs-site/content/index.mdx",
-    reason: "Home page: what exists and where to read on",
-  },
-  {
-    repoPath: "apps/docs-site/content/architecture-views.mdx",
-    reason: "Views of the model, which holds built code only",
-  },
-  {
-    repoPath: "apps/docs-site/content/telemetry.mdx",
-    reason: "Concept page for the built telemetry crate",
-  },
-  {
-    repoPath: "apps/docs-site/content/agents.mdx",
-    reason: "The agents crate and its claude-code runner exist",
-  },
-  {
-    repoPath: "apps/docs-site/content/core.mdx",
-    reason: "Concept page for crates/core, which exists",
-  },
-  {
-    repoPath: "apps/docs-site/content/cli.mdx",
-    reason: "Concept page for crates/cli, which exists",
-  },
-  {
-    repoPath: "apps/docs-site/content/settings.mdx",
-    reason: "Concept page for crates/settings, which exists",
-  },
-  {
-    repoPath: "apps/docs-site/content/import-mc.mdx",
-    reason: "Concept page for crates/import-mc, which exists",
-  },
-  {
-    repoPath: "apps/docs-site/content/store-import-mc.mdx",
-    reason: "Concept page for crates/store-import-mc, which exists",
-  },
-  {
-    repoPath: "apps/docs-site/content/store.mdx",
-    reason: "Concept page for crates/store, which exists",
-  },
-  {
-    repoPath: "apps/docs-site/content/server.mdx",
-    reason: "Concept page for crates/server and packages/api-client, which exist",
-  },
+  ...contentPages,
   {
     repoPath: "apps/docs-site/generated/libraries.md",
     reason: "Generated from the workspace by check-arch",
