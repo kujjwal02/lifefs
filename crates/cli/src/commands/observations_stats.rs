@@ -1,6 +1,8 @@
 //! `lifefs observations stats --source meet|slack-huddle --since <UTC> [--json]`: observations
-//! of a call source in streams that began at or after `--since`. The e2e driver compares
-//! `count` with `last_seq`: equal means no line is missing.
+//! of a call source in streams that began at or after `--since`. `last_seq` is the sum over
+//! those streams of each stream's highest seq, because seq restarts at 1 in each session (a
+//! rejoin is a new session). So `last_seq` equals `count` when no line is missing, and exceeds
+//! it by the number of missing lines otherwise.
 
 use std::io::Write;
 use std::process::ExitCode;
@@ -18,7 +20,8 @@ pub(crate) struct ObservationsStats {
     /// UTC, such as `2026-11-19T10:00:00Z`. Streams whose first line is earlier are skipped.
     #[arg(long)]
     since: Timestamp,
-    /// Print `{"count":N,"last_seq":N}` only.
+    /// Print `{"count":N,"last_seq":N}` only. `last_seq` sums each stream's highest seq, so it
+    /// equals `count` when no line is missing.
     #[arg(long)]
     json: bool,
 }

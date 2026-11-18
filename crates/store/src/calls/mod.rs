@@ -10,15 +10,12 @@ mod end;
 mod read;
 mod row;
 
-use std::fmt;
-
 use jiff::Timestamp;
 use lifefs_core::{
-    Call, CallEndReason, CallEvent, CallEventKind, CallSignal, CallState, ObservationId,
+    Call, CallEndReason, CallEvent, CallEventKind, CallId, CallSignal, CallState, ObservationId,
     PipelineVersion, SourceEndReason, SourceKind,
 };
 use sqlx::PgConnection;
-use uuid::Uuid;
 
 use crate::observations::put_in;
 use crate::{Error, NewObservation, ObservationWrite, Result, Store, clock};
@@ -27,28 +24,6 @@ pub use read::{NoteProgress, RecentCall};
 
 /// The lock every call book write holds. Any constant works; this one spells "call" in ASCII.
 const CALL_BOOK_LOCK: i64 = 0x6361_6c6c;
-
-/// One call: a Meet meeting across its rejoins, or one huddle.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct CallId(Uuid);
-
-impl CallId {
-    #[must_use]
-    pub const fn from_uuid(id: Uuid) -> Self {
-        Self(id)
-    }
-
-    #[must_use]
-    pub const fn as_uuid(self) -> Uuid {
-        self.0
-    }
-}
-
-impl fmt::Display for CallId {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.0.fmt(formatter)
-    }
-}
 
 /// What one source line says about its call. The server reads it from the body.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -206,8 +181,13 @@ impl Store {
     /// [`Error::Invalid`] for a limit outside 1 to 100, [`Error::Database`] or a stored-value
     /// error.
     pub async fn recent_calls(&self, limit: u32) -> Result<Vec<RecentCall>> {
-        let mut connection = self.pool.acquire().await?;
-        read::recent(&mut connection, limit).await
+        let calls = {
+            let mut connection = self.pool.acquire().await?;
+            read::recent(&mut connection, limit).await?
+        };
+        let meetings: Vec<_> = calls.iter().filter_map(|(_, meeting)| *meeting).collect();
+        let notes = self.note_states(&meetings).await?;
+        Ok(read::with_notes(calls, &notes))
     }
 
     /// Every transition of one call, oldest first.

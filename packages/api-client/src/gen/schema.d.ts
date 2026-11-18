@@ -243,21 +243,29 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
         };
-        /** @description The source SDK's `ConnectionState`, tagged by `state`. */
+        /** @description Core's `SourceConnection`, tagged by `state`. `since` is when the state began. */
         ConnectionStatus: {
             problem: components["schemas"]["AuthProblemView"];
+            /** Format: date-time */
+            since: string;
             /** @enum {string} */
             state: "needs_auth";
         } | {
+            /** Format: date-time */
+            since: string;
             /** @enum {string} */
             state: "healthy";
         } | {
             /** Format: int32 */
             failures: number;
             fault: components["schemas"]["PullFaultView"];
+            /** Format: date-time */
+            since: string;
             /** @enum {string} */
             state: "degraded";
         } | {
+            /** Format: date-time */
+            since: string;
             /** @enum {string} */
             state: "paused";
         };
@@ -279,10 +287,10 @@ export interface components {
             version: string;
         };
         /**
-         * @description How far a call's note got.
+         * @description How far a call's note got: open, or one of the tray's five note states.
          * @enum {string}
          */
-        NoteState: "call_open" | "writing" | "ready" | "failed";
+        NoteState: "call_open" | "writing_note" | "note_ready" | "too_short" | "summary_failed" | "note_failed";
         ObservationReceipt: {
             /** Format: uuid */
             observation_id: string;

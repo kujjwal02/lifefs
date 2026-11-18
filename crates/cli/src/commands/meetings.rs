@@ -65,8 +65,6 @@ fn state_text(call: &Call) -> String {
 const fn note_text(note: NoteProgress) -> &'static str {
     match note {
         NoteProgress::CallOpen => "-",
-        NoteProgress::Writing => "writing",
-        NoteProgress::Ready => "ready",
-        NoteProgress::Failed => "failed",
+        NoteProgress::Note(state) => state.as_str(),
     }
 }

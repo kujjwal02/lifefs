@@ -1,10 +1,12 @@
 //! What the call routes, the idle sweeper and the start-up need from the store. Separate from
 //! [`crate::store_port::ServerStore`], so the job worker's port stays as it is.
 
+pub use lifefs_core::CallId;
 use lifefs_core::{PipelineVersion, SourceKind};
 pub use lifefs_source_sdk::{ConnectionKey, StoredConnection};
 pub use lifefs_store::{
-    CallId, CallIntake, CallRecord, CallTransitionRecord, NoteProgress, RecentCall,
+    CallIntake, CallRecord, CallTransitionRecord, NoteProgress, NoteState as StoredNoteState,
+    RecentCall,
 };
 
 use crate::api_error::{ApiError, ErrorCode};

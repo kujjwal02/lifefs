@@ -17,7 +17,8 @@ use super::{closed_set_schema, source_kind_schema};
 use crate::api_error::{ApiError, ErrorCode};
 use crate::app::AppState;
 use crate::call_port::{
-    CallId, CallRecord, CallTransitionRecord, NoteProgress, RecentCall, call_failure,
+    CallId, CallRecord, CallTransitionRecord, NoteProgress, RecentCall, StoredNoteState,
+    call_failure,
 };
 
 const DEFAULT_RECENT_LIMIT: u32 = 5;
@@ -100,26 +101,32 @@ impl From<&CallRecord> for CallView {
     }
 }
 
-/// How far a call's note got.
+/// How far a call's note got: open, or one of the tray's five note states.
 #[derive(Debug, Clone, Copy, Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum NoteState {
     /// The call has not ended.
     CallOpen,
     /// Jobs are queued, running or waiting to retry.
-    Writing,
-    Ready,
-    /// A job failed; the inspector can retry it.
-    Failed,
+    WritingNote,
+    NoteReady,
+    /// Under 3 caption segments, or a huddle under 120 s. No note follows.
+    TooShort,
+    /// Extraction failed; a partial note holds the transcript. The summary can be retried.
+    SummaryFailed,
+    /// A step before the note failed, so no note exists. The step can be retried.
+    NoteFailed,
 }
 
 impl From<NoteProgress> for NoteState {
     fn from(progress: NoteProgress) -> Self {
         match progress {
             NoteProgress::CallOpen => Self::CallOpen,
-            NoteProgress::Writing => Self::Writing,
-            NoteProgress::Ready => Self::Ready,
-            NoteProgress::Failed => Self::Failed,
+            NoteProgress::Note(StoredNoteState::WritingNote) => Self::WritingNote,
+            NoteProgress::Note(StoredNoteState::NoteReady) => Self::NoteReady,
+            NoteProgress::Note(StoredNoteState::TooShort) => Self::TooShort,
+            NoteProgress::Note(StoredNoteState::SummaryFailed) => Self::SummaryFailed,
+            NoteProgress::Note(StoredNoteState::NoteFailed) => Self::NoteFailed,
         }
     }
 }

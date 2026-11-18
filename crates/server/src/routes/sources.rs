@@ -6,8 +6,7 @@ use axum::extract::rejection::{JsonRejection, PathRejection};
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use jiff::Timestamp;
-use lifefs_core::SourceKind;
-use lifefs_source_sdk::{AuthProblem, ConnectionState, PullFault};
+use lifefs_core::{AuthProblem, PullFault, SourceConnection, SourceKind};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
@@ -36,35 +35,46 @@ pub enum PullFaultView {
     Unreadable,
 }
 
-/// The source SDK's `ConnectionState`, tagged by `state`.
+/// Core's `SourceConnection`, tagged by `state`. `since` is when the state began.
 #[derive(Debug, Clone, Copy, Serialize, ToSchema)]
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum ConnectionStatus {
     NeedsAuth {
         problem: AuthProblemView,
+        since: Timestamp,
     },
-    Healthy,
+    Healthy {
+        since: Timestamp,
+    },
     /// The last `failures` pulls in a row failed.
     Degraded {
         failures: u32,
         fault: PullFaultView,
+        since: Timestamp,
     },
-    Paused,
+    Paused {
+        since: Timestamp,
+    },
 }
 
-impl From<ConnectionState> for ConnectionStatus {
-    fn from(state: ConnectionState) -> Self {
-        match state {
-            ConnectionState::NeedsAuth { problem } => Self::NeedsAuth {
+impl From<SourceConnection> for ConnectionStatus {
+    fn from(connection: SourceConnection) -> Self {
+        match connection {
+            SourceConnection::NeedsAuth { problem, since } => Self::NeedsAuth {
                 problem: match problem {
                     AuthProblem::NotSignedIn => AuthProblemView::NotSignedIn,
                     AuthProblem::Revoked => AuthProblemView::Revoked,
                     AuthProblem::MissingScope => AuthProblemView::MissingScope,
                     AuthProblem::ClientRefused => AuthProblemView::ClientRefused,
                 },
+                since,
             },
-            ConnectionState::Healthy => Self::Healthy,
-            ConnectionState::Degraded { failures, fault } => Self::Degraded {
+            SourceConnection::Healthy { since } => Self::Healthy { since },
+            SourceConnection::Degraded {
+                fault,
+                failures,
+                since,
+            } => Self::Degraded {
                 failures,
                 fault: match fault {
                     PullFault::Network => PullFaultView::Network,
@@ -72,8 +82,9 @@ impl From<ConnectionState> for ConnectionStatus {
                     PullFault::Service => PullFaultView::Service,
                     PullFault::Unreadable => PullFaultView::Unreadable,
                 },
+                since,
             },
-            ConnectionState::Paused => Self::Paused,
+            SourceConnection::Paused { since } => Self::Paused { since },
         }
     }
 }

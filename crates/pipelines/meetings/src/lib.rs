@@ -17,7 +17,7 @@ mod short_call;
 mod transcribe;
 
 use std::future::Future;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use lifefs_core::{InputRevision, JobKind, JobState, MeetingId, PipelineVersion};
 use lifefs_settings::Settings;
@@ -28,18 +28,15 @@ pub use fault::StepFault;
 pub use reprocess::{ReprocessError, ReprocessReport};
 pub use short_call::{MIN_CAPTION_SEGMENTS, MIN_HUDDLE_LENGTH};
 
-/// The notes folder when settings name none (P2-9).
-pub const DEFAULT_NOTES_FOLDER: &str = "Documents/lifefs/Meetings";
-
-/// The configured notes folder, or `~/Documents/lifefs/Meetings`. `None` when no home folder
-/// is known and none is configured.
+/// The settings' `notes.folder`, or `~/Documents/lifefs/Meetings`. `None` when the settings name
+/// no folder and no home folder is known.
 #[must_use]
-pub fn notes_folder(configured: Option<&Path>) -> Option<PathBuf> {
-    if let Some(folder) = configured {
-        return Some(folder.to_path_buf());
+pub fn notes_folder(settings: &Settings) -> Option<PathBuf> {
+    if let Some(folder) = &settings.notes.folder {
+        return Some(folder.clone());
     }
     let home = directories::BaseDirs::new()?.home_dir().to_path_buf();
-    Some(home.join(DEFAULT_NOTES_FOLDER))
+    Some(settings.notes.folder_or_default(&home))
 }
 
 /// What a step reads besides the store, resolved again for every run so a settings change

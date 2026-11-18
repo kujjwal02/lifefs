@@ -55,11 +55,11 @@ model {
     }
   }
 
-  lifefs.server -> lifefs.core 'ids, TokenScope, SourceKind, Job'
+  lifefs.server -> lifefs.core 'ids, TokenScope, SourceKind, Job, Call, SourceConnection'
   lifefs.server -> lifefs.telemetry 'request and job spans'
   lifefs.server -> lifefs.store 'tokens, observations, search, leases'
   lifefs.server -> lifefs.source-google-calendar 'calendar pull in the sweep'
-  lifefs.server -> lifefs.source-sdk 'pull_once, connection state'
+  lifefs.server -> lifefs.source-sdk 'pull_once, stored connections for the Sources rows'
   lifefs.server -> lifefs.settings 'secrets key, settings for each step and pull'
   lifefs.check -> lifefs.server 'clippy, openapi.json up to date' { #runtime }
   lifefs.server.guard -> lifefs.server.routes 'passes authorized requests' { #runtime }
@@ -70,7 +70,6 @@ model {
   lifefs.server.routes -> lifefs.server.call-intake 'reads Meet and huddle bodies' { #runtime }
   lifefs.server.routes -> lifefs.server.call-port 'call writes, reads, Stop' { #runtime }
   lifefs.server.call-sweeper -> lifefs.server.call-port 'ends idle and restarted calls' { #runtime }
-  lifefs.server -> lifefs.source-sdk 'connection state of the Sources rows'
   lifefs.server -> lifefs.meet.meet-parser 'reads a Meet body into a call line'
   lifefs.server -> lifefs.slack-huddle.huddle-parser 'reads a huddle body into a call line'
   lifefs.server.pipeline-sweep -> lifefs.meetings 'repair_chains' { #runtime }

@@ -61,6 +61,8 @@ fn meet_end(reason: EndReason) -> CallLine {
         EndReason::TabClosed => CallLine::SourceEnded(SourceEndReason::TabClosed),
         EndReason::Kicked => CallLine::SourceEnded(SourceEndReason::Kicked),
         EndReason::PageUnload => CallLine::SourceEnded(SourceEndReason::PageUnload),
+        // Popup Stop not resumed within 5 min: the same end as the tray's Stop.
+        EndReason::Stopped => CallLine::UserStopped,
         EndReason::Idle | EndReason::AppRestarted => CallLine::Unrecognised,
     }
 }

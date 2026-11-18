@@ -19,7 +19,7 @@ model {
       }
       calls = module 'Call book' {
         technology 'SQL, core::call::step'
-        description 'calls hold core Call as JSON; call_sessions link each source stream (a Meet tab session, a huddle id) to one call; call_transitions get a row when the state name changes. A new observation finds or opens its call and steps it in the transaction that stores it, under one advisory lock. A session with a known Meet code joins the open call or rejoins it within 10 min; after user_stopped or the window it opens a new call. A line on a call the app ended (idle, app_restarted) rejoins it. An end creates or revises the meeting keyed by the call id, freezes the observation ids into meeting_inputs, and queues Transcribe.'
+        description 'calls hold core Call as JSON; call_sessions link each source stream (a Meet tab session, a huddle id) to one call; call_transitions get a row when the state name changes. A new observation finds or opens its call and steps it in the transaction that stores it, under one advisory lock. A session with a known Meet code joins the open call or rejoins it within 10 min; after user_stopped or the window it opens a new call. A line on a call the app ended (idle, app_restarted) rejoins it. An end creates the meeting keyed by the call id and submits the observation ids as its input through the meeting pipeline, which queues Transcribe or opens the next revision.'
         summary 'Calls, sessions, transitions, first job'
       }
       search = module 'Search' {

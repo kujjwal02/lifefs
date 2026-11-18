@@ -981,10 +981,14 @@
         "oneOf": [
           {
             "type": "object",
-            "required": ["problem", "state"],
+            "required": ["problem", "since", "state"],
             "properties": {
               "problem": {
                 "$ref": "#/components/schemas/AuthProblemView"
+              },
+              "since": {
+                "type": "string",
+                "format": "date-time"
               },
               "state": {
                 "type": "string",
@@ -994,8 +998,12 @@
           },
           {
             "type": "object",
-            "required": ["state"],
+            "required": ["since", "state"],
             "properties": {
+              "since": {
+                "type": "string",
+                "format": "date-time"
+              },
               "state": {
                 "type": "string",
                 "enum": ["healthy"]
@@ -1005,7 +1013,7 @@
           {
             "type": "object",
             "description": "The last `failures` pulls in a row failed.",
-            "required": ["failures", "fault", "state"],
+            "required": ["failures", "fault", "since", "state"],
             "properties": {
               "failures": {
                 "type": "integer",
@@ -1015,6 +1023,10 @@
               "fault": {
                 "$ref": "#/components/schemas/PullFaultView"
               },
+              "since": {
+                "type": "string",
+                "format": "date-time"
+              },
               "state": {
                 "type": "string",
                 "enum": ["degraded"]
@@ -1023,8 +1035,12 @@
           },
           {
             "type": "object",
-            "required": ["state"],
+            "required": ["since", "state"],
             "properties": {
+              "since": {
+                "type": "string",
+                "format": "date-time"
+              },
               "state": {
                 "type": "string",
                 "enum": ["paused"]
@@ -1032,7 +1048,7 @@
             }
           }
         ],
-        "description": "The source SDK's `ConnectionState`, tagged by `state`."
+        "description": "Core's `SourceConnection`, tagged by `state`. `since` is when the state began."
       },
       "DatabaseReach": {
         "type": "string",
@@ -1073,8 +1089,15 @@
       },
       "NoteState": {
         "type": "string",
-        "description": "How far a call's note got.",
-        "enum": ["call_open", "writing", "ready", "failed"]
+        "description": "How far a call's note got: open, or one of the tray's five note states.",
+        "enum": [
+          "call_open",
+          "writing_note",
+          "note_ready",
+          "too_short",
+          "summary_failed",
+          "note_failed"
+        ]
       },
       "ObservationReceipt": {
         "type": "object",

@@ -6,13 +6,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use jiff::Timestamp;
+use lifefs_core::{AuthProblem, SourceConnectionEvent};
 use lifefs_meetings::MeetingPipeline;
 use lifefs_settings::{SecretSlot, SettingsService};
 use lifefs_source_google_calendar::{GoogleCalendar, OAuthClient};
 use lifefs_source_sdk::Source as _;
 use lifefs_source_sdk::{
-    AuthProblem, Backlog, ConnectionEvent, ConnectionKey, PullReport, SourceRepository as _,
-    pull_once, record,
+    Backlog, ConnectionKey, PullReport, SourceRepository as _, pull_once, record,
 };
 use lifefs_store::Store;
 use tokio::sync::watch;
@@ -96,8 +96,11 @@ impl PipelineSweep {
             account: account.clone(),
         };
         let Ok(Some(refresh_token)) = self.settings.secret(&slot).await else {
-            let event = ConnectionEvent::NeededAuth(AuthProblem::NotSignedIn);
-            if record(&self.store, &key, event).await.is_err() {
+            let event = SourceConnectionEvent::AuthLost {
+                problem: AuthProblem::NotSignedIn,
+                at: now,
+            };
+            if record(&self.store, &key, &event).await.is_err() {
                 log_failed("store_failed");
             }
             return;

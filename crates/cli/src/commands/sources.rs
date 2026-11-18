@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::process::ExitCode;
 
-use lifefs_core::{ClosedSet as _, SourceKind, VariantArray as _};
-use lifefs_source_sdk::{ConnectionKey, ConnectionState, SourceRepository as _, StoredConnection};
+use lifefs_core::{ClosedSet as _, SourceConnection, SourceKind, VariantArray as _};
+use lifefs_source_sdk::{ConnectionKey, SourceRepository as _, StoredConnection};
 
 use crate::commands::{sources_pull, sources_sign_in};
 use crate::ist::ist_time;
@@ -79,15 +79,21 @@ fn write_sources(
     Ok(())
 }
 
-fn state_text(state: ConnectionState) -> String {
+fn state_text(state: SourceConnection) -> String {
     match state {
-        ConnectionState::NeedsAuth { problem } => {
-            format!("needs sign-in ({problem}): run `lifefs sources sign-in`")
-        }
-        ConnectionState::Healthy => "healthy".to_owned(),
-        ConnectionState::Degraded { failures, fault } => {
-            format!("degraded ({failures} failed pulls, last {fault})")
-        }
-        ConnectionState::Paused => "paused".to_owned(),
+        SourceConnection::NeedsAuth { problem, since } => format!(
+            "needs sign-in ({problem}) since {}: run `lifefs sources sign-in`",
+            ist_time(since)
+        ),
+        SourceConnection::Healthy { .. } => "healthy".to_owned(),
+        SourceConnection::Degraded {
+            fault,
+            failures,
+            since,
+        } => format!(
+            "degraded since {} ({failures} failed pulls, last {fault})",
+            ist_time(since)
+        ),
+        SourceConnection::Paused { since } => format!("paused since {}", ist_time(since)),
     }
 }

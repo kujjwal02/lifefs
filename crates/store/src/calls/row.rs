@@ -4,14 +4,14 @@
 
 use jiff::Timestamp;
 use lifefs_core::{
-    Call, CallEvent, CallTransitionError, ClosedSet, ObservationId, PipelineVersion, SourceKind,
-    call::step,
+    Call, CallEvent, CallId, CallTransitionError, ClosedSet, ObservationId, PipelineVersion,
+    SourceKind, call::step,
 };
 use sqlx::PgConnection;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use super::{CallId, end};
+use super::end;
 use crate::{Result, clock};
 
 #[derive(Debug)]
@@ -111,7 +111,7 @@ pub(crate) async fn insert(
         "INSERT INTO calls (id, source_kind, meeting_key, title, state, call, started_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7)
          RETURNING id, source_kind, title, call, started_at",
-        Uuid::now_v7(),
+        CallId::mint().as_uuid(),
         source.as_str(),
         meeting_key,
         title,

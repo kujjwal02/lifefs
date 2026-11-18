@@ -4,9 +4,10 @@
 use std::future::Future;
 
 use jiff::Timestamp;
-use lifefs_core::SourceKind;
+use lifefs_core::connection::step;
+use lifefs_core::{SourceConnection, SourceConnectionEvent, SourceKind};
 
-use crate::connection::{ConnectionEvent, ConnectionState, NextPull, next_pull, step};
+use crate::connection::{NextPull, next_pull};
 use crate::observation::{ObservationSink, SourceObservation};
 use crate::source::{Backlog, PullOutcome, Source, SourceError};
 
@@ -21,7 +22,7 @@ pub struct ConnectionKey {
 /// A connection as the store keeps it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct StoredConnection {
-    pub state: ConnectionState,
+    pub state: SourceConnection,
     /// The source's cursor as JSON. `None` before the first finished pull.
     pub cursor: Option<serde_json::Value>,
     /// When the last pull started. `None` before the first one.
@@ -31,11 +32,11 @@ pub struct StoredConnection {
 }
 
 impl StoredConnection {
-    /// A connection seen for the first time: healthy, with no cursor, due at once.
+    /// A connection seen for the first time at `now`: healthy, with no cursor, due at once.
     #[must_use]
-    pub fn new() -> Self {
+    pub const fn new(now: Timestamp) -> Self {
         Self {
-            state: ConnectionState::Healthy,
+            state: SourceConnection::Healthy { since: now },
             cursor: None,
             last_attempt_at: None,
             last_success_at: None,
@@ -45,19 +46,13 @@ impl StoredConnection {
     /// Whether the scheduler should pull it at `now`.
     #[must_use]
     pub fn is_due(&self, now: Timestamp) -> bool {
-        match (next_pull(self.state), self.last_attempt_at) {
+        match (next_pull(&self.state), self.last_attempt_at) {
             (NextPull::AfterSignIn | NextPull::AfterResume, _) => false,
             (NextPull::After(_), None) => true,
             (NextPull::After(wait), Some(attempt)) => {
                 now.duration_since(attempt).unsigned_abs() >= wait || now < attempt
             }
         }
-    }
-}
-
-impl Default for StoredConnection {
-    fn default() -> Self {
-        Self::new()
     }
 }
 
@@ -110,19 +105,19 @@ pub struct WriteCounts {
 #[derive(Debug)]
 pub enum PullReport {
     /// The connection needs a sign-in or is paused, so nothing ran.
-    Skipped { state: ConnectionState },
+    Skipped { state: SourceConnection },
     Pulled {
-        state: ConnectionState,
+        state: SourceConnection,
         counts: WriteCounts,
         backlog: Backlog,
     },
     /// The source refused the cursor. It is dropped; the next pull starts over.
     CursorDropped {
-        state: ConnectionState,
+        state: SourceConnection,
         counts: WriteCounts,
     },
     Failed {
-        state: ConnectionState,
+        state: SourceConnection,
         counts: WriteCounts,
         error: SourceError,
     },
@@ -155,14 +150,14 @@ pub async fn pull_once<S: Source, R: SourceRepository>(
         .connection(key)
         .await
         .map_err(RunError::Repository)?
-        .unwrap_or_default();
+        .unwrap_or_else(|| StoredConnection::new(now));
     match stored.state {
-        ConnectionState::NeedsAuth { .. } | ConnectionState::Paused => {
+        SourceConnection::NeedsAuth { .. } | SourceConnection::Paused { .. } => {
             return Ok(PullReport::Skipped {
                 state: stored.state,
             });
         }
-        ConnectionState::Healthy | ConnectionState::Degraded { .. } => {}
+        SourceConnection::Healthy { .. } | SourceConnection::Degraded { .. } => {}
     }
     // A cursor this code cannot read, after a change to its shape, starts the source over.
     // Pulling again is safe: the same observation again is a no-op.
@@ -191,7 +186,10 @@ fn apply_outcome<C: serde::Serialize, E: std::error::Error + 'static>(
     stored.last_attempt_at = Some(now);
     match pulled {
         Ok(outcome) => {
-            stored.state = step(stored.state, ConnectionEvent::PullSucceeded);
+            stored.state = moved(
+                stored.state,
+                &SourceConnectionEvent::CheckPassed { at: now },
+            );
             stored.cursor =
                 Some(serde_json::to_value(outcome.cursor).map_err(RunError::CursorEncode)?);
             stored.last_success_at = Some(now);
@@ -211,7 +209,8 @@ fn apply_outcome<C: serde::Serialize, E: std::error::Error + 'static>(
             })
         }
         Err(error @ SourceError::NeedsAuth { problem }) => {
-            stored.state = step(stored.state, ConnectionEvent::NeededAuth(problem));
+            let event = SourceConnectionEvent::AuthLost { problem, at: now };
+            stored.state = moved(stored.state, &event);
             Ok(PullReport::Failed {
                 state: stored.state,
                 counts,
@@ -219,7 +218,8 @@ fn apply_outcome<C: serde::Serialize, E: std::error::Error + 'static>(
             })
         }
         Err(error @ SourceError::Fault { fault, .. }) => {
-            stored.state = step(stored.state, ConnectionEvent::Faulted(fault));
+            let event = SourceConnectionEvent::CheckFailed { fault, at: now };
+            stored.state = moved(stored.state, &event);
             Ok(PullReport::Failed {
                 state: stored.state,
                 counts,
@@ -229,19 +229,40 @@ fn apply_outcome<C: serde::Serialize, E: std::error::Error + 'static>(
     }
 }
 
-/// Applies `event` to the stored connection, such as a sign-in, and returns the new state.
+/// Applies `event` to the stored connection, such as a sign-in, and returns the new state. A
+/// connection seen for the first time starts healthy at the event's time.
 ///
 /// # Errors
 /// The repository's error.
 pub async fn record<R: SourceRepository>(
     repository: &R,
     key: &ConnectionKey,
-    event: ConnectionEvent,
-) -> Result<ConnectionState, R::Error> {
-    let mut stored = repository.connection(key).await?.unwrap_or_default();
-    stored.state = step(stored.state, event);
+    event: &SourceConnectionEvent,
+) -> Result<SourceConnection, R::Error> {
+    let mut stored = repository
+        .connection(key)
+        .await?
+        .unwrap_or_else(|| StoredConnection::new(event_at(event)));
+    stored.state = moved(stored.state, event);
     repository.put_connection(key, &stored).await?;
     Ok(stored.state)
+}
+
+/// The state after `event`, or `current` when the lifecycle refuses the move: a pull result
+/// that lands after a pause, or a fault while a sign-in is missing, changes nothing.
+fn moved(current: SourceConnection, event: &SourceConnectionEvent) -> SourceConnection {
+    step(&current, event).unwrap_or(current)
+}
+
+const fn event_at(event: &SourceConnectionEvent) -> Timestamp {
+    match event {
+        SourceConnectionEvent::Authorized { at }
+        | SourceConnectionEvent::AuthLost { at, .. }
+        | SourceConnectionEvent::CheckPassed { at }
+        | SourceConnectionEvent::CheckFailed { at, .. }
+        | SourceConnectionEvent::PauseRequested { at }
+        | SourceConnectionEvent::ResumeRequested { at } => *at,
+    }
 }
 
 async fn write_all<R: SourceRepository>(

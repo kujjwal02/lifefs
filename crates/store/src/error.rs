@@ -1,9 +1,10 @@
 use std::fmt;
 
 use lifefs_core::call::CallTransitionError;
-use lifefs_core::{InvalidPipelineVersion, JobId, JobTransitionError, MeetingId, UnknownVariant};
+use lifefs_core::{
+    CallId, InvalidPipelineVersion, JobId, JobTransitionError, MeetingId, UnknownVariant,
+};
 
-use crate::calls::CallId;
 use sqlx::error::ErrorKind;
 
 /// A store failure. Messages name fields and ids, never stored content.

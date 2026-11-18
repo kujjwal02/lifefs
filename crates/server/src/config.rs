@@ -177,16 +177,6 @@ impl ServerConfig {
                 }
             }
         }
-        if self
-            .notes_folder
-            .as_ref()
-            .is_some_and(|folder| !folder.is_absolute())
-        {
-            return Err(ConfigError::Invalid {
-                field: "notes_folder",
-                reason: "must be an absolute path".to_owned(),
-            });
-        }
         let interval_ms = self.worker.poll_interval_ms;
         if !(MIN_POLL_INTERVAL_MS..=MAX_POLL_INTERVAL_MS).contains(&interval_ms) {
             return Err(ConfigError::Invalid {

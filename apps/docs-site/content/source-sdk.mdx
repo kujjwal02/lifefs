@@ -36,17 +36,21 @@ A pull fails with one of three errors:
 | `CursorExpired` | The source refused the cursor | Drops the cursor. The next pull starts over at once |
 | `Fault` | Network, rate limit, server error or an unreadable reply | The connection moves to `Degraded` and backs off |
 
-## Connection lifecycle
+## Pull schedule
+
+The connection lifecycle is core's `SourceConnection` (see the core page). The SDK adds the
+schedule, `next_pull`:
 
 | State | Next pull |
 |---|---|
-| `Healthy` | After 5 min |
-| `Degraded { failures, fault }` | After 1, 5, 15, then 60 min |
-| `NeedsAuth { problem }` | After a sign-in |
-| `Paused` | After a resume |
+| `Healthy { since }` | After 5 min |
+| `Degraded { fault, failures, since }` | After 1, 5, 15, then 60 min |
+| `NeedsAuth { problem, since }` | After a sign-in |
+| `Paused { since }` | After a resume |
 
-`step` is pure and total. A pause holds until a resume, whatever a running pull reports. A fault
-cannot clear `NeedsAuth`: only a sign-in can.
+The runner sends a pull's result as `CheckPassed`, `AuthLost` or `CheckFailed`. When core's
+`step` refuses the move, the state stays: a pause holds until a resume, whatever a running pull
+reports, and a fault cannot clear `NeedsAuth`, only a sign-in can.
 
 ## The runner
 

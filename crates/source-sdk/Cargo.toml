@@ -1,6 +1,6 @@
 [package]
 name = "lifefs-source-sdk"
-description = "The Source trait, the observation builder, the connection lifecycle and the pull runner"
+description = "The Source trait, the observation builder, the pull schedule and the pull runner"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,7 +12,6 @@ jiff = { workspace = true }
 lifefs-core = { path = "../core" }
 serde = { workspace = true }
 serde_json = { workspace = true }
-strum = { workspace = true }
 thiserror = { workspace = true }
 
 [lints]

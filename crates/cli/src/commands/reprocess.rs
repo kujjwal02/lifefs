@@ -1,9 +1,9 @@
 //! `lifefs reprocess <meeting> [--json]`: extraction and render again on the meeting's current
-//! input, in this process. A complete extraction of an equal transcript is reused, so a second
-//! run writes 0 bytes (E8). Exits 1 when the extraction failed; the note is then partial.
+//! input, in this process. A note with no stored path goes to the settings' `notes.folder`. A
+//! complete extraction of an equal transcript is reused, so a second run writes 0 bytes (E8).
+//! Exits 1 when the extraction failed; the note is then partial.
 
 use std::io::Write as _;
-use std::path::PathBuf;
 use std::process::ExitCode;
 
 use anyhow::Context as _;
@@ -17,10 +17,6 @@ use crate::registry::{Context, RunCommand};
 pub(crate) struct Reprocess {
     /// A meeting id (uuid).
     meeting: MeetingId,
-    /// Where a note with no stored path goes, as the server's `notes_folder`. Default:
-    /// `~/Documents/lifefs/Meetings`. A note written before keeps its path.
-    #[arg(long)]
-    notes_folder: Option<PathBuf>,
     /// Print `{"bytes_written":N}` only, for scripts.
     #[arg(long)]
     json: bool,
@@ -33,8 +29,8 @@ impl RunCommand for Reprocess {
             Some(row) => Settings::parse(row.document)?,
             None => Settings::default(),
         };
-        let notes_folder = notes_folder(self.notes_folder.as_deref())
-            .context("no home folder is known; pass --notes-folder")?;
+        let notes_folder = notes_folder(&settings)
+            .context("no home folder is known; set notes.folder in the settings")?;
         let version = PipelineVersion::parse(env!("CARGO_PKG_VERSION"))?;
         let pipeline = MeetingPipeline::new(store, version);
         let step_settings = StepSettings {

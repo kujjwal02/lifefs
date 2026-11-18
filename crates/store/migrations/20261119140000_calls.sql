@@ -1,6 +1,6 @@
--- Calls, the session-to-call link, and the observation set each meeting revision reads. A
--- source's reader state (the huddle reader's resume point) is the `cursor` of its
--- `source_connections` row.
+-- Calls, the session-to-call link and each state change. A meeting's input is in
+-- `meeting_inputs` (the meeting pipeline migration). A source's reader state (the huddle
+-- reader's resume point) is the `cursor` of its `source_connections` row.
 -- A call's state is core's `Call` as JSON; `state` repeats its tag for filters and indexes.
 CREATE TABLE calls (
   id uuid PRIMARY KEY,
@@ -52,12 +52,3 @@ CREATE TABLE call_transitions (
 );
 
 CREATE INDEX call_transitions_call ON call_transitions (call_id, id);
-
--- The observations one revision of a meeting reads, frozen when its call ended. A rejoin and a
--- second end add the next revision.
-CREATE TABLE meeting_inputs (
-  meeting_id uuid NOT NULL REFERENCES meetings (id),
-  input_revision bigint NOT NULL CHECK (input_revision >= 1),
-  observation_id uuid NOT NULL REFERENCES observations (id),
-  PRIMARY KEY (meeting_id, input_revision, observation_id)
-);

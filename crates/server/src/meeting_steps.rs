@@ -3,7 +3,6 @@
 //! pipeline, which runs the step for the lease's kind and queues the next one (decision 33).
 
 use std::future::Future;
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use lifefs_core::{ClosedSet as _, JobKind};
@@ -26,8 +25,6 @@ pub const MEETING_STEPS: [JobKind; 4] = [
 pub struct MeetingStep {
     pub pipeline: MeetingPipeline,
     pub settings: Arc<SettingsService<Store>>,
-    /// The server config's `notes_folder`, until the settings document holds `notes.folder`.
-    pub configured_notes_folder: Option<PathBuf>,
     pub store: Arc<dyn ServerStore>,
 }
 
@@ -46,11 +43,11 @@ impl MeetingStep {
             failure: lifefs_core::StepFailure::Transient,
             error_text: format!("settings: {error}"),
         })?;
-        let Some(notes_folder) = notes_folder(self.configured_notes_folder.as_deref()) else {
+        let Some(notes_folder) = notes_folder(&settings) else {
             return Err(StepError {
                 failure: lifefs_core::StepFailure::NeedsUser,
-                error_text: "no notes folder: the server has no home folder and the config sets \
-                             no notes_folder"
+                error_text: "no notes folder: the server has no home folder and the settings set \
+                             no notes.folder"
                     .to_owned(),
             });
         };

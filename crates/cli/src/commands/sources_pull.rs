@@ -6,12 +6,11 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use jiff::Timestamp;
+use lifefs_core::{AuthProblem, ClosedSet as _, SourceConnectionEvent};
 use lifefs_settings::SecretSlot;
 use lifefs_source_google_calendar::GoogleCalendar;
 use lifefs_source_sdk::Source as _;
-use lifefs_source_sdk::{
-    AuthProblem, ConnectionEvent, ConnectionKey, PullReport, WriteCounts, pull_once, record,
-};
+use lifefs_source_sdk::{ConnectionKey, PullReport, WriteCounts, pull_once, record};
 
 use crate::commands::secrets_set::settings_service;
 use crate::commands::sources_sign_in::{SignInSource, google_client};
@@ -52,13 +51,13 @@ impl RunCommand for SourcesPull {
                 account: account.clone(),
             };
             let Some(refresh_token) = settings.secret(&slot).await? else {
-                let state = record(
-                    &store,
-                    &key,
-                    ConnectionEvent::NeededAuth(AuthProblem::NotSignedIn),
-                )
-                .await?;
-                writeln!(out, "{account}  {}: no refresh token stored", state.name())?;
+                let event = SourceConnectionEvent::AuthLost {
+                    problem: AuthProblem::NotSignedIn,
+                    at: Timestamp::now(),
+                };
+                let state = record(&store, &key, &event).await?;
+                let state_name = state.kind().as_str();
+                writeln!(out, "{account}  {state_name}: no refresh token stored")?;
                 has_failure = true;
                 continue;
             };
@@ -87,13 +86,13 @@ fn report_text(report: &PullReport) -> String {
         )
     };
     match report {
-        PullReport::Skipped { state } => format!("{}: skipped", state.name()),
+        PullReport::Skipped { state } => format!("{}: skipped", state.kind().as_str()),
         PullReport::Pulled { state, counts, .. } => {
-            format!("{}: {}", state.name(), counts_text(counts))
+            format!("{}: {}", state.kind().as_str(), counts_text(counts))
         }
         PullReport::CursorDropped { state, counts } => format!(
             "{}: cursor dropped, next pull starts over; {}",
-            state.name(),
+            state.kind().as_str(),
             counts_text(counts)
         ),
         PullReport::Failed {
@@ -104,10 +103,14 @@ fn report_text(report: &PullReport) -> String {
             tracing::warn!(
                 error.kind = error.kind(),
                 lifecycle.name = "source_connection",
-                lifecycle.to = state.name(),
+                lifecycle.to = state.kind().as_str(),
                 "source pull failed"
             );
-            format!("{}: {error}; {}", state.name(), counts_text(counts))
+            format!(
+                "{}: {error}; {}",
+                state.kind().as_str(),
+                counts_text(counts)
+            )
         }
     }
 }

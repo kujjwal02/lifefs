@@ -2,11 +2,11 @@
 
 use std::future::Future;
 
-use lifefs_core::SourceKind;
+use lifefs_core::{AuthProblem, PullFault, SourceKind};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::connection::{AuthProblem, PullFault};
+use crate::connection::fault_error_kind;
 use crate::observation::ObservationSink;
 
 /// One source connection, such as one signed-in calendar account.
@@ -70,7 +70,7 @@ impl SourceError {
         match self {
             Self::NeedsAuth { .. } => "source.needs_auth",
             Self::CursorExpired => "source.cursor_expired",
-            Self::Fault { fault, .. } => fault.error_kind(),
+            Self::Fault { fault, .. } => fault_error_kind(*fault),
         }
     }
 }

@@ -12,6 +12,7 @@ use lifefs_settings::{SecretKey, SettingsService};
 use lifefs_store::Store;
 use telemetry::{LogSink, Service, TelemetryConfig};
 use tokio::sync::watch;
+use tokio::task::JoinHandle;
 
 use crate::app::{AppState, router};
 use crate::call_port::{CallStore, CallStoreError};
@@ -66,8 +67,8 @@ pub async fn open_store(config: &ServerConfig) -> Result<Store, ServeError> {
     Ok(store)
 }
 
-/// Runs the deploy check, then serves until SIGINT or SIGTERM with the job worker, the lease
-/// sweeper and the pipeline sweep beside it.
+/// Runs the deploy check and ends open Meet calls, then serves until SIGINT or SIGTERM with the
+/// job worker, the lease sweeper, the idle call sweeper and the pipeline sweep beside it.
 ///
 /// # Errors
 /// [`ServeError`] when the deploy check fails, the address cannot be bound, or the server fails.
@@ -89,30 +90,19 @@ pub async fn serve(
         started_at: Timestamp::now(),
     };
     let (stop, stopping) = watch::channel(false);
-    let call_sweeper = CallSweeper {
-        calls: store.clone(),
-        pipeline_version: pipeline_version.clone(),
-        interval: Duration::from_millis(config.calls.idle_sweep_interval_ms),
-    };
-    let call_sweeper_task = tokio::spawn(call_sweeper.run(stop.subscribe()));
-    let sweeper = LeaseSweeper {
-        store: store.clone(),
-        pipeline_version: pipeline_version.clone(),
-        interval: LEASE_SWEEP_INTERVAL,
-    };
-    let sweeper_task = tokio::spawn(sweeper.run(stop.subscribe()));
     let pipeline = MeetingPipeline::new(meetings.clone(), pipeline_version.clone());
-    let pipeline_sweep = PipelineSweep {
-        pipeline: pipeline.clone(),
-        store: meetings,
-        settings: settings.clone(),
-        interval: SWEEP_INTERVAL,
-    };
-    let pipeline_sweep_task = tokio::spawn(pipeline_sweep.run(stop.subscribe()));
+    let sweeper_tasks = spawn_sweepers(
+        &config,
+        &store,
+        meetings,
+        &settings,
+        &pipeline,
+        &pipeline_version,
+        &stop,
+    );
     let handlers = MeetingStep {
         pipeline,
         settings,
-        configured_notes_folder: config.notes_folder.clone(),
         store: store.clone(),
     }
     .register(StepHandlers::none());
@@ -126,17 +116,52 @@ pub async fn serve(
     let worker_task = tokio::spawn(worker.run(stopping));
     let served = serve_http(config.listen_addr, app).await;
     let _was_stopping = stop.send(true);
-    let worker_ended = worker_task.await;
-    let sweeper_ended = sweeper_task.await;
-    let call_sweeper_ended = call_sweeper_task.await;
-    let pipeline_sweep_ended = pipeline_sweep_task.await;
-    log_stopped(
-        worker_ended.is_ok()
-            && sweeper_ended.is_ok()
-            && call_sweeper_ended.is_ok()
-            && pipeline_sweep_ended.is_ok(),
-    );
+    let mut is_clean_stop = worker_task.await.is_ok();
+    for task in sweeper_tasks {
+        is_clean_stop &= task.await.is_ok();
+    }
+    log_stopped(is_clean_stop);
     served
+}
+
+/// The loops beside the worker: idle calls, expired leases, and broken chains with calendar
+/// pulls. Each stops when `stop` flips.
+fn spawn_sweepers(
+    config: &ServerConfig,
+    store: &Arc<PostgresStore>,
+    meetings: Store,
+    settings: &Arc<SettingsService<Store>>,
+    pipeline: &MeetingPipeline,
+    pipeline_version: &PipelineVersion,
+    stop: &watch::Sender<bool>,
+) -> [JoinHandle<()>; 3] {
+    [
+        tokio::spawn(
+            CallSweeper {
+                calls: store.clone(),
+                pipeline_version: pipeline_version.clone(),
+                interval: Duration::from_millis(config.calls.idle_sweep_interval_ms),
+            }
+            .run(stop.subscribe()),
+        ),
+        tokio::spawn(
+            LeaseSweeper {
+                store: store.clone(),
+                pipeline_version: pipeline_version.clone(),
+                interval: LEASE_SWEEP_INTERVAL,
+            }
+            .run(stop.subscribe()),
+        ),
+        tokio::spawn(
+            PipelineSweep {
+                pipeline: pipeline.clone(),
+                store: meetings,
+                settings: settings.clone(),
+                interval: SWEEP_INTERVAL,
+            }
+            .run(stop.subscribe()),
+        ),
+    ]
 }
 
 /// Runs once at start, after migrations: a new pipeline version gets another try at the jobs

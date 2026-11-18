@@ -61,7 +61,8 @@ the current one. So a rerun of an unchanged call makes no model call and writes 
 
 ## The note
 
-The notes folder is the server config's `notes_folder`, by default `~/Documents/lifefs/Meetings`.
+The notes folder is the setting `notes.folder`, by default `~/Documents/lifefs/Meetings` under the
+server's home folder. Each step reads it again, so a change reaches the next note.
 The render step plans the note, stores the new note's sha256 as a pending hash, confirms the
 lease, and then writes the file. A crash after the write still leaves a hash lifefs knows, so
 the next run does not see the note as edited by the user.

@@ -4,8 +4,8 @@
 //!   [`ObservationSink`] and returns the next cursor. A source never touches the store.
 //! - [`SourceObservation`] is the observation builder. It checks the keys at entry and fixes the
 //!   bytes the content hash covers.
-//! - [`ConnectionState`] is the source connection lifecycle, with a pure [`step`] and the pull
-//!   schedule in [`next_pull`].
+//! - Core's `SourceConnection` is the source connection lifecycle; [`next_pull`] is its pull
+//!   schedule.
 //! - [`pull_once`] runs one pull over a [`SourceRepository`], which the store implements. The
 //!   server scheduler and the CLI call the same function.
 
@@ -14,10 +14,9 @@ mod observation;
 mod runner;
 mod source;
 
-pub use connection::{
-    AuthProblem, ConnectionEvent, ConnectionState, DEGRADED_DELAYS, NextPull, POLL_INTERVAL,
-    PullFault, next_pull, step,
-};
+pub use connection::{DEGRADED_DELAYS, NextPull, POLL_INTERVAL, next_pull};
+// Sources name these in their errors; they are core's, re-exported so a source needs one import.
+pub use lifefs_core::{AuthProblem, PullFault};
 pub use observation::{InvalidObservation, ObservationSink, SourceObservation};
 pub use runner::{
     ConnectionKey, ObservationOutcome, PullReport, RunError, SourceRepository, StoredConnection,

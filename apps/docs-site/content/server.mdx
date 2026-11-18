@@ -74,9 +74,10 @@ stores the observation. The upload answers only after both commit.
   `calls.idle_sweep_interval_ms` (default 30000) in the server config.
 - At start the server ends every open Meet call with `app_restarted`. Huddle calls stay open,
   because the huddle reader resumes from its stored reader state.
-- A call that ends gets a meeting keyed by the call id, the set of its observation ids in
-  `meeting_inputs` for that revision, and a queued `transcribe` job. A rejoined call that ends
-  again adds the next revision and queues its jobs again.
+- A call that ends gets a meeting keyed by the call id and submits the observation ids of its
+  sessions as the meeting's input (`Store::submit_input`), which queues `transcribe`. A rejoined
+  call that ends again with more lines opens the next input revision; the old jobs end
+  `superseded`.
 
 `call_transitions` has a row for each change of state name, with the event and the observation
 that caused it. Caption lines that keep a call `recording` only move its `last_heard_at`.

@@ -3,8 +3,7 @@
 //! driver.
 
 use jiff::Timestamp;
-use lifefs_core::{ClosedSet, SourceKind};
-use lifefs_source_sdk::ConnectionState;
+use lifefs_core::{ClosedSet, SourceConnection, SourceKind};
 
 use crate::{Error, Result, Store, clock};
 
@@ -37,6 +36,8 @@ impl Store {
                 reason: "not a JSON object",
             });
         }
+        let mut connection = self.pool.acquire().await?;
+        let now = clock::now(&mut connection).await?;
         sqlx::query!(
             "INSERT INTO source_connections (source_kind, account, state, cursor)
              VALUES ($1, $2, $3, $4)
@@ -44,10 +45,10 @@ impl Store {
                DO UPDATE SET cursor = excluded.cursor, updated_at = now()",
             source.as_str(),
             SINGLE_ACCOUNT,
-            serde_json::to_value(ConnectionState::Healthy)?,
+            serde_json::to_value(SourceConnection::Healthy { since: now })?,
             reader_state,
         )
-        .execute(&self.pool)
+        .execute(&mut *connection)
         .await?;
         Ok(())
     }
