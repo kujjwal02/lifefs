@@ -1107,11 +1107,13 @@ dependencies = [
  "jiff",
  "lifefs-agents",
  "lifefs-core",
+ "lifefs-extraction",
  "lifefs-import-mc",
  "lifefs-settings",
  "lifefs-store",
  "lifefs-store-import-mc",
  "lifefs-telemetry",
+ "serde_json",
  "thiserror",
  "tokio",
  "tracing",
@@ -1128,6 +1130,24 @@ dependencies = [
  "strum",
  "thiserror",
  "uuid",
+]
+
+[[package]]
+name = "lifefs-extraction"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "jiff",
+ "lifefs-agents",
+ "lifefs-core",
+ "lifefs-store",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

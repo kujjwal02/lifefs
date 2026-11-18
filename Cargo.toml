@@ -1,9 +1,9 @@
 [workspace]
 resolver = "3"
 # A member glob must match at least one crate. The first source and pipeline crates add
-# "crates/sources/*" and "crates/pipelines/*". The oracle is its own workspace in `tools/oracle`,
+# "crates/sources/*" and "crates/pipelines/extraction". The oracle is its own workspace in `tools/oracle`,
 # because its legacy mc crates would fail this workspace's deny lints.
-members = ["crates/*"]
+members = ["crates/*", "crates/pipelines/extraction"]
 exclude = ["crates/sources", "crates/pipelines"]
 
 [workspace.package]

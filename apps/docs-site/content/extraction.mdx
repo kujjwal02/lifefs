@@ -1,0 +1,90 @@
+# Extraction
+
+`crates/pipelines/extraction` (package `lifefs-extraction`) turns a core `Transcript` into
+meeting notes. The notes hold a summary, decisions, action items, open questions, the owner's
+commitments and caption fixes. Every item cites transcript lines by quote, and every quote is
+checked against the transcript. All model calls go through `AgentRunner`.
+
+<ArchitectureView viewId="extraction" />
+
+## The entry
+
+`extract(runner, transcript, context, deadline)` returns an `ExtractionRun`: the prompt version,
+the runner, the model, the repair turns used, and one `ExtractionOutcome`.
+
+| Outcome | Meaning | The note |
+|---|---|---|
+| `Complete` | Notes with every kept quote found | Full note |
+| `Partial(failure)` | No notes: truncated, runner failure or a reply that never fit | Transcript only, `status: partial` |
+| `Empty` | The transcript has no spoken line; no model call | Transcript only |
+
+`context` carries the owner's name (`my_name`), calendar invitees and the glossary. The owner's
+name replaces the transcript's own label for the owner's lines, so `my_commitments` is about them.
+
+## The prompt
+
+The rules go in the system prompt. The numbered transcript, the speaker roster and the glossary go
+in the JSON envelope, which the model treats as data. A line reads `[12] 03:21 Asha: text`.
+Back-to-back segments from one speaker join into one line that keeps the first segment's id.
+
+`PROMPT_VERSION` names the system prompt, envelope and reply schema together. Each stored run
+keeps it.
+
+## The quote check
+
+Each citation is a line id and a quote of 3 to 15 words. Both sides are compared as words: lower
+case, punctuation as spaces, and fillers such as "um" and "haan" removed. Each quote gets exactly
+one verdict:
+
+| Verdict | Where the quote was found |
+|---|---|
+| `exact` | Word for word in the cited line |
+| `neighbour` | Word for word in the line before or after |
+| `fuzzy` | 75 percent of its words in the cited line or a neighbour |
+| `moved` | Anywhere else in the call, exactly or by coverage |
+| `failed` | Nowhere |
+
+A quote of one or two words counts only when it is a whole line. A kept citation points at the
+segment that holds the quote, so a note links to the right time.
+
+## Repair turns
+
+Each reply is judged. A reply with an empty summary, an unknown line id, an owner off the roster,
+a bad caption fix or a failed quote goes back to the model with the list of errors. At most 2
+repair turns follow. Each one is a new runner call with the transcript, the failed reply and its
+errors.
+
+The last reply drops bad caption fixes and failed citations instead. An item left with no
+citation goes. When that drops more than half the items, the outcome is `Partial`.
+
+## Truncation and failures
+
+The runner reads the model's finish reason. A reply that stopped at the output limit is
+`Failure::Truncated`, which becomes `ExtractionFailure::Truncated`. The reply text is never
+parsed to guess it. `ExtractionFailure::failure_kind` gives the job's failure kind:
+
+| Failure | Job failure kind |
+|---|---|
+| `Truncated` | `NeedsCodeFix` |
+| Runner: not installed, environment, sign-in, rejected | `NeedsUser` |
+| Runner: rate limit, unavailable, exited, timeout, invalid reply | `Transient` |
+| `ReplyRejected` | `Transient` |
+
+## Storage
+
+`save` appends one row to the `extractions` table per run. `latest` reads a meeting's newest
+run. A complete row holds the checked notes and every quote verdict as `jsonb`. A partial row
+holds the failure code.
+
+## Logs
+
+A repair turn logs `extraction.repair_turns` and `extraction.repair.error_count`. The end of a
+run logs the prompt version, the repair turns and the count per verdict
+(`extraction.quotes.exact` and so on). A partial run logs `error.kind`. Quotes, notes and repair
+errors never reach a log.
+
+## Check the quotes
+
+`lifefs check-quotes <meeting>` prints one line per quote of the newest run: the verdict, the
+cited line, the line that holds it, the item path and the quote. Then it prints the count per
+verdict. It exits 1 when a quote failed. `--json` prints `{"checked":N,"failed":N}` only.
