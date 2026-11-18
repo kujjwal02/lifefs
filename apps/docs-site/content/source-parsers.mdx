@@ -1,0 +1,29 @@
+# Source parsers
+
+Two crates turn stored observation bodies into the common `Transcript` in `lifefs-core`:
+`crates/sources/meet` (`lifefs-source-meet`) and `crates/sources/slack-huddle`
+(`lifefs-source-slack-huddle`). A parser does no IO. The caller reads a call's observations in
+stored order and passes the raw bodies.
+
+<ArchitectureView viewId="meet" />
+
+## Meet
+
+Each body is one line the Meet extension sent, such as a caption, a chat message, a roster or a
+health report, or a line the desktop app wrote for a call it ended. Captions with the same device
+and utterance id merge, and the highest version wins. A caption sent before the roster named its
+device takes the roster name. The first `call_started` gives the meeting code and the title.
+
+## Slack huddle
+
+<ArchitectureView viewId="slack-huddle" />
+
+The first body is the `started` line, with the schema version, the channel and the workspace.
+Caption rows keep their last text. Overlay lines fill the gaps while Slack hid its caption panel,
+and an overlay that repeats a row of the same speaker is dropped. Health keeps the worst state.
+
+## Errors
+
+A body that is not valid fails with its 1-based position and the field path inside the body, for
+example `meet observation 4 field `event.captions_on` is not valid: invalid type`. The reader
+never skips a body, because an observation is stored whole.

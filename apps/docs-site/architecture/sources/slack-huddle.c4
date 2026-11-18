@@ -2,12 +2,36 @@ model {
   extend lifefs {
     slack-huddle = module 'slack-huddle' {
       #source
-      technology 'macOS accessibility'
-      description 'Slack huddle caption lines. In phase 1 the meeting-capture importer stores old huddle logs under this source.'
-      summary 'Huddle caption lines'
-      metadata { sourceKind 'SlackHuddle' }
+      technology 'Rust, macOS accessibility'
+      description 'Slack huddle caption lines. The huddle watcher sends one observation per thing it saw, and `lifefs-source-slack-huddle` parses the stored bodies into a Transcript. The meeting-capture importer stores old huddle logs under this source.'
+      summary 'Huddle caption lines and their parser'
+      metadata {
+        sourceKind 'SlackHuddle'
+        cargo 'lifefs-source-slack-huddle'
+      }
+
+      huddle-lines = module 'Line reader' {
+        technology 'Rust, serde_path_to_error'
+        description 'Reads each body as one line and checks the schema version on the first. An invalid body fails with its position and the field path.'
+        summary 'Bodies to huddle lines'
+      }
+      huddle-merge = module 'Row and overlay merge' {
+        technology 'Rust'
+        description 'A caption row keeps its last text. An overlay line that repeats a row of the same speaker near its time is dropped. Backlog rows are spread evenly before the first live row. Health keeps the worst state seen.'
+        summary 'Lines to a Transcript'
+      }
+      huddle-lines -> huddle-merge 'huddle lines'
     }
   }
 
-  lifefs.slack-huddle -> lifefs.core 'kind named by SourceKind' { #runtime }
+  lifefs.slack-huddle -> lifefs.core 'kind named by SourceKind; builds Transcript' { #runtime }
+}
+
+views {
+  view slack-huddle of lifefs.slack-huddle {
+    title 'Huddle parser'
+    description 'How the stored bodies of one Slack huddle become a Transcript.'
+    include *, lifefs.core
+    autoLayout LeftRight
+  }
 }
