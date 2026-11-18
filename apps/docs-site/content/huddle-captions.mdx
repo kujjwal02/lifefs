@@ -1,0 +1,67 @@
+# Huddle captions
+
+`crates/huddle-captions` (package `lifefs-huddle-captions`) reads Slack huddle captions from the
+Slack desktop app. It uses the macOS accessibility API, so it runs on macOS only. On other systems
+`spawn` starts nothing.
+
+<ArchitectureView viewId="huddle-captions" />
+
+## What it does
+
+Every 0.5 s the watcher reads the huddle window's caption list. Walking the window costs one
+call per node, so it walks every 2 s and reads the cached list in between. A new or grown row
+becomes a line. Slack rewrites the newest overlay line while a person talks, so the reader sends
+an overlay line only once a newer line shows below it. Each line is one observation of source kind
+`slack-huddle`, with `external_id` `<huddle id>:<seq>` and the huddle id as its stream key.
+
+The reader takes a layout profile, a TOML file that names the classes and roles Slack's window
+uses. Profiles are built in. A file in the override folder replaces a built-in one of the same id,
+so a Slack update is a file change.
+
+When captions are on but the panel is hidden, the watcher presses Slack's Captions tab: once at
+start, again after 10 s, then every 2 minutes. After the panel has shown once, it waits for the
+panel to stay hidden for 2 minutes, so a person who picked the Thread tab keeps it.
+
+## The huddle lifecycle
+
+One enum, `HuddlePhase`, tracks the window. `step` is pure: it takes the phase and a discovery
+result and returns the next phase.
+
+| Phase | Meaning |
+|---|---|
+| `WindowShown` | The window is on screen and readable |
+| `WindowMissed { polls }` | The window was not found. After 3 polls the sidebar decides |
+| `WindowClosed` | The window is gone but Slack still offers "Leave huddle". The huddle goes on |
+| `Ended` | No window and no "Leave huddle" |
+
+A reopened window returns to `WindowShown`. A person is in one huddle at a time, so the watcher
+follows one huddle.
+
+## Restart
+
+The reader keeps no state in statics. After each batch the outbox accepts, it reports
+`Notice::StateAdvanced(ReaderState)`: the huddle id, the channel, the last seq, a hash of the last
+line's content and the time it was last seen. The app stores that value and passes it to `spawn`
+after a restart.
+
+On a restart the reader waits up to 60 s for a huddle window in the same channel. When it finds one
+it keeps the huddle id, continues at `last_seq + 1`, sends no new `started` line and skips the lines
+up to the stored hash, which Slack still shows. A row that grew while the app was down does not
+match the hash, so the reader sends the rows again. The upload is at least once, and the parser
+takes the last text of a row. When no window shows in 60 s, or another channel's huddle starts, the
+reader sends an `ended` line for the old huddle at its last-seen time.
+
+## The outbox port
+
+`LineOutbox::enqueue` matches `Outbox::enqueue` in the outbox crate: it commits before it
+returns. The reader advances its seq only after `Ok`. On a refusal it keeps the line, reports
+`Notice::OutboxRefused` once, and tries again on the next poll. The app implements the trait over
+the real outbox.
+
+## Known limits
+
+- Proven only by two solo huddles on Slack 4.52 in meeting-capture. Multi-person huddles,
+  45-minute huddles and the Thread tab are not proven.
+- The reader needs the Accessibility permission. Without it the watcher shows the system prompt
+  once and reports `PermissionMissing`.
+- A row's last text can differ from what was said if Slack edits a row after the reader stopped.
