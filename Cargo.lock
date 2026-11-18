@@ -1248,6 +1248,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "lifefs-source-meet"
+version = "0.0.0"
+dependencies = [
+ "jiff",
+ "lifefs-core",
+ "serde",
+ "serde_json",
+ "serde_path_to_error",
+ "thiserror",
+]
+
+[[package]]
+name = "lifefs-source-slack-huddle"
+version = "0.0.0"
+dependencies = [
+ "jiff",
+ "lifefs-core",
+ "serde",
+ "serde_json",
+ "serde_path_to_error",
+ "thiserror",
+]
+
+[[package]]
 name = "lifefs-store"
 version = "0.0.0"
 dependencies = [
