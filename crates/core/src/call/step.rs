@@ -1,0 +1,128 @@
+//! The pure transition function for [`Call`]. No IO, no clock: time comes in with the event.
+
+use jiff::Timestamp;
+
+use super::table::is_legal;
+use super::{
+    CallEndReason, CallEvent, CallEventKind, CallSignal, CallState, IDLE_CALL_END, REJOIN_WINDOW,
+};
+use crate::Call;
+
+/// An event that does not apply to the call as it stands. Names the state and the event.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("call event {event} is not legal in state {from}: {reason}")]
+pub struct CallTransitionError {
+    pub from: CallState,
+    pub event: CallEventKind,
+    pub reason: CallRejection,
+}
+
+/// Why `step` refused an event.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum CallRejection {
+    #[error("the transition table has no such move")]
+    NotInTable,
+    #[error("the call was heard less than the idle limit ago")]
+    NotIdleYet,
+    #[error("the call ended longer ago than the rejoin window")]
+    RejoinWindowClosed,
+}
+
+/// Applies `event` to `current` and returns the state to write. The caller writes it and one
+/// transition row in the same transaction.
+///
+/// # Errors
+/// Returns [`CallTransitionError`] when the move is missing from
+/// [`CALL_TRANSITIONS`](super::CALL_TRANSITIONS), an idle check comes before
+/// [`IDLE_CALL_END`] has passed, or a rejoin comes after [`REJOIN_WINDOW`].
+pub fn step(current: &Call, event: &CallEvent) -> Result<Call, CallTransitionError> {
+    let refuse = |reason| CallTransitionError {
+        from: current.kind(),
+        event: event.kind(),
+        reason,
+    };
+    let next = propose(current, event).map_err(refuse)?;
+    if !is_legal(current.kind(), event.kind(), next.kind()) {
+        return Err(refuse(CallRejection::NotInTable));
+    }
+    Ok(next)
+}
+
+fn propose(current: &Call, event: &CallEvent) -> Result<Call, CallRejection> {
+    match event {
+        CallEvent::Heard { signal, at } => heard(current, *signal, *at),
+        CallEvent::PauseRequested { at } => {
+            let last_heard_at = open_last_heard(current)?;
+            Ok(Call::Paused {
+                last_heard_at: last_heard_at.max(*at),
+            })
+        }
+        CallEvent::ResumeRequested { at } => {
+            let Call::Paused { last_heard_at } = current else {
+                return Err(CallRejection::NotInTable);
+            };
+            Ok(Call::Detected {
+                last_heard_at: (*last_heard_at).max(*at),
+            })
+        }
+        CallEvent::SourceEnded { reason, at } => end(current, (*reason).into(), *at),
+        CallEvent::IdleChecked { at } => {
+            let last_heard_at = open_last_heard(current)?;
+            if at.duration_since(last_heard_at) < IDLE_CALL_END {
+                return Err(CallRejection::NotIdleYet);
+            }
+            end(current, CallEndReason::Idle, *at)
+        }
+        CallEvent::UserStopped { at } => end(current, CallEndReason::UserStopped, *at),
+        CallEvent::AppRestarted { at } => end(current, CallEndReason::AppRestarted, *at),
+        CallEvent::Rejoined { at } => {
+            let Call::Ended { ended_at, .. } = current else {
+                return Err(CallRejection::NotInTable);
+            };
+            if at.duration_since(*ended_at) > REJOIN_WINDOW {
+                return Err(CallRejection::RejoinWindowClosed);
+            }
+            Ok(Call::detected(*at))
+        }
+    }
+}
+
+/// Late or reordered events never move the idle clock back.
+fn heard(current: &Call, signal: CallSignal, at: Timestamp) -> Result<Call, CallRejection> {
+    let shows_live_call = match signal {
+        CallSignal::Caption | CallSignal::Roster => true,
+        CallSignal::Chat | CallSignal::Health => false,
+    };
+    match current {
+        Call::Detected { last_heard_at } if shows_live_call => Ok(Call::Recording {
+            last_heard_at: (*last_heard_at).max(at),
+        }),
+        Call::Detected { last_heard_at } => Ok(Call::Detected {
+            last_heard_at: (*last_heard_at).max(at),
+        }),
+        Call::Recording { last_heard_at } => Ok(Call::Recording {
+            last_heard_at: (*last_heard_at).max(at),
+        }),
+        Call::Paused { last_heard_at } => Ok(Call::Paused {
+            last_heard_at: (*last_heard_at).max(at),
+        }),
+        Call::Ended { .. } => Err(CallRejection::NotInTable),
+    }
+}
+
+fn end(current: &Call, reason: CallEndReason, at: Timestamp) -> Result<Call, CallRejection> {
+    open_last_heard(current)?;
+    Ok(Call::Ended {
+        reason,
+        ended_at: at,
+    })
+}
+
+fn open_last_heard(current: &Call) -> Result<Timestamp, CallRejection> {
+    match current {
+        Call::Detected { last_heard_at }
+        | Call::Recording { last_heard_at }
+        | Call::Paused { last_heard_at } => Ok(*last_heard_at),
+        Call::Ended { .. } => Err(CallRejection::NotInTable),
+    }
+}

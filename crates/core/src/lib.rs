@@ -1,16 +1,30 @@
-//! lifefs domain types: ids, closed enums, the common transcript format and the job lifecycle.
+//! lifefs domain types: ids, closed enums, the common transcript format, and the job, call and
+//! source connection lifecycles. Each lifecycle's `step` lives in its module: [`step`] for jobs,
+//! [`call::step`] and [`connection::step`].
 //!
 //! No IO. The only code that touches the outside world is id minting (clock and random source),
 //! which callers run in the shell, never inside a `step` function.
 
+pub mod call;
 mod closed_set;
+pub mod connection;
 mod ids;
 mod job;
 mod kinds;
 pub mod legacy;
 mod transcript;
 
+pub use call::{
+    CALL_TRANSITIONS, Call, CallEndReason, CallEvent, CallEventKind, CallRejection, CallSignal,
+    CallState, CallTransitionError, CallTransitionRule, IDLE_CALL_END, REJOIN_WINDOW,
+    SourceEndReason,
+};
 pub use closed_set::{ClosedSet, UnknownVariant, VariantArray};
+pub use connection::{
+    SOURCE_CONNECTION_TRANSITIONS, SourceConnection, SourceConnectionEvent,
+    SourceConnectionEventKind, SourceConnectionState, SourceConnectionTransitionError,
+    SourceConnectionTransitionRule,
+};
 pub use ids::{
     DeviceId, InputRevision, InvalidId, JobId, LeaseToken, MeetingId, ObservationId, TokenId,
 };
