@@ -6,6 +6,7 @@
 //! holds a keyed digest of a secret, never a plain hash of its value.
 
 mod calls;
+mod error;
 mod ledger;
 mod mc_rows;
 mod meetings;
@@ -22,6 +23,7 @@ use lifefs_import_mc::{ImportSink, WriteOutcome};
 use lifefs_settings::SettingsService;
 use sqlx::PgConnection;
 
+pub use error::{ImportError, ImportResult};
 use ledger::LedgerEntry;
 use lifefs_store::{Error, Result, Store};
 
@@ -38,7 +40,7 @@ impl<'a> McImportSink<'a> {
         Self { store, settings }
     }
 
-    async fn write(&self, batch: &[KeyedRecord]) -> Result<Vec<WriteOutcome>> {
+    async fn write(&self, batch: &[KeyedRecord]) -> ImportResult<Vec<WriteOutcome>> {
         let entries = batch
             .iter()
             .map(|record| self.ledger_entry(record))
@@ -64,7 +66,7 @@ impl<'a> McImportSink<'a> {
         transaction: &mut PgConnection,
         new: &NewRecords<'_>,
         outcomes: &mut [WriteOutcome],
-    ) -> Result<()> {
+    ) -> ImportResult<()> {
         // Meetings first: the rows of every other mc kind find their meeting by mc row id.
         meetings::write_meetings(&mut *transaction, &new.meetings).await?;
         let records: Vec<&ObservationRecord> = new
@@ -122,9 +124,9 @@ impl<'a> McImportSink<'a> {
 }
 
 impl ImportSink for McImportSink<'_> {
-    type Error = Error;
+    type Error = ImportError;
 
-    async fn write_batch(&mut self, batch: &[KeyedRecord]) -> Result<Vec<WriteOutcome>> {
+    async fn write_batch(&mut self, batch: &[KeyedRecord]) -> ImportResult<Vec<WriteOutcome>> {
         self.write(batch).await
     }
 }
