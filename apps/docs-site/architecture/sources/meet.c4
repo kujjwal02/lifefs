@@ -7,9 +7,15 @@ model {
       summary 'Meet call lines and their parser'
       metadata {
         sourceKind 'Meet'
-        cargo 'lifefs-source-meet'
       }
 
+      meet-parser = module 'Meet parser' {
+        #crate
+        technology 'Rust'
+        description 'The crate `lifefs-source-meet`: pure functions from stored observation bodies to a Transcript. It reads no file and opens no connection.'
+        summary 'Bodies to a Transcript'
+        metadata { cargo 'lifefs-source-meet' }
+      }
       meet-lines = module 'Line reader' {
         technology 'Rust, serde_path_to_error'
         description 'Reads each body as one line: a call event with its sequence number and receive time. An invalid body fails with its position and the field path. Unknown fields and event kinds are skipped, so a newer extension still parses.'
@@ -24,6 +30,7 @@ model {
     }
   }
 
+  lifefs.meet.meet-parser -> lifefs.core 'Transcript and SourceKind' { #runtime }
   lifefs.meet -> lifefs.core 'kind named by SourceKind; builds Transcript' { #runtime }
 }
 

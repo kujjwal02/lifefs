@@ -3,14 +3,15 @@
 
 use jiff::Timestamp;
 use lifefs_core::HuddleHealth;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
 /// The line format version, written on the `started` line.
 pub const SCHEMA: u32 = 1;
 
-/// One body of a huddle.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "event", rename_all = "snake_case")]
+/// One body of a huddle. The wire form has an `event` field; `read_lines` nests the line under
+/// it first, because serde loses the field path inside a tagged enum.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum HuddleLine {
     /// The first line. `channel` is a channel name, or the other people's names in a DM.
     Started {

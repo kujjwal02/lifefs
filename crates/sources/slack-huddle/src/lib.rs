@@ -37,16 +37,26 @@ pub fn read_lines<B: AsRef<[u8]>>(bodies: &[B]) -> Result<Vec<HuddleLine>, Parse
         .iter()
         .enumerate()
         .map(|(index, body)| {
-            let mut deserializer = serde_json::Deserializer::from_slice(body.as_ref());
-            serde_path_to_error::deserialize(&mut deserializer).map_err(|error| {
-                ParseError::InvalidBody {
-                    position: index + 1,
-                    field: error.path().to_string(),
-                    reason: error.inner().to_string(),
-                }
+            read_line(body.as_ref()).map_err(|(field, reason)| ParseError::InvalidBody {
+                position: index + 1,
+                field,
+                reason,
             })
         })
         .collect()
+}
+
+fn read_line(body: &[u8]) -> Result<HuddleLine, (String, String)> {
+    let line: serde_json::Value =
+        serde_json::from_slice(body).map_err(|error| ("(body)".to_owned(), error.to_string()))?;
+    let serde_json::Value::Object(mut fields) = line else {
+        return Err(("(body)".to_owned(), "expected a JSON object".to_owned()));
+    };
+    let Some(serde_json::Value::String(event)) = fields.remove("event") else {
+        return Err(("event".to_owned(), "missing or not a string".to_owned()));
+    };
+    serde_path_to_error::deserialize(serde_json::json!({ event: fields }))
+        .map_err(|error| (error.path().to_string(), error.inner().to_string()))
 }
 
 /// Parses the bodies of one huddle into a transcript.

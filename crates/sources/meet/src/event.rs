@@ -14,10 +14,11 @@ pub struct MeetLine {
     pub event: CallEvent,
 }
 
-/// One call event, as the extension sent it. Unknown fields are ignored, so a newer extension
+/// One call event, as the extension sent it. The wire form has a `kind` field; `read_lines`
+/// nests the event under its kind first, because serde loses the field path inside a tagged enum. Unknown fields are ignored, so a newer extension
 /// still parses.
 #[derive(Debug, Clone, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[serde(rename_all = "snake_case")]
 pub enum CallEvent {
     CallStarted {
         at: Timestamp,
@@ -91,7 +92,6 @@ pub enum CallEvent {
         reason: EndReason,
     },
     /// A kind this app does not know, from a newer extension.
-    #[serde(other)]
     Unknown,
 }
 

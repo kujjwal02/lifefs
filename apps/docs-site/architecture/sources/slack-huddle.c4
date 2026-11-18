@@ -7,9 +7,15 @@ model {
       summary 'Huddle caption lines and their parser'
       metadata {
         sourceKind 'SlackHuddle'
-        cargo 'lifefs-source-slack-huddle'
       }
 
+      huddle-parser = module 'Huddle parser' {
+        #crate
+        technology 'Rust'
+        description 'The crate `lifefs-source-slack-huddle`: pure functions from stored observation bodies to a Transcript. It reads no file and opens no connection.'
+        summary 'Bodies to a Transcript'
+        metadata { cargo 'lifefs-source-slack-huddle' }
+      }
       huddle-lines = module 'Line reader' {
         technology 'Rust, serde_path_to_error'
         description 'Reads each body as one line and checks the schema version on the first. An invalid body fails with its position and the field path.'
@@ -24,6 +30,7 @@ model {
     }
   }
 
+  lifefs.slack-huddle.huddle-parser -> lifefs.core 'Transcript and SourceKind' { #runtime }
   lifefs.slack-huddle -> lifefs.core 'kind named by SourceKind; builds Transcript' { #runtime }
 }
 

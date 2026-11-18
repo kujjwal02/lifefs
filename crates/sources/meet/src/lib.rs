@@ -38,16 +38,53 @@ pub fn read_lines<B: AsRef<[u8]>>(bodies: &[B]) -> Result<Vec<MeetLine>, ParseEr
         .iter()
         .enumerate()
         .map(|(index, body)| {
-            let mut deserializer = serde_json::Deserializer::from_slice(body.as_ref());
-            serde_path_to_error::deserialize(&mut deserializer).map_err(|error| {
-                ParseError::InvalidBody {
-                    position: index + 1,
-                    field: error.path().to_string(),
-                    reason: error.inner().to_string(),
-                }
+            read_line(body.as_ref()).map_err(|(field, reason)| ParseError::InvalidBody {
+                position: index + 1,
+                field,
+                reason,
             })
         })
         .collect()
+}
+
+/// The event kinds this parser knows. A kind outside this list is read as [`CallEvent::Unknown`].
+const KNOWN_KINDS: [&str; 8] = [
+    "call_started",
+    "caption",
+    "chat",
+    "roster",
+    "health",
+    "recording_stopped",
+    "recording_resumed",
+    "call_ended",
+];
+
+fn read_line(body: &[u8]) -> Result<MeetLine, (String, String)> {
+    let mut line: serde_json::Value =
+        serde_json::from_slice(body).map_err(|error| ("(body)".to_owned(), error.to_string()))?;
+    let event = line
+        .get_mut("event")
+        .ok_or_else(|| ("event".to_owned(), "missing".to_owned()))?;
+    *event = nest_under_kind(event.take())?;
+    serde_path_to_error::deserialize(line)
+        .map_err(|error| (error.path().to_string(), error.inner().to_string()))
+}
+
+fn nest_under_kind(event: serde_json::Value) -> Result<serde_json::Value, (String, String)> {
+    let serde_json::Value::Object(mut fields) = event else {
+        return Err(("event".to_owned(), "expected a JSON object".to_owned()));
+    };
+    let Some(serde_json::Value::String(kind)) = fields.remove("kind") else {
+        return Err((
+            "event.kind".to_owned(),
+            "missing or not a string".to_owned(),
+        ));
+    };
+    Ok(if KNOWN_KINDS.contains(&kind.as_str()) {
+        serde_json::json!({ kind: fields })
+    } else {
+        serde_json::Value::String("unknown".to_owned())
+    })
 }
 
 /// Parses the bodies of one call into a transcript.
