@@ -11,8 +11,9 @@ parity oracle all read and write these types.
 - Ids. `MeetingId`, `ObservationId`, `DeviceId` and `TokenId` are time-ordered uuids (v7).
   `JobId` is a database sequence, so a person can type it. `LeaseToken` fences one lease.
 - Closed sets. `SourceKind`, `Platform`, `TokenScope`, `JobKind`, `FailureKind`, `WaitKind`,
-  `CallEndReason` and the lifecycle state names each store one string per variant. Strum derives the string conversions and serde the wire
-  names, from one `rename_all` case. The `ClosedSet` trait gives `as_str` and the field name.
+  `CallEndReason` and the lifecycle state names each store one string per variant. Strum derives
+  the string conversions and serde the wire names, from one `rename_all` case. The `ClosedSet`
+  trait gives `as_str` and the field name.
   Parsing an unknown string fails with the field name and every valid option.
 - The common transcript format. `Transcript` is the same shape whatever produced it: a Meet
   call, a Slack huddle, a recording or an audio file.
