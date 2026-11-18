@@ -6,12 +6,15 @@
 //!   extractions are commands of their own, never side effects of a save.
 //! - Secrets are sealed with XChaCha20-Poly1305 under a key file of mode 0600 (decision 28).
 //! - `SettingsService` runs it all over a `SettingsRepository`, which the store implements.
+//! - `DesktopSettings` is the per-Mac file: the theme and the note notification.
 //! - `McSettings` reads meeting-capture's settings file for `lifefs import mc`.
 
 mod command;
+mod desktop;
 mod document;
 mod key_file;
 mod mc_import;
+mod notes;
 mod repository;
 mod secret;
 mod service;
@@ -20,12 +23,14 @@ mod validate;
 use std::path::PathBuf;
 
 pub use command::SettingsCommand;
+pub use desktop::{Appearance, DesktopSettings};
 pub use document::{
     DriveSettings, Effort, GoogleSettings, LlmProvider, LlmSettings, Settings, SlackSettings,
     TranscriptionProvider, TranscriptionSettings,
 };
 pub use key_file::SecretKey;
 pub use mc_import::{McDesktopSwitches, McSettings};
+pub use notes::{DEFAULT_NOTES_FOLDER, NoteFileName, NotesSettings};
 pub use repository::{SettingsRepository, SettingsRevision, SettingsRow, SettingsWrite};
 pub use secret::{SealedSecret, SecretKind, SecretSlot, SecretValue};
 pub use service::{FollowUp, SettingsService, WriteOutcome};
@@ -53,6 +58,8 @@ pub enum SettingsError {
     StaleWrite,
     #[error("other settings are already stored; the import does not overwrite them")]
     ImportConflict,
+    #[error("desktop settings file {}: {reason}", .path.display())]
+    DesktopFile { path: PathBuf, reason: String },
     #[error("meeting-capture settings file {}: {reason}", .path.display())]
     McFile { path: PathBuf, reason: String },
     #[error("settings storage failed: {0}")]

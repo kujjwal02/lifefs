@@ -6,6 +6,8 @@ use std::path::PathBuf;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::notes::NotesSettings;
+
 /// Every server setting. Absent fields take their defaults, so an older document keeps loading.
 /// Enter through `Settings::parse`, which also runs `validate`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -20,6 +22,7 @@ pub struct Settings {
     /// The IANA time zone for note names and shown times. Absent: the server's own zone.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub time_zone: Option<String>,
+    pub notes: NotesSettings,
     pub google: GoogleSettings,
     pub llm: LlmSettings,
     pub transcription: TranscriptionSettings,

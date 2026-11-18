@@ -1,0 +1,109 @@
+//! Settings that belong to one Mac, not to the server: the theme and the note notification. The
+//! desktop app writes them to a file in its data folder. The native messaging host reads the same
+//! file to tell the extension popup the theme, so it works while the server is down.
+
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use crate::SettingsError;
+
+const FILE_NAME: &str = "settings.json";
+
+/// The app's theme. `System` follows macOS and changes with it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "lowercase")]
+pub enum Appearance {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+impl Appearance {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::System => "system",
+            Self::Light => "light",
+            Self::Dark => "dark",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct DesktopSettings {
+    pub appearance: Appearance,
+    /// A notification fires when a note is written. Clicking it opens the tray on the note.
+    pub notify_note_ready: bool,
+}
+
+impl Default for DesktopSettings {
+    fn default() -> Self {
+        Self {
+            appearance: Appearance::System,
+            notify_note_ready: true,
+        }
+    }
+}
+
+impl DesktopSettings {
+    /// The settings file inside the desktop app's data folder.
+    #[must_use]
+    pub fn file_in(data_dir: &Path) -> PathBuf {
+        data_dir.join(FILE_NAME)
+    }
+
+    /// Reads the file. A missing file gives the defaults, so a first run needs no file.
+    ///
+    /// # Errors
+    ///
+    /// `SettingsError::Invalid` naming the field when the file does not parse, and
+    /// `SettingsError::DesktopFile` when it cannot be read.
+    pub fn load(path: &Path) -> Result<Self, SettingsError> {
+        let bytes = match std::fs::read(path) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(Self::default());
+            }
+            Err(error) => return Err(desktop_file(path, &error)),
+        };
+        serde_path_to_error::deserialize(&mut serde_json::Deserializer::from_slice(&bytes)).map_err(
+            |error| SettingsError::Invalid {
+                field: error.path().to_string(),
+                reason: error.into_inner().to_string(),
+            },
+        )
+    }
+
+    /// Writes the file through a temp file and a rename, so a reader never sees half of it.
+    ///
+    /// # Errors
+    ///
+    /// `SettingsError::DesktopFile` when the folder or the file cannot be written.
+    pub fn save(&self, path: &Path) -> Result<(), SettingsError> {
+        let folder = path.parent().unwrap_or_else(|| Path::new("."));
+        std::fs::create_dir_all(folder).map_err(|error| desktop_file(path, &error))?;
+        let text = serde_json::to_vec_pretty(self).map_err(|error| desktop_file(path, &error))?;
+        let mut staged =
+            tempfile::NamedTempFile::new_in(folder).map_err(|error| desktop_file(path, &error))?;
+        staged
+            .write_all(&text)
+            .and_then(|()| staged.as_file().sync_all())
+            .map_err(|error| desktop_file(path, &error))?;
+        staged
+            .persist(path)
+            .map_err(|error| desktop_file(path, &error.error))?;
+        Ok(())
+    }
+}
+
+fn desktop_file(path: &Path, error: &dyn std::error::Error) -> SettingsError {
+    SettingsError::DesktopFile {
+        path: path.to_path_buf(),
+        reason: error.to_string(),
+    }
+}

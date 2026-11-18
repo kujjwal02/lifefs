@@ -9,8 +9,9 @@ use lifefs_import_mc::records::{
     SettingsRecord, TranscriptionProvider as McTranscriptionProvider,
 };
 use lifefs_settings::{
-    DriveSettings, Effort, GoogleSettings, LlmProvider, LlmSettings, SecretSlot, SecretValue,
-    Settings, SettingsService, SlackSettings, TranscriptionProvider, TranscriptionSettings,
+    DriveSettings, Effort, GoogleSettings, LlmProvider, LlmSettings, NotesSettings, SecretSlot,
+    SecretValue, Settings, SettingsService, SlackSettings, TranscriptionProvider,
+    TranscriptionSettings,
 };
 
 use lifefs_store::{Error, Result, Store};
@@ -74,6 +75,7 @@ fn settings_document(record: &SettingsRecord) -> Result<Settings> {
         my_name: record.my_name.clone(),
         vault_dir: record.vault_dir.as_ref().map(PathBuf::from),
         time_zone: record.time_zone.clone(),
+        notes: NotesSettings::default(),
         google: GoogleSettings {
             client_id: record.google_client_id.clone(),
             accounts: record.google_accounts.clone(),
