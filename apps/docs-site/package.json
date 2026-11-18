@@ -1,0 +1,41 @@
+{
+  "name": "@lifefs/docs-site",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun x --bun react-router dev",
+    "build": "bun x --bun react-router build",
+    "typecheck": "bun x --bun fumadocs-mdx && bun x --bun react-router typegen && bun x --bun tsc -p tsconfig.json",
+    "likec4:validate": "bun x --bun likec4 validate --max-warnings 0 architecture"
+  },
+  "dependencies": {
+    "@fontsource-variable/newsreader": "^5.3.0",
+    "@lifefs/ui": "workspace:*",
+    "@tabler/icons-react": "^3.35.0",
+    "fumadocs-core": "^16.19.4",
+    "fumadocs-mdx": "^15.6.3",
+    "mdast-util-to-string": "^4.0.0",
+    "motion": "^12.23.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router": "^8.5.1",
+    "isbot": "^5"
+  },
+  "devDependencies": {
+    "@react-router/dev": "^8.5.1",
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/mdast": "^4.0.4",
+    "@types/mdx": "^2.0.14",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "elkjs": "^0.12.1",
+    "likec4": "^1.61.0",
+    "mdast-util-mdx": "^3.0.0",
+    "next-validate-link": "^1.6.7",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^5.9.0",
+    "vite": "^8.3.6",
+    "wrangler": "^4.164.0",
+    "zod": "^4.1.0"
+  }
+}

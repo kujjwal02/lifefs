@@ -1,0 +1,19 @@
+{
+  "$schema": "https://likec4.dev/schemas/config.json",
+  "name": "lifefs",
+  "title": "lifefs architecture",
+  "styles": {
+    "theme": {
+      "colors": {
+        "primary": "#4b6fd6"
+      }
+    },
+    "defaults": {
+      "size": "sm",
+      "relationship": {
+        "color": "gray",
+        "line": "solid"
+      }
+    }
+  }
+}

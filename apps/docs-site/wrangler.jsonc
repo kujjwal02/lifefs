@@ -1,0 +1,14 @@
+// Cloudflare Workers static assets for the docs site. `wrangler login` supplies the account at
+// deploy time, so this file holds no account id or token.
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "lifefs-docs",
+  "compatibility_date": "2026-11-18",
+  "send_metrics": false,
+  "assets": {
+    "directory": "./build/client",
+    // Site links carry no trailing slash, so `/roadmap` serves roadmap/index.html directly.
+    "html_handling": "drop-trailing-slash",
+    "not_found_handling": "404-page"
+  }
+}

@@ -1,0 +1,138 @@
+# Architecture
+
+lifefs stores context from work and personal life, and later acts on it. It has one server and
+several clients. The server owns the data. Clients capture, upload and display it.
+
+## Processes
+
+| Process | Stack | Job |
+|---|---|---|
+| `lifefs-server` | Rust, axum, sqlx, Postgres 17 with pgvector | API, observation store, cloud sources, pipelines, agent runs, markdown projection |
+| `lifefs-desktop` | Tauri 2, React 19, TypeScript, Motion | Main window and tray popover, device sources, capture supervision, upload outbox |
+| `lifefs-capture` | Rust helper binary (Swift where an Apple API needs it) | Owns audio and video devices. A crash never takes down the desktop app |
+| `lifefs` CLI | Rust, clap | Reprocess, ingest, inspect jobs and replay logs without the UI |
+| Chrome extension | MV3, TypeScript, React popup | Meet captions, chat and roster, tab video; talks to the desktop app by native messaging |
+| iOS app (later) | SwiftUI, client generated from OpenAPI | Voice notes, share sheet capture, read and search |
+
+The server runs on the Mac as a LaunchAgent in the first phases. The same binary deploys to a VPS
+later. Auth is on from day one, including on localhost.
+
+## Data model
+
+Three layers. Each layer can be rebuilt from the one below it.
+
+1. Observations. An immutable fact from one source: an email, a Slack message, a caption line, a
+   call, a calendar event. Keyed by `(source_id, external_id)` with a content hash. Re-ingest is a
+   no-op. Raw payloads are kept, so a parser fix can reprocess history.
+2. Derived records. Meetings, transcripts, threads, people, organisations, projects, commitments,
+   embeddings. Each row records the observation ids and the pipeline version that made it.
+3. Projections. Markdown notes in `~/knowledge`, search indexes, digests. Written by projectors.
+   A user edit in a note is kept by section markers and per-section hashes, as in meeting-capture.
+
+Media (WAV, MP4) is not an observation body. It lives on the capturing device or in the archive
+store, and an observation links it by id.
+
+## Crates
+
+```text
+crates/
+  core/            domain types, ids, closed enums, step functions. No IO.
+  store/           Postgres access with sqlx, migrations, the jobs table
+  source-sdk/      the Source trait, Observation builder, cursor and backoff types
+  sources/
+    gmail/         Gmail API, history id cursor
+    outlook/       Microsoft Graph mail and calendar, delta links
+    slack/         Slack Web API messages, user token
+    google-calendar/
+    meet/          parser for the extension's call logs
+    slack-huddle/  macOS accessibility reader for huddle captions
+    call-audio/    mic-holder detection and capture control
+  pipelines/
+    meetings/      transcript merge, STT fallback, calendar match, extraction, citation check
+  stt/             SpeechToText trait: Deepgram, local Parakeet
+  agents/          AgentRunner trait: claude-code, codex, pi
+  projector/       markdown writer for ~/knowledge
+  server/          axum routes, auth, OpenAPI, scheduler
+  desktop/         Tauri shell (src-tauri), device source host, outbox
+  capture/         lifefs-capture helper
+  cli/
+  telemetry/       field registry, JSON lines, flight recorder, crash sidecar, upload
+  detectors/       problem rules per layer, failing-layer verdict, replay
+  actions/         (phase A1) proposals, policy, executors
+tools/
+  port/            crate import script, rename codemod
+  oracle/          replays mc's recorded calls through lifefs and diffs the notes
+apps/
+  desktop-ui/      React app for the main window and tray popover
+  extension/       Chrome extension
+  docs-site/       Fumadocs site on React Router, diagrams from the LikeC4 model
+packages/
+  api-client/      TypeScript client generated from openapi.json
+  ui/              design tokens, Motion presets, shared components
+```
+
+Dependency direction: `core` -> `store`, `source-sdk` -> `sources/*`, `pipelines/*`, `agents`,
+`actions` -> `server`, `desktop`, `cli`. `just arch-check` fails on an edge that points the other
+way.
+
+## How a source plugs in
+
+A source is one crate that implements one trait. It never imports another source.
+
+```rust
+pub trait Source {
+    const KIND: SourceKind;          // closed enum in core
+    type Cursor: Serialize + DeserializeOwned;
+    type Config: Serialize + DeserializeOwned + JsonSchema;
+
+    async fn pull(&self, cursor: Option<Self::Cursor>, sink: &mut ObservationSink)
+        -> Result<PullOutcome<Self::Cursor>, SourceError>;
+}
+```
+
+Where a source runs is a property of the source, not of the code that calls it:
+
+- Cloud sources (Gmail, Outlook, Slack messages, calendars) run in the server scheduler.
+- Device sources (call capture, Meet extension, Slack huddle captions) run in the desktop app. The
+  desktop writes observations to a local SQLite outbox. The outbox uploads them to the server with
+  idempotent `PUT /observations/{source}/{external_id}`.
+
+Adding a source means: one crate, one `SourceKind` variant, one registry line, one LikeC4 element.
+
+## Explicit state
+
+Every lifecycle is an enum with a pure `step` function. The jobs table stores the state in one
+column with its transitions in `job_transitions`. Lifecycles known now:
+
+| Lifecycle | States |
+|---|---|
+| Job | `Queued`, `Leased`, `WaitingRetry`, `Succeeded`, `Failed`, `Cancelled` |
+| Call | `Detected`, `Recording`, `Paused`, `Ended`, `Finalizing`, `Finalized`, `Archived`, `Purged` |
+| Outbox entry | `Pending`, `Sending`, `Sent`, `Rejected` |
+| Source connection | `NeedsAuth`, `Healthy`, `Degraded`, `Paused` |
+| Action (phase A1) | `Proposed`, `Approved`, `Running`, `Succeeded`, `Failed`, `Cancelled` |
+
+meeting-capture derived job state from six columns and spread the call folder lifecycle over about
+ten files. lifefs stores both as one state column each.
+
+## Agents
+
+All model work goes through `AgentRunner`. Runners wrap the CLIs of existing subscriptions:
+`claude -p --output-format stream-json --json-schema`, `codex exec --output-schema`,
+`pi --mode rpc`. An API runner (Anthropic, OpenAI-compatible) exists for machines without a
+signed-in CLI. A runner returns typed output checked against a JSON schema generated by schemars.
+Agents read lifefs data through one MCP server on `lifefs-server`.
+
+## Telemetry
+
+See [telemetry.md](telemetry.md).
+
+## Actions (roadmap phases A1 to A3)
+
+The foundation work that keeps actions cheap later:
+
+- Every derived record links its observations, so a proposal can cite why it exists.
+- People and threads have stable ids across sources, so "reply to Priya" resolves to one thread.
+- `AgentRunner` already returns typed output, so a proposal is one more output type.
+- The `actions` crate boundary is reserved. Executors depend on sources for credentials, never the
+  other way round.

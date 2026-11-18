@@ -1,0 +1,7 @@
+[files]
+extend-exclude = ["*.lock", "bun.lock", ".scratch/", "**/gen/**", "openapi.json"]
+
+[default.extend-words]
+IST = "IST"
+trak = "trak"
+trun = "trun"

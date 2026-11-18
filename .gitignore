@@ -1,0 +1,13 @@
+.scratch/
+.DS_Store
+node_modules/
+target/
+dist/
+.react-router/
+.source/
+apps/docs-site/build/
+.wrangler/
+.env
+.env.*
+.claude/settings.local.json
+.impeccable/config.local.json

@@ -1,0 +1,136 @@
+/* lifefs design tokens. The only file that holds raw colour values.
+   Import after Tailwind: `@import "tailwindcss"; @import "@lifefs/ui/tokens.css";`
+   Components use the role names below and never raw values. */
+@import "./base.css";
+
+/* Tailwind scans this package so its component classes reach the app's CSS. */
+@source "./";
+
+@theme inline {
+  --font-sans: var(--font-ui);
+  --font-mono: var(--font-code);
+  --color-ground: var(--ground);
+  --color-surface: var(--surface);
+  --color-subtle: var(--subtle);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-control: var(--control-line);
+  --color-tint: var(--tint);
+  --color-tint-strong: var(--tint-strong);
+  --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-focus: var(--focus);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-danger: var(--danger);
+  --color-on-danger: var(--on-danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-rec: var(--rec);
+  --color-rec-ink: var(--rec-ink);
+  --color-rec-soft: var(--rec-soft);
+  --color-speaker-1: var(--speaker-1);
+  --color-speaker-2: var(--speaker-2);
+  --color-speaker-3: var(--speaker-3);
+  --color-speaker-4: var(--speaker-4);
+  --color-speaker-5: var(--speaker-5);
+  --color-speaker-6: var(--speaker-6);
+  --shadow-float: var(--shadow-float-value);
+  --shadow-pop: var(--shadow-pop-value);
+  --shadow-control: var(--shadow-control-value);
+  --color-thumb: var(--thumb);
+}
+
+@theme {
+  /* Mac controls read at 13 px. The root stays 16 px so rem follows the user's text size. */
+  --text-caption: 0.75rem;
+  --text-caption--line-height: 1rem;
+  --text-body: 0.8125rem;
+  --text-body--line-height: 1.25rem;
+  --text-title: 0.9375rem;
+  --text-title--line-height: 1.375rem;
+  --text-heading: 1.25rem;
+  --text-heading--line-height: 1.625rem;
+  --text-display: 1.75rem;
+  --text-display--line-height: 2.125rem;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-sheet: cubic-bezier(0.32, 0.72, 0, 1);
+  /* Mirrored in motion.ts for Motion. Change both together. */
+  --duration-press: 120ms;
+  --duration-change: 200ms;
+  --duration-panel: 320ms;
+  --duration-reveal: 400ms;
+  --animate-skeleton: skeleton-pulse 1.6s var(--ease-out) infinite alternate;
+}
+
+:root {
+  /* The system follows the OS theme. `data-theme` on <html> pins one. */
+  color-scheme: light dark;
+  --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Segoe UI", sans-serif;
+  --font-code: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* Neutrals carry no hue. The accent is the only colour that is not about status. */
+  --ground: light-dark(#f6f6f7, #151517);
+  --surface: light-dark(#ffffff, #1d1d20);
+  --subtle: light-dark(#ececee, #26262a);
+  --ink: light-dark(#1b1b1f, #ececef);
+  --muted: light-dark(#63636c, #a1a1aa);
+  --line: light-dark(#e2e2e5, #2e2e33);
+  /* Control borders keep 3:1 against the surface so fields stay findable. */
+  --control-line: light-dark(#8b8b94, #6c6c75);
+  --tint: color-mix(in oklab, var(--ink) 5%, transparent);
+  --tint-strong: color-mix(in oklab, var(--ink) 9%, transparent);
+
+  --accent: light-dark(#3d4fe0, #8f9bff);
+  --on-accent: light-dark(#ffffff, #10123a);
+  --accent-soft: color-mix(in oklab, var(--accent) 14%, var(--surface));
+  --focus: var(--accent);
+
+  /* Status hues. Each always ships with a glyph and a word (see Badge). */
+  --success: light-dark(#186a41, #4cc38a);
+  --warning: light-dark(#8a5300, #f0b13a);
+  --danger: light-dark(#b42536, #ff7a7f);
+  --on-danger: light-dark(#ffffff, #2a0a0d);
+  --success-soft: color-mix(in oklab, var(--success) 14%, var(--surface));
+  --warning-soft: color-mix(in oklab, var(--warning) 14%, var(--surface));
+  --danger-soft: color-mix(in oklab, var(--danger) 14%, var(--surface));
+  /* The record dot is not an error. It keeps its own red so danger never reads as "recording". */
+  --rec: light-dark(#e5484d, #ff5c61);
+  --rec-ink: light-dark(#b3262b, #ff8589);
+  --rec-soft: color-mix(in oklab, var(--rec) 14%, var(--surface));
+
+  /* Speaker colours label people in transcripts. None is red, so none reads as recording. */
+  --speaker-1: light-dark(#386254, #8fc7b3);
+  --speaker-2: light-dark(#7b5ea7, #c3aee6);
+  --speaker-3: light-dark(#a1662f, #e8b98a);
+  --speaker-4: light-dark(#2f6f8f, #9ccbe3);
+  --speaker-5: light-dark(#8a4f6a, #e3aac4);
+  --speaker-6: light-dark(#5d6b2f, #cfd89a);
+
+  --shadow-float-value:
+    0 18px 48px -16px light-dark(#14141a33, #000000b3), 0 1px 2px light-dark(#14141a14, #00000066);
+  --shadow-pop-value:
+    0 10px 28px -10px light-dark(#14141a40, #000000c0), 0 1px 2px light-dark(#14141a1a, #00000080);
+  --shadow-control-value: 0 1px 2px light-dark(#14141a26, #00000080);
+  /* Switch thumbs stay white in both themes, as macOS draws them. */
+  --thumb: #ffffff;
+  /* Frosted panels for menus and popovers, as macOS draws them. */
+  --frost: color-mix(in oklab, var(--surface) 84%, transparent);
+  --frost-filter: blur(20px) saturate(180%);
+  --scrim: light-dark(#14141a4d, #0000008c);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}

@@ -1,0 +1,179 @@
+/* Element defaults, browser surfaces and shared keyframes. Colours come from tokens.css. */
+
+@layer base {
+  :root {
+    font-family: var(--font-ui);
+    font-size: 16px;
+    line-height: 1.5;
+    font-synthesis: none;
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+    color: var(--ink);
+    background: var(--ground);
+  }
+
+  /* Floating windows (the call prompt, overlays) sit on a transparent native window. */
+  :root[data-window="floating"],
+  :root[data-window="floating"] body {
+    background: transparent;
+  }
+
+  *,
+  ::before,
+  ::after {
+    border-color: var(--line);
+  }
+
+  body {
+    margin: 0;
+    min-width: 320px;
+    font-size: var(--text-body);
+    line-height: var(--text-body--line-height);
+  }
+
+  h1,
+  h2,
+  h3 {
+    margin: 0;
+    font-weight: 600;
+    text-wrap: balance;
+  }
+
+  p,
+  li,
+  dd {
+    text-wrap: pretty;
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+    color: inherit;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+  }
+
+  a {
+    color: inherit;
+    text-underline-offset: 3px;
+    text-decoration-thickness: 1px;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background: color-mix(in oklab, var(--accent) 24%, transparent);
+    color: var(--ink);
+  }
+
+  ::placeholder {
+    color: var(--muted);
+    opacity: 1;
+  }
+
+  input,
+  textarea {
+    caret-color: var(--accent);
+    accent-color: var(--accent);
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--control-line) transparent;
+  }
+
+  code,
+  kbd,
+  samp,
+  pre {
+    font-family: var(--font-code);
+  }
+
+  /* Timestamps and counts line up in columns. */
+  time,
+  data {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Radix popups (menus, select, popover, tooltip) enter from their anchor side. */
+[data-ui="popup"][data-state="open"],
+[data-ui="popup"][data-state="delayed-open"] {
+  animation: popup-in var(--duration-change) var(--ease-out);
+}
+
+[data-ui="popup"][data-state="closed"] {
+  animation: fade-out var(--duration-press) var(--ease-out);
+}
+
+[data-ui="scrim"][data-state="open"] {
+  animation: fade-in var(--duration-panel) var(--ease-out);
+}
+
+[data-ui="scrim"][data-state="closed"] {
+  animation: fade-out var(--duration-change) var(--ease-out);
+}
+
+[data-ui="sheet"][data-state="open"] {
+  animation: sheet-in var(--duration-panel) var(--ease-sheet);
+}
+
+[data-ui="sheet"][data-state="closed"] {
+  animation: fade-out var(--duration-change) var(--ease-out);
+}
+
+@keyframes popup-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translateY(-4px);
+  }
+}
+
+@keyframes sheet-in {
+  from {
+    opacity: 0;
+    transform: scale(0.98) translateY(8px);
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes skeleton-pulse {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.55;
+  }
+}
+
+/* Reduced motion keeps the fades and drops every movement. */
+@media (prefers-reduced-motion: reduce) {
+  [data-ui="popup"][data-state="open"],
+  [data-ui="popup"][data-state="delayed-open"],
+  [data-ui="sheet"][data-state="open"] {
+    animation-name: fade-in;
+    animation-duration: var(--duration-change);
+  }
+
+  .animate-skeleton {
+    animation: none;
+  }
+}

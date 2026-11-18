@@ -1,0 +1,92 @@
+# Live testing and review
+
+Until the hardening phase, lifefs is checked by live runs on real data and by code review. These
+are the tools for both. Each lands in the phase named, before the features that need it.
+
+## Live testing
+
+### One command to run everything (phase 0)
+
+- `just dev` starts Postgres 17 with pgvector in Docker on `127.0.0.1:54329`. Each later phase
+  adds its processes to this recipe: the server with reload on save, the desktop app with Vite hot
+  reload, and the extension build in watch mode.
+- `just dev afk-agents` copies the source to the VM, starts Postgres there and holds an SSH tunnel
+  to the same local port. `just dev-stop` stops the local stack and keeps its data.
+- Dev builds use their own bundle id, data folder, native host name and URL scheme, listed in
+  `config/app-ids.toml`. A dev build and an installed build run side by side without sharing data.
+  Dev ids never reuse the old prototype's `app.lifefs.*.dev` or `lifefs-dev`.
+- `just logs [service]` follows the dev JSON-lines logs in readable form, times in IST.
+
+### Real data to test on (phase 1)
+
+- `just db-snapshot <name>` and `just db-restore <name>` save and restore the dev database. Run a
+  live check, inspect, restore, and run it again.
+- `lifefs import mc` loads meeting-capture's history read-only, so every feature has months of
+  real calls to run on.
+- `oracle run --stage <s> [--meeting <id>]` runs one recorded meeting, or all of them, through a
+  stage and diffs the output against meeting-capture's. It prints counts and ids, never content.
+  `difft` shows a note diff when a human asks for it.
+- Solo test calls: mc's `tools/meet-e2e` drives a real Meet call in a patchrome profile, with
+  `say` as the speaker. A huddle test needs a second Slack account or a solo huddle.
+
+### See every state machine (phase 2)
+
+The desktop has a dev inspector (Cmd+Shift+D in dev builds, a debug toggle in release):
+
+- Every live lifecycle (calls, jobs, outbox entries, source connections) with its current state
+  and its transition history: time, from, to, cause.
+- The event stream, filtered by `call.id` or `job.id`.
+- Buttons: retry a job, reprocess from a step, dump recorders, save a debug bundle, open the trace
+  in `lifefs debug journey`.
+- Feature flags and debug mode, so a risky path can be turned on for one live run.
+
+Each lifecycle declares its transitions as a table beside its `step` function. `step` rejects a
+transition that is not in the table. The inspector and the docs site draw the state diagram from
+the same table.
+
+### Control the pipeline (phase 1)
+
+- `lifefs jobs [--failed] [--kind <k>]` lists jobs with state, attempts and last error.
+- `lifefs retry <job>`, `lifefs retry --failed --kind needs_code_fix` re-queue failed jobs.
+- `lifefs reprocess <meeting> [--from <step>]` reruns from a stored step.
+- `lifefs extract <meeting> --print-prompt` shows the exact prompt without calling the model.
+- `lifefs debug journey <call.id>` prints each stage of a call with times.
+
+### Break things on purpose (phase 3)
+
+- `LIFEFS_CAPTURE_INJECT` runs meeting-capture's fault timetable (device loss, tap failure, helper
+  hang) in debug builds.
+- `kill -9` of the helper, the desktop or the server mid-call must leave playable stems and a
+  resumable job. The inspector shows the recovery.
+
+## Code review
+
+### Shape of a change
+
+- One feature per branch and worktree.
+- Pass 1 (bring in) is one commit with the code as copied, renames and import fixes only. Pass 2
+  (refactor) is separate commits. Review reads pass 2 as a diff against pass 1, so it sees only
+  what changed in behaviour or structure.
+- Every feature has a handoff file from `tools/port/handoff-template.md` with: source paths, what
+  moved, behaviour changed on purpose, the lifecycle table, lint debt left, and live-test steps with
+  the evidence to expect.
+
+### Review tools
+
+- `just review <branch> [base]` runs `just check`, prints the diff against `base` (default `main`)
+  with `difft`, and lists files at 85% of their size cap or more.
+- The `lifefs-review` skill checks the change against `docs/review-guidelines.md`.
+- UI changes add `/impeccable audit`.
+- Changes to lifecycles, concurrency, leases or the importer get a second review by a stronger
+  model with the code, not the author's summary.
+- A feature is done when review has no High or Medium finding and its live-test steps ran with the
+  expected evidence.
+
+## Phase map
+
+| Phase | Lever |
+|---|---|
+| 0 | `just dev`, dev ids, `just logs`, `just review`, handoff template |
+| 1 | DB snapshots, mc import, oracle, `lifefs jobs`, `retry`, `reprocess`, `debug journey` |
+| 2 | Dev inspector with lifecycle tables and diagrams |
+| 3 | Fault injection, `kill -9` checks, Meet test calls |

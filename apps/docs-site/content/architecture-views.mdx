@@ -1,0 +1,18 @@
+# Architecture views
+
+Each view renders from the LikeC4 model in `apps/docs-site/architecture/`. The model holds built
+code only, and `just arch-check` fails when the model and the workspace disagree. A code
+dependency arrow points from a package to the one it uses. Each figure's legend lists its marks.
+Hover an element for its full description.
+
+## Workspace
+
+The crates and packages that exist, and who uses them.
+
+<ArchitectureView viewId="index" />
+
+## Checks
+
+What `just check` runs on every change.
+
+<ArchitectureView viewId="checks" />

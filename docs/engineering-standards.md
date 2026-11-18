@@ -1,0 +1,115 @@
+# Engineering standards
+
+`just check` runs every check below. Lefthook runs the fast ones before each commit and the rest
+before each push. CI runs `just check` on macOS for each push.
+
+## Strong types everywhere
+
+One source of truth per contract, and generated types on every other side.
+
+| Contract | Source of truth | Generated for |
+|---|---|---|
+| HTTP API | Rust handler types with `utoipa` | `openapi.json` (committed), TypeScript via `openapi-typescript` + `openapi-fetch`, Swift via `swift-openapi-generator` later |
+| Tauri commands and events | Rust types with `specta` | `apps/desktop-ui/src/gen/` via `tauri-specta` |
+| Extension to desktop messages | Rust enums in `core` | TypeScript via `ts-rs` |
+| LLM output | Rust types with `schemars` | JSON schema passed to the agent runner |
+| SQL | Postgres schema | Rust via `sqlx::query_as!` checked at compile time (offline `.sqlx/` cache committed) |
+
+`just check` regenerates every file above and fails if git shows a diff.
+
+Rust rules:
+
+- IDs are newtypes. Units go in names. Closed sets are enums.
+- `#[serde(deny_unknown_fields)]` on every inbound type at a process boundary.
+- Parse, don't validate: a constructor returns the checked type or an error naming the field.
+
+TypeScript `tsconfig` flags: `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`,
+`noImplicitOverride`, `noPropertyAccessFromIndexSignature`, `noFallthroughCasesInSwitch`,
+`verbatimModuleSyntax`, `isolatedModules`. No `any`, no `as` casts outside generated code, no
+non-null `!`.
+
+## Static checks
+
+| Check | Tool | Settings |
+|---|---|---|
+| Rust format | rustfmt | `rustfmt.toml` |
+| Rust lints | clippy | `pedantic` warn; `unwrap_used`, `expect_used`, `panic`, `todo`, `dbg_macro`, `print_stdout`, `wildcard_enum_match_arm`, `let_underscore_must_use`, `indexing_slicing` deny; `-D warnings` in `just check` |
+| Function size | clippy `too_many_lines` | `too-many-lines-threshold = 60` in `clippy.toml` |
+| Complexity | clippy `cognitive_complexity` | threshold 15 |
+| Unsafe | rustc | `unsafe_code = "forbid"` except in `capture` and OS adapter crates |
+| Licences, advisories, sources | cargo-deny | MIT, Apache-2.0, BSD, ISC, Zlib, Unicode, MPL-2.0, Unlicense; crates.io only |
+| Unused dependencies | cargo-shear | none allowed |
+| TOML format | taplo | |
+| Spelling | typos | |
+| TS and React lints | ESLint with `typescript-eslint` `strictTypeChecked`, `eslint-plugin-react-hooks`, `eslint-plugin-react-compiler`, `eslint-plugin-jsx-a11y` | `switch-exhaustiveness-check`, `no-floating-promises`, `max-lines` 300, `max-lines-per-function` 60 |
+| TS format | Biome (format only) | |
+| Types | `tsc --noEmit` per package | |
+| Markdown | rumdl | |
+| Architecture | `just arch-check` | see [architecture docs](architecture-docs.md) |
+| UI quality | impeccable `detect` | on `apps/desktop-ui`, `apps/extension`, `apps/docs-site` |
+
+### File size
+
+No file grows past its cap. `scripts/check-file-size.ts` walks tracked files and fails with the
+path, the line count and the cap.
+
+| Kind | Cap (lines) |
+|---|---|
+| `*.rs` | 400 |
+| `*.ts`, `*.tsx` | 300 |
+| `*.css` | 300 |
+| `*.sql` migration | 200 |
+| `*.md` in `docs/` | 600 |
+
+Generated files, lockfiles and `openapi.json` are exempt by path list in the script. An exemption
+for a hand-written file needs a line in that list with a reason. Split a large file by domain job.
+
+## Runtime checks
+
+- Server: every inbound body passes serde with `deny_unknown_fields`, then domain constructors.
+  Postgres enforces enums, foreign keys, `NOT NULL` and CHECK constraints as a second line.
+- Untrusted TypeScript input (Meet page data, `chrome.storage`, native messages, URL params) passes
+  a Zod schema at the edge. Data from the generated API client is trusted.
+- `debug_assert!` on invariants inside step functions. Release builds log a violated invariant as
+  an error event with the correlation id.
+- Every external call has a timeout in its name or config (`request_timeout_ms`).
+- Every job attempt records its error. `/health` reports each source connection state.
+- React error boundaries per route report to telemetry with the route name.
+
+## Tests
+
+No automated tests until the hardening phase in `docs/roadmap.md`. Until then:
+
+- `just check` (types, lints, file caps, codegen diffs, `just arch-check`) is the gate.
+- Features are checked by hand on real data, and the port by the cutover shadow diff.
+- Keep code testable: pure `step` functions, IO in the shell, no global state.
+
+The plan for that phase:
+
+| Kind | Tool | Scope |
+|---|---|---|
+| Unit | cargo-nextest | step functions, parsers, renderers |
+| Property | proptest | step functions: no event sequence reaches an illegal state |
+| Snapshot | insta | rendered notes, prompts, OpenAPI |
+| Store | nextest + a throwaway Postgres database per test | migrations and queries |
+| Source | recorded fixtures with personal data removed | one per source |
+| UI | Vitest + Testing Library; Playwright for flows | state unions, keyboard paths |
+| Extension | Vitest in Node | pure session rules, as in mc-meet |
+| Telemetry | canary-string test | no content field reaches logs, dumps, bundles or uploads |
+
+## Libraries and modules
+
+- Use a maintained library before writing code. Hand-written code needs a stated reason: see
+  section 16 of `docs/review-guidelines.md`.
+- Build deep modules with small interfaces and few links between them: see section 17.
+
+## Idioms
+
+- Rust: edition 2024, `thiserror` per library crate, `anyhow` only in binaries, `tokio` only,
+  `tracing` for logs, no global state, builders only for types with five or more optional fields.
+- React: function components, hooks, TanStack Query for server state, TanStack Router with typed
+  routes, local state in `useReducer` over a discriminated union for anything with more than two
+  states. No global store until two screens share client-only state.
+- JS runtime: bun only, never node. `bunfig.toml` sets `[run] bun = true`; call tools as
+  `bun x --bun <tool>`.
+- CSS: Tailwind v4 with design tokens from `packages/ui`. No inline hex colours.

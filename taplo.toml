@@ -1,0 +1,7 @@
+include = ["**/*.toml"]
+exclude = ["**/target/**", ".scratch/**", "**/node_modules/**"]
+
+[formatting]
+align_comments = false
+array_auto_collapse = true
+column_width = 100

@@ -1,0 +1,16 @@
+# Identifiers per build flavour. A dev build and an installed build never share data, a native
+# messaging host or a URL scheme. Dev ids avoid the old prototype's `app.lifefs.*.dev` and
+# `lifefs-dev`, whose Keychain items and extension may still exist on the Mac.
+
+[release]
+bundle_id = "app.lifefs.desktop"
+native_host = "app.lifefs.host"
+url_scheme = "lifefs"
+data_dir_name = "app.lifefs.desktop"
+
+[dev]
+bundle_id = "app.lifefs.dev.desktop"
+native_host = "app.lifefs.dev.host"
+url_scheme = "lifefs-devbuild"
+data_dir_name = "app.lifefs.dev.desktop"
+database_url = "postgres://lifefs@127.0.0.1:54329/lifefs"

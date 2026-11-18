@@ -1,0 +1,147 @@
+/* Body copy for compiled Markdown. Hand-written: @tailwindcss/typography brings its own palette
+   and scale, and this site takes both from the app tokens. */
+@layer components {
+  .prose {
+    font-size: 15.5px;
+    line-height: 1.7;
+    color: var(--ink);
+  }
+
+  .prose > * + * {
+    margin-top: 1em;
+  }
+
+  /* Text keeps a reading measure. Tables, code and diagrams use the full column. */
+  .prose > :where(p, ul, ol, blockquote, h2, h3, h4) {
+    max-width: 68ch;
+  }
+
+  .prose :where(h2, h3, h4) {
+    scroll-margin-top: 5rem;
+    text-wrap: balance;
+  }
+
+  .prose h2 {
+    margin-top: 2.4em;
+    margin-bottom: -0.2em;
+    font-family: var(--font-display);
+    font-size: 1.6rem;
+    font-weight: 560;
+    line-height: 1.25;
+    letter-spacing: -0.012em;
+  }
+
+  .prose h3 {
+    margin-top: 2em;
+    margin-bottom: -0.4em;
+    font-size: 1.02rem;
+    font-weight: 600;
+    line-height: 1.4;
+  }
+
+  .prose p,
+  .prose li {
+    text-wrap: pretty;
+  }
+
+  .prose a {
+    color: var(--accent);
+    text-decoration: underline;
+    text-decoration-color: color-mix(in oklab, var(--accent) 40%, transparent);
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+    transition: text-decoration-color var(--duration-press) var(--ease-out);
+  }
+
+  .prose a:hover {
+    text-decoration-color: var(--accent);
+  }
+
+  .prose strong {
+    font-weight: 600;
+  }
+
+  .prose ul {
+    list-style: disc;
+    padding-left: 1.25rem;
+  }
+
+  .prose ol {
+    list-style: decimal;
+    padding-left: 1.4rem;
+  }
+
+  .prose li::marker {
+    color: var(--muted);
+  }
+
+  .prose li + li {
+    margin-top: 0.35em;
+  }
+
+  .prose :not(pre) > code {
+    padding: 0.1em 0.35em;
+    border-radius: var(--radius-sm);
+    background: var(--tint);
+    font-size: 0.86em;
+  }
+
+  .prose pre {
+    overflow-x: auto;
+    padding: 0.9rem 1.1rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--ground);
+    font-size: 13px;
+    line-height: 1.6;
+  }
+
+  /* Shiki writes both themes; the page colour scheme picks one. */
+  .prose pre span {
+    color: light-dark(var(--shiki-light), var(--shiki-dark));
+  }
+
+  .prose .table-scroll {
+    overflow-x: auto;
+    margin-inline: -0.5rem;
+    padding-inline: 0.5rem;
+  }
+
+  .prose table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 14px;
+    line-height: 1.5;
+  }
+
+  .prose th {
+    color: var(--muted);
+    font-size: 12.5px;
+    font-weight: 600;
+    text-align: left;
+    white-space: nowrap;
+  }
+
+  .prose th,
+  .prose td {
+    padding: 0.55rem 1rem 0.55rem 0;
+    border-bottom: 1px solid var(--line);
+    vertical-align: top;
+  }
+
+  .prose td {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .prose blockquote {
+    padding-left: 1rem;
+    border-left: 1px solid var(--control-line);
+    color: var(--muted);
+  }
+
+  .prose hr {
+    border: 0;
+    border-top: 1px solid var(--line);
+    margin-block: 2.5em;
+  }
+}

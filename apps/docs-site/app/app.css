@@ -1,0 +1,99 @@
+/* Docs site theme. Colours, type and motion come from the app tokens in packages/ui; this file
+   adds the reading layout and the one display face the docs use for headings. */
+@import "tailwindcss";
+@import "@lifefs/ui/tokens.css";
+@import "@fontsource-variable/newsreader/opsz.css";
+@import "./architecture/architecture-diagram.css";
+@import "./prose.css";
+
+@theme {
+  --font-display: "Newsreader Variable", ui-serif, Georgia, serif;
+  --color-hairline: var(--line);
+}
+
+@layer base {
+  :root {
+    background: var(--surface);
+  }
+
+  body {
+    font-size: 15px;
+    line-height: 1.6;
+  }
+
+  /* The search dialog and the mobile menu lock the page behind them. */
+  :root:has(dialog[open]) {
+    overflow: hidden;
+  }
+}
+
+/* Search matches, painted with the CSS Custom Highlight API (useHighlightQuery). */
+::highlight(fd-search) {
+  background: color-mix(in oklab, var(--accent) 22%, transparent);
+  color: var(--ink);
+}
+
+/* Architecture diagrams take the site tokens. */
+.arch-diagram {
+  --arch-font: var(--font-ui);
+  --arch-canvas: var(--surface);
+  --arch-ink: var(--ink);
+  --arch-muted: var(--muted);
+  --arch-accent: var(--accent);
+  --arch-on-accent: var(--on-accent);
+  --arch-hairline: var(--line);
+  --arch-edge: var(--control-line);
+  --arch-subtle: var(--ground);
+  --arch-code-fill: var(--accent-soft);
+  --arch-group-fill: color-mix(in oklab, var(--ink) 2.5%, var(--surface));
+}
+
+/* Native dialogs open in the top layer. They fade and rise on the panel token; the backdrop
+   fades. Reduced motion keeps the fades only. */
+.sheet-dialog {
+  opacity: 0;
+  translate: 0 8px;
+  scale: 0.985;
+  transition:
+    opacity var(--duration-change) var(--ease-out),
+    translate var(--duration-panel) var(--ease-sheet),
+    scale var(--duration-panel) var(--ease-sheet),
+    overlay var(--duration-change) allow-discrete,
+    display var(--duration-change) allow-discrete;
+}
+.sheet-dialog[open] {
+  opacity: 1;
+  translate: 0 0;
+  scale: 1;
+}
+@starting-style {
+  .sheet-dialog[open] {
+    opacity: 0;
+    translate: 0 8px;
+    scale: 0.985;
+  }
+}
+.sheet-dialog::backdrop {
+  background: var(--scrim);
+  opacity: 0;
+  transition:
+    opacity var(--duration-change) var(--ease-out),
+    overlay var(--duration-change) allow-discrete,
+    display var(--duration-change) allow-discrete;
+}
+.sheet-dialog[open]::backdrop {
+  opacity: 1;
+}
+@starting-style {
+  .sheet-dialog[open]::backdrop {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sheet-dialog,
+  .sheet-dialog[open] {
+    translate: none;
+    scale: none;
+  }
+}

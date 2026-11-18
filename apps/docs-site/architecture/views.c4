@@ -1,0 +1,32 @@
+views {
+  // The docs site draws these views with its own renderer (apps/docs-site/app/architecture).
+  // The styles below apply to `likec4 serve`.
+  style * {
+    color primary
+    textSize lg
+  }
+  style element.kind = tool {
+    color slate
+  }
+  style element.kind = person {
+    color muted
+  }
+
+  view index of lifefs {
+    title 'Workspace'
+    description 'The crates and packages that exist, and who uses them.'
+    include *, owner
+    exclude element.kind = tool
+    exclude * -> * where tag is #runtime and not source.kind = person
+    autoLayout TopBottom
+  }
+
+  view checks of lifefs {
+    title 'Checks'
+    description 'What `just check` runs on every change.'
+    include *, owner
+    exclude owner -> lifefs.docs-site
+    exclude * -> * where tag is not #runtime
+    autoLayout LeftRight
+  }
+}

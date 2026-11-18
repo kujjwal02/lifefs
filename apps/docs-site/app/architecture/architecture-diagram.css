@@ -1,0 +1,160 @@
+/* Architecture diagrams. Values follow packages/ui tokens.css; a host page may override any
+   --arch-* property. light-dark() follows the host's color-scheme. */
+
+.arch-diagram {
+  --arch-font: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --arch-canvas: light-dark(#ffffff, #18181b);
+  --arch-ink: light-dark(#1b1b1f, #ececef);
+  --arch-muted: light-dark(#5d5d66, #a1a1aa);
+  --arch-accent: light-dark(#3d4fe0, #8f9bff);
+  --arch-on-accent: light-dark(#ffffff, #141416);
+  --arch-hairline: light-dark(#e4e4e7, #2c2c31);
+  --arch-edge: light-dark(#8a8a94, #71717a);
+  --arch-subtle: light-dark(#f2f2f4, #232327);
+  --arch-code-fill: color-mix(in oklab, var(--arch-accent) 9%, var(--arch-canvas));
+  --arch-group-fill: color-mix(in oklab, var(--arch-ink) 2.5%, var(--arch-canvas));
+
+  margin: 1.5rem 0;
+  padding: 0;
+  border: 1px solid var(--arch-hairline);
+  border-radius: 12px;
+  background: var(--arch-canvas);
+  font-family: var(--arch-font);
+}
+
+.arch-diagram__canvas {
+  overflow-x: auto;
+  padding: 20px 16px 8px;
+  overscroll-behavior-x: contain;
+}
+
+.arch-diagram__svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-inline: auto;
+  overflow: visible;
+  font-family: var(--arch-font);
+}
+
+/* Nodes */
+.arch-node__outline {
+  fill: var(--arch-code-fill);
+  stroke: var(--arch-accent);
+  stroke-width: 1.5;
+  transition: stroke 120ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.arch-node--person .arch-node__outline,
+.arch-node--tool .arch-node__outline {
+  fill: var(--arch-subtle);
+  stroke: var(--arch-hairline);
+  stroke-width: 1;
+}
+.arch-node:hover .arch-node__outline {
+  stroke: var(--arch-ink);
+}
+
+.arch-node__title {
+  fill: var(--arch-ink);
+  font-weight: 600;
+  dominant-baseline: central;
+  letter-spacing: -0.005em;
+}
+.arch-node__summary {
+  fill: var(--arch-muted);
+  dominant-baseline: central;
+}
+.arch-node__glyph {
+  fill: none;
+  stroke: var(--arch-muted);
+  stroke-width: 1.25;
+  stroke-linecap: round;
+}
+
+/* Groups */
+.arch-group rect {
+  fill: var(--arch-group-fill);
+  stroke: var(--arch-hairline);
+  stroke-width: 1;
+}
+/* The title masks any edge that enters the group across it. */
+.arch-group-title rect {
+  fill: var(--arch-group-fill);
+}
+.arch-group-title text {
+  fill: var(--arch-muted);
+  font-weight: 600;
+  dominant-baseline: central;
+}
+
+/* Edges */
+.arch-edge__line {
+  fill: none;
+  stroke: var(--arch-edge);
+  stroke-width: 1.25;
+  stroke-linejoin: round;
+}
+.arch-edge__arrow {
+  fill: var(--arch-edge);
+}
+.arch-edge__label--on-canvas rect {
+  fill: var(--arch-canvas);
+}
+.arch-edge__label--on-group rect {
+  fill: var(--arch-group-fill);
+}
+.arch-edge__label text {
+  fill: var(--arch-muted);
+  dominant-baseline: central;
+}
+.arch-edge__step circle {
+  fill: var(--arch-accent);
+}
+.arch-edge__label .arch-edge__step text {
+  fill: var(--arch-on-accent);
+  font-size: 12px;
+  font-weight: 700;
+  text-anchor: middle;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Legend */
+.arch-diagram__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  padding: 10px 16px 14px;
+  border-top: 1px solid var(--arch-hairline);
+  color: var(--arch-muted);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+.arch-diagram__legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.arch-swatch {
+  inline-size: 16px;
+  block-size: 11px;
+  border-radius: 3px;
+}
+.arch-swatch--module {
+  border: 1.5px solid var(--arch-accent);
+  background: var(--arch-code-fill);
+}
+.arch-swatch--tool {
+  border: 1px solid var(--arch-hairline);
+  background: var(--arch-subtle);
+}
+.arch-swatch--arrow {
+  block-size: 0;
+  border-top: 1.25px solid var(--arch-edge);
+  border-radius: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .arch-node__outline {
+    transition: none;
+  }
+}

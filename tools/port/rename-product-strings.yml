@@ -1,0 +1,15 @@
+id: rename-product-strings
+language: rust
+message: product name from meeting-capture
+rule:
+  kind: string_content
+  pattern: $S
+  regex: "meetingcapture|Meeting Capture|mc-meet"
+transform:
+  A:
+    replace: { source: $S, replace: 'com\.meetingcapture\.app', by: "dev.lifefs.desktop" }
+  B:
+    replace: { source: $A, replace: "Meeting Capture", by: "lifefs" }
+  C:
+    replace: { source: $B, replace: "mc-meet", by: "lifefs-meet" }
+fix: $C

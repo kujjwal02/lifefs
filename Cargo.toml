@@ -1,0 +1,142 @@
+[workspace]
+resolver = "3"
+# A member glob must match at least one crate. The first source and pipeline crates add
+# "crates/sources/*" and "crates/pipelines/*", and the oracle adds "tools/oracle".
+members = ["crates/*"]
+exclude = ["crates/sources", "crates/pipelines"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.98"
+publish = false
+license = "MIT"
+
+# Union of meeting-capture's and mrec's workspace dependencies, so a port adds no line here.
+# Where both pinned a crate, the newer version wins. Crates add features at the use site.
+[workspace.dependencies]
+anyhow = "1.0"
+async-trait = "0.1"
+base64 = "0.22"
+block2 = { version = "0.6", default-features = false, features = ["std"] }
+bytes = "1.12"
+bzip2 = "0.6"
+cidre = { version = "0.29", default-features = false, features = [
+  "core_audio",
+  "dispatch",
+  "blocks",
+  "macos_14_4",
+  "io_kit",
+  "io_pm",
+  "sc",
+  "vt",
+  "av",
+  "cg",
+  "ut",
+] }
+clap = { version = "4.6", features = ["derive"] }
+claxon = "0.4"
+cpal = "0.18"
+directories = "6.0"
+dispatch2 = { version = "0.3", default-features = false, features = ["std"] }
+# Lossless stems for the Drive archive, pure Rust.
+flacenc = { version = "0.5", default-features = false }
+futures = "0.3"
+getrandom = "0.3"
+hound = "3.5"
+jiff = { version = "0.2", features = ["serde"] }
+libc = "0.2"
+md-5 = "0.11"
+minijinja = { version = "3.0", features = ["serde"] }
+oauth2 = { version = "5.0", default-features = false, features = ["rustls-tls", "reqwest"] }
+objc2 = { version = "0.6", default-features = false, features = ["std"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std"] }
+objc2-application-services = { version = "0.3", default-features = false, features = ["std"] }
+objc2-av-foundation = { version = "0.3", default-features = false, features = ["std"] }
+objc2-core-audio = { version = "0.3", default-features = false, features = ["std"] }
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std"] }
+objc2-core-graphics = { version = "0.3", default-features = false, features = ["std"] }
+objc2-event-kit = { version = "0.3", default-features = false, features = ["std"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std"] }
+objc2-service-management = { version = "0.3", default-features = false, features = ["std"] }
+objc2-user-notifications = { version = "0.3", default-features = false, features = ["std"] }
+ogg = "0.9"
+# Pure Rust Opus: no C toolchain or system libopus.
+opus-rs = "0.1.42"
+# rustls on every platform, so the Linux server needs no OpenSSL.
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "stream"] }
+rtrb = "0.4"
+# Sinc resampling only.
+rubato = { version = "5.0", default-features = false }
+rusqlite = { version = "0.42", features = ["bundled"] }
+rustfft = "6.4"
+rustix = { version = "1", features = ["process"] }
+schemars = "1.2"
+serde = { version = "1.0", features = ["derive"] }
+serde-saphyr = "2.0"
+serde_json = "1.0"
+serde_path_to_error = "0.1"
+sha2 = "0.11"
+sherpa-onnx = "2.0.1"
+slug = "0.1"
+subtle = "2.6"
+sysinfo = { version = "0.40", default-features = false, features = ["disk", "system"] }
+tar = "0.4"
+tauri = { version = "2.12", features = ["tray-icon"] }
+tauri-build = "2.7"
+tauri-plugin-autostart = "2.7"
+tauri-plugin-deep-link = "2.6"
+tauri-plugin-notification = "2.7"
+tauri-plugin-opener = "2.7"
+tauri-plugin-single-instance = { version = "2.5", features = ["deep-link"] }
+tauri-plugin-updater = { version = "2.14", default-features = false, features = [
+  "rustls-tls",
+  "system-proxy",
+] }
+tempfile = "3.27"
+thiserror = "2.0"
+tokio = { version = "1.53", features = [
+  "fs",
+  "io-util",
+  "macros",
+  "net",
+  "process",
+  "rt",
+  "rt-multi-thread",
+  "signal",
+  "sync",
+  "time",
+] }
+tokio-util = "0.7"
+toml = "1.1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["json", "registry", "env-filter"] }
+ts-rs = { version = "12", features = ["serde-compat"] }
+unicode-segmentation = "1.13"
+url = "2.5"
+uuid = { version = "1.28", features = ["serde", "v4", "v7"] }
+whatlang = "0.18"
+whisper-rs = { version = "0.16", features = ["metal"] }
+zstd = "0.14"
+
+telemetry = { package = "lifefs-telemetry", path = "crates/telemetry" }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+dbg_macro = "deny"
+print_stdout = "deny"
+wildcard_enum_match_arm = "deny"
+let_underscore_must_use = "deny"
+indexing_slicing = "deny"
+too_many_lines = "warn"
+cognitive_complexity = "warn"
+
+[profile.dev]
+debug = "line-tables-only"

@@ -1,0 +1,21 @@
+# Dev database. Bound to localhost only, so trust auth needs no password in the repo.
+name: lifefs-dev
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: lifefs
+      POSTGRES_DB: lifefs
+      POSTGRES_HOST_AUTH_METHOD: trust
+    ports:
+      - "127.0.0.1:54329:5432"
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "lifefs"]
+      interval: 2s
+      retries: 30
+
+volumes:
+  postgres:
