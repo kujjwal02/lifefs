@@ -10,6 +10,11 @@ targets = [
 [advisories]
 version = 2
 yanked = "deny"
+ignore = [
+  # chrono is unmaintained. oauth2 5.0.0, the latest, uses it for token expiry and has no
+  # release without it. Drop this line when oauth2 does.
+  { id = "RUSTSEC-2026-0543", reason = "oauth2 5.0.0 depends on chrono; no release without it" },
+]
 
 [licenses]
 version = 2
