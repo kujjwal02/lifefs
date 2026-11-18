@@ -1,0 +1,146 @@
+//! Reads Slack huddle captions from the Slack desktop app through the OS accessibility API and
+//! hands each line to the outbox as one numbered observation. macOS only for now; on other OSes
+//! `spawn` starts nothing.
+//!
+//! The caller stores the `ReaderState` the reader reports and passes it to `spawn` after a
+//! restart. The reader then continues the same huddle with the next seq and skips the lines
+//! Slack still shows that the outbox already took.
+
+mod emitter;
+// Only the macOS reader drives the lifecycle and the tracker. Neither needs macOS, so a Windows
+// reader can use both.
+#[cfg_attr(
+    not(target_os = "macos"),
+    expect(dead_code, reason = "only the macOS reader drives the lifecycle")
+)]
+mod lifecycle;
+pub mod line;
+#[cfg(target_os = "macos")]
+mod mac;
+pub mod outbox;
+pub mod profile;
+pub mod state;
+#[cfg_attr(
+    not(target_os = "macos"),
+    expect(dead_code, reason = "only the macOS reader feeds the tracker")
+)]
+mod tracker;
+
+use std::path::PathBuf;
+
+pub use line::HuddleHealth;
+pub use outbox::{LineOutbox, OutboxRefused, PendingUpload};
+pub use state::{HuddleId, ReaderState};
+
+/// Read before each huddle step, so a settings change applies without a restart.
+#[derive(Debug, Clone)]
+pub struct WatchSettings {
+    pub read_captions: bool,
+    /// Press Slack's Captions tab when captions are on but the caption panel is hidden.
+    pub auto_start_captions: bool,
+    /// The user stopped recording the huddle. Captions are read but not sent, so a resume does
+    /// not send what was said while stopped.
+    pub is_recording_stopped: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct WatchPaths {
+    /// Layout profile files here override the built-in ones.
+    pub layout_override_dir: PathBuf,
+}
+
+/// The window a huddle runs in, as the window server knows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HuddleWindow {
+    pub pid: i32,
+    /// The whole title, "<channel> - <workspace> - Slack".
+    pub title: String,
+    /// `None` until the huddle content shows in the window, since a conversation popped out of
+    /// the main window looks the same before it. `None` too when the private lookup fails.
+    pub window_id: Option<u32>,
+}
+
+/// Whether a started huddle is new or the one a stored `ReaderState` named.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HuddleStart {
+    New,
+    Resumed,
+}
+
+/// What the watcher tells the app. Each huddle is named by its id.
+#[derive(Debug, Clone)]
+pub enum Notice {
+    /// The app lacks the Accessibility permission. The watcher showed the system prompt once.
+    PermissionMissing,
+    PermissionGranted,
+    HuddleStarted {
+        huddle_id: HuddleId,
+        /// A channel name, or the other people's names in a DM.
+        channel: String,
+        start: HuddleStart,
+        /// The huddle window, so video records that window and no other.
+        window: HuddleWindow,
+    },
+    /// The huddle content showed in the huddle's window, after the start or after the user
+    /// reopened a closed window. Video records this window; it never looks for one by title.
+    HuddleWindowFound {
+        huddle_id: HuddleId,
+        window: HuddleWindow,
+    },
+    /// The huddle's health changed. Reported once per change.
+    Health {
+        huddle_id: HuddleId,
+        channel: String,
+        state: HuddleHealth,
+        reason: String,
+    },
+    /// Caption lines were read or changed since the last report.
+    CaptionsRead {
+        huddle_id: HuddleId,
+        /// Caption rows and overlay lines read in the huddle so far.
+        caption_lines: u64,
+    },
+    /// The outbox took lines. Store this value: it is what `spawn` takes after a restart.
+    StateAdvanced(ReaderState),
+    /// The huddle window closed and Slack offers no huddle, or reading stopped. Its `ended` line
+    /// is sent or waiting for the outbox.
+    HuddleEnded {
+        huddle_id: HuddleId,
+        channel: String,
+    },
+    /// The outbox refused a line. The reader keeps it and tries again. Reported once until the
+    /// outbox takes a line.
+    OutboxRefused {
+        reason: String,
+    },
+    /// A layout profile file is invalid.
+    Problem {
+        message: String,
+    },
+}
+
+/// Starts the watcher on its own thread. It runs until the process exits. `resume` is the last
+/// `StateAdvanced` value the app stored, if a huddle was open when the app stopped.
+///
+/// # Errors
+///
+/// Returns the error from starting the thread.
+pub fn spawn(
+    paths: WatchPaths,
+    settings: impl Fn() -> WatchSettings + Send + 'static,
+    resume: Option<ReaderState>,
+    outbox: impl LineOutbox + Send + 'static,
+    notify: impl FnMut(Notice) + Send + 'static,
+) -> std::io::Result<Option<std::thread::JoinHandle<()>>> {
+    #[cfg(target_os = "macos")]
+    return std::thread::Builder::new()
+        .name("huddle-captions".to_owned())
+        .spawn(move || mac::run(&paths, &settings, resume, outbox, notify))
+        .map(Some);
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (paths, settings, resume, outbox, notify);
+        tracing::info!("Slack huddle captions are read on macOS only");
+        Ok(None)
+    }
+}

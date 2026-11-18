@@ -1,0 +1,260 @@
+//! One huddle's window elements, read into observations for its tracker.
+
+use std::collections::BTreeMap;
+use std::rc::Rc;
+use std::time::Instant;
+
+use jiff::Timestamp;
+
+use super::ax::{Element, SlackProcess};
+use super::tree::{self, Node};
+use crate::WatchSettings;
+use crate::emitter::Emitter;
+use crate::lifecycle::{self, DiscoveryEvent, HuddlePhase};
+use crate::profile::LayoutProfile;
+use crate::state::{HuddleId, ReaderState};
+use crate::tracker::{
+    HealthChange, HuddleTracker, ListMatch, Moment, RowSight, Tile, WindowSight, WindowTitle,
+};
+
+pub(super) struct Huddle {
+    pub(super) channel: String,
+    pub(super) phase: HuddlePhase,
+    /// `None` while the user has closed the huddle window and the huddle goes on.
+    pub(super) window: Option<Element>,
+    /// The current window's whole title, for the app's window hint.
+    pub(super) window_title: String,
+    /// The app has the current window's id. It gets the id only once the huddle content class
+    /// shows in the window: a conversation popped out of the main window is a titled child
+    /// window too, and video must never record it.
+    pub(super) is_window_hinted: bool,
+    pub(super) tracker: HuddleTracker,
+    pub(super) emitter: Emitter,
+    pub(super) last_seen_at: Timestamp,
+    /// `HuddleTracker::caption_changes` when the app last heard of captions.
+    pub(super) reported_caption_changes: u64,
+    list: Option<(Element, ListMatch)>,
+    overlay: Option<Element>,
+}
+
+impl Huddle {
+    /// Starts a huddle, or continues the one `resumed` names.
+    pub(super) fn start(
+        resumed: Option<Emitter>,
+        slack: &SlackProcess,
+        window: &Element,
+        window_title: WindowTitle,
+        profile: Option<Rc<LayoutProfile>>,
+    ) -> Self {
+        let moment = Moment::now();
+        let channel = window_title.channel.clone();
+        let title = window_title.title.clone();
+        let is_window_hinted = profile.is_some();
+        let is_resumed = resumed.is_some();
+        let emitter = resumed.unwrap_or_else(|| {
+            Emitter::new(ReaderState::new(
+                HuddleId::at(moment.seen_at),
+                channel.clone(),
+                moment.seen_at,
+            ))
+        });
+        let tracker = HuddleTracker::start(
+            emitter.huddle_id().clone(),
+            is_resumed,
+            moment,
+            slack.version.clone(),
+            profile,
+            window_title,
+        );
+        Self {
+            channel,
+            phase: HuddlePhase::WindowShown,
+            window: Some(window.clone()),
+            window_title: title,
+            is_window_hinted,
+            tracker,
+            emitter,
+            last_seen_at: moment.seen_at,
+            reported_caption_changes: 0,
+            list: None,
+            overlay: None,
+        }
+    }
+
+    /// Moves the lifecycle by one discovery result.
+    pub(super) fn apply(&mut self, event: DiscoveryEvent) {
+        self.phase = lifecycle::step(self.phase, event);
+    }
+
+    /// Forgets the closed window's elements. The rows read so far stay, so the reopened window's
+    /// panel adds only new rows.
+    pub(super) fn detach(&mut self, now: Instant) {
+        self.list = None;
+        self.overlay = None;
+        self.tracker.list_lost(now);
+    }
+
+    /// Reads tiles, finds the caption list and overlay, presses the Captions tab when allowed,
+    /// and works out the health.
+    pub(super) fn check_window(
+        &mut self,
+        nodes: &[Node],
+        settings: &WatchSettings,
+    ) -> Option<HealthChange> {
+        let moment = Moment::now();
+        let Some(profile) = self.tracker.profile() else {
+            return self.tracker.saw_unreadable_window(moment);
+        };
+
+        self.tracker
+            .saw_tiles(read_tiles(&profile, nodes), moment.seen_at);
+        if self.list.is_none() {
+            self.list = tree::find_list(&profile, nodes, self.tracker.tile_names());
+            if self.list.is_some() {
+                self.tracker.list_found();
+            }
+        }
+        self.overlay = nodes
+            .iter()
+            .find(|node| node.has_class(&profile.overlay.class))
+            .map(|node| node.element.clone());
+        if self.list.is_none() && settings.auto_start_captions {
+            self.press_captions_tab(&profile, nodes, moment);
+        }
+        let sight = WindowSight {
+            list: self.list.as_ref().map(|(_, level)| *level),
+            has_overlay: self.overlay.is_some(),
+        };
+        self.tracker.saw_window(sight, moment)
+    }
+
+    fn press_captions_tab(&mut self, profile: &LayoutProfile, nodes: &[Node], moment: Moment) {
+        if !self.tracker.claim_press_turn(moment.instant) {
+            return;
+        }
+        let tab = nodes.iter().find(|node| {
+            node.dom_id.as_deref() == Some(profile.captions_tab.id.as_str())
+                && node.element.title().as_deref() == Some(profile.captions_tab.title.as_str())
+        });
+        let Some(tab) = tab else {
+            return;
+        };
+        if tab.has_class(&profile.captions_tab.active_class) {
+            return;
+        }
+        self.tracker.count_press(moment.instant);
+        self.press(tab, moment);
+    }
+
+    fn press(&mut self, tab: &Node, moment: Moment) {
+        if let Err(failure) = tab.element.press() {
+            warn_press_failed(failure.0);
+            return;
+        }
+        tracing::info!("pressed the Captions tab");
+        self.tracker.captions_tab_pressed(moment.seen_at);
+    }
+
+    /// Gives the huddle a window again after the user closed it. Returns whether the window is
+    /// this huddle's: a window for another channel is not.
+    pub(super) fn reopen_window(&mut self, window: &Element, window_title: WindowTitle) -> bool {
+        if self.channel != window_title.channel {
+            return false;
+        }
+        tracing::info!("Slack huddle window reopened");
+        self.window = Some(window.clone());
+        self.window_title = window_title.title;
+        // Without huddle content seen, the watcher sends the window once it shows.
+        self.is_window_hinted = false;
+        true
+    }
+
+    /// Reads the cached caption list, or the overlay while the list is missing. While the user
+    /// has recording stopped, the rows are read so they count as seen, but not logged.
+    pub(super) fn read_captions(&mut self, is_recording_stopped: bool) {
+        self.tracker
+            .set_recording_stopped(is_recording_stopped, Timestamp::now());
+        let Some(profile) = self.tracker.profile() else {
+            return;
+        };
+        let moment = Moment::now();
+        if let Some((list, level)) = self.list.clone() {
+            match list.children() {
+                Ok(rows) => {
+                    self.tracker.flush_overlay();
+                    let row_ids: Vec<Option<String>> = rows.iter().map(Element::dom_id).collect();
+                    self.tracker.saw_rows(
+                        &row_ids,
+                        |index| {
+                            rows.get(index).map_or(RowSight::Unreadable, |row| {
+                                tree::row_sight(&profile, row, level)
+                            })
+                        },
+                        moment.seen_at,
+                    );
+                    return;
+                }
+                Err(failure) if failure.is_busy() => return,
+                Err(failure) => {
+                    if !failure.is_gone() {
+                        tracing::debug!(ax.error = failure.0, "caption list read failed");
+                    }
+                    self.list = None;
+                    self.tracker.list_lost(moment.instant);
+                }
+            }
+        }
+        let lines = if let Some(Ok(elements)) = self.overlay.as_ref().map(Element::children) {
+            elements
+                .iter()
+                .filter(|line| line.has_class(&profile.overlay.line_class))
+                .filter_map(tree::overlay_line)
+                .collect()
+        } else {
+            self.overlay = None;
+            Vec::new()
+        };
+        self.tracker.saw_overlay(&lines, moment.seen_at);
+    }
+}
+
+/// The participant tiles by Slack user id.
+fn read_tiles(profile: &LayoutProfile, nodes: &[Node]) -> BTreeMap<String, Tile> {
+    let mut seen = BTreeMap::new();
+    for node in nodes {
+        if node.role.as_deref() != Some(profile.tiles.role.as_str()) {
+            continue;
+        }
+        let Some(rest) = node
+            .dom_id
+            .as_deref()
+            .and_then(|id| id.strip_prefix(&profile.tiles.id_prefix))
+        else {
+            continue;
+        };
+        // A screen share tile says "View <name>'s screen" and is not a person.
+        let Some(name) = node
+            .description
+            .as_deref()
+            .and_then(|description| profile.tile_name(description))
+        else {
+            continue;
+        };
+        let (user_id, is_self) = match rest.strip_prefix(&profile.tiles.self_marker) {
+            Some(user_id) => (user_id, true),
+            None => (rest, false),
+        };
+        seen.insert(
+            user_id.to_owned(),
+            Tile {
+                name: name.to_owned(),
+                is_self,
+            },
+        );
+    }
+    seen
+}
+
+fn warn_press_failed(ax_error: i32) {
+    tracing::warn!(ax.error = ax_error, "could not press the Captions tab");
+}
