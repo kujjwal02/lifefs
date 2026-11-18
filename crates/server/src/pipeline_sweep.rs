@@ -1,0 +1,140 @@
+//! At start and every 5 min (`SWEEP_INTERVAL`, mc `sweep.rs`): queue the next step of every
+//! meeting chain a crash broke, then pull Google Calendar for every signed-in account that is
+//! due. Retries of waiting jobs need no sweep: `lease_next` takes them when they fall due.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use jiff::Timestamp;
+use lifefs_meetings::MeetingPipeline;
+use lifefs_settings::{SecretSlot, SettingsService};
+use lifefs_source_google_calendar::{GoogleCalendar, OAuthClient};
+use lifefs_source_sdk::Source as _;
+use lifefs_source_sdk::{
+    AuthProblem, Backlog, ConnectionEvent, ConnectionKey, PullReport, SourceRepository as _,
+    pull_once, record,
+};
+use lifefs_store::Store;
+use tokio::sync::watch;
+
+/// Chains repaired per link per sweep; a backlog larger than this finishes on later sweeps.
+const MAX_REPAIRS_PER_SWEEP: u32 = 100;
+/// Pulls of one account in one sweep while the source reports more pages.
+const MAX_PULLS_PER_ACCOUNT: u32 = 10;
+
+pub struct PipelineSweep {
+    pub pipeline: MeetingPipeline,
+    pub store: Store,
+    pub settings: Arc<SettingsService<Store>>,
+    pub interval: Duration,
+}
+
+impl PipelineSweep {
+    /// Sweeps at once, then every `interval`, until `shutdown` turns true.
+    pub async fn run(self, mut shutdown: watch::Receiver<bool>) {
+        let stopping = async move {
+            let _stopped = shutdown.wait_for(|is_stopping| *is_stopping).await;
+        };
+        tokio::select! {
+            () = stopping => {}
+            () = self.sweep_forever() => {}
+        }
+    }
+
+    async fn sweep_forever(&self) {
+        let mut tick = tokio::time::interval(self.interval);
+        loop {
+            tick.tick().await;
+            match self.pipeline.repair_chains(MAX_REPAIRS_PER_SWEEP).await {
+                Ok(0) => {}
+                Ok(count) => log_repaired(count),
+                Err(_error) => log_failed("store_failed"),
+            }
+            self.pull_calendars().await;
+        }
+    }
+
+    async fn pull_calendars(&self) {
+        let Ok(settings) = self.settings.settings().await else {
+            return log_failed("settings_unreadable");
+        };
+        if settings.google.accounts.is_empty() {
+            return;
+        }
+        let Some(client) = self.google_client(settings.google.client_id).await else {
+            return log_failed("google_client_missing");
+        };
+        let now = Timestamp::now();
+        for account in settings.google.accounts {
+            self.pull_account(&client, account, now).await;
+        }
+    }
+
+    async fn google_client(&self, client_id: Option<String>) -> Option<OAuthClient> {
+        let client_secret = self
+            .settings
+            .secret(&SecretSlot::GoogleClientSecret)
+            .await
+            .ok()
+            .flatten()?;
+        OAuthClient::new(client_id?, client_secret.expose().to_owned()).ok()
+    }
+
+    async fn pull_account(&self, client: &OAuthClient, account: String, now: Timestamp) {
+        let key = ConnectionKey {
+            kind: GoogleCalendar::KIND,
+            account: account.clone(),
+        };
+        let is_due = match self.store.connection(&key).await {
+            Ok(stored) => stored.is_none_or(|stored| stored.is_due(now)),
+            Err(_error) => return log_failed("store_failed"),
+        };
+        if !is_due {
+            return;
+        }
+        let slot = SecretSlot::GoogleRefreshToken {
+            account: account.clone(),
+        };
+        let Ok(Some(refresh_token)) = self.settings.secret(&slot).await else {
+            let event = ConnectionEvent::NeededAuth(AuthProblem::NotSignedIn);
+            if record(&self.store, &key, event).await.is_err() {
+                log_failed("store_failed");
+            }
+            return;
+        };
+        let source = GoogleCalendar::new(
+            client.clone(),
+            account.clone(),
+            refresh_token.expose().to_owned(),
+        );
+        for _ in 0..MAX_PULLS_PER_ACCOUNT {
+            match pull_once(&source, &account, &self.store, Timestamp::now()).await {
+                Ok(PullReport::Pulled {
+                    backlog: Backlog::More,
+                    ..
+                }) => {}
+                Ok(
+                    PullReport::Pulled {
+                        backlog: Backlog::CaughtUp,
+                        ..
+                    }
+                    | PullReport::Skipped { .. }
+                    | PullReport::CursorDropped { .. },
+                ) => return,
+                Ok(PullReport::Failed { error, .. }) => return log_failed(error.kind()),
+                Err(_error) => return log_failed("store_failed"),
+            }
+        }
+    }
+}
+
+fn log_repaired(count: u64) {
+    tracing::info!(
+        job.count = count,
+        "pipeline sweep queued the next step of broken chains"
+    );
+}
+
+fn log_failed(kind: &str) {
+    tracing::warn!(error.kind = kind, "pipeline sweep step failed");
+}

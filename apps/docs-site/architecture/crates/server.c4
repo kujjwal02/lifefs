@@ -3,7 +3,7 @@ model {
     server = module 'server' {
       #crate
       technology 'Rust, axum, utoipa'
-      description 'The HTTP API: bearer tokens with scopes, the idempotent observation upload, search, /health, the OpenAPI document, and the job worker. Binds loopback only; remote clients use an SSH tunnel (decision 44). Storage sits behind the ServerStore trait.'
+      description 'The HTTP API: bearer tokens with scopes, the idempotent observation upload, search, /health, the OpenAPI document, the job worker with the meeting steps, and the pipeline sweep. Binds loopback only; remote clients use an SSH tunnel (decision 44). Storage sits behind the ServerStore trait.'
       summary 'HTTP API and job worker'
       metadata { cargo 'lifefs-server' }
 
@@ -19,13 +19,18 @@ model {
       }
       worker = module 'Job worker' {
         technology 'tokio'
-        description 'Holds one step handler per JobKind and leases only those kinds. Runs the step while renewing the lease every 30 s, then records success or the failure kind. Stops the step the moment a renewal is refused or the lease runs out, and fires its cancellation token. A run past the 15 min maximum is recorded as out_of_run_time. Phase 1 registers no handlers, so it idles.'
+        description 'Holds one step handler per JobKind and leases only those kinds. Runs the step while renewing the lease every 30 s, then records success or the failure kind. Stops the step the moment a renewal is refused or the lease runs out, and fires its cancellation token. A run past the 15 min maximum is recorded as out_of_run_time. It registers the four meeting steps from lifefs-meetings.'
         summary 'Lease, run, renew, report'
       }
       lease-sweeper = module 'Lease sweeper' {
         technology 'tokio'
         description 'Every 60 s, half the 2 min lease, steps leases that ran out so job lists never show a dead worker as running. Beside it, the server runs the deploy check once at start, after migrations: NeedsCodeFix jobs from another pipeline version are queued again.'
         summary 'Expire leases, deploy at start'
+      }
+      pipeline-sweep = module 'Pipeline sweep' {
+        technology 'tokio'
+        description 'At start and every 5 min: queues the next step of meeting chains a crash broke, then pulls Google Calendar for each signed-in account that is due.'
+        summary 'Repair chains, pull calendars'
       }
       store-port = module 'ServerStore' {
         technology 'Rust trait'
@@ -38,13 +43,17 @@ model {
   lifefs.server -> lifefs.core 'ids, TokenScope, SourceKind, Job'
   lifefs.server -> lifefs.telemetry 'request and job spans'
   lifefs.server -> lifefs.store 'tokens, observations, search, leases'
-  lifefs.server -> lifefs.settings 'loads the secrets key at start'
+  lifefs.server -> lifefs.source-google-calendar 'calendar pull in the sweep'
+  lifefs.server -> lifefs.source-sdk 'pull_once, connection state'
+  lifefs.server -> lifefs.settings 'secrets key, settings for each step and pull'
   lifefs.check -> lifefs.server 'clippy, openapi.json up to date' { #runtime }
   lifefs.server.guard -> lifefs.server.routes 'passes authorized requests' { #runtime }
   lifefs.server.guard -> lifefs.server.store-port 'looks tokens up by hash' { #runtime }
   lifefs.server.routes -> lifefs.server.store-port 'writes and searches observations' { #runtime }
   lifefs.server.worker -> lifefs.server.store-port 'leases, renews, reports jobs' { #runtime }
   lifefs.server.lease-sweeper -> lifefs.server.store-port 'expires leases, deploys' { #runtime }
+  lifefs.server.pipeline-sweep -> lifefs.meetings 'repair_chains' { #runtime }
+  lifefs.server.pipeline-sweep -> lifefs.source-google-calendar 'pull_once per account' { #runtime }
 }
 
 views {

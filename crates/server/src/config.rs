@@ -32,6 +32,10 @@ pub struct ServerConfig {
     pub secrets_key_path: PathBuf,
     pub logs: LogsConfig,
     pub worker: WorkerConfig,
+    /// Where notes go, as an absolute path. Absent: `~/Documents/lifefs/Meetings`. Read here
+    /// until the settings document holds `notes.folder`.
+    #[serde(default)]
+    pub notes_folder: Option<PathBuf>,
 }
 
 /// The Postgres URL. `Debug` masks its password, so a logged or printed config leaks no secret.
@@ -153,6 +157,16 @@ impl ServerConfig {
                     });
                 }
             }
+        }
+        if self
+            .notes_folder
+            .as_ref()
+            .is_some_and(|folder| !folder.is_absolute())
+        {
+            return Err(ConfigError::Invalid {
+                field: "notes_folder",
+                reason: "must be an absolute path".to_owned(),
+            });
         }
         let interval_ms = self.worker.poll_interval_ms;
         if !(MIN_POLL_INTERVAL_MS..=MAX_POLL_INTERVAL_MS).contains(&interval_ms) {

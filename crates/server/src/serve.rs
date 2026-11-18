@@ -1,11 +1,13 @@
-//! The composition root: telemetry, the store, the router, the job worker and the lease sweeper
-//! under one shutdown signal.
+//! The composition root: telemetry, the store, the router, the job worker with the meeting
+//! steps, the lease sweeper and the pipeline sweep under one shutdown signal.
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use jiff::Timestamp;
-use lifefs_core::{LEASE_RENEW_INTERVAL, PipelineVersion};
+use lifefs_core::{LEASE_RENEW_INTERVAL, PipelineVersion, SWEEP_INTERVAL};
+use lifefs_meetings::MeetingPipeline;
+use lifefs_settings::{SecretKey, SettingsService};
 use lifefs_store::Store;
 use telemetry::{LogSink, Service, TelemetryConfig};
 use tokio::sync::watch;
@@ -13,6 +15,8 @@ use tokio::sync::watch;
 use crate::app::{AppState, router};
 use crate::config::{LogsConfig, ServerConfig};
 use crate::lease_sweeper::{LEASE_SWEEP_INTERVAL, LeaseSweeper};
+use crate::meeting_steps::MeetingStep;
+use crate::pipeline_sweep::PipelineSweep;
 use crate::postgres_store::PostgresStore;
 use crate::store_port::{ServerStore, StoreError};
 use crate::worker::{StepHandlers, Worker};
@@ -57,12 +61,18 @@ pub async fn open_store(config: &ServerConfig) -> Result<Store, ServeError> {
     Ok(store)
 }
 
-/// Runs the deploy check, then serves until SIGINT or SIGTERM with the job worker and the lease
-/// sweeper beside it.
+/// Runs the deploy check, then serves until SIGINT or SIGTERM with the job worker, the lease
+/// sweeper and the pipeline sweep beside it.
 ///
 /// # Errors
 /// [`ServeError`] when the deploy check fails, the address cannot be bound, or the server fails.
-pub async fn serve(config: ServerConfig, store: Store) -> Result<(), ServeError> {
+pub async fn serve(
+    config: ServerConfig,
+    store: Store,
+    secret_key: SecretKey,
+) -> Result<(), ServeError> {
+    let settings = Arc::new(SettingsService::new(store.clone(), secret_key));
+    let meetings = store.clone();
     let store = Arc::new(PostgresStore(store));
     let pipeline_version = PipelineVersion::parse(env!("CARGO_PKG_VERSION"))?;
     deploy(store.as_ref(), &pipeline_version).await?;
@@ -77,9 +87,24 @@ pub async fn serve(config: ServerConfig, store: Store) -> Result<(), ServeError>
         interval: LEASE_SWEEP_INTERVAL,
     };
     let sweeper_task = tokio::spawn(sweeper.run(stop.subscribe()));
+    let pipeline = MeetingPipeline::new(meetings.clone(), pipeline_version.clone());
+    let pipeline_sweep = PipelineSweep {
+        pipeline: pipeline.clone(),
+        store: meetings,
+        settings: settings.clone(),
+        interval: SWEEP_INTERVAL,
+    };
+    let pipeline_sweep_task = tokio::spawn(pipeline_sweep.run(stop.subscribe()));
+    let handlers = MeetingStep {
+        pipeline,
+        settings,
+        configured_notes_folder: config.notes_folder.clone(),
+        store: store.clone(),
+    }
+    .register(StepHandlers::none());
     let worker = Worker {
         store,
-        handlers: StepHandlers::none(),
+        handlers,
         pipeline_version,
         poll_interval: Duration::from_millis(config.worker.poll_interval_ms),
         renew_interval: LEASE_RENEW_INTERVAL,
@@ -89,7 +114,8 @@ pub async fn serve(config: ServerConfig, store: Store) -> Result<(), ServeError>
     let _was_stopping = stop.send(true);
     let worker_ended = worker_task.await;
     let sweeper_ended = sweeper_task.await;
-    log_stopped(worker_ended.is_ok() && sweeper_ended.is_ok());
+    let pipeline_sweep_ended = pipeline_sweep_task.await;
+    log_stopped(worker_ended.is_ok() && sweeper_ended.is_ok() && pipeline_sweep_ended.is_ok());
     served
 }
 
@@ -140,7 +166,7 @@ fn log_clean_stop() {
 fn log_worker_panic() {
     tracing::warn!(
         error.kind = "background_task_panicked",
-        "server stopped; the job worker or the lease sweeper panicked"
+        "server stopped; the job worker, the lease sweeper or the pipeline sweep panicked"
     );
 }
 

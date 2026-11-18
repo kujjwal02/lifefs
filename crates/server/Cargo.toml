@@ -1,6 +1,6 @@
 [package]
 name = "lifefs-server"
-description = "HTTP API server: device tokens, scopes, observations, search, OpenAPI, job worker"
+description = "HTTP API server: device tokens, scopes, observations, search, OpenAPI, job worker, meeting steps and the pipeline sweep"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -13,7 +13,10 @@ axum = { workspace = true }
 clap = { workspace = true }
 jiff = { workspace = true }
 lifefs-core = { path = "../core" }
+lifefs-meetings = { path = "../pipelines/meetings" }
 lifefs-settings = { path = "../settings" }
+lifefs-source-google-calendar = { path = "../sources/google-calendar" }
+lifefs-source-sdk = { path = "../source-sdk" }
 lifefs-store = { path = "../store" }
 serde = { workspace = true }
 serde_json = { workspace = true, features = ["raw_value"] }
