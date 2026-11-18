@@ -90,7 +90,7 @@ off or "unavailable". In 3 calls they went to Meet's own `captions_v2`: Meet ren
 button read on within 1 s, and the hook's channels got no frame. Focus and visibility at the press
 were the same in both groups, and the time from channel open to press overlapped. What makes Meet
 choose is unknown. The hook reads either channel, and the content script hides the box whichever
-one streams. `is_own` on `mc.caption.first_caption` names the channel.
+one streams. `is_own` on `meet.caption.first_caption` names the channel.
 
 ## Telemetry counts
 

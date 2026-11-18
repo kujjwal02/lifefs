@@ -69,21 +69,21 @@ export class CaptionTelemetry {
   channelAttributes(channel: RTCDataChannel): TelemetryAttributes {
     const stats = this.#stats.get(channel);
     return {
-      "mc.caption.channel.label": channel.label,
-      "mc.caption.channel.is_own": this.#isOwn(channel),
-      "mc.caption.channel.negotiated": channel.negotiated,
-      ...(channel.id === null ? {} : { "mc.caption.channel.id": channel.id }),
-      ...(stats ? { "mc.caption.channel.serial": stats.serial } : {}),
+      "meet.caption.channel.label": channel.label,
+      "meet.caption.channel.is_own": this.#isOwn(channel),
+      "meet.caption.channel.negotiated": channel.negotiated,
+      ...(channel.id === null ? {} : { "meet.caption.channel.id": channel.id }),
+      ...(stats ? { "meet.caption.channel.serial": stats.serial } : {}),
     };
   }
 
   channelOptionAttributes(channel: RTCDataChannel): TelemetryAttributes {
     return {
       ...this.channelAttributes(channel),
-      "mc.caption.channel.ordered": channel.ordered,
+      "meet.caption.channel.ordered": channel.ordered,
       ...(channel.maxRetransmits === null
         ? {}
-        : { "mc.caption.channel.max_retransmits": channel.maxRetransmits }),
+        : { "meet.caption.channel.max_retransmits": channel.maxRetransmits }),
     };
   }
 
@@ -105,7 +105,7 @@ export class CaptionTelemetry {
     };
     this.#stats.set(channel, stats);
     const noteOpened = () => {
-      this.noteEvent("mc.caption.channel.opened", this.channelOptionAttributes(channel));
+      this.noteEvent("meet.caption.channel.opened", this.channelOptionAttributes(channel));
     };
     if (channel.readyState === "open") noteOpened();
     else channel.addEventListener("open", noteOpened, { once: true });
@@ -114,7 +114,7 @@ export class CaptionTelemetry {
     });
     channel.addEventListener("error", (event) => {
       const detail = event instanceof RTCErrorEvent ? event.error.errorDetail : "unknown";
-      this.noteEvent("mc.caption.channel.error", {
+      this.noteEvent("meet.caption.channel.error", {
         ...this.channelAttributes(channel),
         "error.type": CHANNEL_ERROR_DETAILS.has(detail) ? detail : "unknown",
       });
@@ -126,7 +126,7 @@ export class CaptionTelemetry {
     stats.raw += 1;
     if (!stats.isFirstFrameSeen) {
       stats.isFirstFrameSeen = true;
-      this.noteEvent("mc.caption.first_frame", this.#ageAttributes(stats));
+      this.noteEvent("meet.caption.first_frame", this.#ageAttributes(stats));
     }
     if (bytes === undefined) return;
     const isCopying = Date.now() < this.debugModeUntilMs;
@@ -145,7 +145,7 @@ export class CaptionTelemetry {
     stats[outcome] += 1;
     if (captions > 0 && !stats.isFirstCaptionSeen) {
       stats.isFirstCaptionSeen = true;
-      this.noteEvent("mc.caption.first_caption", this.#ageAttributes(stats));
+      this.noteEvent("meet.caption.first_caption", this.#ageAttributes(stats));
     }
   }
 
@@ -191,16 +191,16 @@ export class CaptionTelemetry {
   #ageAttributes(stats: ChannelStats): TelemetryAttributes {
     return {
       ...this.channelAttributes(stats.channel),
-      "mc.caption.channel.age_ms": Date.now() - stats.startedAtMs,
+      "meet.caption.channel.age_ms": Date.now() - stats.startedAtMs,
     };
   }
 
   #noteClosed(stats: ChannelStats): void {
     if (stats.isClosed) return;
     stats.isClosed = true;
-    this.noteEvent("mc.caption.channel.closed", {
+    this.noteEvent("meet.caption.channel.closed", {
       ...this.channelAttributes(stats.channel),
-      "mc.caption.channel.lifetime_ms": Date.now() - stats.startedAtMs,
+      "meet.caption.channel.lifetime_ms": Date.now() - stats.startedAtMs,
     });
   }
 }
