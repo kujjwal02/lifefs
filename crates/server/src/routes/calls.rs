@@ -101,7 +101,7 @@ impl From<&CallRecord> for CallView {
     }
 }
 
-/// How far a call's note got: open, or one of the tray's five note states.
+/// How far a call's note got: open, or one of the tray's six note states.
 #[derive(Debug, Clone, Copy, Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum NoteState {
@@ -116,6 +116,9 @@ pub enum NoteState {
     SummaryFailed,
     /// A step before the note failed, so no note exists. The step can be retried.
     NoteFailed,
+    /// A person cancelled a job of the meeting. Nothing runs, and new input queues nothing,
+    /// until the job is retried.
+    Cancelled,
 }
 
 impl From<NoteProgress> for NoteState {
@@ -127,6 +130,7 @@ impl From<NoteProgress> for NoteState {
             NoteProgress::Note(StoredNoteState::TooShort) => Self::TooShort,
             NoteProgress::Note(StoredNoteState::SummaryFailed) => Self::SummaryFailed,
             NoteProgress::Note(StoredNoteState::NoteFailed) => Self::NoteFailed,
+            NoteProgress::Note(StoredNoteState::Cancelled) => Self::Cancelled,
         }
     }
 }
@@ -141,7 +145,7 @@ pub struct RecentCallView {
     /// The note file, when one exists.
     pub note_path: Option<String>,
     /// The job the tray's Retry sends to `POST /jobs/{id}/retry`, when the note state is
-    /// `summary_failed` or `note_failed`.
+    /// `summary_failed`, `note_failed` or `cancelled`.
     pub failed_job_id: Option<i64>,
 }
 

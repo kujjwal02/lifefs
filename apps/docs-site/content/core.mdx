@@ -32,7 +32,7 @@ render the note. A job is in one of six states:
 | `WaitingRetry` | A try failed in a way that may pass. It runs again at its due time |
 | `Succeeded` | Done |
 | `Failed` | It cannot finish. The kind says how it comes back: `Transient` by a manual retry, `NeedsUser` after the user acts, `NeedsCodeFix` after a deploy with a new pipeline version |
-| `Cancelled` | Stopped by a person. A manual retry or a new capture of the meeting queues it again |
+| `Cancelled` | Stopped by a person. A manual retry queues it again; the store holds the meeting's new input until then |
 
 The pure `step` function takes a job row and one event, and returns the next row. It reads no
 clock: every event carries its time. A table beside `step` lists every legal move, and `step`

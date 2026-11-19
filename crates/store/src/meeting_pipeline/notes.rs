@@ -74,6 +74,9 @@ pub enum NoteState {
     SummaryFailed,
     /// A step before the note failed, so no note was written.
     NoteFailed,
+    /// A person cancelled a job and no chain runs: the meeting waits for their retry, and new
+    /// input queues nothing.
+    Cancelled,
 }
 
 impl NoteState {
@@ -86,6 +89,7 @@ impl NoteState {
             Self::TooShort => "too_short",
             Self::SummaryFailed => "summary_failed",
             Self::NoteFailed => "note_failed",
+            Self::Cancelled => "cancelled",
         }
     }
 
@@ -96,6 +100,7 @@ impl NoteState {
             "too_short" => Ok(Self::TooShort),
             "summary_failed" => Ok(Self::SummaryFailed),
             "note_failed" => Ok(Self::NoteFailed),
+            "cancelled" => Ok(Self::Cancelled),
             _ => Err(Error::Corrupt {
                 field: "note_state",
             }),

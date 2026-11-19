@@ -3,6 +3,10 @@
 //! the transcribe job starts over at once, and each later job starts over when the step before
 //! it succeeds on the new revision ([`Store::advance`]).
 //!
+//! A cancel holds the meeting: while a job is cancelled and no chain runs, a new set is stored
+//! as a revision but queues nothing ([`Submission::Held`]). The person's retry
+//! ([`Store::retry_job`]) restarts the chain, on the newest revision when input arrived meanwhile.
+//!
 //! The store still does not know the step order (decision 33): the caller names the next step.
 
 mod chain;
@@ -18,7 +22,7 @@ use uuid::Uuid;
 use crate::{Error, Result, Store};
 
 pub(crate) use chain::submit_input_in;
-use chain::{Queue, lock_meeting, queue_on, submit};
+use chain::{Queue, lock_meeting, queue_on, retry, submit};
 
 pub use guard::MeetingHold;
 pub use notes::{NewNoteWrite, NoteState, NoteStatus, NoteWriteOutcome, StoredNoteProjection};
@@ -42,6 +46,9 @@ pub enum Submission {
     Unchanged(InputRevision),
     /// A new revision; the transcribe job is queued on it.
     Revised(InputRevision),
+    /// A new revision, stored, but the meeting is held: a person cancelled one of its jobs and
+    /// no chain runs. Nothing is queued until they retry.
+    Held(InputRevision),
 }
 
 /// What [`Store::advance`] does when the next step's job already finished on this revision.
@@ -177,15 +184,29 @@ impl Store {
                 WhenDone::Leave => Advance::AlreadyDone,
                 WhenDone::Rerun => {
                     match submit(&mut transaction, meeting, None, Resubmit::Always).await? {
-                        Submission::Revised(revision) | Submission::Unchanged(revision) => {
-                            Advance::Rerun(revision)
-                        }
+                        Submission::Revised(revision)
+                        | Submission::Unchanged(revision)
+                        | Submission::Held(revision) => Advance::Rerun(revision),
                     }
                 }
             },
         };
         transaction.commit().await?;
         Ok(advance)
+    }
+
+    /// A person's retry of a failed or cancelled job. A cancelled job whose meeting got new
+    /// input during the hold restarts the chain on the newest revision instead, from its first
+    /// step; the job itself moves when the chain reaches it.
+    ///
+    /// # Errors
+    /// [`Error::JobNotFound`], [`Error::Transition`] when the job is not failed or cancelled, or
+    /// [`Error::Database`].
+    pub async fn retry_job(&self, job: lifefs_core::JobId) -> Result<crate::JobChange> {
+        let mut transaction = self.pool.begin().await?;
+        let change = retry(&mut transaction, job).await?;
+        transaction.commit().await?;
+        Ok(change)
     }
 
     /// Jobs of the meeting that are queued, leased or waiting, on any revision.

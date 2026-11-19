@@ -176,7 +176,9 @@ fn recent_call(row: RecentRow) -> Result<RecentCall> {
     };
     let note_path = row.note_path.filter(|_| !is_open);
     let failed_job_id = match note {
-        NoteProgress::Note(NoteState::SummaryFailed | NoteState::NoteFailed) => row.stopped_job_id,
+        NoteProgress::Note(
+            NoteState::SummaryFailed | NoteState::NoteFailed | NoteState::Cancelled,
+        ) => row.stopped_job_id,
         NoteProgress::CallOpen
         | NoteProgress::Note(NoteState::NoteReady | NoteState::WritingNote | NoteState::TooShort) => {
             None

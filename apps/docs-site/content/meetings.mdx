@@ -77,9 +77,20 @@ The view `meeting_note_states` gives one state per meeting for the tray:
 | `note_ready` | A complete note was written on the current revision |
 | `writing_note` | A job of the current revision is queued, running or waiting |
 | `summary_failed` | Only a partial note was written |
+| `cancelled` | A person cancelled a job of the meeting and no job is queued, running or waiting |
 | `note_failed` | A step failed before any note was written |
 
-`Store::note_states(&meetings)` reads it.
+`Store::recent_calls` reads it, with the note file and the newest failed or cancelled job, in one
+statement.
+
+## Cancel holds the meeting
+
+A person's cancel holds the meeting's pipeline. While a job is cancelled and no chain runs, a new
+input is stored as a revision but queues nothing (`Submission::Held`), and the tray shows
+`cancelled`. Only a retry of the cancelled job (`POST /jobs/{id}/retry`, `lifefs retry`)
+starts a chain again. When input arrived during the hold, the retry restarts the chain on the
+newest revision from transcribe, and the chain moves the cancelled job forward when it reaches
+its step.
 
 ## Reprocess
 
