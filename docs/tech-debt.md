@@ -38,7 +38,6 @@ are not published.
 | Huddle | Store the stopped huddle id with the reader cursor | A tray Stop of a huddle is held only in memory and is lost on restart | Review round 10, I2 low 12 |
 | Huddle | Check whether Slack reuses one huddle window for another channel | If it does, the new huddle's lines join the old call under the old title | Review round 10, I3 low 10 (unverified) |
 | Huddle | Match a resume cursor whose hash came from a `health` line | Such a cursor never matches; the reader resends rows after captions pass, at the cost of duplicate uploads | r10-title |
-| Huddle | Key the cursor's `last_line_hash` with the channel secret | The hash is an unkeyed 64-bit SHA-256 prefix of a content line, and the cursor goes to the server | Review round 10, I1 low 4 |
 | Huddle | Gate the `started` line on the reader's capture, which includes the user's Stop | The second gate checks only the pause, so a `started` with names built just before a tray Stop uploads its names | Review round 10, D-L9 (unverified) |
 | Huddle | Make `KeyUnreadable` absorbing and retry the secret load on the status poll or a tray action | `PermissionMissing` can leave `KeyUnreadable`; a fixed secret file needs a restart | Review round 10, D-L2 |
 | Huddle | Clean up damaged secret aside files and keep a second same-second aside | Aside files are never removed; a second rename in the same second replaces the earlier aside | Review round 10, D-L3 (unverified) |
