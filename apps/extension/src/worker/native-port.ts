@@ -49,11 +49,32 @@ export class NativeConnection {
     return this.#link.kind === "welcomed";
   }
 
-  /** Posts to the app when welcomed. Returns whether it went. */
+  /** Posts a control message to the app when welcomed. Returns whether it went. */
   send(message: object): boolean {
     if (this.#link.kind !== "welcomed") return false;
+    return this.#post(this.#link.port, message);
+  }
+
+  /**
+   * Posts a new tab event once the port replayed the older ones. Returns whether it went; one that
+   * did not stays unacked in storage and goes out with the next replay.
+   */
+  sendEvent(message: object): boolean {
+    if (this.#link.kind !== "welcomed" || this.#link.events !== "in_order") return false;
+    return this.#post(this.#link.port, message);
+  }
+
+  /** Posts every unacked event, oldest first, then lets new events through. Run it serially. */
+  replay(messages: readonly object[]): void {
+    if (this.#link.kind !== "welcomed") return;
+    const port = this.#link.port;
+    for (const message of messages) if (!this.#post(port, message)) return;
+    this.#apply({ kind: "replayed" });
+  }
+
+  #post(port: chrome.runtime.Port, message: object): boolean {
     try {
-      this.#link.port.postMessage(message);
+      port.postMessage(message);
       return true;
     } catch {
       this.#apply({ kind: "lost" });

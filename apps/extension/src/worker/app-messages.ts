@@ -15,7 +15,7 @@ const RELOADED_FOR_KEY = "reloaded_for";
 let pendingReloadFor: string | undefined;
 
 async function resendUnacked(context: WorkerContext): Promise<void> {
-  for (const message of await unacked()) context.native.send(message);
+  context.native.replay(await unacked());
 }
 
 /** The host's answer to one event. */
