@@ -32,8 +32,9 @@ Rust server with Postgres, Tauri desktop app with tray, Chrome extension, iOS la
 - Log fields come from the telemetry registry. Content never reaches logs.
 - Docs and the LikeC4 model cover built code only. A feature adds its model elements, view and
   concept page in the change that builds it. Plans stay in `docs/` and are not published.
-- No automated tests until the hardening phase. `just check`, live runs and review are the gate.
-- Every feature's handoff lists live-test steps and the evidence to expect.
+- No automated tests until the hardening phase. `just check` and review gate each change.
+- Live runs gate a batch of changes, not each change: run them once, at the end, when the batch
+  is merged. Every handoff lists its live-test steps and the evidence to expect for that run.
 - Run the `lifefs-review` skill before calling a feature done, and again after its bug fixes.
 - Fix the root cause in the module that owns it. No quick fixes or hacks, even when a hack is
   faster.

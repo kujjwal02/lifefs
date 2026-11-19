@@ -83,8 +83,11 @@ the same table.
 - UI changes add `/impeccable audit`.
 - Changes to lifecycles, concurrency, leases or the importer get a second review by a stronger
   model with the code, not the author's summary.
-- A feature is done when review has no High or Medium finding and its live-test steps ran with the
-  expected evidence.
+- A change is done when `just check` passes and review has no High or Medium finding. Its handoff
+  lists live-test steps and the evidence to expect, but the change does not run them.
+- Live runs happen once per batch of changes, after the batch is merged: a feature set, a phase or
+  a round of review fixes. The batch is done when every listed step shows its expected evidence.
+  A fix agent runs a live step itself only when the bug cannot be understood without one.
 
 ## Phase map
 
