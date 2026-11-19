@@ -11,10 +11,13 @@ pub(super) struct LineBuffer {
 }
 
 impl LineBuffer {
-    /// Adds `line`, except a caption line while the user has recording stopped.
+    /// Adds `line`, except a caption or heartbeat line while the user has recording stopped.
     pub(super) fn append(&mut self, line: HuddleLine) {
-        let is_caption = matches!(line, HuddleLine::Row { .. } | HuddleLine::Overlay { .. });
-        if is_caption && self.is_recording_stopped {
+        let is_recording_only = matches!(
+            line,
+            HuddleLine::Row { .. } | HuddleLine::Overlay { .. } | HuddleLine::Heartbeat { .. }
+        );
+        if is_recording_only && self.is_recording_stopped {
             return;
         }
         self.lines.push(line);

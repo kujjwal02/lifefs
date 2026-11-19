@@ -9,7 +9,7 @@ mod panel;
 
 use std::collections::BTreeMap;
 use std::rc::Rc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use crate::line::{self as huddle_line, HuddleLine};
 use jiff::Timestamp;
@@ -18,6 +18,9 @@ use self::buffer::LineBuffer;
 pub(crate) use self::health::HealthChange;
 use crate::profile::LayoutProfile;
 use crate::state::HuddleId;
+
+/// The server ends a call after 5 min with no line, so a quiet huddle needs a line more often.
+const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(60);
 
 /// One reading of the clock, so every check in a step sees the same time.
 #[derive(Debug, Clone, Copy)]
@@ -104,6 +107,7 @@ pub(crate) struct HuddleTracker {
     /// The list was found since the last row read, so every row is read, not just the last few.
     unread_list: Option<ListFind>,
     judge: health::Judge,
+    heartbeat_due_at: Instant,
 }
 
 impl HuddleTracker {
@@ -138,6 +142,7 @@ impl HuddleTracker {
             book: captions::Book::default(),
             unread_list: None,
             judge: health::Judge::new(moment.instant),
+            heartbeat_due_at: moment.instant + HEARTBEAT_INTERVAL,
         }
     }
 
@@ -154,6 +159,17 @@ impl HuddleTracker {
         if self.buffer.set_recording_stopped(is_stopped, seen_at) {
             self.book.cut_live_overlay();
         }
+    }
+
+    /// Adds a `heartbeat` line when one is due. The buffer drops it while recording is stopped.
+    pub(crate) fn beat(&mut self, moment: Moment) {
+        if moment.instant < self.heartbeat_due_at {
+            return;
+        }
+        self.heartbeat_due_at = moment.instant + HEARTBEAT_INTERVAL;
+        self.buffer.append(HuddleLine::Heartbeat {
+            seen_at: moment.seen_at,
+        });
     }
 
     pub(crate) fn profile(&self) -> Option<Rc<LayoutProfile>> {

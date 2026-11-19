@@ -42,7 +42,8 @@ pub struct ReaderState {
     pub channel: String,
     /// The seq of the last line the outbox accepted. The first line of a huddle has seq 1.
     pub last_seq: u64,
-    /// Hash of the last line's content, without its time. Lines at or before it are not sent again.
+    /// Hash of the last line Slack can show again, without its time; a heartbeat never counts.
+    /// Lines at or before it are not sent again.
     pub last_line_hash: String,
     /// When the reader last saw the huddle, so a stale state is not resumed.
     pub last_seen_at: Timestamp,

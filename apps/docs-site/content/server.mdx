@@ -84,8 +84,9 @@ stores the observation. The upload answers only after both commit.
   `user_stopped`, as the tray's Stop does. `recording_stopped` and `recording_resumed` pause
   and resume it.
 - A call ends `idle` when its newest line is 5 min old both by the line's own time and by the
-  time the server received it. The Meet tab sends a `heartbeat` line each minute, so a silent
-  meeting stays open, and a backlog of old lines uploaded at once does not end the call again.
+  time the server received it. The Meet tab and the huddle reader each send a `heartbeat` line
+  each minute, so a silent call stays open, and a backlog of old lines uploaded at once does not
+  end the call again.
   The sweeper runs every `calls.idle_sweep_interval_ms` (default 30000) in the server config.
 - A server restart keeps open calls; they end by idle or Stop. The extension, the host and the
   desktop outbox carry on without the server.

@@ -86,7 +86,10 @@ impl Emitter {
                 body,
             })?;
             self.state.last_seq = seq;
-            self.state.last_line_hash = line_hash(line);
+            // Slack never shows a heartbeat again, so a resume could not find its hash.
+            if !matches!(line, HuddleLine::Heartbeat { .. }) {
+                self.state.last_line_hash = line_hash(line);
+            }
             self.state.last_seen_at = self.state.last_seen_at.max(observed_at);
             self.waiting.pop_front();
             has_moved = true;

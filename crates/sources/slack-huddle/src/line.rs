@@ -79,6 +79,11 @@ pub enum HuddleLine {
     RecordingResumed {
         seen_at: Timestamp,
     },
+    /// Sent every 60 s while the huddle is open and recording, so the server can tell a quiet
+    /// huddle from one the reader lost.
+    Heartbeat {
+        seen_at: Timestamp,
+    },
     /// The huddle window closed.
     Ended {
         seen_at: Timestamp,
@@ -100,6 +105,7 @@ impl HuddleLine {
             | HuddleLine::CaptionsTabPressed { seen_at }
             | HuddleLine::RecordingStopped { seen_at }
             | HuddleLine::RecordingResumed { seen_at }
+            | HuddleLine::Heartbeat { seen_at }
             | HuddleLine::Ended { seen_at } => *seen_at,
         }
     }
