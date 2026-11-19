@@ -1,5 +1,5 @@
 //! `lifefs meetings [--limit N]`: recent calls, newest first, with their state and note progress
-//! in IST.
+//! in IST. Its subcommands read the meeting library (`meetings_library.rs`).
 
 use std::io::Write;
 use std::process::ExitCode;
@@ -7,20 +7,27 @@ use std::process::ExitCode;
 use lifefs_core::{Call, ClosedSet};
 use lifefs_store::{NoteProgress, RecentCall};
 
+use super::meetings_library::MeetingsCommand;
 use crate::ist::ist_time;
 use crate::registry::{Context, RunCommand};
 
 const MAX_CALLS: u32 = 100;
 
 #[derive(clap::Args)]
+#[command(args_conflicts_with_subcommands = true)]
 pub(crate) struct Meetings {
     /// At most this many calls, 1 to 100, the newest first.
     #[arg(long, default_value_t = 20, value_parser = clap::value_parser!(u32).range(1..=i64::from(MAX_CALLS)))]
     limit: u32,
+    #[command(subcommand)]
+    library: Option<MeetingsCommand>,
 }
 
 impl RunCommand for Meetings {
     async fn run(self, context: &Context) -> anyhow::Result<ExitCode> {
+        if let Some(library) = self.library {
+            return library.run(context).await;
+        }
         let calls = context.store().await?.recent_calls(self.limit).await?;
         write_calls(&calls, std::io::stdout().lock())?;
         Ok(ExitCode::SUCCESS)

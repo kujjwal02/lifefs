@@ -97,6 +97,7 @@ pub async fn serve(
             backup_dir: backup_dir(&config),
         }),
         settings: settings.clone(),
+        library: meetings.clone(),
         pipeline_version: pipeline_version.clone(),
         started_at: Timestamp::now(),
         agent_health: Arc::default(),

@@ -22,6 +22,7 @@ lifefs-core = { path = "../core" }
 lifefs-extraction = { path = "../pipelines/extraction" }
 lifefs-import-mc = { path = "../import-mc" }
 lifefs-meetings = { path = "../pipelines/meetings" }
+lifefs-projector = { path = "../projector" }
 lifefs-settings = { path = "../settings" }
 lifefs-source-google-calendar = { path = "../sources/google-calendar" }
 lifefs-source-sdk = { path = "../source-sdk" }

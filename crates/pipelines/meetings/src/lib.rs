@@ -16,6 +16,7 @@ mod render;
 mod reprocess;
 mod short_call;
 mod speaker_labels;
+mod title;
 mod transcribe;
 mod windows;
 
@@ -30,6 +31,7 @@ pub use extract::ExtractionUse;
 pub use fault::StepFault;
 pub use reprocess::{ReprocessError, ReprocessReport};
 pub use short_call::{MIN_CAPTION_SEGMENTS, MIN_HUDDLE_LENGTH};
+pub use title::{TitleUse, generate_title};
 pub use transcribe::unreadable_count;
 
 /// The settings' `notes.folder`, or `~/Documents/lifefs/Meetings`. `None` when the settings name
@@ -171,9 +173,12 @@ impl MeetingPipeline {
     ) -> Result<(), StepFault> {
         match extract::run(&self.store, meeting, revision, settings).await {
             // A newer summary must reach a note that an earlier failure already wrote.
-            Ok(_extraction_use) => {
+            Ok(extraction_use) => {
                 self.advance(meeting, JobKind::RenderNote, revision, WhenDone::Rerun)
-                    .await
+                    .await?;
+                self.title_after_extract(extraction_use, meeting, revision, settings)
+                    .await;
+                Ok(())
             }
             Err(fault) => {
                 // The extraction fault picks the retry schedule, so a store fault here is
@@ -187,6 +192,28 @@ impl MeetingPipeline {
                 }
                 Err(fault)
             }
+        }
+    }
+
+    /// Titles an untitled meeting once its notes are new. A reused or absent extraction means
+    /// an earlier run already asked, or no model is set, so no second call is made. The note
+    /// does not need the title, so a fault here is logged and the extract step still succeeds.
+    async fn title_after_extract(
+        &self,
+        extraction_use: ExtractionUse,
+        meeting: MeetingId,
+        revision: InputRevision,
+        settings: &Settings,
+    ) {
+        match extraction_use {
+            ExtractionUse::Ran => {}
+            ExtractionUse::Reused | ExtractionUse::Empty | ExtractionUse::Off => return,
+        }
+        if let Err(fault) = generate_title(&self.store, meeting, revision, settings).await {
+            tracing::warn!(
+                error.kind = title::fault_code(&fault.failure),
+                "meeting title not generated"
+            );
         }
     }
 

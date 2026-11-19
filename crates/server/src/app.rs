@@ -26,6 +26,7 @@ use crate::routes::{
     source_switch, sources, stt_proxy,
 };
 use crate::routes::people;
+use crate::routes::{export, meetings, notes};
 use crate::store_port::ServerStore;
 
 /// What every handler shares.
@@ -37,6 +38,8 @@ pub struct AppState {
     pub reminders: Arc<dyn ReminderStore>,
     pub media: Arc<dyn crate::media::MediaStore>,
     pub settings: Arc<SettingsService<Store>>,
+    /// The meeting library, note revisions and exports.
+    pub library: Store,
     /// Recorded on the meeting a call's end creates.
     pub pipeline_version: PipelineVersion,
     pub started_at: Timestamp,
@@ -332,6 +335,46 @@ fn backup_routes() -> OpenApiRouter<AppState> {
         )
 }
 
+fn library_routes() -> OpenApiRouter<AppState> {
+    let guarded = |route: ApiRoute| middleware::from_fn_with_state(route, guard);
+    OpenApiRouter::new()
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(meetings::list_meetings))
+                .route_layer(guarded(ApiRoute::ListMeetings)),
+        )
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(meetings::get_meeting))
+                .route_layer(guarded(ApiRoute::GetMeeting)),
+        )
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(meetings::meeting_transcript))
+                .route_layer(guarded(ApiRoute::MeetingTranscript)),
+        )
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(meetings::delete_meeting))
+                .route_layer(guarded(ApiRoute::DeleteMeeting)),
+        )
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(notes::get_note))
+                .route_layer(guarded(ApiRoute::GetMeetingNote)),
+        )
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(notes::edit_note))
+                .route_layer(guarded(ApiRoute::EditMeetingNote)),
+        )
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(export::export_note))
+                .route_layer(guarded(ApiRoute::ExportMeetingNote)),
+        )
+}
+
 fn api_routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::with_openapi(ApiDoc::openapi())
         .merge(backup_routes())
@@ -344,6 +387,7 @@ fn api_routes() -> OpenApiRouter<AppState> {
         .merge(reminder_routes())
         .merge(ask_routes())
         .merge(people_routes())
+        .merge(library_routes())
 }
 
 /// The served router.

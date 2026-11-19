@@ -8,6 +8,7 @@ use lifefs_store::Store;
 
 use crate::commands::{
     agents_check, check_quotes, debug_journey, debug_timeline, import_mc, jobs, mcp, meetings,
+    note_export,
     observations_stats, reprocess, retry, search, secrets_init_key, secrets_set, sources,
     tokens_issue, tokens_list, tokens_revoke,
 };
@@ -72,6 +73,9 @@ command_registry! {
         /// Count stored observations.
         #[command(subcommand)]
         Observations(ObservationsCommand),
+        /// Export a meeting's note as a markdown file.
+        #[command(subcommand)]
+        Note(NoteCommand),
         /// Search imported observations and meeting titles.
         Search(search::Search),
         /// Print the verdict on every quote of a meeting's newest extraction.
@@ -109,6 +113,13 @@ command_registry! {
         Create(crate::commands::backup::BackupCreate),
         /// Restore a backup into a scratch database, check it, and drop the scratch database.
         Verify(crate::commands::backup::BackupVerify),
+    }
+}
+
+command_registry! {
+    pub(crate) enum NoteCommand {
+        /// Write the note's newest revision to the exports folder.
+        Export(note_export::NoteExport),
     }
 }
 
