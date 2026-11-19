@@ -34,8 +34,8 @@ pub use table::{CALL_TRANSITIONS, CallTransitionRule};
 /// long: quiet time starts when its [`LineIntake`] opened. A paused tab keeps its heartbeat, so a
 /// pause of any length keeps the call open, and a browser that dies in a pause ends it idle.
 ///
-/// A call that ended [`rejoin_window`](Self::rejoin_window) ago or less opens again on a rejoin
-/// or a late line and keeps its id. The window is twice the idle limit, so a rejoin stays
+/// A call that ended [`rejoin_window`](Self::rejoin_window) ago or less, with an end that was a
+/// [`EndKind::Drop`], opens again on a rejoin or a late line and keeps its id. The window is twice the idle limit, so a rejoin stays
 /// possible for one full idle limit after the end whatever the limit is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CallLimits {
@@ -81,7 +81,8 @@ pub enum Call {
     /// The user stopped it from the extension popup or the huddle reader. Its heartbeats keep it
     /// open; no content arrives until the resume.
     Paused { last_heard_at: Timestamp },
-    /// It ended. A rejoin within [`CallLimits::rejoin_window`] of `ended_at` opens it again.
+    /// It ended. After a drop, a rejoin within [`CallLimits::rejoin_window`] of `ended_at` opens
+    /// it again; after a deliberate end, never.
     Ended {
         reason: CallEndReason,
         ended_at: Timestamp,
@@ -156,6 +157,39 @@ pub enum CallEndReason {
 
 impl ClosedSet for CallEndReason {
     const FIELD: &'static str = "call_end_reason";
+}
+
+/// Whether an end was the person's choice or the meeting's own, or a loss. Only a drop may
+/// rejoin; see [`CallEndReason::end_kind`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EndKind {
+    /// The call stopped being heard without anyone ending it.
+    Drop,
+    /// The person left, the meeting ended, the window closed or the person stopped recording.
+    Deliberate,
+}
+
+impl CallEndReason {
+    /// Decision 55: a deliberate end is final and only a drop rejoins. Each reason is placed
+    /// here once, and the call book reads this and nothing else.
+    #[must_use]
+    pub fn end_kind(self) -> EndKind {
+        match self {
+            // Left and Kicked: the person pressed Leave, or the meeting removed them. WindowClosed:
+            // the huddle window closed or the reader was told to stop, an act and not a loss.
+            // UserStopped: the person stopped recording.
+            CallEndReason::Left
+            | CallEndReason::Kicked
+            | CallEndReason::WindowClosed
+            | CallEndReason::UserStopped => EndKind::Deliberate,
+            // The worker reports `tab_closed` for a closed tab and for a crashed one and cannot
+            // tell them apart; the owner chose to rejoin a crash. PageUnload: the page went away
+            // without a Leave. Idle: no line arrived, as when the browser or the desktop died.
+            CallEndReason::TabClosed | CallEndReason::PageUnload | CallEndReason::Idle => {
+                EndKind::Drop
+            }
+        }
+    }
 }
 
 /// An end the source itself reports. A subset of [`CallEndReason`], so a source cannot claim

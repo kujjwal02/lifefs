@@ -71,8 +71,10 @@ stores the observation. The upload answers only after both commit.
   sends its next line to one call (`call_sessions`), and each line belongs to one call
   (`call_lines`).
 - A new Meet session joins the open call with the same Meet code. When that call ended within
-  twice the idle timeout (10 min by default), the session rejoins it and the call keeps its id.
-  After a tray Stop, or after that window, the session opens a new call. A second tab on the same
+  twice the idle timeout (10 min by default) in a drop (`tab_closed`, `page_unload`, `idle`), the
+  session rejoins it and the call keeps its id. After a deliberate end (`left`, `kicked`,
+  `window_closed`, `user_stopped`; decision 55), or after that window, the session opens a new
+  call, so back-to-back meetings in one Meet room make separate calls. A second tab on the same
   meeting joins its open call during a pause too. A session that already has a call keeps it.
 - A late line, one that arrives after its call ended. Core's `LineClass` sorts line kinds:
   speech (caption, roster, chat), a session start, a resume, and every other line, a signal.
@@ -82,10 +84,10 @@ stores the observation. The upload answers only after both commit.
   - A line that is not speech, a session start or a resume (heartbeat, health, pause, Stop, end,
     or an unknown kind) joins the ended call's record only, after any end reason. It never
     reopens the call or queues a revision.
-  - After a Stop (`user_stopped`), only a resume opens a new call. Speech joins the stopped
-    call's record and no note uses it, because the tab had not yet heard about the Stop.
-  - Otherwise it rejoins the call within the rejoin window of the end, or opens a new call and moves
-    the session there.
+  - After a deliberate end (decision 55), only a resume opens a new call. Speech joins the ended
+    call's record and no note uses it, because the tab had not yet heard about the end.
+  - After a drop, it rejoins the call within the rejoin window of the end, or opens a new call and
+    moves the session there.
 - A session whose first stored line is not its `call_started` gets a call keyed by the
   session, with no title, and keeps it. The desktop outbox uploads a session's lines in order,
   so this happens only when the `call_started` never reached the server. Known limit: such a
