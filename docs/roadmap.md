@@ -154,12 +154,10 @@ is code-complete. mc and lifefs never run at the same time. Until then the insta
 Done when: Meet and a huddle each give one lifefs note; a `kill -9` of the helper
 leaves stems that play; mc is stopped and lifefs records every call.
 
-Status: the code is merged to `main`. `just check` passes every step except clippy, which
-fails on 15 functions over the cognitive-complexity limit in `crates/capture` and the desktop
-capture module. Two live steps have run: the helper's `record-segment` on the Mac and the
-`call-audio` kit scenario on the VM. The job host, the speech models and the dev app on a real
-call have not run. Switch S5 has not started. Every done-when check is open until those live
-steps run. Deferred work is listed in `docs/tech-debt.md`.
+Status: the code is merged to `main`. `just check` passes. Two live steps have run: the helper's
+`record-segment` on the Mac and the `call-audio` kit scenario on the VM. The job host, the speech
+models and the dev app on a real call have not run. Switch S5 has not started. Every done-when check
+is open until those live steps run. Deferred work is listed in `docs/tech-debt.md`.
 
 Decision 10 was settled as "port mc's Rust helper, no spike". Finalize moved to phase 4.
 

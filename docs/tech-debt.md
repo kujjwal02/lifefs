@@ -131,7 +131,6 @@ are not published.
 | Speech models | Add Whisper and streaming ASR | Parakeet is the one local model | Phase 3 owner cut |
 | Metrics | Build call and host metrics (F27) | No samplers | Phase 3 owner cut |
 | Recording | Build marks and the live view | Neither exists | Phase 3 owner cut |
-| Tooling | Run `just check` on phase 3 | Only `cargo check` ran per crate; clippy, file-size caps, docs pages and LikeC4 elements for the new crates are missing | Phase 3 owner cut |
 | Call audio | Carry the source kind in the call-audio line | A Meet code equal to a huddle id shares lines | Phase 3 server review |
 | Call audio | Bound a call's lines by the capture span | A line more than 30 s after the call's recorded end waits with no owner, and that call gets no speech rerun | Phase 3 server review |
 | Call audio | Withhold a call-audio line whose time falls in a pause of its source; refuse `call-audio` in the pause and resume routes | The server stores every uploaded window; only the desktop pause keeps paused audio out | Phase 3 server review |
@@ -162,4 +161,3 @@ are not published.
 | Tooling | Start the server, the desktop app and the extension from `just dev`, and write the dev native host manifest | `just dev` starts Postgres only | Phase 3 live run |
 | Licences | Confirm the `bzip2-1.0.6` entry in `deny.toml` | The integrator added it for `libbz2-rs-sys`, which the sherpa-onnx build script pulls in | Phase 3 checks |
 | Telemetry | Decide whether `device.uid` stays a local-only log key | A USB device UID can hold a product name; the key is registered as local text | Phase 3 checks |
-| Tooling | Bring 15 functions under the clippy cognitive-complexity limit of 15: 13 in `crates/capture/src` (`audio.rs`, `record.rs`, `record/device_follow.rs`, `record/silence.rs`, `probe.rs`, `devices.rs`, `devices/delivered_rate.rs`, `audio/segment_observer.rs`, `app_requests.rs`) and 2 in `apps/desktop/src-tauri/src/capture/` (`reports.rs`, `stopped_folders.rs`) | `just check` fails in `check-rust` at clippy on the Mac; every other step passes | Phase 3 checks |
