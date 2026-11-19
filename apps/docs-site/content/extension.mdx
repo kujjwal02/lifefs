@@ -39,8 +39,8 @@ While the tab is in the call and recording, it sends a `heartbeat` event each mi
 ends a call that got no line for 5 min, so the heartbeat keeps a silent meeting open.
 
 The worker never drops an event silently. An event numbered past the next one records a
-`seq_gap` fault, and an event for a session it already ended records `event_after_end`. Both
-show in the debug report.
+`seq_gap` fault, which shows in the debug report. An event for a session the worker already
+ended goes on as a late line, and the server rejoins it to its call or files it.
 
 `session-rules.ts` holds the worker's lifecycle: one union per session, `attached`, `away` or
 `ended`, and a pure `decide` step. A session whose page stays away for 5 min ends with a

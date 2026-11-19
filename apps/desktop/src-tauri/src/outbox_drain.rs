@@ -219,7 +219,15 @@ async fn upload(
     claimed: &[ClaimedUpload],
 ) -> (Vec<OutboxId>, Option<BatchEnd>) {
     let mut sent = Vec::with_capacity(claimed.len());
+    // Streams with a deferred row. Their later rows wait, so a session's lines stay in order.
+    let mut deferred_streams: Vec<(SourceKind, &str)> = Vec::new();
+    let mut waiting: Vec<ClaimedUpload> = Vec::new();
     for (index, row) in claimed.iter().enumerate() {
+        let stream = (row.upload.source, row.upload.stream_key.as_str());
+        if deferred_streams.contains(&stream) {
+            waiting.push(row.clone());
+            continue;
+        }
         let failure = match server.put_observation(&row.upload).await {
             Ok(UploadOutcome::Stored) => {
                 sent.push(row.id);
@@ -237,6 +245,7 @@ async fn upload(
                     RowFailure::Unexplained => match server_check(server).await {
                         Ok(()) => {
                             defer(outbox, row).await;
+                            deferred_streams.push(stream);
                             continue;
                         }
                         Err(end) => end,
@@ -245,8 +254,10 @@ async fn upload(
             }
         };
         release(outbox, claimed.get(index..).unwrap_or_default()).await;
+        release(outbox, &waiting).await;
         return (sent, Some(failure));
     }
+    release(outbox, &waiting).await;
     (sent, None)
 }
 
