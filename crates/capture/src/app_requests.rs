@@ -40,17 +40,25 @@ pub(crate) fn spawn_recorder_dump(path: PathBuf) {
 /// Writes the dump and logs how it went. The app hears nothing either way.
 fn dump_recorder_to(path: &Path) {
     match telemetry::dump_recorder(path, DumpReason::DebugReport) {
-        Ok(line_count) => tracing::info!(
-            file.path = %path.display(),
-            recorder.line_count = line_count,
-            "recorder.dumped"
-        ),
-        Err(error) => tracing::warn!(
-            file.path = %path.display(),
-            exception.message = %error,
-            "recorder.dump_failed"
-        ),
+        Ok(line_count) => log_recorder_dumped(path, line_count),
+        Err(error) => log_recorder_dump_failed(path, &error),
     }
+}
+
+fn log_recorder_dumped(path: &Path, line_count: usize) {
+    tracing::info!(
+        file.path = %path.display(),
+        recorder.line_count = line_count,
+        "recorder.dumped"
+    );
+}
+
+fn log_recorder_dump_failed(path: &Path, error: &dyn std::fmt::Display) {
+    tracing::warn!(
+        file.path = %path.display(),
+        exception.message = %error,
+        "recorder.dump_failed"
+    );
 }
 
 /// Holds the dump thread for the join at exit, and forgets the ones that ended.

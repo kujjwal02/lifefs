@@ -208,7 +208,7 @@ impl DeviceWatch {
             Ok(pick) => pick,
             Err(error) => {
                 // No safe input: the old stream records on.
-                tracing::warn!(exception.message = %error, "mic.pick_failed");
+                log_mic_pick_failed(&error);
                 return None;
             }
         };
@@ -307,4 +307,8 @@ impl DeviceWatch {
 /// Whether the lid is closed.
 pub(crate) fn is_lid_closed() -> Option<bool> {
     capture::is_lid_closed()
+}
+
+fn log_mic_pick_failed(error: &dyn std::fmt::Display) {
+    tracing::warn!(exception.message = %error, "mic.pick_failed");
 }

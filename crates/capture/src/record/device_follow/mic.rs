@@ -135,14 +135,10 @@ fn open_mic_candidate(
     cause: DeviceChangeCause,
     request: MicRequest,
 ) -> Result<Option<MicCandidate>, SegmentError> {
-    tracing::info!(audio.change_cause = %cause, "mic.swap_opening");
+    log_mic_swap_opening(cause);
     match open_mic_while_draining(segment, feeds, request)? {
         Ok((stream, opened)) => {
-            tracing::info!(
-                audio.change_cause = %cause,
-                device.open_ms = u64::try_from(opened.open_duration.as_millis()).unwrap_or(0),
-                "mic.swap_opened"
-            );
+            log_mic_swap_opened(cause, &opened);
             Ok(Some(MicCandidate::new(stream, opened.reader, cause)))
         }
         Err(error) => {
@@ -150,6 +146,18 @@ fn open_mic_candidate(
             Ok(None)
         }
     }
+}
+
+fn log_mic_swap_opening(cause: DeviceChangeCause) {
+    tracing::info!(audio.change_cause = %cause, "mic.swap_opening");
+}
+
+fn log_mic_swap_opened(cause: DeviceChangeCause, opened: &OpenedStem) {
+    tracing::info!(
+        audio.change_cause = %cause,
+        device.open_ms = u64::try_from(opened.open_duration.as_millis()).unwrap_or(0),
+        "mic.swap_opened"
+    );
 }
 
 /// Opens a mic stream while both stems keep draining. The outer error is a failed write, the

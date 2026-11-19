@@ -39,13 +39,11 @@ pub(super) async fn follow_reports(
 impl CaptureDriver {
     fn take_report(&self, report: CaptureReport) {
         match report {
-            CaptureReport::Started { .. } => tracing::info!("call audio capture started"),
+            CaptureReport::Started { .. } => log_capture_started(),
             CaptureReport::Stopped { call_key, folder } => {
                 self.enqueue_ended_call(call_key, folder);
             }
-            CaptureReport::StoppedEmpty { .. } => {
-                tracing::info!("call audio capture ended with no audio to transcribe");
-            }
+            CaptureReport::StoppedEmpty { .. } => log_capture_ended_empty(),
             CaptureReport::Failed { call_key } => self.refuse_failed_call(&call_key),
             CaptureReport::BothStemsSilent { .. } => crate::log::warn(
                 "capture.both_stems_silent",
@@ -94,4 +92,12 @@ impl CaptureDriver {
             );
         }
     }
+}
+
+fn log_capture_started() {
+    tracing::info!("call audio capture started");
+}
+
+fn log_capture_ended_empty() {
+    tracing::info!("call audio capture ended with no audio to transcribe");
 }

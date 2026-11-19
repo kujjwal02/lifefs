@@ -264,19 +264,27 @@ impl IdleInputs {
     fn follow_power(&mut self, event: PowerEvent, writer: &ReportWriter) -> anyhow::Result<()> {
         match event {
             PowerEvent::WillSleep(ack) => {
-                tracing::info!("power.will_sleep");
+                log_sleep_without_segment();
                 self.is_asleep = true;
                 let reported = writer.send(&AudioReport::SystemSleep { segment: None });
                 ack.allow();
                 reported
             }
             PowerEvent::Woke => {
-                tracing::info!("power.woke");
+                log_wake_without_segment();
                 self.is_asleep = false;
                 writer.send(&AudioReport::SystemWake)
             }
         }
     }
+}
+
+fn log_sleep_without_segment() {
+    tracing::info!("power.will_sleep");
+}
+
+fn log_wake_without_segment() {
+    tracing::info!("power.woke");
 }
 
 /// Reports why a closed segment ended, after its `stopped`. A sleep is allowed only once the

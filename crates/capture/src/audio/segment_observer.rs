@@ -179,12 +179,20 @@ impl AudioObserver<'_> {
 fn power_during_segment(event: PowerEvent, number: u32) -> LoopControl {
     match event {
         PowerEvent::WillSleep(ack) => {
-            tracing::info!(segment.number = number, "power.will_sleep");
+            log_sleep_during_segment(number);
             LoopControl::Sleep(ack)
         }
         PowerEvent::Woke => {
-            tracing::warn!(segment.number = number, "power.woke_unannounced");
+            log_unannounced_wake(number);
             LoopControl::Woke
         }
     }
+}
+
+fn log_sleep_during_segment(number: u32) {
+    tracing::info!(segment.number = number, "power.will_sleep");
+}
+
+fn log_unannounced_wake(number: u32) {
+    tracing::warn!(segment.number = number, "power.woke_unannounced");
 }
