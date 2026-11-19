@@ -8,19 +8,20 @@
 
 mod call_audio;
 mod meet_calls;
+mod reports;
+mod stopped_folders;
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use jiff::Timestamp;
-use lifefs_capture_supervisor::{CaptureError, CaptureReport, HelperLogFolders, Supervisor};
+use lifefs_capture_supervisor::{CaptureError, HelperLogFolders, Supervisor};
 use lifefs_core::CallKey;
 use lifefs_desktop_jobs::DesktopJobQueue;
 use lifefs_outbox::Outbox;
 use tauri::{AppHandle, Manager as _};
-use tokio::sync::broadcast::error::RecvError;
 
 use crate::app_dirs::AppDirs;
 use crate::huddle::HuddleControl;
@@ -71,7 +72,7 @@ pub fn start(
     app.manage(Arc::clone(&driver));
     // Subscribed before the first start, so no report is missed.
     let reports = driver.supervisor.reports();
-    tauri::async_runtime::spawn(follow_reports(Arc::clone(&driver), reports));
+    tauri::async_runtime::spawn(reports::follow_reports(Arc::clone(&driver), reports));
     let call_media = dirs.call_media();
     tauri::async_runtime::spawn(async move {
         // Before the first reconcile no capture runs, so every call folder is a stopped one.
@@ -104,15 +105,12 @@ fn driver(
     switches: Arc<SourceSwitches>,
     huddle: Arc<HuddleControl>,
 ) -> Option<CaptureDriver> {
-    let helper = match sibling_binary::locate(SiblingBinary::CaptureHelper) {
-        Ok(helper) => helper,
-        Err(_) => {
-            crate::log::error(
-                "capture.helper_missing",
-                "the lifefs-capture binary was not found, so call audio is off",
-            );
-            return None;
-        }
+    let Ok(helper) = sibling_binary::locate(SiblingBinary::CaptureHelper) else {
+        crate::log::error(
+            "capture.helper_missing",
+            "the lifefs-capture binary was not found, so call audio is off",
+        );
+        return None;
     };
     // The supervisor owns its own handle on the outbox file; SQLite's WAL lets both write.
     let Ok(supervisor_outbox) = Outbox::open(&dirs.outbox()) else {
@@ -157,62 +155,6 @@ fn driver(
 }
 
 impl CaptureDriver {
-    /// Queues a job for every call folder on disk. A quit, a crash or a dropped report can leave
-    /// a stopped call with no job, and the queue ignores a folder it already has.
-    fn enqueue_stopped_folders(&self, call_media: &Path) {
-        let Ok(folders) = std::fs::read_dir(call_media) else {
-            crate::log::warn(
-                "capture.call_media_unread",
-                "could not list the call folders, so a stopped call may lack its job",
-            );
-            return;
-        };
-        for folder in folders.flatten().map(|entry| entry.path()) {
-            let call_key = folder
-                .file_name()
-                .and_then(|name| name.to_str())
-                .and_then(call_key_of_folder);
-            match call_key {
-                // A folder with no WAV file has no audio to transcribe.
-                Some(call_key) if has_wav_file(&folder) => self.enqueue(call_key, folder),
-                Some(_) | None => {}
-            }
-        }
-    }
-
-    /// Queues the folder's job. A folder the queue refuses is kept for the next reconcile.
-    fn enqueue(&self, call_key: CallKey, folder: PathBuf) {
-        match self.job_queue.enqueue_call_media(&call_key, &folder) {
-            Ok(()) => tracing::info!("queued a call's audio for transcription"),
-            Err(error) => {
-                tracing::error!(
-                    exception.message = %error,
-                    "could not queue a call's audio for transcription; trying again"
-                );
-                self.unqueued_folders
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .push((call_key, folder));
-            }
-        }
-    }
-
-    /// Tries each refused folder again. The first refusal is logged; a repeat is silent, so a
-    /// broken queue does not write two log lines a second.
-    fn retry_unqueued_folders(&self) {
-        let mut unqueued = self
-            .unqueued_folders
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        unqueued.retain(|(call_key, folder)| {
-            let is_queued = self.job_queue.enqueue_call_media(call_key, folder).is_ok();
-            if is_queued {
-                tracing::info!("queued a call's audio for transcription after a retry");
-            }
-            !is_queued
-        });
-    }
-
     fn reconcile(&self, now: Timestamp) {
         self.retry_unqueued_folders();
         let mut driven = self.driven.lock().unwrap_or_else(PoisonError::into_inner);
@@ -222,9 +164,9 @@ impl CaptureDriver {
             Driven::Closed => return,
         };
         let known: Vec<CallKey> = calls.keys().cloned().collect();
-        let mut wishes = match meet.wishes(&self.outbox, &self.switches, now) {
-            Ok(wishes) => wishes,
-            Err(_) => {
+        let mut wishes = meet
+            .wishes(&self.outbox, &self.switches, now)
+            .unwrap_or_else(|_| {
                 crate::log::warn(
                     "capture.meet_lines_unread",
                     "could not read the Meet lines, so every call's audio is held",
@@ -234,8 +176,7 @@ impl CaptureDriver {
                     .iter()
                     .map(|call_key| (call_key.clone(), CaptureWish::Hold))
                     .collect()
-            }
-        };
+            });
         if let Some((call_key, wish)) = self.huddle_wish() {
             wishes.insert(call_key, wish);
         }
@@ -268,16 +209,14 @@ impl CaptureDriver {
     /// huddle's session id on the server.
     fn huddle_wish(&self) -> Option<(CallKey, CaptureWish)> {
         let (huddle_id, wish) = self.huddle.capture_wish()?;
-        match CallKey::parse(huddle_id.as_str()) {
-            Ok(call_key) => Some((call_key, wish)),
-            Err(_) => {
-                crate::log::warn(
-                    "capture.call_key_invalid",
-                    "a huddle id is not a call key, so its audio is not recorded",
-                );
-                None
-            }
-        }
+        let Ok(call_key) = CallKey::parse(huddle_id.as_str()) else {
+            crate::log::warn(
+                "capture.call_key_invalid",
+                "a huddle id is not a call key, so its audio is not recorded",
+            );
+            return None;
+        };
+        Some((call_key, wish))
     }
 
     /// Sends one order and returns the state the call is in after it. This is the only place
@@ -307,16 +246,17 @@ impl CaptureDriver {
             CaptureOrder::Start | CaptureOrder::Resume => CallAudio::Refused,
             // A pause that fails must still stop the samples. A stop that fails too leaves the
             // call as it was, so the next reconcile sends the pause again.
-            CaptureOrder::Pause => match self.supervisor.stop(call_key) {
-                Ok(()) => CallAudio::Refused,
-                Err(_) => {
+            CaptureOrder::Pause => {
+                if self.supervisor.stop(call_key).is_ok() {
+                    CallAudio::Refused
+                } else {
                     crate::log::error(
                         "capture.pause_and_stop_failed",
                         "a paused call's audio could not be paused or stopped; trying again",
                     );
                     current
                 }
-            },
+            }
             // The supervisor holds no capture for the call after these two, so the call is
             // forgotten. After any other error it may still hold one: the call stays as it was
             // and the next reconcile sends the stop again.
@@ -327,56 +267,6 @@ impl CaptureDriver {
                     current
                 }
             }
-        }
-    }
-
-    fn take_report(&self, report: CaptureReport) {
-        match report {
-            CaptureReport::Started { .. } => tracing::info!("call audio capture started"),
-            CaptureReport::Stopped { call_key, folder } => {
-                // The reconcile holds this lock for a whole pass and forgets a call it stops,
-                // so a call still recording or held here was paused, not ended: its folder is
-                // not done. A refused call never records again, so its folder is done.
-                let audio = match &*self.driven.lock().unwrap_or_else(PoisonError::into_inner) {
-                    Driven::Driving { calls, .. } => {
-                        calls.get(&call_key).copied().unwrap_or(CallAudio::Absent)
-                    }
-                    // The quit stopped every call, so every folder is done.
-                    Driven::Closed => CallAudio::Absent,
-                };
-                match audio {
-                    CallAudio::Recording | CallAudio::Held => return,
-                    CallAudio::Absent | CallAudio::Refused => {}
-                }
-                self.enqueue(call_key, folder);
-            }
-            CaptureReport::StoppedEmpty { .. } => {
-                tracing::info!("call audio capture ended with no audio to transcribe");
-            }
-            CaptureReport::Failed { call_key } => {
-                crate::log::error(
-                    "capture.failed",
-                    "call audio capture failed after its restarts; the call has captions only",
-                );
-                match &mut *self.driven.lock().unwrap_or_else(PoisonError::into_inner) {
-                    Driven::Driving { calls, .. } => {
-                        calls.insert(call_key.clone(), CallAudio::Refused);
-                    }
-                    Driven::Closed => {}
-                }
-                // Frees the call key in the supervisor. The lock is not held: a stop can
-                // take 12 s, and a pause of another call must not wait for it.
-                if self.supervisor.stop(&call_key).is_err() {
-                    crate::log::warn(
-                        "capture.stop_after_failure_failed",
-                        "could not stop a failed call's capture",
-                    );
-                }
-            }
-            CaptureReport::BothStemsSilent { .. } => crate::log::warn(
-                "capture.both_stems_silent",
-                "both stems of a call are silent",
-            ),
         }
     }
 
@@ -406,60 +296,6 @@ impl CaptureDriver {
             }
         }
     }
-}
-
-async fn follow_reports(
-    driver: Arc<CaptureDriver>,
-    mut reports: tokio::sync::broadcast::Receiver<CaptureReport>,
-) {
-    loop {
-        match reports.recv().await {
-            Ok(report) => {
-                let taker = Arc::clone(&driver);
-                // The queue write is file I/O.
-                if tauri::async_runtime::spawn_blocking(move || taker.take_report(report))
-                    .await
-                    .is_err()
-                {
-                    crate::log::error("capture.report_panicked", "a capture report panicked");
-                }
-            }
-            Err(RecvError::Lagged(_)) => crate::log::error(
-                "capture.reports_lagged",
-                "capture reports were dropped; a stopped call may lack its transcription job",
-            ),
-            Err(RecvError::Closed) => return,
-        }
-    }
-}
-
-/// The call key of a call folder. `Supervisor::start` names the folder `{call_key}-{started_at}`
-/// with the start as `%Y%m%dT%H%M%SZ`. A call key may hold `-`, so the split is at the last one.
-fn call_key_of_folder(folder_name: &str) -> Option<CallKey> {
-    let (call_key, started_at) = folder_name.rsplit_once('-')?;
-    let is_start_time = started_at.len() == 16
-        && started_at
-            .bytes()
-            .enumerate()
-            .all(|(index, byte)| match index {
-                8 => byte == b'T',
-                15 => byte == b'Z',
-                _ => byte.is_ascii_digit(),
-            });
-    if !is_start_time {
-        return None;
-    }
-    CallKey::parse(call_key).ok()
-}
-
-fn has_wav_file(folder: &Path) -> bool {
-    std::fs::read_dir(folder).is_ok_and(|files| {
-        files.flatten().any(|file| {
-            file.path()
-                .extension()
-                .is_some_and(|extension| extension == "wav")
-        })
-    })
 }
 
 fn log_transition(from: CallAudio, to: CallAudio) {

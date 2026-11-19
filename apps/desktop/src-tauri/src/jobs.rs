@@ -173,25 +173,26 @@ impl JobHostProcess {
         let now = Instant::now();
         let event = match held.state {
             JobHost::Closed => return false,
-            JobHost::Due { .. } => match spawn(arguments) {
-                Ok(child) => {
+            JobHost::Due { .. } => {
+                if let Ok(child) = spawn(arguments) {
                     held.child = Some(child);
                     Some(JobHostEvent::Spawned { at: now })
-                }
-                Err(_) => {
+                } else {
                     crate::log::error("jobs.spawn_failed", "could not spawn the job host");
                     Some(JobHostEvent::SpawnFailed { at: now })
                 }
-            },
-            JobHost::Running { .. } => match held.child.as_mut().map(Child::try_wait) {
-                Some(Ok(None)) => None,
-                // A child that cannot be polled is treated as gone, so a new one starts.
-                Some(Ok(Some(_)) | Err(_)) | None => {
+            }
+            JobHost::Running { .. } => {
+                let is_running = matches!(held.child.as_mut().map(Child::try_wait), Some(Ok(None)));
+                if is_running {
+                    None
+                } else {
+                    // A child that cannot be polled is treated as gone, so a new one starts.
                     held.child = None;
                     crate::log::warn("jobs.host_exited", "the job host exited; starting it again");
                     Some(JobHostEvent::Exited { at: now })
                 }
-            },
+            }
             JobHost::Waiting { until, .. } => (now >= until).then_some(JobHostEvent::WaitEnded),
         };
         if let Some(event) = event {
