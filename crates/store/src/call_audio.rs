@@ -92,7 +92,11 @@ pub async fn put_line(
             ObservationWrite::Inserted(_),
             CallAudioLine::CaptureStarted { .. }
             | CallAudioLine::CaptureEnded { .. }
-            | CallAudioLine::TranscriptWindow { .. },
+            | CallAudioLine::TranscriptWindow { .. }
+            | CallAudioLine::MediaFinalized { .. }
+            | CallAudioLine::Diarization { .. }
+            | CallAudioLine::MediaArchived { .. }
+            | CallAudioLine::MediaPurged { .. },
         )
         | (ObservationWrite::Unchanged(_) | ObservationWrite::Conflict(_), _) => {
             TranscriptRerun::NotDue
@@ -121,7 +125,11 @@ pub async fn transcript_lines(store: &Store, call: CallId) -> Result<Vec<CallAud
             } => Some((*window_started_at, *stem, line)),
             CallAudioLine::CaptureStarted { .. }
             | CallAudioLine::CaptureEnded { .. }
-            | CallAudioLine::TranscriptsComplete { .. } => None,
+            | CallAudioLine::TranscriptsComplete { .. }
+            | CallAudioLine::MediaFinalized { .. }
+            | CallAudioLine::Diarization { .. }
+            | CallAudioLine::MediaArchived { .. }
+            | CallAudioLine::MediaPurged { .. } => None,
         })
         .collect();
     windows.sort_by_key(|(window_started_at, stem, _)| (*window_started_at, *stem));
@@ -142,7 +150,11 @@ pub async fn capture_started_at(store: &Store, call: CallId) -> Result<Option<Ti
             CallAudioLine::CaptureStarted { at, .. } => Some(at),
             CallAudioLine::CaptureEnded { .. }
             | CallAudioLine::TranscriptWindow { .. }
-            | CallAudioLine::TranscriptsComplete { .. } => None,
+            | CallAudioLine::TranscriptsComplete { .. }
+            | CallAudioLine::MediaFinalized { .. }
+            | CallAudioLine::Diarization { .. }
+            | CallAudioLine::MediaArchived { .. }
+            | CallAudioLine::MediaPurged { .. } => None,
         })
         .min())
 }
@@ -228,7 +240,11 @@ const fn said_at(line: &CallAudioLine) -> Timestamp {
     match line {
         CallAudioLine::CaptureStarted { at, .. }
         | CallAudioLine::CaptureEnded { at, .. }
-        | CallAudioLine::TranscriptsComplete { at, .. } => *at,
+        | CallAudioLine::TranscriptsComplete { at, .. }
+        | CallAudioLine::MediaFinalized { at, .. }
+        | CallAudioLine::Diarization { at, .. }
+        | CallAudioLine::MediaArchived { at, .. }
+        | CallAudioLine::MediaPurged { at, .. } => *at,
         CallAudioLine::TranscriptWindow {
             window_started_at, ..
         } => *window_started_at,
