@@ -184,8 +184,10 @@ impl CallAudioLine {
     /// UTC milliseconds: `window_started_at` of a transcript window and `at` of every other
     /// line. A Meet code names every call of a recurring meeting, so a window number would give
     /// two calls one id. A line written twice has one id only when its time is the same both
-    /// times: the writer of `TranscriptsComplete`, `MediaFinalized` and `Diarization` sets `at`
-    /// to the end of the capture's last sample, never to the time of writing.
+    /// times: the writer of `TranscriptsComplete` and of the four media lines sets `at` to the
+    /// end of the capture's last sample, never to the time of writing. The store also places a
+    /// line in a call by this time, so a later time would tie an archive or a purge of a
+    /// recurring meeting to the wrong call.
     #[must_use]
     pub fn external_id(&self) -> String {
         match self {

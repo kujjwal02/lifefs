@@ -42,7 +42,8 @@ fn checked_line(observation: &NewObservation) -> Result<CallAudioLine, ApiError>
             ErrorCode::InvalidParams,
             format!(
                 "body field `payload.{}` is not a call audio line. `payload.type` is one of \
-                 capture_started, capture_ended, transcript_window, transcripts_complete.",
+                 capture_started, capture_ended, transcript_window, transcripts_complete, \
+                 media_finalized, diarization, media_archived, media_purged.",
                 error.path()
             ),
         )
