@@ -15,16 +15,20 @@ description: Review a lifefs change against the project review guidelines (expli
    - `just check 2>&1 | tail -60`
    - `just arch-check 2>&1 | tail -30`
    If a recipe does not exist yet, say so in the report. Do not work around it.
-4. Review the diff against every section of the guidelines. Read the surrounding code for any
+4. Name the invariants the change touches (for example "no content is stored while paused", "a
+   call ends once"). For each one, list every code path that can break it across the whole
+   feature, not only the changed lines, and mark each path holds or breaks. A finding in the diff
+   means the same class of bug may exist elsewhere: search for it.
+5. Review the diff against every section of the guidelines. Read the surrounding code for any
    state type, `match`, SQL or boundary type the diff changes.
-5. If the diff touches `apps/desktop-ui`, `apps/extension`, `apps/docs-site` or `packages/ui`, run
-   `/impeccable audit <changed paths>` and fold its high and medium findings in.
-6. Check the per-feature rule: model elements, a flow view, a concept page.
-7. For module design, load the `codebase-design` skill and apply the deletion test to every new
+6. If the diff touches `apps/desktop`, `apps/extension`, `apps/docs-site` or `packages/ui`, run
+   `/impeccable audit <changed paths>` and fold all its findings in.
+7. Check the per-feature rule: model elements, a flow view, a concept page.
+8. For module design, load the `codebase-design` skill and apply the deletion test to every new
    module and trait in the diff.
-8. For a bug fix, check section 18: find the root cause in the commit message, then confirm the
+9. For a bug fix, check section 18: find the root cause in the commit message, then confirm the
    fix sits in the module that owns it. Treat any quick fix or hack as High, even when it works.
-9. Check `docs/production-readiness.md` for the feature: first run, settings instead of hard-coded
+10. Check `docs/production-readiness.md` for the feature: first run, settings instead of hard-coded
    values, scopes, export, uninstall, user-facing errors.
 
 ## What to hunt first
@@ -57,7 +61,10 @@ One line per finding, grouped High, Medium, Low:
 
 `[High] state-explicit: crates/core/src/call.rs:42 uses is_paused + ended_at; add Call::Paused.`
 
-- Report every High and Medium finding. Cap Low at 10.
+- Report every finding at every severity. Never cap the count, and never stop at the first few.
+  One complete review costs less than another round.
+- Before writing the report, make a second pass over each invariant table and each guideline
+  section, and look for what the first pass missed.
 - Name the guideline section, the file and line, and the fix.
-- End with the check commands run and the last lines of their output.
+- End with the invariant tables, then the check commands run and the last lines of their output.
 - No praise and no summary of the diff.
