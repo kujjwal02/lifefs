@@ -47,6 +47,11 @@ export const commands = {
 	outboxStatus: (options?: InvokeOptions) => __TAURI_INVOKE<OutboxStatus>("outbox_status", undefined, options),
 	/**  Sends every refused row again, for example after a server fix. Returns how many went back. */
 	requeueRejectedUploads: (options?: InvokeOptions) => __TAURI_INVOKE<number>("requeue_rejected_uploads", undefined, options),
+	/**
+	 *  The tray paused or resumed a source on the server: read the switches now, not at the next
+	 *  poll, so the host and the reader stop at once.
+	 */
+	refreshSourceSwitches: (options?: InvokeOptions) => __TAURI_INVOKE<void>("refresh_source_switches", undefined, options),
 };
 
 /** Events */

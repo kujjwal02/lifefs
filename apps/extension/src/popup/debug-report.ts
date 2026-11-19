@@ -30,7 +30,7 @@ function tabLines(view: PopupView): string[] {
         `tab: ${String(tab.tabId)}`,
         `session_id: ${status.session_id}`,
         `started: ${timeLabel(status.started_ms)}`,
-        `capture: ${status.is_stopped ? "stopped" : "on"}`,
+        `capture: ${status.capture}`,
         `captions: ${JSON.stringify(status.captions)}`,
         `lines: captions ${String(status.caption_lines)}, chat ${String(status.chat_lines)}, people ${String(status.people)}`,
         `caption_source: ${JSON.stringify(status.caption_source)}`,

@@ -87,9 +87,12 @@ and the drainer backs off from 1 s, doubling to 60 s. When the server is healthy
 the row's own: the row waits 1 s, doubling per failure to at most 5 min, and the rows behind it
 drain meanwhile. A paused drainer checks again every 60 s, and at once after Reconnect.
 
-The tray's Pause posts `POST /sources/{source}/pause` to the server. The app reads `GET /sources`
-every 10 s; while a source is paused, the drainer leaves its rows pending and sends them after
-Resume.
+Pause means nothing is recorded. The tray's Pause posts `POST /sources/{source}/pause` to the
+server, then calls `refresh_source_switches`, so the app reads `GET /sources` at once; it also
+reads it every 10 s for a change made elsewhere. The app writes the paused list into the outbox
+file. While `meet` is paused, the native host refuses new Meet events and tells each tab to
+pause. While a source is paused, the drainer leaves rows it already holds pending and sends them
+after Resume.
 
 `requeue_rejected_uploads` sends every rejected row again, for use from Settings or the inspector
 after a server fix. `outbox_status` returns the drainer's state and the pending and rejected
@@ -161,7 +164,7 @@ The data dir and the notes folder stay. Delete them by hand to remove every note
   huddle open before the restart gets a new id.
 - A huddle line the outbox refused after the huddle ended is lost if the app quits before the
   outbox takes it.
-- Pause holds Meet uploads but the extension still captures; the lines go up after Resume. A
-  Pause takes up to 10 s to reach the app.
+- A Meet call that ends while Meet is paused sends no `call_ended`; the server ends it on its idle
+  sweep after 5 min.
 - Debug builds read the device token from the file `LIFEFS_DEV_TOKEN_FILE` names, when set,
   because each unsigned build asks the Keychain for access again.

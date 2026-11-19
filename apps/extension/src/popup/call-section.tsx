@@ -14,8 +14,13 @@ export function sinceLabel(fromMs: number, nowMs: number): string {
 }
 
 function CaptureLine({ call, nowMs }: { readonly call: InCall; readonly nowMs: number }) {
-  if (call.is_stopped) {
-    return <Badge tone="neutral">Capture stopped</Badge>;
+  switch (call.capture) {
+    case "stopped":
+      return <Badge tone="neutral">Capture stopped</Badge>;
+    case "paused":
+      return <Badge tone="neutral">Meet paused in lifefs</Badge>;
+    case "capturing":
+      break;
   }
   const captions = call.captions;
   switch (captions.kind) {

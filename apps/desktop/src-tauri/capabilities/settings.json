@@ -15,6 +15,7 @@
     "allow-open-notes-folder",
     "allow-choose-notes-folder",
     "allow-outbox-status",
-    "allow-requeue-rejected-uploads"
+    "allow-requeue-rejected-uploads",
+    "allow-refresh-source-switches"
   ]
 }

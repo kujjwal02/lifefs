@@ -5,6 +5,7 @@
 
 mod entry;
 mod error;
+mod paused_sources;
 mod retry;
 mod schema;
 mod stop_requests;

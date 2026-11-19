@@ -31,6 +31,8 @@ export type SessionInput =
   | { readonly kind: "tabs_missing"; readonly tabIds: readonly number[] }
   | { readonly kind: "stop"; readonly tabId: number }
   | { readonly kind: "stop_session"; readonly sessionId: string }
+  | { readonly kind: "desktop_paused"; readonly sessionId: string }
+  | { readonly kind: "desktop_resumed"; readonly sessionId: string }
   | { readonly kind: "resume_recording"; readonly tabId: number };
 
 export interface Decision {
@@ -87,8 +89,8 @@ function onResume(outcome: Outcome, tabId: number, sessionId: string, nowMs: num
   schedulePendingEnds(outcome, nowMs);
   const attached = outcome.book.sessions[sessionId];
   if (attached?.phase === "attached") {
-    const isStopped = attached.recording.kind === "stopped";
-    outcome.effects.push({ kind: "recording_state", tabId, sessionId, isStopped });
+    const capture = attached.recording.kind;
+    outcome.effects.push({ kind: "recording_state", tabId, sessionId, capture });
   }
 }
 
@@ -153,7 +155,31 @@ function stopSession(outcome: Outcome, sessionId: string, nowMs: number) {
     ...session,
     recording: { kind: "stopped", stoppedAtMs: nowMs },
   });
-  outcome.effects.push({ kind: "recording_changed", tabId, sessionId, isStopped: true });
+  outcome.effects.push({ kind: "recording_changed", tabId, sessionId, capture: "stopped" });
+}
+
+// The desktop's Pause holds a capturing session until its Resume. A stopped session stays
+// stopped: its own Resume window still runs.
+function desktopPaused(outcome: Outcome, sessionId: string) {
+  const session = outcome.book.sessions[sessionId];
+  if (session?.phase !== "attached" || session.recording.kind !== "capturing") return;
+  outcome.book = withSession(outcome.book, sessionId, {
+    ...session,
+    recording: { kind: "paused" },
+  });
+  const tabId = session.tabId;
+  outcome.effects.push({ kind: "recording_changed", tabId, sessionId, capture: "paused" });
+}
+
+function desktopResumed(outcome: Outcome, sessionId: string) {
+  const session = outcome.book.sessions[sessionId];
+  if (session?.phase !== "attached" || session.recording.kind !== "paused") return;
+  outcome.book = withSession(outcome.book, sessionId, {
+    ...session,
+    recording: { kind: "capturing" },
+  });
+  const tabId = session.tabId;
+  outcome.effects.push({ kind: "recording_changed", tabId, sessionId, capture: "capturing" });
 }
 
 // Resume within the window continues the session. Later, the stopped session ends and the tab
@@ -172,7 +198,7 @@ function onResumeRecording(outcome: Outcome, tabId: number, nowMs: number) {
     ...session,
     recording: { kind: "capturing" },
   });
-  outcome.effects.push({ kind: "recording_changed", tabId, sessionId, isStopped: false });
+  outcome.effects.push({ kind: "recording_changed", tabId, sessionId, capture: "capturing" });
 }
 
 function apply(outcome: Outcome, input: SessionInput, nowMs: number): void {
@@ -205,6 +231,12 @@ function apply(outcome: Outcome, input: SessionInput, nowMs: number): void {
       return;
     case "stop_session":
       stopSession(outcome, input.sessionId, nowMs);
+      return;
+    case "desktop_paused":
+      desktopPaused(outcome, input.sessionId);
+      return;
+    case "desktop_resumed":
+      desktopResumed(outcome, input.sessionId);
       return;
     case "resume_recording":
       onResumeRecording(outcome, input.tabId, nowMs);

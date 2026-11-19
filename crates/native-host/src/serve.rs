@@ -4,6 +4,7 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::Duration;
 
 use jiff::Timestamp;
+use lifefs_core::SourceKind;
 use lifefs_outbox::{Outbox, OutboxError};
 
 use crate::event::observation_of;
@@ -40,6 +41,8 @@ struct Port {
     /// Sessions this host saw in `hello` or in an event. A second Chrome profile runs a second
     /// host on the same outbox, and it must not take this host's stop requests.
     held_sessions: Vec<String>,
+    /// Held sessions told `paused` and not yet told `recording`.
+    paused_sessions: Vec<String>,
 }
 
 impl Port {
@@ -54,8 +57,9 @@ impl Port {
 /// event is acked only after `enqueue` returned `Ok`. A frame that is not JSON ends the port: the
 /// extension never writes one. A known frame that does not decode is skipped, and an event is
 /// answered `rejected`, so it cannot block the frames behind it. Once the extension has said
-/// hello, the host also sends a `call_status` for each stop request of a session it holds,
-/// checked every second.
+/// hello, the host also sends a `call_status` for each stop request of a session it holds, and
+/// `paused` or `recording` when the user pauses or resumes the Meet source, checked every second.
+/// While Meet is paused, every event is answered `rejected` with reason `paused` and not stored.
 ///
 /// A thread reads the port, so a stop request goes out while the extension is silent. It ends
 /// with the process, which is the host's whole life.
@@ -84,6 +88,7 @@ pub fn serve<R: Read + Send + 'static, W: Write>(
     let mut port = Port {
         is_welcomed: false,
         held_sessions: Vec::new(),
+        paused_sessions: Vec::new(),
     };
     loop {
         match incoming.recv_timeout(STOP_POLL) {
@@ -97,6 +102,7 @@ pub fn serve<R: Read + Send + 'static, W: Write>(
             }
             Err(RecvTimeoutError::Timeout) if port.is_welcomed => {
                 relay_stops(to_extension, outbox, &port.held_sessions)?;
+                relay_pause(to_extension, outbox, &mut port)?;
             }
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return Ok(()),
@@ -118,6 +124,36 @@ fn relay_stops<W: Write>(
         };
         send(to_extension, &status)?;
         outbox.forget_stop_request(&request)?;
+    }
+    Ok(())
+}
+
+/// Tells each held session that the Meet source is paused, and each paused one when it resumes.
+fn relay_pause<W: Write>(
+    to_extension: &mut W,
+    outbox: &Outbox,
+    port: &mut Port,
+) -> Result<(), HostError> {
+    if outbox.is_source_paused(SourceKind::Meet)? {
+        for session_id in &port.held_sessions {
+            if port.paused_sessions.contains(session_id) {
+                continue;
+            }
+            let status = HostMessage::CallStatus {
+                session_id: session_id.clone(),
+                state: CallStatusState::Paused,
+            };
+            send(to_extension, &status)?;
+            port.paused_sessions.push(session_id.clone());
+        }
+        return Ok(());
+    }
+    while let Some(session_id) = port.paused_sessions.pop() {
+        let status = HostMessage::CallStatus {
+            session_id,
+            state: CallStatusState::Recording,
+        };
+        send(to_extension, &status)?;
     }
     Ok(())
 }
@@ -161,6 +197,19 @@ fn answer(
         ExtensionMessage::GetAppearance => HostMessage::Appearance {
             appearance: read_appearance(data_dir),
         },
+        ExtensionMessage::Event {
+            seq,
+            session_id,
+            event: _,
+        } if outbox.is_source_paused(SourceKind::Meet)? => {
+            // Nothing is recorded while paused. The next poll tells the tab to pause.
+            port.hold(&session_id);
+            HostMessage::Rejected {
+                session_id,
+                seq,
+                reason: "paused".to_owned(),
+            }
+        }
         ExtensionMessage::Event {
             seq,
             session_id,

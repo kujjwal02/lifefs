@@ -24,14 +24,14 @@ async function runEffect(context: WorkerContext, effect: Effect): Promise<void> 
       context.tabs.tell(effect.tabId, {
         type: "recording_state",
         session_id: effect.sessionId,
-        is_stopped: effect.isStopped,
+        capture: effect.capture,
       });
       return;
     case "recording_changed":
       context.tabs.tell(effect.tabId, {
         type: "recording_changed",
         session_id: effect.sessionId,
-        is_stopped: effect.isStopped,
+        capture: effect.capture,
       });
       return;
     case "set_discardable":

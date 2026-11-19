@@ -36,4 +36,6 @@ Every other pair is an `InvalidTransition` error and changes nothing.
   `stop_requests_for(held sessions)` and calls `forget_stop_request` only after it wrote the frame,
   so a failed write loses no stop and a second Chrome profile's host never takes another's. The
   newest 100 requests are kept.
+- Paused sources: the desktop writes the whole list with `set_paused_sources`; a host asks
+  `is_source_paused(meet)`. `claim_batch` skips the rows of the sources it is given as held.
 - Sent and rejected rows stay. The file is a ledger of what left the machine.

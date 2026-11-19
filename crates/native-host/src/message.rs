@@ -87,10 +87,13 @@ pub enum HostMessage {
     },
 }
 
-/// What the desktop says about a session's capture.
+/// What the desktop says about a session's capture. `paused` holds every Meet session while the
+/// user has paused the Meet source; `recording` ends that hold.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export)]
 pub enum CallStatusState {
     Stopped,
+    Paused,
+    Recording,
 }

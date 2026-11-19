@@ -22,6 +22,7 @@ const COMMANDS: &[&str] = &[
     "request_huddle_stop",
     "outbox_status",
     "requeue_rejected_uploads",
+    "refresh_source_switches",
 ];
 
 fn main() {

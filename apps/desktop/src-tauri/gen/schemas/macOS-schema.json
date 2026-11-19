@@ -543,6 +543,12 @@
           "markdownDescription": "Enables the reconnect_server command without any pre-configured scope."
         },
         {
+          "description": "Enables the refresh_source_switches command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-refresh-source-switches",
+          "markdownDescription": "Enables the refresh_source_switches command without any pre-configured scope."
+        },
+        {
           "description": "Enables the request_huddle_stop command without any pre-configured scope.",
           "type": "string",
           "const": "allow-request-huddle-stop",
@@ -649,6 +655,12 @@
           "type": "string",
           "const": "deny-reconnect-server",
           "markdownDescription": "Denies the reconnect_server command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the refresh_source_switches command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-refresh-source-switches",
+          "markdownDescription": "Denies the refresh_source_switches command without any pre-configured scope."
         },
         {
           "description": "Denies the request_huddle_stop command without any pre-configured scope.",
