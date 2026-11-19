@@ -1,7 +1,7 @@
 //! What one source line says about its call, and what a line may do to a call that has ended.
 //! The call book routes lines by these; `step` stays a function of events alone.
 
-use super::{CallSignal, SourceEndReason};
+use super::{CallEndReason, CallSignal, SourceEndReason};
 
 /// What one source line says about its call. The server reads it from the body.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -28,9 +28,10 @@ pub enum CallLine {
     Unrecognised,
 }
 
-/// A line kind by what it may do to a call that has ended. Only `Speech`, `SessionStart` and
-/// `Resume` reopen an ended call or open a new one; a `Signal` joins the ended call's record
-/// and nothing more.
+/// A line kind by what it may do to a call that has ended. `Speech`, `SessionStart` and `Resume`
+/// reopen an ended call or open a new one. `Alive` rejoins a call that ended in a drop, since its
+/// session is still in the meeting. An `End` settles a drop end. A `Signal` joins the ended
+/// call's record and nothing more.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LineClass {
     /// A caption, roster or chat line: the meeting goes on, and the line carries its content.
@@ -40,12 +41,33 @@ pub enum LineClass {
     SessionStart,
     /// The user resumed recording. After a Stop, only this opens a new call.
     Resume,
-    /// A heartbeat, health, pause, Stop or end line, or a kind this build does not know. It says
-    /// the source is alive or what it did, never that the meeting goes on.
+    /// A heartbeat or health line: the session is still in the meeting. After a drop end, such as
+    /// an idle guess made while the desktop was away, it rejoins the call.
+    Alive,
+    /// A source end or a Stop: it ends the call, or settles a drop end to its own reason.
+    End,
+    /// A pause line, or a kind this build does not know. It says what the source did, never that
+    /// the meeting goes on.
     Signal,
 }
 
 impl CallLine {
+    /// The end a session reports with this line: a source end or a Stop. `None` for every other
+    /// line, which agrees with [`LineClass::End`].
+    #[must_use]
+    pub fn session_end_reason(&self) -> Option<CallEndReason> {
+        match self {
+            CallLine::SourceEnded(reason) => Some((*reason).into()),
+            CallLine::UserStopped => Some(CallEndReason::UserStopped),
+            CallLine::Opened { .. }
+            | CallLine::Heard(_)
+            | CallLine::Titled { .. }
+            | CallLine::PauseRequested
+            | CallLine::ResumeRequested
+            | CallLine::Unrecognised => None,
+        }
+    }
+
     #[must_use]
     pub const fn class(&self) -> LineClass {
         match self {
@@ -53,11 +75,9 @@ impl CallLine {
             | CallLine::Titled { .. } => LineClass::Speech,
             CallLine::Opened { .. } => LineClass::SessionStart,
             CallLine::ResumeRequested => LineClass::Resume,
-            CallLine::Heard(CallSignal::Health | CallSignal::Heartbeat)
-            | CallLine::PauseRequested
-            | CallLine::SourceEnded(_)
-            | CallLine::UserStopped
-            | CallLine::Unrecognised => LineClass::Signal,
+            CallLine::Heard(CallSignal::Health | CallSignal::Heartbeat) => LineClass::Alive,
+            CallLine::SourceEnded(_) | CallLine::UserStopped => LineClass::End,
+            CallLine::PauseRequested | CallLine::Unrecognised => LineClass::Signal,
         }
     }
 }

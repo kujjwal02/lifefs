@@ -5,21 +5,29 @@
 //!   it may do: only speech, a session start or a resume reopens an ended call.
 //!   - Said before a source end or a Stop, it joins that call's input. Only speech queues a new
 //!     revision. An idle end has no "before": a backlog upload carries old times by nature.
-//!   - A `Signal` line (heartbeat, health, pause, Stop, end, unknown) joins the call's record
-//!     only, after any end reason.
+//!   - An `End` line (a source end, a Stop) settles a drop end to its more precise reason, by
+//!     capture time (core's `step`); otherwise it joins the record only.
+//!   - An `Alive` line (heartbeat, health) rejoins a call that ended in a drop: an `idle` end at
+//!     any time, since the server guessed it while lines waited elsewhere; a `page_unload` end only
+//!     when said after it.
+//!   - A `Signal` line (pause, unknown) joins the call's record only, after any end reason.
 //!   - After a deliberate end (decision 55), only a resume opens a new call. Speech joins the
 //!     ended call's record: the tab had not yet heard about the end.
 //!   - After a drop, the line rejoins the call when `step` allows it (within the rejoin window), or
 //!     opens a new call and moves the session there. So no stored speech is left outside a call.
 //! - An unlinked session's `Opened` line joins the newest call with its meeting key while that
-//!   call is open, such as a second tab on a meeting, paused or not. Otherwise it rejoins a call
+//!   call is open and heard within the idle limit of the start, such as a second tab on a
+//!   meeting, paused or not. A call silent for longer ends `idle` at its last line first. Otherwise it rejoins a call
 //!   that ended in a drop, within the rejoin window, and opens a new call when `step` refuses the rejoin.
 //! - An unlinked session whose first stored line is not `Opened` opens a call keyed by the
 //!   session itself, since the line carries no meeting key. It stays that titleless call: the
 //!   outbox uploads a session's lines in order, so this happens only when the `Opened` line
 //!   never reached the server.
-//! - A session's end ends its call only when no other session of the call is attached and heard
-//!   of lately: two tabs on one meeting share a call.
+//! - Every session end is stored with its capture time. A session's end ends its call only when
+//!   no other session holds it at that time (`sessions::has_other_live_session`), and then with
+//!   the newest stored session end: two tabs on one meeting share a call, and a tab that died
+//!   unseen does not turn the last tab's `left` into a drop. An idle end settles to the newest
+//!   stored session end at once.
 
 use jiff::Timestamp;
 use lifefs_core::{
@@ -30,7 +38,7 @@ use sqlx::PgConnection;
 
 use super::row::{self, CallRow};
 use super::sessions::UseInNote;
-use super::{CallIntake, end, sessions};
+use super::{CallIntake, end, sessions, settle};
 use crate::{NewObservation, Result};
 
 /// One stored line on its way to a call.
@@ -119,26 +127,38 @@ async fn late_line(
     let class = intake.line.class();
     // Said before the tab left or the user stopped, uploaded after: the call's note needs it.
     // An idle end has no such edge, since a backlog upload carries old times by nature.
-    if intake.at <= ended_at && reason != CallEndReason::Idle {
-        add_line(connection, arrival, ended, UseInNote::Yes).await?;
-        retitle(connection, arrival, ended).await?;
-        return match class {
-            LineClass::Speech => end::queue_first_job(connection, ended, arrival.version).await,
-            // No content: a new revision would only rerun the transcript step on the same text.
-            LineClass::SessionStart | LineClass::Resume | LineClass::Signal => Ok(()),
-        };
-    }
-    // Says nothing about the meeting going on, so it never reopens a call.
-    if class == LineClass::Signal {
-        return add_line(connection, arrival, ended, UseInNote::No).await;
+    let use_in_note = if intake.at <= ended_at && reason != CallEndReason::Idle {
+        UseInNote::Yes
+    } else {
+        UseInNote::No
+    };
+    let current = Call::Ended { reason, ended_at };
+    match (class, use_in_note) {
+        (LineClass::End, UseInNote::Yes | UseInNote::No) => {
+            add_line(connection, arrival, ended, use_in_note).await?;
+            return settle::settle_end(connection, arrival, ended, current).await;
+        }
+        (LineClass::Signal, UseInNote::Yes | UseInNote::No) => {
+            return add_line(connection, arrival, ended, use_in_note).await;
+        }
+        (
+            LineClass::Speech | LineClass::SessionStart | LineClass::Resume | LineClass::Alive,
+            UseInNote::Yes,
+        ) => return said_before_end(connection, arrival, ended).await,
+        (
+            LineClass::Speech | LineClass::SessionStart | LineClass::Resume | LineClass::Alive,
+            UseInNote::No,
+        ) => {}
     }
     // The tab keeps capturing until it hears about a Stop, and a deliberate end is final, so lines
     // said after one are not part of the call. Only a resume, or a new session, starts a new call.
-    let is_content_line = matches!(class, LineClass::Speech | LineClass::SessionStart);
+    let is_content_line = matches!(
+        class,
+        LineClass::Speech | LineClass::SessionStart | LineClass::Alive
+    );
     if is_content_line && reason.end_kind() == EndKind::Deliberate {
         return add_line(connection, arrival, ended, UseInNote::No).await;
     }
-    let current = Call::Ended { reason, ended_at };
     let rejoin = CallEvent::Rejoined { at: intake.at };
     let rejoined = row::apply(
         connection,
@@ -153,13 +173,47 @@ async fn late_line(
     if let Ok(reopened) = rejoined {
         return step_line(connection, arrival, ended, reopened).await;
     }
+    // A session's heartbeat past the rejoin window says nothing new; only speech, a start or a
+    // resume opens a new call.
+    if class == LineClass::Alive {
+        return add_line(connection, arrival, ended, UseInNote::No).await;
+    }
+    open_after(connection, arrival, ended).await
+}
+
+/// A late line said before the call's end joins its input; speech opens the next revision.
+async fn said_before_end(
+    connection: &mut PgConnection,
+    arrival: &Arrival<'_>,
+    ended: &CallRow,
+) -> Result<()> {
+    add_line(connection, arrival, ended, UseInNote::Yes).await?;
+    retitle(connection, arrival, ended).await?;
+    match arrival.intake.line.class() {
+        LineClass::Speech => end::queue_first_job(connection, ended, arrival.version).await,
+        // No content: a new revision would only rerun the transcript step on the same text.
+        LineClass::SessionStart
+        | LineClass::Resume
+        | LineClass::Alive
+        | LineClass::End
+        | LineClass::Signal => Ok(()),
+    }
+}
+
+/// A line that goes on after `ended` and may not rejoin it: a new call with the same key, and
+/// the session moves there.
+async fn open_after(
+    connection: &mut PgConnection,
+    arrival: &Arrival<'_>,
+    ended: &CallRow,
+) -> Result<()> {
     let new = arrival.new;
     let opened = row::insert(
         connection,
         new.source_kind,
         &ended.meeting_key,
         ended.title.as_deref(),
-        intake.at,
+        arrival.intake.at,
     )
     .await?;
     sessions::relink(
@@ -213,12 +267,28 @@ async fn join_or_open(
         let current = latest.call()?;
         // An open call is alive: its sessions' heartbeats reach the server through a pause, and
         // the idle sweep ends one whose sessions died.
-        match current {
+        // A call silent for the idle limit before this start lost its sessions unseen (the Mac
+        // shut down mid call); core ends it at its last line, and the start may rejoin it below.
+        let current = match current {
             Call::Detected { .. } | Call::Recording { .. } | Call::Paused { .. } => {
-                return Ok((latest, current));
+                let silence = CallEvent::SessionStartedAfterSilence { at: intake.at };
+                let stale = row::apply(
+                    connection,
+                    &latest,
+                    &current,
+                    &silence,
+                    Some(arrival.observation),
+                    arrival.version,
+                    arrival.limits,
+                )
+                .await?;
+                match stale {
+                    Ok(ended) => ended,
+                    Err(_heard_lately) => return Ok((latest, current)),
+                }
             }
-            Call::Ended { .. } => {}
-        }
+            ended @ Call::Ended { .. } => ended,
+        };
         let rejoin = CallEvent::Rejoined { at: intake.at };
         let rejoined = row::apply(
             connection,
@@ -267,39 +337,14 @@ async fn events_for(
         },
         CallLine::PauseRequested => CallEvent::PauseRequested { at },
         CallLine::ResumeRequested => CallEvent::ResumeRequested { at },
-        CallLine::SourceEnded(reason) => {
-            if is_held_by_other_session(connection, arrival, call_row).await? {
-                return Ok(Vec::new());
-            }
-            CallEvent::SourceEnded {
-                reason: *reason,
-                at,
-            }
-        }
         // A popup Stop ends the call only when no other tab holds it, like a tab's own end.
-        CallLine::UserStopped => {
-            if is_held_by_other_session(connection, arrival, call_row).await? {
+        CallLine::SourceEnded(_) | CallLine::UserStopped => {
+            let Some(reason) = arrival.intake.line.session_end_reason() else {
                 return Ok(Vec::new());
-            }
-            CallEvent::UserStopped { at }
+            };
+            return settle::session_end(connection, arrival, call_row, reason).await;
         }
         CallLine::Unrecognised => return Ok(Vec::new()),
     };
     Ok(vec![event])
-}
-
-async fn is_held_by_other_session(
-    connection: &mut PgConnection,
-    arrival: &Arrival<'_>,
-    call_row: &CallRow,
-) -> Result<bool> {
-    let new = arrival.new;
-    sessions::has_other_live_session(
-        connection,
-        call_row.call_id(),
-        new.source_kind,
-        &new.stream_key,
-        arrival.limits.idle_timeout(),
-    )
-    .await
 }

@@ -38,6 +38,13 @@ pub const CALL_TRANSITIONS: &[CallTransitionRule] = &[
     // end reasons: `step` refuses this move after a `user_stopped` end, and the next join
     // starts a new call.
     rule(S::Ended, E::Rejoined, S::Detected),
+    // A drop end settles to a more precise reason that arrives later; `step` refuses it after a
+    // deliberate end, and for a reason that knows no more.
+    rule(S::Ended, E::SourceEnded, S::Ended),
+    rule(S::Ended, E::UserStopped, S::Ended),
+    rule(S::Detected, E::SessionStartedAfterSilence, S::Ended),
+    rule(S::Recording, E::SessionStartedAfterSilence, S::Ended),
+    rule(S::Paused, E::SessionStartedAfterSilence, S::Ended),
 ];
 
 /// Whether the table holds the move.

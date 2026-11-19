@@ -17,7 +17,7 @@ mod transcript;
 pub use call::{
     CALL_TRANSITIONS, Call, CallEndReason, CallEvent, CallEventKind, CallLimits, CallLine,
     CallRejection, CallSignal, CallState, CallTransitionError, CallTransitionRule, EndKind,
-    LineClass, LineIntake, SourceEndReason,
+    EndPrecision, LineClass, LineIntake, SourceEndReason, latest_session_end,
 };
 pub use closed_set::{ClosedSet, UnknownVariant, VariantArray};
 pub use connection::{

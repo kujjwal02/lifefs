@@ -11,6 +11,7 @@ mod end;
 pub(crate) mod read;
 mod row;
 mod sessions;
+mod settle;
 
 use jiff::Timestamp;
 use lifefs_core::{
@@ -174,8 +175,19 @@ impl Store {
             .await?;
             // A refusal is a call heard lately, or an intake opened lately (a recovery); the call
             // stays as it is.
-            if let Ok(Call::Ended { .. }) = moved {
+            if let (Ok(ended @ Call::Ended { .. }), Some(last_heard_at)) =
+                (moved, current.last_heard_at())
+            {
                 ended_count += 1;
+                settle::settle_idle_end(
+                    &mut transaction,
+                    &open.row,
+                    last_heard_at,
+                    &ended,
+                    version,
+                    self.call_limits,
+                )
+                .await?;
             }
         }
         transaction.commit().await?;
