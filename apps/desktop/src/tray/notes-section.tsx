@@ -7,17 +7,26 @@ import { RECENT_NOTE_LIMIT, useRecentNotes, useRetryJob } from "../server/querie
 import type { RecentNote } from "../server/schema";
 import { TrayQuiet, TrayReadError, TraySection, TraySkeleton } from "./parts";
 
-function RetryButton({ jobId, title }: { readonly jobId: string; readonly title: string }) {
+function RetryButton({
+  jobId,
+  title,
+  noteTitle,
+}: {
+  readonly jobId: string;
+  readonly title: string;
+  readonly noteTitle: string;
+}) {
   const retry = useRetryJob();
   return (
     <button
       type="button"
       disabled={retry.isPending}
+      aria-label={retry.isPending ? `Retrying ${noteTitle}` : `Retry ${noteTitle}`}
       title={retry.isError ? failureMessage(retry.error) : title}
       onClick={() => {
         retry.mutate(jobId);
       }}
-      className="h-5.5 rounded-sm px-1.5 text-caption font-medium text-accent hover:bg-accent-soft disabled:opacity-50"
+      className="min-h-6 min-w-6 rounded-sm px-1.5 text-caption font-medium text-accent hover:bg-accent-soft disabled:opacity-50"
     >
       {retry.isPending ? "Retrying…" : "Retry"}
     </button>
@@ -36,7 +45,11 @@ function NoteStatus({ note }: { readonly note: RecentNote }) {
       return (
         <span className="flex items-center gap-1">
           <Badge tone="danger">Summary failed</Badge>
-          <RetryButton jobId={note.note.job_id} title="Write the summary again" />
+          <RetryButton
+            jobId={note.note.job_id}
+            title="Write the summary again"
+            noteTitle={note.title}
+          />
         </span>
       );
     case "note_failed":
@@ -46,7 +59,11 @@ function NoteStatus({ note }: { readonly note: RecentNote }) {
           <span aria-hidden="true" className="text-caption text-muted">
             ·
           </span>
-          <RetryButton jobId={note.note.job_id} title="Run the failed step again" />
+          <RetryButton
+            jobId={note.note.job_id}
+            title="Run the failed step again"
+            noteTitle={note.title}
+          />
         </span>
       );
   }
@@ -77,7 +94,7 @@ function NoteRow({ note, isFocused }: { readonly note: RecentNote; readonly isFo
         isFocused && "bg-accent-soft",
       )}
     >
-      <div className="flex min-h-7 items-center justify-between gap-3">
+      <div className="flex min-h-8 items-center justify-between gap-3">
         {path === null ? (
           name
         ) : (
@@ -87,7 +104,7 @@ function NoteRow({ note, isFocused }: { readonly note: RecentNote; readonly isFo
             onClick={() => {
               open.mutate(path);
             }}
-            className="flex min-w-0 flex-1 rounded-xs hover:underline"
+            className="flex min-h-8 min-w-0 flex-1 items-center rounded-xs hover:underline"
           >
             {name}
           </button>
