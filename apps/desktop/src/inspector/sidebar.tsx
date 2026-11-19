@@ -2,6 +2,7 @@ import { Badge, cn } from "@lifefs/ui";
 import { IconActivity, IconListDetails } from "@tabler/icons-react";
 import type { ReactNode } from "react";
 import type { InspectorCall, JobState, JobView } from "../server/inspector-schema";
+import { istHourMinute } from "../format";
 import { callLook, jobStateWord } from "./labels";
 
 export type Selection =
@@ -85,7 +86,10 @@ function CallItems({
           {call.title ?? `${call.source} call`}
           <span className="font-normal text-muted"> · {call.source}</span>
         </span>
-        {call.status.state === "ended" ? null : <Badge tone={look.tone}>{look.word}</Badge>}
+        <span className="font-mono text-caption font-normal tabular-nums">
+          {istHourMinute(call.started_at)}
+        </span>
+        <Badge tone={look.tone}>{look.word}</Badge>
       </Item>
     );
   });
@@ -144,7 +148,9 @@ export function Sidebar({
       className="flex w-60 shrink-0 flex-col overflow-y-auto border-r border-line bg-subtle/60 px-2 pb-3"
     >
       <Heading>Calls</Heading>
-      <CallItems calls={calls} selection={selection} onSelect={onSelect} />
+      <div className="flex max-h-64 flex-col overflow-y-auto" role="group" aria-label="Calls">
+        <CallItems calls={calls} selection={selection} onSelect={onSelect} />
+      </div>
       <Heading>Jobs</Heading>
       <JobItems jobs={jobs} selection={selection} onSelect={onSelect} />
       <Heading>Events</Heading>

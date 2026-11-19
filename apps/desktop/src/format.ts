@@ -11,6 +11,11 @@ export function istClock(utc: string): string {
   return `${clock.format(new Date(utc))} IST`;
 }
 
+/** "15:40", the IST clock without the zone label, for dense rows. */
+export function istHourMinute(utc: string): string {
+  return clock.format(new Date(utc));
+}
+
 /** "23 min" or "1 h 05 min" since `utc`. */
 export function elapsed(utc: string, nowMs: number): string {
   const minutes = Math.max(0, Math.floor((nowMs - Date.parse(utc)) / 60_000));
