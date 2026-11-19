@@ -153,6 +153,8 @@ capture-protocol = { package = "lifefs-capture-protocol", path = "crates/capture
 stem-timing = { package = "lifefs-stem-timing", path = "crates/stem-timing" }
 stem-writer = { package = "lifefs-stem-writer", path = "crates/stem-writer" }
 
+video-capture = { package = "lifefs-video-capture", path = "crates/video-capture" }
+
 [workspace.lints.rust]
 unsafe_code = "forbid"
 
