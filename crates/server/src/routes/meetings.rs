@@ -6,7 +6,7 @@ use axum::extract::rejection::{PathRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use jiff::Timestamp;
-use lifefs_core::{CallMedia, MeetingId, SourceKind};
+use lifefs_core::{CallId, CallMedia, MeetingId, SourceKind};
 use lifefs_store::{
     MeetingDeletion, MeetingListQuery, MeetingMedia, MeetingSummary, MeetingTitleSource,
     TranscriptLine,
@@ -92,6 +92,10 @@ pub struct MeetingSummaryView {
     pub line_count: Option<u32>,
     /// The newest stored note revision, absent when the note has none.
     pub note_revision: Option<u32>,
+    /// Start plus duration. Absent until a transcript exists.
+    pub ended_at: Option<Timestamp>,
+    pub attendees: Vec<String>,
+    pub media: MediaStateView,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -110,6 +114,9 @@ pub struct MeetingDetailView {
     /// Absent when the meeting has no note yet.
     pub note: Option<NoteView>,
     pub media: MediaStateView,
+    /// The call a captured meeting came from. Absent for an imported meeting.
+    #[schema(value_type = Option<String>, format = Uuid)]
+    pub call_id: Option<CallId>,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -238,20 +245,19 @@ pub async fn get_meeting(
         .map_err(library_failure)?
         .ok_or_else(no_such_meeting)?;
     let note = notes::current_note(&app, meeting, detail.note_path.as_deref()).await?;
-    let ended_at = detail.summary.duration_ms.and_then(|duration_ms| {
-        let duration = jiff::SignedDuration::from_millis(i64::try_from(duration_ms).ok()?);
-        detail.summary.started_at.checked_add(duration).ok()
-    });
+    let call_id = detail.summary.call;
+    // A note seeded by this request has a revision the summary read before it.
+    let meeting = MeetingSummaryView {
+        note_revision: note.as_ref().map(|note| note.revision),
+        ..summary_view(detail.summary)
+    };
     Ok(Json(MeetingDetailView {
-        // A note seeded by this request has a revision the summary read before it.
-        meeting: MeetingSummaryView {
-            note_revision: note.as_ref().map(|note| note.revision),
-            ..summary_view(detail.summary)
-        },
-        ended_at,
-        attendees: detail.attendee_names,
+        ended_at: meeting.ended_at,
+        attendees: meeting.attendees.clone(),
         note: note.map(notes::note_view),
-        media: media_view(detail.media),
+        media: meeting.media,
+        call_id,
+        meeting,
     }))
 }
 
@@ -332,6 +338,10 @@ pub async fn delete_meeting(
 }
 
 fn summary_view(summary: MeetingSummary) -> MeetingSummaryView {
+    let ended_at = summary.duration_ms.and_then(|duration_ms| {
+        let duration = jiff::SignedDuration::from_millis(i64::try_from(duration_ms).ok()?);
+        summary.started_at.checked_add(duration).ok()
+    });
     MeetingSummaryView {
         meeting_id: summary.id,
         source: summary.source_kind,
@@ -345,6 +355,9 @@ fn summary_view(summary: MeetingSummary) -> MeetingSummaryView {
         duration_ms: summary.duration_ms,
         line_count: summary.segment_count,
         note_revision: summary.note_revision,
+        ended_at,
+        attendees: summary.attendee_names,
+        media: media_view(summary.media),
     }
 }
 

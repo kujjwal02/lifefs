@@ -1,8 +1,10 @@
 //! The meeting library: the list, one meeting, its transcript pages and its deletion. Every read
 //! hides a deleted meeting.
 
+use std::collections::BTreeMap;
+
 use jiff::Timestamp;
-use lifefs_core::{CallMedia, MeetingId, Segment, SourceKind};
+use lifefs_core::{CallId, CallMedia, MeetingId, Segment, SourceKind};
 use sqlx::postgres::PgRow;
 use sqlx::{PgConnection, Row};
 use time::OffsetDateTime;
@@ -63,6 +65,11 @@ pub struct MeetingSummary {
     pub segment_count: Option<u32>,
     /// The newest note revision, `None` when the note has none stored.
     pub note_revision: Option<u32>,
+    /// The call a captured meeting came from. `None` for an imported meeting.
+    pub call: Option<CallId>,
+    /// Names the call app showed, then calendar invitees it did not show.
+    pub attendee_names: Vec<String>,
+    pub media: MeetingMedia,
 }
 
 #[derive(Debug, Clone)]
@@ -75,10 +82,11 @@ pub struct MeetingListPage {
 #[derive(Debug, Clone)]
 pub struct MeetingDetail {
     pub summary: MeetingSummary,
-    /// Names the call app showed, then calendar invitees it did not show.
+    /// The same names as `summary.attendee_names`.
     pub attendee_names: Vec<String>,
     /// The note file lifefs wrote, when one exists.
     pub note_path: Option<String>,
+    /// The same state as `summary.media`.
     pub media: MeetingMedia,
 }
 
@@ -115,7 +123,20 @@ macro_rules! summary_select {
             "SELECT m.id, m.source_kind, m.title, m.title_source, m.started_at, m.stream_key,
                     t.duration_ms, t.segment_count,
                     (SELECT max(r.revision) FROM note_revisions r WHERE r.meeting_id = m.id)
-                      AS note_revision
+                      AS note_revision,
+                    (SELECT c.id FROM calls c WHERE c.id::text = m.stream_key) AS call_id,
+                    ARRAY(SELECT shown.attendee ->> 'name'
+                          FROM jsonb_array_elements(t.transcript -> 'attendees')
+                            WITH ORDINALITY AS shown (attendee, position)
+                          WHERE shown.attendee ->> 'name' IS NOT NULL
+                          ORDER BY shown.position) AS shown_names,
+                    ARRAY(SELECT invited.name
+                          FROM meeting_calendar_matches matched
+                          CROSS JOIN LATERAL jsonb_array_elements_text(matched.invited_names)
+                            WITH ORDINALITY AS invited (name, position)
+                          WHERE matched.meeting_id = m.id
+                            AND matched.input_revision = m.input_revision
+                          ORDER BY invited.position) AS invited_names
              FROM meetings m
              LEFT JOIN meeting_transcripts t
                ON t.meeting_id = m.id AND t.input_revision = m.input_revision
@@ -140,16 +161,19 @@ impl Store {
         .bind(i64::from(query.offset))
         .fetch_all(&self.pool)
         .await?;
+        let mut meetings = rows.iter().map(summary).collect::<Result<Vec<_>>>()?;
+        let mut connection = self.pool.acquire().await?;
+        add_media(&mut connection, &mut meetings).await?;
         let total_count: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM meetings m
              WHERE NOT EXISTS (SELECT 1 FROM meeting_deletions d WHERE d.meeting_id = m.id)
                AND ($1::text IS NULL OR m.title ILIKE '%' || $1 || '%')",
         )
         .bind(query.title_text.as_deref())
-        .fetch_one(&self.pool)
+        .fetch_one(&mut *connection)
         .await?;
         Ok(MeetingListPage {
-            meetings: rows.iter().map(summary).collect::<Result<_>>()?,
+            meetings,
             total_count: u64::try_from(total_count).unwrap_or(0),
         })
     }
@@ -167,17 +191,21 @@ impl Store {
         else {
             return Ok(None);
         };
-        let stream_key: String = row.try_get("stream_key")?;
+        let mut summaries = vec![summary(&row)?];
+        add_media(&mut connection, &mut summaries).await?;
+        let Some(summary) = summaries.pop() else {
+            return Ok(None);
+        };
         let note_path: Option<String> =
             sqlx::query_scalar("SELECT note_path FROM note_projections WHERE meeting_id = $1")
                 .bind(meeting.as_uuid())
                 .fetch_optional(&mut *connection)
                 .await?;
         Ok(Some(MeetingDetail {
-            summary: summary(&row)?,
-            attendee_names: attendee_names(&mut connection, meeting.as_uuid()).await?,
+            attendee_names: summary.attendee_names.clone(),
+            media: summary.media,
+            summary,
             note_path,
-            media: media(&mut connection, &stream_key).await?,
         }))
     }
 
@@ -284,6 +312,14 @@ fn summary(row: &PgRow) -> Result<MeetingSummary> {
     let duration_ms: Option<i64> = row.try_get("duration_ms")?;
     let segment_count: Option<i32> = row.try_get("segment_count")?;
     let note_revision: Option<i32> = row.try_get("note_revision")?;
+    let call: Option<Uuid> = row.try_get("call_id")?;
+    let mut attendee_names: Vec<String> = row.try_get("shown_names")?;
+    let invited_names: Vec<String> = row.try_get("invited_names")?;
+    for name in invited_names {
+        if !attendee_names.contains(&name) {
+            attendee_names.push(name);
+        }
+    }
     Ok(MeetingSummary {
         id: MeetingId::from_uuid(row.try_get("id")?),
         source_kind: source_kind.parse::<SourceKind>()?,
@@ -293,64 +329,46 @@ fn summary(row: &PgRow) -> Result<MeetingSummary> {
         duration_ms: duration_ms.and_then(|ms| u64::try_from(ms).ok()),
         segment_count: segment_count.and_then(|count| u32::try_from(count).ok()),
         note_revision: note_revision.and_then(|revision| u32::try_from(revision).ok()),
+        call: call.map(CallId::from_uuid),
+        attendee_names,
+        // `add_media` fills it in one query for the page.
+        media: MeetingMedia::Untracked,
     })
 }
 
-/// Names the call app showed, then calendar invitees not among them.
-async fn attendee_names(connection: &mut PgConnection, meeting: Uuid) -> Result<Vec<String>> {
-    let shown: Vec<String> = sqlx::query_scalar(
-        "SELECT attendee ->> 'name'
-         FROM meetings m
-         JOIN meeting_transcripts t
-           ON t.meeting_id = m.id AND t.input_revision = m.input_revision
-         CROSS JOIN LATERAL jsonb_array_elements(t.transcript -> 'attendees')
-           WITH ORDINALITY AS shown (attendee, position)
-         WHERE m.id = $1 AND attendee ->> 'name' IS NOT NULL
-         ORDER BY position",
-    )
-    .bind(meeting)
-    .fetch_all(&mut *connection)
-    .await?;
-    let invited: Vec<String> = sqlx::query_scalar(
-        "SELECT name
-         FROM meetings m
-         JOIN meeting_calendar_matches c
-           ON c.meeting_id = m.id AND c.input_revision = m.input_revision
-         CROSS JOIN LATERAL jsonb_array_elements_text(c.invited_names)
-           WITH ORDINALITY AS invited (name, position)
-         WHERE m.id = $1
-         ORDER BY position",
-    )
-    .bind(meeting)
-    .fetch_all(&mut *connection)
-    .await?;
-    let mut names = shown;
-    for name in invited {
-        if !names.contains(&name) {
-            names.push(name);
-        }
+/// Sets the media state of each meeting that came from a call. The `call_media` table arrives
+/// with the media migration; a database without it has no tracked media.
+async fn add_media(connection: &mut PgConnection, meetings: &mut [MeetingSummary]) -> Result<()> {
+    let calls: Vec<Uuid> = meetings
+        .iter()
+        .filter_map(|meeting| meeting.call.map(|call| call.as_uuid()))
+        .collect();
+    if calls.is_empty() {
+        return Ok(());
     }
-    Ok(names)
-}
-
-/// The media state of the call behind the meeting. The `call_media` table arrives with the media
-/// migration; a database without it has no tracked media.
-async fn media(connection: &mut PgConnection, stream_key: &str) -> Result<MeetingMedia> {
     let has_table: bool = sqlx::query_scalar("SELECT to_regclass('call_media') IS NOT NULL")
         .fetch_one(&mut *connection)
         .await?;
     if !has_table {
-        return Ok(MeetingMedia::Untracked);
+        return Ok(());
     }
-    let state: Option<String> =
-        sqlx::query_scalar("SELECT state FROM call_media WHERE call_id::text = $1")
-            .bind(stream_key)
-            .fetch_optional(&mut *connection)
-            .await?;
-    match state {
-        Some(state) => Ok(MeetingMedia::Tracked(state.parse::<CallMedia>()?)),
-        None => Ok(MeetingMedia::Untracked),
+    let rows = sqlx::query("SELECT call_id, state FROM call_media WHERE call_id = ANY($1)")
+        .bind(&calls)
+        .fetch_all(&mut *connection)
+        .await?;
+    let mut states = BTreeMap::new();
+    for row in rows {
+        let call: Uuid = row.try_get("call_id")?;
+        let state: String = row.try_get("state")?;
+        states.insert(call, state.parse::<CallMedia>()?);
     }
+    for meeting in meetings {
+        let state = meeting.call.and_then(|call| states.get(&call.as_uuid()));
+        if let Some(state) = state {
+            meeting.media = MeetingMedia::Tracked(*state);
+        }
+    }
+    Ok(())
 }
 
 fn transcript_line(index: usize, segment: Segment) -> TranscriptLine {
