@@ -11,7 +11,9 @@ const OUTBOX_STATUS_KEY = ["outbox", "status"] as const;
 function pauseReason(cause: PauseCause): string {
   switch (cause) {
     case "no_token":
-      return "This Mac has no device token in the Keychain.";
+      return "This Mac has no device token file at ~/.config/lifefs/device.token.";
+    case "token_file_exposed":
+      return "The device token file is readable by other users. Run chmod 600 on ~/.config/lifefs/device.token, or on the file LIFEFS_DEVICE_TOKEN_FILE names.";
     case "token_refused":
       return "The server refused this Mac's device token.";
     case "not_lifefs":
@@ -35,7 +37,7 @@ export function UploadsNotice() {
   const drain = status.data?.drain;
   if (drain?.state !== "paused") return null;
   const retry = async () => {
-    // Rereads the Keychain and wakes the drainer at once.
+    // Rereads the token file and wakes the drainer at once.
     await commands.reconnectServer().catch(() => null);
     await client.invalidateQueries({ queryKey: OUTBOX_STATUS_KEY });
   };

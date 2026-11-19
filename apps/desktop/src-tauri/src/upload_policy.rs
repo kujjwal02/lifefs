@@ -24,6 +24,7 @@ pub enum RowFailure {
 pub fn row_failure(error: &ServerError) -> RowFailure {
     match error {
         ServerError::NoToken => RowFailure::Misconfigured(PauseCause::NoToken),
+        ServerError::TokenFileExposed => RowFailure::Misconfigured(PauseCause::TokenFileExposed),
         ServerError::Refused(_) => RowFailure::Misconfigured(PauseCause::TokenRefused),
         ServerError::Transport(_) | ServerError::Reply(_) => RowFailure::Unexplained,
         ServerError::Status(status) => status_failure(*status),

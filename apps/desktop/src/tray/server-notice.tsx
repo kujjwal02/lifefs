@@ -17,6 +17,7 @@ function isServerWide(failure: Error | null): failure is Error {
   if (!(failure instanceof ServerFailure)) return false;
   switch (failure.kind) {
     case "no_token":
+    case "token_file_exposed":
     case "refused":
     case "unreachable":
       return true;
@@ -30,6 +31,7 @@ function needsToken(failure: Error): boolean {
   if (!(failure instanceof ServerFailure)) return false;
   switch (failure.kind) {
     case "no_token":
+    case "token_file_exposed":
     case "refused":
       return true;
     case "unreachable":
@@ -43,7 +45,7 @@ function needsToken(failure: Error): boolean {
 export function ServerNotice({ failure }: { readonly failure: Error }) {
   const client = useQueryClient();
   const retry = async () => {
-    // A Keychain that still has no token shows up as the same notice after the reread.
+    // A token file that still has no token shows up as the same notice after the reread.
     if (needsToken(failure)) await commands.reconnectServer().catch(() => null);
     await client.invalidateQueries();
   };

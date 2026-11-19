@@ -12,7 +12,7 @@ use reqwest::StatusCode;
 use serde::Deserialize;
 use url::Url;
 
-use crate::device_token::DeviceToken;
+use crate::device_token::{DeviceToken, TokenFile};
 
 mod recent_calls;
 use recent_calls::{RECENT_CALL_WINDOW, RecentCallReply};
@@ -32,8 +32,10 @@ pub enum ServerError {
     Status(StatusCode),
     #[error("the server's reply did not parse: {0}")]
     Reply(#[source] reqwest::Error),
-    #[error("no device token in the Keychain")]
+    #[error("no device token file")]
     NoToken,
+    #[error("the device token file is readable by group or others")]
+    TokenFileExposed,
 }
 
 impl ServerError {
@@ -46,6 +48,7 @@ impl ServerError {
             Self::Status(_) => "server.status",
             Self::Reply(_) => "server.reply_invalid",
             Self::NoToken => "server.no_token",
+            Self::TokenFileExposed => "server.token_file_exposed",
         }
     }
 }
@@ -164,12 +167,12 @@ struct ObservationBody<'a> {
 #[derive(Clone)]
 pub struct ServerClient {
     base_url: Url,
-    token: Option<DeviceToken>,
+    token_file: TokenFile,
     http: reqwest::Client,
 }
 
 impl ServerClient {
-    /// Reads the server address from `LIFEFS_SERVER_URL` and the token from the Keychain.
+    /// Reads the server address from `LIFEFS_SERVER_URL` and the token from the token file.
     ///
     /// # Errors
     ///
@@ -184,7 +187,7 @@ impl ServerClient {
             .build()?;
         Ok(Self {
             base_url,
-            token: DeviceToken::read(),
+            token_file: DeviceToken::read(),
             http,
         })
     }
@@ -195,8 +198,16 @@ impl ServerClient {
     }
 
     #[must_use]
-    pub fn token(&self) -> Option<&DeviceToken> {
-        self.token.as_ref()
+    pub fn token_file(&self) -> &TokenFile {
+        &self.token_file
+    }
+
+    fn require_token(&self) -> Result<&DeviceToken, ServerError> {
+        match &self.token_file {
+            TokenFile::Present(token) => Ok(token),
+            TokenFile::Missing => Err(ServerError::NoToken),
+            TokenFile::Exposed { .. } => Err(ServerError::TokenFileExposed),
+        }
     }
 
     pub(crate) fn request(
@@ -204,7 +215,7 @@ impl ServerClient {
         method: reqwest::Method,
         path: &str,
     ) -> Result<reqwest::RequestBuilder, ServerError> {
-        let token = self.token.as_ref().ok_or(ServerError::NoToken)?;
+        let token = self.require_token()?;
         let url = self
             .base_url
             .join(path)
@@ -327,7 +338,7 @@ impl ServerClient {
         }) else {
             return Ok(UploadOutcome::Refused(Refusal::Invalid));
         };
-        let token = self.token.as_ref().ok_or(ServerError::NoToken)?;
+        let token = self.require_token()?;
         let request = self
             .http
             .put(url)

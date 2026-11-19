@@ -27,8 +27,10 @@ const PAUSE_RECHECK: Duration = Duration::from_mins(1);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "snake_case")]
 pub enum PauseCause {
-    /// The Keychain holds no device token.
+    /// The device token file is missing or empty.
     NoToken,
+    /// Group or others can read the device token file.
+    TokenFileExposed,
     /// The server answered 401 or 403.
     TokenRefused,
     /// The server answered 404 or another 4xx no lifefs server sends for a valid upload: an older

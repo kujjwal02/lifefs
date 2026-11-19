@@ -18,7 +18,7 @@ it. `open` needs a spike or data first.
 | 11 | Detectors crate | accepted | `crates/detectors`, depends on `telemetry` only |
 | 12 | Drive archive and finalize | accepted | Run on the desktop, where the media is |
 | 13 | Calendar match input | accepted | Calendar events are observations from `sources/google-calendar`. Matching reads the store, not the network |
-| 14 | Secrets | accepted | Encrypted server secrets table for OAuth refresh tokens and API keys. Desktop keeps only its device token in the Keychain |
+| 14 | Secrets | accepted | Encrypted server secrets table for OAuth refresh tokens and API keys. Desktop keeps only its device token; the token file of decision 52 supersedes the Keychain clause |
 | 15 | Speaker separation | accepted | `SpeakerSeparation` trait in `stt`. The Nemotron Swift helper builds beside `lifefs-capture` |
 | 16 | Finalize failure | accepted | The finalize job goes `Failed` and can be retried. `Call` stays `Finalizing` |
 | 17 | Agent tools | accepted | One MCP server on `lifefs-server` for claude-code, codex and pi. mrec's pi extension is retired |
@@ -56,3 +56,4 @@ it. `open` needs a spike or data first.
 | 49 | Phase 2 proof | accepted | One proof week on real calls, with mc used only for Zoom and Teams while lifefs is quit. Done at 5 Meet calls and 3 huddles. The e2e drivers (`just e2e meet`, `just e2e huddle`) test every build before and during the week (P2-8) |
 | 50 | Notes folder | accepted | The notes folder is a setting. It defaults to `~/Documents/lifefs/Meetings`, stays there through the proof week and moves to the vault at cutover (P2-9) |
 | 51 | Themes | accepted | The tray, windows and extension popup have a light and a dark theme. Appearance in Settings defaults to System and can pin Light or Dark |
+| 52 | Device token file | accepted | Device token in an owner-only file until hardening; Keychain later. The desktop app reads `~/.config/lifefs/device.token` (`LIFEFS_DEVICE_TOKEN_FILE` overrides the path) and refuses a file readable by group or others, as ssh does. Supersedes the Keychain clause of 14. The hardening phase moves the token back to the OS keychain |
