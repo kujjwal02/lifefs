@@ -24,10 +24,6 @@ const BASE_TIMEOUT: Duration = Duration::from_secs(60);
 const MIN_UPLOAD_BYTES_PER_S: u64 = 20_000;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 
-// `diarize=true` is deprecated and routes to the v1 diarizer. v2 is the batch diarizer, pinned so
-// a saved reply's request key keeps meaning the same diarizer.
-const DIARIZER: &str = "v2";
-
 /// Names the audio format in the request keys, so a change of encoding asks again.
 const ENCODING_KEY: &str = "encoding=ogg-opus-24k";
 
@@ -126,19 +122,18 @@ impl DeepgramProxy {
         language: &'a str,
         voices: StemVoices,
     ) -> Vec<(&'static str, &'a str)> {
-        let mut query = vec![
+        // No line carries a speaker number, so no stem asks Deepgram to separate speakers.
+        match voices {
+            StemVoices::OnePerson | StemVoices::Several => {}
+        }
+        vec![
             ("model", self.model.as_str()),
             ("language", language),
             ("smart_format", "true"),
             ("utterances", "true"),
             // Calls carry client data, so Deepgram keeps none of it to train on.
             ("mip_opt_out", "true"),
-        ];
-        match voices {
-            StemVoices::OnePerson => {}
-            StemVoices::Several => query.push(("diarize_model", DIARIZER)),
-        }
-        query
+        ]
     }
 
     fn send(
@@ -175,7 +170,7 @@ impl DeepgramProxy {
         }
         serde_json::from_str(&body).map_err(|error| SttError::UnreadableReply {
             provider: self.label(),
-            detail: error.to_string(),
+            detail: crate::json_error_place(&error),
         })
     }
 
@@ -198,23 +193,31 @@ impl DeepgramProxy {
         let provider = self.label();
         // Only Deepgram's own error fields, which the server passes through: the job store keeps
         // this text. A refusal by the server itself has no such fields and reads as its status.
-        let detail = serde_json::from_str::<ErrorReply>(body).map_or_else(
-            |_| format!("HTTP {}", status.as_u16()),
-            |reply| {
-                format!(
-                    "HTTP {} {}: {}",
-                    status.as_u16(),
-                    reply.err_code.unwrap_or_default(),
-                    reply.err_msg.unwrap_or_default()
-                )
-            },
-        );
+        let status_only = format!("HTTP {}", status.as_u16());
+        let detail = match serde_json::from_str::<ErrorReply>(body) {
+            Ok(ErrorReply {
+                err_code: Some(err_code),
+                err_msg,
+            }) => format!("{status_only} {err_code}: {}", err_msg.unwrap_or_default()),
+            Ok(ErrorReply {
+                err_code: None,
+                err_msg: Some(err_msg),
+            }) => format!("{status_only}: {err_msg}"),
+            // The server's own error JSON parses with both fields absent.
+            Ok(ErrorReply {
+                err_code: None,
+                err_msg: None,
+            })
+            | Err(_) => status_only,
+        };
         match status.as_u16() {
             code @ (401 | 403) => SttError::KeyRefused {
                 provider,
                 status: code,
             },
             402 => SttError::OutOfCredit { provider },
+            // The proxy route's own answer when the server has no Deepgram key.
+            409 => SttError::ProviderKeyNotSet { provider },
             429 => SttError::RateLimited { provider },
             // 504 is Deepgram giving up on its own processing time; 408 a slow upload. 502 and
             // 503 also cover a server that could not reach Deepgram.
@@ -369,7 +372,8 @@ fn unreadable(detail: String) -> SttError {
 }
 
 pub(crate) fn read_utterances(reply: &serde_json::Value) -> Result<Vec<Utterance>, SttError> {
-    let reply = ListenReply::deserialize(reply).map_err(|error| unreadable(error.to_string()))?;
+    let reply = ListenReply::deserialize(reply)
+        .map_err(|error| unreadable(crate::json_error_place(&error)))?;
     let utterances = reply
         .results
         .utterances
@@ -396,7 +400,8 @@ pub(crate) fn read_utterances(reply: &serde_json::Value) -> Result<Vec<Utterance
 }
 
 pub(crate) fn read_word_languages(reply: &serde_json::Value) -> Result<Vec<TaggedWord>, SttError> {
-    let reply = ListenReply::deserialize(reply).map_err(|error| unreadable(error.to_string()))?;
+    let reply = ListenReply::deserialize(reply)
+        .map_err(|error| unreadable(crate::json_error_place(&error)))?;
     let channel = reply
         .results
         .channels

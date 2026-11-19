@@ -76,7 +76,9 @@ impl DesktopJobQueue {
             .ok_or_else(|| DesktopJobError::FolderNotUtf8 {
                 path: folder.to_path_buf(),
             })?;
-        let state = state_json(&DesktopJob::Queued)?;
+        let state = state_json(&DesktopJob::Queued {
+            interrupted_runs: 0,
+        })?;
         let now = Timestamp::now().to_string();
         self.lock().execute(
             "INSERT INTO call_media_jobs (call_key, folder, state, enqueued_at, updated_at)
@@ -87,7 +89,8 @@ impl DesktopJobQueue {
         Ok(())
     }
 
-    /// Queues again every job a dead host left running. The host calls it once at start.
+    /// Queues again every job a dead host left running, and fails a job whose run died with
+    /// its host three times. The host calls it once at start. Returns how many it found.
     ///
     /// # Errors
     ///
@@ -99,7 +102,7 @@ impl DesktopJobQueue {
                 requeued += 1;
                 Ok(Some(step(current, DesktopJobEvent::HostRestarted)?))
             }
-            DesktopJob::Queued
+            DesktopJob::Queued { .. }
             | DesktopJob::WaitingRetry { .. }
             | DesktopJob::Done
             | DesktopJob::Failed { .. } => Ok(None),
@@ -119,27 +122,56 @@ impl DesktopJobQueue {
                 failure: JobFailure::ModelNotInstalled,
             } => Ok(Some(step(current, DesktopJobEvent::ModelInstalled)?)),
             DesktopJob::Failed {
-                failure: JobFailure::Refused | JobFailure::Local,
+                failure: JobFailure::Refused | JobFailure::Local | JobFailure::RetriesSpent,
             }
-            | DesktopJob::Queued
+            | DesktopJob::Queued { .. }
             | DesktopJob::Running { .. }
             | DesktopJob::WaitingRetry { .. }
             | DesktopJob::Done => Ok(None),
         })
     }
 
-    /// Takes the oldest job that is due at `now` and marks it running. `None` when none is due.
+    /// Queues the failed job of `folder` again, at the user's request. A job in another state,
+    /// or a folder never queued, stays as it is.
     ///
     /// # Errors
     ///
-    /// Returns the database error, `UnreadableState` or `UnreadableCallKey`.
+    /// Returns the database error.
+    pub fn requeue_failed(&self, folder: &Path) -> Result<(), DesktopJobError> {
+        let mut connection = self.lock();
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        for row in read_rows(&transaction)? {
+            if Path::new(&row.folder) != folder {
+                continue;
+            }
+            match &row.state {
+                DesktopJob::Failed { .. } => {
+                    let next = step(&row.state, DesktopJobEvent::RequeueRequested)?;
+                    write_state(&transaction, row.job_id, &next)?;
+                }
+                DesktopJob::Queued { .. }
+                | DesktopJob::Running { .. }
+                | DesktopJob::WaitingRetry { .. }
+                | DesktopJob::Done => {}
+            }
+        }
+        transaction.commit()?;
+        Ok(())
+    }
+
+    /// Takes the oldest job that is due at `now` and marks it running. `None` when none is due.
+    /// A due row whose call key does not parse is failed and passed over.
+    ///
+    /// # Errors
+    ///
+    /// Returns the database error.
     pub fn claim_due(&self, now: Timestamp) -> Result<Option<ClaimedJob>, DesktopJobError> {
         let mut connection = self.lock();
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let rows = read_rows(&transaction)?;
         for row in rows {
             let event = match &row.state {
-                DesktopJob::Queued => DesktopJobEvent::Claimed,
+                DesktopJob::Queued { .. } => DesktopJobEvent::Claimed,
                 DesktopJob::WaitingRetry { due_at, .. } if *due_at <= now => {
                     DesktopJobEvent::RetryDue
                 }
@@ -148,20 +180,25 @@ impl DesktopJobQueue {
                 | DesktopJob::Done
                 | DesktopJob::Failed { .. } => continue,
             };
+            // Parsed before the row is marked running: a row that can never run must not be
+            // claimed again by every later pass.
+            let Ok(call_key) = CallKey::parse(&row.call_key) else {
+                tracing::warn!(job_id = row.job_id, "a job row holds an unreadable call key");
+                let failed = step(&row.state, DesktopJobEvent::RowUnreadable)?;
+                write_state(&transaction, row.job_id, &failed)?;
+                continue;
+            };
             let next = step(&row.state, event)?;
             write_state(&transaction, row.job_id, &next)?;
             transaction.commit()?;
-            let call_key =
-                CallKey::parse(&row.call_key).map_err(|_| DesktopJobError::UnreadableCallKey {
-                    job_id: row.job_id,
-                    raw: row.call_key.clone(),
-                })?;
             return Ok(Some(ClaimedJob {
                 job_id: row.job_id,
                 call_key,
                 folder: PathBuf::from(row.folder),
             }));
         }
+        // Keeps the rows failed above.
+        transaction.commit()?;
         Ok(None)
     }
 
@@ -231,6 +268,9 @@ struct JobRow {
     state: DesktopJob,
 }
 
+/// Every row whose state this build can read. A row whose state it cannot read has no state to
+/// step from, so it is written as `Failed { Local }` here and left out: one bad row must not
+/// stop every claim.
 fn read_rows(connection: &Connection) -> Result<Vec<JobRow>, DesktopJobError> {
     let mut statement =
         connection.prepare("SELECT id, call_key, folder, state FROM call_media_jobs ORDER BY id")?;
@@ -244,17 +284,28 @@ fn read_rows(connection: &Connection) -> Result<Vec<JobRow>, DesktopJobError> {
             ))
         })?
         .collect::<Result<Vec<_>, _>>()?;
-    raw_rows
-        .into_iter()
-        .map(|(job_id, call_key, folder, state_text)| {
-            Ok(JobRow {
+    let mut rows = Vec::with_capacity(raw_rows.len());
+    for (job_id, call_key, folder, state_text) in raw_rows {
+        match parse_state(job_id, &state_text) {
+            Ok(state) => rows.push(JobRow {
                 job_id,
                 call_key,
                 folder,
-                state: parse_state(job_id, &state_text)?,
-            })
-        })
-        .collect()
+                state,
+            }),
+            Err(_) => {
+                tracing::warn!(job_id, "a job row holds an unreadable state");
+                write_state(
+                    connection,
+                    job_id,
+                    &DesktopJob::Failed {
+                        failure: JobFailure::Local,
+                    },
+                )?;
+            }
+        }
+    }
+    Ok(rows)
 }
 
 fn parse_state(job_id: i64, text: &str) -> Result<DesktopJob, DesktopJobError> {

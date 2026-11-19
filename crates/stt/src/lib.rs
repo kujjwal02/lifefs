@@ -63,12 +63,7 @@ impl ProviderKind {
     pub fn utterances(self, reply: &serde_json::Value) -> Result<Vec<Utterance>, SttError> {
         match self {
             Self::Deepgram => deepgram::read_utterances(reply),
-            Self::Parakeet => LocalReply::deserialize(reply)
-                .map(|reply| reply.utterances)
-                .map_err(|error| SttError::UnreadableReply {
-                    provider: self.as_str().to_owned(),
-                    detail: error.to_string(),
-                }),
+            Self::Parakeet => LocalReply::read(reply).map(|reply| reply.utterances),
         }
     }
 
@@ -86,10 +81,24 @@ impl ProviderKind {
     }
 }
 
+/// Where and why a reply failed to parse: serde's category, line and column. serde's own message
+/// quotes the value it rejected, and in a transcript reply that value is a spoken word.
+pub(crate) fn json_error_place(error: &serde_json::Error) -> String {
+    format!(
+        "{:?} error at line {} column {}",
+        error.classify(),
+        error.line(),
+        error.column()
+    )
+}
+
 /// The reply of a model on this Mac: its utterances as they are, so the reply saves and reads
 /// like a remote provider's.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LocalReply {
+    /// Milliseconds of the audio the voice activity detector marked as speech, with its padding.
+    /// 0 means it found none, whatever the loudness.
+    pub speech_ms: u64,
     pub utterances: Vec<Utterance>,
 }
 
@@ -98,7 +107,19 @@ impl LocalReply {
     /// reads it back.
     #[must_use]
     pub fn into_json(self) -> serde_json::Value {
-        serde_json::json!({ "utterances": self.utterances })
+        serde_json::json!({ "speech_ms": self.speech_ms, "utterances": self.utterances })
+    }
+
+    /// Reads a reply `into_json` made, now or in an earlier run.
+    ///
+    /// # Errors
+    ///
+    /// Returns `SttError::UnreadableReply` when the reply lacks a field.
+    pub fn read(reply: &serde_json::Value) -> Result<Self, SttError> {
+        Self::deserialize(reply).map_err(|error| SttError::UnreadableReply {
+            provider: ProviderKind::Parakeet.as_str().to_owned(),
+            detail: json_error_place(&error),
+        })
     }
 }
 
@@ -166,6 +187,8 @@ pub enum SttError {
     OutOfCredit { provider: String },
     #[error("{provider} refused the request ({detail}); check the speech model and language")]
     RequestRejected { provider: String, detail: String },
+    #[error("the lifefs server holds no key for {provider} (HTTP 409); set it on the server")]
+    ProviderKeyNotSet { provider: String },
     #[error("{provider} refused the call: the rate limit is reached")]
     RateLimited { provider: String },
     #[error("{provider} had a server error ({detail})")]
@@ -189,7 +212,9 @@ impl SttError {
     #[must_use]
     pub fn class(&self) -> FailureClass {
         match self {
-            Self::RateLimited { .. }
+            // The owner sets the key on the server; the same request then works.
+            Self::ProviderKeyNotSet { .. }
+            | Self::RateLimited { .. }
             | Self::ServerError { .. }
             | Self::Timeout { .. }
             | Self::Network { .. } => FailureClass::Passing,

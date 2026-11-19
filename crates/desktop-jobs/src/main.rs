@@ -12,7 +12,7 @@ use lifefs_desktop_jobs::{
     deepgram_proxy, is_local_model_installed, load_local_model, run_call_media,
 };
 use lifefs_outbox::Outbox;
-use lifefs_stt::{DeepgramProxy, FailureClass};
+use lifefs_stt::{DeepgramProxy, FailureClass, SttError};
 use lifefs_stt_local::Parakeet;
 
 /// How long the host waits before it looks at an empty queue again.
@@ -53,7 +53,7 @@ fn main() -> ExitCode {
 fn host(arguments: &Arguments) -> Result<(), DesktopJobError> {
     let queue = DesktopJobQueue::open(&arguments.queue)?;
     let outbox = Outbox::open(&arguments.outbox)?;
-    let deepgram = deepgram_proxy(&arguments.server, &arguments.device_token_file)?;
+    let mut deepgram = deepgram_proxy(&arguments.server, &arguments.device_token_file)?;
     let mut local_model = LocalModel::NotInstalled;
     queue.requeue_interrupted()?;
     loop {
@@ -78,7 +78,9 @@ fn host(arguments: &Arguments) -> Result<(), DesktopJobError> {
             LocalModel::NotInstalled => DesktopJobEvent::RunFailedForGood {
                 failure: JobFailure::ModelNotInstalled,
             },
-            LocalModel::Loaded(parakeet) => run_event(&job, parakeet, &deepgram, &outbox),
+            LocalModel::Loaded(parakeet) => {
+                run_event(&job, parakeet, &mut deepgram, &outbox, arguments)
+            }
         };
         queue.apply(job.job_id, event)?;
     }
@@ -87,10 +89,26 @@ fn host(arguments: &Arguments) -> Result<(), DesktopJobError> {
 fn run_event(
     job: &ClaimedJob,
     parakeet: &Parakeet,
-    deepgram: &DeepgramProxy,
+    deepgram: &mut DeepgramProxy,
     outbox: &Outbox,
+    arguments: &Arguments,
 ) -> DesktopJobEvent {
-    match run_call_media(job, parakeet, deepgram, outbox) {
+    let first_run = run_call_media(job, parakeet, deepgram, outbox);
+    let last_run = match first_run {
+        // The device was paired again while the host ran: the token file holds a new token.
+        // Saved replies answer the windows the first run did.
+        Err(DesktopJobError::Speech(SttError::KeyRefused { status: 401, .. })) => {
+            match deepgram_proxy(&arguments.server, &arguments.device_token_file) {
+                Ok(proxy_with_fresh_token) => {
+                    *deepgram = proxy_with_fresh_token;
+                    run_call_media(job, parakeet, deepgram, outbox)
+                }
+                Err(error) => Err(error),
+            }
+        }
+        Ok(_) | Err(_) => first_run,
+    };
+    match last_run {
         Ok(_window_count) => {
             tracing::info!("call media job done");
             DesktopJobEvent::RunSucceeded
@@ -111,6 +129,11 @@ fn failure_event(error: &DesktopJobError) -> DesktopJobEvent {
         failure: JobFailure::Local,
     };
     match error {
+        DesktopJobError::Speech(SttError::ProviderKeyNotSet { .. }) => {
+            DesktopJobEvent::RunFailedAwaitingServerKey {
+                at: Timestamp::now(),
+            }
+        }
         DesktopJobError::Speech(speech_error) => match speech_error.class() {
             FailureClass::Passing => passing,
             FailureClass::Refused => DesktopJobEvent::RunFailedForGood {
@@ -123,7 +146,6 @@ fn failure_event(error: &DesktopJobError) -> DesktopJobEvent {
         DesktopJobError::CreateFolder { .. }
         | DesktopJobError::UnreadableState { .. }
         | DesktopJobError::FolderNotUtf8 { .. }
-        | DesktopJobError::UnreadableCallKey { .. }
         | DesktopJobError::InvalidStep(_)
         | DesktopJobError::Stems(_)
         | DesktopJobError::NoAudio { .. }
