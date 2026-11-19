@@ -1,0 +1,22 @@
+[package]
+name = "lifefs-speakers"
+description = "Speakers of a call: turn alignment, voiceprints, identification, name suggestions, merges and people"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+jiff = { workspace = true }
+lifefs-agents = { path = "../../agents" }
+lifefs-core = { path = "../../core" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sqlx = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+uuid = { workspace = true }
+
+[lints]
+workspace = true
