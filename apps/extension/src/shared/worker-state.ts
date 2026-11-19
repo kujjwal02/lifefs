@@ -15,6 +15,11 @@ export const errorKindSchema = z.enum([
   "event_rejected",
   "session_book_invalid",
   "storage_write_failed",
+  // An event came with a number past the next one: the events between are lost (seq is the
+  // first missing number).
+  "seq_gap",
+  // An event came for a session the worker had already ended, and was dropped.
+  "event_after_end",
 ]);
 export type ErrorKind = z.infer<typeof errorKindSchema>;
 

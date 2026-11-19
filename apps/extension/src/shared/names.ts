@@ -20,6 +20,8 @@ export const HOOK_GUARD = "__lifefsMeetHookInstalled";
 
 /** The sessionStorage key of the tab's call session. */
 export const TAB_SESSION_KEY = "lifefs-meet-session";
+/** Prefix of the tab's unstored events in sessionStorage: `<prefix><session_id>:<n>`. */
+export const TAB_OUTBOX_PREFIX = "lifefs-meet-outbox:";
 
 /** The `<html>` attribute that hides Meet's caption panel. */
 export const HIDE_CAPTIONS_ATTRIBUTE = "data-lifefs-meet-hide-captions";

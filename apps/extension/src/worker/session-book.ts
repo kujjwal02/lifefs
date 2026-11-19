@@ -1,6 +1,7 @@
 // The worker's book of call sessions and the step helpers `decide` builds on. Pure.
 import { callEnded, type CallEndReason, type CallEvent } from "../shared/call-events";
 import { RESUME_WINDOW_MS } from "../shared/names";
+import type { ErrorKind } from "../shared/worker-state";
 
 // Ended sessions kept so a late resend of one is dropped, not taken for a new session.
 const ENDED_SESSIONS_KEPT = 50;
@@ -68,6 +69,12 @@ export type Effect =
   | { readonly kind: "set_discardable"; readonly tabId: number; readonly isDiscardable: boolean }
   | { readonly kind: "set_pending_alarm"; readonly whenMs: number }
   | { readonly kind: "clear_pending_alarm" }
+  | {
+      readonly kind: "fault";
+      readonly fault: ErrorKind;
+      readonly sessionId: string;
+      readonly seq: number;
+    }
   | {
       readonly kind: "tell_app";
       readonly type: "stop_recording" | "resume_recording";
