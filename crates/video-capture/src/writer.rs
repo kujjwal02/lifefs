@@ -48,7 +48,7 @@ pub struct SegmentStart<'a> {
 
 /// What records the segment.
 pub enum SegmentSource {
-    /// A window through ScreenCaptureKit, with the host clock read against UTC now.
+    /// A window through `ScreenCaptureKit`, with the host clock read against UTC now.
     Window {
         window: WindowRecord,
         clock: UtcAnchor,

@@ -30,8 +30,8 @@ pub use document::{
     TranscriptionProvider, TranscriptionSettings,
 };
 pub use key_file::SecretKey;
-pub use media::MediaSettings;
 pub use mc_import::{McDesktopSwitches, McSettings};
+pub use media::MediaSettings;
 pub use notes::{DEFAULT_NOTES_FOLDER, NoteFileName, NotesSettings};
 pub use repository::{SettingsRepository, SettingsRevision, SettingsRow, SettingsWrite};
 pub use secret::{SealedSecret, SecretKind, SecretSlot, SecretValue};

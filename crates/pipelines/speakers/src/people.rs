@@ -15,7 +15,9 @@ pub struct PersonId(pub Uuid);
 pub enum VoiceEnrollment {
     NotEnrolled,
     /// `samples` counts the stored voiceprints.
-    Enrolled { samples: u32 },
+    Enrolled {
+        samples: u32,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -102,10 +104,9 @@ pub async fn list_people(pool: &PgPool) -> Result<Vec<Person>, SpeakersError> {
                 id: PersonId(row.try_get("id")?),
                 display_name: row.try_get("display_name")?,
                 voice: enrollment(row.try_get("voiceprint_count")?)?,
-                meeting_count: u32::try_from(row.try_get::<i64, _>("meeting_count")?)
-                    .map_err(|_out_of_range| {
-                        SpeakersError::Stored("meeting count out of range".into())
-                    })?,
+                meeting_count: u32::try_from(row.try_get::<i64, _>("meeting_count")?).map_err(
+                    |_out_of_range| SpeakersError::Stored("meeting count out of range".into()),
+                )?,
             })
         })
         .collect()

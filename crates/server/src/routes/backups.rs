@@ -123,9 +123,8 @@ pub async fn verify_backup(
     State(app): State<AppState>,
     path: Result<Path<BackupKey>, PathRejection>,
 ) -> Result<Json<BackupRunView>, ApiError> {
-    let Path(BackupKey { backup_id }) = path.map_err(|_| {
-        ApiError::new(ErrorCode::InvalidParams, "backup_id must be a UUID.")
-    })?;
+    let Path(BackupKey { backup_id }) =
+        path.map_err(|_| ApiError::new(ErrorCode::InvalidParams, "backup_id must be a UUID."))?;
     let run = app
         .backups
         .service

@@ -102,7 +102,9 @@ enum FolderMatch {
 /// What the purge does with one record.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum PurgePlan {
-    Delete { media: Vec<PathBuf> },
+    Delete {
+        media: Vec<PathBuf>,
+    },
     /// The files are gone; only the `media_purged` line is left to write.
     ReportOnly,
     Keep(Kept),

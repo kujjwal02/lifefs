@@ -60,7 +60,11 @@ pub struct ChatTurnError {
 
 /// Every allowed transition as (from, event, to).
 pub const CHAT_TURN_TRANSITIONS: &[(ChatTurn, ChatTurnEvent, ChatTurn)] = &[
-    (ChatTurn::Idle, ChatTurnEvent::TurnStarted, ChatTurn::Running),
+    (
+        ChatTurn::Idle,
+        ChatTurnEvent::TurnStarted,
+        ChatTurn::Running,
+    ),
     (
         ChatTurn::Failed,
         ChatTurnEvent::TurnStarted,

@@ -90,7 +90,9 @@ pub async fn suggest_names(
     validate_names(&reply.names, &unnamed, known_names, &taken_names)?;
     let mut suggested = 0_u32;
     for proposal in reply.names {
-        let assignment = SpeakerAssignment::SuggestedName { name: proposal.name.trim().to_owned() };
+        let assignment = SpeakerAssignment::SuggestedName {
+            name: proposal.name.trim().to_owned(),
+        };
         speakers::set_assignment(pool, call_id, proposal.speaker, &assignment).await?;
         suggested += 1;
     }
@@ -110,7 +112,12 @@ fn unnamed_lines(stored: &[MeetingSpeaker], lines: &[SpeakerLines]) -> Vec<Speak
         .take(MAX_SPEAKERS)
         .map(|candidate| SpeakerLines {
             speaker: candidate.speaker,
-            lines: candidate.lines.iter().take(MAX_LINES_PER_SPEAKER).cloned().collect(),
+            lines: candidate
+                .lines
+                .iter()
+                .take(MAX_LINES_PER_SPEAKER)
+                .cloned()
+                .collect(),
         })
         .collect()
 }
@@ -127,7 +134,10 @@ const fn needs_name(assignment: &SpeakerAssignment) -> bool {
 }
 
 fn taken_names(stored: &[MeetingSpeaker]) -> Vec<String> {
-    stored.iter().filter_map(|speaker| speaker.display_name.clone()).collect()
+    stored
+        .iter()
+        .filter_map(|speaker| speaker.display_name.clone())
+        .collect()
 }
 
 fn envelope(
@@ -171,7 +181,9 @@ pub fn validate_names(
     for proposal in names {
         let name = normalized(&proposal.name);
         if !name_is_well_formed(&proposal.name) {
-            return Err(rejected("a name is empty, too long or has control characters"));
+            return Err(rejected(
+                "a name is empty, too long or has control characters",
+            ));
         }
         if !(0.0..=1.0).contains(&proposal.confidence) {
             return Err(rejected("a confidence is outside 0 to 1"));
@@ -184,16 +196,23 @@ pub fn validate_names(
         }
         let cited = cited_lines(proposal, unnamed)?;
         let known = known_names.iter().any(|known| normalized(known) == name);
-        let introduced = cited.iter().any(|line| explicit_introduction(&line.text, &proposal.name));
+        let introduced = cited
+            .iter()
+            .any(|line| explicit_introduction(&line.text, &proposal.name));
         if !known && !introduced {
-            return Err(rejected("a name has no roster entry and no self-introduction"));
+            return Err(rejected(
+                "a name has no roster entry and no self-introduction",
+            ));
         }
     }
     Ok(())
 }
 
 const fn rejected(reason: &'static str) -> SpeakersError {
-    SpeakersError::Invalid { field: "names", reason }
+    SpeakersError::Invalid {
+        field: "names",
+        reason,
+    }
 }
 
 fn name_is_well_formed(name: &str) -> bool {
@@ -228,7 +247,10 @@ fn cited_lines<'lines>(
 }
 
 fn normalized(name: &str) -> String {
-    name.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
+    name.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
 }
 
 /// Whether the line opens with a literal English self-introduction of `name`. Quoted and
@@ -238,12 +260,14 @@ fn normalized(name: &str) -> String {
 pub fn explicit_introduction(text: &str, name: &str) -> bool {
     let text = normalized(text).replace('\u{2019}', "'");
     let name = normalized(name);
-    ["i'm ", "i am ", "my name is ", "this is "].into_iter().any(|prefix| {
-        let phrase = format!("{prefix}{name}");
-        text.strip_prefix(&phrase).is_some_and(|after| {
-            after.is_empty()
-                || after.starts_with(['.', ',', '!', ';', ':'])
-                || after.starts_with(" from ")
+    ["i'm ", "i am ", "my name is ", "this is "]
+        .into_iter()
+        .any(|prefix| {
+            let phrase = format!("{prefix}{name}");
+            text.strip_prefix(&phrase).is_some_and(|after| {
+                after.is_empty()
+                    || after.starts_with(['.', ',', '!', ';', ':'])
+                    || after.starts_with(" from ")
+            })
         })
-    })
 }

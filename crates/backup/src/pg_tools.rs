@@ -149,7 +149,10 @@ impl PgTarget {
         finish(PgTool::Dump, command).await
     }
 
-    pub(crate) async fn create_scratch(&self, scratch: &ScratchDatabase) -> Result<(), PgToolError> {
+    pub(crate) async fn create_scratch(
+        &self,
+        scratch: &ScratchDatabase,
+    ) -> Result<(), PgToolError> {
         let mut command = self.command(PgTool::CreateDatabase);
         command.arg(scratch.as_str());
         finish(PgTool::CreateDatabase, command).await

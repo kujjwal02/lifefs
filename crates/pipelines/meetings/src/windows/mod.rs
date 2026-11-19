@@ -91,10 +91,7 @@ pub(crate) struct Merged {
 /// The caption transcript with the windows that fail the caption checks replaced by the speech
 /// in `lines`. With no speech lines, or when every window keeps its captions, the reply is
 /// `captions` unchanged.
-pub(crate) fn merged_transcript(
-    captions: &Transcript,
-    lines: &[CallAudioLine],
-) -> Merged {
+pub(crate) fn merged_transcript(captions: &Transcript, lines: &[CallAudioLine]) -> Merged {
     let windows = speech_windows(captions, lines);
     let call_flag = checks::first_failed(captions);
     let plans = plan::plan(captions, &windows, call_flag);

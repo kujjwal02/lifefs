@@ -338,7 +338,7 @@ are not published.
 | Media protocol | Send 206 only for a request with `Range`; with no `Range` on a file over 4 MiB, answer `HEAD` with 200 and `GET` with 416 | A request with no `Range` on a large file gets 206 and 4 MiB, which the client reads as the whole file | Review media-protocol MP-02 |
 | Media protocol | Open with `O_NOFOLLOW` and check the opened descriptor | The path is checked, then opened again; a process that can write in the media folder can swap in a symlink between the two | Review media-protocol MP-05 |
 | Media protocol | Rate-limit refused-request and bad-link warn lines | Each writes one warn line; a looping page fills the daily log | Review media-protocol MP-08 |
-| Media protocol | Ignore an unparseable `Range` header | A multi-range or another unit gets 416 | Review media-protocol MP-11 |
+| Media protocol | Ignore an unparsable `Range` header | A multi-range or another unit gets 416 | Review media-protocol MP-11 |
 | Media protocol | Note the suffix-range cap in the function comment, or raise the cap for suffix ranges | `bytes=-n` with `n` over 4 MiB returns the first 4 MiB of the suffix, not its end | Review media-protocol MP-12 |
 | Media protocol | Answer with the true length when a file shrinks | A file that shrinks between `metadata()` and the read gives 404, so the player stops mid-playback | Review media-protocol MP-13 |
 | Media protocol | Answer 404 for both `NotFound` and `OutsideCallMedia` | The two statuses differ, so the page can tell a symlink that points outside from a missing file | Review media-protocol MP-14 |

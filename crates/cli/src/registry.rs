@@ -8,9 +8,8 @@ use lifefs_store::Store;
 
 use crate::commands::{
     agents_check, check_quotes, debug_journey, debug_timeline, import_mc, jobs, mcp, meetings,
-    note_export,
-    observations_stats, reprocess, retry, search, secrets_init_key, secrets_set, sources,
-    tokens_issue, tokens_list, tokens_revoke,
+    note_export, observations_stats, reprocess, retry, search, secrets_init_key, secrets_set,
+    sources, tokens_issue, tokens_list, tokens_revoke,
 };
 use crate::config::CliConfig;
 

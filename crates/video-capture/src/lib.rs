@@ -1,5 +1,5 @@
-//! A call's video: one window recorded through ScreenCaptureKit, encoded in hardware by
-//! VideoToolbox, and cut by AVAssetWriter into 2 s HLS fragments in numbered segments of the call
+//! A call's video: one window recorded through `ScreenCaptureKit`, encoded in hardware by
+//! `VideoToolbox`, and cut by `AVAssetWriter` into 2 s HLS fragments in numbered segments of the call
 //! folder, with `video.json`. Every frame carries mach host time, as the audio stems do, so
 //! finalize lines the two up. A Meet call's video comes from the lifefs extension's tab capture instead:
 //! Chrome muxes the fragments and stamps them with UTC, and `tab_video` writes them into the same

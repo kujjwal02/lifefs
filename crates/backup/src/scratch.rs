@@ -36,15 +36,15 @@ impl ScratchDatabase {
     }
 
     /// The name `dropdb` may receive, or the reason it may not.
-    pub(crate) fn droppable_name(
-        &self,
-        configured_database: &str,
-    ) -> Result<&str, DropRefused> {
+    pub(crate) fn droppable_name(&self, configured_database: &str) -> Result<&str, DropRefused> {
         droppable(&self.0, configured_database)
     }
 }
 
-fn droppable<'name>(name: &'name str, configured_database: &str) -> Result<&'name str, DropRefused> {
+fn droppable<'name>(
+    name: &'name str,
+    configured_database: &str,
+) -> Result<&'name str, DropRefused> {
     // Checked first and alone: a configured database named like a scratch one must still survive.
     if name == configured_database {
         return Err(DropRefused::ConfiguredDatabase);

@@ -108,11 +108,11 @@ pub async fn run_turn<R: AgentRunner>(scope: &TurnScope<'_, R>) -> TurnEnd {
         let step = match reply {
             Ok(reply) => match AgentMove::from_reply(reply) {
                 AgentMove::Answer(text) => {
-                    return send_answer(scope, &text).await.unwrap_or_else(TurnEnd::Failed);
+                    return send_answer(scope, &text)
+                        .await
+                        .unwrap_or_else(TurnEnd::Failed);
                 }
-                AgentMove::CallTool { tool, arguments } => {
-                    run_tool(scope, &tool, &arguments).await
-                }
+                AgentMove::CallTool { tool, arguments } => run_tool(scope, &tool, &arguments).await,
             },
             Err(failure) => Err(failure),
         };
@@ -163,24 +163,54 @@ fn steps_json(steps: &[ChatStep]) -> Vec<Value> {
 
 /// Runs one tool for the model and stores the call and its result as steps. A refused or failed
 /// tool is a result the model reads, not the end of the turn.
-async fn run_tool<R>(scope: &TurnScope<'_, R>, name: &str, arguments: &Value) -> Result<(), AskFailure> {
-    append(scope, ChatStepKind::ToolCall, &json!({ "tool": name, "arguments": arguments })).await?;
-    send(scope, AskEvent::ToolStart { tool: name.to_owned() }).await;
+async fn run_tool<R>(
+    scope: &TurnScope<'_, R>,
+    name: &str,
+    arguments: &Value,
+) -> Result<(), AskFailure> {
+    append(
+        scope,
+        ChatStepKind::ToolCall,
+        &json!({ "tool": name, "arguments": arguments }),
+    )
+    .await?;
+    send(
+        scope,
+        AskEvent::ToolStart {
+            tool: name.to_owned(),
+        },
+    )
+    .await;
     let result = match MeetingTool::from_name(name) {
         None => Err("No tool has this name.".to_owned()),
         Some(tool) => match tool.access() {
-            ToolAccess::Control | ToolAccess::CallStop => Err("This chat reads only. The tool is not available.".to_owned()),
+            ToolAccess::Control | ToolAccess::CallStop => {
+                Err("This chat reads only. The tool is not available.".to_owned())
+            }
             ToolAccess::Read => call_tool(scope.app, tool, arguments)
                 .await
                 .map_err(|failure| failure.message()),
         },
     };
     let (outcome, body) = match result {
-        Ok(value) => (ToolOutcome::Succeeded, json!({ "tool": name, "result": value })),
-        Err(message) => (ToolOutcome::Failed, json!({ "tool": name, "error": message })),
+        Ok(value) => (
+            ToolOutcome::Succeeded,
+            json!({ "tool": name, "result": value }),
+        ),
+        Err(message) => (
+            ToolOutcome::Failed,
+            json!({ "tool": name, "error": message }),
+        ),
     };
     append(scope, ChatStepKind::ToolResult, &body).await?;
-    send(scope, AskEvent::ToolEnd { tool: name.to_owned(), outcome }).await;
+    send(
+        scope,
+        AskEvent::ToolEnd {
+            tool: name.to_owned(),
+            outcome,
+        },
+    )
+    .await;
     Ok(())
 }
 
@@ -204,7 +234,9 @@ async fn check_citations(
     };
     let mut cursor = 0_usize;
     for span in find_marks(answer) {
-        checked.text.push_str(answer.get(cursor..span.bytes.start).unwrap_or_default());
+        checked
+            .text
+            .push_str(answer.get(cursor..span.bytes.start).unwrap_or_default());
         cursor = span.bytes.end;
         let stored = match span.mark {
             Mark::Malformed => None,
@@ -215,13 +247,19 @@ async fn check_citations(
         };
         match stored {
             Some(citation) => {
-                checked.text.push_str(answer.get(span.bytes).unwrap_or_default());
+                checked
+                    .text
+                    .push_str(answer.get(span.bytes).unwrap_or_default());
                 checked.citations.push(citation);
             }
-            None => checked.dropped_citation_count = checked.dropped_citation_count.saturating_add(1),
+            None => {
+                checked.dropped_citation_count = checked.dropped_citation_count.saturating_add(1)
+            }
         }
     }
-    checked.text.push_str(answer.get(cursor..).unwrap_or_default());
+    checked
+        .text
+        .push_str(answer.get(cursor..).unwrap_or_default());
     Ok(checked)
 }
 
@@ -232,7 +270,13 @@ async fn send_answer<R>(scope: &TurnScope<'_, R>, answer: &str) -> Result<TurnEn
     let body = json!({ "text": checked.text, "citations": checked.citations });
     append(scope, ChatStepKind::Answer, &body).await?;
     for paragraph in checked.text.split_inclusive("\n\n") {
-        send(scope, AskEvent::Delta { text: paragraph.to_owned() }).await;
+        send(
+            scope,
+            AskEvent::Delta {
+                text: paragraph.to_owned(),
+            },
+        )
+        .await;
     }
     Ok(TurnEnd::Completed {
         citations: checked.citations,
@@ -240,7 +284,11 @@ async fn send_answer<R>(scope: &TurnScope<'_, R>, answer: &str) -> Result<TurnEn
     })
 }
 
-async fn append<R>(scope: &TurnScope<'_, R>, kind: ChatStepKind, body: &Value) -> Result<(), AskFailure> {
+async fn append<R>(
+    scope: &TurnScope<'_, R>,
+    kind: ChatStepKind,
+    body: &Value,
+) -> Result<(), AskFailure> {
     scope
         .chats
         .append_chat_step(scope.chat, kind, body)

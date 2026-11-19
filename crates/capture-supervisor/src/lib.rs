@@ -31,9 +31,9 @@ use lifefs_core::CallKey;
 use lifefs_outbox::Outbox;
 use tokio::sync::broadcast;
 
+pub use capture_protocol::WindowHint;
 pub use error::CaptureError;
 pub use helper::HelperLogFolders;
-pub use capture_protocol::WindowHint;
 pub use lifecycle::{CaptureEvent, CaptureProcess, step};
 pub use video::{VideoTrack, VideoTrackError, VideoTrackEvent, video_step};
 

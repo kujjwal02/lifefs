@@ -110,10 +110,7 @@ impl DriveGrantClient {
                 detail: format!("the server answered {status}"),
             });
         }
-        response
-            .json::<DriveGrant>()
-            .await
-            .map_err(grant_failure)
+        response.json::<DriveGrant>().await.map_err(grant_failure)
     }
 }
 

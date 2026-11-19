@@ -84,18 +84,20 @@ impl MeetingTool {
         let access = self.access();
         match access {
             ToolAccess::CallStop => ApiRoute::StopCall.permits(scopes),
-            ToolAccess::Read | ToolAccess::Control => scopes.iter().any(|held| match (held, access) {
-                (
-                    TokenScope::Admin | TokenScope::AgentControl,
-                    ToolAccess::Read | ToolAccess::Control | ToolAccess::CallStop,
-                )
-                | (TokenScope::AgentRead, ToolAccess::Read) => true,
-                (TokenScope::AgentRead, ToolAccess::Control | ToolAccess::CallStop)
-                | (
-                    TokenScope::Device,
-                    ToolAccess::Read | ToolAccess::Control | ToolAccess::CallStop,
-                ) => false,
-            }),
+            ToolAccess::Read | ToolAccess::Control => {
+                scopes.iter().any(|held| match (held, access) {
+                    (
+                        TokenScope::Admin | TokenScope::AgentControl,
+                        ToolAccess::Read | ToolAccess::Control | ToolAccess::CallStop,
+                    )
+                    | (TokenScope::AgentRead, ToolAccess::Read) => true,
+                    (TokenScope::AgentRead, ToolAccess::Control | ToolAccess::CallStop)
+                    | (
+                        TokenScope::Device,
+                        ToolAccess::Read | ToolAccess::Control | ToolAccess::CallStop,
+                    ) => false,
+                })
+            }
         }
     }
 

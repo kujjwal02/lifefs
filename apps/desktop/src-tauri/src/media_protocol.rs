@@ -434,8 +434,9 @@ fn refusal(error: MediaRequestError, file_bytes: Option<u64>) -> Response<Vec<u8
             headers.insert(ALLOW, HeaderValue::from_static("GET, HEAD"));
         }
         MediaRequestError::RangeNotSatisfiable => {
-            let content_range = file_bytes
-                .and_then(|file_bytes| HeaderValue::from_str(&format!("bytes */{file_bytes}")).ok());
+            let content_range = file_bytes.and_then(|file_bytes| {
+                HeaderValue::from_str(&format!("bytes */{file_bytes}")).ok()
+            });
             if let Some(content_range) = content_range {
                 headers.insert(CONTENT_RANGE, content_range);
             }

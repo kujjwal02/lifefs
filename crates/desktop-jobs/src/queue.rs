@@ -315,8 +315,9 @@ struct JobRow {
 /// step from, so it is written as `Failed { Local }` here and left out: one bad row must not
 /// stop every claim.
 fn read_rows(connection: &Connection) -> Result<Vec<JobRow>, DesktopJobError> {
-    let mut statement = connection
-        .prepare("SELECT id, call_key, folder, state, updated_at FROM call_media_jobs ORDER BY id")?;
+    let mut statement = connection.prepare(
+        "SELECT id, call_key, folder, state, updated_at FROM call_media_jobs ORDER BY id",
+    )?;
     let raw_rows = statement
         .query_map([], |row| {
             Ok((

@@ -64,10 +64,14 @@ pub enum NoteCorrectionOutcome {
     /// The note has no stored revision.
     NoNote,
     /// Another edit landed first.
-    RevisionConflict { current_revision: u32 },
+    RevisionConflict {
+        current_revision: u32,
+    },
     OldTextMissing,
     /// `old_text` occurs more than once, so the place is not known.
-    OldTextRepeated { occurrence_count: u32 },
+    OldTextRepeated {
+        occurrence_count: u32,
+    },
 }
 
 impl Store {
@@ -137,9 +141,8 @@ impl Store {
                 return Ok(NoteCorrectionOutcome::OldTextRepeated { occurrence_count });
             }
         };
-        let next_revision = i32::try_from(current.revision + 1).map_err(|_| Error::Corrupt {
-            field: "revision",
-        })?;
+        let next_revision = i32::try_from(current.revision + 1)
+            .map_err(|_| Error::Corrupt { field: "revision" })?;
         sqlx::query(
             "INSERT INTO note_revisions (meeting_id, revision, origin, markdown)
              VALUES ($1, $2, $3, $4)",

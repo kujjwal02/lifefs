@@ -89,8 +89,11 @@ pub trait MeetingPort: Send + Sync + 'static {
     async fn meeting(&self, id: Uuid) -> Result<MeetingDetail, MeetingPortError>;
 
     /// In seq order, [`PAGE_SIZE`] lines per page, pages from 0.
-    async fn transcript(&self, id: Uuid, page: u32)
-    -> Result<Vec<TranscriptLine>, MeetingPortError>;
+    async fn transcript(
+        &self,
+        id: Uuid,
+        page: u32,
+    ) -> Result<Vec<TranscriptLine>, MeetingPortError>;
 
     async fn note(&self, id: Uuid) -> Result<NoteView, MeetingPortError>;
 

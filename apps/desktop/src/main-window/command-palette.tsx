@@ -79,7 +79,11 @@ export function CommandPalette({ onClose }: { readonly onClose: () => void }) {
             setPickedIndex(0);
           }}
         />
-        <div role="listbox" aria-label="Commands" className="flex max-h-80 flex-col overflow-y-auto">
+        <div
+          role="listbox"
+          aria-label="Commands"
+          className="flex max-h-80 flex-col overflow-y-auto"
+        >
           {matches.length === 0 ? (
             <p className="px-2 py-3 text-muted">No command matches.</p>
           ) : (

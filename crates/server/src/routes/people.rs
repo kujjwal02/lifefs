@@ -356,7 +356,10 @@ pub async fn assign_meeting_speaker(
     path: Result<Path<MeetingSpeakerPath>, PathRejection>,
     body: Result<Json<SpeakerAssign>, JsonRejection>,
 ) -> Result<Json<Vec<SpeakerView>>, ApiError> {
-    let target = bad_path(path, "id must be a UUID and speaker a number from 0 to 255.")?;
+    let target = bad_path(
+        path,
+        "id must be a UUID and speaker a number from 0 to 255.",
+    )?;
     let assign = bad_body(body)?;
     let call_id = call_of(&app, target.id).await?;
     let remember = match assign.remember_voice {
@@ -407,14 +410,9 @@ pub async fn merge_meeting_speakers(
         ));
     }
     let call_id = call_of(&app, meeting.id).await?;
-    merge_speakers(
-        app.speaker_store.pool(),
-        call_id,
-        merge.from,
-        merge.into,
-    )
-    .await
-    .map_err(speakers_failure)?;
+    merge_speakers(app.speaker_store.pool(), call_id, merge.from, merge.into)
+        .await
+        .map_err(speakers_failure)?;
     rerun_transcript(&app, call_id).await?;
     Ok(Json(speaker_views(&app, call_id).await?))
 }

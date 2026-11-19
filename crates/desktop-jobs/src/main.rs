@@ -133,7 +133,14 @@ fn host(arguments: &Arguments) -> Result<(), DesktopJobError> {
                     drive_grants: &drive_grants,
                 };
                 let speaker_models = &mut speaker_models;
-                run_event(&job, parakeet, &mut deepgram, &stores, speaker_models, arguments)
+                run_event(
+                    &job,
+                    parakeet,
+                    &mut deepgram,
+                    &stores,
+                    speaker_models,
+                    arguments,
+                )
             }
         };
         queue.apply(job.job_id, event)?;
@@ -156,8 +163,15 @@ fn run_event(
     arguments: &Arguments,
 ) -> DesktopJobEvent {
     let (queue, outbox, drive_grants) = (stores.queue, stores.outbox, stores.drive_grants);
-    let first_run =
-        run_call_job(job, parakeet, deepgram, outbox, speaker_models, drive_grants, queue);
+    let first_run = run_call_job(
+        job,
+        parakeet,
+        deepgram,
+        outbox,
+        speaker_models,
+        drive_grants,
+        queue,
+    );
     let last_run = match first_run {
         // The device was paired again while the host ran: the token file holds a new token.
         // Saved replies answer the windows the first run did.

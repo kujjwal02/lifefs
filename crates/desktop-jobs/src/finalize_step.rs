@@ -35,11 +35,13 @@ pub(crate) fn finalize_call(
             manifest
         }
     };
-    let folder_name = job.folder.file_name().and_then(|name| name.to_str()).ok_or_else(|| {
-        DesktopJobError::FolderNotUtf8 {
+    let folder_name = job
+        .folder
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| DesktopJobError::FolderNotUtf8 {
             path: job.folder.clone(),
-        }
-    })?;
+        })?;
     let line = CallAudioLine::MediaFinalized {
         call_key: job.call_key.clone(),
         at: capture_ended_at,

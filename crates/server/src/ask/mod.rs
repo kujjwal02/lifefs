@@ -56,7 +56,10 @@ impl AskService {
     async fn recover(&self) -> Result<(), TurnRefusal> {
         self.recovered
             .get_or_try_init(|| async {
-                self.chats.end_interrupted_chat_turns().await.map(|_ended_count| ())
+                self.chats
+                    .end_interrupted_chat_turns()
+                    .await
+                    .map(|_ended_count| ())
             })
             .await
             .map(|_done| ())
@@ -89,7 +92,11 @@ impl AskService {
         }
         self.apply(chat, ChatTurnEvent::TurnStarted).await?;
         let question_step = json!({ "text": question });
-        if let Err(error) = self.chats.append_chat_step(chat, ChatStepKind::Question, &question_step).await {
+        if let Err(error) = self
+            .chats
+            .append_chat_step(chat, ChatStepKind::Question, &question_step)
+            .await
+        {
             let refusal = store_refusal(error);
             self.apply(chat, ChatTurnEvent::TurnFailed).await?;
             return Err(refusal);
@@ -148,9 +155,15 @@ impl AskService {
 
     async fn end_turn(&self, chat: Uuid, end: TurnEnd, events: &mpsc::Sender<AskEvent>) {
         let (turn_event, last_event) = match end {
-            TurnEnd::Completed { citations, dropped_citation_count } => (
+            TurnEnd::Completed {
+                citations,
+                dropped_citation_count,
+            } => (
                 ChatTurnEvent::TurnCompleted,
-                AskEvent::MessageEnd { citations, dropped_citation_count },
+                AskEvent::MessageEnd {
+                    citations,
+                    dropped_citation_count,
+                },
             ),
             TurnEnd::Cancelled => (
                 ChatTurnEvent::CancelCompleted,
@@ -163,7 +176,10 @@ impl AskService {
                 self.record_failure(chat, failure).await;
                 (
                     ChatTurnEvent::TurnFailed,
-                    AskEvent::Error { code: failure.kind().to_owned(), message: failure.message() },
+                    AskEvent::Error {
+                        code: failure.kind().to_owned(),
+                        message: failure.message(),
+                    },
                 )
             }
         };
@@ -182,7 +198,11 @@ impl AskService {
     async fn record_failure(&self, chat: Uuid, failure: AskFailure) {
         log_turn_failed(failure);
         let body = json!({ "kind": failure.kind() });
-        if let Err(error) = self.chats.append_chat_step(chat, ChatStepKind::Failure, &body).await {
+        if let Err(error) = self
+            .chats
+            .append_chat_step(chat, ChatStepKind::Failure, &body)
+            .await
+        {
             let _refusal = store_refusal(error);
         }
     }
@@ -209,7 +229,11 @@ fn store_refusal(error: lifefs_store::Error) -> TurnRefusal {
 
 fn log_transition(turn: ChatTurn) {
     let to: &'static str = turn.into();
-    tracing::info!(lifecycle.name = "chat_turn", lifecycle.to = to, "chat turn changed");
+    tracing::info!(
+        lifecycle.name = "chat_turn",
+        lifecycle.to = to,
+        "chat turn changed"
+    );
 }
 
 fn log_turn_failed(failure: AskFailure) {
@@ -218,5 +242,9 @@ fn log_turn_failed(failure: AskFailure) {
 
 fn log_end_refused(event: ChatTurnEvent) {
     let event: &'static str = event.into();
-    tracing::error!(lifecycle.name = "chat_turn", error.kind = event, "chat turn end was refused");
+    tracing::error!(
+        lifecycle.name = "chat_turn",
+        error.kind = event,
+        "chat turn end was refused"
+    );
 }

@@ -23,8 +23,8 @@ mod stems;
 mod step_record;
 mod transcribe;
 
-pub use drive_grant::{DriveConsentProblem, DriveGrantClient};
 pub use call_job::run_call_job;
+pub use drive_grant::{DriveConsentProblem, DriveGrantClient};
 pub use engines::{LocalModel, deepgram_proxy, is_local_model_installed, load_local_model};
 pub use error::DesktopJobError;
 pub use job::{DesktopJob, DesktopJobEvent, InvalidJobStep, JobFailure, step};

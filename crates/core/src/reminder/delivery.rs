@@ -136,10 +136,7 @@ pub fn step(
             })
         }
         (S::Claimed, E::Reclaimed { .. })
-        | (
-            S::RetryWaiting { .. },
-            E::Accepted | E::Rejected { .. } | E::OutcomeUnknown,
-        )
+        | (S::RetryWaiting { .. }, E::Accepted | E::Rejected { .. } | E::OutcomeUnknown)
         | (
             S::Delivered | S::GaveUp,
             E::Accepted | E::Rejected { .. } | E::OutcomeUnknown | E::Reclaimed { .. },

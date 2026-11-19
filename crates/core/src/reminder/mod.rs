@@ -32,7 +32,6 @@ pub const MAX_REMINDERS_PER_POLL: usize = 8;
 /// Longer event ids are refused: no calendar writes one, so a longer id is a corrupt row.
 const MAX_EVENT_ID_BYTES: usize = 8192;
 const OCCURRENCE_KEY_HEX_CHARS: usize = 64;
-const HEX_DIGITS: &[u8; 16] = b"0123456789abcdef";
 
 /// Which of an occurrence's two reminders.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -75,7 +74,9 @@ impl ReminderStage {
 /// One occurrence of a calendar event: SHA-256 of the event id and the start time, as 64 hex
 /// characters. It is what the delivery table stores, so no title, invitee or link is kept there.
 /// A rescheduled occurrence has a new start and so a new key.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, JsonSchema)]
+#[derive(
+    Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
+)]
 #[serde(transparent)]
 pub struct OccurrenceKey(String);
 
@@ -93,8 +94,9 @@ impl OccurrenceKey {
         let digest: [u8; 32] = hash.finalize().into();
         let mut hex = String::with_capacity(OCCURRENCE_KEY_HEX_CHARS);
         for byte in digest {
-            hex.push(char::from(HEX_DIGITS[usize::from(byte >> 4)]));
-            hex.push(char::from(HEX_DIGITS[usize::from(byte & 0x0f)]));
+            // A nibble is below 16, so each call yields one lowercase digit.
+            hex.extend(char::from_digit(u32::from(byte >> 4), 16));
+            hex.extend(char::from_digit(u32::from(byte & 0x0f), 16));
         }
         Self(hex)
     }
@@ -280,9 +282,9 @@ fn is_claimable(
         .filter(|stored| stored.stage == stage && &stored.occurrence_key == occurrence_key)
         .all(|stored| match stored.delivery {
             ReminderDelivery::RetryWaiting { retry_at } => retry_at <= now,
-            ReminderDelivery::Claimed
-            | ReminderDelivery::Delivered
-            | ReminderDelivery::GaveUp => false,
+            ReminderDelivery::Claimed | ReminderDelivery::Delivered | ReminderDelivery::GaveUp => {
+                false
+            }
         })
 }
 

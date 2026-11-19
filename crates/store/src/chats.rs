@@ -148,10 +148,11 @@ impl Store {
     /// # Errors
     /// [`Error::Database`], [`Error::Corrupt`].
     pub async fn chat_steps(&self, chat: Uuid) -> Result<Vec<ChatStep>> {
-        let rows = sqlx::query("SELECT seq, kind, body FROM chat_steps WHERE chat_id = $1 ORDER BY seq")
-            .bind(chat)
-            .fetch_all(&self.pool)
-            .await?;
+        let rows =
+            sqlx::query("SELECT seq, kind, body FROM chat_steps WHERE chat_id = $1 ORDER BY seq")
+                .bind(chat)
+                .fetch_all(&self.pool)
+                .await?;
         rows.into_iter()
             .map(|row| {
                 Ok(ChatStep {
@@ -169,9 +170,10 @@ impl Store {
     /// # Errors
     /// [`Error::Database`], [`Error::StoredVariant`].
     pub async fn end_interrupted_chat_turns(&self) -> Result<u64> {
-        let rows = sqlx::query("SELECT id, turn FROM chats WHERE turn IN ('running', 'cancelling')")
-            .fetch_all(&self.pool)
-            .await?;
+        let rows =
+            sqlx::query("SELECT id, turn FROM chats WHERE turn IN ('running', 'cancelling')")
+                .fetch_all(&self.pool)
+                .await?;
         let mut ended_count = 0_u64;
         for row in rows {
             let chat: Uuid = row.try_get("id")?;
