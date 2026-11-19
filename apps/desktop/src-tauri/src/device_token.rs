@@ -87,7 +87,9 @@ fn read_failed() -> TokenFile {
     TokenFile::Missing
 }
 
-fn token_path() -> Option<PathBuf> {
+/// The token file, for a child process that reads it itself. `None` with no home folder.
+#[must_use]
+pub fn token_path() -> Option<PathBuf> {
     Some(directories::BaseDirs::new()?.home_dir().join(TOKEN_FILE))
 }
 

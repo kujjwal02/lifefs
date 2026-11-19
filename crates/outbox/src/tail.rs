@@ -1,0 +1,70 @@
+//! Reading a source's rows in order as they arrive. The desktop app follows the Meet host's
+//! lines this way: the host is another process, and this file is the only place both meet.
+
+use jiff::Timestamp;
+use rusqlite::params;
+
+use crate::{Outbox, OutboxError, OutboxId};
+use lifefs_core::SourceKind;
+
+/// Where a tail read starts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TailFrom {
+    /// Rows enqueued at or after this time, for the first read after a start.
+    EnqueuedSince(Timestamp),
+    /// Rows enqueued after this row.
+    After(OutboxId),
+}
+
+/// One row of a tail read, in any upload state.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TailRow {
+    pub id: OutboxId,
+    pub stream_key: String,
+    pub body: String,
+}
+
+impl Outbox {
+    /// Up to `max` rows of `source` from `from` on, oldest first. Rows stay after they are sent,
+    /// so a reader sees every line whatever the drainer did with it.
+    ///
+    /// # Errors
+    ///
+    /// Returns the database error.
+    pub fn tail(
+        &self,
+        source: SourceKind,
+        from: TailFrom,
+        max: usize,
+    ) -> Result<Vec<TailRow>, OutboxError> {
+        let source: &'static str = source.into();
+        let limit = i64::try_from(max).unwrap_or(i64::MAX);
+        self.write(|transaction| {
+            let read = |row: &rusqlite::Row<'_>| {
+                Ok(TailRow {
+                    id: OutboxId::from_row(row.get(0)?),
+                    stream_key: row.get(1)?,
+                    body: row.get(2)?,
+                })
+            };
+            let rows = match from {
+                // The stored text varies in fraction digits, so this bound is good to a second.
+                TailFrom::EnqueuedSince(since) => transaction
+                    .prepare(
+                        "SELECT id, stream_key, body FROM outbox
+                         WHERE source = ?1 AND enqueued_at >= ?2 ORDER BY id LIMIT ?3",
+                    )?
+                    .query_map(params![source, since.to_string(), limit], read)?
+                    .collect::<Result<Vec<_>, _>>()?,
+                TailFrom::After(id) => transaction
+                    .prepare(
+                        "SELECT id, stream_key, body FROM outbox
+                         WHERE source = ?1 AND id > ?2 ORDER BY id LIMIT ?3",
+                    )?
+                    .query_map(params![source, id.as_row(), limit], read)?
+                    .collect::<Result<Vec<_>, _>>()?,
+            };
+            Ok(rows)
+        })
+    }
+}

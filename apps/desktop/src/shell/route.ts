@@ -7,7 +7,7 @@ export type Route =
   | { readonly window: "settings"; readonly pane: SettingsPane }
   | { readonly window: "inspector"; readonly jobId: string | null };
 
-const settingsPanes: readonly SettingsPane[] = ["general", "sources"];
+const settingsPanes: readonly SettingsPane[] = ["general", "sources", "permissions", "speech"];
 const windows: readonly Route["window"][] = ["tray", "settings", "inspector"];
 
 function paneFrom(params: URLSearchParams): SettingsPane {

@@ -18,6 +18,7 @@ use tauri::{AppHandle, Manager as _};
 use tokio::sync::{mpsc, watch};
 
 use crate::DesktopState;
+use crate::capture::CaptureWish;
 use crate::commands::HuddleKey;
 use crate::server::ServerClient;
 use crate::source_switches::SourceSwitches;
@@ -62,6 +63,26 @@ impl HuddleControl {
             | ReaderView::NoHuddle
             | ReaderView::Recording { .. }
             | ReaderView::Stopped { .. } => HuddleKey::Usable,
+        }
+    }
+
+    /// What the huddle the reader follows wants for its audio. `None` with no huddle open.
+    pub fn capture_wish(&self) -> Option<(HuddleId, CaptureWish)> {
+        match &*self.view.lock().unwrap_or_else(PoisonError::into_inner) {
+            ReaderView::Recording { huddle_id } => {
+                let wish = if self.switches.is_paused(SourceKind::SlackHuddle) {
+                    CaptureWish::Hold
+                } else {
+                    CaptureWish::Record
+                };
+                Some((huddle_id.clone(), wish))
+            }
+            // The tray's Stop: the huddle goes on, and nothing more of it is recorded.
+            ReaderView::Stopped { huddle_id } => Some((huddle_id.clone(), CaptureWish::Hold)),
+            ReaderView::Starting
+            | ReaderView::PermissionMissing
+            | ReaderView::KeyUnreadable { .. }
+            | ReaderView::NoHuddle => None,
         }
     }
 

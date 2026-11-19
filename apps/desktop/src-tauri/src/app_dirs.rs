@@ -65,4 +65,34 @@ impl AppDirs {
     pub fn outbox(&self) -> PathBuf {
         self.data_dir.join("outbox.sqlite")
     }
+
+    /// The capture supervisor's segment table.
+    #[must_use]
+    pub fn capture_segments(&self) -> PathBuf {
+        self.data_dir.join("capture-segments.sqlite")
+    }
+
+    /// One folder per call, with its stems. Media links resolve here.
+    #[must_use]
+    pub fn call_media(&self) -> PathBuf {
+        self.data_dir.join("calls")
+    }
+
+    /// The desktop job queue the app writes and `lifefs-jobs` works.
+    #[must_use]
+    pub fn desktop_jobs(&self) -> PathBuf {
+        self.data_dir.join("desktop-jobs.sqlite")
+    }
+
+    /// The installed speech models.
+    #[must_use]
+    pub fn speech_models(&self) -> PathBuf {
+        self.data_dir.join("models")
+    }
+
+    /// Which permissions the app has asked for, so a second ask opens System Settings.
+    #[must_use]
+    pub fn permission_marker(&self) -> PathBuf {
+        self.data_dir.join("permissions-asked.json")
+    }
 }
