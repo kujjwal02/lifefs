@@ -184,6 +184,11 @@ pub(super) async fn cancel(connection: &mut PgConnection, job: JobId) -> Result<
 /// move forward when the chain reaches them; otherwise every job the cancel stopped on the hold
 /// revision takes `ManualRetry`, so no cancelled job is left to hold the meeting. Any other
 /// stopped job takes `ManualRetry` on its own revision.
+///
+/// The release queues a step and its successor together. That is safe because one worker leases
+/// by `run_after, id` and job ids follow chain order, so the successor never runs before the
+/// step. With a second worker, a successor could run on the step's old output, and a step that
+/// the cancel stopped after its advance would run twice (a second model call for extract).
 pub(super) async fn retry(connection: &mut PgConnection, job: JobId) -> Result<RetryChange> {
     let meeting = meeting_of(connection, job).await?;
     let current = lock_meeting(connection, meeting).await?;
@@ -231,7 +236,7 @@ async fn requeue_stopped(
     revision: InputRevision,
     now: Timestamp,
 ) -> Result<Vec<JobChange>> {
-    // Id order, the order cancel and `revise_input` lock a meeting's jobs in.
+    // Id order, the order cancel locks a meeting's jobs in.
     let stopped: Vec<JobRow> = select_jobs!(
         "WHERE meeting_id = $1 AND input_revision = $2 AND state = 'cancelled'
          ORDER BY id FOR UPDATE",

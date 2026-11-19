@@ -37,6 +37,9 @@ pub struct NewTranscript {
     pub pipeline_version: PipelineVersion,
     pub verdict: TranscriptVerdict,
     pub segment_count: u32,
+    /// Bodies the parser skipped. A deploy of a newer pipeline version runs the step again when
+    /// this is above 0.
+    pub unreadable_bodies: u32,
     pub duration_ms: i64,
     pub transcript_sha256: [u8; 32],
     /// A `lifefs_core::Transcript` as JSON.
@@ -80,6 +83,43 @@ pub enum CalendarMatchRecord {
 }
 
 impl Store {
+    /// Runs the transcribe step again on every meeting whose current transcript skipped
+    /// unreadable bodies under a pipeline version other than `version`: the newer parser may
+    /// read them (decision 18). A cancelled meeting stays held. Returns how many meetings got a
+    /// new revision.
+    ///
+    /// # Errors
+    /// [`Error::Database`].
+    pub(crate) async fn resubmit_unreadable(
+        connection: &mut sqlx::PgConnection,
+        version: &PipelineVersion,
+    ) -> Result<u64> {
+        let meetings = sqlx::query_scalar!(
+            "SELECT transcript.meeting_id FROM meeting_transcripts AS transcript
+             JOIN meetings ON meetings.id = transcript.meeting_id
+              AND meetings.input_revision = transcript.input_revision
+             WHERE transcript.unreadable_bodies > 0 AND transcript.pipeline_version <> $1
+             ORDER BY transcript.meeting_id",
+            version.as_str(),
+        )
+        .fetch_all(&mut *connection)
+        .await?;
+        let mut resubmitted = 0;
+        for meeting in meetings {
+            let submission = super::submit(
+                connection,
+                MeetingId::from_uuid(meeting),
+                None,
+                super::Resubmit::Always,
+            )
+            .await?;
+            if matches!(submission, super::Submission::Revised(_)) {
+                resubmitted += 1;
+            }
+        }
+        Ok(resubmitted)
+    }
+
     /// Records the transcript of one input revision. A rerun on the same revision replaces it.
     ///
     /// # Errors
@@ -87,12 +127,14 @@ impl Store {
     pub async fn put_transcript(&self, new: &NewTranscript) -> Result<()> {
         sqlx::query!(
             "INSERT INTO meeting_transcripts (meeting_id, input_revision, pipeline_version,
-                                              verdict, segment_count, duration_ms,
-                                              transcript_sha256, transcript)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+                                              verdict, segment_count, unreadable_bodies,
+                                              duration_ms, transcript_sha256, transcript)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
              ON CONFLICT (meeting_id, input_revision) DO UPDATE SET
                pipeline_version = EXCLUDED.pipeline_version, verdict = EXCLUDED.verdict,
-               segment_count = EXCLUDED.segment_count, duration_ms = EXCLUDED.duration_ms,
+               segment_count = EXCLUDED.segment_count,
+               unreadable_bodies = EXCLUDED.unreadable_bodies,
+               duration_ms = EXCLUDED.duration_ms,
                transcript_sha256 = EXCLUDED.transcript_sha256,
                transcript = EXCLUDED.transcript, made_at = now()",
             new.meeting.as_uuid(),
@@ -100,6 +142,7 @@ impl Store {
             new.pipeline_version.as_str(),
             new.verdict.as_str(),
             i32::try_from(new.segment_count).unwrap_or(i32::MAX),
+            i32::try_from(new.unreadable_bodies).unwrap_or(i32::MAX),
             new.duration_ms,
             new.transcript_sha256.as_slice(),
             new.transcript,
