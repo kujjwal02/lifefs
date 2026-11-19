@@ -345,12 +345,11 @@ fn take_event(
             WhilePaused::RefusedContent | WhilePaused::RefusedUnread => None,
         };
         let Some(upload) = known_fields else {
-            // A tab that confirmed the pause and still sends content was resumed in its popup,
-            // so the next relay tells it again.
-            if while_paused == WhilePaused::RefusedContent
-                && port.switch_notices.get(&session_id)
-                    == Some(&SwitchNotice::Confirmed(CallStatusState::Paused))
-            {
+            // A tab that sends content while paused has not applied the pause, whatever it
+            // confirmed before (a popup Resume, a reload, a relay it never heard). Forgetting its
+            // notice makes the next relay tell it the current state again; the worker resends
+            // `titled` on that edge.
+            if while_paused == WhilePaused::RefusedContent {
                 port.switch_notices.remove(&session_id);
             }
             return Ok(HostMessage::Rejected {
