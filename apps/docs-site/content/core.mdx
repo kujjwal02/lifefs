@@ -87,10 +87,11 @@ Which call an event belongs to (the session, the meeting code) is the server's c
 `step` decides only what the event does to that call.
 
 A `CallLine` is what one source line says about its call. `CallLine::class` sorts it into one
-`LineClass`, the single rule for a line that reaches an ended call: `Speech` (caption, roster,
-chat, a title update), `SessionStart`, `Resume`, or `Signal` (heartbeat, health, pause, Stop, end, unknown).
-Only the first three may reopen an ended call; a `Signal` joins its record only. `Titled` carries a
-huddle's real title after a start that had a neutral one, and the call book writes it to the call.
+`LineClass`, the single rule for a line that reaches an ended call: `Speech` (caption, roster, chat,
+a title update), `SessionStart`, `Resume`, or `Signal` (heartbeat, health, pause, Stop, end,
+unknown). Only the first three may reopen an ended call; a `Signal` joins its record only. `Titled`
+carries a huddle's real title after a start that had a neutral one, and the call book writes it to
+the call.
 
 ## The source connection lifecycle
 
