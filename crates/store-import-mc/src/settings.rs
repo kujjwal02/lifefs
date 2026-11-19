@@ -104,6 +104,8 @@ fn settings_document(record: &SettingsRecord) -> Result<Settings> {
         slack: SlackSettings {
             min_huddle_seconds: record.slack.min_huddle_seconds,
         },
+        // An mc record holds no consent for lifefs to upload media, so the archive stays off.
+        media: lifefs_settings::MediaSettings::default(),
     })
 }
 

@@ -12,6 +12,7 @@ mod drive;
 mod error;
 mod receipt;
 mod restore;
+mod transfer;
 
 pub use archive::archive_call;
 pub use drive::{DRIVE_FILE_SCOPE, DriveClient};

@@ -29,6 +29,16 @@ pub struct Settings {
     pub transcription: TranscriptionSettings,
     pub drive: DriveSettings,
     pub slack: SlackSettings,
+    pub media: MediaSettings,
+}
+
+/// What happens to a call's media files after the call is finalized.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, default)]
+pub struct MediaSettings {
+    /// Uploads finalized call media to Google Drive. Starts off: the upload sends call audio and
+    /// video to Google, and that needs the owner's consent.
+    pub archive_enabled: bool,
 }
 
 /// The Google OAuth client and the signed-in calendar accounts. The client secret and refresh

@@ -10,8 +10,8 @@ use serde::Deserialize;
 
 use crate::SettingsError;
 use crate::document::{
-    DriveSettings, Effort, GoogleSettings, LlmProvider, LlmSettings, Settings, SlackSettings,
-    TranscriptionProvider, TranscriptionSettings,
+    DriveSettings, Effort, GoogleSettings, LlmProvider, LlmSettings, MediaSettings, Settings,
+    SlackSettings, TranscriptionProvider, TranscriptionSettings,
 };
 use crate::notes::NotesSettings;
 use crate::secret::{SecretSlot, SecretValue};
@@ -217,6 +217,8 @@ impl McFile {
             slack: SlackSettings {
                 min_huddle_seconds: self.slack.min_huddle_seconds,
             },
+            // mc's `drive.enabled` is not consent for lifefs to upload, so the archive stays off.
+            media: MediaSettings::default(),
         };
         settings.validate()?;
         secrets.sort_by(|(left, _), (right, _)| left.cmp(right));
