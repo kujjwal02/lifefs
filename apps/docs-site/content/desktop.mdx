@@ -25,8 +25,11 @@ cause and how many lines wait on the Mac; Try again rereads the token file and w
 A right-click opens the menu: Pause all sources, Settings…, Inspector, Install update when one
 is ready, and Quit. An Option-click or ⌥⌘I opens the inspector. ⌘, opens Settings.
 
-The icon shows a record dot while a call is live. The Rust side polls the server every 10 s for
-this, for the pause item's label, and for notes to announce.
+The icon shows a red record dot while a call is live. The idle icon is a template image that macOS
+colours to the menu bar. The live icon is not, so the dot stays red: its lines are black on a light
+menu bar and white on a dark one, and the app swaps the file when the system appearance changes.
+The Rust side polls the server every 10 s for this, for the pause item's label, and for notes to
+announce.
 
 ## Settings
 
