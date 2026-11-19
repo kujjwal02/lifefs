@@ -1,0 +1,13 @@
+model {
+  extend lifefs {
+    call-audio = module 'call-audio' {
+      #source
+      technology 'JSON lines'
+      description 'Capture times and speech-to-text windows of the recorded stems of a call, written by the desktop.'
+      summary 'call audio transcripts'
+      metadata { sourceKind 'CallAudio' }
+    }
+  }
+
+  lifefs.call-audio -> lifefs.core 'kind named by SourceKind' { #runtime }
+}

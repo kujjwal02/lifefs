@@ -382,7 +382,7 @@ export interface components {
             /** Format: int64 */
             observation_count: number;
             /** @enum {string} */
-            source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy";
+            source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy" | "call-audio";
             /** Format: date-time */
             started_at: string;
             status: components["schemas"]["CallStatus"];
@@ -397,7 +397,7 @@ export interface components {
         /** @description One source connection's state. The account is left out: it is an email. */
         BundledSourceView: {
             /** @enum {string} */
-            source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy";
+            source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy" | "call-audio";
             status: components["schemas"]["ConnectionStatus"];
         };
         /** @description Where a call is: core's `Call`, tagged by `state`. */
@@ -457,7 +457,7 @@ export interface components {
              */
             session_ids: string[];
             /** @enum {string} */
-            source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy";
+            source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy" | "call-audio";
             /** Format: date-time */
             started_at: string;
             status: components["schemas"]["CallStatus"];
@@ -589,7 +589,7 @@ export interface components {
             /** Format: int64 */
             line_count: number;
             /** @enum {string} */
-            source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy";
+            source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy" | "call-audio";
         };
         JourneyView: {
             call_id: string;
@@ -695,7 +695,7 @@ export interface components {
             /** Format: date-time */
             observed_at: string;
             /** @enum {string} */
-            source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy";
+            source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy" | "call-audio";
             stream_key: string;
         } | {
             /** @enum {string} */
@@ -740,7 +740,7 @@ export interface components {
              */
             last_success_at?: string | null;
             /** @enum {string} */
-            source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy";
+            source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy" | "call-audio";
             status: components["schemas"]["ConnectionStatus"];
         };
         SourceHealthView: {
@@ -751,7 +751,7 @@ export interface components {
              */
             last_synced_at?: string | null;
             /** @enum {string} */
-            source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy";
+            source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy" | "call-audio";
         };
         /** @enum {string} */
         WriteOutcome: "inserted" | "unchanged" | "conflict" | "withheld_paused";
@@ -1411,7 +1411,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy";
+                source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy" | "call-audio";
                 /** @description The source's own id for it, unique within the source. */
                 external_id: string;
             };
@@ -1746,7 +1746,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy";
+                source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy" | "call-audio";
             };
             cookie?: never;
         };
@@ -1815,7 +1815,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy";
+                source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy" | "call-audio";
             };
             cookie?: never;
         };
@@ -1882,7 +1882,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy";
+                source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy" | "call-audio";
             };
             cookie?: never;
         };
@@ -1942,7 +1942,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy";
+                source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy" | "call-audio";
             };
             cookie?: never;
         };

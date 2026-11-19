@@ -212,10 +212,12 @@ fn reader_source(path: Result<Path<SourcePath>, PathRejection>) -> Result<Source
     let source = source_of(path)?;
     match source {
         SourceKind::Meet | SourceKind::SlackHuddle => Ok(source),
-        SourceKind::GoogleCalendar | SourceKind::McLegacy => Err(ApiError::new(
-            ErrorCode::InvalidParams,
-            "source keeps no reader state; valid options: meet, slack-huddle",
-        )),
+        SourceKind::GoogleCalendar | SourceKind::McLegacy | SourceKind::CallAudio => {
+            Err(ApiError::new(
+                ErrorCode::InvalidParams,
+                "source keeps no reader state; valid options: meet, slack-huddle",
+            ))
+        }
     }
 }
 

@@ -23,14 +23,15 @@ pub enum LineContent {
     NoContent,
 }
 
-/// The call intake for a call source's observation, or `None` for a source without calls. A body
+/// The call intake for a call source's observation, or `None` for a source without calls. Call
+/// audio never opens or moves a call; its lines join a call by call key. A body
 /// the source parser cannot read is still stored; it moves no call, and the parse job reports it.
 #[must_use]
 pub fn call_intake(observation: &NewObservation) -> Option<IntakeLine> {
     match observation.source_kind {
         SourceKind::Meet => Some(meet_intake(observation)),
         SourceKind::SlackHuddle => Some(huddle_intake(observation)),
-        SourceKind::GoogleCalendar | SourceKind::McLegacy => None,
+        SourceKind::GoogleCalendar | SourceKind::McLegacy | SourceKind::CallAudio => None,
     }
 }
 
