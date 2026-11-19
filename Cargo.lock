@@ -3175,6 +3175,7 @@ dependencies = [
  "lifefs-source-meet",
  "lifefs-stt-local",
  "lifefs-telemetry",
+ "percent-encoding",
  "reqwest 0.13.5",
  "rustix",
  "serde",

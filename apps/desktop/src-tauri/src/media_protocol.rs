@@ -25,6 +25,8 @@ const PART_CAP_BYTES: u64 = 4 * 1024 * 1024;
 /// Why a media request got no bytes. The message never holds the path.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum MediaRequestError {
+    #[error("the request did not come from the main window")]
+    WindowNotAllowed,
     #[error("the request method is not GET or HEAD")]
     MethodNotAllowed,
     #[error("the request path is not <call folder>/<relative path> in plain components")]
@@ -44,7 +46,9 @@ impl MediaRequestError {
         match self {
             Self::MethodNotAllowed => StatusCode::METHOD_NOT_ALLOWED,
             Self::BadPath => StatusCode::BAD_REQUEST,
-            Self::TypeNotAllowed | Self::OutsideCallMedia => StatusCode::FORBIDDEN,
+            Self::WindowNotAllowed | Self::TypeNotAllowed | Self::OutsideCallMedia => {
+                StatusCode::FORBIDDEN
+            }
             Self::NotFound => StatusCode::NOT_FOUND,
             Self::RangeNotSatisfiable => StatusCode::RANGE_NOT_SATISFIABLE,
         }
@@ -57,6 +61,7 @@ impl MediaRequestError {
             Self::MethodNotAllowed | Self::BadPath | Self::TypeNotAllowed => {
                 Some("media_protocol.refused")
             }
+            Self::WindowNotAllowed => Some("media_protocol.window_not_allowed"),
             Self::OutsideCallMedia => Some("media_protocol.outside_call_media"),
             Self::NotFound | Self::RangeNotSatisfiable => None,
         }
@@ -141,6 +146,15 @@ impl MediaKind {
 #[must_use]
 pub fn register(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
     builder.register_asynchronous_uri_scheme_protocol(SCHEME, |context, request, responder| {
+        // Only the main window has a player. The tray, Settings and the inspector get no media.
+        if context.webview_label() != crate::windows::MAIN {
+            crate::log::warn(
+                "media_protocol.window_not_allowed",
+                "a media request came from a window with no player",
+            );
+            responder.respond(refusal(MediaRequestError::WindowNotAllowed, None));
+            return;
+        }
         let app = context.app_handle().clone();
         // File reads block; the scheme handler runs on the webview's thread.
         tauri::async_runtime::spawn_blocking(move || {
@@ -380,7 +394,8 @@ fn refusal(error: MediaRequestError, file_bytes: Option<u64>) -> Response<Vec<u8
                 headers.insert(CONTENT_RANGE, content_range);
             }
         }
-        MediaRequestError::BadPath
+        MediaRequestError::WindowNotAllowed
+        | MediaRequestError::BadPath
         | MediaRequestError::TypeNotAllowed
         | MediaRequestError::OutsideCallMedia
         | MediaRequestError::NotFound => {}
