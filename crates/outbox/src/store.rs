@@ -116,7 +116,8 @@ impl Outbox {
     }
 
     /// Takes up to `max` pending rows that are due, oldest first, and marks them `Sending`. A row
-    /// put off by `defer` waits, and the rows behind it go first. Rows of a source in `held` (the
+    /// put off by `defer` waits, and the rows of other sessions go first. Later rows of its own
+    /// session wait with it, so a session's lines stay in order. Rows of a source in `held` (the
     /// user paused it) stay `Pending`.
     ///
     /// # Errors
@@ -142,6 +143,12 @@ impl Outbox {
                      FROM outbox
                      WHERE state = 'pending' AND due_at_ms <= ?2
                        AND source NOT IN (SELECT value FROM json_each(?3))
+                       AND NOT EXISTS (
+                           SELECT 1 FROM outbox AS earlier
+                           WHERE earlier.source = outbox.source
+                             AND earlier.stream_key = outbox.stream_key
+                             AND earlier.id < outbox.id
+                             AND earlier.state = 'pending' AND earlier.due_at_ms > ?2)
                      ORDER BY id LIMIT ?1",
                 )?;
                 let mut rows =

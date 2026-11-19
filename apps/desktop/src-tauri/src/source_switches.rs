@@ -27,8 +27,17 @@ pub struct SourceSwitches {
 impl SourceSwitches {
     #[must_use]
     pub fn new(outbox: Arc<Outbox>, drain: Arc<DrainControl>) -> Self {
+        // The file holds the list the last run wrote. Starting from it keeps the drainer from
+        // uploading a paused source's rows before the first refresh returns.
+        let paused = outbox.paused_sources().unwrap_or_else(|_| {
+            crate::log::error(
+                "outbox.paused_read_failed",
+                "could not read the paused sources from the outbox",
+            );
+            Vec::new()
+        });
         Self {
-            paused: Mutex::new(Vec::new()),
+            paused: Mutex::new(paused),
             outbox,
             drain,
         }

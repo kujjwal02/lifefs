@@ -3,7 +3,7 @@
 //! different processes on the same file, as with stop requests.
 
 use jiff::Timestamp;
-use lifefs_core::SourceKind;
+use lifefs_core::{SourceKind, VariantArray as _};
 use rusqlite::params;
 
 use crate::{Outbox, OutboxError};
@@ -48,5 +48,20 @@ impl Outbox {
             )?;
             Ok(count > 0)
         })
+    }
+
+    /// Every source the user paused, as the desktop last wrote it.
+    ///
+    /// # Errors
+    ///
+    /// Returns the database error.
+    pub fn paused_sources(&self) -> Result<Vec<SourceKind>, OutboxError> {
+        let mut paused = Vec::new();
+        for source in SourceKind::VARIANTS {
+            if self.is_source_paused(*source)? {
+                paused.push(*source);
+            }
+        }
+        Ok(paused)
     }
 }
