@@ -187,6 +187,8 @@ pub enum SttError {
     OutOfCredit { provider: String },
     #[error("{provider} refused the request ({detail}); check the speech model and language")]
     RequestRejected { provider: String, detail: String },
+    #[error("the lifefs server holds no key for {provider} (HTTP 409); set it on the server")]
+    ProviderKeyNotSet { provider: String },
     #[error("{provider} refused the call: the rate limit is reached")]
     RateLimited { provider: String },
     #[error("{provider} had a server error ({detail})")]
@@ -210,7 +212,9 @@ impl SttError {
     #[must_use]
     pub fn class(&self) -> FailureClass {
         match self {
-            Self::RateLimited { .. }
+            // The owner sets the key on the server; the same request then works.
+            Self::ProviderKeyNotSet { .. }
+            | Self::RateLimited { .. }
             | Self::ServerError { .. }
             | Self::Timeout { .. }
             | Self::Network { .. } => FailureClass::Passing,

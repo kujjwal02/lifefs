@@ -18,8 +18,6 @@ pub enum DesktopJobError {
     },
     #[error("the call folder path is not UTF-8: {path}")]
     FolderNotUtf8 { path: PathBuf },
-    #[error("the job row {job_id} holds the call key {raw:?}, which is not a call key")]
-    UnreadableCallKey { job_id: i64, raw: String },
     #[error(transparent)]
     InvalidStep(#[from] InvalidJobStep),
     #[error("could not read the call's stems: {0}")]

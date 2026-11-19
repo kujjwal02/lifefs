@@ -8,6 +8,9 @@ use serde::{Deserialize, Serialize};
 /// The wait before the first retry. Each later retry doubles it, up to `MAX_RETRY_WAIT_S`.
 const FIRST_RETRY_WAIT_S: i64 = 30;
 const MAX_RETRY_WAIT_S: i64 = 600;
+/// A job that failed this many runs in a row with a passing failure fails for good. With the
+/// waits above that is 75 minutes of waiting.
+const MAX_ATTEMPTS: u32 = 12;
 /// A job whose run died with the host this many times fails, so one window that crashes the
 /// native model cannot hold the queue's oldest place for good.
 const MAX_INTERRUPTED_RUNS: u32 = 3;
@@ -52,6 +55,9 @@ pub enum JobFailure {
     Local,
     /// The speech model is not installed. The job is queued again once it is.
     ModelNotInstalled,
+    /// Every one of `MAX_ATTEMPTS` runs met a failure that may pass, such as a server that is
+    /// down.
+    RetriesSpent,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -63,7 +69,11 @@ pub enum DesktopJobEvent {
     RunSucceeded,
     /// The run failed in a way that may pass.
     RunFailedPassing { at: Timestamp },
+    /// The server holds no Deepgram key yet. The job waits and spends no attempt.
+    RunFailedAwaitingServerKey { at: Timestamp },
     RunFailedForGood { failure: JobFailure },
+    /// The user asked for a failed job to run again.
+    RequeueRequested,
     /// The retry wait is over.
     RetryDue,
     /// The speech model is now complete on disk.
@@ -118,6 +128,29 @@ pub fn step(current: &DesktopJob, event: DesktopJobEvent) -> Result<DesktopJob, 
             }
         }
         (DesktopJob::Running { .. }, DesktopJobEvent::RunSucceeded) => Ok(DesktopJob::Done),
+        (DesktopJob::Running { attempt, .. }, DesktopJobEvent::RunFailedPassing { .. })
+            if *attempt >= MAX_ATTEMPTS =>
+        {
+            Ok(DesktopJob::Failed {
+                failure: JobFailure::RetriesSpent,
+            })
+        }
+        (
+            DesktopJob::Running {
+                interrupted_runs, ..
+            },
+            DesktopJobEvent::RunFailedAwaitingServerKey { at },
+        ) => Ok(DesktopJob::WaitingRetry {
+            // The wait for the owner has no limit, so it counts no attempt.
+            attempt: 0,
+            interrupted_runs: *interrupted_runs,
+            due_at: at
+                .checked_add(jiff::SignedDuration::from_secs(MAX_RETRY_WAIT_S))
+                .unwrap_or(at),
+        }),
+        (DesktopJob::Failed { .. }, DesktopJobEvent::RequeueRequested) => Ok(DesktopJob::Queued {
+            interrupted_runs: 0,
+        }),
         (
             DesktopJob::Running {
                 attempt,
@@ -165,7 +198,9 @@ pub fn step(current: &DesktopJob, event: DesktopJobEvent) -> Result<DesktopJob, 
             | DesktopJobEvent::HostRestarted
             | DesktopJobEvent::RunSucceeded
             | DesktopJobEvent::RunFailedPassing { .. }
+            | DesktopJobEvent::RunFailedAwaitingServerKey { .. }
             | DesktopJobEvent::RunFailedForGood { .. }
+            | DesktopJobEvent::RequeueRequested
             | DesktopJobEvent::RetryDue
             | DesktopJobEvent::ModelInstalled
             | DesktopJobEvent::RowUnreadable,

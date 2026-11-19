@@ -122,13 +122,41 @@ impl DesktopJobQueue {
                 failure: JobFailure::ModelNotInstalled,
             } => Ok(Some(step(current, DesktopJobEvent::ModelInstalled)?)),
             DesktopJob::Failed {
-                failure: JobFailure::Refused | JobFailure::Local,
+                failure: JobFailure::Refused | JobFailure::Local | JobFailure::RetriesSpent,
             }
             | DesktopJob::Queued { .. }
             | DesktopJob::Running { .. }
             | DesktopJob::WaitingRetry { .. }
             | DesktopJob::Done => Ok(None),
         })
+    }
+
+    /// Queues the failed job of `folder` again, at the user's request. A job in another state,
+    /// or a folder never queued, stays as it is.
+    ///
+    /// # Errors
+    ///
+    /// Returns the database error.
+    pub fn requeue_failed(&self, folder: &Path) -> Result<(), DesktopJobError> {
+        let mut connection = self.lock();
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        for row in read_rows(&transaction)? {
+            if Path::new(&row.folder) != folder {
+                continue;
+            }
+            match &row.state {
+                DesktopJob::Failed { .. } => {
+                    let next = step(&row.state, DesktopJobEvent::RequeueRequested)?;
+                    write_state(&transaction, row.job_id, &next)?;
+                }
+                DesktopJob::Queued { .. }
+                | DesktopJob::Running { .. }
+                | DesktopJob::WaitingRetry { .. }
+                | DesktopJob::Done => {}
+            }
+        }
+        transaction.commit()?;
+        Ok(())
     }
 
     /// Takes the oldest job that is due at `now` and marks it running. `None` when none is due.

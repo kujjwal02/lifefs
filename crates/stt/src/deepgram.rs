@@ -216,6 +216,8 @@ impl DeepgramProxy {
                 status: code,
             },
             402 => SttError::OutOfCredit { provider },
+            // The proxy route's own answer when the server has no Deepgram key.
+            409 => SttError::ProviderKeyNotSet { provider },
             429 => SttError::RateLimited { provider },
             // 504 is Deepgram giving up on its own processing time; 408 a slow upload. 502 and
             // 503 also cover a server that could not reach Deepgram.
