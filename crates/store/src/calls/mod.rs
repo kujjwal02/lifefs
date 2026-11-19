@@ -187,7 +187,45 @@ impl Store {
         };
         let meetings: Vec<_> = calls.iter().filter_map(|(_, meeting)| *meeting).collect();
         let notes = self.note_states(&meetings).await?;
-        Ok(read::with_notes(calls, &notes))
+        let (files, failed_jobs) = self.note_files_and_failed_jobs(&meetings).await?;
+        Ok(read::with_notes(calls, &notes, &files, &failed_jobs))
+    }
+
+    /// The note file and the newest failed job of each of `meetings`, for the tray's rows.
+    async fn note_files_and_failed_jobs(
+        &self,
+        meetings: &[lifefs_core::MeetingId],
+    ) -> Result<(
+        Vec<(lifefs_core::MeetingId, String)>,
+        Vec<(lifefs_core::MeetingId, i64)>,
+    )> {
+        let ids: Vec<uuid::Uuid> = meetings.iter().map(|meeting| meeting.as_uuid()).collect();
+        let files = sqlx::query!(
+            "SELECT meeting_id, note_path FROM note_projections WHERE meeting_id = ANY($1)",
+            &ids,
+        )
+        .fetch_all(&self.pool)
+        .await?
+        .into_iter()
+        .map(|row| {
+            (
+                lifefs_core::MeetingId::from_uuid(row.meeting_id),
+                row.note_path,
+            )
+        })
+        .collect();
+        let failed = sqlx::query!(
+            r#"SELECT DISTINCT ON (meeting_id) meeting_id, id
+               FROM jobs WHERE meeting_id = ANY($1) AND state = 'failed'
+               ORDER BY meeting_id, updated_at DESC, id DESC"#,
+            &ids,
+        )
+        .fetch_all(&self.pool)
+        .await?
+        .into_iter()
+        .map(|row| (lifefs_core::MeetingId::from_uuid(row.meeting_id), row.id))
+        .collect();
+        Ok((files, failed))
     }
 
     /// Every transition of one call, oldest first.

@@ -138,6 +138,11 @@ pub struct RecentCallView {
     #[schema(value_type = Option<String>, format = Uuid)]
     pub meeting_id: Option<Uuid>,
     pub note: NoteState,
+    /// The note file, when one exists.
+    pub note_path: Option<String>,
+    /// The job the tray's Retry sends to `POST /jobs/{id}/retry`, when the note state is
+    /// `summary_failed` or `note_failed`.
+    pub failed_job_id: Option<i64>,
 }
 
 impl From<&RecentCall> for RecentCallView {
@@ -146,6 +151,8 @@ impl From<&RecentCall> for RecentCallView {
             call: CallView::from(&recent.record),
             meeting_id: recent.meeting.map(MeetingId::as_uuid),
             note: NoteState::from(recent.note),
+            note_path: recent.note_path.clone(),
+            failed_job_id: recent.failed_job_id,
         }
     }
 }

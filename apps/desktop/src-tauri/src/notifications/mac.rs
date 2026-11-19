@@ -47,7 +47,7 @@ pub(super) async fn send(app: &tauri::AppHandle, alert: NoteAlert) -> Result<(),
     let submitted = center.submit(Alert {
         title: &alert.title,
         body: &alert.body,
-        click_target: &alert.meeting_id,
+        click_target: &alert.click_target,
     });
     match tokio::time::timeout(SUBMISSION_TIMEOUT, submitted).await {
         Ok(Ok(())) => Ok(()),
