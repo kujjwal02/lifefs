@@ -112,8 +112,8 @@ its end again. Five seconds after start with no huddle open, the log says `no hu
 
 ## Windows and commands
 
-Each window gets only the commands its capability file grants (`src-tauri/capabilities/`). The
-inspector cannot call `server_connection`, so it never holds the device token. A new command is
+Each window gets only the commands its capability file grants (`src-tauri/capabilities/`). Only
+Settings can change preferences, the notes folder or the login item. A new command is
 added to `COMMANDS` in `src-tauri/build.rs` and granted to the windows that call it.
 
 ## Data folder
