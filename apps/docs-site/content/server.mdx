@@ -161,11 +161,12 @@ lease still holds, so the worker stops the step and records an `out_of_run_time`
 the retry schedule handles.
 
 At start, after migrations, the server runs the deploy check: every job that failed with
-`needs_code_fix` on another pipeline version is queued again (decision 18). The start log has a
-`pipeline version deployed` line with the count in `job.count`. A lease sweeper then steps
-expired leases every 60 s, half of the 2 min lease. `lease_next` catches an expired lease only
-when a worker asks for that job kind, so without the sweep `lifefs jobs` would show a dead
-worker's job as leased.
+`needs_code_fix` on another pipeline version is queued again (decision 18). So is the transcribe
+step of every meeting whose stored transcript skipped unreadable bodies under another version.
+The start log has a `pipeline version deployed` line with both counts added in `job.count`. A
+lease sweeper then steps expired leases every 60 s, half of the 2 min lease. `lease_next` catches
+an expired lease only when a worker asks for that job kind, so without the sweep `lifefs jobs`
+would show a dead worker's job as leased.
 
 `cargo run -p lifefs-server --example lease_drill -- expire` (or `run-time-over`) drills both
 cases on a dev database with a 3 s renew interval, and prints the gap between the failed renewal

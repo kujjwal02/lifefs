@@ -188,10 +188,6 @@ async fn revise(store: &Store) -> anyhow::Result<()> {
     if let Some(first) = jobs.first() {
         store.send(*first, ControlEvent::Cancel).await?;
     }
-    let revised = store
-        .revise_input(meeting, InputRevision::FIRST.next())
-        .await?;
-    say(&format!("revise_input moved {revised} job(s)"))?;
     for job in jobs {
         let summary = store.job(job).await?;
         say(&format!(

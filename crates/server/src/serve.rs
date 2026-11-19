@@ -177,7 +177,7 @@ async fn deploy(store: &dyn ServerStore, version: &PipelineVersion) -> Result<()
 fn log_deployed(requeued_count: u64) {
     tracing::info!(
         job.count = requeued_count,
-        "pipeline version deployed; needs_code_fix jobs from other versions queued again"
+        "pipeline version deployed; needs_code_fix jobs and unreadable-body transcripts from other versions queued again"
     );
 }
 

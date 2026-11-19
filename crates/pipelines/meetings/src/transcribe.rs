@@ -49,6 +49,7 @@ pub(crate) async fn run(
         pipeline_version: pipeline_version.clone(),
         verdict,
         segment_count: u32::try_from(transcript.segments.len()).unwrap_or(u32::MAX),
+        unreadable_bodies: u32::try_from(unreadable_bodies).unwrap_or(u32::MAX),
         duration_ms: transcript
             .duration()
             .as_millis()
@@ -61,7 +62,7 @@ pub(crate) async fn run(
         .put_transcript(&new)
         .await
         .map_err(|error| StepFault::store(&error))?;
-    log_transcribed(source_kind, &new, unreadable_bodies);
+    log_transcribed(source_kind, &new);
     Ok(verdict)
 }
 
@@ -81,17 +82,31 @@ fn parse(source_kind: SourceKind, bodies: &[&[u8]]) -> Result<(Transcript, usize
     }
 }
 
-fn log_transcribed(source_kind: SourceKind, new: &NewTranscript, unreadable_bodies: usize) {
+fn log_transcribed(source_kind: SourceKind, new: &NewTranscript) {
     let outcome = match new.verdict {
         TranscriptVerdict::Kept => "kept",
         TranscriptVerdict::TooShort => "too_short",
     };
+    if new.unreadable_bodies > 0 {
+        log_with_unreadable_bodies(source_kind, new, outcome);
+        return;
+    }
     tracing::info!(
         source.kind = source_kind.as_str(),
         transcript.segments = new.segment_count,
-        transcript.unreadable_bodies = unreadable_bodies,
+        transcript.unreadable_bodies = new.unreadable_bodies,
         pipeline.outcome = outcome,
         "transcript stored"
+    );
+}
+
+fn log_with_unreadable_bodies(source_kind: SourceKind, new: &NewTranscript, outcome: &str) {
+    tracing::warn!(
+        source.kind = source_kind.as_str(),
+        transcript.segments = new.segment_count,
+        transcript.unreadable_bodies = new.unreadable_bodies,
+        pipeline.outcome = outcome,
+        "transcript stored with unreadable bodies; a deploy of a newer pipeline version runs it again"
     );
 }
 

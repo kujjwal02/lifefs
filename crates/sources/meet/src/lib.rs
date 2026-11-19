@@ -26,6 +26,10 @@ pub enum ParseError {
     },
     #[error("meet call has no events")]
     NoEvents,
+    /// Every body failed to parse. The call needs a parser that reads them, so the step fails
+    /// as `needs_code_fix` and a deploy runs it again.
+    #[error("none of the {count} meet bodies is readable")]
+    AllBodiesUnreadable { count: usize },
 }
 
 /// Reads each body as a Meet line, in order.
@@ -101,13 +105,19 @@ pub struct ParsedCall {
 ///
 /// # Errors
 ///
-/// Returns [`ParseError::NoEvents`] when no body is readable or none dates the call.
+/// Returns [`ParseError::AllBodiesUnreadable`] when no body is readable, and
+/// [`ParseError::NoEvents`] when no readable body dates the call.
 pub fn parse<B: AsRef<[u8]>>(bodies: &[B]) -> Result<ParsedCall, ParseError> {
     let lines: Vec<MeetLine> = bodies
         .iter()
         .filter_map(|body| read_line(body.as_ref()).ok())
         .collect();
     let unreadable_bodies = bodies.len() - lines.len();
+    if lines.is_empty() && unreadable_bodies > 0 {
+        return Err(ParseError::AllBodiesUnreadable {
+            count: unreadable_bodies,
+        });
+    }
     let summary = summarize(&lines);
     let Some(started_at) = summary.started_at else {
         return Err(ParseError::NoEvents);
