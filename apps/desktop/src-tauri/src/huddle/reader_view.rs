@@ -10,6 +10,11 @@ pub enum ReaderView {
     Starting,
     /// The app lacks the Accessibility permission, so nothing is read.
     PermissionMissing,
+    /// The channel secret file cannot be read or written, so no reader runs. `path` is the file the
+    /// user fixes or removes.
+    KeyUnreadable {
+        path: String,
+    },
     /// No huddle window is open.
     NoHuddle,
     Recording {
@@ -23,6 +28,9 @@ pub enum ReaderView {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ReaderEvent {
+    KeyUnreadable {
+        path: String,
+    },
     PermissionMissing,
     PermissionGranted,
     /// No huddle showed in the first seconds after start.
@@ -44,6 +52,7 @@ impl ReaderView {
     #[must_use]
     pub fn step(self, event: ReaderEvent) -> Self {
         match (self, event) {
+            (_, ReaderEvent::KeyUnreadable { path }) => Self::KeyUnreadable { path },
             (_, ReaderEvent::PermissionMissing) => Self::PermissionMissing,
             (Self::PermissionMissing | Self::Starting, ReaderEvent::PermissionGranted)
             | (Self::Starting, ReaderEvent::NoWindowYet) => Self::NoHuddle,
@@ -65,6 +74,7 @@ impl ReaderView {
             (
                 view @ (Self::Starting
                 | Self::PermissionMissing
+                | Self::KeyUnreadable { .. }
                 | Self::NoHuddle
                 | Self::Recording { .. }
                 | Self::Stopped { .. }),
@@ -81,6 +91,7 @@ impl ReaderView {
         match self {
             Self::Starting => "starting",
             Self::PermissionMissing => "permission_missing",
+            Self::KeyUnreadable { .. } => "key_unreadable",
             Self::NoHuddle => "no_huddle",
             Self::Recording { .. } => "recording",
             Self::Stopped { .. } => "stopped",
