@@ -283,7 +283,6 @@ impl Segment {
         let track = StemTrack::create(stem, file, &path, device.to_owned(), opened_rate_hz)?;
         tracing::info!(
             capture.stem = %stem,
-            device.name = device,
             audio.sample_rate_hz = opened_rate_hz,
             segment.number = self.number,
             "segment.stem_added"
