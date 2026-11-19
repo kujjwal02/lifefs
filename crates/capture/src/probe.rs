@@ -275,22 +275,30 @@ fn open_stems(
     })?;
     drain_outcome?;
     let mut mic_stem = ProbeStem::new(readers.mic?, mic_file);
-    tracing::info!(device.open_ms = mic_stem.open_ms, "mic.opened");
+    log_mic_opened(&mic_stem);
     let mut remote_stem = readers
         .remote
         .map(|opened| ProbeStem::new(opened, StemFile::new(out.join("remote-native.wav"))));
     if let Some(remote) = &remote_stem {
-        tracing::info!(
-            device.open_ms = remote.open_ms,
-            device.uid = source.remote().map(capture::RemoteSource::aggregate_uid),
-            "tap.opened"
-        );
+        log_tap_opened(remote, &source);
     }
     for stem in std::iter::once(&mut mic_stem).chain(remote_stem.as_mut()) {
         stem.drain()?;
         stem.mark_started();
     }
     Ok((source, mic_stem, remote_stem))
+}
+
+fn log_mic_opened(mic_stem: &ProbeStem) {
+    tracing::info!(device.open_ms = mic_stem.open_ms, "mic.opened");
+}
+
+fn log_tap_opened(remote: &ProbeStem, source: &CallAudioSource) {
+    tracing::info!(
+        device.open_ms = remote.open_ms,
+        device.uid = source.remote().map(capture::RemoteSource::aggregate_uid),
+        "tap.opened"
+    );
 }
 
 /// Drains the stems for `length` and prints one status line per second.
