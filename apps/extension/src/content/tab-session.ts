@@ -156,6 +156,7 @@ export class TabSession {
         this.people = event.participants.length;
         return;
       case "call_started":
+      case "titled":
       case "call_ended":
       case "health":
       case "heartbeat":

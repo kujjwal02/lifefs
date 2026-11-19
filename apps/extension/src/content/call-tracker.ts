@@ -10,6 +10,7 @@ import {
   heartbeat,
   roster,
   type RosterParticipant,
+  titled,
 } from "../shared/call-events";
 import type { Reading } from "../shared/page-messages";
 import { postToPage } from "../shared/page-messages";
@@ -24,7 +25,7 @@ import { CaptionsControlReader, isCaptionBoxShown } from "./captions-control";
 import { CaptionsPresser, type HeldTelemetry } from "./captions-press";
 import { DomCaptions, readDomRoster } from "./dom-readers";
 import { captionsTextCode, findIconButton, selectors } from "./selectors";
-import { TabSession } from "./tab-session";
+import { meetingTitle, TabSession } from "./tab-session";
 import type { WorkerPort } from "./worker-port";
 
 const LEAVE_GRACE_MS = 3000;
@@ -109,11 +110,13 @@ export class CallTracker {
 
   setRecording(recording: Recording): void {
     if (recording === this.recording) return;
+    const wasPaused = this.recording === "paused";
     this.recording = recording;
     for (const key of this.#liveUtterances) this.#cutUtterances.add(key);
     this.#liveUtterances = new Set();
     // The roster held back while not capturing goes out with the resume.
     if (recording === "capturing") {
+      if (wasPaused) this.#sendTitle();
       this.#lastRosterKey = "";
       this.#sendRoster(this.#rosterSource === "channel" ? this.#channelRoster : readDomRoster());
     }
@@ -254,6 +257,15 @@ export class CallTracker {
     this.follow({ kind: "call_ended" });
     this.#isSelfRemoved = false;
     this.#isLeavePressed = false;
+  }
+
+  // The host stores the start of a call that began or ran while paused without its title, which
+  // can name people. The title goes out when capture records.
+  #sendTitle(): void {
+    const session = this.session;
+    if (!session) return;
+    const title = meetingTitle(session.session.meeting_code) || session.session.title;
+    if (title !== "") session.send(titled(Date.now(), title));
   }
 
   #sendRoster(participants: readonly RosterParticipant[]): void {

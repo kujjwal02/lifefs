@@ -33,19 +33,14 @@ impl CallStart {
                     .map(str::to_owned);
                 let title = title
                     .as_deref()
-                    .map(|title| title.split_whitespace().collect::<Vec<_>>().join(" "))
-                    .filter(|title| {
-                        !title.is_empty()
-                            && meeting_code
-                                .as_deref()
-                                .is_none_or(|code| !title.contains(code))
-                    });
+                    .and_then(|title| clean_title(title, meeting_code.as_deref()));
                 Some(Self {
                     meeting_code,
                     title,
                 })
             }
-            CallEvent::Caption { .. }
+            CallEvent::Titled { .. }
+            | CallEvent::Caption { .. }
             | CallEvent::Chat { .. }
             | CallEvent::Roster { .. }
             | CallEvent::Health { .. }
@@ -56,6 +51,11 @@ impl CallStart {
             | CallEvent::Unknown => None,
         }
     }
+}
+
+fn clean_title(title: &str, meeting_code: Option<&str>) -> Option<String> {
+    let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
+    (!title.is_empty() && meeting_code.is_none_or(|code| !title.contains(code))).then_some(title)
 }
 
 /// What a whole call says about its call.
@@ -85,8 +85,21 @@ pub fn summarize(lines: &[MeetLine]) -> CallSummary {
         .as_ref()
         .map(|(at, _)| *at)
         .or_else(|| event_times().min());
+    // A call that started or ran while paused has a `call_started` with no title (decision 54);
+    // the title the tab sent when capture recorded names it.
+    let start = first_start.map(|(_, mut start)| {
+        if start.title.is_none() {
+            start.title = lines.iter().find_map(|line| {
+                let CallEvent::Titled { title, .. } = &line.event else {
+                    return None;
+                };
+                clean_title(title, start.meeting_code.as_deref())
+            });
+        }
+        start
+    });
     CallSummary {
-        start: first_start.map(|(_, start)| start),
+        start,
         started_at,
         last_at: event_times().max(),
         has_ended: lines.last().is_some_and(|line| line.event.ends_call()),
@@ -97,6 +110,7 @@ pub fn summarize(lines: &[MeetLine]) -> CallSummary {
                 CallEvent::RecordingStopped { .. } => Some(true),
                 CallEvent::RecordingResumed { .. } => Some(false),
                 CallEvent::CallStarted { .. }
+                | CallEvent::Titled { .. }
                 | CallEvent::Caption { .. }
                 | CallEvent::Chat { .. }
                 | CallEvent::Roster { .. }
@@ -149,6 +163,7 @@ pub fn caption_refusal(lines: &[MeetLine]) -> CaptionRefusal {
                 }
             }
             CallEvent::CallStarted { .. }
+            | CallEvent::Titled { .. }
             | CallEvent::Chat { .. }
             | CallEvent::Roster { .. }
             | CallEvent::Heartbeat { .. }

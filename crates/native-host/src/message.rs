@@ -7,8 +7,10 @@ use ts_rs::TS;
 /// version, because a frame one side sends (such as `stop_session`) is dropped as unknown by the
 /// other. Bump it with any change to a frame's meaning or to the set of frames, or to what the
 /// host relies on a tab to send. Version 3: the host reads liveness during a pause from the
-/// tab's heartbeat, which an extension on version 2 does not send while paused.
-pub const PROTOCOL_VERSION: u32 = 3;
+/// tab's heartbeat, which an extension on version 2 does not send while paused. Version 4: the
+/// host stores a paused `call_started` with no title, and the tab sends the title as `titled`
+/// when capture records; a version 3 tab would leave the call untitled.
+pub const PROTOCOL_VERSION: u32 = 4;
 
 /// A frame from the extension.
 #[derive(Deserialize, TS)]

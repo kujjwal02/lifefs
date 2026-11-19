@@ -246,7 +246,8 @@ function apply(outcome: Outcome, input: SessionInput, nowMs: number): void {
         // away lost its page earlier (a crash or a reload), and the close only ends the wait,
         // so it ends as the drop it was.
         const [sessionId, session] = held;
-        if (session.phase === "away") endSession(outcome, sessionId, "page_unload", session.awayAtMs);
+        if (session.phase === "away")
+          endSession(outcome, sessionId, "page_unload", session.awayAtMs);
         else endSession(outcome, sessionId, "tab_closed", nowMs);
       }
       schedulePendingEnds(outcome, nowMs);
