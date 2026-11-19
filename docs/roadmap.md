@@ -119,6 +119,13 @@ Done when, with the evidence each check needs:
 | E14 `just e2e huddle` passes once | The same assertions for a huddle. If Slack blocks automation, huddles stay on the manual proof (E1) |
 | E15 Light and dark themes | With Appearance on System, switching macOS to dark turns the tray, Settings, inspector and popup dark with no restart. Light and Dark pin the theme. Both pass WCAG AA in `/impeccable audit` |
 
+Status: code-complete on branch `phase2`, not yet merged to `main`. `just check` passes on
+`afk-agents`. E4 and E5 pass unattended in headless Chrome (`just live batch meet-chrome`, 132 s).
+E12 and E15 pass a static `/impeccable audit` after the token fixes. Open: E1, E2 and E11 until
+real calls after the switch; E6 rerun on the final build; E7 needs the Google sign-in; E9's
+updater needs a signed release; E13 and E14 need the test accounts. Deferred work is listed in
+`docs/tech-debt.md`.
+
 Dropped from phase 2: the shadow render of mc history (S2), the two-week shadow run on mc's live
 logs and its log reader (S3), and the full mc import for the shadow render. The proof week
 replaces them.
