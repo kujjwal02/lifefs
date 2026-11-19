@@ -9,7 +9,7 @@ model {
 
       outbox-entry = module 'Outbox entry' {
         technology 'Rust'
-        description 'OutboxEntry and OutboxEvent with a pure step. Sending returns to Pending on a failed upload or a restart; Rejected returns to Pending when the user requeues it.'
+        description 'OutboxEntry and OutboxEvent with a pure step. Sending returns to Pending on a failed upload or a restart; A Rejected row carries a closed RowFault, never holds the rows behind it, and returns to Pending when the user requeues it.'
         summary 'Row lifecycle'
       }
       outbox-store = module 'Outbox store' {

@@ -11,9 +11,9 @@ mod schema;
 mod stop_requests;
 mod store;
 
-pub use entry::{InvalidTransition, OutboxEntry, OutboxEvent, RejectReason};
+pub use entry::{InvalidTransition, OutboxEntry, OutboxEvent, RowFault};
 pub use error::OutboxError;
-pub use retry::StuckSession;
+pub use retry::{RefusedRows, StuckSession};
 pub use stop_requests::StopRequest;
 pub use store::{ClaimedUpload, Outbox, PendingUpload};
 

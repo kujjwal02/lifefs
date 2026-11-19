@@ -1,9 +1,41 @@
 //! The lifecycle of one outbox row. `step` is pure: the store reads the row, steps it and writes
 //! the result.
 
-/// Why the server refused an upload for good. Free text from the server, never row content.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RejectReason(pub String);
+/// Why the server refused a row for good: the same bytes get the same answer every time. The row
+/// stays in the outbox, out of its session's order, until the user sends it again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum RowFault {
+    /// The key or body is invalid.
+    Invalid,
+    /// Other bytes are stored under the key.
+    Conflict,
+    /// The body is over the server's limit.
+    TooLarge,
+}
+
+impl RowFault {
+    /// The name stored in the `reject_reason` column.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Invalid => "invalid",
+            Self::Conflict => "conflict",
+            Self::TooLarge => "too_large",
+        }
+    }
+
+    /// # Errors
+    ///
+    /// Names the valid faults when `text` is none of them.
+    pub fn parse(text: &str) -> Result<Self, String> {
+        [Self::Invalid, Self::Conflict, Self::TooLarge]
+            .into_iter()
+            .find(|fault| fault.name() == text)
+            .ok_or_else(|| {
+                format!("{text:?} is not a row fault; valid options: invalid, conflict, too_large")
+            })
+    }
+}
 
 /// One row's state.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -15,7 +47,7 @@ pub enum OutboxEntry {
     /// The server stored it.
     Sent,
     /// The server refused it and will refuse it again.
-    Rejected { reason: RejectReason },
+    Rejected { fault: RowFault },
 }
 
 /// What happens to a row.
@@ -26,7 +58,7 @@ pub enum OutboxEvent {
     /// The server stored the upload.
     Delivered,
     /// The server refused the upload for good.
-    Refused { reason: RejectReason },
+    Refused { fault: RowFault },
     /// The upload did not finish, so the drainer gives the row back: at once when the server was
     /// down, later when only this row failed.
     TransportFailed,
@@ -69,7 +101,7 @@ impl OutboxEntry {
         match (&self, event) {
             (Self::Pending, OutboxEvent::Claimed) => Ok(Self::Sending),
             (Self::Sending, OutboxEvent::Delivered) => Ok(Self::Sent),
-            (Self::Sending, OutboxEvent::Refused { reason }) => Ok(Self::Rejected { reason }),
+            (Self::Sending, OutboxEvent::Refused { fault }) => Ok(Self::Rejected { fault }),
             (Self::Sending, OutboxEvent::TransportFailed | OutboxEvent::Restarted)
             | (Self::Rejected { .. }, OutboxEvent::Requeued) => Ok(Self::Pending),
             (

@@ -7,7 +7,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use lifefs_outbox::Outbox;
+use lifefs_outbox::{Outbox, RowFault};
 use lifefs_settings::{Appearance, NotesSettings};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager as _, State};
@@ -280,10 +280,39 @@ pub struct OutboxStatus {
     pub drain: Drain,
     /// Rows waiting for the drainer, deferred rows included.
     pub pending: u32,
-    /// Rows the server refused for good. `requeue_rejected_uploads` sends them again.
-    pub rejected: u32,
+    /// Rows the server refused for good, by fault. They stay on this Mac and never hold the rows
+    /// behind them. `requeue_rejected_uploads` sends them again.
+    pub refused: Vec<RefusedUpload>,
     /// Sessions held behind a row the server keeps failing on, oldest first.
     pub stuck: Vec<StuckUpload>,
+}
+
+/// Why the server refuses a row for good, in the tray's words.
+#[derive(Debug, Clone, Copy, Serialize, specta::Type)]
+#[serde(rename_all = "snake_case")]
+pub enum UploadFault {
+    Invalid,
+    Conflict,
+    TooLarge,
+}
+
+impl From<RowFault> for UploadFault {
+    fn from(fault: RowFault) -> Self {
+        match fault {
+            RowFault::Invalid => Self::Invalid,
+            RowFault::Conflict => Self::Conflict,
+            RowFault::TooLarge => Self::TooLarge,
+        }
+    }
+}
+
+/// The rows the server refused for one fault.
+#[derive(Debug, Serialize, specta::Type)]
+pub struct RefusedUpload {
+    pub fault: UploadFault,
+    pub rows: u32,
+    /// UTC, RFC 3339: when the oldest of them was enqueued.
+    pub since: String,
 }
 
 /// One session whose oldest row failed on a working server and is being retried.
@@ -300,10 +329,10 @@ pub async fn outbox_status(app: AppHandle) -> Result<OutboxStatus, CommandError>
     let Some(shared) = app.try_state::<SharedOutbox>() else {
         return Err(CommandError::new("The outbox did not open."));
     };
-    let (pending, rejected, stuck) = on_outbox(&shared.outbox, |outbox| {
+    let (pending, refused, stuck) = on_outbox(&shared.outbox, |outbox| {
         Ok((
             outbox.pending_count()?,
-            outbox.count_in_state("rejected")?,
+            outbox.refused_rows()?,
             outbox.stuck_sessions()?,
         ))
     })
@@ -312,7 +341,14 @@ pub async fn outbox_status(app: AppHandle) -> Result<OutboxStatus, CommandError>
     Ok(OutboxStatus {
         drain: shared.drain.drain(),
         pending: u32::try_from(pending).unwrap_or(u32::MAX),
-        rejected: u32::try_from(rejected).unwrap_or(u32::MAX),
+        refused: refused
+            .into_iter()
+            .map(|group| RefusedUpload {
+                fault: group.fault.into(),
+                rows: u32::try_from(group.rows).unwrap_or(u32::MAX),
+                since: group.since.to_string(),
+            })
+            .collect(),
         stuck: stuck
             .into_iter()
             .map(|session| StuckUpload {
