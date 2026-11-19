@@ -14,6 +14,7 @@ mod desktop;
 mod document;
 mod key_file;
 mod mc_import;
+mod media;
 mod notes;
 mod repository;
 mod secret;
@@ -29,6 +30,7 @@ pub use document::{
     SlackSettings, TranscriptionProvider, TranscriptionSettings,
 };
 pub use key_file::SecretKey;
+pub use media::MediaSettings;
 pub use mc_import::{McDesktopSwitches, McSettings};
 pub use notes::{DEFAULT_NOTES_FOLDER, NoteFileName, NotesSettings};
 pub use repository::{SettingsRepository, SettingsRevision, SettingsRow, SettingsWrite};

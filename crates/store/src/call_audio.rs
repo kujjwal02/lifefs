@@ -37,6 +37,7 @@ use sqlx::{PgConnection, Row};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
+use crate::call_media::{MediaLineChange, apply_line_in};
 use crate::meeting_pipeline::{Resubmit, Submission, submit_input_in};
 use crate::observations::put_in;
 use crate::{Error, NewObservation, ObservationWrite, Result, Store, calls, clock};
@@ -70,6 +71,8 @@ pub enum TranscriptRerun {
 pub struct AudioLineWrite {
     pub observation: ObservationWrite,
     pub rerun: TranscriptRerun,
+    /// What the line did to its call's media record.
+    pub media: MediaLineChange,
 }
 
 /// Stores a `call-audio` observation whose body is `line`. A new `transcripts_complete` or
@@ -87,6 +90,7 @@ pub async fn put_line(
     let mut transaction = store.pool.begin().await?;
     calls::lock(&mut transaction).await?;
     let observation = put_in(&mut transaction, new).await?;
+    let media = apply_line_in(&mut transaction, observation, line).await?;
     let rerun = match (observation, line) {
         // The diarization arrives after `transcripts_complete`, so the transcript merged
         // without speaker turns must be merged again to carry them.
@@ -109,7 +113,11 @@ pub async fn put_line(
         }
     };
     transaction.commit().await?;
-    Ok(AudioLineWrite { observation, rerun })
+    Ok(AudioLineWrite {
+        observation,
+        rerun,
+        media,
+    })
 }
 
 /// The call's transcript windows, every stem, ordered by window start and then stem. Empty when
@@ -351,4 +359,14 @@ async fn rerun_transcript(
             field: "meeting input revision for a transcript rerun",
         }),
     }
+}
+
+/// The call the ownership rule gives a line of `key` said at `at`, for the media record.
+pub(crate) async fn owning_call_in(
+    connection: &mut PgConnection,
+    key: &CallKey,
+    at: Timestamp,
+) -> Result<Option<CallId>> {
+    let calls_of_key = calls_sharing_key(connection, key.as_str()).await?;
+    Ok(owning_call(&calls_of_key, at))
 }

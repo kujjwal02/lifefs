@@ -16,6 +16,7 @@ mod log;
 #[cfg(target_os = "macos")]
 mod media_links;
 mod media_protocol;
+mod media_purge;
 mod native_manifest;
 mod notifications;
 pub mod outbox_drain;
@@ -262,6 +263,12 @@ fn start_drainer(app: &tauri::AppHandle) {
     });
     let huddle = huddle::start(app, Arc::clone(&outbox), Arc::clone(&switches));
     capture::start(app, &dirs, Arc::clone(&outbox), switches, huddle);
+    let purger = app.clone();
+    tauri::async_runtime::spawn(media_purge::run(
+        dirs.call_media(),
+        Arc::clone(&outbox),
+        move || purger.state::<DesktopState>().server(),
+    ));
     let drainer = app.clone();
     tauri::async_runtime::spawn(outbox_drain::run(outbox, drain, move || {
         drainer.state::<DesktopState>().server()

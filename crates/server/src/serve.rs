@@ -36,6 +36,8 @@ pub enum ServeError {
     Serve(std::io::Error),
     #[error("the pipeline deploy check failed: {0}")]
     Deploy(StoreError),
+    #[error("the backup service did not start: {0}")]
+    Backup(#[from] lifefs_backup::BackupError),
     #[error("the crate version is not a pipeline version: {0}")]
     PipelineVersion(#[from] lifefs_core::InvalidPipelineVersion),
 }
@@ -86,6 +88,14 @@ pub async fn serve(
         jobs: store.clone(),
         calls: store.clone(),
         reminders: Arc::new(meetings.clone()),
+        media: store.clone(),
+        backups: Arc::new(crate::routes::backups::ServerBackups {
+            service: lifefs_backup::BackupService::new(
+                meetings.clone(),
+                config.database_url.as_str(),
+            )?,
+            backup_dir: backup_dir(&config),
+        }),
         settings: settings.clone(),
         pipeline_version: pipeline_version.clone(),
         started_at: Timestamp::now(),
@@ -130,6 +140,15 @@ pub async fn serve(
     served
 }
 
+/// Dump files go beside the secrets key file: the one server folder the config already names
+/// and the owner already protects.
+fn backup_dir(config: &ServerConfig) -> std::path::PathBuf {
+    config
+        .secrets_key_path
+        .parent()
+        .map_or_else(|| "backups".into(), |folder| folder.join("backups"))
+}
+
 /// The loops beside the worker: idle calls, expired leases, and broken chains with calendar
 /// pulls. Each stops when `stop` flips.
 fn spawn_sweepers(
@@ -140,8 +159,16 @@ fn spawn_sweepers(
     pipeline: &MeetingPipeline,
     pipeline_version: &PipelineVersion,
     stop: &watch::Sender<bool>,
-) -> [JoinHandle<()>; 3] {
+) -> [JoinHandle<()>; 4] {
     [
+        tokio::spawn(
+            crate::media::purge_job::MediaPurgeJob {
+                media: store.clone(),
+                settings: settings.clone(),
+                interval: crate::media::purge_job::PURGE_SWEEP_INTERVAL,
+            }
+            .run(stop.subscribe()),
+        ),
         tokio::spawn(
             CallSweeper {
                 calls: store.clone(),

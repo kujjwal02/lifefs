@@ -35,6 +35,7 @@ pub struct AppState {
     pub jobs: Arc<dyn JobControl>,
     pub calls: Arc<dyn CallStore>,
     pub reminders: Arc<dyn ReminderStore>,
+    pub media: Arc<dyn crate::media::MediaStore>,
     pub settings: Arc<SettingsService<Store>>,
     /// Recorded on the meeting a call's end creates.
     pub pipeline_version: PipelineVersion,
@@ -47,6 +48,7 @@ pub struct AppState {
     pub ask: Arc<crate::ask::AskService>,
     /// The pool the speakers pipeline reads and writes people and speakers through.
     pub speaker_store: Store,
+    pub backups: Arc<crate::routes::backups::ServerBackups>,
 }
 
 /// The `OpenAPI` name of the bearer scheme every route lists.
@@ -300,8 +302,40 @@ fn people_routes() -> OpenApiRouter<AppState> {
         )
 }
 
+fn media_routes() -> OpenApiRouter<AppState> {
+    let guarded = |route: ApiRoute| middleware::from_fn_with_state(route, guard);
+    OpenApiRouter::new()
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(crate::media::routes::call_media))
+                .route_layer(guarded(ApiRoute::CallMedia)),
+        )
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(crate::media::routes::media_purge_due))
+                .route_layer(guarded(ApiRoute::MediaPurgeDue)),
+        )
+}
+
+fn backup_routes() -> OpenApiRouter<AppState> {
+    let guarded = |route: ApiRoute| middleware::from_fn_with_state(route, guard);
+    OpenApiRouter::new()
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(crate::routes::backups::create_backup))
+                .route_layer(guarded(ApiRoute::CreateBackup)),
+        )
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(crate::routes::backups::verify_backup))
+                .route_layer(guarded(ApiRoute::VerifyBackup)),
+        )
+}
+
 fn api_routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::with_openapi(ApiDoc::openapi())
+        .merge(backup_routes())
+        .merge(media_routes())
         .merge(intake_routes())
         .merge(job_routes())
         .merge(call_routes())

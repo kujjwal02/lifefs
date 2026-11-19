@@ -97,6 +97,18 @@ command_registry! {
         Import(ImportCommand),
         /// Relay MCP stdio to lifefs-server.
         Mcp(mcp::Mcp),
+        /// Back up the database with `pg_dump`, and verify a backup by restoring it.
+        #[command(subcommand)]
+        Backup(BackupCommand),
+    }
+}
+
+command_registry! {
+    pub(crate) enum BackupCommand {
+        /// Dump the database into a new file and record the run.
+        Create(crate::commands::backup::BackupCreate),
+        /// Restore a backup into a scratch database, check it, and drop the scratch database.
+        Verify(crate::commands::backup::BackupVerify),
     }
 }
 
