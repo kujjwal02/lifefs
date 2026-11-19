@@ -4,6 +4,7 @@
 
 #[cfg(target_os = "macos")]
 mod mac;
+pub mod reminders;
 
 use std::time::Duration;
 

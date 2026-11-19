@@ -113,7 +113,9 @@ pub fn step(
     use ReminderDelivery as S;
     use ReminderDeliveryEvent as E;
     let attempts = current.attempts;
-    let moved = |delivery| Ok(DeliveryProgress { delivery, attempts });
+    let moved = |delivery: ReminderDelivery| -> Result<DeliveryProgress, ReminderDeliveryError> {
+        Ok(DeliveryProgress { delivery, attempts })
+    };
     match (current.delivery, *event) {
         (S::Claimed, E::Accepted) => moved(S::Delivered),
         (S::Claimed, E::OutcomeUnknown) => moved(S::GaveUp),

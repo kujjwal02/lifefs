@@ -35,6 +35,9 @@ pub enum ApiRoute {
     PauseSource,
     ResumeSource,
     SttDeepgram,
+    DueReminders,
+    ClaimReminder,
+    ReminderOutcome,
 }
 
 /// The desktop's tray and inspector read with its device token; agents read too.
@@ -65,12 +68,15 @@ impl ApiRoute {
             | Self::SourceConnections
             | Self::GetReaderState
             | Self::GetNotesSettings
+            | Self::DueReminders
             | Self::AgentsHealth => "GET",
             Self::PutObservation | Self::PutReaderState | Self::PutNotesSettings => "PUT",
             Self::RetryJob
             | Self::StopCall
             | Self::PauseSource
             | Self::ResumeSource
+            | Self::ClaimReminder
+            | Self::ReminderOutcome
             | Self::SttDeepgram => "POST",
         }
     }
@@ -99,6 +105,9 @@ impl ApiRoute {
             Self::PauseSource => "/sources/{source}/pause",
             Self::ResumeSource => "/sources/{source}/resume",
             Self::SttDeepgram => "/stt/deepgram",
+            Self::DueReminders => "/reminders/due",
+            Self::ClaimReminder => "/reminders/claim",
+            Self::ReminderOutcome => "/reminders/outcome",
         }
     }
 
@@ -115,6 +124,10 @@ impl ApiRoute {
             | Self::PutNotesSettings
             | Self::PauseSource
             | Self::ResumeSource
+            // Reminder text holds event titles, and a claim decides what the Mac shows.
+            | Self::DueReminders
+            | Self::ClaimReminder
+            | Self::ReminderOutcome
             // The server's Deepgram key pays for it: the owner's device only.
             | Self::SttDeepgram
             // Server log lines: the owner's device and admin, never an agent.

@@ -317,6 +317,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         install_manifest();
     }
     route_notification_clicks(&handle);
+    notifications::reminders::start(&handle);
     tauri::async_runtime::spawn(server_watch::run(handle.clone()));
     start_drainer(&handle);
     jobs::start(&handle);
