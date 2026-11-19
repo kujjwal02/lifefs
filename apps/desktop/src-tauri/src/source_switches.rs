@@ -45,22 +45,9 @@ impl SourceSwitches {
                 return;
             }
         };
-        let mut paused: Vec<SourceKind> = Vec::new();
-        for row in &rows {
-            if matches!(row.status, ConnectionState::Paused {}) && !paused.contains(&row.source) {
-                paused.push(row.source);
-            }
-        }
+        let paused = paused_sources(&rows);
         let mut stored = self.paused.lock().unwrap_or_else(PoisonError::into_inner);
-        for source in paused.iter().filter(|source| !stored.contains(source)) {
-            tracing::info!(source.kind = source.to_string(), "the user paused a source");
-        }
-        for source in stored.iter().filter(|source| !paused.contains(source)) {
-            tracing::info!(
-                source.kind = source.to_string(),
-                "the user resumed a source"
-            );
-        }
+        log_changes(&stored, &paused);
         *stored = paused;
     }
 
@@ -70,6 +57,28 @@ impl SourceSwitches {
             self.refresh(&server()).await;
             tokio::time::sleep(POLL).await;
         }
+    }
+}
+
+fn paused_sources(rows: &[ConnectionRow]) -> Vec<SourceKind> {
+    let mut paused: Vec<SourceKind> = Vec::new();
+    for row in rows {
+        if matches!(row.status, ConnectionState::Paused {}) && !paused.contains(&row.source) {
+            paused.push(row.source);
+        }
+    }
+    paused
+}
+
+fn log_changes(before: &[SourceKind], after: &[SourceKind]) {
+    for source in after.iter().filter(|source| !before.contains(source)) {
+        tracing::info!(source.kind = source.to_string(), "the user paused a source");
+    }
+    for source in before.iter().filter(|source| !after.contains(source)) {
+        tracing::info!(
+            source.kind = source.to_string(),
+            "the user resumed a source"
+        );
     }
 }
 
