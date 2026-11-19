@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use jiff::Timestamp;
-use lifefs_capture_supervisor::{CaptureError, CaptureReport, Supervisor};
+use lifefs_capture_supervisor::{CaptureError, CaptureReport, HelperLogFolders, Supervisor};
 use lifefs_core::CallKey;
 use lifefs_desktop_jobs::DesktopJobQueue;
 use lifefs_outbox::Outbox;
@@ -118,6 +118,10 @@ fn driver(
     };
     let supervisor = match Supervisor::new(
         &helper,
+        HelperLogFolders {
+            log: dirs.logs(),
+            debug: dirs.crash_dumps(),
+        },
         supervisor_outbox,
         &dirs.capture_segments(),
         &dirs.call_media(),
@@ -342,6 +346,9 @@ impl CaptureDriver {
                     CallAudio::Absent | CallAudio::Refused => {}
                 }
                 self.enqueue(call_key, folder);
+            }
+            CaptureReport::StoppedEmpty { .. } => {
+                tracing::info!("call audio capture ended with no audio to transcribe");
             }
             CaptureReport::Failed { call_key } => {
                 crate::log::error(

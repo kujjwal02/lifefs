@@ -2,7 +2,7 @@
 //! and does the work the transition names.
 
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, SyncSender};
 use std::time::{Duration, Instant};
 
@@ -12,7 +12,7 @@ use lifefs_core::{CallAudioLine, CallKey};
 use lifefs_outbox::Outbox;
 use tokio::sync::broadcast;
 
-use crate::helper::{Helper, HelperExit, HelperOutput};
+use crate::helper::{Helper, HelperExit, HelperLogFolders, HelperOutput, HelperProcess};
 use crate::lifecycle::{CaptureEvent, CaptureProcess, step};
 use crate::liveness::Liveness;
 use crate::restart_backoff::{Restart, RestartBackoff};
@@ -20,8 +20,10 @@ use crate::segments::{SegmentEnd, SegmentStore};
 use crate::silence::Silence;
 use crate::{CaptureError, CaptureReport};
 
-/// A stop or a pause waits this long for the helper to exit, then kills it.
+/// A stop waits this long for the helper to exit, then kills it.
 pub(crate) const STOP_LIMIT: Duration = Duration::from_secs(12);
+/// A pause waits this long, then kills: no audio may reach disk long after the user's click.
+pub(crate) const PAUSE_LIMIT: Duration = Duration::from_secs(2);
 /// A helper that delivers no sample this long after its start command has failed.
 const SPAWN_LIMIT: Duration = Duration::from_secs(30);
 /// How often the thread checks its deadlines with no event.
@@ -30,10 +32,64 @@ const TICK: Duration = Duration::from_secs(1);
 /// What every call thread shares.
 pub(crate) struct Shared {
     pub(crate) helper: PathBuf,
+    pub(crate) helper_log_folders: HelperLogFolders,
     pub(crate) stderr_log: PathBuf,
     pub(crate) outbox: Outbox,
     pub(crate) segments: SegmentStore,
     pub(crate) reports: broadcast::Sender<CaptureReport>,
+}
+
+/// The process a pause must end. `Supervisor::pause` reads it when the call thread does not
+/// answer, so the kill does not wait for that thread.
+pub(crate) enum HelperSlot {
+    Empty,
+    Running(HelperProcess),
+    /// A pause killed the helper and its request still waits in the call thread's queue. No
+    /// helper may spawn until the thread has handled that pause.
+    Barred,
+}
+
+/// The slot of one call, shared by its thread and the supervisor.
+#[derive(Clone)]
+pub(crate) struct SharedHelperSlot(Arc<Mutex<HelperSlot>>);
+
+impl SharedHelperSlot {
+    pub(crate) fn new() -> Self {
+        Self(Arc::new(Mutex::new(HelperSlot::Empty)))
+    }
+
+    fn slot(&self) -> MutexGuard<'_, HelperSlot> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Kills the running helper and bars the next one. When this returns no process of the
+    /// call writes to its folder.
+    pub(crate) fn kill_and_bar(&self) {
+        let mut slot = self.slot();
+        match &*slot {
+            HelperSlot::Running(process) => process.kill(),
+            HelperSlot::Empty | HelperSlot::Barred => {}
+        }
+        *slot = HelperSlot::Barred;
+    }
+
+    /// The helper is gone. A bar stays until the pause that set it is handled.
+    fn note_helper_gone(&self) {
+        let mut slot = self.slot();
+        match &*slot {
+            HelperSlot::Running(_) => *slot = HelperSlot::Empty,
+            HelperSlot::Empty | HelperSlot::Barred => {}
+        }
+    }
+
+    /// The call thread handled a pause, so a later resume may spawn.
+    fn lift_bar(&self) {
+        let mut slot = self.slot();
+        match &*slot {
+            HelperSlot::Barred => *slot = HelperSlot::Empty,
+            HelperSlot::Empty | HelperSlot::Running(_) => {}
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -95,6 +151,7 @@ pub(crate) struct CallRun {
     pub(crate) state: CaptureProcess,
     /// `Some` in `Spawning` and `Recording` only.
     pub(crate) helper: Option<Helper>,
+    pub(crate) helper_slot: SharedHelperSlot,
     /// Counts helpers, so a line of a closed helper is dropped.
     pub(crate) generation: u32,
     pub(crate) liveness: Liveness,
@@ -171,8 +228,20 @@ impl CallRun {
         self.generation += 1;
         let generation = self.generation;
         let inputs = self.inputs_from_helper.clone();
+        let helper_slot = self.helper_slot.clone();
+        // Held over the spawn, so a pause either bars this spawn or finds its process.
+        let mut slot = helper_slot.slot();
+        match &*slot {
+            HelperSlot::Barred => {
+                // The queued pause moves this call to `Paused` within a few inputs.
+                tracing::info!("capture helper not spawned: a pause waits to be handled");
+                return;
+            }
+            HelperSlot::Empty | HelperSlot::Running(_) => {}
+        }
         let spawned = Helper::spawn(
             &self.shared.helper,
+            &self.shared.helper_log_folders,
             &self.shared.stderr_log,
             move |output| {
                 // The call thread is gone when the call ended.
@@ -182,12 +251,15 @@ impl CallRun {
         match spawned {
             Ok(helper) => {
                 tracing::info!(process.pid = helper.pid(), "capture helper spawned");
+                *slot = HelperSlot::Running(helper.process());
+                drop(slot);
                 self.helper = Some(helper);
                 if let Err(failure) = self.send_start() {
                     self.fail(failure);
                 }
             }
             Err(error) => {
+                drop(slot);
                 tracing::warn!(exception.message = %error, "capture helper did not spawn");
                 self.fail(Failure::SpawnFailed);
             }
@@ -273,6 +345,7 @@ impl CallRun {
             },
             None => SegmentEnd::Interrupted,
         };
+        self.helper_slot.note_helper_gone();
         match end {
             SegmentEnd::Closed => {}
             // A killed writer leaves a WAV header that does not match the file.
@@ -290,13 +363,10 @@ impl CallRun {
     fn take_request(&mut self, request: Request) -> Result<(), CaptureError> {
         match request {
             Request::Pause => {
-                if self.state == CaptureProcess::Paused {
-                    return Ok(());
-                }
-                // Check the rule first, then close, then move: `Paused` means the helper is gone.
-                step(&self.state, &CaptureEvent::HelperClosedForPause)?;
-                self.drop_helper(STOP_LIMIT);
-                self.apply(CaptureEvent::HelperClosedForPause)
+                let outcome = self.pause();
+                // Every outcome leaves no helper: the states that refuse a pause have none.
+                self.helper_slot.lift_bar();
+                outcome
             }
             Request::Resume => {
                 self.apply(CaptureEvent::ResumeRequested)?;
@@ -305,25 +375,41 @@ impl CallRun {
             }
             Request::Stop => {
                 self.apply(CaptureEvent::StopRequested)?;
+                // The close can take `STOP_LIMIT`; the capture ended when the stop came.
+                let ended_at = Timestamp::now();
                 self.drop_helper(STOP_LIMIT);
-                match self.started_line {
+                let report = match self.started_line {
                     StartedLine::Written => {
-                        let at = Timestamp::now();
+                        // A refused end line is in the log; the folder still has the audio.
                         self.write_line(&CallAudioLine::CaptureEnded {
                             call_key: self.call_key.clone(),
-                            at,
-                        });
+                            at: ended_at,
+                        })
+                        .ok();
+                        CaptureReport::Stopped {
+                            call_key: self.call_key.clone(),
+                            folder: self.folder.clone(),
+                        }
                     }
-                    StartedLine::Owed => {}
-                }
+                    StartedLine::Owed => CaptureReport::StoppedEmpty {
+                        call_key: self.call_key.clone(),
+                    },
+                };
                 self.apply(CaptureEvent::HelperClosed)?;
-                self.report(CaptureReport::Stopped {
-                    call_key: self.call_key.clone(),
-                    folder: self.folder.clone(),
-                });
+                self.report(report);
                 Ok(())
             }
         }
+    }
+
+    fn pause(&mut self) -> Result<(), CaptureError> {
+        if self.state == CaptureProcess::Paused {
+            return Ok(());
+        }
+        // Check the rule first, then close, then move: `Paused` means the helper is gone.
+        step(&self.state, &CaptureEvent::HelperClosedForPause)?;
+        self.drop_helper(PAUSE_LIMIT);
+        self.apply(CaptureEvent::HelperClosedForPause)
     }
 
     fn check_clock(&mut self) {
