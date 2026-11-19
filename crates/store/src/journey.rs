@@ -130,12 +130,11 @@ impl Store {
                       min(received_at) AS "first_received_at!", max(received_at) AS "last_received_at!"
                FROM observations
                WHERE stream_key = $1
-                  OR (source_kind, stream_key) IN
-                     (SELECT source_kind, stream_key FROM call_sessions WHERE call_id = $2)
+                  OR id IN (SELECT observation_id FROM call_lines WHERE call_id = $2)
                GROUP BY source_kind ORDER BY source_kind"#,
             stream_key,
-            // A call id also names the capture sessions linked to it, whose observations
-            // carry the session id as their stream key.
+            // A call id also names the call's lines, whose observations carry their capture
+            // session id as their stream key.
             stream_key.parse::<uuid::Uuid>().ok(),
         )
         .fetch_all(&self.pool)
