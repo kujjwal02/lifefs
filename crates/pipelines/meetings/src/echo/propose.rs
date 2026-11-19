@@ -1,0 +1,154 @@
+//! The model's proposals, chunk by chunk. Each chunk holds at most 32 mic lines to judge and
+//! the lines within 5 s of them as context. A chunk whose reply fails the validator gets one
+//! repair call; a second failure fails the whole pass. From mrec `pi/src/duplicates.rs`
+//! (`reconcile_duplicates`).
+
+use std::time::Duration;
+
+use lifefs_agents::AgentRunner;
+use schemars::JsonSchema;
+use serde::Deserialize;
+use serde_json::json;
+use tokio::time::Instant;
+
+use super::validate::{self, NEARBY_MS};
+use super::{DuplicateMicSpan, EchoFailure, EchoLine, Track};
+
+const SYSTEM: &str = concat!(include_str!("system.txt"), include_str!("examples.json"));
+
+/// Mic lines judged in one call. The prompt states the same number.
+const MAX_TARGETS: usize = 32;
+const MAX_CONTEXT_LINES: usize = 1_024;
+/// 0.6 of a 200k-token context window at one byte per token, under mrec's 256 KiB cap.
+/// `AgentRunner` does not report the window, so the smallest window lifefs runs is assumed.
+const PROMPT_BUDGET_BYTES: usize = 120_000;
+/// Room kept for the reply and the runner's schema text.
+const REPLY_ROOM_BYTES: usize = 2_048;
+/// The reply size the prompt asks the model to stay under.
+const REPLY_BYTES: usize = 32 * 1024;
+const CHUNK_DEADLINE: Duration = Duration::from_mins(2);
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Reply {
+    duplicates: Vec<DuplicateMicSpan>,
+}
+
+struct Chunk {
+    target_seqs: Vec<u32>,
+    context: Vec<EchoLine>,
+}
+
+#[derive(Clone, Copy)]
+enum Attempt {
+    First,
+    Repair,
+}
+
+/// Every mute the model proposes for `lines`, validated per chunk and again as one set.
+///
+/// # Errors
+/// [`EchoFailure`] when a call fails, a chunk does not fit the prompt budget, or a proposal
+/// fails the validator after its repair call. No partial set is returned.
+pub(super) async fn proposed<R: AgentRunner>(
+    runner: &R,
+    lines: &[EchoLine],
+    deadline: Instant,
+) -> Result<Vec<DuplicateMicSpan>, EchoFailure> {
+    validate::index(lines)?;
+    let mut ordered: Vec<&EchoLine> = lines.iter().collect();
+    ordered.sort_by_key(|line| (line.start_ms, line.seq));
+    let microphones: Vec<&EchoLine> = ordered
+        .iter()
+        .copied()
+        .filter(|line| line.track == Track::Mic)
+        .collect();
+    let mut decisions = Vec::new();
+    let mut judged_count = 0;
+    while let Some(remaining) = microphones.get(judged_count..)
+        && !remaining.is_empty()
+    {
+        let chunk = fitting_chunk(&ordered, remaining)?;
+        judged_count += chunk.target_seqs.len();
+        decisions.extend(judged_chunk(runner, &chunk, deadline).await?);
+    }
+    decisions.sort_by_key(|decision| (decision.start_ms, decision.mic_seq));
+    validate::validate(&decisions, lines)?;
+    Ok(decisions)
+}
+
+/// The largest chunk from the front of `remaining` that fits the prompt budget: 32 targets,
+/// halved until the context fits.
+fn fitting_chunk(ordered: &[&EchoLine], remaining: &[&EchoLine]) -> Result<Chunk, EchoFailure> {
+    let mut target_count = remaining.len().min(MAX_TARGETS);
+    loop {
+        let targets = remaining.get(..target_count).unwrap_or_default();
+        // `remaining` is in start order, so the first target starts first.
+        let Some(first) = targets.first() else {
+            return Err(EchoFailure::TooLarge);
+        };
+        let from_ms = first.start_ms.saturating_sub(NEARBY_MS);
+        let to_ms = targets
+            .iter()
+            .map(|line| line.end_ms)
+            .fold(first.end_ms, u64::max)
+            .saturating_add(NEARBY_MS);
+        let chunk = Chunk {
+            target_seqs: targets.iter().map(|line| line.seq).collect(),
+            context: ordered
+                .iter()
+                .filter(|line| line.start_ms < to_ms && line.end_ms > from_ms)
+                .map(|line| (*line).clone())
+                .collect(),
+        };
+        let prompt_bytes = SYSTEM.len() + envelope(&chunk, Attempt::First).to_string().len();
+        if chunk.context.len() <= MAX_CONTEXT_LINES
+            && prompt_bytes + REPLY_ROOM_BYTES <= PROMPT_BUDGET_BYTES
+        {
+            return Ok(chunk);
+        }
+        if target_count == 1 {
+            return Err(EchoFailure::TooLarge);
+        }
+        target_count = target_count.div_ceil(2);
+    }
+}
+
+async fn judged_chunk<R: AgentRunner>(
+    runner: &R,
+    chunk: &Chunk,
+    deadline: Instant,
+) -> Result<Vec<DuplicateMicSpan>, EchoFailure> {
+    for attempt in [Attempt::First, Attempt::Repair] {
+        let chunk_deadline = (Instant::now() + CHUNK_DEADLINE).min(deadline);
+        let reply: Reply = runner
+            .run_typed(SYSTEM, &envelope(chunk, attempt), chunk_deadline)
+            .await
+            .map_err(|failure| EchoFailure::Agent(failure.failure))?;
+        let is_within_targets = reply.duplicates.len() <= MAX_TARGETS
+            && reply
+                .duplicates
+                .iter()
+                .all(|decision| chunk.target_seqs.contains(&decision.mic_seq));
+        if is_within_targets && validate::validate(&reply.duplicates, &chunk.context).is_ok() {
+            return Ok(reply.duplicates);
+        }
+    }
+    Err(EchoFailure::InvalidProposal)
+}
+
+fn envelope(chunk: &Chunk, attempt: Attempt) -> serde_json::Value {
+    let is_repair = match attempt {
+        Attempt::First => false,
+        Attempt::Repair => true,
+    };
+    json!({
+        "operation": "duplicate_microphone_speech",
+        "source_data": {
+            "target_mic_seqs": chunk.target_seqs,
+            "transcript": chunk.context,
+        },
+        "repair": is_repair,
+        "output_bytes": REPLY_BYTES,
+    })
+}

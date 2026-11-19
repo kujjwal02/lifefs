@@ -21,6 +21,7 @@ pub mod pipeline_sweep;
 pub mod postgres_calls;
 pub mod postgres_jobs;
 pub mod postgres_store;
+pub mod reminder_port;
 mod routes;
 pub mod serve;
 pub mod store_port;

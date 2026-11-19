@@ -20,9 +20,10 @@ use crate::call_port::CallStore;
 use crate::config::LogsConfig;
 use crate::guard::guard;
 use crate::job_port::JobControl;
+use crate::reminder_port::ReminderStore;
 use crate::routes::{
-    calls, debug_bundle, health, jobs, journey, observations, search, settings, source_switch,
-    sources, stt_proxy,
+    calls, debug_bundle, health, jobs, journey, observations, reminders, search, settings,
+    source_switch, sources, stt_proxy,
 };
 use crate::store_port::ServerStore;
 
@@ -32,6 +33,7 @@ pub struct AppState {
     pub store: Arc<dyn ServerStore>,
     pub jobs: Arc<dyn JobControl>,
     pub calls: Arc<dyn CallStore>,
+    pub reminders: Arc<dyn ReminderStore>,
     pub settings: Arc<SettingsService<Store>>,
     /// Recorded on the meeting a call's end creates.
     pub pipeline_version: PipelineVersion,
@@ -212,6 +214,26 @@ fn settings_routes() -> OpenApiRouter<AppState> {
         )
 }
 
+fn reminder_routes() -> OpenApiRouter<AppState> {
+    let guarded = |route: ApiRoute| middleware::from_fn_with_state(route, guard);
+    OpenApiRouter::new()
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(reminders::due_reminders))
+                .route_layer(guarded(ApiRoute::DueReminders)),
+        )
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(reminders::claim_reminder))
+                .route_layer(guarded(ApiRoute::ClaimReminder)),
+        )
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(reminders::report_reminder_outcome))
+                .route_layer(guarded(ApiRoute::ReminderOutcome)),
+        )
+}
+
 fn api_routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::with_openapi(ApiDoc::openapi())
         .merge(intake_routes())
@@ -219,6 +241,7 @@ fn api_routes() -> OpenApiRouter<AppState> {
         .merge(call_routes())
         .merge(source_routes())
         .merge(settings_routes())
+        .merge(reminder_routes())
 }
 
 /// The served router.

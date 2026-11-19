@@ -17,6 +17,7 @@ mod kinds;
 pub mod legacy;
 mod media_link;
 pub mod speaker;
+pub mod reminder;
 mod transcript;
 
 pub use call::{
