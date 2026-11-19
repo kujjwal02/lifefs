@@ -24,10 +24,6 @@ const BASE_TIMEOUT: Duration = Duration::from_secs(60);
 const MIN_UPLOAD_BYTES_PER_S: u64 = 20_000;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 
-// `diarize=true` is deprecated and routes to the v1 diarizer. v2 is the batch diarizer, pinned so
-// a saved reply's request key keeps meaning the same diarizer.
-const DIARIZER: &str = "v2";
-
 /// Names the audio format in the request keys, so a change of encoding asks again.
 const ENCODING_KEY: &str = "encoding=ogg-opus-24k";
 
@@ -126,19 +122,18 @@ impl DeepgramProxy {
         language: &'a str,
         voices: StemVoices,
     ) -> Vec<(&'static str, &'a str)> {
-        let mut query = vec![
+        // No line carries a speaker number, so no stem asks Deepgram to separate speakers.
+        match voices {
+            StemVoices::OnePerson | StemVoices::Several => {}
+        }
+        vec![
             ("model", self.model.as_str()),
             ("language", language),
             ("smart_format", "true"),
             ("utterances", "true"),
             // Calls carry client data, so Deepgram keeps none of it to train on.
             ("mip_opt_out", "true"),
-        ];
-        match voices {
-            StemVoices::OnePerson => {}
-            StemVoices::Several => query.push(("diarize_model", DIARIZER)),
-        }
-        query
+        ]
     }
 
     fn send(
