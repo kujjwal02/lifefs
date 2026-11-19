@@ -130,6 +130,12 @@ stores the observation. The upload answers only after both commit.
   carries the real channel and workspace. The call book sets it as the call's title
   (`CallLine::Titled`), and the transcript takes it as its title too. If a pause begins just
   before the reader sends `titled`, the reader holds the line and sends it at the resume.
+- A `titled` line sets the call's title unless a title said later is stored (`calls.title_at`),
+  so two tabs or a backlog cannot leave an older title. On an ended call it joins the input and
+  retitles the call whatever the end reason: it names what was recorded and adds no content. Each
+  end, and each late line said before the end, carries the call's stored title to its meeting row
+  and replaces the meeting's search title, so a title that arrives after the first end reaches
+  search too.
 - End reasons (decision 55). `left` comes only from a click on Leave. `tab_closed` is a person
   closing the tab while its session is attached, so it is deliberate. A crash, a lost port, a tab
   removed after its session was already away, and call controls that vanish with no click all end

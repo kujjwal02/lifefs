@@ -2,6 +2,7 @@
 //! the kit sets that up, runs it, and prints its evidence.
 
 mod idle_drill;
+mod late_title;
 mod meet_session;
 mod pause_gate;
 mod pipeline_cancel;
@@ -18,6 +19,9 @@ pub enum Scenario {
     /// heartbeats, a meeting that ends in a pause ends at once, a second tab joins, and a same-code
     /// meeting opens a new call after a deliberate end but rejoins a dropped one.
     IdleDrill,
+    /// A Meet title withheld during a pause arrives after the call ended and out of order: the
+    /// call, its meeting and the search title end on the last title said.
+    LateTitle,
     /// The host's pause gate: caption, chat and roster lines are refused during a pause, heartbeats
     /// are stored.
     PauseGate,
@@ -51,6 +55,7 @@ impl Scenario {
     pub fn name(&self) -> &'static str {
         match self {
             Self::IdleDrill => "idle-drill",
+            Self::LateTitle => "late-title",
             Self::PauseGate => "pause-gate",
             Self::PipelineCancel { .. } => "pipeline-cancel",
             Self::PullRace => "pull-race",
@@ -62,6 +67,7 @@ impl Scenario {
     pub fn needs(&self) -> Needs {
         match self {
             Self::IdleDrill => Needs::SharedServer(idle_drill::TIMERS),
+            Self::LateTitle => Needs::SharedServer(late_title::TIMERS),
             Self::PauseGate => Needs::SharedServer(pause_gate::TIMERS),
             Self::PipelineCancel { .. } | Self::PullRace | Self::LeaseDrill { .. } => {
                 Needs::OwnDatabase
@@ -74,6 +80,7 @@ impl Scenario {
     pub async fn run(&self, live: &Live) -> anyhow::Result<()> {
         match self {
             Self::IdleDrill => idle_drill::run(live).await,
+            Self::LateTitle => late_title::run(live).await,
             Self::PauseGate => pause_gate::run(live).await,
             Self::PipelineCancel { llm } => pipeline_cancel::run(live, *llm).await,
             Self::PullRace => pull_race(live.store()).await,

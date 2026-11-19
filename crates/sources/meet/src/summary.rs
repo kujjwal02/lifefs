@@ -10,9 +10,7 @@ use crate::event::{CallEvent, MeetLine};
 pub struct CallStart {
     /// Trimmed, without a `meet/` prefix. `None` when blank.
     pub meeting_code: Option<String>,
-    /// Meet's title on one line, so it reads the same in a heading, a file name and the tray
-    /// menu. `None` when blank or when it holds the meeting code: Meet titles a call with no
-    /// calendar event with its code, which says nothing about the meeting.
+    /// The title as [`clean_title`] keeps it.
     pub title: Option<String>,
 }
 
@@ -31,9 +29,7 @@ impl CallStart {
                 let meeting_code = Some(meeting_code.strip_prefix("meet/").unwrap_or(meeting_code))
                     .filter(|code| !code.is_empty())
                     .map(str::to_owned);
-                let title = title
-                    .as_deref()
-                    .and_then(|title| clean_title(title, meeting_code.as_deref()));
+                let title = title.as_deref().and_then(clean_title);
                 Some(Self {
                     meeting_code,
                     title,
@@ -53,9 +49,27 @@ impl CallStart {
     }
 }
 
-fn clean_title(title: &str, meeting_code: Option<&str>) -> Option<String> {
+/// Meet's title on one line, so it reads the same in a heading, a file name and the tray menu.
+/// `None` when blank or when it holds a meeting code: Meet titles a call with no calendar event
+/// with its code, which says nothing about the meeting. The code is found by its shape, not by
+/// the call's code, so a `titled` line, which carries no code, is cleaned the same way, and a
+/// tab that misread the code from an odd URL cannot let one through.
+#[must_use]
+pub fn clean_title(title: &str) -> Option<String> {
     let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
-    (!title.is_empty() && meeting_code.is_none_or(|code| !title.contains(code))).then_some(title)
+    let holds_code = title
+        .split(|letter: char| !(letter.is_alphanumeric() || letter == '-'))
+        .any(is_meeting_code);
+    (!title.is_empty() && !holds_code).then_some(title)
+}
+
+/// Meet's code shape, `abc-defg-hij`.
+fn is_meeting_code(word: &str) -> bool {
+    let parts = word.split('-').collect::<Vec<_>>();
+    parts.iter().map(|part| part.len()).eq([3, 4, 3])
+        && parts
+            .iter()
+            .all(|part| part.chars().all(|letter| letter.is_ascii_lowercase()))
 }
 
 /// What a whole call says about its call.
@@ -86,15 +100,17 @@ pub fn summarize(lines: &[MeetLine]) -> CallSummary {
         .map(|(at, _)| *at)
         .or_else(|| event_times().min());
     // A call that started or ran while paused has a `call_started` with no title (decision 54);
-    // the title the tab sent when capture recorded names it.
+    // the title the tab sent when capture recorded names it. The last `titled` said wins, as it
+    // does for the call row, so the note and the call list agree.
     let start = first_start.map(|(_, mut start)| {
-        if start.title.is_none() {
-            start.title = lines.iter().find_map(|line| {
-                let CallEvent::Titled { title, .. } = &line.event else {
-                    return None;
-                };
-                clean_title(title, start.meeting_code.as_deref())
-            });
+        let last_titled = lines.iter().rev().find_map(|line| {
+            let CallEvent::Titled { title, .. } = &line.event else {
+                return None;
+            };
+            clean_title(title)
+        });
+        if last_titled.is_some() {
+            start.title = last_titled;
         }
         start
     });

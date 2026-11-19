@@ -43,6 +43,19 @@ impl MeetSession {
         self.send(live, event).await
     }
 
+    /// `call_started` with no title, as the paused host stores it (decision 54).
+    pub async fn start_untitled(&mut self, live: &Live) -> anyhow::Result<()> {
+        let event = json!({"kind": "call_started", "at": now(), "platform": "meet",
+                           "meeting_code": self.code});
+        self.send(live, event).await
+    }
+
+    /// `titled`, said at `at`.
+    pub async fn titled(&mut self, live: &Live, at: Timestamp, title: &str) -> anyhow::Result<()> {
+        let event = json!({"kind": "titled", "at": at.to_string(), "title": title});
+        self.send(live, event).await
+    }
+
     pub async fn caption(&mut self, live: &Live) -> anyhow::Result<()> {
         let event = json!({"kind": "caption", "at": now(), "device_id": "d1",
                            "utterance_id": (self.seq + 1).to_string(), "version": 1,

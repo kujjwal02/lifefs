@@ -57,6 +57,7 @@ logs, the CLI logs and the notes folder.
 | Scenario | Needs | Checks |
 |---|---|---|
 | `idle-drill` | the shared server, idle timeout 30 s, sweep 2 s | A call through a 90 s Postgres outage ends `idle` one timeout after intake reopens. Under decision 54: a call paused for 90 s stays open as one call on heartbeats; `call_ended` during a pause ends it at once; a second tab on the same code joins the open call; a same-code meeting after a deliberate end is a new call, and after a dropped (`idle`) call it rejoins |
+| `late-title` | the shared server | A Meet call starts with no title (paused) and is stopped. Its `titled` lines arrive after the end and out of order, plus one that is only a meeting code. The call, its meeting and the one search title row hold the last title said |
 | `pause-gate` | the shared server | The real native host with Meet paused refuses caption, roster and chat lines (`rejected`, reason `paused`) and stores heartbeats; the server holds no content line from the pause |
 | `pipeline-cancel [--llm unset\|claude-code]` | its own database | Cancel while transcribe runs; cancel while extract waits to retry; `lifefs retry` of the hold head queues both jobs; the note is written |
 | `pull-race` | its own database | A pause during a slow google-calendar pull holds |
