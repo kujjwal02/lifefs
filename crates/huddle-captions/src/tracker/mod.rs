@@ -12,7 +12,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use crate::Capture;
-use crate::line::{self as huddle_line, HuddleLine};
+use crate::line::{self as huddle_line, Channel, HuddleLine};
 use jiff::Timestamp;
 
 use self::buffer::LineBuffer;
@@ -134,10 +134,14 @@ impl HuddleTracker {
         let mut buffer = LineBuffer::new(capture);
         let is_titled_at_start = !is_resumed && buffer.is_recording();
         if !is_resumed {
-            let (title, channel) = if is_titled_at_start {
-                (window_title.title.clone(), window_title.channel.clone())
+            let (title, channel, workspace) = if is_titled_at_start {
+                (
+                    Some(window_title.title.clone()),
+                    Channel::from(Some(window_title.channel.clone())),
+                    Some(window_title.workspace.clone()),
+                )
             } else {
-                (String::new(), String::new())
+                (None, Channel::Withheld, None)
             };
             buffer.append(HuddleLine::Started {
                 schema: huddle_line::SCHEMA,
@@ -146,7 +150,7 @@ impl HuddleTracker {
                 layout_profile: profile_id(profile.as_deref()).to_owned(),
                 window_title: title,
                 channel,
-                workspace: window_title.workspace.clone(),
+                workspace,
             });
         }
         let mut tracker = Self {
@@ -180,6 +184,7 @@ impl HuddleTracker {
                 seen_at,
                 window_title: title.title,
                 channel: title.channel,
+                workspace: Some(title.workspace),
             });
         }
     }

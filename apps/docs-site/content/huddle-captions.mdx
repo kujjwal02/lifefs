@@ -38,11 +38,13 @@ changed. The start, end, heartbeat and health lines still go out. A Stop and its
 from the source's switch.
 
 A title that names people is content. A huddle that starts while stopped or paused sends a
-`started` line with an empty `channel` and `window_title`, and the server titles the call "Slack
-huddle". The first time capture records in that huddle, the reader sends a `titled` line with the
-real `window_title` and `channel`. A huddle that starts while recording puts both on `started` and
-sends no `titled` line. The app's outbox adapter is a second gate: it drops any content line,
-`titled` included, while the `slack-huddle` source is paused.
+`started` line with no `channel`, `window_title` or `workspace` (`null`), and the server titles the
+call "Slack huddle". The first time capture records in that huddle, the reader sends a `titled`
+line with the real `window_title`, `channel` and `workspace`. A huddle that starts while recording
+puts them on `started` and sends no `titled` line. The app's outbox adapter is a second gate: the
+emitter asks it before it numbers a line, and it drops any content line while the `slack-huddle`
+source is paused, so a dropped line leaves no gap in the seq. If it drops a `titled` line, the
+emitter keeps it and sends it first at the resume.
 
 ## The huddle lifecycle
 

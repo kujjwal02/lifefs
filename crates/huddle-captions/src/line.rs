@@ -7,22 +7,50 @@ use serde::{Deserialize, Serialize};
 /// The line format version, written on the `started` line.
 pub const SCHEMA: u32 = 1;
 
+/// The channel a huddle runs in. `Withheld` while the huddle starts with capture stopped or
+/// paused, since a channel name or a DM's people are content (decision 54). On the wire a withheld
+/// channel is `null`; an empty string, which an earlier build wrote, reads as `Withheld`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "Option<String>", into = "Option<String>")]
+pub enum Channel {
+    Withheld,
+    /// A channel name, or the other people's names in a DM.
+    Named(String),
+}
+
+impl From<Option<String>> for Channel {
+    fn from(name: Option<String>) -> Self {
+        match name {
+            Some(name) if !name.is_empty() => Self::Named(name),
+            Some(_) | None => Self::Withheld,
+        }
+    }
+}
+
+impl From<Channel> for Option<String> {
+    fn from(channel: Channel) -> Self {
+        match channel {
+            Channel::Withheld => None,
+            Channel::Named(name) => Some(name),
+        }
+    }
+}
+
 /// One thing the watcher saw.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "event", rename_all = "snake_case")]
 pub enum HuddleLine {
-    /// The first line. `channel` is a channel name, or the other people's names in a DM. Both
-    /// it and `window_title` are empty when the huddle starts while capture is stopped or
-    /// paused, since a title that names people is content (decision 54); `titled` follows at
-    /// the resume.
+    /// The first line. `channel`, `window_title` and `workspace` are withheld when the huddle
+    /// starts while capture is stopped or paused, since a title that names people is content
+    /// (decision 54); `titled` follows at the resume.
     Started {
         schema: u32,
         seen_at: Timestamp,
         slack_version: String,
         layout_profile: String,
-        window_title: String,
-        channel: String,
-        workspace: String,
+        window_title: Option<String>,
+        channel: Channel,
+        workspace: Option<String>,
     },
     Health {
         seen_at: Timestamp,
@@ -35,6 +63,7 @@ pub enum HuddleLine {
         seen_at: Timestamp,
         window_title: String,
         channel: String,
+        workspace: Option<String>,
     },
     /// A participant tile appeared.
     Tile {

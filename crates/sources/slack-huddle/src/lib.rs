@@ -5,10 +5,10 @@
 mod line;
 mod merge;
 
-use lifefs_core::{Platform, SlackHuddle, SpeakerNaming, Transcript, TranscriptOrigin};
+use lifefs_core::{Attendee, Platform, SlackHuddle, SpeakerNaming, Transcript, TranscriptOrigin};
 use merge::{Collected, collect, merge_overlays, segments};
 
-pub use line::{HuddleLine, SCHEMA};
+pub use line::{Channel, HuddleLine, SCHEMA};
 
 /// A body that is not a huddle line, or a huddle that does not start properly.
 #[derive(Debug, thiserror::Error)]
@@ -95,17 +95,16 @@ pub fn parse<B: AsRef<[u8]>>(bodies: &[B]) -> Result<Transcript, ParseError> {
         language,
         later_layout_profile,
         later_channel,
+        later_workspace,
     } = collect(&lines);
-    let channel = later_channel.unwrap_or(channel);
+    let channel = later_channel.or_else(|| channel.into_name());
+    let workspace = later_workspace.or(workspace).unwrap_or_default();
     let layout_profile = later_layout_profile.unwrap_or(layout_profile);
     let rows = merge_overlays(rows, overlays);
     let segments = segments(rows, started_at, ended_at);
 
-    let my_speaker = attendees
-        .iter()
-        .find(|attendee| attendee.is_self)
-        .map(|attendee| attendee.name.clone());
-    let title = huddle_title(&channel);
+    let my_speaker = self_name(&attendees);
+    let title = huddle_title(channel.as_deref());
     Ok(Transcript {
         source: TranscriptOrigin::SlackHuddle,
         started_at,
@@ -120,13 +119,20 @@ pub fn parse<B: AsRef<[u8]>>(bodies: &[B]) -> Result<Transcript, ParseError> {
         chat_messages: Vec::new(),
         slack_huddle: Some(SlackHuddle {
             workspace,
-            channel,
+            channel: channel.unwrap_or_default(),
             slack_version,
             layout_profile,
             health: worst_health,
             language,
         }),
     })
+}
+
+fn self_name(attendees: &[Attendee]) -> Option<String> {
+    attendees
+        .iter()
+        .find(|attendee| attendee.is_self)
+        .map(|attendee| attendee.name.clone())
 }
 
 /// Whether a huddle's `channel` is a DM, which Slack titles with the other people's names.
@@ -141,12 +147,10 @@ pub const UNNAMED_HUDDLE_TITLE: &str = "Slack huddle";
 
 /// "Huddle in #team-review" for a channel, "Huddle with <names>" for a DM.
 #[must_use]
-fn huddle_title(channel: &str) -> String {
-    if channel.is_empty() {
-        UNNAMED_HUDDLE_TITLE.to_owned()
-    } else if is_dm(channel) {
-        format!("Huddle with {channel}")
-    } else {
-        format!("Huddle in #{channel}")
+fn huddle_title(channel: Option<&str>) -> String {
+    match channel {
+        None => UNNAMED_HUDDLE_TITLE.to_owned(),
+        Some(channel) if is_dm(channel) => format!("Huddle with {channel}"),
+        Some(channel) => format!("Huddle in #{channel}"),
     }
 }
