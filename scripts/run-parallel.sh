@@ -8,9 +8,13 @@ just_bin="${JUST:-just}"
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 
-limiter=()
+# A recipe with no time limit could hang the gate, so a missing timeout is an error, not a skip.
 if command -v timeout >/dev/null; then limiter=(timeout "$limit")
-elif command -v gtimeout >/dev/null; then limiter=(gtimeout "$limit"); fi
+elif command -v gtimeout >/dev/null; then limiter=(gtimeout "$limit")
+else
+  echo "run-parallel.sh needs timeout: brew install coreutils (macOS), apt install coreutils (Linux)" >&2
+  exit 1
+fi
 
 for recipe in "$@"; do
   (

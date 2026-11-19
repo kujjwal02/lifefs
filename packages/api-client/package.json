@@ -8,7 +8,7 @@
   },
   "scripts": {
     "generate": "bun x --bun openapi-typescript ../../openapi.json -o src/gen/schema.d.ts",
-    "typecheck": "bun run generate && bun x --bun tsc -p tsconfig.json"
+    "typecheck": "bun x --bun tsc -p tsconfig.json"
   },
   "dependencies": {
     "openapi-fetch": "^0.17.0"

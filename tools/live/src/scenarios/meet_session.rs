@@ -1,0 +1,110 @@
+//! One Meet tab session as the extension sends it to the server. Every line is made up.
+
+use jiff::Timestamp;
+use reqwest::Method;
+use serde_json::{Value, json};
+
+use crate::live::Live;
+use crate::narrate::say;
+
+pub struct MeetSession {
+    pub key: String,
+    code: String,
+    seq: u64,
+}
+
+impl MeetSession {
+    pub fn new(name: &str, stamp: i64, code: Option<&str>) -> Self {
+        Self {
+            key: format!("live-{name}-{stamp}"),
+            code: code.map_or_else(|| format!("code{name}{stamp}"), str::to_owned),
+            seq: 0,
+        }
+    }
+
+    /// `call_started`, then three captions.
+    pub async fn open(&mut self, live: &Live, label: &str) -> anyhow::Result<()> {
+        self.start(live).await?;
+        for _ in 0..3 {
+            self.caption(live).await?;
+        }
+        say(format!(
+            "{label}: lines sent, session {}",
+            state_of(live, &self.key).await?
+        ));
+        Ok(())
+    }
+
+    /// `call_started` alone, as a tab that joins while the source is paused sends it: the host
+    /// refuses its captions.
+    pub async fn start(&mut self, live: &Live) -> anyhow::Result<()> {
+        let event = json!({"kind": "call_started", "at": now(), "platform": "meet",
+                           "meeting_code": self.code, "title": "Drill call"});
+        self.send(live, event).await
+    }
+
+    pub async fn caption(&mut self, live: &Live) -> anyhow::Result<()> {
+        let event = json!({"kind": "caption", "at": now(), "device_id": "d1",
+                           "utterance_id": (self.seq + 1).to_string(), "version": 1,
+                           "speaker": "Tester", "text": format!("drill words {}", self.seq + 1),
+                           "source": "dom"});
+        self.send(live, event).await
+    }
+
+    pub async fn heartbeat(&mut self, live: &Live) -> anyhow::Result<()> {
+        self.send(live, json!({"kind": "heartbeat", "at": now()}))
+            .await
+    }
+
+    /// `call_ended` with the extension's reason, such as `left` or `tab_closed`.
+    pub async fn end(&mut self, live: &Live, reason: &str) -> anyhow::Result<()> {
+        self.send(
+            live,
+            json!({"kind": "call_ended", "at": now(), "reason": reason}),
+        )
+        .await
+    }
+
+    async fn send(&mut self, live: &Live, event: Value) -> anyhow::Result<()> {
+        self.seq += 1;
+        let at = now();
+        let body = json!({"stream_key": self.key, "observed_at": at,
+                          "payload": {"seq": self.seq, "received_at": at, "event": event}});
+        let reply = live
+            .api(
+                Method::PUT,
+                &format!("/observations/meet/{}:{}", self.key, self.seq),
+                Some(&body),
+            )
+            .await?;
+        anyhow::ensure!(
+            reply.status / 100 == 2,
+            "PUT observation {} answered {}",
+            self.seq,
+            reply.status
+        );
+        Ok(())
+    }
+}
+
+fn now() -> String {
+    Timestamp::now().to_string()
+}
+
+/// The session's state in `/calls/live`, `not live`, or `http <status>`.
+pub async fn state_of(live: &Live, session: &str) -> anyhow::Result<String> {
+    let reply = live.api(Method::GET, "/calls/live", None).await?;
+    if reply.status != 200 {
+        return Ok(format!("http {}", reply.status));
+    }
+    let calls = reply.json()?;
+    let state = calls
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|call| call.get("session_id").and_then(Value::as_str) == Some(session))
+        .and_then(|call| call.pointer("/status/state"))
+        .and_then(Value::as_str)
+        .unwrap_or("not live");
+    Ok(state.to_owned())
+}

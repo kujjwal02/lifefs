@@ -17,8 +17,8 @@ gen_dir := ".scratch/check-gen"
 # Every static check, groups in parallel. The gate for a change until the hardening phase.
 check:
     #!/usr/bin/env bash
-    # Each group runs its own steps in order. The generated-file diffs run last: the TS group
-    # rewrites packages/api-client/src/gen while it runs.
+    # Each group runs its own steps in order. Nothing here writes a tracked file: generators write
+    # to {{ gen_dir }}, and the diffs run last, against the files as the git index holds them.
     set -uo pipefail
     status=0
     scripts/run-parallel.sh check-rust check-oracle gen-openapi gen-extension-types check-files check-web || status=1
@@ -53,10 +53,10 @@ gen-openapi:
     rm "$out/raw.json"
     cd packages/api-client && bun x --bun openapi-typescript "../../$out/openapi.json" -o "../../$out/schema.d.ts"
 
-# Fails when openapi.json or the generated client differs from what the server's routes produce.
+# Fails when the committed openapi.json or generated client differs from what the server's routes produce.
 diff-openapi:
-    diff -u openapi.json {{ gen_dir }}/openapi/openapi.json
-    diff -u packages/api-client/src/gen/schema.d.ts {{ gen_dir }}/openapi/schema.d.ts
+    scripts/diff-index.sh openapi.json {{ gen_dir }}/openapi/openapi.json
+    scripts/diff-index.sh packages/api-client/src/gen/schema.d.ts {{ gen_dir }}/openapi/schema.d.ts
 
 check-openapi: gen-openapi diff-openapi
 
@@ -75,13 +75,13 @@ gen-extension-types:
     cargo run --quiet --locked -p lifefs-native-host --example export_types -- "$out"
     cargo run --quiet --locked -p lifefs-source-meet --example export_types -- "$out"
 
-# Fails when apps/extension/src/gen differs from what the Rust types produce, extra or missing files included.
+# Fails when the committed apps/extension/src/gen differs from what the Rust types produce, extra or missing files included.
 diff-extension-types:
-    diff -ru apps/extension/src/gen {{ gen_dir }}/extension
+    scripts/diff-index.sh apps/extension/src/gen {{ gen_dir }}/extension
 
 check-extension-types: gen-extension-types diff-extension-types
 
-# Formatting, then types (the package typecheck generates the types ESLint reads), then the rest at once.
+# Formatting, then types, then the rest at once. The committed client is what tsc and ESLint read.
 check-web:
     bun x --bun biome format .
     bun run --filter '*' typecheck
@@ -118,8 +118,10 @@ hooks:
     lefthook install
 
 # Live runs: build the server, the CLI and the kit once, then run the kit from the repo root.
+# `cargo run` finds the kit wherever cargo puts its output: a target dir set by env, by
+# `.cargo/config.toml` (the VM) or the default.
 # `just live batch "<step>"...`, `just live run <scenario>`, `just live --help`.
 [positional-arguments]
 live *args:
     cargo build --quiet --locked -p lifefs-server -p lifefs-cli -p lifefs-live
-    "${CARGO_TARGET_DIR:-target}/debug/lifefs-live" "$@"
+    cargo run --quiet --locked -p lifefs-live -- "$@"
