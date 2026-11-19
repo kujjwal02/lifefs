@@ -1,0 +1,164 @@
+//! Turns what an open segment does into report lines, and reads the commands and power events
+//! that arrive while it records.
+
+use std::sync::mpsc::{Receiver, TryRecvError};
+use std::time::Duration;
+
+use capture::{CaptureError, PermissionService, PermissionState, PowerEvent, Stem};
+use capture_protocol::{AudioCommand, AudioErrorKind, AudioReport, DeviceChangeCause};
+use stem_writer::SegmentEvent;
+
+use super::reports::{ReportWriter, ReportedPermissions};
+use super::{HEARTBEAT_INTERVAL, HelperInput};
+use crate::app_requests::{follow_debug_mode, spawn_recorder_dump};
+use crate::record::{DeviceChange, LiveSegment, LoopControl, SegmentObserver, StemStart};
+
+pub(super) struct AudioObserver<'a> {
+    pub(super) writer: &'a ReportWriter,
+    pub(super) inputs: &'a Receiver<HelperInput>,
+    pub(super) permissions: &'a mut ReportedPermissions,
+    pub(super) next_heartbeat: Duration,
+    pub(super) is_stdin_closed: bool,
+}
+
+impl SegmentObserver for AudioObserver<'_> {
+    fn stem_started(&mut self, segment: u32, start: &StemStart) -> anyhow::Result<()> {
+        self.writer.send(&AudioReport::Recording {
+            segment,
+            stream: start.stem,
+            device: start.device.clone(),
+            rate_hz: start.rate_hz,
+            first_host_time_ns: start.first_host_time_ns,
+            mic_route: start.mic_route.clone(),
+        })
+    }
+
+    fn segment_events(&mut self, segment: u32, events: Vec<SegmentEvent>) -> anyhow::Result<()> {
+        for event in events {
+            match event {
+                SegmentEvent::Gap { stem, gap } => self.writer.send(&AudioReport::Gap {
+                    segment,
+                    stream: stem,
+                    start_ms: gap.start_ms,
+                    start_host_time_ns: gap.start_host_time_ns,
+                    length_ms: gap.length_ms,
+                    cause: gap.cause,
+                })?,
+                SegmentEvent::StemStopped { stem, reason } => self
+                    .writer
+                    .error(AudioErrorKind::StemStopped, format!("{stem}: {reason}"))?,
+                SegmentEvent::CheckpointFailed { reason } => self
+                    .writer
+                    .error(AudioErrorKind::CheckpointFailed, reason)?,
+                SegmentEvent::Rotated {
+                    from_number,
+                    to_number,
+                } => self.writer.send(&AudioReport::Rotated {
+                    from_segment: from_number,
+                    to_segment: to_number,
+                })?,
+            }
+        }
+        Ok(())
+    }
+
+    fn device_changed(&mut self, segment: u32, change: &DeviceChange) -> anyhow::Result<()> {
+        self.writer.send(&AudioReport::DeviceChanged {
+            segment,
+            stream: change.stem,
+            old_device: change.old_device.clone(),
+            new_device: change.new_device.clone(),
+            rate_hz: change.rate_hz,
+            cause: change.cause,
+            mic_route: change.mic_route.clone(),
+        })
+    }
+
+    fn stream_lost(
+        &mut self,
+        segment: u32,
+        stem: Stem,
+        cause: DeviceChangeCause,
+    ) -> anyhow::Result<()> {
+        self.writer.send(&AudioReport::StreamLost {
+            segment,
+            stream: stem,
+            cause,
+        })
+    }
+
+    fn mic_unavailable(
+        &mut self,
+        segment: u32,
+        old_device: Option<&str>,
+        cause: Option<DeviceChangeCause>,
+        message: &str,
+    ) -> anyhow::Result<()> {
+        self.writer.send(&AudioReport::MicUnavailable {
+            segment,
+            old_device: old_device.map(str::to_owned),
+            cause,
+            message: message.to_owned(),
+        })
+    }
+
+    fn permission_checked(
+        &mut self,
+        service: PermissionService,
+        state: PermissionState,
+    ) -> anyhow::Result<()> {
+        self.permissions.report(self.writer, service, state)
+    }
+
+    fn after_drain(&mut self, live: &mut LiveSegment<'_>) -> anyhow::Result<LoopControl> {
+        if live.elapsed() >= self.next_heartbeat {
+            self.next_heartbeat += HEARTBEAT_INTERVAL;
+            self.writer.send(&AudioReport::Heartbeat {
+                segment: live.number(),
+                mic: live.counters(Stem::Mic),
+                remote: live.counters(Stem::Remote),
+                mic_level: live.level(Stem::Mic),
+                remote_level: live.level(Stem::Remote),
+            })?;
+        }
+        match self.inputs.try_recv() {
+            Ok(HelperInput::Command(AudioCommand::Stop)) => Ok(LoopControl::Stop),
+            Ok(HelperInput::Command(AudioCommand::Start { segment, .. })) => {
+                self.writer.error(
+                    AudioErrorKind::BadCommand,
+                    format!(
+                        "start of segment {segment} arrived while segment {} is open",
+                        live.number()
+                    ),
+                )?;
+                Ok(LoopControl::Continue)
+            }
+            Ok(HelperInput::Command(AudioCommand::DumpRecorder { path })) => {
+                spawn_recorder_dump(path);
+                Ok(LoopControl::Continue)
+            }
+            Ok(HelperInput::Command(AudioCommand::SetDebug { until })) => {
+                follow_debug_mode(until.as_deref());
+                Ok(LoopControl::Continue)
+            }
+            Ok(HelperInput::Power(PowerEvent::WillSleep(ack))) => {
+                tracing::info!(segment.number = live.number(), "power.will_sleep");
+                Ok(LoopControl::Sleep(ack))
+            }
+            Ok(HelperInput::Power(PowerEvent::Woke)) => {
+                tracing::warn!(segment.number = live.number(), "power.woke_unannounced");
+                Ok(LoopControl::Woke)
+            }
+            Err(TryRecvError::Empty) => Ok(LoopControl::Continue),
+            Ok(HelperInput::StdinClosed) | Err(TryRecvError::Disconnected) => {
+                self.is_stdin_closed = true;
+                Ok(LoopControl::Stop)
+            }
+        }
+    }
+
+    fn sleep_block_failed(&mut self, error: &CaptureError) -> anyhow::Result<()> {
+        self.writer
+            .error(AudioErrorKind::PowerAssertionFailed, error.to_string())
+    }
+}

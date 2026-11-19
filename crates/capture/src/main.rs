@@ -16,7 +16,8 @@ mod probe;
 #[cfg(target_os = "macos")]
 mod record;
 
-use std::path::PathBuf;
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 #[cfg(target_os = "macos")]
 use std::time::Duration;
@@ -161,22 +162,7 @@ fn main() -> anyhow::Result<()> {
             platform,
             seconds,
             mic,
-        } => {
-            #[cfg(target_os = "macos")]
-            return record::record(&record::RecordRequest {
-                folder,
-                segment,
-                call_id,
-                platform: platform.platform(),
-                length: Duration::from_secs(seconds),
-                mic,
-            });
-            #[cfg(not(target_os = "macos"))]
-            {
-                let _ = (folder, segment, call_id, platform, seconds, mic);
-                anyhow::bail!("record-segment needs system audio, which only macOS has yet")
-            }
-        }
+        } => record_fixed_length(folder, segment, call_id, platform, seconds, mic),
         Command::AwaitDeviceChange { seconds } => {
             #[cfg(target_os = "macos")]
             return await_device_change(Duration::from_secs(seconds));
@@ -186,12 +172,7 @@ fn main() -> anyhow::Result<()> {
                 anyhow::bail!("await-device-change watches Core Audio on macOS only")
             }
         }
-        Command::Repair { folder } => {
-            let audio = stem_writer::repair_folder(&folder)?;
-            let outcome = serde_json::json!({ "audio": audio });
-            println!("{}", serde_json::to_string(&outcome)?);
-            Ok(())
-        }
+        Command::Repair { folder } => repair(&folder),
         Command::Devices { json: _, mic } => {
             #[cfg(target_os = "macos")]
             return print_devices(mic.rule());
@@ -202,6 +183,42 @@ fn main() -> anyhow::Result<()> {
             }
         }
     }
+}
+
+fn record_fixed_length(
+    folder: PathBuf,
+    segment: Option<u32>,
+    call_id: Option<String>,
+    platform: PlatformChoice,
+    seconds: u64,
+    mic: MicChoice,
+) -> anyhow::Result<()> {
+    #[cfg(target_os = "macos")]
+    return record::record(&record::RecordRequest {
+        folder,
+        segment,
+        call_id,
+        platform: platform.platform(),
+        length: Duration::from_secs(seconds),
+        mic,
+    });
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (folder, segment, call_id, platform, seconds, mic);
+        anyhow::bail!("record-segment needs system audio, which only macOS has yet")
+    }
+}
+
+fn repair(folder: &Path) -> anyhow::Result<()> {
+    let audio = stem_writer::repair_folder(folder)?;
+    let outcome = serde_json::json!({ "audio": audio });
+    print_json_line(&outcome)
+}
+
+/// Writes one JSON line to stdout, where the caller of a subcommand reads its answer.
+fn print_json_line(line: &impl serde::Serialize) -> anyhow::Result<()> {
+    writeln!(std::io::stdout(), "{}", serde_json::to_string(line)?)?;
+    Ok(())
 }
 
 /// Turns the log file to DEBUG and back at the app's `set_debug`.
@@ -276,8 +293,7 @@ fn print_devices(rule: capture::MicRule) -> anyhow::Result<()> {
         devices: capture::hal_devices()?,
         mic_pick: capture::mic_pick(&capture::MicRequest::call_start(rule))?,
     };
-    println!("{}", serde_json::to_string(&report)?);
-    Ok(())
+    print_json_line(&report)
 }
 
 /// Reads the listeners' flag, which only a HAL callback sets, so the HAL is not polled.
@@ -302,6 +318,5 @@ fn await_device_change(limit: Duration) -> anyhow::Result<()> {
         }
         std::thread::sleep(CHECK_INTERVAL);
     };
-    println!("{}", serde_json::json!({ "changed": is_changed }));
-    Ok(())
+    print_json_line(&serde_json::json!({ "changed": is_changed }))
 }

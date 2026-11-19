@@ -401,7 +401,6 @@ impl StemTrack {
         let start_ms = self.position_ms();
         tracing::info!(
             capture.stem = %self.stem,
-            device.name = %device,
             audio.sample_rate_hz = rate_hz,
             stem.position_ms = start_ms,
             "stem.device_switched"

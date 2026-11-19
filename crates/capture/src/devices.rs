@@ -15,13 +15,18 @@
 //!   change, or it delivered nothing for 5 s. Silence is never evidence. At most 4 rebuilds per
 //!   episode, 15 s apart; an episode ends after 60 s without one.
 
+mod delivered_rate;
+mod mic_candidate;
+
 use std::time::{Duration, Instant};
 
 use capture::{
-    BluetoothRoute, BufferStamp, CaptureError, HalChanges, MicMoment, MicRequest, MicRule,
-    MicStream, StemReader, TapHealth,
+    BluetoothRoute, CaptureError, HalChanges, MicMoment, MicRequest, MicRule, MicStream, TapHealth,
 };
 use capture_protocol::DeviceChangeCause;
+
+pub(crate) use delivered_rate::DeliveredRate;
+pub(crate) use mic_candidate::{CandidateState, MicCandidate, Takeover, buffer_end_ns};
 
 /// Quiet time after a device change before acting on it.
 const SETTLE: Duration = Duration::from_secs(1);
@@ -40,17 +45,6 @@ const REBUILDS_PER_EPISODE: u32 = 4;
 const EPISODE_QUIET: Duration = Duration::from_secs(60);
 /// A mic that would not open is tried again after this long, if nothing changes first.
 const MIC_RETRY: Duration = Duration::from_secs(15);
-/// A new mic stream that delivers only digital zeros this long after its first buffer takes
-/// over anyway: the rule chose it, and the old one may be gone.
-const MIC_SWAP_SILENCE_LIMIT: Duration = Duration::from_secs(2);
-/// A new mic stream with no buffer by this long after its open is dropped.
-const MIC_SWAP_FIRST_BUFFER_LIMIT: Duration = Duration::from_secs(5);
-/// The delivered-rate check measures over windows of at least this much host time.
-const RATE_WINDOW_NS: u64 = 2_000_000_000;
-/// A window whose median buffer pace is this far from the stamps' rate is a mismatch.
-const RATE_TOLERANCE: f64 = 0.02;
-/// Mismatched windows in a row that count as evidence. One window can hold a route glitch.
-const RATE_MISMATCH_WINDOWS: u32 = 2;
 
 /// What the rebuild limits allow now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,15 +52,6 @@ pub(crate) enum RebuildDecision {
     Allowed,
     CoolingDown,
     Exhausted,
-}
-
-/// What a new mic stream is ready for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum CandidateState {
-    Waiting,
-    Ready,
-    /// No buffer within 5 s of its open.
-    NoBuffers,
 }
 
 /// What to do with the mic after a device change.
@@ -219,13 +204,10 @@ impl DeviceWatch {
         };
         let current = mic.pick();
         tracing::info!(
-            device.name = pick.device_name.as_deref(),
             mic.transport = %pick.transport,
             mic.rule = %pick.rule,
             mic.reason = %pick.reason,
-            mic.default_input = pick.default_input_name.as_deref(),
             mic.default_input_transport = %pick.default_input_transport,
-            mic.current_device = current.device_name.as_deref(),
             "mic.repicked"
         );
         (pick.device_uid != current.device_uid)
@@ -312,215 +294,7 @@ impl DeviceWatch {
     }
 }
 
-/// Measures the pace the tap delivers buffers at, against the rate its stamps carry. A tap
-/// whose format listener missed a change stamps the old rate on buffers of the new one.
-#[derive(Default)]
-pub(crate) struct DeliveredRate {
-    previous: Option<BufferStamp>,
-    window_start_ns: Option<u64>,
-    /// Host time per buffer over the time its frames take at the stamped rate.
-    paces: Vec<f64>,
-    mismatched_windows: u32,
-    /// Log the next finished window at info level: the first after an open or a route change.
-    is_next_window_logged: bool,
-}
-
-impl DeliveredRate {
-    pub(crate) fn new() -> Self {
-        Self {
-            is_next_window_logged: true,
-            ..Self::default()
-        }
-    }
-
-    pub(crate) fn log_next_window(&mut self) {
-        self.is_next_window_logged = true;
-    }
-
-    #[expect(
-        clippy::cast_precision_loss,
-        reason = "host-time steps and frame counts are far below 2^52"
-    )]
-    pub(crate) fn observe(&mut self, stamps: &[BufferStamp]) {
-        for &stamp in stamps {
-            let Some(previous) = self.previous.replace(stamp) else {
-                self.window_start_ns = Some(stamp.host_time_ns);
-                continue;
-            };
-            if previous.frame_count == 0 || previous.sample_rate_hz == 0 {
-                continue;
-            }
-            let step_ns = stamp.host_time_ns.saturating_sub(previous.host_time_ns) as f64;
-            let expected_ns =
-                f64::from(previous.frame_count) * 1e9 / f64::from(previous.sample_rate_hz);
-            self.paces.push(step_ns / expected_ns);
-            let window_start_ns = *self.window_start_ns.get_or_insert(previous.host_time_ns);
-            if stamp.host_time_ns.saturating_sub(window_start_ns) >= RATE_WINDOW_NS {
-                self.finish_window(stamp.sample_rate_hz);
-                self.window_start_ns = Some(stamp.host_time_ns);
-            }
-        }
-    }
-
-    fn finish_window(&mut self, stamped_rate_hz: u32) {
-        let mut paces = std::mem::take(&mut self.paces);
-        paces.sort_unstable_by(f64::total_cmp);
-        let Some(&median) = paces.get(paces.len() / 2) else {
-            return;
-        };
-        let delivered_hz = f64::from(stamped_rate_hz) / median;
-        let is_mismatched = (median - 1.0).abs() > RATE_TOLERANCE;
-        if is_mismatched {
-            self.mismatched_windows += 1;
-            tracing::warn!(
-                audio.sample_rate_hz = stamped_rate_hz,
-                audio.delivered_rate_hz = delivered_hz,
-                tap.mismatched_windows = self.mismatched_windows,
-                "tap.rate_mismatch"
-            );
-        } else {
-            self.mismatched_windows = 0;
-            if std::mem::take(&mut self.is_next_window_logged) {
-                tracing::info!(
-                    audio.sample_rate_hz = stamped_rate_hz,
-                    audio.delivered_rate_hz = delivered_hz,
-                    "tap.delivered_rate"
-                );
-            }
-        }
-        self.paces = paces;
-        self.paces.clear();
-    }
-
-    pub(crate) fn is_mismatched(&self) -> bool {
-        self.mismatched_windows >= RATE_MISMATCH_WINDOWS
-    }
-}
-
-/// A mic stream opened beside the recording one. It records nothing until it takes over.
-pub(crate) struct MicCandidate {
-    pub stream: MicStream,
-    pub reader: StemReader,
-    pub cause: DeviceChangeCause,
-    stamps: Vec<BufferStamp>,
-    samples: Vec<f32>,
-    /// Stream index of the first sample that is not exactly zero.
-    first_sound_index: Option<u64>,
-    opened_at: Instant,
-    first_buffer_at: Option<Instant>,
-}
-
 /// Whether the lid is closed.
 pub(crate) fn is_lid_closed() -> Option<bool> {
     capture::is_lid_closed()
-}
-
-/// What a candidate hands the stem at takeover: its buffers from the switch point on,
-/// renumbered from 0, and how many of its samples were dropped before that point.
-pub(crate) struct Takeover {
-    pub stream: MicStream,
-    pub reader: StemReader,
-    pub stamps: Vec<BufferStamp>,
-    pub samples: Vec<f32>,
-    pub dropped_samples: u64,
-}
-
-impl MicCandidate {
-    pub(crate) fn new(stream: MicStream, reader: StemReader, cause: DeviceChangeCause) -> Self {
-        Self {
-            stream,
-            reader,
-            cause,
-            stamps: Vec::new(),
-            samples: Vec::new(),
-            first_sound_index: None,
-            opened_at: Instant::now(),
-            first_buffer_at: None,
-        }
-    }
-
-    pub(crate) fn collect(&mut self) {
-        let start = self.samples.len();
-        let (stamps, samples) = (&mut self.stamps, &mut self.samples);
-        self.reader.drain(
-            |stamp| stamps.push(stamp),
-            |chunk| samples.extend_from_slice(chunk),
-        );
-        if self.first_buffer_at.is_none() && !self.stamps.is_empty() {
-            self.first_buffer_at = Some(Instant::now());
-        }
-        if self.first_sound_index.is_none()
-            && let Some(offset) = self.samples[start..].iter().position(|&s| s != 0.0)
-        {
-            self.first_sound_index = Some((start + offset) as u64);
-        }
-    }
-
-    /// Ready on its first non-zero buffer, or after 2 s of zeros from its first buffer. A lost
-    /// mic's stream delivers nothing, so the new one takes over on its first buffer.
-    pub(crate) fn state(&self, now: Instant) -> CandidateState {
-        let Some(first_buffer_at) = self.first_buffer_at else {
-            return if now.duration_since(self.opened_at) >= MIC_SWAP_FIRST_BUFFER_LIMIT {
-                CandidateState::NoBuffers
-            } else {
-                CandidateState::Waiting
-            };
-        };
-        let is_ready = self.first_sound_index.is_some()
-            || self.cause != DeviceChangeCause::MicPickChanged
-            || now.duration_since(first_buffer_at) >= MIC_SWAP_SILENCE_LIMIT;
-        if is_ready {
-            CandidateState::Ready
-        } else {
-            CandidateState::Waiting
-        }
-    }
-
-    pub(crate) fn has_sound(&self) -> bool {
-        self.first_sound_index.is_some()
-    }
-
-    /// Keeps the buffers from the first one that holds sound and starts at or after
-    /// `old_end_ns`, where the old stream's last buffer ended. Earlier ones are the device
-    /// warming up, or time the old stream already covers.
-    pub(crate) fn take_over(self, old_end_ns: Option<u64>) -> Takeover {
-        let first_sound_index = self.first_sound_index.unwrap_or(0);
-        let kept_from = self.stamps.iter().position(|stamp| {
-            let end_index = stamp.sample_index + u64::from(stamp.accepted_count);
-            end_index > first_sound_index
-                && old_end_ns.is_none_or(|old_end| stamp.host_time_ns >= old_end)
-        });
-        let (dropped_samples, stamps) = match kept_from {
-            Some(index) => {
-                let dropped = self.stamps[index].sample_index;
-                let stamps = self.stamps[index..]
-                    .iter()
-                    .map(|stamp| BufferStamp {
-                        sample_index: stamp.sample_index - dropped,
-                        ..*stamp
-                    })
-                    .collect();
-                (dropped, stamps)
-            }
-            None => (self.samples.len() as u64, Vec::new()),
-        };
-        let dropped_len = usize::try_from(dropped_samples).unwrap_or(self.samples.len());
-        let samples = self.samples[dropped_len.min(self.samples.len())..].to_vec();
-        Takeover {
-            stream: self.stream,
-            reader: self.reader,
-            stamps,
-            samples,
-            dropped_samples,
-        }
-    }
-}
-
-/// When the end of a buffer falls in host time.
-pub(crate) fn buffer_end_ns(stamp: &BufferStamp) -> u64 {
-    if stamp.sample_rate_hz == 0 {
-        return stamp.host_time_ns;
-    }
-    let length_ns = u64::from(stamp.frame_count) * 1_000_000_000 / u64::from(stamp.sample_rate_hz);
-    stamp.host_time_ns + length_ns
 }

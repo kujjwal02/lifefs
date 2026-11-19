@@ -10,18 +10,17 @@ pub fn log_audio_report(call_id: &str, report: &AudioReport) {
         AudioReport::Recording {
             segment,
             stream,
-            device,
             rate_hz,
             first_host_time_ns,
             mic_route,
+            ..
         } => tracing::info!(
             event.name = "capture.audio.recording",
             call.id = call_id,
             segment.number = segment,
-            audio.stream = %stream,
-            audio.device = device,
-            audio.rate_hz = rate_hz,
-            audio.first_host_time_ns = first_host_time_ns,
+            capture.stem = %stream,
+            audio.sample_rate_hz = rate_hz,
+            stem.first_host_time_ns = first_host_time_ns,
             mic.reason = mic_route.as_ref().map(|route| route.reason.as_str()),
             "audio stream recording"
         ),
@@ -36,10 +35,10 @@ pub fn log_audio_report(call_id: &str, report: &AudioReport) {
             event.name = "capture.audio.gap",
             call.id = call_id,
             segment.number = segment,
-            audio.stream = %stream,
-            audio.gap_start_ms = start_ms,
-            audio.gap_length_ms = length_ms,
-            error.type = %cause,
+            capture.stem = %stream,
+            gap.start_ms = start_ms,
+            gap.length_ms = length_ms,
+            gap.cause = %cause,
             "audio gap"
         ),
         AudioReport::Heartbeat { segment, .. } => tracing::debug!(
@@ -71,10 +70,10 @@ pub fn log_audio_report(call_id: &str, report: &AudioReport) {
         } => log_audio_stream_lost(call_id, *segment, *stream, *cause),
         AudioReport::MicUnavailable {
             segment,
-            old_device,
             cause,
             message,
-        } => log_mic_unavailable(call_id, *segment, old_device.as_deref(), *cause, message),
+            ..
+        } => log_mic_unavailable(call_id, *segment, *cause, message),
         AudioReport::Permission { service, state } => tracing::info!(
             event.name = "capture.audio.permission",
             call.id = call_id,
@@ -96,7 +95,7 @@ pub fn log_audio_report(call_id: &str, report: &AudioReport) {
         AudioReport::Error { kind, message } => tracing::error!(
             event.name = "capture.audio.error",
             call.id = call_id,
-            error.type = %kind,
+            error.kind = %kind,
             exception.message = message,
             "audio helper error"
         ),
@@ -108,11 +107,10 @@ fn log_device_changed(call_id: &str, report: &AudioReport) {
     let AudioReport::DeviceChanged {
         segment,
         stream,
-        old_device,
-        new_device,
         rate_hz,
         cause,
         mic_route,
+        ..
     } = report
     else {
         return;
@@ -121,10 +119,8 @@ fn log_device_changed(call_id: &str, report: &AudioReport) {
         event.name = "capture.audio.device_changed",
         call.id = call_id,
         segment.number = segment,
-        audio.stream = %stream,
-        audio.previous_device = old_device.as_deref(),
-        audio.device = new_device,
-        audio.rate_hz = rate_hz,
+        capture.stem = %stream,
+        audio.sample_rate_hz = rate_hz,
         audio.change_cause = %cause,
         mic.reason = mic_route.as_ref().map(|route| route.reason.as_str()),
         "audio device changed"
@@ -136,7 +132,7 @@ fn log_audio_stream_lost(call_id: &str, segment: u32, stream: Stem, cause: Devic
         event.name = "capture.audio.stream_lost",
         call.id = call_id,
         segment.number = segment,
-        audio.stream = %stream,
+        capture.stem = %stream,
         audio.change_cause = %cause,
         "audio stream lost"
     );
@@ -145,7 +141,6 @@ fn log_audio_stream_lost(call_id: &str, segment: u32, stream: Stem, cause: Devic
 fn log_mic_unavailable(
     call_id: &str,
     segment: u32,
-    old_device: Option<&str>,
     cause: Option<DeviceChangeCause>,
     message: &str,
 ) {
@@ -153,8 +148,7 @@ fn log_mic_unavailable(
         event.name = "capture.audio.mic_unavailable",
         call.id = call_id,
         segment.number = segment,
-        audio.stream = Stem::Mic.as_str(),
-        audio.previous_device = old_device,
+        capture.stem = Stem::Mic.as_str(),
         audio.change_cause = cause.map(|cause| cause.to_string()),
         exception.message = message,
         "audio mic unavailable"

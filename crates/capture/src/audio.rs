@@ -5,22 +5,24 @@
 //! reports `system_sleep`; on wake the process reports `system_wake` and waits for the app's
 //! next `start`, since the app owns the call's segment numbers.
 
-use std::collections::HashMap;
-use std::io::{BufRead as _, Write as _};
-use std::sync::mpsc::{self, Receiver, TryRecvError};
-use std::sync::{Arc, Mutex, PoisonError};
+mod reports;
+mod segment_observer;
+
+use std::io::BufRead as _;
+use std::ops::ControlFlow;
+use std::sync::mpsc::{self, Receiver};
 use std::time::Duration;
 
 use anyhow::Context as _;
-use capture::{CaptureError, PermissionService, PermissionState, PowerEvent, Stem};
-use capture_protocol::{AudioCommand, AudioErrorKind, AudioReport, DeviceChangeCause};
-use stem_writer::SegmentEvent;
+use capture::PowerEvent;
+use capture_protocol::{AudioCommand, AudioErrorKind, AudioReport};
 
+use self::reports::{ReportWriter, ReportedPermissions};
+use self::segment_observer::AudioObserver;
 use crate::MicChoice;
 use crate::app_requests::{follow_debug_mode, join_recorder_dumps, spawn_recorder_dump};
 use crate::record::{
-    DeviceChange, LiveSegment, LoopControl, SegmentEnd, SegmentError, SegmentObserver,
-    SegmentRequest, StemStart,
+    FinishedSegment, SegmentEnd, SegmentError, SegmentObserver as _, SegmentRequest,
 };
 
 /// Each heartbeat carries one second of stem levels, so the app's 1 s metric rows need no
@@ -34,56 +36,6 @@ enum HelperInput {
     Power(PowerEvent),
 }
 
-/// Numbers and writes report lines. The stdin thread and the recording loop share it.
-#[derive(Clone)]
-struct ReportWriter {
-    next_seq: Arc<Mutex<u64>>,
-}
-
-impl ReportWriter {
-    fn new() -> Self {
-        Self {
-            next_seq: Arc::new(Mutex::new(1)),
-        }
-    }
-
-    fn send(&self, report: &AudioReport) -> anyhow::Result<()> {
-        // The lock spans the write, so lines leave in seq order.
-        let mut next_seq = self.next_seq.lock().unwrap_or_else(PoisonError::into_inner);
-        let line = capture_protocol::encode(*next_seq, report)?;
-        *next_seq += 1;
-        let mut stdout = std::io::stdout().lock();
-        writeln!(stdout, "{line}").context("write a report to stdout")?;
-        stdout.flush().context("flush stdout")?;
-        Ok(())
-    }
-
-    fn error(&self, kind: AudioErrorKind, message: String) -> anyhow::Result<()> {
-        tracing::error!(error.type = %kind, exception.message = message, "audio.error");
-        self.send(&AudioReport::Error { kind, message })
-    }
-}
-
-/// Permission states this process reported, so a check that finds nothing new stays quiet.
-#[derive(Default)]
-struct ReportedPermissions {
-    states: HashMap<PermissionService, PermissionState>,
-}
-
-impl ReportedPermissions {
-    fn report(
-        &mut self,
-        writer: &ReportWriter,
-        service: PermissionService,
-        state: PermissionState,
-    ) -> anyhow::Result<()> {
-        if self.states.insert(service, state) == Some(state) {
-            return Ok(());
-        }
-        writer.send(&AudioReport::Permission { service, state })
-    }
-}
-
 /// Serves commands until stdin closes. Returns an error, and so exits non-zero, when a segment
 /// fails: the app then restarts the process with the next segment number.
 pub(crate) fn serve(mic: MicChoice) -> anyhow::Result<()> {
@@ -95,20 +47,7 @@ pub(crate) fn serve(mic: MicChoice) -> anyhow::Result<()> {
 
 fn serve_commands(mic: MicChoice) -> anyhow::Result<()> {
     let writer = ReportWriter::new();
-    let (sender, inputs) = mpsc::channel();
-    let power_sender = sender.clone();
-    let on_power = move |event| {
-        // The receiver is gone only when the process is ending.
-        let _unheard = power_sender.send(HelperInput::Power(event));
-    };
-    if let Err(error) = crate::record::watch_devices_and_power(on_power) {
-        writer.error(AudioErrorKind::WatchFailed, error.to_string())?;
-    }
-    let reader_writer = writer.clone();
-    std::thread::Builder::new()
-        .name("stdin".to_owned())
-        .spawn(move || read_commands(&sender, &reader_writer))
-        .context("start the stdin thread")?;
+    let inputs = watch_inputs(&writer)?;
     tracing::info!(process.pid = std::process::id(), "audio.ready");
     let mut permissions = ReportedPermissions::default();
     let mut idle = IdleInputs::default();
@@ -143,12 +82,7 @@ fn serve_commands(mic: MicChoice) -> anyhow::Result<()> {
                     next_heartbeat: HEARTBEAT_INTERVAL,
                     is_stdin_closed: false,
                 };
-                let _span = tracing::info_span!(
-                    "capture.segment",
-                    call.id = %call_id,
-                    segment.number = segment
-                )
-                .entered();
+                let _span = segment_span(&call_id, segment);
                 let request = SegmentRequest {
                     folder: &folder,
                     number: segment,
@@ -160,41 +94,85 @@ fn serve_commands(mic: MicChoice) -> anyhow::Result<()> {
                 };
                 match crate::record::record_segment(&request, &mut observer) {
                     Ok(finished) => {
-                        let number = finished.report.number;
                         lid_muted_uid.clone_from(&finished.lid_muted_uid);
                         idle.is_asleep = matches!(finished.end, SegmentEnd::Sleep(_));
-                        let is_stdin_closed = observer.is_stdin_closed;
-                        let reported = observer
-                            .segment_events(number, finished.report.events)
-                            .and_then(|()| writer.send(&AudioReport::Stopped { segment: number }))
-                            .and_then(|()| report_segment_end(&writer, number, finished.end));
-                        if is_stdin_closed {
-                            // An app that quit closed stdin and stdout together.
-                            if let Err(error) = reported {
-                                tracing::info!(exception.message = %error, "stop.unreported");
-                            }
+                        if report_finished(&mut observer, &writer, finished)?.is_break() {
                             return Ok(());
                         }
-                        reported?;
                     }
-                    Err(error) => {
-                        let kind = match &error {
-                            SegmentError::Start(_) => AudioErrorKind::SegmentStartFailed,
-                            SegmentError::Open(_) => AudioErrorKind::DeviceOpenFailed,
-                            SegmentError::Write(_) => AudioErrorKind::WriteFailed,
-                            SegmentError::Close(_) => AudioErrorKind::SegmentCloseFailed,
-                            SegmentError::RebuildLimit { .. } => AudioErrorKind::TapRebuildLimit,
-                            // No one reads stdout any more.
-                            SegmentError::Report(_) => return Err(error.into()),
-                        };
-                        // The exit code tells the app too, so a failed report adds nothing.
-                        let _unheard = writer.error(kind, error.to_string());
-                        return Err(error.into());
-                    }
+                    Err(error) => return Err(report_segment_failure(&writer, error)),
                 }
             }
         }
     }
+}
+
+/// The span every log line of one segment carries.
+fn segment_span(call_id: &str, segment: u32) -> tracing::span::EnteredSpan {
+    tracing::info_span!(
+        "capture.segment",
+        call.id = %call_id,
+        segment.number = segment
+    )
+    .entered()
+}
+
+/// Starts the power watch and the stdin thread, which both feed the serving loop.
+fn watch_inputs(writer: &ReportWriter) -> anyhow::Result<Receiver<HelperInput>> {
+    let (sender, inputs) = mpsc::channel();
+    let power_sender = sender.clone();
+    let on_power = move |event| {
+        // The receiver is gone only when the process is ending.
+        let _unheard = power_sender.send(HelperInput::Power(event));
+    };
+    if let Err(error) = crate::record::watch_devices_and_power(on_power) {
+        writer.error(AudioErrorKind::WatchFailed, error.to_string())?;
+    }
+    let reader_writer = writer.clone();
+    std::thread::Builder::new()
+        .name("stdin".to_owned())
+        .spawn(move || read_commands(&sender, &reader_writer))
+        .context("start the stdin thread")?;
+    Ok(inputs)
+}
+
+/// Reports a closed segment. Breaks when stdin closed during it, so the process ends.
+fn report_finished(
+    observer: &mut AudioObserver<'_>,
+    writer: &ReportWriter,
+    finished: FinishedSegment,
+) -> anyhow::Result<ControlFlow<()>> {
+    let number = finished.report.number;
+    let is_stdin_closed = observer.is_stdin_closed;
+    let reported = observer
+        .segment_events(number, finished.report.events)
+        .and_then(|()| writer.send(&AudioReport::Stopped { segment: number }))
+        .and_then(|()| report_segment_end(writer, number, finished.end));
+    if is_stdin_closed {
+        // An app that quit closed stdin and stdout together.
+        if let Err(error) = reported {
+            tracing::info!(exception.message = %error, "stop.unreported");
+        }
+        return Ok(ControlFlow::Break(()));
+    }
+    reported?;
+    Ok(ControlFlow::Continue(()))
+}
+
+/// Reports why a segment failed. Returns the error the process exits with.
+fn report_segment_failure(writer: &ReportWriter, error: SegmentError) -> anyhow::Error {
+    let kind = match &error {
+        SegmentError::Start(_) => AudioErrorKind::SegmentStartFailed,
+        SegmentError::Open(_) => AudioErrorKind::DeviceOpenFailed,
+        SegmentError::Write(_) => AudioErrorKind::WriteFailed,
+        SegmentError::Close(_) => AudioErrorKind::SegmentCloseFailed,
+        SegmentError::RebuildLimit { .. } => AudioErrorKind::TapRebuildLimit,
+        // No one reads stdout any more.
+        SegmentError::Report(_) => return error.into(),
+    };
+    // The exit code tells the app too, so a failed report adds nothing.
+    let _unheard = writer.error(kind, error.to_string());
+    error.into()
 }
 
 /// The serving loop's state between segments. Between a sleep and its wake the devices may be
@@ -294,154 +272,4 @@ fn read_commands(sender: &mpsc::Sender<HelperInput>, writer: &ReportWriter) {
     }
     tracing::info!("stdin.closed");
     let _unheard = sender.send(HelperInput::StdinClosed);
-}
-
-struct AudioObserver<'a> {
-    writer: &'a ReportWriter,
-    inputs: &'a Receiver<HelperInput>,
-    permissions: &'a mut ReportedPermissions,
-    next_heartbeat: Duration,
-    is_stdin_closed: bool,
-}
-
-impl SegmentObserver for AudioObserver<'_> {
-    fn stem_started(&mut self, segment: u32, start: &StemStart) -> anyhow::Result<()> {
-        self.writer.send(&AudioReport::Recording {
-            segment,
-            stream: start.stem,
-            device: start.device.clone(),
-            rate_hz: start.rate_hz,
-            first_host_time_ns: start.first_host_time_ns,
-            mic_route: start.mic_route.clone(),
-        })
-    }
-
-    fn segment_events(&mut self, segment: u32, events: Vec<SegmentEvent>) -> anyhow::Result<()> {
-        for event in events {
-            match event {
-                SegmentEvent::Gap { stem, gap } => self.writer.send(&AudioReport::Gap {
-                    segment,
-                    stream: stem,
-                    start_ms: gap.start_ms,
-                    start_host_time_ns: gap.start_host_time_ns,
-                    length_ms: gap.length_ms,
-                    cause: gap.cause,
-                })?,
-                SegmentEvent::StemStopped { stem, reason } => self
-                    .writer
-                    .error(AudioErrorKind::StemStopped, format!("{stem}: {reason}"))?,
-                SegmentEvent::CheckpointFailed { reason } => self
-                    .writer
-                    .error(AudioErrorKind::CheckpointFailed, reason)?,
-                SegmentEvent::Rotated {
-                    from_number,
-                    to_number,
-                } => self.writer.send(&AudioReport::Rotated {
-                    from_segment: from_number,
-                    to_segment: to_number,
-                })?,
-            }
-        }
-        Ok(())
-    }
-
-    fn device_changed(&mut self, segment: u32, change: &DeviceChange) -> anyhow::Result<()> {
-        self.writer.send(&AudioReport::DeviceChanged {
-            segment,
-            stream: change.stem,
-            old_device: change.old_device.clone(),
-            new_device: change.new_device.clone(),
-            rate_hz: change.rate_hz,
-            cause: change.cause,
-            mic_route: change.mic_route.clone(),
-        })
-    }
-
-    fn stream_lost(
-        &mut self,
-        segment: u32,
-        stem: Stem,
-        cause: DeviceChangeCause,
-    ) -> anyhow::Result<()> {
-        self.writer.send(&AudioReport::StreamLost {
-            segment,
-            stream: stem,
-            cause,
-        })
-    }
-
-    fn mic_unavailable(
-        &mut self,
-        segment: u32,
-        old_device: Option<&str>,
-        cause: Option<DeviceChangeCause>,
-        message: &str,
-    ) -> anyhow::Result<()> {
-        self.writer.send(&AudioReport::MicUnavailable {
-            segment,
-            old_device: old_device.map(str::to_owned),
-            cause,
-            message: message.to_owned(),
-        })
-    }
-
-    fn permission_checked(
-        &mut self,
-        service: PermissionService,
-        state: PermissionState,
-    ) -> anyhow::Result<()> {
-        self.permissions.report(self.writer, service, state)
-    }
-
-    fn after_drain(&mut self, live: &mut LiveSegment<'_>) -> anyhow::Result<LoopControl> {
-        if live.elapsed() >= self.next_heartbeat {
-            self.next_heartbeat += HEARTBEAT_INTERVAL;
-            self.writer.send(&AudioReport::Heartbeat {
-                segment: live.number(),
-                mic: live.counters(Stem::Mic),
-                remote: live.counters(Stem::Remote),
-                mic_level: live.level(Stem::Mic),
-                remote_level: live.level(Stem::Remote),
-            })?;
-        }
-        match self.inputs.try_recv() {
-            Ok(HelperInput::Command(AudioCommand::Stop)) => Ok(LoopControl::Stop),
-            Ok(HelperInput::Command(AudioCommand::Start { segment, .. })) => {
-                self.writer.error(
-                    AudioErrorKind::BadCommand,
-                    format!(
-                        "start of segment {segment} arrived while segment {} is open",
-                        live.number()
-                    ),
-                )?;
-                Ok(LoopControl::Continue)
-            }
-            Ok(HelperInput::Command(AudioCommand::DumpRecorder { path })) => {
-                spawn_recorder_dump(path);
-                Ok(LoopControl::Continue)
-            }
-            Ok(HelperInput::Command(AudioCommand::SetDebug { until })) => {
-                follow_debug_mode(until.as_deref());
-                Ok(LoopControl::Continue)
-            }
-            Ok(HelperInput::Power(PowerEvent::WillSleep(ack))) => {
-                tracing::info!(segment = live.number(), "power.will_sleep");
-                Ok(LoopControl::Sleep(ack))
-            }
-            Ok(HelperInput::Power(PowerEvent::Woke)) => {
-                tracing::warn!(segment = live.number(), "power.woke_unannounced");
-                Ok(LoopControl::Woke)
-            }
-            Err(TryRecvError::Empty) => Ok(LoopControl::Continue),
-            Ok(HelperInput::StdinClosed) | Err(TryRecvError::Disconnected) => {
-                self.is_stdin_closed = true;
-                Ok(LoopControl::Stop)
-            }
-        }
-    }
-
-    fn sleep_block_failed(&mut self, error: &CaptureError) -> anyhow::Result<()> {
-        self.writer
-            .error(AudioErrorKind::PowerAssertionFailed, error.to_string())
-    }
 }
