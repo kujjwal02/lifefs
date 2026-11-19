@@ -1,12 +1,14 @@
-//! The idle timeout drill (round 5): a call through a 90 s Postgres outage, a call through a 90 s
-//! Meet pause, and a pause during which the meeting ends and a new one opens with the same Meet
-//! code. Each call must end `idle` one idle timeout after its intake opens again.
+//! The idle timeout drill, on a 30 s idle timeout. A call through a 90 s Postgres outage ends
+//! `idle` one idle timeout after its intake opens again. Under decision 54 a Meet pause stops
+//! content, not the call's life: heartbeats keep a paused call open as one call, a meeting that
+//! ends during a pause ends at once, and a second tab on the same code joins the open call. A
+//! same-code meeting after a deliberate end opens a call of its own; after a dropped call it
+//! rejoins.
 
 use std::time::Duration;
 
 use jiff::Timestamp;
 use reqwest::Method;
-use serde_json::{Value, json};
 use tokio::time::Instant;
 
 use crate::evidence::{self, show};
@@ -16,6 +18,8 @@ use crate::narrate::say;
 use crate::server::Timers;
 use crate::wait;
 
+use super::meet_session::{MeetSession, state_of};
+
 pub const TIMERS: Timers = Timers {
     poll_interval_ms: Timers::SHORT.poll_interval_ms,
     idle_sweep_interval_ms: 2_000,
@@ -24,78 +28,27 @@ pub const TIMERS: Timers = Timers {
 /// Three idle timeouts, so a wrong end during the outage or pause would show.
 const OUTAGE: Duration = Duration::from_secs(90);
 const PAUSE: Duration = Duration::from_secs(90);
-/// Shorter than the idle timeout restarted by Resume, so the second call opens while the first
-/// is still open.
-const SAME_CODE_PAUSE: Duration = Duration::from_secs(40);
+/// More than one idle timeout, so only heartbeats keep the second tab's call open.
+const TWO_TAB_PAUSE: Duration = Duration::from_secs(40);
 const STATUS_EVERY: Duration = Duration::from_secs(15);
+/// The tab's real heartbeat is one a minute; the drill sends them faster than its 30 s timeout.
+const HEARTBEAT_EVERY: Duration = Duration::from_secs(10);
 const SETTLE: Duration = Duration::from_secs(5);
 /// One idle timeout plus sweeps, with room for a loaded machine.
 const END_LIMIT: Duration = Duration::from_secs(120);
-
-/// One Meet session as the extension sends it. Every line is made up.
-struct MeetSession {
-    key: String,
-    code: String,
-    seq: u64,
-}
-
-impl MeetSession {
-    fn new(name: &str, stamp: i64, code: Option<&str>) -> Self {
-        Self {
-            key: format!("live-{name}-{stamp}"),
-            code: code.map_or_else(|| format!("code{name}{stamp}"), str::to_owned),
-            seq: 0,
-        }
-    }
-
-    /// `call_started`, then three captions.
-    async fn open(&mut self, live: &Live, label: &str) -> anyhow::Result<()> {
-        self.send(live, true).await?;
-        for _ in 0..3 {
-            self.send(live, false).await?;
-        }
-        say(format!(
-            "{label}: lines sent, session {}",
-            state_of(live, &self.key).await?
-        ));
-        Ok(())
-    }
-
-    async fn send(&mut self, live: &Live, is_start: bool) -> anyhow::Result<()> {
-        self.seq += 1;
-        let at = Timestamp::now().to_string();
-        let event = if is_start {
-            json!({"kind": "call_started", "at": at, "platform": "meet", "meeting_code": self.code, "title": "Drill call"})
-        } else {
-            json!({"kind": "caption", "at": at, "device_id": "d1", "utterance_id": self.seq.to_string(), "version": 1,
-                   "speaker": "Tester", "text": format!("drill words {}", self.seq), "source": "dom"})
-        };
-        let body = json!({"stream_key": self.key, "observed_at": at,
-                          "payload": {"seq": self.seq, "received_at": at, "event": event}});
-        let reply = live
-            .api(
-                Method::PUT,
-                &format!("/observations/meet/{}:{}", self.key, self.seq),
-                Some(&body),
-            )
-            .await?;
-        anyhow::ensure!(
-            reply.status / 100 == 2,
-            "PUT observation {} answered {}",
-            self.seq,
-            reply.status
-        );
-        Ok(())
-    }
-}
+/// A `call_ended` line ends its call at once; the sweep interval is 2 s.
+const PROMPT_END_LIMIT: Duration = Duration::from_secs(10);
 
 /// # Errors
-/// A call did not end within 120 s, or the server refused a request.
+/// A call did not end within its limit, or the server refused a request.
 pub async fn run(live: &Live) -> anyhow::Result<()> {
     let stamp = Timestamp::now().as_second();
     outage(live, stamp).await?;
     pause(live, stamp).await?;
-    same_code(live, stamp).await?;
+    end_in_pause(live, stamp).await?;
+    second_tab(live, stamp).await?;
+    same_code_after_end(live, stamp).await?;
+    same_code_after_drop(live, stamp).await?;
     let log = live.server_log()?;
     say(format!(
         "sweep failures by kind: {}",
@@ -127,82 +80,198 @@ async fn outage(live: &Live, stamp: i64) -> anyhow::Result<()> {
         "outage: session {}",
         state_of(live, &call.key).await?
     ));
-    wait_end(live, &call.key).await?;
+    wait_end(live, &call.key, END_LIMIT).await?;
     say(format!(
         "outage: ended {} s after the link came back",
         up.elapsed().as_secs()
     ));
-    report_calls(live, "outage", &call.key).await
+    report_calls(live, "outage", &call.key, "ended idle").await
 }
 
+/// A paused call stays open as one call through three idle timeouts on heartbeats alone, then
+/// ends with its real reason.
 async fn pause(live: &Live, stamp: i64) -> anyhow::Result<()> {
     let mut call = MeetSession::new("pause", stamp, None);
     call.open(live, "pause").await?;
     tokio::time::sleep(SETTLE).await;
     source(live, "pause").await?;
     let paused = Instant::now();
+    let mut stayed_open = true;
+    let mut next_status = Duration::ZERO;
     while paused.elapsed() < PAUSE {
-        tokio::time::sleep(STATUS_EVERY).await;
-        say(format!(
-            "pause: session {}",
-            state_of(live, &call.key).await?
-        ));
+        call.heartbeat(live).await?;
+        tokio::time::sleep(HEARTBEAT_EVERY).await;
+        let state = state_of(live, &call.key).await?;
+        stayed_open &= state != "not live";
+        if paused.elapsed() >= next_status {
+            say(format!("pause: session {state}"));
+            next_status += STATUS_EVERY;
+        }
     }
+    live.check(
+        "pause: the call stayed open for three idle timeouts on heartbeats",
+        stayed_open,
+    );
     source(live, "resume").await?;
-    let resumed = Instant::now();
-    wait_end(live, &call.key).await?;
-    say(format!(
-        "pause: ended {} s after Resume",
-        resumed.elapsed().as_secs()
-    ));
-    report_calls(live, "pause", &call.key).await
+    call.caption(live).await?;
+    call.end(live, "left").await?;
+    wait_end(live, &call.key, PROMPT_END_LIMIT).await?;
+    report_calls(live, "pause", &call.key, "ended left").await?;
+    count_calls(live, "pause", &[&call.key], 1).await
 }
 
-/// The host drops a `call_ended` stored during a pause, so the first call ends idle, and the
-/// next meeting with the same code must open a second call.
-async fn same_code(live: &Live, stamp: i64) -> anyhow::Result<()> {
-    let shared = format!("codesame{stamp}");
-    let mut first = MeetSession::new("sameA", stamp, Some(&shared));
-    first.open(live, "sameA").await?;
+/// A meeting that ends during a pause ends at once with its real reason, not at Resume.
+async fn end_in_pause(live: &Live, stamp: i64) -> anyhow::Result<()> {
+    let mut call = MeetSession::new("endpause", stamp, None);
+    call.open(live, "endpause").await?;
     source(live, "pause").await?;
-    tokio::time::sleep(SAME_CODE_PAUSE).await;
-    source(live, "resume").await?;
-    let mut second = MeetSession::new("sameB", stamp, Some(&shared));
-    second.open(live, "sameB").await?;
-    tokio::time::sleep(SETTLE).await;
-    let (first_state, second_state) = (
-        state_of(live, &first.key).await?,
-        state_of(live, &second.key).await?,
-    );
-    say(format!("same: A {first_state}, B {second_state}"));
+    call.heartbeat(live).await?;
+    call.end(live, "left").await?;
+    let ended = Instant::now();
+    wait_end(live, &call.key, PROMPT_END_LIMIT).await?;
     say(format!(
-        "same: calls A {}; calls B {}",
-        evidence::calls_of(live, &first.key).await?,
-        evidence::calls_of(live, &second.key).await?
+        "endpause: ended {} ms after call_ended, still paused",
+        ended.elapsed().as_millis()
     ));
+    source(live, "resume").await?;
+    report_calls(live, "endpause", &call.key, "ended left").await
+}
+
+/// A second tab on the same code during a pause joins the open call, and the call ends when the
+/// last tab does.
+async fn second_tab(live: &Live, stamp: i64) -> anyhow::Result<()> {
+    let shared = format!("codetabs{stamp}");
+    let mut first = MeetSession::new("tabA", stamp, Some(&shared));
+    first.open(live, "tabA").await?;
+    source(live, "pause").await?;
+    let mut second = MeetSession::new("tabB", stamp, Some(&shared));
+    second.start(live).await?;
+    beat_both(live, &mut first, &mut second).await?;
     say(format!(
-        "same: transitions A (UTC) {}",
+        "tabs: A {}, B {}",
+        state_of(live, &first.key).await?,
+        state_of(live, &second.key).await?
+    ));
+    count_calls(
+        live,
+        "tabs: both sessions on one call",
+        &[&first.key, &second.key],
+        1,
+    )
+    .await?;
+    source(live, "resume").await?;
+    first.end(live, "tab_closed").await?;
+    tokio::time::sleep(SETTLE).await;
+    live.check(
+        "tabs: the call stays open while tab B is in it",
+        state_of(live, &second.key).await? != "not live",
+    );
+    second.end(live, "left").await?;
+    wait_end(live, &second.key, PROMPT_END_LIMIT).await?;
+    say(format!(
+        "tabs: transitions (UTC) {}",
         evidence::transitions_of(live, &first.key).await?
     ));
-    say(format!(
-        "same: transitions B (UTC) {}",
-        evidence::transitions_of(live, &second.key).await?
-    ));
-    live.check(
-        "same: A ended and B records a call of its own",
-        first_state == "not live" && second_state == "recording",
-    );
-    let calls = live
-        .rows(
-            "SELECT count(DISTINCT call_id)::text FROM call_sessions WHERE stream_key IN ($1, $2)",
-            &[&first.key, &second.key],
-        )
-        .await?;
-    live.check("same: two calls for the one Meet code", calls == ["2"]);
     Ok(())
 }
 
-async fn report_calls(live: &Live, label: &str, session: &str) -> anyhow::Result<()> {
+/// A meeting that ended on purpose (`call_ended` during a pause) never rejoins: the next meeting
+/// with the same code is a call of its own. Passes once `p2/r7-rejoin` is merged: before it,
+/// a rejoin inside the window takes the new session back into the ended call.
+async fn same_code_after_end(live: &Live, stamp: i64) -> anyhow::Result<()> {
+    let shared = format!("codeended{stamp}");
+    let mut first = MeetSession::new("endA", stamp, Some(&shared));
+    first.open(live, "endA").await?;
+    source(live, "pause").await?;
+    first.end(live, "left").await?;
+    wait_end(live, &first.key, PROMPT_END_LIMIT).await?;
+    source(live, "resume").await?;
+    let mut second = MeetSession::new("endB", stamp, Some(&shared));
+    second.open(live, "endB").await?;
+    tokio::time::sleep(SETTLE).await;
+    let second_state = state_of(live, &second.key).await?;
+    say(format!(
+        "same-ended: calls A {}; calls B {}",
+        evidence::calls_of(live, &first.key).await?,
+        evidence::calls_of(live, &second.key).await?
+    ));
+    live.check(
+        "same-ended: B records a call of its own",
+        second_state == "recording",
+    );
+    count_calls(live, "same-ended: two calls", &[&first.key, &second.key], 2).await
+}
+
+/// A call the app lost (no heartbeat, so it ends `idle`) is the one a same-code session rejoins
+/// inside the rejoin window. Passes once `p2/r7-rejoin` is merged, as it keeps this case.
+async fn same_code_after_drop(live: &Live, stamp: i64) -> anyhow::Result<()> {
+    let shared = format!("codedrop{stamp}");
+    let mut first = MeetSession::new("dropA", stamp, Some(&shared));
+    first.open(live, "dropA").await?;
+    wait_end(live, &first.key, END_LIMIT).await?;
+    let mut second = MeetSession::new("dropB", stamp, Some(&shared));
+    second.open(live, "dropB").await?;
+    tokio::time::sleep(SETTLE).await;
+    say(format!(
+        "same-dropped: calls A {}; calls B {}",
+        evidence::calls_of(live, &first.key).await?,
+        evidence::calls_of(live, &second.key).await?
+    ));
+    live.check(
+        "same-dropped: B is live",
+        state_of(live, &second.key).await? == "recording",
+    );
+    count_calls(
+        live,
+        "same-dropped: one call",
+        &[&first.key, &second.key],
+        1,
+    )
+    .await?;
+    second.end(live, "left").await?;
+    wait_end(live, &second.key, PROMPT_END_LIMIT).await
+}
+
+/// Heartbeats from both tabs through the pause, the only thing that keeps the call open.
+async fn beat_both(
+    live: &Live,
+    first: &mut MeetSession,
+    second: &mut MeetSession,
+) -> anyhow::Result<()> {
+    let paused = Instant::now();
+    while paused.elapsed() < TWO_TAB_PAUSE {
+        first.heartbeat(live).await?;
+        second.heartbeat(live).await?;
+        tokio::time::sleep(HEARTBEAT_EVERY).await;
+    }
+    Ok(())
+}
+
+async fn count_calls(
+    live: &Live,
+    label: &str,
+    sessions: &[&str],
+    expected: usize,
+) -> anyhow::Result<()> {
+    let calls = live
+        .rows(
+            "SELECT count(DISTINCT call_id)::text FROM call_sessions WHERE stream_key = ANY(string_to_array($1, ','))",
+            &[&sessions.join(",")],
+        )
+        .await?;
+    live.check(
+        &format!("{label} ({expected} expected)"),
+        calls == [expected.to_string()],
+    );
+    Ok(())
+}
+
+async fn report_calls(
+    live: &Live,
+    label: &str,
+    session: &str,
+    expected: &str,
+) -> anyhow::Result<()> {
     let calls = live
         .rows(
             "SELECT c.state::text, coalesce(c.call->>'reason', '') FROM calls c \
@@ -219,8 +288,8 @@ async fn report_calls(live: &Live, label: &str, session: &str) -> anyhow::Result
         evidence::transitions_of(live, session).await?
     ));
     live.check(
-        &format!("{label}: one call, ended idle"),
-        calls == ["ended idle"],
+        &format!("{label}: one call, {expected}"),
+        calls == [expected],
     );
     Ok(())
 }
@@ -235,27 +304,9 @@ async fn source(live: &Live, action: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-async fn wait_end(live: &Live, session: &str) -> anyhow::Result<()> {
-    wait::until(&format!("call {session} to end"), END_LIMIT, || async {
+async fn wait_end(live: &Live, session: &str, limit: Duration) -> anyhow::Result<()> {
+    wait::until(&format!("call {session} to end"), limit, || async {
         Ok((state_of(live, session).await? == "not live").then_some(()))
     })
     .await
-}
-
-/// The session's state in `/calls/live`, `not live`, or `http <status>`.
-async fn state_of(live: &Live, session: &str) -> anyhow::Result<String> {
-    let reply = live.api(Method::GET, "/calls/live", None).await?;
-    if reply.status != 200 {
-        return Ok(format!("http {}", reply.status));
-    }
-    let calls = reply.json()?;
-    let state = calls
-        .as_array()
-        .into_iter()
-        .flatten()
-        .find(|call| call.get("session_id").and_then(Value::as_str) == Some(session))
-        .and_then(|call| call.pointer("/status/state"))
-        .and_then(Value::as_str)
-        .unwrap_or("not live");
-    Ok(state.to_owned())
 }

@@ -71,7 +71,8 @@ the same table.
   steps in order. A step that acts as the worker gets a database of its own.
 - Every wait is bounded and names what it waited for. The batch stops at the first failed step
   with the reason, and drops every database it made, on a signal too.
-- `just live run <scenario>` runs one step, to debug it.
+- `just live run <scenario>` runs one step, to debug it. `just live sweep` drops the databases of
+  deleted worktrees.
 - Each line of evidence starts with the UTC time and the seconds since the start. The kit prints
   ids, states and counts, never a token, a config value or content.
 

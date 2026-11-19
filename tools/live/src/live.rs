@@ -148,6 +148,12 @@ impl Live {
         Ok(())
     }
 
+    /// The run's folder, for files a scenario makes of its own.
+    #[must_use]
+    pub fn run_dir(&self) -> &std::path::Path {
+        &self.run_dir
+    }
+
     /// The run's database, reached directly.
     #[must_use]
     pub fn database_url(&self) -> &str {
