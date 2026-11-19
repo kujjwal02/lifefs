@@ -33,6 +33,7 @@ mod search;
 mod settings;
 mod sources;
 mod token;
+pub mod voice_redaction;
 
 use std::time::Duration;
 

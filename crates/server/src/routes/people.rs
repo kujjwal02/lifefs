@@ -8,7 +8,8 @@ use axum::extract::rejection::{JsonRejection, PathRejection};
 use axum::extract::{Path, State};
 use lifefs_core::{CallId, MeetingId};
 use lifefs_speakers::SpeakersError;
-use lifefs_speakers::assign::{RememberVoice, assign_speaker, forget_voice};
+use lifefs_speakers::assign::{RememberVoice, assign_speaker, forget_voice, voiced_speakers};
+use lifefs_store::voice_redaction::redact_voice_vectors;
 use lifefs_speakers::merge::merge_speakers;
 use lifefs_speakers::people::{Person, PersonId, VoiceEnrollment, create_person, list_people};
 use lifefs_speakers::speakers::{MeetingSpeaker, SpeakerAssignment, list_speakers};
@@ -148,6 +149,8 @@ pub struct SpeakerMerge {
 pub struct VoiceForgotten {
     /// Stored voices deleted.
     pub deleted_samples: u64,
+    /// Voice vectors erased from the stored diarization lines of the person's calls.
+    pub erased_call_vectors: u64,
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -416,7 +419,8 @@ pub async fn merge_meeting_speakers(
     Ok(Json(speaker_views(&app, call_id).await?))
 }
 
-/// Deletes every stored voice of a person. The person and their confirmed speakers stay.
+/// Deletes every stored voice of a person and erases the voice vectors of their speakers from
+/// the stored diarization lines. The person, the speaker turns and the speaker names stay.
 #[utoipa::path(
     delete,
     path = "/people/{id}/voice",
@@ -437,8 +441,24 @@ pub async fn delete_person_voice(
     path: Result<Path<PersonPath>, PathRejection>,
 ) -> Result<Json<VoiceForgotten>, ApiError> {
     let person = bad_path(path, "id must be a UUID.")?;
-    let deleted_samples = forget_voice(app.speaker_store.pool(), PersonId(person.id))
+    let person_id = PersonId(person.id);
+    let pool = app.speaker_store.pool();
+    // The vectors leave the observations first: the enrolment rows that name them are deleted
+    // by `forget_voice`, so a failure here leaves a request that can be sent again.
+    let voiced: Vec<(CallId, u8)> = voiced_speakers(pool, person_id)
+        .await
+        .map_err(speakers_failure)?
+        .into_iter()
+        .map(|(call_id, speaker)| (CallId::from_uuid(call_id), speaker))
+        .collect();
+    let redaction = redact_voice_vectors(&app.speaker_store, &voiced)
+        .await
+        .map_err(|_| ApiError::new(ErrorCode::Unavailable, "The database call failed."))?;
+    let deleted_samples = forget_voice(pool, person_id)
         .await
         .map_err(speakers_failure)?;
-    Ok(Json(VoiceForgotten { deleted_samples }))
+    Ok(Json(VoiceForgotten {
+        deleted_samples,
+        erased_call_vectors: redaction.erased_vectors,
+    }))
 }

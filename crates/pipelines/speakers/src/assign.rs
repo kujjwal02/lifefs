@@ -65,3 +65,39 @@ pub async fn forget_voice(pool: &PgPool, person_id: PersonId) -> Result<u64, Spe
     }
     crate::voiceprint::forget_person(pool, person_id).await
 }
+
+/// Every `(call, speaker)` whose voice vector is the person's: the speakers a voice was stored
+/// from, the speakers tied to the person (suggested, auto labelled or confirmed), and the
+/// speakers merged into one of those. The caller erases these vectors from the stored
+/// diarization lines before [`forget_voice`], which deletes the enrolment rows this reads.
+///
+/// # Errors
+/// [`SpeakersError::Stored`] for a speaker number outside 0 to 255, or
+/// [`SpeakersError::Database`].
+pub async fn voiced_speakers(
+    pool: &PgPool,
+    person_id: PersonId,
+) -> Result<Vec<(Uuid, u8)>, SpeakersError> {
+    let stored: Vec<(Uuid, i16)> = sqlx::query_as(
+        "WITH of_person AS (
+           SELECT call_id, speaker FROM voice_enrollments WHERE person_id = $1
+           UNION
+           SELECT call_id, speaker FROM speakers WHERE person_id = $1
+         )
+         SELECT call_id, speaker FROM of_person
+         UNION
+         SELECT a.call_id, a.alias_speaker FROM speaker_aliases a
+         JOIN of_person p ON p.call_id = a.call_id AND p.speaker = a.canonical_speaker",
+    )
+    .bind(person_id.0)
+    .fetch_all(pool)
+    .await?;
+    stored
+        .into_iter()
+        .map(|(call_id, speaker)| {
+            u8::try_from(speaker)
+                .map(|speaker| (call_id, speaker))
+                .map_err(|_| SpeakersError::Stored("speaker number outside 0 to 255".to_owned()))
+        })
+        .collect()
+}

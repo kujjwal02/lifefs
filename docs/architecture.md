@@ -24,6 +24,9 @@ Three layers. Each layer can be rebuilt from the one below it.
 1. Observations. An immutable fact from one source: an email, a Slack message, a caption line, a
    call, a calendar event. Keyed by `(source_id, external_id)` with a content hash. Re-ingest is a
    no-op. Raw payloads are kept, so a parser fix can reprocess history.
+   One exception (decision 58): forgetting a person's voice removes that person's voice vectors
+   from stored `Diarization` lines. `voice_redaction::redact_voice_vectors` is the only writer; it
+   keeps the line and its speaker turns and records each erasure in `observation_voice_redactions`.
 2. Derived records. Meetings, transcripts, threads, people, organisations, projects, commitments,
    embeddings. Each row records the observation ids and the pipeline version that made it.
 3. Projections. Markdown notes in `~/knowledge`, search indexes, digests. Written by projectors.

@@ -209,7 +209,7 @@ impl Store {
 
 /// A call of one key, as the ownership rule needs it.
 #[derive(Debug, Clone, Copy)]
-struct KeyedCall {
+pub(crate) struct KeyedCall {
     id: CallId,
     started_at: Timestamp,
     /// `None` while the call is open.
@@ -239,7 +239,7 @@ impl KeyedCall {
 ///   end beats one that needs the slack, so the last window of a call stays with it when the
 ///   next call of the key starts seconds later. At equal distance the newest start wins.
 /// - `None` when no call can own the line. The line waits and joins when its call opens.
-fn owning_call(calls_of_key: &[KeyedCall], at: Timestamp) -> Option<CallId> {
+pub(crate) fn owning_call(calls_of_key: &[KeyedCall], at: Timestamp) -> Option<CallId> {
     calls_of_key
         .iter()
         .map(|call| (call.distance_to(at), call))
@@ -251,7 +251,7 @@ fn owning_call(calls_of_key: &[KeyedCall], at: Timestamp) -> Option<CallId> {
 /// The time that places a line in a call: the line's own time, for every kind. A
 /// `transcripts_complete` line's `at` is the end of its capture's last sample, not the time
 /// speech-to-text finished, so it falls in the call it closes.
-const fn said_at(line: &CallAudioLine) -> Timestamp {
+pub(crate) const fn said_at(line: &CallAudioLine) -> Timestamp {
     match line {
         CallAudioLine::CaptureStarted { at, .. }
         | CallAudioLine::CaptureEnded { at, .. }
@@ -266,13 +266,13 @@ const fn said_at(line: &CallAudioLine) -> Timestamp {
     }
 }
 
-fn read_body(raw: &[u8]) -> Result<CallAudioLine> {
+pub(crate) fn read_body(raw: &[u8]) -> Result<CallAudioLine> {
     serde_json::from_slice(raw).map_err(|_| Error::Corrupt {
         field: "call-audio observation body",
     })
 }
 
-async fn calls_sharing_key(connection: &mut PgConnection, key: &str) -> Result<Vec<KeyedCall>> {
+pub(crate) async fn calls_sharing_key(connection: &mut PgConnection, key: &str) -> Result<Vec<KeyedCall>> {
     let call_sources: Vec<&str> = CALL_SOURCES.map(SourceKind::as_str).to_vec();
     // Naming the source kinds lets the `calls_by_key` index serve the query.
     let rows = sqlx::query(
