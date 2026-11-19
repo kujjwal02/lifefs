@@ -63,10 +63,13 @@ Stop marks the session stopped and tells the tab, which drops captions and chat 
 Resume within 5 min continues the same session. A later Resume ends the stopped session with
 `call_ended` reason `stopped`, and the tab starts a new one.
 
-The desktop's Stop arrives as `call_status` `stopped`. It also stops a session whose page is away
-(a reload): the session keeps the stop, and the tab hears it when it resumes. After the worker
-stores the change, it answers `call_status_applied` with the same state. The host keeps the stop
-request until that answer, so a port that closes first gets the stop again from the next host.
+The desktop's Stop arrives as `stop_session` with a request id. It also stops a session whose
+page is away (a reload): the session keeps the stop, and the tab hears it when it resumes. The
+session stores the newest id it applied (`stopRequestId`), and a request with that id or an older
+one changes nothing, so a stop the next host sends again after a closed port never stops a session
+the user resumed in the popup since. After the worker stores the book, it answers `stop_applied`
+with the id, and the host then forgets the request. The desktop's Pause and Resume arrive as
+`call_status` `paused` and `recording`, answered with `call_status_applied`.
 
 When the user pauses the Meet source in the desktop app, the host sends `call_status` `paused`. The
 session is paused with no time limit: the tab drops captions and chat, and the popup shows "Meet

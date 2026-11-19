@@ -19,12 +19,14 @@ export type AwayTab =
   | { readonly kind: "known"; readonly tabId: number }
   | { readonly kind: "lost" };
 
+/** An open session. `stopRequestId` is the newest desktop Stop request it applied, 0 for none. */
 export type Session =
   | {
       readonly phase: "attached";
       readonly tabId: number;
       readonly lastSeq: number;
       readonly recording: Recording;
+      readonly stopRequestId: number;
     }
   | {
       readonly phase: "away";
@@ -32,6 +34,7 @@ export type Session =
       readonly awayAtMs: number;
       readonly lastSeq: number;
       readonly recording: Recording;
+      readonly stopRequestId: number;
     }
   | { readonly phase: "ended"; readonly lastSeq: number; readonly endedAtMs: number };
 
@@ -160,13 +163,13 @@ export function attachTab(outcome: Outcome, tabId: number, sessionId: string, no
   }
   const known = outcome.book.sessions[sessionId];
   const lastSeq = known?.lastSeq ?? 0;
-  const recording: Recording =
-    known && known.phase !== "ended" ? known.recording : { kind: "capturing" };
+  const isKnownOpen = known !== undefined && known.phase !== "ended";
   outcome.book = withSession(outcome.book, sessionId, {
     phase: "attached",
     tabId,
     lastSeq,
-    recording,
+    recording: isKnownOpen ? known.recording : { kind: "capturing" },
+    stopRequestId: isKnownOpen ? known.stopRequestId : 0,
   });
   outcome.effects.push({ kind: "set_discardable", tabId, isDiscardable: false });
 }

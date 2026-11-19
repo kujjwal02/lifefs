@@ -30,6 +30,8 @@ const sessionSchema = z.discriminatedUnion("phase", [
     tabId: z.number(),
     lastSeq: z.number(),
     recording: recordingSchema,
+    // A book stored before stop request ids has none applied.
+    stopRequestId: z.number().default(0),
   }),
   z.object({
     phase: z.literal("away"),
@@ -40,6 +42,8 @@ const sessionSchema = z.discriminatedUnion("phase", [
     awayAtMs: z.number(),
     lastSeq: z.number(),
     recording: recordingSchema,
+    // A book stored before stop request ids has none applied.
+    stopRequestId: z.number().default(0),
   }),
   z.object({ phase: z.literal("ended"), lastSeq: z.number(), endedAtMs: z.number() }),
 ]);

@@ -31,7 +31,7 @@ export type SessionInput =
   | { readonly kind: "pending_due" }
   | { readonly kind: "tabs_missing"; readonly tabIds: readonly number[] }
   | { readonly kind: "stop"; readonly tabId: number }
-  | { readonly kind: "stop_session"; readonly sessionId: string }
+  | { readonly kind: "stop_session"; readonly sessionId: string; readonly requestId: number }
   | { readonly kind: "desktop_paused"; readonly sessionId: string }
   | { readonly kind: "desktop_resumed"; readonly sessionId: string }
   | { readonly kind: "resume_recording"; readonly tabId: number };
@@ -115,6 +115,7 @@ function onTabGone(outcome: Outcome, tabId: number, nowMs: number) {
     awayAtMs: nowMs,
     lastSeq: session.lastSeq,
     recording: session.recording,
+    stopRequestId: session.stopRequestId,
   });
   schedulePendingEnds(outcome, nowMs);
 }
@@ -134,6 +135,7 @@ function onTabsMissing(outcome: Outcome, tabIds: readonly number[], nowMs: numbe
       awayAtMs,
       lastSeq: session.lastSeq,
       recording: session.recording,
+      stopRequestId: session.stopRequestId,
     };
     outcome.book = withSession(outcome.book, sessionId, next);
   }
@@ -155,8 +157,18 @@ function onStop(outcome: Outcome, tabId: number, nowMs: number) {
   if (held) stopSession(outcome, held[0], nowMs);
 }
 
-// stop_session is the desktop app's Stop: the popup's Stop, found by session instead of tab. A
-// session whose page is away (a reload) keeps the stop, and its tab hears it on resume.
+// stop_session is the desktop app's Stop: the popup's Stop, found by session instead of tab. Each
+// request id applies once: a host that sends it again after a closed port must not stop a session
+// the user resumed in the popup since.
+function desktopStop(outcome: Outcome, sessionId: string, requestId: number, nowMs: number) {
+  const session = outcome.book.sessions[sessionId];
+  if (session === undefined || session.phase === "ended") return;
+  if (requestId <= session.stopRequestId) return;
+  outcome.book = withSession(outcome.book, sessionId, { ...session, stopRequestId: requestId });
+  stopSession(outcome, sessionId, nowMs);
+}
+
+// A session whose page is away (a reload) keeps the stop, and its tab hears it on resume.
 function stopSession(outcome: Outcome, sessionId: string, nowMs: number) {
   const session = outcome.book.sessions[sessionId];
   if (session === undefined || session.phase === "ended") return;
@@ -246,7 +258,7 @@ function apply(outcome: Outcome, input: SessionInput, nowMs: number): void {
       onStop(outcome, input.tabId, nowMs);
       return;
     case "stop_session":
-      stopSession(outcome, input.sessionId, nowMs);
+      desktopStop(outcome, input.sessionId, input.requestId, nowMs);
       return;
     case "desktop_paused":
       desktopPaused(outcome, input.sessionId);

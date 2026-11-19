@@ -46,8 +46,8 @@ struct Port {
     /// What each held session was last told about the Meet switch. A session the host never
     /// told, or must tell again, has no entry, so the next relay tells it.
     switch_notices: HashMap<String, SwitchNotice>,
-    /// The stop request this host last sent for each session, kept until the worker confirms it
-    /// with `call_status_applied`. A request that is not here, or differs (the user pressed Stop
+    /// The stop request this host last sent for each session, kept until the worker confirms its
+    /// id with `stop_applied`. A request that is not here, or differs (the user pressed Stop
     /// again), is sent at the next relay. A new host starts empty, so it sends every request the
     /// worker never confirmed.
     stops_in_flight: HashMap<String, StopRequest>,
@@ -93,10 +93,9 @@ impl Port {
 /// event is acked only after `enqueue` returned `Ok`. A frame that is not JSON ends the port: the
 /// extension never writes one. A known frame that does not decode is skipped, and an event is
 /// answered `rejected`, so it cannot block the frames behind it. Once the extension has said
-/// hello, the host also sends a `call_status` for each stop request of a session it holds (kept
-/// until the worker confirms it), and
-/// `paused` or `recording` for each held session after hello and on each change, checked on a
-/// 1 s timer. While Meet is paused, an event whose decoded kind does not pass a pause is
+/// hello, the host also sends a `stop_session` for each stop request of a session it holds (kept
+/// until the worker confirms its id), and a `call_status` `paused` or `recording` for each held
+/// session after hello and on each change, checked on a 1 s timer. While Meet is paused, an event whose decoded kind does not pass a pause is
 /// answered `rejected` with reason `paused` and not stored. An event the Meet parser cannot read
 /// is stored as it came, so a newer extension loses no line.
 ///
@@ -155,9 +154,10 @@ pub fn serve<R: Read + Send + 'static, W: Write>(
     }
 }
 
-/// Sends each stop request of a held session once per host. The request stays in the outbox
-/// until the worker confirms it applied the stop, so a frame lost with the port, or a worker that
-/// ended before it stored the stop, gets the stop again from the next host.
+/// Sends each stop request of a held session once per host, with its request id. The request
+/// stays in the outbox until the worker confirms that id, so a frame lost with the port, or a
+/// worker that ended before it stored the stop, gets the stop again from the next host; the
+/// worker applies each id once.
 fn relay_stops<W: Write>(
     to_extension: &mut W,
     outbox: &Outbox,
@@ -167,37 +167,40 @@ fn relay_stops<W: Write>(
         if port.stops_in_flight.get(&request.session_id) == Some(&request) {
             continue;
         }
-        let status = HostMessage::CallStatus {
+        let stop = HostMessage::StopSession {
             session_id: request.session_id.clone(),
-            state: CallStatusState::Stopped,
+            request_id: request.request_id(),
         };
-        send(to_extension, &status)?;
+        send(to_extension, &stop)?;
         port.stops_in_flight
             .insert(request.session_id.clone(), request);
     }
     Ok(())
 }
 
-/// The worker stored the status it was sent. A confirmed stop is done: its requests go.
-fn confirm_status(
+/// The worker stored the stop `request_id`. The request in flight is done when it is that one; a
+/// confirmation of an older id leaves a newer Stop in flight.
+fn confirm_stop(
     outbox: &Outbox,
     port: &mut Port,
     session_id: &str,
-    state: CallStatusState,
+    request_id: i64,
 ) -> Result<(), HostError> {
-    match state {
-        CallStatusState::Stopped => {
-            if let Some(request) = port.stops_in_flight.remove(session_id) {
-                outbox.forget_stop_request(&request)?;
-            }
-        }
-        CallStatusState::Paused | CallStatusState::Recording => {
-            if let Some(notice) = port.switch_notices.get_mut(session_id) {
-                *notice = notice.confirm(state);
-            }
-        }
+    let is_in_flight = port
+        .stops_in_flight
+        .get(session_id)
+        .is_some_and(|request| request.request_id() == request_id);
+    if is_in_flight && let Some(request) = port.stops_in_flight.remove(session_id) {
+        outbox.forget_stop_request(&request)?;
     }
     Ok(())
+}
+
+/// The worker stored the switch state it was sent.
+fn confirm_switch(port: &mut Port, session_id: &str, state: CallStatusState) {
+    if let Some(notice) = port.switch_notices.get_mut(session_id) {
+        *notice = notice.confirm(state);
+    }
 }
 
 /// Tells each held session the current Meet switch once, and again each time it changes. A sent
@@ -275,7 +278,14 @@ fn answer(
             appearance: read_appearance(data_dir),
         },
         ExtensionMessage::CallStatusApplied { session_id, state } => {
-            confirm_status(outbox, port, &session_id, state)?;
+            confirm_switch(port, &session_id, state);
+            return Ok(None);
+        }
+        ExtensionMessage::StopApplied {
+            session_id,
+            request_id,
+        } => {
+            confirm_stop(outbox, port, &session_id, request_id)?;
             return Ok(None);
         }
         ExtensionMessage::Event {

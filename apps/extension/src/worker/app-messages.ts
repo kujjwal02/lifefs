@@ -102,20 +102,10 @@ export function onAppMessage(context: WorkerContext, message: AppMessage): void 
       void chrome.storage.session.set({ [APPEARANCE_KEY]: message.appearance });
       return;
     case "call_status":
-      serially(async () => {
-        await apply(context, {
-          kind: callStatusInput(message.state),
-          sessionId: message.session_id,
-        });
-        // Only after the book is stored: the host keeps a stop until this arrives, and the next
-        // host sends it again when the port closes first.
-        const applied: ExtensionMessage = {
-          type: "call_status_applied",
-          session_id: message.session_id,
-          state: message.state,
-        };
-        context.native.send(applied);
-      });
+      serially(() => onCallStatus(context, message));
+      return;
+    case "stop_session":
+      serially(() => onStopSession(context, message));
       return;
     case "app_unavailable":
     case "pong":
@@ -123,15 +113,46 @@ export function onAppMessage(context: WorkerContext, message: AppMessage): void 
   }
 }
 
-function callStatusInput(
+function switchInput(
   state: Extract<AppMessage, { type: "call_status" }>["state"],
-): "stop_session" | "desktop_paused" | "desktop_resumed" {
+): "desktop_paused" | "desktop_resumed" {
   switch (state) {
-    case "stopped":
-      return "stop_session";
     case "paused":
       return "desktop_paused";
     case "recording":
       return "desktop_resumed";
   }
+}
+
+async function onCallStatus(
+  context: WorkerContext,
+  message: Extract<AppMessage, { type: "call_status" }>,
+): Promise<void> {
+  await apply(context, { kind: switchInput(message.state), sessionId: message.session_id });
+  const applied: ExtensionMessage = {
+    type: "call_status_applied",
+    session_id: message.session_id,
+    state: message.state,
+  };
+  context.native.send(applied);
+}
+
+// Confirms only after the book is stored: the host keeps the stop until this arrives, and the
+// next host sends it again when the port closes first. The book holds the applied id, so that
+// repeat changes nothing.
+async function onStopSession(
+  context: WorkerContext,
+  message: Extract<AppMessage, { type: "stop_session" }>,
+): Promise<void> {
+  await apply(context, {
+    kind: "stop_session",
+    sessionId: message.session_id,
+    requestId: message.request_id,
+  });
+  const applied: ExtensionMessage = {
+    type: "stop_applied",
+    session_id: message.session_id,
+    request_id: message.request_id,
+  };
+  context.native.send(applied);
 }
