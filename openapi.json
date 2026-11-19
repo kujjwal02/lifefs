@@ -842,7 +842,7 @@
             "required": false,
             "schema": {
               "type": "string",
-              "enum": ["meet", "slack-huddle", "google-calendar", "mc-legacy"]
+              "enum": ["meet", "slack-huddle", "google-calendar", "mc-legacy", "call-audio"]
             }
           },
           {
@@ -1272,7 +1272,7 @@
             "required": false,
             "schema": {
               "type": "string",
-              "enum": ["meet", "slack-huddle", "google-calendar", "mc-legacy"]
+              "enum": ["meet", "slack-huddle", "google-calendar", "mc-legacy", "call-audio"]
             }
           }
         ],
@@ -1366,7 +1366,7 @@
             "required": false,
             "schema": {
               "type": "string",
-              "enum": ["meet", "slack-huddle", "google-calendar", "mc-legacy"]
+              "enum": ["meet", "slack-huddle", "google-calendar", "mc-legacy", "call-audio"]
             }
           }
         ],
@@ -1449,7 +1449,7 @@
             "required": false,
             "schema": {
               "type": "string",
-              "enum": ["meet", "slack-huddle", "google-calendar", "mc-legacy"]
+              "enum": ["meet", "slack-huddle", "google-calendar", "mc-legacy", "call-audio"]
             }
           }
         ],
@@ -1527,7 +1527,7 @@
             "required": false,
             "schema": {
               "type": "string",
-              "enum": ["meet", "slack-huddle", "google-calendar", "mc-legacy"]
+              "enum": ["meet", "slack-huddle", "google-calendar", "mc-legacy", "call-audio"]
             }
           }
         ],
@@ -1667,7 +1667,7 @@
           },
           "source": {
             "type": "string",
-            "enum": ["meet", "slack-huddle", "google-calendar", "mc-legacy"]
+            "enum": ["meet", "slack-huddle", "google-calendar", "mc-legacy", "call-audio"]
           },
           "started_at": {
             "type": "string",
@@ -1710,7 +1710,7 @@
         "properties": {
           "source": {
             "type": "string",
-            "enum": ["meet", "slack-huddle", "google-calendar", "mc-legacy"]
+            "enum": ["meet", "slack-huddle", "google-calendar", "mc-legacy", "call-audio"]
           },
           "status": {
             "$ref": "#/components/schemas/ConnectionStatus"
@@ -1868,7 +1868,7 @@
           },
           "source": {
             "type": "string",
-            "enum": ["meet", "slack-huddle", "google-calendar", "mc-legacy"]
+            "enum": ["meet", "slack-huddle", "google-calendar", "mc-legacy", "call-audio"]
           },
           "started_at": {
             "type": "string",
@@ -2202,7 +2202,7 @@
           },
           "source": {
             "type": "string",
-            "enum": ["meet", "slack-huddle", "google-calendar", "mc-legacy"]
+            "enum": ["meet", "slack-huddle", "google-calendar", "mc-legacy", "call-audio"]
           }
         }
       },
@@ -2425,7 +2425,7 @@
               },
               "source": {
                 "type": "string",
-                "enum": ["meet", "slack-huddle", "google-calendar", "mc-legacy"]
+                "enum": ["meet", "slack-huddle", "google-calendar", "mc-legacy", "call-audio"]
               },
               "stream_key": {
                 "type": "string"
@@ -2538,7 +2538,7 @@
           },
           "source": {
             "type": "string",
-            "enum": ["meet", "slack-huddle", "google-calendar", "mc-legacy"]
+            "enum": ["meet", "slack-huddle", "google-calendar", "mc-legacy", "call-audio"]
           },
           "status": {
             "$ref": "#/components/schemas/ConnectionStatus"
@@ -2559,7 +2559,7 @@
           },
           "source": {
             "type": "string",
-            "enum": ["meet", "slack-huddle", "google-calendar", "mc-legacy"]
+            "enum": ["meet", "slack-huddle", "google-calendar", "mc-legacy", "call-audio"]
           }
         }
       },

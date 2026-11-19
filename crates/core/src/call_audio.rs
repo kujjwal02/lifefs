@@ -1,0 +1,181 @@
+//! What the desktop reports about a call's recorded audio: when capture ran, and the words
+//! speech-to-text heard in each 5-minute window of each stem. Each [`CallAudioLine`] is the body
+//! of one `call-audio` observation, with `stream_key` = the call key and `external_id` =
+//! [`CallAudioLine::external_id`].
+
+use jiff::Timestamp;
+use schemars::JsonSchema;
+use serde::{Deserialize, Deserializer, Serialize};
+use strum::{Display, EnumString, IntoStaticStr, VariantArray};
+
+use crate::{ClosedSet, UnknownVariant};
+
+/// The length of one transcript window. Window `n` of a capture covers the samples from
+/// `n * TRANSCRIPT_WINDOW_MS` up to the next window.
+pub const TRANSCRIPT_WINDOW_MS: u32 = 300_000;
+
+const MAX_CALL_KEY_LEN: usize = 128;
+
+/// The name the audio and the caption source share for one call: the Meet code, such as
+/// `abc-defg-hij`, or the huddle id, such as `20261119T101500.123Z`. It is one path component and
+/// holds no `:`, so a call folder name and an `external_id` can carry it.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, JsonSchema)]
+#[serde(transparent)]
+pub struct CallKey(String);
+
+/// A call key text that breaks the format rule.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error(
+    "call_key {found:?} is not valid: use 1 to {MAX_CALL_KEY_LEN} characters from a-z, A-Z, \
+     0-9, '-', '_' and '.', and do not start with '.'"
+)]
+pub struct CallKeyError {
+    pub found: String,
+}
+
+impl CallKey {
+    /// # Errors
+    /// Returns [`CallKeyError`] for an empty or over-long text, one that starts with '.', or
+    /// one with a character outside a-z, A-Z, 0-9, '-', '_' and '.'.
+    pub fn parse(raw: &str) -> Result<Self, CallKeyError> {
+        let is_allowed = |byte: u8| byte.is_ascii_alphanumeric() || b"-_.".contains(&byte);
+        if raw.is_empty()
+            || raw.len() > MAX_CALL_KEY_LEN
+            || raw.starts_with('.')
+            || !raw.bytes().all(is_allowed)
+        {
+            return Err(CallKeyError {
+                found: raw.to_owned(),
+            });
+        }
+        Ok(Self(raw.to_owned()))
+    }
+
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Display for CallKey {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl std::str::FromStr for CallKey {
+    type Err = CallKeyError;
+
+    fn from_str(raw: &str) -> Result<Self, Self::Err> {
+        Self::parse(raw)
+    }
+}
+
+impl<'de> Deserialize<'de> for CallKey {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        Self::parse(&text).map_err(serde::de::Error::custom)
+    }
+}
+
+/// One audio side of a call.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[derive(JsonSchema, EnumString, IntoStaticStr, Display, VariantArray)]
+#[strum(serialize_all = "snake_case")]
+#[strum(parse_err_ty = UnknownVariant, parse_err_fn = UnknownVariant::of::<Self>)]
+pub enum Stem {
+    /// The local microphone.
+    Local,
+    /// The system audio: everyone else.
+    Remote,
+}
+
+impl ClosedSet for Stem {
+    const FIELD: &'static str = "stem";
+}
+
+/// The speech-to-text engine that heard a window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[derive(JsonSchema, EnumString, IntoStaticStr, Display, VariantArray)]
+#[strum(serialize_all = "snake_case")]
+#[strum(parse_err_ty = UnknownVariant, parse_err_fn = UnknownVariant::of::<Self>)]
+pub enum SttProvider {
+    /// The local model on the Mac.
+    Parakeet,
+    /// Deepgram through the server proxy, for a window Parakeet left empty.
+    Deepgram,
+}
+
+impl ClosedSet for SttProvider {
+    const FIELD: &'static str = "stt_provider";
+}
+
+/// One word with its times, counted in milliseconds from the window's `window_started_at`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct TimedWord {
+    pub text: String,
+    pub start_ms: u32,
+    pub end_ms: u32,
+}
+
+/// One line the desktop writes to the outbox for source `call-audio`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum CallAudioLine {
+    /// The capture helper started to record the call.
+    CaptureStarted { call_key: CallKey, at: Timestamp },
+    /// The capture helper stopped for good.
+    CaptureEnded { call_key: CallKey, at: Timestamp },
+    /// The words of one 5-minute window of one stem. `window` counts the capture's windows
+    /// from 0 across segments. `window_started_at` is the wall time of the window's first
+    /// sample.
+    TranscriptWindow {
+        call_key: CallKey,
+        stem: Stem,
+        window: u32,
+        window_started_at: Timestamp,
+        provider: SttProvider,
+        words: Vec<TimedWord>,
+    },
+    /// Every window of both stems is written.
+    TranscriptsComplete { call_key: CallKey, at: Timestamp },
+}
+
+impl CallAudioLine {
+    #[must_use]
+    pub fn call_key(&self) -> &CallKey {
+        match self {
+            Self::CaptureStarted { call_key, .. }
+            | Self::CaptureEnded { call_key, .. }
+            | Self::TranscriptWindow { call_key, .. }
+            | Self::TranscriptsComplete { call_key, .. } => call_key,
+        }
+    }
+
+    /// The observation's `external_id`: `<call_key>:<kind>:<stem or ->:<n>`. `n` is the window
+    /// number of a transcript window and the `at` time in UTC milliseconds of every other line,
+    /// so a line written twice has one id and two captures of one call have two.
+    #[must_use]
+    pub fn external_id(&self) -> String {
+        match self {
+            Self::CaptureStarted { call_key, at } => {
+                format!("{call_key}:capture_started:-:{}", at.as_millisecond())
+            }
+            Self::CaptureEnded { call_key, at } => {
+                format!("{call_key}:capture_ended:-:{}", at.as_millisecond())
+            }
+            Self::TranscriptWindow {
+                call_key,
+                stem,
+                window,
+                ..
+            } => format!("{call_key}:transcript_window:{stem}:{window}"),
+            Self::TranscriptsComplete { call_key, .. } => {
+                // One per call: a job that runs again after a kill must not write a second.
+                format!("{call_key}:transcripts_complete:-:0")
+            }
+        }
+    }
+}
