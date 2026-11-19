@@ -11,6 +11,7 @@
 
 mod durable_write;
 mod error;
+mod export;
 mod frontmatter;
 mod model;
 mod note_path;
@@ -23,6 +24,7 @@ mod views;
 mod write;
 
 pub use error::ProjectorError;
+pub use export::{ExportedFile, export_file_name, write_export};
 pub use model::{
     ActionItem, CalendarEvent, CalendarMatch, CaptionFix, Citation, Commitment, CommitmentStrength,
     Decision, ExtractedNotes, Extraction, FallbackReason, NoteModel, OpenQuestion, RecordingLinks,

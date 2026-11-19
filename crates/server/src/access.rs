@@ -35,6 +35,13 @@ pub enum ApiRoute {
     PauseSource,
     ResumeSource,
     SttDeepgram,
+    ListMeetings,
+    GetMeeting,
+    MeetingTranscript,
+    DeleteMeeting,
+    GetMeetingNote,
+    EditMeetingNote,
+    ExportMeetingNote,
 }
 
 /// The desktop's tray and inspector read with its device token; agents read too.
@@ -65,7 +72,13 @@ impl ApiRoute {
             | Self::SourceConnections
             | Self::GetReaderState
             | Self::GetNotesSettings
-            | Self::AgentsHealth => "GET",
+            | Self::AgentsHealth
+            | Self::ListMeetings
+            | Self::GetMeeting
+            | Self::MeetingTranscript
+            | Self::GetMeetingNote => "GET",
+            Self::DeleteMeeting => "DELETE",
+            Self::EditMeetingNote | Self::ExportMeetingNote => "POST",
             Self::PutObservation | Self::PutReaderState | Self::PutNotesSettings => "PUT",
             Self::RetryJob
             | Self::StopCall
@@ -99,6 +112,12 @@ impl ApiRoute {
             Self::PauseSource => "/sources/{source}/pause",
             Self::ResumeSource => "/sources/{source}/resume",
             Self::SttDeepgram => "/stt/deepgram",
+            Self::ListMeetings => "/meetings",
+            Self::GetMeeting | Self::DeleteMeeting => "/meetings/{meeting_id}",
+            Self::MeetingTranscript => "/meetings/{meeting_id}/transcript",
+            Self::GetMeetingNote => "/meetings/{meeting_id}/note",
+            Self::EditMeetingNote => "/meetings/{meeting_id}/note/edits",
+            Self::ExportMeetingNote => "/meetings/{meeting_id}/export",
         }
     }
 
@@ -119,7 +138,15 @@ impl ApiRoute {
             | Self::SttDeepgram
             // Server log lines: the owner's device and admin, never an agent.
             | Self::DebugBundle => &[TokenScope::Device],
-            Self::Search => &[TokenScope::AgentRead],
+            Self::Search
+            | Self::ListMeetings
+            | Self::GetMeeting
+            | Self::MeetingTranscript
+            | Self::GetMeetingNote => &[TokenScope::AgentRead],
+            // A note edit changes what every later reader sees: control agents and admin.
+            Self::EditMeetingNote => &[TokenScope::AgentControl],
+            // Admin only: a delete hides the owner's meeting, an export writes a server file.
+            Self::DeleteMeeting | Self::ExportMeetingNote => &[],
             Self::ListJobs
             | Self::JobTransitions
             | Self::Journey

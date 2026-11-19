@@ -15,6 +15,7 @@ jiff = { workspace = true }
 lifefs-agents = { path = "../agents" }
 lifefs-core = { path = "../core" }
 lifefs-meetings = { path = "../pipelines/meetings" }
+lifefs-projector = { path = "../projector" }
 lifefs-settings = { path = "../settings" }
 lifefs-source-google-calendar = { path = "../sources/google-calendar" }
 lifefs-source-meet = { path = "../sources/meet" }

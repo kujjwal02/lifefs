@@ -7,6 +7,8 @@ pub(crate) mod debug_timeline;
 pub(crate) mod import_mc;
 pub(crate) mod jobs;
 pub(crate) mod meetings;
+pub(crate) mod meetings_library;
+pub(crate) mod note_export;
 pub(crate) mod observations_stats;
 pub(crate) mod reprocess;
 pub(crate) mod retry;

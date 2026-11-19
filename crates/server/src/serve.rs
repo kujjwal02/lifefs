@@ -86,6 +86,7 @@ pub async fn serve(
         jobs: store.clone(),
         calls: store.clone(),
         settings: settings.clone(),
+        library: meetings.clone(),
         pipeline_version: pipeline_version.clone(),
         started_at: Timestamp::now(),
         agent_health: Arc::default(),
