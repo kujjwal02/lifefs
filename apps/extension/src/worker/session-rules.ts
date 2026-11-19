@@ -242,8 +242,13 @@ function apply(outcome: Outcome, input: SessionInput, nowMs: number): void {
     case "tab_closed": {
       const held = sessionOfTab(outcome.book, input.tabId);
       if (held) {
-        const endedAtMs = held[1].phase === "away" ? held[1].awayAtMs : nowMs;
-        endSession(outcome, held[0], "tab_closed", endedAtMs);
+        // A person closing a tab that still showed the call chose to end it. A session already
+        // away lost its page earlier (a crash or a reload), and the close only ends the wait,
+        // so it ends as the drop it was.
+        const [sessionId, session] = held;
+        if (session.phase === "away")
+          endSession(outcome, sessionId, "page_unload", session.awayAtMs);
+        else endSession(outcome, sessionId, "tab_closed", nowMs);
       }
       schedulePendingEnds(outcome, nowMs);
       return;

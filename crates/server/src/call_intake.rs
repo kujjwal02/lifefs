@@ -38,6 +38,7 @@ fn meet_intake(observation: &NewObservation) -> CallIntake {
             meeting_key: meeting_code,
             title,
         },
+        MeetEvent::Titled { title, .. } => CallLine::Titled { title },
         MeetEvent::Caption { .. } => CallLine::Heard(CallSignal::Caption),
         MeetEvent::Chat { .. } => CallLine::Heard(CallSignal::Chat),
         MeetEvent::Roster { .. } => CallLine::Heard(CallSignal::Roster),

@@ -16,6 +16,7 @@ export const callEventSchema = z.discriminatedUnion("kind", [
     title: z.string(),
     tab_id: z.number().nullable(),
   }),
+  z.object({ kind: z.literal("titled"), at: z.string(), title: z.string() }),
   z.object({
     kind: z.literal("call_ended"),
     at: z.string(),

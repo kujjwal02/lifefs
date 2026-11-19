@@ -301,6 +301,15 @@ fn answer(
             confirm_stop(outbox, port, &session_id, request_id)?;
             return Ok(None);
         }
+        ExtensionMessage::Event { .. } if !port.is_welcomed => {
+            // The version gate is the hello. An event before it is not answered, so the
+            // extension keeps it unacked and sends it again after its hello.
+            tracing::warn!(
+                error.kind = "native_host.event_before_hello",
+                "an event arrived on a port that did not say hello; it is not stored"
+            );
+            return Ok(None);
+        }
         ExtensionMessage::Event {
             seq,
             session_id,

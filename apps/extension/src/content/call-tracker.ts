@@ -10,6 +10,7 @@ import {
   heartbeat,
   roster,
   type RosterParticipant,
+  titled,
 } from "../shared/call-events";
 import type { Reading } from "../shared/page-messages";
 import { postToPage } from "../shared/page-messages";
@@ -24,7 +25,7 @@ import { CaptionsControlReader, isCaptionBoxShown } from "./captions-control";
 import { CaptionsPresser, type HeldTelemetry } from "./captions-press";
 import { DomCaptions, readDomRoster } from "./dom-readers";
 import { captionsTextCode, findIconButton, selectors } from "./selectors";
-import { TabSession } from "./tab-session";
+import { meetingTitle, TabSession } from "./tab-session";
 import type { WorkerPort } from "./worker-port";
 
 const LEAVE_GRACE_MS = 3000;
@@ -59,6 +60,8 @@ export class CallTracker {
   #liveUtterances = new Set<string>();
   readonly #cutUtterances = new Set<string>();
   #isSelfRemoved = false;
+  // The person pressed Leave in this call. The call controls vanish for other reasons too.
+  #isLeavePressed = false;
   #selfName = "";
   #rosterSource: RosterSource = "dom";
   #channelRoster: readonly RosterParticipant[] = [];
@@ -101,13 +104,19 @@ export class CallTracker {
     this.#isSelfRemoved = true;
   }
 
+  noteLeavePressed(): void {
+    if (this.call.kind === "in_call") this.#isLeavePressed = true;
+  }
+
   setRecording(recording: Recording): void {
     if (recording === this.recording) return;
+    const wasPaused = this.recording === "paused";
     this.recording = recording;
     for (const key of this.#liveUtterances) this.#cutUtterances.add(key);
     this.#liveUtterances = new Set();
     // The roster held back while not capturing goes out with the resume.
     if (recording === "capturing") {
+      if (wasPaused) this.#sendTitle();
       this.#lastRosterKey = "";
       this.#sendRoster(this.#rosterSource === "channel" ? this.#channelRoster : readDomRoster());
     }
@@ -215,7 +224,7 @@ export class CallTracker {
     const leave = this.call.leaveButton;
     const sinceMs = leave.kind === "missing" ? leave.sinceMs : nowMs;
     this.call = { ...this.call, leaveButton: { kind: "missing", sinceMs } };
-    if (nowMs - sinceMs >= LEAVE_GRACE_MS) this.#end(this.#isSelfRemoved ? "kicked" : "left");
+    if (nowMs - sinceMs >= LEAVE_GRACE_MS) this.#end(this.#endReason());
   }
 
   #begin(nowMs: number): void {
@@ -235,11 +244,28 @@ export class CallTracker {
     postToPage({ t: "listen" });
   }
 
-  #end(reason: "left" | "kicked"): void {
+  // Decision 55: `left` is final, so it needs the press. Controls that vanish with no press (a
+  // lost connection page, a meeting Meet ended) are a drop, which may rejoin.
+  #endReason(): "left" | "kicked" | "page_unload" {
+    if (this.#isSelfRemoved) return "kicked";
+    return this.#isLeavePressed ? "left" : "page_unload";
+  }
+
+  #end(reason: "left" | "kicked" | "page_unload"): void {
     this.session?.end(reason);
     this.call = { kind: "idle" };
     this.follow({ kind: "call_ended" });
     this.#isSelfRemoved = false;
+    this.#isLeavePressed = false;
+  }
+
+  // The host stores the start of a call that began or ran while paused without its title, which
+  // can name people. The title goes out when capture records.
+  #sendTitle(): void {
+    const session = this.session;
+    if (!session) return;
+    const title = meetingTitle(session.session.meeting_code) || session.session.title;
+    if (title !== "") session.send(titled(Date.now(), title));
   }
 
   #sendRoster(participants: readonly RosterParticipant[]): void {

@@ -15,10 +15,12 @@ A frame of a known type whose fields do not decode is skipped; an `event` that s
 
 ## Protocol version
 
-`PROTOCOL_VERSION` is 3. The host and the extension must match. Each drops a frame type it does
+`PROTOCOL_VERSION` is 4. The host and the extension must match. Each drops a frame type it does
 not know: stop is a `stop_session` and `stop_applied` pair with a request id, which version 1 has
-not. Version 3 also rests on the tab's heartbeat. While Meet is paused, the server keeps the call
-open on the tab's heartbeats, and an extension on version 2 sends none during a pause. A host that
+not. Version 4 also rests on the tab's `titled` event: while Meet is paused, the host stores the
+start without its title, and an extension on version 3 never sends the title again. Version 3 rests
+on the tab's heartbeat. While Meet is paused, the server keeps the call open on the tab's
+heartbeats, and an extension on version 2 sends none during a pause. A host that
 gets another version in `hello` answers `protocol_mismatch` with its own, stores nothing and ends.
 An extension that gets a `welcome` or `protocol_mismatch` with another version closes the port and
 the popup shows "Update needed". A version 1 extension cannot read `protocol_mismatch`; its port
@@ -41,6 +43,10 @@ reads. An unreadable event is still stored and refused during a pause, as the se
 | `stop_applied` with `session_id` and `request_id` | none. The worker stored that stop, or had applied it before |
 | any other type | none |
 
+The host stores an event only on a port that said `hello` with its version. An event before it
+gets no reply and is not stored, so the extension keeps it unacked and sends it again after its
+hello.
+
 After `hello`, the host checks the outbox every second for stop requests of the sessions it holds
 (those in `hello` and in events) and sends `stop_session` with the request's id for each, once per
 host. The request stays in the outbox until the worker answers `stop_applied` with that id, so a
@@ -48,10 +54,13 @@ host that starts after a closed port sends it again. The worker applies each id 
 repeat without acting, so a repeat never stops a session the user resumed in the popup since. It
 also reads the paused sources the desktop wrote. A pause stops the meeting's content, not the call's
 life (decision 54). While `meet` is paused, the host answers a caption, chat or roster line
-`rejected` with reason `paused` and stores nothing. Every line with no content is stored:
+`rejected` with reason `paused` and stores nothing. A `titled` line is content too: the calendar
+title of a call can name people. Every line with no content is stored:
 `call_started`, `call_ended`, `heartbeat`, `health`, `recording_stopped` and `recording_resumed`.
 While paused, the host stores the line rebuilt from the fields its parser knows, not the tab's raw
 body, so a field a newer extension adds to one of these kinds is dropped and cannot carry content.
+The same projection drops `call_started.title`, so a call that starts while paused is stored with
+its Meet code and no title. The tab sends the title as `titled` when capture records.
 The server then keeps the paused call open on its heartbeats, and a meeting that ends during the
 pause ends at its real time. `WhilePaused` in `event.rs` is the one place that says which kinds
 pass. The host sends `call_status` `paused` once to each held session, and after Resume `recording`

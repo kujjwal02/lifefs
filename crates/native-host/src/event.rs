@@ -26,7 +26,7 @@ pub enum EventReading {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WhilePaused {
     /// A line with no content: the call's start, end, heartbeats and health, and the user's own
-    /// Stop and Resume. The start gives the call its title and Meet code.
+    /// Stop and Resume. The start gives the call its Meet code, and its title only when Meet is not paused.
     Stored,
     /// A caption, chat or roster line: the meeting's content, which a pause must not record.
     /// A tab that sends one after it confirmed the pause was resumed in its popup.
@@ -60,9 +60,11 @@ impl DecodedEvent {
             | CallEvent::Health { .. }
             | CallEvent::RecordingStopped { .. }
             | CallEvent::RecordingResumed { .. } => WhilePaused::Stored,
-            CallEvent::Caption { .. } | CallEvent::Chat { .. } | CallEvent::Roster { .. } => {
-                WhilePaused::RefusedContent
-            }
+            // A title names people, so it is content (decision 54).
+            CallEvent::Titled { .. }
+            | CallEvent::Caption { .. }
+            | CallEvent::Chat { .. }
+            | CallEvent::Roster { .. } => WhilePaused::RefusedContent,
             CallEvent::Unknown => WhilePaused::RefusedUnread,
         }
     }
@@ -77,7 +79,32 @@ impl DecodedEvent {
         let EventReading::Read(event) = &self.reading else {
             return None;
         };
-        let known = event.to_wire_value()?;
+        // The calendar title of a call names people, so the stored start line has none. The tab
+        // sends it as `titled` when capture records.
+        let known = match event {
+            CallEvent::CallStarted {
+                at,
+                platform,
+                meeting_code,
+                ..
+            } => CallEvent::CallStarted {
+                at: *at,
+                platform: *platform,
+                meeting_code: meeting_code.clone(),
+                title: None,
+            }
+            .to_wire_value()?,
+            CallEvent::Titled { .. }
+            | CallEvent::Caption { .. }
+            | CallEvent::Chat { .. }
+            | CallEvent::Roster { .. }
+            | CallEvent::Health { .. }
+            | CallEvent::Heartbeat { .. }
+            | CallEvent::RecordingStopped { .. }
+            | CallEvent::RecordingResumed { .. }
+            | CallEvent::CallEnded { .. }
+            | CallEvent::Unknown => event.to_wire_value()?,
+        };
         Some(PendingUpload {
             body: body_text(self.seq, self.received_at, &known),
             ..self.upload

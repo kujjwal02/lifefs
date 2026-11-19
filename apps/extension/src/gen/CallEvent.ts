@@ -10,7 +10,7 @@ import type { RosterParticipant } from "./RosterParticipant";
  * nests the event under its kind first, because serde loses the field path inside a tagged enum. Unknown fields are ignored, so a newer extension
  * still parses.
  */
-export type CallEvent = { "kind": "call_started", at: string, platform: CallPlatform, meeting_code: string, title?: string | null, } | { "kind": "caption", at: string, device_id: string, utterance_id: string, version: number, 
+export type CallEvent = { "kind": "call_started", at: string, platform: CallPlatform, meeting_code: string, title?: string | null, } | { "kind": "titled", at: string, title: string, } | { "kind": "caption", at: string, device_id: string, utterance_id: string, version: number, 
 /**
  * Empty when the device had no name yet. The parser then takes the roster's name.
  */

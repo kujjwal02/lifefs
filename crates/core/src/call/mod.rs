@@ -175,19 +175,19 @@ impl CallEndReason {
     #[must_use]
     pub fn end_kind(self) -> EndKind {
         match self {
-            // Left and Kicked: the person pressed Leave, or the meeting removed them. WindowClosed:
+            // Left and Kicked: the person pressed Leave, or the meeting removed them. TabClosed: the
+            // person closed a tab that still showed the call; the worker sends it only for a
+            // session that was attached, and ends an already-away one as PageUnload. WindowClosed:
             // the huddle window closed or the reader was told to stop, an act and not a loss.
             // UserStopped: the person stopped recording.
             CallEndReason::Left
             | CallEndReason::Kicked
+            | CallEndReason::TabClosed
             | CallEndReason::WindowClosed
             | CallEndReason::UserStopped => EndKind::Deliberate,
-            // The worker reports `tab_closed` for a closed tab and for a crashed one and cannot
-            // tell them apart; the owner chose to rejoin a crash. PageUnload: the page went away
-            // without a Leave. Idle: no line arrived, as when the browser or the desktop died.
-            CallEndReason::TabClosed | CallEndReason::PageUnload | CallEndReason::Idle => {
-                EndKind::Drop
-            }
+            // PageUnload: the page went away without a Leave (a crash, a reload, the call controls
+            // vanishing). Idle: no line arrived, as when the browser or the desktop died.
+            CallEndReason::PageUnload | CallEndReason::Idle => EndKind::Drop,
         }
     }
 }

@@ -39,6 +39,15 @@ While the tab is in the call, it sends a `heartbeat` event each minute, also whi
 stopped it or paused Meet. The server ends a call that got no line for the idle timeout, so the
 heartbeat keeps a silent, stopped or paused meeting open.
 
+When capture records again after a pause, the tab sends the meeting's title as a `titled` event.
+The host stores a paused call's start with no title, since a calendar title can name people. The
+server sets the call's title and the transcript's title from it.
+
+The tab ends a call `left` only after it saw a click on Meet's Leave button and the call controls
+then stayed gone for 3 s. Controls that vanish with no click (a lost-connection page, a meeting
+Meet ended) end it `page_unload`, a drop that rejoins (decision 55). A removed participant ends it
+`kicked`. The worker ends a call `tab_closed` when the person closes a tab that still showed it.
+
 The worker never drops an event silently. An event numbered past the next one records a
 `seq_gap` fault, which shows in the debug report. An event for a session the worker already
 ended goes on as a late line, and the server rejoins it to its call or files it.
