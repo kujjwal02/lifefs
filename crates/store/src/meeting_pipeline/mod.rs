@@ -75,6 +75,15 @@ pub enum Advance {
     Rerun(InputRevision),
 }
 
+/// What a person's retry moved.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RetryChange {
+    /// The job the person retried.
+    pub asked: crate::JobChange,
+    /// Every other job the release of a hold queued again, in id order.
+    pub released: Vec<crate::JobChange>,
+}
+
 /// One observation of a meeting's input, in transcript order.
 #[derive(Debug, Clone)]
 pub struct InputObservation {
@@ -218,12 +227,13 @@ impl Store {
 
     /// A person's retry of a failed or cancelled job. The retry of a cancelled job releases its
     /// meeting's hold: when input arrived during the hold, the chain restarts on the newest
-    /// revision from its first step, and the cancelled jobs move when the chain reaches them.
+    /// revision from its first step, and the cancelled jobs move when the chain reaches them;
+    /// otherwise every cancelled job on the held revision is queued again.
     ///
     /// # Errors
     /// [`Error::JobNotFound`], [`Error::Transition`] when the job is not failed or cancelled, or
     /// [`Error::Database`].
-    pub async fn retry_job(&self, job: lifefs_core::JobId) -> Result<crate::JobChange> {
+    pub async fn retry_job(&self, job: lifefs_core::JobId) -> Result<RetryChange> {
         let mut transaction = self.pool.begin().await?;
         let change = retry(&mut transaction, job).await?;
         transaction.commit().await?;

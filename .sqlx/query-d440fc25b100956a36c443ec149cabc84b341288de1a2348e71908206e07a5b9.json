@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT input_revision AS \"input_revision!\" FROM meeting_holds WHERE meeting_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "input_revision!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "meeting_holds",
+            "name": "input_revision"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "d440fc25b100956a36c443ec149cabc84b341288de1a2348e71908206e07a5b9"
+}

@@ -95,8 +95,9 @@ input is stored as a revision but queues nothing (`Submission::Held`), and the t
 `cancelled` with that job as the Retry target. A retry of any cancelled job of the meeting
 (`POST /jobs/{id}/retry`, `lifefs retry`) releases the hold. When input arrived during the hold,
 the chain restarts on the newest revision from transcribe and moves the cancelled jobs forward
-when it reaches their steps; otherwise the held job runs again. No route or CLI command sends
-Cancel in phase 2.
+when it reaches their steps; otherwise every job the cancel stopped on the held revision runs
+again, in one transaction, so a waiting extract and its partial render both restart. No route or
+CLI command sends Cancel in phase 2.
 
 ## Reprocess
 

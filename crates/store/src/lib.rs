@@ -43,8 +43,8 @@ pub use jobs::{ControlEvent, JobChange, JobFilter, JobLease, JobSummary, JobTran
 pub use journey::{JobJourney, Journey, JourneySubject, MeetingRecord, SourceObservations};
 pub use meeting_pipeline::{
     Advance, CalendarMatchRecord, InputObservation, MeetingHold, NewNoteWrite, NewTranscript,
-    NoMatchReason, NoteState, NoteStatus, NoteWriteOutcome, Resubmit, StoredNoteProjection,
-    StoredTranscript, Submission, TranscriptVerdict, WhenDone,
+    NoMatchReason, NoteState, NoteStatus, NoteWriteOutcome, Resubmit, RetryChange,
+    StoredNoteProjection, StoredTranscript, Submission, TranscriptVerdict, WhenDone,
 };
 pub use meetings::NewMeeting;
 pub use observations::{NewObservation, ObservationWrite};
