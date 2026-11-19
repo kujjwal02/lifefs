@@ -111,14 +111,15 @@ pub async fn jobs_of(live: &Live, meeting: &str) -> anyhow::Result<Vec<String>> 
     .await
 }
 
-/// The calls a stream fed: `short id, state, end reason`.
+/// The calls a stream fed: `id tail, state, end reason`. The tail is the random end of the
+/// UUID v7: its head is the start time, which calls a second apart share.
 ///
 /// # Errors
 /// The query failed.
 pub async fn calls_of(live: &Live, stream_key: &str) -> anyhow::Result<String> {
     let rows = live
         .rows(
-            "SELECT left(c.id::text, 8), c.state::text, coalesce(c.call->>'reason', '') FROM calls c \
+            "SELECT right(c.id::text, 12), c.state::text, coalesce(c.call->>'reason', '') FROM calls c \
              WHERE c.id IN (SELECT call_id FROM call_sessions WHERE stream_key = $1) ORDER BY c.started_at",
             &[stream_key],
         )

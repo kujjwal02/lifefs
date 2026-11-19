@@ -192,6 +192,13 @@ async fn same_code(live: &Live, stamp: i64) -> anyhow::Result<()> {
         "same: A ended and B records a call of its own",
         first_state == "not live" && second_state == "recording",
     );
+    let calls = live
+        .rows(
+            "SELECT count(DISTINCT call_id)::text FROM call_sessions WHERE stream_key IN ($1, $2)",
+            &[&first.key, &second.key],
+        )
+        .await?;
+    live.check("same: two calls for the one Meet code", calls == ["2"]);
     Ok(())
 }
 
