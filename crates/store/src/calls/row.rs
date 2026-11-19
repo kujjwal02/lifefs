@@ -144,6 +144,22 @@ pub(crate) async fn insert(
     .await?)
 }
 
+/// Replaces the call's title. A call's title is not lifecycle state, so this is no transition.
+pub(crate) async fn set_title(
+    connection: &mut PgConnection,
+    row: &CallRow,
+    title: &str,
+) -> Result<()> {
+    sqlx::query!(
+        "UPDATE calls SET title = $2, updated_at = now() WHERE id = $1",
+        row.id,
+        title,
+    )
+    .execute(connection)
+    .await?;
+    Ok(())
+}
+
 pub(crate) async fn link_session(
     connection: &mut PgConnection,
     source: SourceKind,
