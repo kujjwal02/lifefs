@@ -30,6 +30,8 @@ const SCENARIO_VARIABLE: &str = "LIFEFS_UI_SCENARIO";
 pub enum SettingsPane {
     General,
     Sources,
+    Permissions,
+    Speech,
 }
 
 /// Asks an open Settings window to show a pane.
@@ -150,6 +152,8 @@ pub fn open_for_launch(app: &AppHandle, arguments: &[String]) {
     };
     match arguments.get(flag + 1).map(String::as_str) {
         Some("sources") => open_settings(app, SettingsPane::Sources),
+        Some("permissions") => open_settings(app, SettingsPane::Permissions),
+        Some("speech") => open_settings(app, SettingsPane::Speech),
         Some("general") | None => open_settings(app, SettingsPane::General),
         Some(_) => {
             crate::log::warn(
@@ -213,6 +217,8 @@ pub fn open_settings(app: &AppHandle, pane: SettingsPane) {
     let pane_query = match pane {
         SettingsPane::General => "&pane=general",
         SettingsPane::Sources => "&pane=sources",
+        SettingsPane::Permissions => "&pane=permissions",
+        SettingsPane::Speech => "&pane=speech",
     };
     if let Some(window) = app.get_webview_window(SETTINGS) {
         if (ShowSettingsPane { pane }).emit_to(app, SETTINGS).is_err() {

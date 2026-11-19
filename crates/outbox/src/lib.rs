@@ -10,6 +10,7 @@ mod schema;
 mod source_switches;
 mod stop_requests;
 mod store;
+mod tail;
 
 pub use entry::{InvalidTransition, OutboxEntry, OutboxEvent, RowFault};
 pub use error::OutboxError;
@@ -17,6 +18,7 @@ pub use retry::{RefusedRows, StuckSession};
 pub use source_switches::{ServerSync, SourceSwitch, SwitchLog, SwitchedTo};
 pub use stop_requests::StopRequest;
 pub use store::{ClaimedUpload, Outbox, PendingUpload, StoredRow};
+pub use tail::{TailFrom, TailRow};
 
 /// A row's id. Rows keep their order: a lower id was enqueued first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
