@@ -276,32 +276,12 @@ pub(crate) fn probe(length: Duration, out: &Path, mic: MicChoice) -> anyhow::Res
         }
         if Instant::now() >= next_status {
             next_status += Duration::from_secs(1);
-            let devices = capture::default_devices();
-            let status = ProbeStatus {
-                kind: LineKind::Status,
-                elapsed_s: started.elapsed().as_secs_f64(),
-                default_input: devices.default_input,
-                default_output: devices.default_output,
-                tap_rate_hz: source
-                    .remote()
-                    .map(capture::RemoteSource::current_sample_rate_hz),
-                mic: mic_stem.status(),
-                remote: remote_stem.as_mut().map(ProbeStem::status),
-            };
-            println!("{}", serde_json::to_string(&status)?);
+            print_status(started, &source, &mut mic_stem, remote_stem.as_mut())?;
         }
     }
 
     source.stop_callbacks();
-    #[expect(
-        clippy::cast_precision_loss,
-        clippy::cast_possible_wrap,
-        reason = "two host times a few ms apart"
-    )]
-    let first_stamp_offset_ms = mic_stem
-        .first_host_time_ns()
-        .zip(remote_stem.as_ref().and_then(ProbeStem::first_host_time_ns))
-        .map(|(mic_ns, remote_ns)| remote_ns.wrapping_sub(mic_ns) as i64 as f64 / 1e6);
+    let first_stamp_offset_ms = first_stamp_offset_ms(&mic_stem, remote_stem.as_ref());
     let summary = ProbeSummary {
         kind: LineKind::Summary,
         elapsed_s: started.elapsed().as_secs_f64(),
@@ -311,6 +291,37 @@ pub(crate) fn probe(length: Duration, out: &Path, mic: MicChoice) -> anyhow::Res
         remote: remote_stem.map(ProbeStem::finish).transpose()?,
     };
     drop(source);
-    println!("{}", serde_json::to_string(&summary)?);
-    Ok(())
+    crate::print_json_line(&summary)
+}
+
+fn print_status(
+    started: Instant,
+    source: &CallAudioSource,
+    mic_stem: &mut ProbeStem,
+    remote_stem: Option<&mut ProbeStem>,
+) -> anyhow::Result<()> {
+    let devices = capture::default_devices();
+    crate::print_json_line(&ProbeStatus {
+        kind: LineKind::Status,
+        elapsed_s: started.elapsed().as_secs_f64(),
+        default_input: devices.default_input,
+        default_output: devices.default_output,
+        tap_rate_hz: source
+            .remote()
+            .map(capture::RemoteSource::current_sample_rate_hz),
+        mic: mic_stem.status(),
+        remote: remote_stem.map(ProbeStem::status),
+    })
+}
+
+/// How far the tap's first buffer starts after the mic's, in host time.
+#[expect(
+    clippy::cast_precision_loss,
+    clippy::cast_possible_wrap,
+    reason = "two host times a few ms apart"
+)]
+fn first_stamp_offset_ms(mic: &ProbeStem, remote: Option<&ProbeStem>) -> Option<f64> {
+    mic.first_host_time_ns()
+        .zip(remote.and_then(ProbeStem::first_host_time_ns))
+        .map(|(mic_ns, remote_ns)| remote_ns.wrapping_sub(mic_ns) as i64 as f64 / 1e6)
 }
