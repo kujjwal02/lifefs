@@ -15,6 +15,7 @@ use utoipa::{IntoParams, ToSchema};
 use super::{checked_key, parse_source, source_kind_schema};
 use crate::api_error::{ApiError, ErrorCode};
 use crate::app::AppState;
+use crate::audio_intake::put_call_audio;
 use crate::call_intake::{LineContent, call_intake};
 use crate::call_port::call_failure;
 use crate::guard::store_failure;
@@ -163,12 +164,18 @@ async fn store_upload(
     observation: &NewObservation,
 ) -> Result<Option<ObservationWrite>, ApiError> {
     let Some(line) = call_intake(observation) else {
-        return app
-            .store
-            .put_observation(observation)
-            .await
-            .map(Some)
-            .map_err(store_failure);
+        return match observation.source_kind {
+            SourceKind::CallAudio => put_call_audio(app, observation).await.map(Some),
+            SourceKind::Meet
+            | SourceKind::SlackHuddle
+            | SourceKind::GoogleCalendar
+            | SourceKind::McLegacy => app
+                .store
+                .put_observation(observation)
+                .await
+                .map(Some)
+                .map_err(store_failure),
+        };
     };
     let is_withheld = match line.content {
         LineContent::Content => app
