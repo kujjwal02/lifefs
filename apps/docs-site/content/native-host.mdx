@@ -63,8 +63,8 @@ The same projection drops `call_started.title`, so a call that starts while paus
 its Meet code and no title. The tab sends the title as `titled` at each entry to capturing until
 the host acks one. The server then keeps the paused call open on its heartbeats, and a meeting
 that ends during the pause ends at its real time. `WhilePaused` in `event.rs` is the one place
-that says which kinds pass. The host sends `call_status` `paused` once to each held session, and after Resume `recording`
-to each session it paused. A sent state waits for the worker's `call_status_applied`. If a session
+that says which kinds pass. The host sends `call_status` `paused` once to each held session, and
+after Resume `recording` to each session it paused. A sent state waits for the worker's `call_status_applied`. If a session
 that confirmed `paused` still sends content (the user resumed it in the popup), the host tells it
 `paused` again.
 
