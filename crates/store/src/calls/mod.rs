@@ -1,21 +1,21 @@
 //! The call book: each Meet or huddle observation finds or opens its call, and `core::call::step`
 //! moves it, in the transaction that stores the observation. A call that ends gets a meeting, the
 //! frozen set of its line ids, and a queued `Transcribe` job. A server restart ends no call; the
-//! idle sweep ends calls that got no line for `IDLE_CALL_END`.
+//! idle sweep ends calls that got no line for `IDLE_CALL_END` while the server could store lines.
 //!
 //! Every write takes one transaction-level advisory lock, so two lines of one new session cannot
 //! open two calls. Call traffic is a few lines a second, so one lock costs nothing.
 
 mod book;
 mod end;
-mod read;
+pub(crate) mod read;
 mod row;
 mod sessions;
 
 use jiff::Timestamp;
 use lifefs_core::{
-    Call, CallEvent, CallEventKind, CallId, CallSignal, CallState, ObservationId, PipelineVersion,
-    SourceEndReason, SourceKind,
+    Call, CallEvent, CallEventKind, CallId, CallLine, CallState, ObservationId, PipelineVersion,
+    SourceKind,
 };
 use sqlx::PgConnection;
 
@@ -27,24 +27,20 @@ pub use read::{NoteProgress, RecentCall};
 /// The lock every call book write holds. Any constant works; this one spells "call" in ASCII.
 const CALL_BOOK_LOCK: i64 = 0x6361_6c6c;
 
-/// What one source line says about its call. The server reads it from the body.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CallLine {
-    /// The first line of a session: a Meet `call_started` or a huddle `started`. `meeting_key`
-    /// is the Meet code or the huddle id; a later session with the same key may rejoin.
-    Opened {
-        meeting_key: String,
-        title: Option<String>,
-    },
-    Heard(CallSignal),
-    PauseRequested,
-    ResumeRequested,
-    SourceEnded(SourceEndReason),
-    /// The user pressed the extension's Stop and did not resume within 5 min: the same end as
-    /// the tray's Stop.
-    UserStopped,
-    /// A line that says nothing about the call, such as a kind from a newer extension.
-    Unrecognised,
+/// Since when the server could store lines, for the idle sweep.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IntakeOpen {
+    /// The store just answered after the server's start or an outage: open from this sweep.
+    ThisSweep,
+    Since(Timestamp),
+}
+
+/// What one idle sweep did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct IdleSweep {
+    /// The sweep's time on the database clock.
+    pub swept_at: Timestamp,
+    pub ended_count: u64,
 }
 
 /// A source line and its time, from the body.
@@ -135,36 +131,44 @@ impl Store {
     }
 
     /// Ends every open call whose newest line is older than `IDLE_CALL_END`, both by the line's
-    /// own time and by the time the server received it, on the database clock. A line received
-    /// before `server_started_at` counts as received then, so a restart never ends a call whose
-    /// lines waited in an outbox. Returns how many ended.
+    /// own time and by the time the server received it, while the server's intake has been
+    /// open that long too. Times are on the database clock. `intake` says since when the server
+    /// could store lines; [`IntakeOpen::ThisSweep`] opens it at this sweep's own time.
     ///
     /// # Errors
     /// [`Error::Database`] or a stored-value error.
     pub async fn end_idle_calls(
         &self,
         version: &PipelineVersion,
-        server_started_at: Timestamp,
-    ) -> Result<u64> {
+        intake: IntakeOpen,
+    ) -> Result<IdleSweep> {
         let mut transaction = self.pool.begin().await?;
         lock(&mut transaction).await?;
         let at = clock::now(&mut transaction).await?;
-        let mut ended: u64 = 0;
+        let intake_open_since = match intake {
+            IntakeOpen::ThisSweep => at,
+            IntakeOpen::Since(since) => since,
+        };
+        let mut ended_count: u64 = 0;
         for open in row::open(&mut transaction).await? {
             let event = CallEvent::IdleChecked {
                 at,
-                last_received_at: open.last_received_at.max(server_started_at),
+                last_received_at: open.last_received_at,
+                intake_open_since,
             };
             let current = open.row.call()?;
             let moved =
                 row::apply(&mut transaction, &open.row, &current, &event, None, version).await?;
-            // A refusal is a call heard lately; it stays as it is.
+            // A refusal is a call heard lately, or an intake that opened lately; it stays as is.
             if let Ok(Call::Ended { .. }) = moved {
-                ended += 1;
+                ended_count += 1;
             }
         }
         transaction.commit().await?;
-        Ok(ended)
+        Ok(IdleSweep {
+            swept_at: at,
+            ended_count,
+        })
     }
 
     /// Calls that have not ended, newest first.
@@ -182,55 +186,8 @@ impl Store {
     /// [`Error::Invalid`] for a limit outside 1 to 100, [`Error::Database`] or a stored-value
     /// error.
     pub async fn recent_calls(&self, limit: u32) -> Result<Vec<RecentCall>> {
-        let calls = {
-            let mut connection = self.pool.acquire().await?;
-            read::recent(&mut connection, limit).await?
-        };
-        let meetings: Vec<_> = calls.iter().filter_map(|(_, meeting)| *meeting).collect();
-        // Each read takes its own pooled connection, so they cost one round trip together.
-        let (notes, (files, failed_jobs)) = tokio::try_join!(
-            self.note_states(&meetings),
-            self.note_files_and_failed_jobs(&meetings),
-        )?;
-        Ok(read::with_notes(calls, &notes, &files, &failed_jobs))
-    }
-
-    /// The note file and the newest failed or cancelled job of each of `meetings`, for the tray's rows.
-    async fn note_files_and_failed_jobs(
-        &self,
-        meetings: &[lifefs_core::MeetingId],
-    ) -> Result<(
-        Vec<(lifefs_core::MeetingId, String)>,
-        Vec<(lifefs_core::MeetingId, i64)>,
-    )> {
-        let ids: Vec<uuid::Uuid> = meetings.iter().map(|meeting| meeting.as_uuid()).collect();
-        let files = sqlx::query!(
-            "SELECT meeting_id, note_path FROM note_projections WHERE meeting_id = ANY($1)",
-            &ids,
-        )
-        .fetch_all(&self.pool);
-        let failed = sqlx::query!(
-            r#"SELECT DISTINCT ON (meeting_id) meeting_id, id
-               FROM jobs WHERE meeting_id = ANY($1) AND state IN ('failed', 'cancelled')
-               ORDER BY meeting_id, updated_at DESC, id DESC"#,
-            &ids,
-        )
-        .fetch_all(&self.pool);
-        let (files, failed) = tokio::try_join!(files, failed)?;
-        let files = files
-            .into_iter()
-            .map(|row| {
-                (
-                    lifefs_core::MeetingId::from_uuid(row.meeting_id),
-                    row.note_path,
-                )
-            })
-            .collect();
-        let failed = failed
-            .into_iter()
-            .map(|row| (lifefs_core::MeetingId::from_uuid(row.meeting_id), row.id))
-            .collect();
-        Ok((files, failed))
+        let mut connection = self.pool.acquire().await?;
+        read::recent(&mut connection, limit).await
     }
 
     /// Every transition of one call, oldest first.

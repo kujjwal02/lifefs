@@ -9,6 +9,7 @@ import { type ServerApi, ServerFailure } from "./api";
 import {
   callTransitions,
   callViews,
+  debugBundle,
   type InspectorCall,
   jobTransitions,
   jobViews,
@@ -150,5 +151,6 @@ export function httpServerApi(): ServerApi {
     jobTransitions: ({ jobId }, signal) =>
       read(`/jobs/${String(jobId)}/transitions`, jobTransitions, signal),
     journey: ({ subject }, signal) => read(`/debug/journey/${segment(subject)}`, journey, signal),
+    debugBundle: (_params, signal) => read("/debug/bundle", debugBundle, signal),
   };
 }

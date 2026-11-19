@@ -26,9 +26,9 @@ pub const JOB_TRANSITIONS: &[JobTransitionRule] = &[
     rule(S::Leased, E::StepFailed, S::WaitingRetry),
     rule(S::Leased, E::StepFailed, S::Failed),
     rule(S::WaitingRetry, E::RetryDue, S::Queued),
-    // A newer input supersedes any work on the older one, a running lease included. A cancelled
-    // job starts over too, so a call that gets a new input revision after a cancel is not left
-    // showing "writing note" with no job behind it.
+    // A newer input supersedes any work on the older one, a running lease included. The store
+    // holds a meeting with a cancelled job: new input queues nothing until a person retries, and
+    // only the chain that retry starts moves the cancelled job to the newer input.
     rule(S::Queued, E::InputRevised, S::Queued),
     rule(S::Leased, E::InputRevised, S::Queued),
     rule(S::WaitingRetry, E::InputRevised, S::Queued),

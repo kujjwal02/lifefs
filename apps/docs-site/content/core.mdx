@@ -32,7 +32,7 @@ render the note. A job is in one of six states:
 | `WaitingRetry` | A try failed in a way that may pass. It runs again at its due time |
 | `Succeeded` | Done |
 | `Failed` | It cannot finish. The kind says how it comes back: `Transient` by a manual retry, `NeedsUser` after the user acts, `NeedsCodeFix` after a deploy with a new pipeline version |
-| `Cancelled` | Stopped by a person. A manual retry or a new capture of the meeting queues it again |
+| `Cancelled` | Stopped by a person. A manual retry queues it again; the store holds the meeting's new input until then |
 
 The pure `step` function takes a job row and one event, and returns the next row. It reads no
 clock: every event carries its time. A table beside `step` lists every legal move, and `step`
@@ -63,8 +63,10 @@ one of four states:
 - A caption or roster line moves `Detected` to `Recording`. Chat, health and heartbeat lines
   only keep the call from going idle.
 - An idle check ends a call with reason `idle` when its newest line is 5 minutes old
-  (`IDLE_CALL_END`) both by the line's own time and by the time the server received it. The
-  check carries the receive time, so `step` stays pure.
+  (`IDLE_CALL_END`) both by the line's own time and by the time the server received it, and the
+  server's intake has been open that long too (`intake_open_since`, after its start or a store
+  outage). The check carries both times, so `step` stays pure and names the refusal:
+  `NotIdleYet` or `IntakeRecentlyOpened`.
 - A rejoin within 10 minutes of the end (`REJOIN_WINDOW`) opens the call again with the same id.
   A late line of the call's own session rejoins the same way. A later rejoin is refused, and the
   server starts a new call. A rejoin after Stop on the tray is refused too: the user ended that
@@ -74,8 +76,13 @@ one of four states:
   `window_closed`. The source end reasons are a separate enum, so a source cannot claim an
   end only the app decides.
 
-Which call an event belongs to (the session, the meeting code) is the desktop's job. `step`
-decides only what the event does to that call.
+Which call an event belongs to (the session, the meeting code) is the server's call book.
+`step` decides only what the event does to that call.
+
+A `CallLine` is what one source line says about its call. `CallLine::class` sorts it into one
+`LineClass`, the single rule for a line that reaches an ended call: `Speech` (caption, roster,
+chat), `SessionStart`, `Resume`, or `Signal` (heartbeat, health, pause, Stop, end, unknown).
+Only the first three may reopen an ended call; a `Signal` joins its record only.
 
 ## The source connection lifecycle
 

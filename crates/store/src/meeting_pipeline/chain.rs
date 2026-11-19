@@ -1,14 +1,16 @@
 //! The chain writes inside one transaction: lock a meeting, submit an input, queue a job on a
 //! revision.
 
-use lifefs_core::{ClosedSet, InputRevision, JobEvent, JobKind, JobProgress, JobState, MeetingId};
+use lifefs_core::{
+    ClosedSet, InputRevision, Job, JobEvent, JobId, JobKind, JobProgress, JobState, MeetingId,
+};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
 use super::{Resubmit, Submission};
 use crate::jobs::row::{ErrorNote, JobRow, apply};
 use crate::jobs::select_jobs;
-use crate::{Error, Result, clock};
+use crate::{Error, JobChange, Result, clock};
 
 /// Locks the meeting row so two submissions or advances of one meeting run one after the
 /// other, and returns its current revision.
@@ -94,12 +96,27 @@ pub(super) async fn submit(
             .max(latest.as_ref().map_or(0, |latest| latest.input_revision));
         InputRevision::from_i64(highest + 1)
     };
+    record_revision(connection, meeting, revision, &ids).await?;
+    if is_held(connection, meeting).await? {
+        return Ok(Submission::Held(revision));
+    }
+    queue_on(connection, meeting, JobKind::Transcribe, revision).await?;
+    Ok(Submission::Revised(revision))
+}
+
+/// Stores `ids` as the meeting's input at `revision` and makes it the current one.
+async fn record_revision(
+    connection: &mut PgConnection,
+    meeting: MeetingId,
+    revision: InputRevision,
+    ids: &[Uuid],
+) -> Result<()> {
     sqlx::query!(
         "INSERT INTO meeting_inputs (meeting_id, input_revision, observation_ids)
          VALUES ($1, $2, $3)",
         meeting.as_uuid(),
         revision.as_i64(),
-        &ids,
+        ids,
     )
     .execute(&mut *connection)
     .await?;
@@ -108,10 +125,60 @@ pub(super) async fn submit(
         meeting.as_uuid(),
         revision.as_i64(),
     )
-    .execute(&mut *connection)
+    .execute(connection)
     .await?;
-    queue_on(connection, meeting, JobKind::Transcribe, revision).await?;
-    Ok(Submission::Revised(revision))
+    Ok(())
+}
+
+/// A person cancelled a job of the meeting and no chain runs: new input waits for their retry.
+/// The chain is lazy, one job at a time, so a running chain always has a pending job.
+async fn is_held(connection: &mut PgConnection, meeting: MeetingId) -> Result<bool> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM jobs WHERE meeting_id = $1 AND state = 'cancelled')
+             AND NOT EXISTS (SELECT 1 FROM jobs WHERE meeting_id = $1
+                             AND state IN ('queued', 'leased', 'waiting_retry')) AS "held!""#,
+        meeting.as_uuid(),
+    )
+    .fetch_one(connection)
+    .await?)
+}
+
+/// A person's retry of a stopped job, under the meeting lock. A cancelled job on an older
+/// revision than the meeting's (input arrived during the hold) restarts the chain on the newest
+/// input from its first step; the chain moves the cancelled job forward when it reaches it.
+/// Any other stopped job takes `ManualRetry` on its own revision.
+pub(super) async fn retry(connection: &mut PgConnection, job: JobId) -> Result<JobChange> {
+    let meeting = sqlx::query_scalar!("SELECT meeting_id FROM jobs WHERE id = $1", job.as_i64())
+        .fetch_optional(&mut *connection)
+        .await?
+        .ok_or(Error::JobNotFound(job))?;
+    let meeting = MeetingId::from_uuid(meeting);
+    let current = lock_meeting(connection, meeting).await?;
+    let row = locked_job(connection, job).await?;
+    let before = row.progress()?;
+    let is_behind_hold = matches!(before.state, Job::Cancelled) && before.input_revision < current;
+    if is_behind_hold {
+        queue_on(connection, meeting, JobKind::Transcribe, current).await?;
+    } else {
+        let now = clock::now(&mut *connection).await?;
+        apply(
+            &mut *connection,
+            &row,
+            &JobEvent::ManualRetry,
+            now,
+            ErrorNote::Keep,
+        )
+        .await?;
+    }
+    let after = locked_job(connection, job).await?.progress()?;
+    Ok(JobChange { job, before, after })
+}
+
+async fn locked_job(connection: &mut PgConnection, job: JobId) -> Result<JobRow> {
+    select_jobs!("WHERE id = $1 FOR UPDATE", job.as_i64())
+        .fetch_optional(connection)
+        .await?
+        .ok_or(Error::JobNotFound(job))
 }
 
 pub(super) enum Queue {

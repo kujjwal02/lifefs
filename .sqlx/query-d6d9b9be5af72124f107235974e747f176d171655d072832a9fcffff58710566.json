@@ -1,0 +1,43 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT meetings.id, meetings.input_revision\n               FROM meetings\n               JOIN jobs AS done ON done.meeting_id = meetings.id\n                AND done.kind = $1 AND done.state = ANY($2)\n                AND done.input_revision = meetings.input_revision\n               LEFT JOIN jobs AS next ON next.meeting_id = meetings.id AND next.kind = $3\n               WHERE (next.id IS NULL OR next.input_revision < meetings.input_revision)\n                 AND NOT EXISTS (\n                   SELECT 1 FROM meeting_transcripts AS transcript\n                   WHERE transcript.meeting_id = meetings.id\n                     AND transcript.input_revision = meetings.input_revision\n                     AND transcript.verdict = 'too_short')\n               ORDER BY meetings.id\n               LIMIT $4",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "meetings",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "input_revision",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "meetings",
+            "name": "input_revision"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "TextArray",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "d6d9b9be5af72124f107235974e747f176d171655d072832a9fcffff58710566"
+}

@@ -2,6 +2,7 @@
 //! reply; authorization already happened in [`crate::guard`].
 
 pub mod calls;
+pub mod debug_bundle;
 pub mod health;
 pub mod jobs;
 pub mod journey;

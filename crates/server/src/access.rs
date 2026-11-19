@@ -20,6 +20,7 @@ pub enum ApiRoute {
     JobTransitions,
     RetryJob,
     Journey,
+    DebugBundle,
     SourceHealth,
     LiveCalls,
     RecentCalls,
@@ -55,6 +56,7 @@ impl ApiRoute {
             | Self::ListJobs
             | Self::JobTransitions
             | Self::Journey
+            | Self::DebugBundle
             | Self::SourceHealth
             | Self::LiveCalls
             | Self::RecentCalls
@@ -79,6 +81,7 @@ impl ApiRoute {
             Self::JobTransitions => "/jobs/{job_id}/transitions",
             Self::RetryJob => "/jobs/{job_id}/retry",
             Self::Journey => "/debug/journey/{subject}",
+            Self::DebugBundle => "/debug/bundle",
             Self::SourceHealth => "/sources/health",
             Self::LiveCalls => "/calls/live",
             Self::RecentCalls => "/calls/recent",
@@ -105,7 +108,9 @@ impl ApiRoute {
             | Self::GetReaderState
             | Self::PutNotesSettings
             | Self::PauseSource
-            | Self::ResumeSource => &[TokenScope::Device],
+            | Self::ResumeSource
+            // Server log lines: the owner's device and admin, never an agent.
+            | Self::DebugBundle => &[TokenScope::Device],
             Self::Search => &[TokenScope::AgentRead],
             Self::ListJobs
             | Self::JobTransitions

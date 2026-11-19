@@ -16,10 +16,12 @@ use crate::access::ApiRoute;
 use crate::agent_health::AgentHealthCache;
 use crate::api_error::{ApiError, ErrorCode};
 use crate::call_port::CallStore;
+use crate::config::LogsConfig;
 use crate::guard::guard;
 use crate::job_port::JobControl;
 use crate::routes::{
-    calls, health, jobs, journey, observations, search, settings, source_switch, sources,
+    calls, debug_bundle, health, jobs, journey, observations, search, settings, source_switch,
+    sources,
 };
 use crate::store_port::ServerStore;
 
@@ -34,6 +36,8 @@ pub struct AppState {
     pub pipeline_version: PipelineVersion,
     pub started_at: Timestamp,
     pub agent_health: Arc<AgentHealthCache>,
+    /// Where the server's log goes, for the debug bundle's log lines.
+    pub logs: LogsConfig,
 }
 
 /// The `OpenAPI` name of the bearer scheme every route lists.
@@ -112,6 +116,11 @@ fn job_routes() -> OpenApiRouter<AppState> {
             OpenApiRouter::new()
                 .routes(routes!(journey::journey))
                 .route_layer(guarded(ApiRoute::Journey)),
+        )
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(debug_bundle::debug_bundle))
+                .route_layer(guarded(ApiRoute::DebugBundle)),
         )
 }
 

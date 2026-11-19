@@ -3,7 +3,8 @@
 //! `google.accounts`, and the connection becomes healthy.
 //!
 //! `--import-account <email>` skips the browser and stores a refresh token piped into stdin, for
-//! an account another app on the same OAuth client already signed in. The next pull checks it.
+//! an account another app on the same OAuth client already signed in. The token is refreshed once
+//! and its account email read first; a token of another account is refused and nothing is stored.
 
 use std::io::Write as _;
 use std::path::PathBuf;
@@ -13,7 +14,7 @@ use anyhow::Context as _;
 use jiff::Timestamp;
 use lifefs_core::{ClosedSet as _, SourceConnectionEvent, SourceKind};
 use lifefs_settings::{SecretSlot, SecretValue, Settings, SettingsCommand, SettingsService};
-use lifefs_source_google_calendar::{OAuthClient, sign_in};
+use lifefs_source_google_calendar::{OAuthClient, account_of, sign_in};
 use lifefs_source_sdk::{ConnectionKey, record};
 use lifefs_store::Store;
 
@@ -44,7 +45,18 @@ impl RunCommand for SourcesSignIn {
         }
         let settings = settings_service(context, &self.secrets_key).await?;
         let (account, refresh_token) = if let Some(account) = self.import_account {
-            (account, read_stdin_value()?)
+            let refresh_token = read_stdin_value()?;
+            let client = google_client(&settings).await?;
+            let owner = account_of(&client, refresh_token.expose()).await.context(
+                "could not check which account the refresh token belongs to; nothing was stored",
+            )?;
+            // Google treats the address case-insensitively and returns it lower-case.
+            if !owner.eq_ignore_ascii_case(&account) {
+                anyhow::bail!(
+                    "the refresh token belongs to {owner}, not {account}; nothing was stored"
+                );
+            }
+            (owner, refresh_token)
         } else {
             let client = google_client(&settings).await?;
             let signed_in = sign_in(&client, |url| {

@@ -183,7 +183,13 @@ function journeyOf(subject: string, jobs: JobView[]): Journey {
 
 type InspectorOperations = Pick<
   ServerOperations,
-  "inspectorCalls" | "callTransitions" | "jobs" | "jobTransitions" | "journey" | "retryJob"
+  | "inspectorCalls"
+  | "callTransitions"
+  | "jobs"
+  | "jobTransitions"
+  | "journey"
+  | "retryJob"
+  | "debugBundle"
 >;
 
 type Handlers = {
@@ -204,6 +210,16 @@ export function inspectorHandlers(isPopulated: boolean): Handlers {
       return jobTransitionsOf(found);
     },
     journey: ({ subject }) => journeyOf(subject, jobs),
+    debugBundle: () => ({
+      generated_at: new Date().toISOString(),
+      calls: (isPopulated ? calls() : []).map((entry) => ({
+        ...entry.call,
+        transitions: callTransitionsOf(entry.call.id),
+      })),
+      jobs: jobs.map((entry) => ({ job: entry, transitions: jobTransitionsOf(entry) })),
+      sources: [],
+      server_log: { kept: "stderr" },
+    }),
     retryJob: ({ jobId }) => {
       const target = jobs.find((entry) => String(entry.id) === jobId);
       if (target?.state !== "failed") {

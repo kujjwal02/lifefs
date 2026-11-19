@@ -2,10 +2,10 @@
 //! shapes; this maps each line kind to a [`CallLine`] for the store's call book.
 
 use jiff::Timestamp;
-use lifefs_core::{CallSignal, ClosedSet, SourceEndReason, SourceKind};
+use lifefs_core::{CallLine, CallSignal, ClosedSet, SourceEndReason, SourceKind};
 use lifefs_source_meet::{CallEvent as MeetEvent, EndReason};
 use lifefs_source_slack_huddle::HuddleLine;
-use lifefs_store::{CallIntake, CallLine};
+use lifefs_store::CallIntake;
 
 use crate::store_port::NewObservation;
 

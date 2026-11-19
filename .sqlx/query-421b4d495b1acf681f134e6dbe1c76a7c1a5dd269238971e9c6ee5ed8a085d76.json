@@ -1,10 +1,21 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT at, from_state, to_state, cause, event, observation_id FROM call_transitions\n         WHERE call_id = $1 ORDER BY id",
+  "query": "SELECT call_id, at, from_state, to_state, cause, event, observation_id\n         FROM call_transitions WHERE call_id = ANY($1) ORDER BY call_id, id",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
+        "name": "call_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "call_transitions",
+            "name": "call_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
         "name": "at",
         "type_info": "Timestamptz",
         "origin": {
@@ -15,7 +26,7 @@
         }
       },
       {
-        "ordinal": 1,
+        "ordinal": 2,
         "name": "from_state",
         "type_info": "Text",
         "origin": {
@@ -26,7 +37,7 @@
         }
       },
       {
-        "ordinal": 2,
+        "ordinal": 3,
         "name": "to_state",
         "type_info": "Text",
         "origin": {
@@ -37,7 +48,7 @@
         }
       },
       {
-        "ordinal": 3,
+        "ordinal": 4,
         "name": "cause",
         "type_info": "Text",
         "origin": {
@@ -48,7 +59,7 @@
         }
       },
       {
-        "ordinal": 4,
+        "ordinal": 5,
         "name": "event",
         "type_info": "Jsonb",
         "origin": {
@@ -59,7 +70,7 @@
         }
       },
       {
-        "ordinal": 5,
+        "ordinal": 6,
         "name": "observation_id",
         "type_info": "Uuid",
         "origin": {
@@ -72,7 +83,7 @@
     ],
     "parameters": {
       "Left": [
-        "Uuid"
+        "UuidArray"
       ]
     },
     "nullable": [
@@ -81,8 +92,9 @@
       false,
       false,
       false,
+      false,
       true
     ]
   },
-  "hash": "ebe026a6c69ac661b88d509d105032d11c1d9f121146e3f6738860395580fe45"
+  "hash": "421b4d495b1acf681f134e6dbe1c76a7c1a5dd269238971e9c6ee5ed8a085d76"
 }

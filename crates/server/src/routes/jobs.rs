@@ -232,6 +232,9 @@ pub async fn job_transitions(
 }
 
 /// Moves a failed or cancelled job to queued through the same `ManualRetry` event as `lifefs retry`.
+/// A cancelled job whose meeting got new input while it was held restarts the meeting's chain on
+/// the newest input instead; the reply then shows the job still cancelled until the chain reaches
+/// its step.
 #[utoipa::path(
     post,
     path = "/jobs/{job_id}/retry",

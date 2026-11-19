@@ -65,11 +65,11 @@ is fetched again only when its row changes.
 |---|---|
 | Retry job | Sends `POST /jobs/{job_id}/retry`, the same `ManualRetry` event as `lifefs retry`. Only a failed job takes it |
 | Copy journey | Puts `lifefs debug journey` text for the call on the clipboard |
-| Dump bundle | Writes `state.json` (ids, states, transitions, error kinds) and `desktop.log` to `bundles/<UTC time>/` in the data folder, then opens it |
+| Dump bundle | Writes the server's `GET /debug/bundle` reply as `state.json` and the desktop log tail as `desktop.log` to `bundles/<UTC time>/` in the data folder, then opens it |
 
 A notification for a failed job opens the inspector on that job. Extraction failures keep the
-summary alert, which opens the popover. The bundle holds no titles and no caption text. Dump
-bundle fetches transitions four requests at a time and writes nothing if one request fails. The
+summary alert, which opens the popover. The bundle holds no titles, caption text, session ids or
+accounts. Dump bundle makes one server request and writes nothing if it fails. The
 sidebar lists calls with their IST start time and state, and scrolls that list inside its own
 pane.
 

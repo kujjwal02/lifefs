@@ -24,16 +24,6 @@ pub struct StoredObservation {
     pub body: serde_json::Value,
 }
 
-/// A desktop source's cursor belongs to its reader, which writes it through `put_reader_state`.
-/// A Pause or Resume reads and rewrites the whole row, and a reader write in between would move
-/// the cursor back.
-const fn key_owns_cursor(kind: SourceKind) -> bool {
-    match kind {
-        SourceKind::GoogleCalendar | SourceKind::McLegacy => true,
-        SourceKind::Meet | SourceKind::SlackHuddle => false,
-    }
-}
-
 impl SourceRepository for Store {
     type Error = Error;
 
@@ -77,7 +67,7 @@ impl SourceRepository for Store {
              VALUES ($1, $2, $3, $4, $5, $6)
              ON CONFLICT (source_kind, account) DO UPDATE
                  SET state = excluded.state,
-                     cursor = CASE WHEN $7 THEN excluded.cursor ELSE source_connections.cursor END,
+                     cursor = excluded.cursor,
                      last_attempt_at = excluded.last_attempt_at,
                      last_success_at = excluded.last_success_at, updated_at = now()",
             key.kind.as_str(),
@@ -86,7 +76,21 @@ impl SourceRepository for Store {
             connection.cursor,
             last_attempt_at,
             last_success_at,
-            key_owns_cursor(key.kind),
+        )
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    async fn set_state(&self, key: &ConnectionKey, state: SourceConnection) -> Result<()> {
+        let state = serde_json::to_value(state)?;
+        sqlx::query!(
+            "INSERT INTO source_connections (source_kind, account, state) VALUES ($1, $2, $3)
+             ON CONFLICT (source_kind, account) DO UPDATE
+                 SET state = excluded.state, updated_at = now()",
+            key.kind.as_str(),
+            key.account,
+            state,
         )
         .execute(&self.pool)
         .await?;

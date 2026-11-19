@@ -9,7 +9,8 @@ use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use axum::routing::get;
 use oauth2::{
-    AuthorizationCode, CsrfToken, PkceCodeChallenge, RedirectUrl, Scope, TokenResponse as _,
+    AuthorizationCode, CsrfToken, PkceCodeChallenge, RedirectUrl, RefreshToken, Scope,
+    TokenResponse as _,
 };
 use serde::Deserialize;
 use subtle::ConstantTimeEq as _;
@@ -57,6 +58,9 @@ pub enum SignInError {
     NoCalendarAccess,
     #[error("could not read the account email: {0}")]
     UserInfo(String),
+    /// A refresh token given to [`account_of`] could not be used. Names the fault, not the token.
+    #[error("Google refused the refresh token: {0}")]
+    RefreshRefused(lifefs_source_sdk::SourceError),
 }
 
 /// Signs one calendar account in. `open_browser` gets the consent URL; the caller also shows it,
@@ -114,6 +118,21 @@ pub async fn sign_in(
         account,
         refresh_token,
     })
+}
+
+/// The email of the account a refresh token belongs to: one refresh, then the userinfo read
+/// that a browser sign-in uses. A token imported from another app on the same OAuth client is
+/// checked this way before it is stored.
+///
+/// # Errors
+/// [`SignInError::RefreshRefused`] when the refresh fails, [`SignInError::UserInfo`] when the
+/// email cannot be read, such as for a token granted without the `email` scope.
+pub async fn account_of(client: &OAuthClient, refresh_token: &str) -> Result<String, SignInError> {
+    let access_token = client
+        .access_token(&RefreshToken::new(refresh_token.to_owned()))
+        .await
+        .map_err(SignInError::RefreshRefused)?;
+    account_email(client, access_token.secret()).await
 }
 
 #[derive(Deserialize)]

@@ -143,7 +143,8 @@ impl Store {
     /// take the event, such as a manual retry of a job that has not failed.
     pub async fn send(&self, job: JobId, event: ControlEvent) -> Result<JobChange> {
         let event = match event {
-            ControlEvent::ManualRetry => JobEvent::ManualRetry,
+            // A retry may restart the meeting's chain, which the meeting pipeline owns.
+            ControlEvent::ManualRetry => return self.retry_job(job).await,
             ControlEvent::UserActed => JobEvent::UserActed,
             ControlEvent::Cancel => JobEvent::CancelRequested,
         };
@@ -151,7 +152,8 @@ impl Store {
     }
 
     /// A newer capture of the meeting: every job of it starts over on `revision`. A worker on
-    /// the old revision loses its lease. A cancelled job starts over as well.
+    /// the old revision loses its lease. A cancelled job starts over as well: this skips the
+    /// meeting pipeline's hold, so only tools that mean to override a cancel call it.
     ///
     /// # Errors
     /// Returns [`Error::Transition`] when `revision` is not newer than a job's.

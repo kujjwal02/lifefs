@@ -6,7 +6,7 @@ use lifefs_store::Error;
 
 use crate::call_port::{
     CallId, CallIntake, CallRecord, CallStore, CallStoreError, CallTransitionRecord, ConnectionKey,
-    RecentCall, StoredConnection,
+    IdleSweep, IntakeOpen, RecentCall, StoredConnection,
 };
 use crate::postgres_store::{PostgresStore, is_unreachable};
 use crate::store_port::{NewObservation, ObservationWrite};
@@ -58,10 +58,10 @@ impl CallStore for PostgresStore {
     async fn end_idle_calls(
         &self,
         version: &PipelineVersion,
-        server_started_at: jiff::Timestamp,
-    ) -> Result<u64, CallStoreError> {
+        intake: IntakeOpen,
+    ) -> Result<IdleSweep, CallStoreError> {
         self.0
-            .end_idle_calls(version, server_started_at)
+            .end_idle_calls(version, intake)
             .await
             .map_err(classify)
     }

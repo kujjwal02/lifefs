@@ -1,10 +1,9 @@
 //! The lines and sessions of a call: which call each stored line belongs to, which call a
 //! session's next line goes to, and whether the session's source still holds the call.
 
-use lifefs_core::{CallId, ClosedSet, IDLE_CALL_END, ObservationId, SourceKind};
+use lifefs_core::{CallId, CallLine, ClosedSet, IDLE_CALL_END, ObservationId, SourceKind};
 use sqlx::PgConnection;
 
-use super::CallLine;
 use crate::Result;
 
 /// Whether a session's source still holds its call. Stored in `call_sessions.state`.

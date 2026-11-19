@@ -7,6 +7,7 @@
 //! back. The shell decides which call an event belongs to (session to call link, meeting code);
 //! `step` only decides what the event does to that call.
 
+mod line;
 mod step;
 mod table;
 
@@ -17,12 +18,14 @@ use strum::{Display, EnumString, IntoStaticStr, VariantArray};
 
 use crate::{ClosedSet, UnknownVariant};
 
+pub use line::{CallLine, LineClass};
 pub use step::{CallRejection, CallTransitionError, step};
 pub use table::{CALL_TRANSITIONS, CallTransitionRule};
 
 /// A call whose newest line, by its own time and by the time the server received it, is this
 /// old ends with [`CallEndReason::Idle`]: the browser quit or crashed without a `call_ended`. A
-/// live Meet tab sends a heartbeat every minute, so a silent meeting stays open.
+/// live Meet tab sends a heartbeat every minute, so a silent meeting stays open. The server must
+/// also have been able to store lines for this long: quiet time starts when its intake opened.
 pub const IDLE_CALL_END: SignedDuration = SignedDuration::from_mins(5);
 
 /// A call that ended this long ago or less opens again on a rejoin or a late line and keeps its
@@ -176,10 +179,13 @@ pub enum CallEvent {
     },
     /// The shell's periodic check of every open call. `last_received_at` is when the server
     /// last received a line for the call, on its own clock: a backlog upload carries old line
-    /// times, and must not read as a quiet call.
+    /// times, and must not read as a quiet call. `intake_open_since` is when the server last
+    /// became able to store lines again, after its start or a store outage: lines that waited
+    /// out an outage are not quiet time either.
     IdleChecked {
         at: Timestamp,
         last_received_at: Timestamp,
+        intake_open_since: Timestamp,
     },
     UserStopped {
         at: Timestamp,

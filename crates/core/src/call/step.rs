@@ -24,6 +24,10 @@ pub enum CallRejection {
     NotInTable,
     #[error("the call was heard or received a line less than the idle limit ago")]
     NotIdleYet,
+    /// The server could store lines for less than the idle limit, after its start or a store
+    /// outage. Lines held in an outbox during the outage may still be on their way.
+    #[error("the server could store lines for less than the idle limit")]
+    IntakeRecentlyOpened,
     #[error("the call ended longer ago than the rejoin window")]
     RejoinWindowClosed,
     /// The user stopped the call on purpose, so the next join starts a new call.
@@ -37,8 +41,8 @@ pub enum CallRejection {
 /// # Errors
 /// Returns [`CallTransitionError`] when the move is missing from
 /// [`CALL_TRANSITIONS`](super::CALL_TRANSITIONS), an idle check comes before
-/// [`IDLE_CALL_END`] has passed, or a rejoin comes after [`REJOIN_WINDOW`] or after a
-/// `user_stopped` end.
+/// [`IDLE_CALL_END`] has passed since the newest line or since the server's intake opened, or a
+/// rejoin comes after [`REJOIN_WINDOW`] or after a `user_stopped` end.
 pub fn step(current: &Call, event: &CallEvent) -> Result<Call, CallTransitionError> {
     let refuse = |reason| CallTransitionError {
         from: current.kind(),
@@ -73,8 +77,12 @@ fn propose(current: &Call, event: &CallEvent) -> Result<Call, CallRejection> {
         CallEvent::IdleChecked {
             at,
             last_received_at,
+            intake_open_since,
         } => {
             let last_heard_at = open_last_heard(current)?;
+            if at.duration_since(*intake_open_since) < IDLE_CALL_END {
+                return Err(CallRejection::IntakeRecentlyOpened);
+            }
             let is_heard_recently = at.duration_since(last_heard_at) < IDLE_CALL_END;
             let is_received_recently = at.duration_since(*last_received_at) < IDLE_CALL_END;
             if is_heard_recently || is_received_recently {

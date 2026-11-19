@@ -22,7 +22,7 @@ model {
       }
       inspector = module 'Dev inspector' {
         technology 'React, TanStack Query'
-        description 'One window with every call and job lifecycle: the transitions of each, a jobs table, and a live stream that polls every 2 s. Retry job queues a failed job again. Copy journey puts lifefs debug journey text on the clipboard. Dump bundle writes ids, states, transitions and error kinds, with the tail of the desktop log, to a folder. It reads the server API only.'
+        description 'One window with every call and job lifecycle: the transitions of each, a jobs table, and a live stream that polls every 2 s. Retry job queues a failed job again. Copy journey puts lifefs debug journey text on the clipboard. Dump bundle writes the one debug bundle reply of the server (ids, states, transitions, fault kinds, server log lines), with the tail of the desktop log, to a folder. It reads the server API only.'
         summary 'Lifecycles, jobs, live stream'
       }
       shell = module 'Shell' {

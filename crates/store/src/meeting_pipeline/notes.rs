@@ -3,10 +3,9 @@
 
 use std::collections::BTreeMap;
 
-use jiff::Timestamp;
 use lifefs_core::{InputRevision, MeetingId, PipelineVersion};
 
-use crate::{Error, Result, Store, clock};
+use crate::{Error, Result, Store};
 
 /// Where the note is and the hashes of lifefs's own writes.
 #[derive(Debug, Clone, Default)]
@@ -75,6 +74,9 @@ pub enum NoteState {
     SummaryFailed,
     /// A step before the note failed, so no note was written.
     NoteFailed,
+    /// A person cancelled a job and no chain runs: the meeting waits for their retry, and new
+    /// input queues nothing.
+    Cancelled,
 }
 
 impl NoteState {
@@ -87,16 +89,18 @@ impl NoteState {
             Self::TooShort => "too_short",
             Self::SummaryFailed => "summary_failed",
             Self::NoteFailed => "note_failed",
+            Self::Cancelled => "cancelled",
         }
     }
 
-    fn parse(stored: &str) -> Result<Self> {
+    pub(crate) fn parse(stored: &str) -> Result<Self> {
         match stored {
             "note_ready" => Ok(Self::NoteReady),
             "writing_note" => Ok(Self::WritingNote),
             "too_short" => Ok(Self::TooShort),
             "summary_failed" => Ok(Self::SummaryFailed),
             "note_failed" => Ok(Self::NoteFailed),
+            "cancelled" => Ok(Self::Cancelled),
             _ => Err(Error::Corrupt {
                 field: "note_state",
             }),
@@ -219,35 +223,5 @@ impl Store {
         .await?;
         transaction.commit().await?;
         Ok(())
-    }
-
-    /// The tray's note state for each of `meetings` that has a submitted input, with the time
-    /// of the newest write on its current revision.
-    ///
-    /// # Errors
-    /// [`Error::Database`] or [`Error::Corrupt`].
-    pub async fn note_states(
-        &self,
-        meetings: &[MeetingId],
-    ) -> Result<Vec<(MeetingId, NoteState, Option<Timestamp>)>> {
-        let ids: Vec<uuid::Uuid> = meetings.iter().map(|meeting| meeting.as_uuid()).collect();
-        let rows = sqlx::query!(
-            r#"SELECT meeting_id AS "meeting_id!", note_state AS "note_state!", note_written_at
-               FROM meeting_note_states WHERE meeting_id = ANY($1)"#,
-            &ids,
-        )
-        .fetch_all(&self.pool)
-        .await?;
-        rows.into_iter()
-            .map(|row| {
-                Ok((
-                    MeetingId::from_uuid(row.meeting_id),
-                    NoteState::parse(&row.note_state)?,
-                    row.note_written_at
-                        .map(|at| clock::from_db(at, "note_written_at"))
-                        .transpose()?,
-                ))
-            })
-            .collect()
     }
 }

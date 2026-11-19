@@ -127,3 +127,5 @@ The plan for that phase:
 - JS runtime: bun only, never node. `bunfig.toml` sets `[run] bun = true`; call tools as
   `bun x --bun <tool>`.
 - CSS: Tailwind v4 with design tokens from `packages/ui`. No inline hex colours.
+- Migrations: never edit an applied migration, comments included. sqlx checksums the whole file,
+  so a database that applied the old bytes refuses to start. Put a change in a new migration.
