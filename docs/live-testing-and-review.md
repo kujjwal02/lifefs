@@ -75,6 +75,14 @@ the same table.
   deleted worktrees.
 - Each line of evidence starts with the UTC time and the seconds since the start. The kit prints
   ids, states and counts, never a token, a config value or content.
+- `meet-chrome` drives the real extension in headless Google Chrome on the VM, through
+  `tools/live/chrome/drive.ts` (bun). Chrome loads `apps/extension/dist` with CDP
+  `Extensions.loadUnpacked` over `--remote-debugging-pipe`, because branded Chrome ignores
+  `--load-extension`. The profile's `NativeMessagingHosts` manifest starts the kit binary itself as
+  the native host. A kit loop drains the host outbox to the server. A local HTTPS server serves the
+  fake Meet page (`tools/live/chrome/fake-meet.html`), and `--host-resolver-rules` points
+  `meet.google.com` at it. `LIFEFS_LIVE_CHROME` names another Chrome build. Playwright's Chromium
+  hangs on its first page on the VM.
 
 ### Break things on purpose (phase 3)
 

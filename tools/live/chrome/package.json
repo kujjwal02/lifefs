@@ -1,0 +1,14 @@
+{
+  "name": "@lifefs/live-chrome",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "bun x --bun tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "zod": "^4.1.0"
+  },
+  "devDependencies": {
+    "devtools-protocol": "^0.0.1748923"
+  }
+}

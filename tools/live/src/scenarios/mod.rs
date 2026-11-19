@@ -1,8 +1,10 @@
 //! The scenarios a handoff can list as live-test steps. Each declares what it needs from the kit;
 //! the kit sets that up, runs it, and prints its evidence.
 
+mod chrome_browser;
 mod idle_drill;
 mod late_title;
+mod meet_chrome;
 mod meet_session;
 mod pause_gate;
 mod pipeline_cancel;
@@ -22,6 +24,10 @@ pub enum Scenario {
     /// A Meet title withheld during a pause arrives after the call ended and out of order: the
     /// call, its meeting and the search title end on the last title said.
     LateTitle,
+    /// Phase 2 E4 and E5 through the real extension in headless Chromium on a fake Meet page:
+    /// no seq gap through a server SIGKILL and restart; reload, Leave, tab close, and a tab crash
+    /// that ends idle and rejoins, on a 30 s idle timeout.
+    MeetChrome,
     /// The host's pause gate: caption, chat and roster lines are refused during a pause, heartbeats
     /// are stored.
     PauseGate,
@@ -56,6 +62,7 @@ impl Scenario {
         match self {
             Self::IdleDrill => "idle-drill",
             Self::LateTitle => "late-title",
+            Self::MeetChrome => "meet-chrome",
             Self::PauseGate => "pause-gate",
             Self::PipelineCancel { .. } => "pipeline-cancel",
             Self::PullRace => "pull-race",
@@ -68,6 +75,7 @@ impl Scenario {
         match self {
             Self::IdleDrill => Needs::SharedServer(idle_drill::TIMERS),
             Self::LateTitle => Needs::SharedServer(late_title::TIMERS),
+            Self::MeetChrome => Needs::SharedServer(meet_chrome::TIMERS),
             Self::PauseGate => Needs::SharedServer(pause_gate::TIMERS),
             Self::PipelineCancel { .. } | Self::PullRace | Self::LeaseDrill { .. } => {
                 Needs::OwnDatabase
@@ -81,6 +89,7 @@ impl Scenario {
         match self {
             Self::IdleDrill => idle_drill::run(live).await,
             Self::LateTitle => late_title::run(live).await,
+            Self::MeetChrome => meet_chrome::run(live).await,
             Self::PauseGate => pause_gate::run(live).await,
             Self::PipelineCancel { llm } => pipeline_cancel::run(live, *llm).await,
             Self::PullRace => pull_race(live.store()).await,
