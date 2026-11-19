@@ -15,13 +15,18 @@ A frame of a known type whose fields do not decode is skipped; an `event` that s
 
 ## Protocol version
 
-`PROTOCOL_VERSION` is 2. The host and the extension must match, because each drops a frame type it
-does not know. Stop is a `stop_session` and `stop_applied` pair with a request id, which version 1
-has not, so a host and an extension on different versions would lose the stop. A host that gets
-another version in `hello` answers `protocol_mismatch` with its own, stores nothing and ends. An
-extension that gets a `welcome` or `protocol_mismatch` with another version closes the port. A
-version 1 extension cannot read `protocol_mismatch`; its port closes and it shows the app as not
-reachable.
+`PROTOCOL_VERSION` is 3. The host and the extension must match. Each drops a frame type it does
+not know: stop is a `stop_session` and `stop_applied` pair with a request id, which version 1 has
+not. Version 3 also rests on the tab's heartbeat. While Meet is paused, the server keeps the call
+open on the tab's heartbeats, and an extension on version 2 sends none during a pause. A host that
+gets another version in `hello` answers `protocol_mismatch` with its own, stores nothing and ends.
+An extension that gets a `welcome` or `protocol_mismatch` with another version closes the port and
+the popup shows "Update needed". A version 1 extension cannot read `protocol_mismatch`; its port
+closes and it shows the app as not reachable.
+
+Within one version, a heartbeat the host cannot decode cannot happen: the host refuses a peer on
+another version, and every extension of this version sends the heartbeat shape the host's parser
+reads. An unreadable event is still stored and refused during a pause, as the section below says.
 
 ## Messages
 
