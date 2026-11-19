@@ -15,6 +15,7 @@ mod finalize_step;
 mod job;
 mod queue;
 mod replies;
+mod speaker_models;
 mod stems;
 mod step_record;
 mod transcribe;
@@ -25,4 +26,5 @@ pub use engines::{LocalModel, deepgram_proxy, is_local_model_installed, load_loc
 pub use error::DesktopJobError;
 pub use job::{DesktopJob, DesktopJobEvent, InvalidJobStep, JobFailure, step};
 pub use queue::{ClaimedJob, DesktopJobQueue, ListedJob};
+pub use speaker_models::{SpeakerModels, SpeakerStep, SpeakerStepSkip};
 pub use transcribe::run_call_media;
