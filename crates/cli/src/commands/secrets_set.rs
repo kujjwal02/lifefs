@@ -63,7 +63,7 @@ impl RunCommand for SecretsSet {
     }
 }
 
-fn read_stdin_value() -> anyhow::Result<SecretValue> {
+pub(crate) fn read_stdin_value() -> anyhow::Result<SecretValue> {
     let stdin = std::io::stdin();
     // A terminal would echo the value as it is typed.
     if stdin.is_terminal() {

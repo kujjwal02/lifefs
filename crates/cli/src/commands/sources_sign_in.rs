@@ -1,6 +1,9 @@
 //! `lifefs sources sign-in google-calendar --secrets-key <file>`: sign a Google account in through
 //! the browser. The refresh token goes into the secrets table, the account into settings
 //! `google.accounts`, and the connection becomes healthy.
+//!
+//! `--import-account <email>` skips the browser and stores a refresh token piped into stdin, for
+//! an account another app on the same OAuth client already signed in. The next pull checks it.
 
 use std::io::Write as _;
 use std::path::PathBuf;
@@ -14,7 +17,7 @@ use lifefs_source_google_calendar::{OAuthClient, sign_in};
 use lifefs_source_sdk::{ConnectionKey, record};
 use lifefs_store::Store;
 
-use crate::commands::secrets_set::settings_service;
+use crate::commands::secrets_set::{read_stdin_value, settings_service};
 use crate::registry::{Context, RunCommand};
 
 #[derive(clap::Args)]
@@ -23,6 +26,9 @@ pub(crate) struct SourcesSignIn {
     /// The key file that seals secrets: the server config's `secrets_key_path`.
     #[arg(long)]
     secrets_key: PathBuf,
+    /// Store a refresh token read from stdin for this account, instead of opening the browser.
+    #[arg(long, value_name = "EMAIL")]
+    import_account: Option<String>,
 }
 
 /// The sources that sign in with an account.
@@ -37,27 +43,30 @@ impl RunCommand for SourcesSignIn {
             SignInSource::GoogleCalendar => {}
         }
         let settings = settings_service(context, &self.secrets_key).await?;
-        let client = google_client(&settings).await?;
-        let signed_in = sign_in(&client, |url| {
-            // The URL holds the client id, the PKCE challenge and the state, none of them secret.
-            let mut out = std::io::stdout().lock();
-            writeln!(
-                out,
-                "Opening Google sign-in. If no browser opens, visit:\n{url}"
-            )
-            .map_err(|error| error.to_string())?;
-            // A machine with no browser still has the printed URL.
-            open::that_detached(url.as_str()).ok();
-            Ok(())
-        })
-        .await?;
-        let account = signed_in.account;
+        let (account, refresh_token) = if let Some(account) = self.import_account {
+            (account, read_stdin_value()?)
+        } else {
+            let client = google_client(&settings).await?;
+            let signed_in = sign_in(&client, |url| {
+                // The URL holds the client id, the PKCE challenge and the state, none of them
+                // secret.
+                let mut out = std::io::stdout().lock();
+                writeln!(
+                    out,
+                    "Opening Google sign-in. If no browser opens, visit:\n{url}"
+                )
+                .map_err(|error| error.to_string())?;
+                // A machine with no browser still has the printed URL.
+                open::that_detached(url.as_str()).ok();
+                Ok(())
+            })
+            .await?;
+            (signed_in.account, SecretValue::new(signed_in.refresh_token))
+        };
         let slot = SecretSlot::GoogleRefreshToken {
             account: account.clone(),
         };
-        settings
-            .put_secret(&slot, &SecretValue::new(signed_in.refresh_token))
-            .await?;
+        settings.put_secret(&slot, &refresh_token).await?;
         add_account(&settings, &account).await?;
         let key = ConnectionKey {
             kind: SourceKind::GoogleCalendar,
