@@ -95,10 +95,11 @@ impl Port {
 /// answered `rejected`, so it cannot block the frames behind it. Once the extension has said
 /// hello, the host also sends a `stop_session` for each stop request of a session it holds (kept
 /// until the worker confirms its id), and a `call_status` `paused` or `recording` for each held
-/// session after hello and on each change, checked on a 1 s timer. While Meet is paused, an event whose decoded kind does not pass a pause is
-/// answered `rejected` with reason `paused` and not stored. A `hello` on another protocol version
-/// is answered `protocol_mismatch` and the host ends. An event the Meet parser cannot read
-/// is stored as it came, so a newer extension loses no line.
+/// session after hello and on each change, checked on a 1 s timer. While Meet is paused, an event
+/// whose decoded kind does not pass a pause (`WhilePaused`) is answered `rejected` with reason
+/// `paused` and not stored. A `hello` on another protocol version is answered `protocol_mismatch`
+/// and the host ends. An event the Meet parser cannot read is stored as it came, so a newer
+/// extension loses no line.
 ///
 /// A thread reads the port, so a stop request goes out while the extension is silent. It ends
 /// with the process, which is the host's whole life.

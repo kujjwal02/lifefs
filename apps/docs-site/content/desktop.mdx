@@ -183,6 +183,7 @@ The data dir and the notes folder stay. Delete them by hand to remove every note
   second call. The popover shows the stuck call.
 - A huddle line the outbox refused after the huddle ended is lost if the app quits before the
   outbox takes it.
-- A Meet call that ends while Meet is paused sends no `call_ended`. The paused source stops the
-  call's idle clock, so the server ends it `idle` 5 min after Resume.
+- A Meet call that ends while Meet is paused keeps its `call_ended` in the outbox. The drainer holds
+  every row of a paused source, so the end reaches the server at Resume and the call ends then,
+  not at the time the meeting ended.
 - The device token sits in a file until the hardening phase moves it to the Keychain.

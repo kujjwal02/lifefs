@@ -17,10 +17,11 @@ A frame of a known type whose fields do not decode is skipped; an `event` that s
 
 `PROTOCOL_VERSION` is 2. The host and the extension must match, because each drops a frame type it
 does not know. Stop is a `stop_session` and `stop_applied` pair with a request id, which version 1
-has not, so a host and an extension on different versions would lose the stop. A host that gets another version in `hello`
-answers `protocol_mismatch` with its own, stores nothing and ends. An extension that gets a
-`welcome` or `protocol_mismatch` with another version closes the port. A version 1 extension cannot
-read `protocol_mismatch`; its port closes and it shows the app as not reachable.
+has not, so a host and an extension on different versions would lose the stop. A host that gets
+another version in `hello` answers `protocol_mismatch` with its own, stores nothing and ends. An
+extension that gets a `welcome` or `protocol_mismatch` with another version closes the port. A
+version 1 extension cannot read `protocol_mismatch`; its port closes and it shows the app as not
+reachable.
 
 ## Messages
 
@@ -41,11 +42,13 @@ host. The request stays in the outbox until the worker answers `stop_applied` wi
 host that starts after a closed port sends it again. The worker applies each id once and confirms a
 repeat without acting, so a repeat never stops a session the user resumed in the popup since. It
 also reads the paused sources the desktop wrote. While `meet` is paused, it answers every event
-except `call_started` `rejected` with reason `paused` and stores nothing, and sends `call_status`
-`paused` once to each held session. After Resume it sends `call_status` `recording` to each session
-it paused. A sent state waits for the worker's `call_status_applied`. If a session that confirmed
-`paused` still sends speech, a caption, chat or roster line (the user resumed it in the popup), the
-host tells it `paused` again. Its heartbeats and other signal lines are refused but tell it nothing.
+except `call_started` and `call_ended` `rejected` with reason `paused` and stores nothing, and sends
+`call_status` `paused` once to each held session. Those two carry no speech, so the host stores
+them: a meeting that ends during the pause keeps its end. After Resume it sends `call_status`
+`recording` to each session it paused. A sent state waits for the worker's `call_status_applied`. If
+a session that confirmed `paused` still sends speech, a caption, chat or roster line (the user
+resumed it in the popup), the host tells it `paused` again. Its heartbeats and other signal lines
+are refused but tell it nothing.
 
 An event becomes one observation of source `meet`, with `external_id` `<session_id>:<seq>` and
 `stream_key` `<session_id>`. Its body is `{seq, received_at, event}`. The host decodes the body with
