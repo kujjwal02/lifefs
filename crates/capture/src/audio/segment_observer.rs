@@ -111,44 +111,10 @@ impl SegmentObserver for AudioObserver<'_> {
     }
 
     fn after_drain(&mut self, live: &mut LiveSegment<'_>) -> anyhow::Result<LoopControl> {
-        if live.elapsed() >= self.next_heartbeat {
-            self.next_heartbeat += HEARTBEAT_INTERVAL;
-            self.writer.send(&AudioReport::Heartbeat {
-                segment: live.number(),
-                mic: live.counters(Stem::Mic),
-                remote: live.counters(Stem::Remote),
-                mic_level: live.level(Stem::Mic),
-                remote_level: live.level(Stem::Remote),
-            })?;
-        }
+        self.send_due_heartbeat(live)?;
         match self.inputs.try_recv() {
-            Ok(HelperInput::Command(AudioCommand::Stop)) => Ok(LoopControl::Stop),
-            Ok(HelperInput::Command(AudioCommand::Start { segment, .. })) => {
-                self.writer.error(
-                    AudioErrorKind::BadCommand,
-                    format!(
-                        "start of segment {segment} arrived while segment {} is open",
-                        live.number()
-                    ),
-                )?;
-                Ok(LoopControl::Continue)
-            }
-            Ok(HelperInput::Command(AudioCommand::DumpRecorder { path })) => {
-                spawn_recorder_dump(path);
-                Ok(LoopControl::Continue)
-            }
-            Ok(HelperInput::Command(AudioCommand::SetDebug { until })) => {
-                follow_debug_mode(until.as_deref());
-                Ok(LoopControl::Continue)
-            }
-            Ok(HelperInput::Power(PowerEvent::WillSleep(ack))) => {
-                tracing::info!(segment.number = live.number(), "power.will_sleep");
-                Ok(LoopControl::Sleep(ack))
-            }
-            Ok(HelperInput::Power(PowerEvent::Woke)) => {
-                tracing::warn!(segment.number = live.number(), "power.woke_unannounced");
-                Ok(LoopControl::Woke)
-            }
+            Ok(HelperInput::Command(command)) => self.command_during_segment(command, live),
+            Ok(HelperInput::Power(event)) => Ok(power_during_segment(event, live.number())),
             Err(TryRecvError::Empty) => Ok(LoopControl::Continue),
             Ok(HelperInput::StdinClosed) | Err(TryRecvError::Disconnected) => {
                 self.is_stdin_closed = true;
@@ -160,5 +126,65 @@ impl SegmentObserver for AudioObserver<'_> {
     fn sleep_block_failed(&mut self, error: &CaptureError) -> anyhow::Result<()> {
         self.writer
             .error(AudioErrorKind::PowerAssertionFailed, error.to_string())
+    }
+}
+
+impl AudioObserver<'_> {
+    /// Sends the heartbeat once its second has passed.
+    fn send_due_heartbeat(&mut self, live: &mut LiveSegment<'_>) -> anyhow::Result<()> {
+        if live.elapsed() >= self.next_heartbeat {
+            self.next_heartbeat += HEARTBEAT_INTERVAL;
+            self.writer.send(&AudioReport::Heartbeat {
+                segment: live.number(),
+                mic: live.counters(Stem::Mic),
+                remote: live.counters(Stem::Remote),
+                mic_level: live.level(Stem::Mic),
+                remote_level: live.level(Stem::Remote),
+            })?;
+        }
+        Ok(())
+    }
+
+    /// Runs a command that arrived while the segment records.
+    fn command_during_segment(
+        &self,
+        command: AudioCommand,
+        live: &LiveSegment<'_>,
+    ) -> anyhow::Result<LoopControl> {
+        match command {
+            AudioCommand::Stop => Ok(LoopControl::Stop),
+            AudioCommand::Start { segment, .. } => {
+                self.writer.error(
+                    AudioErrorKind::BadCommand,
+                    format!(
+                        "start of segment {segment} arrived while segment {} is open",
+                        live.number()
+                    ),
+                )?;
+                Ok(LoopControl::Continue)
+            }
+            AudioCommand::DumpRecorder { path } => {
+                spawn_recorder_dump(path);
+                Ok(LoopControl::Continue)
+            }
+            AudioCommand::SetDebug { until } => {
+                follow_debug_mode(until.as_deref());
+                Ok(LoopControl::Continue)
+            }
+        }
+    }
+}
+
+/// How the recording loop answers a power event that arrived while segment `number` records.
+fn power_during_segment(event: PowerEvent, number: u32) -> LoopControl {
+    match event {
+        PowerEvent::WillSleep(ack) => {
+            tracing::info!(segment.number = number, "power.will_sleep");
+            LoopControl::Sleep(ack)
+        }
+        PowerEvent::Woke => {
+            tracing::warn!(segment.number = number, "power.woke_unannounced");
+            LoopControl::Woke
+        }
     }
 }

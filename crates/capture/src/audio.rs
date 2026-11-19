@@ -10,12 +10,13 @@ mod segment_observer;
 
 use std::io::BufRead as _;
 use std::ops::ControlFlow;
+use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver};
 use std::time::Duration;
 
 use anyhow::Context as _;
 use capture::PowerEvent;
-use capture_protocol::{AudioCommand, AudioErrorKind, AudioReport};
+use capture_protocol::{AudioCommand, AudioErrorKind, AudioReport, MicMoment, Platform};
 
 use self::reports::{ReportWriter, ReportedPermissions};
 use self::segment_observer::AudioObserver;
@@ -49,20 +50,56 @@ fn serve_commands(mic: MicChoice) -> anyhow::Result<()> {
     let writer = ReportWriter::new();
     let inputs = watch_inputs(&writer)?;
     tracing::info!(process.pid = std::process::id(), "audio.ready");
-    let mut permissions = ReportedPermissions::default();
-    let mut idle = IdleInputs::default();
-    // The built-in mic a closed lid muted, carried to the call's next segment.
-    let mut lid_muted_uid = None;
+    let mut serving = Serving {
+        mic,
+        writer,
+        inputs,
+        permissions: ReportedPermissions::default(),
+        idle: IdleInputs::default(),
+        lid_muted_uid: None,
+    };
     loop {
-        let Some(command) = idle.next_command(&inputs, &writer)? else {
+        let Some(command) = serving
+            .idle
+            .next_command(&serving.inputs, &serving.writer)?
+        else {
             return Ok(());
         };
+        if serving.run_command(command)?.is_break() {
+            return Ok(());
+        }
+    }
+}
+
+/// What the serving loop keeps from one command to the next.
+struct Serving {
+    mic: MicChoice,
+    writer: ReportWriter,
+    inputs: Receiver<HelperInput>,
+    permissions: ReportedPermissions,
+    idle: IdleInputs,
+    /// The built-in mic a closed lid muted, carried to the call's next segment.
+    lid_muted_uid: Option<String>,
+}
+
+/// The fields of a `start` command.
+struct SegmentStart {
+    call_id: String,
+    folder: PathBuf,
+    segment: u32,
+    platform: Platform,
+    mic_moment: MicMoment,
+}
+
+impl Serving {
+    /// Runs one command that arrived with no segment open. Breaks when the process must end.
+    fn run_command(&mut self, command: AudioCommand) -> anyhow::Result<ControlFlow<()>> {
         match command {
             // A stop cancels a start that waits for the wake.
-            AudioCommand::Stop if idle.deferred_start.take().is_some() => {
+            AudioCommand::Stop if self.idle.deferred_start.take().is_some() => {
                 tracing::info!("start.cancelled");
             }
-            AudioCommand::Stop => writer.error(
+            AudioCommand::Stop => self.writer.error(
                 AudioErrorKind::BadCommand,
                 "stop arrived with no segment open".to_owned(),
             )?,
@@ -75,34 +112,44 @@ fn serve_commands(mic: MicChoice) -> anyhow::Result<()> {
                 platform,
                 mic_moment,
             } => {
-                let mut observer = AudioObserver {
-                    writer: &writer,
-                    inputs: &inputs,
-                    permissions: &mut permissions,
-                    next_heartbeat: HEARTBEAT_INTERVAL,
-                    is_stdin_closed: false,
-                };
-                let _span = segment_span(&call_id, segment);
-                let request = SegmentRequest {
-                    folder: &folder,
-                    number: segment,
-                    call_id: &call_id,
+                return self.record_and_report(&SegmentStart {
+                    call_id,
+                    folder,
+                    segment,
                     platform,
-                    mic,
                     mic_moment,
-                    lid_muted_uid: lid_muted_uid.take(),
-                };
-                match crate::record::record_segment(&request, &mut observer) {
-                    Ok(finished) => {
-                        lid_muted_uid.clone_from(&finished.lid_muted_uid);
-                        idle.is_asleep = matches!(finished.end, SegmentEnd::Sleep(_));
-                        if report_finished(&mut observer, &writer, finished)?.is_break() {
-                            return Ok(());
-                        }
-                    }
-                    Err(error) => return Err(report_segment_failure(&writer, error)),
-                }
+                });
             }
+        }
+        Ok(ControlFlow::Continue(()))
+    }
+
+    /// Records one segment and reports how it closed. Breaks when stdin closed during it.
+    fn record_and_report(&mut self, start: &SegmentStart) -> anyhow::Result<ControlFlow<()>> {
+        let mut observer = AudioObserver {
+            writer: &self.writer,
+            inputs: &self.inputs,
+            permissions: &mut self.permissions,
+            next_heartbeat: HEARTBEAT_INTERVAL,
+            is_stdin_closed: false,
+        };
+        let _span = segment_span(&start.call_id, start.segment);
+        let request = SegmentRequest {
+            folder: &start.folder,
+            number: start.segment,
+            call_id: &start.call_id,
+            platform: start.platform,
+            mic: self.mic,
+            mic_moment: start.mic_moment,
+            lid_muted_uid: self.lid_muted_uid.take(),
+        };
+        match crate::record::record_segment(&request, &mut observer) {
+            Ok(finished) => {
+                self.lid_muted_uid.clone_from(&finished.lid_muted_uid);
+                self.idle.is_asleep = matches!(finished.end, SegmentEnd::Sleep(_));
+                report_finished(&mut observer, &self.writer, finished)
+            }
+            Err(error) => Err(report_segment_failure(&self.writer, error)),
         }
     }
 }
@@ -208,18 +255,25 @@ impl IdleInputs {
                 HelperInput::Command(command) => return Ok(Some(command)),
                 // A closed stdin with no segment open: the app is done with this process.
                 HelperInput::StdinClosed => return Ok(None),
-                HelperInput::Power(PowerEvent::WillSleep(ack)) => {
-                    tracing::info!("power.will_sleep");
-                    self.is_asleep = true;
-                    let reported = writer.send(&AudioReport::SystemSleep { segment: None });
-                    ack.allow();
-                    reported?;
-                }
-                HelperInput::Power(PowerEvent::Woke) => {
-                    tracing::info!("power.woke");
-                    self.is_asleep = false;
-                    writer.send(&AudioReport::SystemWake)?;
-                }
+                HelperInput::Power(event) => self.follow_power(event, writer)?,
+            }
+        }
+    }
+
+    /// Tracks a sleep or a wake that arrived with no segment open, and reports it.
+    fn follow_power(&mut self, event: PowerEvent, writer: &ReportWriter) -> anyhow::Result<()> {
+        match event {
+            PowerEvent::WillSleep(ack) => {
+                tracing::info!("power.will_sleep");
+                self.is_asleep = true;
+                let reported = writer.send(&AudioReport::SystemSleep { segment: None });
+                ack.allow();
+                reported
+            }
+            PowerEvent::Woke => {
+                tracing::info!("power.woke");
+                self.is_asleep = false;
+                writer.send(&AudioReport::SystemWake)
             }
         }
     }
@@ -245,31 +299,51 @@ fn report_segment_end(writer: &ReportWriter, number: u32, end: SegmentEnd) -> an
 /// `StdinClosed`, which is how the recording loop hears that stdin closed.
 fn read_commands(sender: &mpsc::Sender<HelperInput>, writer: &ReportWriter) {
     for line in std::io::stdin().lock().lines() {
-        let line = match line {
-            Ok(line) => line,
-            Err(error) => {
-                tracing::warn!(exception.message = %error, "stdin.read_failed");
-                break;
-            }
+        let Some(line) = readable_line(line) else {
+            break;
         };
         if line.trim().is_empty() {
             continue;
         }
-        match capture_protocol::decode::<AudioCommand>(&line) {
-            Ok(command) => {
-                tracing::info!(message.id = command.seq, "audio.command");
-                if sender.send(HelperInput::Command(command.message)).is_err() {
-                    return;
-                }
-            }
-            Err(error) => {
-                let _unheard = writer.error(
-                    AudioErrorKind::BadCommand,
-                    format!("not a valid command: {error}"),
-                );
-            }
+        if forward_command_line(&line, sender, writer).is_break() {
+            return;
         }
     }
     tracing::info!("stdin.closed");
     let _unheard = sender.send(HelperInput::StdinClosed);
+}
+
+/// The line stdin gave, or `None` when the read failed and stdin counts as closed.
+fn readable_line(line: std::io::Result<String>) -> Option<String> {
+    match line {
+        Ok(line) => Some(line),
+        Err(error) => {
+            tracing::warn!(exception.message = %error, "stdin.read_failed");
+            None
+        }
+    }
+}
+
+/// Sends one parsed command to the serving loop, or reports the bad line. Breaks when the
+/// serving loop is gone.
+fn forward_command_line(
+    line: &str,
+    sender: &mpsc::Sender<HelperInput>,
+    writer: &ReportWriter,
+) -> ControlFlow<()> {
+    match capture_protocol::decode::<AudioCommand>(line) {
+        Ok(command) => {
+            tracing::info!(message.id = command.seq, "audio.command");
+            if sender.send(HelperInput::Command(command.message)).is_err() {
+                return ControlFlow::Break(());
+            }
+        }
+        Err(error) => {
+            let _unheard = writer.error(
+                AudioErrorKind::BadCommand,
+                format!("not a valid command: {error}"),
+            );
+        }
+    }
+    ControlFlow::Continue(())
 }
