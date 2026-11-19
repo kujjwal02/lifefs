@@ -69,12 +69,17 @@ fn read_stdin_value() -> anyhow::Result<SecretValue> {
     if stdin.is_terminal() {
         anyhow::bail!("pipe the value into stdin, for example `pbpaste | lifefs secrets set ...`");
     }
-    let mut text = String::new();
+    let mut bytes = Vec::new();
+    // One byte past the cap tells a value at the cap from a longer one.
     stdin
         .lock()
-        .take(MAX_VALUE_BYTES)
-        .read_to_string(&mut text)
-        .context("stdin is not UTF-8 text")?;
+        .take(MAX_VALUE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .context("could not read stdin")?;
+    if bytes.len() as u64 > MAX_VALUE_BYTES {
+        anyhow::bail!("the value on stdin is over {MAX_VALUE_BYTES} bytes; nothing was stored");
+    }
+    let text = String::from_utf8(bytes).context("stdin is not UTF-8 text")?;
     let value = text.trim();
     if value.is_empty() {
         anyhow::bail!("stdin is empty; pipe the value in");
