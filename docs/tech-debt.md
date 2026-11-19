@@ -42,3 +42,7 @@ are not published.
 | Huddle | Make `KeyUnreadable` absorbing and retry the secret load on the status poll or a tray action | `PermissionMissing` can leave `KeyUnreadable`; a fixed secret file needs a restart | Review round 10, D-L2 |
 | Huddle | Clean up damaged secret aside files and keep a second same-second aside | Aside files are never removed; a second rename in the same second replaces the earlier aside | Review round 10, D-L3 (unverified) |
 | Git history | Round 7 commit `3cf573d` has no body with its root cause | History lacks the reason | Review round 8, low 10 |
+| Huddle | The desktop adapter parses `<huddle id>:<seq>` itself instead of through `HuddleId` | Two copies of one format; the proof crate never ran the real parser | Review e6-fix, M |
+| Huddle | An old-format cursor no longer parses, so a huddle open across the upgrade starts a new call | One huddle splits into two calls; the old one ends by idle after 5 min; no line lost | Review e6-fix, M |
+| Huddle | The resume reads the whole outbox: no index on `(source, stream_key)`, sent rows never deleted | Resume slows as the outbox grows | Review e6-fix, L |
+| Outbox | `ON CONFLICT DO NOTHING` still drops a new line silently when the outbox is unreadable at resume or a late Meet event reuses a pruned session's seq | The line is lost with no error | Review e6-fix, M |
