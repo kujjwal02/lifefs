@@ -38,7 +38,7 @@ pub(crate) async fn run(
         .iter()
         .map(|observation| observation.raw.as_slice())
         .collect();
-    let transcript = parse(source_kind, &bodies)?;
+    let (transcript, unreadable_bodies) = parse(source_kind, &bodies)?;
     let verdict = short_call::judge(&transcript);
     let transcript_json = serde_json::to_value(&transcript)
         .map_err(|error| StepFault::needs_code_fix(format!("transcript json: {error}")))?;
@@ -61,17 +61,19 @@ pub(crate) async fn run(
         .put_transcript(&new)
         .await
         .map_err(|error| StepFault::store(&error))?;
-    log_transcribed(source_kind, &new);
+    log_transcribed(source_kind, &new, unreadable_bodies);
     Ok(verdict)
 }
 
 // A parse error names the body position and field, never content; it still stays out of logs
 // because the reason can quote a value.
-fn parse(source_kind: SourceKind, bodies: &[&[u8]]) -> Result<Transcript, StepFault> {
+fn parse(source_kind: SourceKind, bodies: &[&[u8]]) -> Result<(Transcript, usize), StepFault> {
     match source_kind {
         SourceKind::Meet => lifefs_source_meet::parse(bodies)
+            .map(|parsed| (parsed.transcript, parsed.unreadable_bodies))
             .map_err(|error| StepFault::needs_code_fix(error.to_string())),
         SourceKind::SlackHuddle => lifefs_source_slack_huddle::parse(bodies)
+            .map(|transcript| (transcript, 0))
             .map_err(|error| StepFault::needs_code_fix(error.to_string())),
         SourceKind::GoogleCalendar | SourceKind::McLegacy => Err(StepFault::needs_code_fix(
             format!("source kind {source_kind} has no transcript parser"),
@@ -79,7 +81,7 @@ fn parse(source_kind: SourceKind, bodies: &[&[u8]]) -> Result<Transcript, StepFa
     }
 }
 
-fn log_transcribed(source_kind: SourceKind, new: &NewTranscript) {
+fn log_transcribed(source_kind: SourceKind, new: &NewTranscript, unreadable_bodies: usize) {
     let outcome = match new.verdict {
         TranscriptVerdict::Kept => "kept",
         TranscriptVerdict::TooShort => "too_short",
@@ -87,6 +89,7 @@ fn log_transcribed(source_kind: SourceKind, new: &NewTranscript) {
     tracing::info!(
         source.kind = source_kind.as_str(),
         transcript.segments = new.segment_count,
+        transcript.unreadable_bodies = unreadable_bodies,
         pipeline.outcome = outcome,
         "transcript stored"
     );
