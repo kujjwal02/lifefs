@@ -1,0 +1,24 @@
+model {
+  extend lifefs {
+    video-capture = module 'video-capture' {
+      #crate
+      technology 'Rust, ScreenCaptureKit, VideoToolbox'
+      description 'The video of a call. It records one window through ScreenCaptureKit, encodes it in hardware with VideoToolbox, and cuts it with AVAssetWriter into 2 s HLS fragments in numbered segments of the call folder, with the manifest video.json. Every frame carries mach host time, as the audio stems do, so finalize lines the two up. The video of a Meet call comes from the tab capture of the extension: TabVideoWriter writes those fragments into the same layout. The manifest, the segment writer, the tab video writer and repair_folder are portable. Capture is macOS only.'
+      summary 'Window and tab video segments'
+      metadata { cargo 'lifefs-video-capture' }
+    }
+  }
+
+  lifefs.check -> lifefs.video-capture 'clippy, cargo deny' { #runtime }
+  lifefs.video-capture -> lifefs.core 'Platform in the manifest'
+  lifefs.video-capture -> lifefs.stem-timing 'host time stamps, clock reading'
+}
+
+views {
+  view video-capture of lifefs.video-capture {
+    title 'video-capture'
+    description 'The video writer and the crates that write or read video segments through it.'
+    include *, lifefs.stem-timing, lifefs.capture, lifefs.capture-protocol, lifefs.capture-supervisor, lifefs.call-finalize
+    autoLayout LeftRight
+  }
+}

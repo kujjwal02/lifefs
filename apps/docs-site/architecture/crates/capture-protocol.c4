@@ -13,6 +13,7 @@ model {
   lifefs.capture-protocol -> lifefs.core 'Platform of the call'
   lifefs.capture-protocol -> lifefs.stem-timing 'stem, permissions and mic choice in reports'
   lifefs.capture-protocol -> lifefs.stem-writer 'segment events and gap causes in reports'
+  lifefs.capture-protocol -> lifefs.video-capture 'window hints and video events in the lines'
 }
 
 views {

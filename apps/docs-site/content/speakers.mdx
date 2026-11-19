@@ -1,0 +1,87 @@
+# Speakers
+
+lifefs separates the remote audio of a call into speakers on the Mac. The server gives each
+transcript line its speaker, compares each voice with the voices the owner saved, and suggests
+names. The owner confirms a name. Only the owner can save a voice.
+
+<ArchitectureView viewId="speakers" />
+
+## What it does
+
+| Step | Where | Crate |
+|---|---|---|
+| Separate the remote stem into speaker turns | `lifefs-jobs` | `lifefs-diarize` |
+| Upload the turns and voice vectors | desktop app | `lifefs-outbox` and the outbox drainer |
+| Give each transcript line a speaker | server | `lifefs-speakers` (align) |
+| Compare a voice with the saved voices | server | `lifefs-speakers` (identify) |
+| Suggest a name from the transcript | server | `lifefs-speakers` (suggest), `lifefs-agents` |
+| Assign, merge, forget a voice | server | `lifefs-server` (people routes) |
+
+## Separation on the Mac
+
+The diarise step of the call job runs after finalize. `Pyannote::load` reads the model folder,
+the one Parakeet uses. `Pyannote::separate` turns one stem into speaker turns and one CAM++ voice
+vector of 512 numbers per speaker. The step runs in process through sherpa-onnx. It downloads
+nothing and reads no transcript text.
+
+The job separates the remote stem only. Turn times count from the first sample of the capture.
+The job writes one `diarization` line with the turns and the vectors into the outbox, and keeps
+`diarization.json` in the call folder.
+
+## Lines and speakers
+
+`speaker_for_span` picks the speaker of a transcript line. The speaker whose turns cover the most
+of the line wins. Two turns of one speaker that overlap count once. A tie goes to the lowest
+speaker number. A line that no turn overlaps has no speaker.
+
+## Whose voice
+
+`SpeakerIdentity` is one enum: unassigned, suggested, auto labelled, confirmed or marked unknown.
+
+Identify compares the voice vector of a speaker with the stored voiceprints. Postgres holds the
+voiceprints as `vector(512)` columns through pgvector.
+
+| Cosine similarity | Lead over the next person | Outcome |
+|---|---|---|
+| Under 0.65 | any | No match |
+| 0.65 or more | Under 0.08 | No match |
+| 0.65 to under 0.95 | 0.08 or more | A suggestion |
+| 0.95 or more | 0.08 or more | A label the owner can review |
+
+Identify reads stored voices and never writes one.
+
+## Name suggestions
+
+Suggest asks the model for names of the speakers nobody has named. It sends the transcript alone,
+through `AgentRunner`. A pure function, `validate_names`, checks the reply. A reply that fails
+the check writes nothing. A suggestion is never a confirmation and never saves a voice.
+
+## The owner decides
+
+| Route | What it does |
+|---|---|
+| `GET /people`, `POST /people` | Lists and adds the people the owner knows |
+| `GET /meetings/{id}/speakers` | Lists the speakers of a meeting |
+| `POST /meetings/{id}/speakers/{speaker}/assign` | Names a speaker as a person, with `remember_voice` |
+| `POST /meetings/{id}/speakers/merge` | Joins two speakers of one meeting |
+| `DELETE /people/{id}/voice` | Deletes the saved voice of a person |
+
+Every route needs the Admin scope.
+
+A voice vector reaches the `voiceprints` table through one path only: the owner assigns a
+speaker with remember voice.
+
+The separation can split one voice into two speakers. A merge joins them inside one call and
+keeps an alias from the old number to the kept one. Aliases are flat: no alias points at another
+alias. A merge never joins two people and never moves a voice vector.
+
+No vector, name or transcript text reaches a log.
+
+## Known limits
+
+- The mic stem is not separated. Every mic line belongs to the owner.
+- A capture with several segments separates each remote file alone. One person can hold two
+  speaker numbers until the owner merges them.
+- When the speaker models are not installed, the job ends as failed after it writes the
+  transcript and `call.mp4`.
+- `diarization.json` in the call folder holds voice vectors on the Mac disk.

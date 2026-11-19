@@ -15,6 +15,7 @@ model {
   lifefs.capture -> lifefs.stem-writer 'writes each segment of the call folder'
   lifefs.capture -> lifefs.core 'Platform of the call'
   lifefs.capture -> lifefs.telemetry 'logs and crash dumps'
+  lifefs.capture -> lifefs.video-capture 'the video subcommand records the call window'
 }
 
 views {

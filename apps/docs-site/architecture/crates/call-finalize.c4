@@ -1,0 +1,53 @@
+model {
+  extend lifefs {
+    call-finalize = module 'call-finalize' {
+      #crate
+      technology 'Rust, AVFoundation'
+      description 'finalize_folder turns a call folder into one call.mp4: the video segments as one track, and the mic and remote stems mixed into one AAC track, each at its place in time. A call with no video gets a call.mp4 with the mix alone. It writes finalize.json and returns a MediaManifest that lists call.mp4, every stem and the finalize record with bytes and SHA-256. Placing and mixing are portable; writing the MP4 is macOS only. The video passes through as it was encoded. It deletes no input.'
+      summary 'Stems and video to call.mp4'
+      metadata { cargo 'lifefs-call-finalize' }
+    }
+  }
+
+  lifefs.check -> lifefs.call-finalize 'clippy, cargo deny' { #runtime }
+  lifefs.call-finalize -> lifefs.core 'MediaManifest, MediaFile, MediaRole'
+  lifefs.call-finalize -> lifefs.stem-timing 'places each stem by its host time'
+  lifefs.call-finalize -> lifefs.stem-writer 'reads audio.json and the WAV segments'
+  lifefs.call-finalize -> lifefs.video-capture 'video.json, folder repair, the fragments'
+}
+
+views {
+  view call-finalize of lifefs.call-finalize {
+    title 'call-finalize'
+    description 'The finalize step, the call folder crates it reads and the job host that runs it.'
+    include *, lifefs.stem-writer, lifefs.stem-timing, lifefs.video-capture, lifefs.desktop-jobs
+    autoLayout LeftRight
+  }
+
+  // The feature view of call media, speakers, the library and Ask.
+  view call-media-library of lifefs {
+    title 'Call media and library'
+    description 'How the stems and video of a call become one file, speaker turns and a Drive copy on the Mac, and how the server keeps the media record, names the speakers and serves meetings to agents.'
+    include
+      lifefs.desktop,
+      lifefs.capture-supervisor,
+      lifefs.capture,
+      lifefs.video-capture,
+      lifefs.stem-writer,
+      lifefs.desktop-jobs,
+      lifefs.call-finalize,
+      lifefs.diarize,
+      lifefs.media-archive,
+      lifefs.outbox,
+      lifefs.server,
+      lifefs.server.audio-intake,
+      lifefs.server.media,
+      lifefs.server.people,
+      lifefs.server.mcp-tools,
+      lifefs.speakers,
+      lifefs.agents,
+      lifefs.store
+    exclude * -> * where source.kind = tool
+    autoLayout LeftRight
+  }
+}

@@ -163,6 +163,10 @@ Decision 10 was settled as "port mc's Rust helper, no spike". Finalize moved to 
 
 ### Phase 4: meeting library, then retire mc (about 30 slots)
 
+Status: the code is merged on branch `phase4` and compiles. Not done: lint (`just check`), the
+`lifefs-review` skill, the impeccable audit, the migrations and the live run. No done-when check
+has passed. [tech-debt.md](tech-debt.md) lists the deferred work.
+
 | Work | From | Slots |
 |---|---|---|
 | Huddle window video, Meet tab video, finalize `call.mp4` | mc F20, F21, F22, m3.7, m3.8 | 6 |

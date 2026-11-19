@@ -1,0 +1,93 @@
+# Call media
+
+lifefs records the video of a call beside its audio. After the call, the Mac joins the stems and
+the video into one `call.mp4`. The media files stay on the Mac. The server receives text lines:
+the manifest of the files, and later the archive and purge marks.
+
+<ArchitectureView viewId="call-media-library" />
+
+## What it does
+
+| Step | Where | Crate |
+|---|---|---|
+| Record the call window | `lifefs-capture video` | `lifefs-capture-helper`, `lifefs-video-capture` |
+| Start and stop the video with the audio | desktop app | `lifefs-capture-supervisor` |
+| Join stems and video into `call.mp4` | `lifefs-jobs` | `lifefs-call-finalize` |
+| Copy the finalized files to Google Drive | `lifefs-jobs` | `lifefs-media-archive` |
+| Keep the media record, mark a purge | server | `lifefs-server` (call media), `lifefs-store` |
+
+## Video
+
+`lifefs-video-capture` records one window through ScreenCaptureKit. VideoToolbox encodes the
+frames in hardware. AVAssetWriter cuts them into 2 s HLS fragments in numbered segments of the
+call folder, with the manifest `video.json`. Each frame carries its mach host time, as the audio
+stems do.
+
+The video of a Meet call comes from the tab capture of the extension. `TabVideoWriter` writes
+those fragments into the same folder layout.
+
+Video follows the audio. The supervisor runs one `lifefs-capture video` process beside the audio
+helper. It starts the process when an audio segment is open and the huddle reader has named the
+call window. It stops the process whenever the audio helper stops, so a pause leaves no process
+that writes frames. `VideoTrack` is one enum with a pure step: off, starting, recording, stalled
+or failed.
+
+## Finalize
+
+The job host runs one job per call folder. The job runs four steps in order: speech-to-text,
+finalize, diarise, archive. Each step leaves a record in the call folder, and a job that runs
+again skips a step whose record exists.
+
+`finalize_folder` writes `call.mp4`. The video segments become one track, and the video passes
+through as it was encoded. The mic and remote stems become one mixed AAC track. Each input lands
+at its place in time. A call with no video gets a `call.mp4` with the mix alone. AVFoundation
+writes the file, with no ffmpeg.
+
+Finalize deletes no input. The WAV stems and the video fragments stay in the call folder. The
+step returns a `MediaManifest`: `call.mp4`, every stem and the finalize record, each with its
+bytes and SHA-256. The job writes the manifest into one `media_finalized` line in the outbox.
+
+## The media record
+
+`CallMedia` is the lifecycle of the media of a call. It is one enum with a pure `step` in
+`lifefs-core`: stems, finalizing, finalized, archived, purged or finalize failed. A call keeps
+its own four states, and media never moves a call.
+
+The server holds one media record per call: the state and the manifest. The record moves only
+through `step`. The `media_finalized`, `media_archived` and `media_purged` lines of the desktop
+move it at intake. `GET /calls/{call_id}/media` returns the record.
+
+## Archive
+
+`archive_call` copies a finalized call folder to Google Drive. It hashes each local file against
+the manifest. It finds or creates the call folder under the Drive root folder. It sends each file
+through a resumable session in 8 MiB chunks. Then it reads the size and SHA-256 back from Drive
+and compares both. Drive keeps a file it already holds with the right content, and the step does
+not send it again.
+
+The `ArchiveReceipt` is the only proof of a verified archive. `restore_call` downloads each file
+of a receipt, checks its size and SHA-256, then renames it into place. A local file with the
+right content stays. A local file with other content stops the restore.
+
+The setting `media.archive_enabled` gates the archive. It starts off.
+
+## Purge
+
+Purge frees disk space on the Mac only when Drive holds a verified copy. `step` accepts the
+purge only from the archived state.
+
+The server runs the purge job every hour while the setting `media.purge_enabled` is on. The
+setting starts off. The job marks a record due for purge 90 days after the call. The server
+deletes no file. `GET /media/purge-due` lists the marked records for the desktop.
+
+## Known limits
+
+- The archive step is off in the job host: the host holds no Drive sign-in, and it does not read
+  `media.archive_enabled`.
+- No lifefs screen signs in to Google with the `drive.file` scope.
+- A network fault or a rate limit fails the archive of the whole call. The job must run again.
+- A killed upload starts that file again from byte 0.
+- A restore needs the stored receipt. A lost receipt needs a new archive run.
+- A failed finalize stays in the job queue row and `finalize.json`. The server record does not
+  show it.
+- The database backup crate is not in the workspace.

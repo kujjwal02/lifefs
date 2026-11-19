@@ -1,0 +1,25 @@
+model {
+  extend lifefs {
+    media-archive = module 'media-archive' {
+      #crate
+      technology 'Rust, reqwest, Google Drive API'
+      description 'The Google Drive copy of a finalized call folder. archive_call hashes each local file against the manifest, finds or creates the call folder under the Drive root folder, sends each file through a resumable session in 8 MiB chunks, then reads the size and SHA-256 back from Drive and compares them. A file Drive already holds with the right content is not sent again. The ArchiveReceipt it returns is the only proof of a verified archive. restore_call downloads each receipt file, checks size and SHA-256, then renames it into place. The crate asks for the drive.file scope and never deletes or replaces a local media file.'
+      summary 'Drive upload, verify, restore'
+      metadata { cargo 'lifefs-media-archive' }
+    }
+  }
+
+  lifefs.check -> lifefs.media-archive 'clippy, cargo deny' { #runtime }
+  lifefs.media-archive -> lifefs.core 'MediaManifest, MediaFile'
+  lifefs.media-archive -> lifefs.source-google-calendar 'OAuthClient for the Google access token'
+  lifefs.media-archive -> lifefs.source-sdk 'secret values for the refresh token'
+}
+
+views {
+  view media-archive of lifefs.media-archive {
+    title 'media-archive'
+    description 'The Drive archive, the Google sign-in code it reuses and the job host that calls it.'
+    include *, lifefs.core, lifefs.source-google-calendar, lifefs.source-sdk, lifefs.desktop-jobs
+    autoLayout LeftRight
+  }
+}

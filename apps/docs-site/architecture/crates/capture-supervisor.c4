@@ -14,6 +14,7 @@ model {
   lifefs.capture-supervisor -> lifefs.core 'CallKey, CallAudioLine, SourceKind'
   lifefs.capture-supervisor -> lifefs.outbox 'enqueues capture_started and capture_ended'
   lifefs.capture-supervisor -> lifefs.stem-writer 'next segment number, folder repair, segment events'
+  lifefs.capture-supervisor -> lifefs.video-capture 'window hint, next video segment number'
   lifefs.capture-supervisor -> lifefs.capture 'spawns lifefs-capture record, one process per segment' { #runtime }
   lifefs.capture-supervisor -> lifefs.call-audio 'produces capture lines for' { #runtime }
 }
