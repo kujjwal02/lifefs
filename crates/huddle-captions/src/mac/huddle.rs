@@ -45,6 +45,7 @@ impl Huddle {
         window: &Element,
         window_title: WindowTitle,
         profile: Option<Rc<LayoutProfile>>,
+        capture: Capture,
     ) -> Self {
         let moment = Moment::now();
         let channel = window_title.channel.clone();
@@ -65,6 +66,7 @@ impl Huddle {
             slack.version.clone(),
             profile,
             window_title,
+            capture,
         );
         Self {
             channel,

@@ -165,7 +165,10 @@ fn spawn_reader(
         },
         move || reader.settings(),
         resume,
-        lines::OutboxLines(outbox),
+        lines::OutboxLines {
+            outbox,
+            switches: Arc::clone(&control.switches),
+        },
         move |notice| {
             // The receiver closes only when the app quits.
             if let Some(message) = reader_message(notice) {

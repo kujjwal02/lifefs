@@ -121,8 +121,9 @@ impl HuddleTracker {
         slack_version: String,
         profile: Option<Rc<LayoutProfile>>,
         window_title: WindowTitle,
+        capture: Capture,
     ) -> Self {
-        let mut buffer = LineBuffer::default();
+        let mut buffer = LineBuffer::new(capture);
         if !is_resumed {
             buffer.append(HuddleLine::Started {
                 schema: huddle_line::SCHEMA,
