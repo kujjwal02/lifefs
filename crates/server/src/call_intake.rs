@@ -3,7 +3,7 @@
 
 use jiff::Timestamp;
 use lifefs_core::{CallLine, CallSignal, ClosedSet, SourceEndReason, SourceKind};
-use lifefs_source_meet::{CallEvent as MeetEvent, EndReason};
+use lifefs_source_meet::{CallEvent as MeetEvent, EndReason, clean_title};
 use lifefs_source_slack_huddle::{Channel, HuddleLine, UNNAMED_HUDDLE_TITLE};
 use lifefs_store::CallIntake;
 
@@ -58,12 +58,17 @@ fn meet_intake(observation: &NewObservation) -> IntakeLine {
             (
                 CallLine::Opened {
                     meeting_key: meeting_code,
-                    title,
+                    title: title.as_deref().and_then(clean_title),
                 },
                 content,
             )
         }
-        MeetEvent::Titled { title, .. } => (CallLine::Titled { title }, LineContent::Content),
+        // The call row takes the title the note shows. A title that is only the meeting code
+        // names nothing, so it moves nothing.
+        MeetEvent::Titled { title, .. } => (
+            clean_title(&title).map_or(CallLine::Unrecognised, |title| CallLine::Titled { title }),
+            LineContent::Content,
+        ),
         MeetEvent::Caption { .. } => (CallLine::Heard(CallSignal::Caption), LineContent::Content),
         MeetEvent::Chat { .. } => (CallLine::Heard(CallSignal::Chat), LineContent::Content),
         MeetEvent::Roster { .. } => (CallLine::Heard(CallSignal::Roster), LineContent::Content),

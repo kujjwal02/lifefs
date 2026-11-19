@@ -42,7 +42,11 @@ export type SessionInput =
   | { readonly kind: "desktop_paused"; readonly sessionId: string }
   | { readonly kind: "desktop_resumed"; readonly sessionId: string }
   | { readonly kind: "resume_recording"; readonly tabId: number }
-  | { readonly kind: "title_delivered"; readonly sessionId: string };
+  | {
+      readonly kind: "title_delivered";
+      readonly sessionId: string;
+      readonly verdict: "acked" | "refused";
+    };
 
 export interface Decision {
   /** The input book itself when nothing changed, so the caller skips the write. */
@@ -212,7 +216,7 @@ function apply(outcome: Outcome, input: SessionInput, nowMs: number): void {
       onResumeRecording(outcome, input.tabId, nowMs);
       return;
     case "title_delivered":
-      onTitleDelivered(outcome, input.sessionId);
+      onTitleDelivered(outcome, input.sessionId, input.verdict);
       return;
   }
 }

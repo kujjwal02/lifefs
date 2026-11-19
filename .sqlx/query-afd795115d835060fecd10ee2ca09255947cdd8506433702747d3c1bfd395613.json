@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE calls SET title = $2, title_at = $3, updated_at = now()\n         WHERE id = $1 AND (title_at IS NULL OR title_at <= $3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "afd795115d835060fecd10ee2ca09255947cdd8506433702747d3c1bfd395613"
+}

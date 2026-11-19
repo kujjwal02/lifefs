@@ -48,7 +48,10 @@ line with the real `window_title`, `channel` and `workspace`. A huddle that star
 puts them on `started` and sends no `titled` line. The app's outbox adapter is a second gate: the
 emitter asks it before it numbers a line, and it drops any content line while the `slack-huddle`
 source is paused, so a dropped line leaves no gap in the seq. If it drops a `titled` line, the
-emitter keeps it and sends it first at the resume.
+emitter keeps it and sends it first at the resume. A huddle that ends with the pause still on drops
+it (decision 54), also when a refused upload keeps the ended huddle's last lines for a retry. While
+the title waits, the watcher re-reads the window title on each walk, so the `titled` line names
+the huddle as it is at the resume: a DM huddle's title changes as people join.
 
 ## The huddle lifecycle
 
@@ -70,12 +73,15 @@ follows one huddle.
 The reader keeps no state in statics. After each batch the outbox accepts, it reports
 `Notice::StateAdvanced(ReaderState)`: the huddle id, `channel_key` (an HMAC-SHA256 of the channel
 under a random secret that stays on the Mac, so the cursor holds no name and no hash to test names
-against), the last seq, a hash of the last line Slack can show again (never a heartbeat) and the
+against), the last seq, a hash of the last line Slack can show again (a row, overlay, tile or
+tile gone) and the
 time it was last seen. The app stores that value and passes it to `spawn` after a restart.
 
 On a restart the reader waits up to 60 s for a huddle window in the same channel. When it finds one
 it keeps the huddle id, continues at `last_seq + 1`, sends no new `started` line and skips the lines
-up to the stored hash, which Slack still shows. A row that grew while the app was down does not
+Slack shows again up to the stored hash. Lines the new run makes itself, such as its `titled`,
+health and press lines, are never skipped, since a `health` line can hash the same as one from the
+earlier run. A row that grew while the app was down does not
 match the hash, so the reader sends the rows again. The upload is at least once, and the parser
 takes the last text of a row. When no window shows in 60 s, or another channel's huddle starts, the
 reader sends an `ended` line for the old huddle at its last-seen time.

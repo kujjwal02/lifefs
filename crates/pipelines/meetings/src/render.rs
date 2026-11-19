@@ -11,7 +11,7 @@ use lifefs_core::{FailureKind, InputRevision, MeetingId, PipelineVersion, StepFa
 use lifefs_extraction::StoredOutcome;
 use lifefs_projector::{
     EditPolicy, Extraction, NoteModel, NoteOwnership, NotePlan, OwnershipUpdate, ProjectorError,
-    TranscriptionSource, WriteOutcome, WriteScope, plan_note,
+    TitleSource, TranscriptionSource, WriteOutcome, WriteScope, plan_note,
 };
 use lifefs_settings::Settings;
 use lifefs_store::{NewNoteWrite, NoteStatus, NoteWriteOutcome, Store};
@@ -73,6 +73,7 @@ pub(crate) async fn run<L: LeaseCheck>(
             meeting,
             input_revision: revision,
             note_path,
+            note_path_title_source: note_model::title_source_to_store(on_disk.title_source),
             note_sha256: on_disk.note_sha256,
             section_sha256s: on_disk.section_sha256s,
             status,
@@ -93,6 +94,7 @@ pub(crate) async fn run<L: LeaseCheck>(
 
 struct NoteOnDisk {
     outcome: NoteWriteOutcome,
+    title_source: TitleSource,
     bytes_written: u64,
     note_sha256: String,
     section_sha256s: BTreeMap<String, String>,
@@ -130,6 +132,7 @@ fn commit(plan: NotePlan) -> Result<NoteOnDisk, StepFault> {
     };
     Ok(NoteOnDisk {
         outcome,
+        title_source: projection.note_path_title_source,
         bytes_written,
         note_sha256,
         section_sha256s,
@@ -166,6 +169,7 @@ async fn note(
     Ok(NoteModel {
         meeting_id: meeting,
         legacy_meeting_id: None,
+        title_source: note_model::title_source(&kept.transcript),
         transcript: kept.transcript,
         calendar_match: note_model::calendar_match(calendar),
         extraction,
@@ -199,6 +203,7 @@ async fn ownership(
     };
     Ok(NoteOwnership {
         note_path: Some(PathBuf::from(stored.note_path)),
+        note_path_title_source: note_model::stored_title_source(stored.note_path_title_source),
         known_note_sha256s: stored
             .known_note_sha256s
             .into_iter()

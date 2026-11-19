@@ -42,6 +42,32 @@ pub(crate) fn write(
     sync_folder(note_folder).map_err(write_error)
 }
 
+/// Renames the note at `from` to `to` and syncs both folders, so the note is under exactly one
+/// name at every moment. A file at `to` is never replaced: it is not this note.
+pub(crate) fn move_note(from: &Path, to: &Path) -> Result<(), ProjectorError> {
+    let write_error = |source| ProjectorError::WriteNote {
+        path: to.to_path_buf(),
+        source,
+    };
+    if to.exists() {
+        return Err(write_error(std::io::Error::from(
+            std::io::ErrorKind::AlreadyExists,
+        )));
+    }
+    let to_folder = to
+        .parent()
+        .ok_or_else(|| write_error(std::io::Error::other("note path has no folder")))?;
+    create_folder_durably(to_folder).map_err(write_error)?;
+    std::fs::rename(from, to).map_err(write_error)?;
+    sync_folder(to_folder).map_err(write_error)?;
+    match from.parent() {
+        Some(from_folder) if from_folder != to_folder => {
+            sync_folder(from_folder).map_err(write_error)
+        }
+        Some(_) | None => Ok(()),
+    }
+}
+
 // A new month folder survives power loss only once its parent's entry is on disk too.
 fn create_folder_durably(folder: &Path) -> std::io::Result<()> {
     let missing: Vec<&Path> = folder

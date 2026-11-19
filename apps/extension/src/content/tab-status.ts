@@ -2,6 +2,7 @@
 import type { CaptionStatus, TabStatus } from "../shared/tab-messages";
 import { CAPTION_PRESSES, type CaptionSourceState, pressCount } from "./caption-source";
 import type { CallTracker } from "./call-tracker";
+import { liveTitle } from "./tab-session";
 
 function captionStatus(source: CaptionSourceState): CaptionStatus {
   switch (source.source) {
@@ -29,7 +30,7 @@ export function tabStatus(tracker: CallTracker): TabStatus {
     kind: "in_call",
     session_id: stored.session_id,
     meeting_code: stored.meeting_code,
-    title: stored.title,
+    title: liveTitle(stored),
     started_ms: stored.started_ms,
     capture: tracker.recording,
     captions: captionStatus(source),

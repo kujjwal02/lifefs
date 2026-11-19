@@ -77,13 +77,16 @@ async fn existing(
     Ok(MeetingId::from_uuid(id))
 }
 
+/// Indexes the meeting's title for search, or replaces its entry when the title changed.
 pub(crate) async fn index_title(
     connection: &mut PgConnection,
     id: Uuid,
     title: &str,
 ) -> Result<()> {
     sqlx::query!(
-        "INSERT INTO search_documents (field, meeting_id, body) VALUES ('title', $1, $2)",
+        "INSERT INTO search_documents (field, meeting_id, body) VALUES ('title', $1, $2)
+         ON CONFLICT (meeting_id) DO UPDATE SET body = EXCLUDED.body
+         WHERE search_documents.body IS DISTINCT FROM EXCLUDED.body",
         id,
         title,
     )

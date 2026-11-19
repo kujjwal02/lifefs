@@ -40,12 +40,16 @@ stopped it or paused Meet. The server ends a call that got no line for the idle 
 heartbeat keeps a silent, stopped or paused meeting open.
 
 The host stores a paused call's start with no title, since a calendar title can name people, and
-it cannot tell the tab. So each session owes its title: the worker's book holds `owed` or
-`delivered` per session, and the tab sends the meeting's title as a `titled` event when the call
-starts and at every entry to capturing (a resume after a pause or a Stop, a reloaded page) while
-it reads `owed`. The worker marks it `delivered` when the app acks a `titled` event. A `titled`
-the paused host refuses leaves it owed. The server sets the call's title and the transcript's
-title from it.
+it cannot tell the tab. So each session owes its title: the worker's book holds `owed`, `refused`
+or `delivered` per session, and the tab sends the meeting's title as a `titled` event when the call
+starts and at every entry to capturing (a resume after a pause or a Stop, a reloaded page) until
+it reads `delivered`. The host's answer to the `titled` event settles it, not a pause edge the
+worker may miss: an ack marks it `delivered`, and a refusal with reason `paused` marks it
+`refused`. The host's next `recording` then tells a capturing session "capturing" again, and the
+tab sends the title once more. This covers a call that starts paused and resumes before the
+host's first status relay, so the worker never saw it paused. Any other refusal leaves it `owed`
+with no resend, since the same event would be refused again. The server sets the call's title and
+the transcript's title from it.
 
 The tab ends a call `left` only after it saw a click on Meet's Leave button, the call controls
 vanished within 5 s of that click, and they stayed gone for 3 s. A click that did not leave (a

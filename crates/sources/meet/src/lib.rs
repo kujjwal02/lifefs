@@ -11,7 +11,9 @@ use lifefs_core::{Platform, SpeakerNaming, Transcript, TranscriptOrigin};
 pub use event::{
     CallEvent, CallPlatform, EndReason, HealthSource, MeetLine, ReadSource, RosterParticipant,
 };
-pub use summary::{CallStart, CallSummary, CaptionRefusal, caption_refusal, summarize};
+pub use summary::{
+    CallStart, CallSummary, CaptionRefusal, caption_refusal, clean_title, summarize,
+};
 
 /// A body that is not a Meet line, or a call with nothing to date it by.
 #[derive(Debug, thiserror::Error)]

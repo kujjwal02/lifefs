@@ -26,7 +26,7 @@ pub use error::ProjectorError;
 pub use model::{
     ActionItem, CalendarEvent, CalendarMatch, CaptionFix, Citation, Commitment, CommitmentStrength,
     Decision, ExtractedNotes, Extraction, FallbackReason, NoteModel, OpenQuestion, RecordingLinks,
-    RecordingPart, TranscriptionSource, VideoLink,
+    RecordingPart, TitleSource, TranscriptionSource, VideoLink,
 };
 pub use ownership::{EditPolicy, NoteOwnership, OwnershipUpdate, SectionName, WriteScope};
 pub use render::render_note;
