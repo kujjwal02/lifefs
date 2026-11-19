@@ -11,6 +11,7 @@ use anyhow::Context as _;
 use jiff::Timestamp;
 use lifefs_core::SourceKind;
 use lifefs_native_host::frames::{FrameFlow, read_frame, write_frame};
+use lifefs_native_host::message::PROTOCOL_VERSION;
 use lifefs_native_host::{HostError, serve};
 use lifefs_outbox::Outbox;
 use reqwest::Method;
@@ -151,6 +152,14 @@ async fn through_host(
     events: &[Value],
 ) -> anyhow::Result<Vec<Reply>> {
     let mut input = Vec::new();
+    // The host stores events only from a port that said hello, as the extension's worker does.
+    let hello =
+        json!({"type": "hello", "protocol": PROTOCOL_VERSION, "extension_version": "live-kit"});
+    write_frame(
+        &mut input,
+        FrameFlow::FromExtension,
+        hello.to_string().as_bytes(),
+    )?;
     for (seq, event) in (first_seq..).zip(events) {
         let frame = json!({"type": "event", "seq": seq, "session_id": session, "event": event});
         write_frame(
