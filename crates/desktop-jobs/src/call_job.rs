@@ -14,11 +14,12 @@ use lifefs_outbox::Outbox;
 use lifefs_stt::DeepgramProxy;
 use lifefs_stt_local::Parakeet;
 
-use crate::archive_step::{MediaArchive, archive_finalized_call};
+use crate::archive_step::archive_finalized_call;
 use crate::diarize_step::diarize_call;
+use crate::drive_grant::DriveGrantClient;
 use crate::error::DesktopJobError;
 use crate::finalize_step::finalize_call;
-use crate::queue::ClaimedJob;
+use crate::queue::{ClaimedJob, DesktopJobQueue};
 use crate::stems::capture_span;
 use crate::transcribe::run_call_media;
 
@@ -34,7 +35,8 @@ pub fn run_call_job(
     deepgram: &DeepgramProxy,
     outbox: &Outbox,
     speaker_models: &Path,
-    archive: &MediaArchive,
+    drive_grants: &DriveGrantClient,
+    queue: &DesktopJobQueue,
 ) -> Result<(), DesktopJobError> {
     // Every later line's id holds the capture's end time, so a folder with no stamped audio
     // has no line to write.
@@ -45,5 +47,5 @@ pub fn run_call_job(
     transcribed?;
     let manifest = finalized?;
     diarized?;
-    archive_finalized_call(job, &manifest, archive, outbox, &capture)
+    archive_finalized_call(job, &manifest, drive_grants, queue, outbox, &capture)
 }

@@ -50,6 +50,15 @@ pub enum DesktopJobError {
     TooManySpeakers { folder: PathBuf },
     #[error("could not archive the call's media: {0}")]
     Archive(#[from] lifefs_media_archive::ArchiveError),
+    /// The server gave no Drive token for a reason that may pass: it is down, or the device
+    /// token was replaced.
+    #[error("could not get a Drive token from the server: {detail}")]
+    DriveGrant { detail: String },
+    /// The archive setting is on and the owner has not given Drive access.
+    #[error("the archive needs a Google sign-in with Drive access: {reason}")]
+    DriveNeedsConsent {
+        reason: crate::drive_grant::DriveConsentProblem,
+    },
     #[error("could not start the archive's async runtime: {0}")]
     ArchiveRuntime(#[source] std::io::Error),
     #[error("the server URL {raw:?} is not a URL: {source}")]
