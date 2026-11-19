@@ -12,6 +12,8 @@ use reqwest::StatusCode;
 use serde::Deserialize;
 use url::Url;
 
+use lifefs_outbox::RowFault;
+
 use crate::device_token::{DeviceToken, TokenFile};
 
 mod recent_calls;
@@ -131,30 +133,24 @@ pub enum UploadOutcome {
     /// Inserted, or the same bytes were already stored.
     Stored,
     /// Refused for good: sending again cannot help.
-    Refused(Refusal),
+    Refused(RowFault),
 }
 
-/// Why the server refused a row for good: the row is malformed, and the same bytes will always
-/// get the same answer.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Refusal {
-    /// 409: other bytes are stored under the key.
-    Conflict,
-    /// 400 or 422: the key or body is invalid.
-    Invalid,
-    /// 413: the body is over the server's limit.
-    TooLarge,
+/// The error body of the server's `ApiError`. Only the code is read: the message is for people and
+/// never reaches a log.
+#[derive(Deserialize)]
+struct ErrorReply {
+    code: ReplyCode,
 }
 
-impl Refusal {
-    #[must_use]
-    pub const fn code(self) -> &'static str {
-        match self {
-            Self::Conflict => "conflict",
-            Self::Invalid => "invalid",
-            Self::TooLarge => "too_large",
-        }
-    }
+/// The server's `ErrorCode` values this client tells apart. Any other code lands in `Other`.
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum ReplyCode {
+    /// The path, query or body does not parse or fails validation (HTTP 422).
+    InvalidParams,
+    #[serde(other)]
+    Other,
 }
 
 #[derive(serde::Serialize)]
@@ -329,14 +325,14 @@ impl ServerClient {
         // `RawValue` sends the payload bytes as stored, so a retry is byte-identical.
         // A payload that is not JSON never will be; it is refused here like a 422.
         let Ok(payload) = serde_json::value::RawValue::from_string(upload.body.clone()) else {
-            return Ok(UploadOutcome::Refused(Refusal::Invalid));
+            return Ok(UploadOutcome::Refused(RowFault::Invalid));
         };
         let Ok(body) = serde_json::to_string(&ObservationBody {
             stream_key: &upload.stream_key,
             observed_at: upload.observed_at,
             payload: &payload,
         }) else {
-            return Ok(UploadOutcome::Refused(Refusal::Invalid));
+            return Ok(UploadOutcome::Refused(RowFault::Invalid));
         };
         let token = self.require_token()?;
         let request = self
@@ -348,11 +344,18 @@ impl ServerClient {
         let response = request.send().await.map_err(ServerError::Transport)?;
         match response.status() {
             StatusCode::OK | StatusCode::CREATED => Ok(UploadOutcome::Stored),
-            StatusCode::CONFLICT => Ok(UploadOutcome::Refused(Refusal::Conflict)),
-            StatusCode::BAD_REQUEST | StatusCode::UNPROCESSABLE_ENTITY => {
-                Ok(UploadOutcome::Refused(Refusal::Invalid))
+            StatusCode::CONFLICT => Ok(UploadOutcome::Refused(RowFault::Conflict)),
+            StatusCode::PAYLOAD_TOO_LARGE => Ok(UploadOutcome::Refused(RowFault::TooLarge)),
+            // Only the server's own body says the row is invalid. A 422 or 400 from a proxy or
+            // another service is a setup fault, which pauses the drainer and keeps every row.
+            StatusCode::UNPROCESSABLE_ENTITY => {
+                match response.json::<ErrorReply>().await.map(|reply| reply.code) {
+                    Ok(ReplyCode::InvalidParams) => Ok(UploadOutcome::Refused(RowFault::Invalid)),
+                    Ok(ReplyCode::Other) | Err(_) => {
+                        Err(status_error(StatusCode::UNPROCESSABLE_ENTITY))
+                    }
+                }
             }
-            StatusCode::PAYLOAD_TOO_LARGE => Ok(UploadOutcome::Refused(Refusal::TooLarge)),
             status => Err(status_error(status)),
         }
     }

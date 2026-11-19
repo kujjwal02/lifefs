@@ -27,6 +27,12 @@ export const appMessageSchema = z.discriminatedUnion("type", [
     seq: z.number(),
     reason: z.string(),
   }),
+  // The host refused this extension's protocol version and ends the port.
+  z.object({
+    type: z.literal("protocol_mismatch"),
+    host_protocol: z.number(),
+    app_version: z.string(),
+  }),
   z.object({ type: z.literal("pong") }),
   z.object({ type: z.literal("settings"), settings: appSettingsSchema }),
   z.object({ type: z.literal("debug_mode"), until: z.string().nullable() }),
@@ -58,5 +64,11 @@ export const linkStatusSchema = z.discriminatedUnion("kind", [
     last_ack_ms: z.number(),
   }),
   z.object({ kind: z.literal("not_reachable"), since_ms: z.number() }),
+  /** The app and the extension speak other protocol versions, so neither sends the other a frame. */
+  z.object({
+    kind: z.literal("protocol_mismatch"),
+    host_protocol: z.number(),
+    extension_protocol: z.number(),
+  }),
 ]);
 export type LinkStatus = z.infer<typeof linkStatusSchema>;

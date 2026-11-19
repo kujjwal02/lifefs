@@ -29,6 +29,13 @@ export function lookOf(book: SessionBook, tabId: number, link: LinkStatus | unde
   if (link?.kind === "not_reachable") {
     return { icon: "off", badge: "OFF", title: "lifefs desktop app is not reachable" };
   }
+  if (link?.kind === "protocol_mismatch") {
+    return {
+      icon: "off",
+      badge: "OFF",
+      title: "lifefs desktop app and extension are on different versions",
+    };
+  }
   const held = sessionOfTab(book, tabId);
   if (!held) return { icon: "idle", badge: "", title: "lifefs: no call in this tab" };
   const session = held[1];

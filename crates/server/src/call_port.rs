@@ -83,7 +83,7 @@ pub trait CallStore: Send + Sync + 'static {
         version: &PipelineVersion,
     ) -> Result<CallRecord, CallStoreError>;
 
-    /// Ends open calls idle for `IDLE_CALL_END` while the intake was open that long too.
+    /// Ends open calls idle for the configured idle timeout while the intake was open that long too.
     async fn end_idle_calls(
         &self,
         version: &PipelineVersion,

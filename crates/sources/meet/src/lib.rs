@@ -88,13 +88,26 @@ fn nest_under_kind(event: serde_json::Value) -> Result<serde_json::Value, (Strin
     })
 }
 
-/// Parses the bodies of one call into a transcript.
+/// A call's transcript and how many stored bodies the parser could not read.
+#[derive(Debug)]
+pub struct ParsedCall {
+    pub transcript: Transcript,
+    /// Bodies skipped as unreadable. The host stores a body it could not parse as raw, so one
+    /// bad body must not stop the readable captions from becoming a transcript.
+    pub unreadable_bodies: usize,
+}
+
+/// Parses the bodies of one call into a transcript. An unreadable body is skipped and counted.
 ///
 /// # Errors
 ///
-/// Returns [`ParseError`] for a bad body or a call with no events.
-pub fn parse<B: AsRef<[u8]>>(bodies: &[B]) -> Result<Transcript, ParseError> {
-    let lines = read_lines(bodies)?;
+/// Returns [`ParseError::NoEvents`] when no body is readable or none dates the call.
+pub fn parse<B: AsRef<[u8]>>(bodies: &[B]) -> Result<ParsedCall, ParseError> {
+    let lines: Vec<MeetLine> = bodies
+        .iter()
+        .filter_map(|body| read_line(body.as_ref()).ok())
+        .collect();
+    let unreadable_bodies = bodies.len() - lines.len();
     let summary = summarize(&lines);
     let Some(started_at) = summary.started_at else {
         return Err(ParseError::NoEvents);
@@ -106,7 +119,7 @@ pub fn parse<B: AsRef<[u8]>>(bodies: &[B]) -> Result<Transcript, ParseError> {
 
     let collected = collect::collect(&lines);
     let my_speaker = collect::my_speaker(&collected.captions, &collected.attendees);
-    Ok(Transcript {
+    let transcript = Transcript {
         source: TranscriptOrigin::MeetExtension,
         started_at,
         ended_at,
@@ -119,5 +132,9 @@ pub fn parse<B: AsRef<[u8]>>(bodies: &[B]) -> Result<Transcript, ParseError> {
         segments: collect::segments(collected.captions, started_at),
         chat_messages: collected.chat_messages,
         slack_huddle: None,
+    };
+    Ok(ParsedCall {
+        transcript,
+        unreadable_bodies,
     })
 }

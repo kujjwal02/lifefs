@@ -1,7 +1,8 @@
 //! The lines and sessions of a call: which call each stored line belongs to, which call a
 //! session's next line goes to, and whether the session's source still holds the call.
 
-use lifefs_core::{CallId, CallLine, ClosedSet, IDLE_CALL_END, ObservationId, SourceKind};
+use jiff::SignedDuration;
+use lifefs_core::{CallId, CallLine, ClosedSet, ObservationId, SourceKind};
 use sqlx::PgConnection;
 
 use crate::Result;
@@ -93,15 +94,16 @@ pub(super) async fn relink(
     Ok(())
 }
 
-/// Whether another session of `call` is attached and sent a line within `IDLE_CALL_END`, such
+/// Whether another session of `call` is attached and sent a line within `idle_timeout`, such
 /// as a second tab on the same meeting. A heartbeat each minute keeps a live tab in this set.
 pub(super) async fn has_other_live_session(
     connection: &mut PgConnection,
     call: CallId,
     source: SourceKind,
     stream_key: &str,
+    idle_timeout: SignedDuration,
 ) -> Result<bool> {
-    let idle_secs = IDLE_CALL_END.as_secs_f64();
+    let idle_secs = idle_timeout.as_secs_f64();
     let is_held = sqlx::query_scalar!(
         r#"SELECT EXISTS (
              SELECT 1 FROM call_sessions s

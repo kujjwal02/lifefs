@@ -57,6 +57,11 @@ on the next welcome the worker sends every unacked entry again. The host stores 
 The native link is its own union, `closed`, `connecting`, `welcomed` or `retry_wait`, with a
 pure step. Retries back off from 1 s to 60 s.
 
+The protocol version in `hello` must equal the host's. A host on another version is refused: the
+worker closes the port before it sends an event, stores the link as `protocol_mismatch`, and the
+popup shows "Update needed" and the toolbar icon shows OFF. Lines stay queued. The worker retries
+on the same backoff, so updating the app needs no Chrome restart.
+
 ## Stop and resume
 
 Stop marks the session stopped and tells the tab, which drops captions and chat until Resume.

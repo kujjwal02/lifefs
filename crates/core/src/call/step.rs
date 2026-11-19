@@ -4,8 +4,7 @@ use jiff::Timestamp;
 
 use super::table::is_legal;
 use super::{
-    CallEndReason, CallEvent, CallEventKind, CallSignal, CallState, IDLE_CALL_END, LineIntake,
-    REJOIN_WINDOW,
+    CallEndReason, CallEvent, CallEventKind, CallLimits, CallSignal, CallState, LineIntake,
 };
 use crate::Call;
 
@@ -46,23 +45,27 @@ pub enum CallRejection {
 /// # Errors
 /// Returns [`CallTransitionError`] when the move is missing from
 /// [`CALL_TRANSITIONS`](super::CALL_TRANSITIONS), an idle check comes while the call's
-/// [`LineIntake`] is interrupted or before [`IDLE_CALL_END`] has passed since the newest line or
+/// [`LineIntake`] is interrupted or before [`CallLimits::idle_timeout`] has passed since the newest line or
 /// since the intake opened, or a
-/// rejoin comes after [`REJOIN_WINDOW`] or after a `user_stopped` end.
-pub fn step(current: &Call, event: &CallEvent) -> Result<Call, CallTransitionError> {
+/// rejoin comes after [`CallLimits::rejoin_window`] or after a `user_stopped` end.
+pub fn step(
+    current: &Call,
+    event: &CallEvent,
+    limits: CallLimits,
+) -> Result<Call, CallTransitionError> {
     let refuse = |reason| CallTransitionError {
         from: current.kind(),
         event: event.kind(),
         reason,
     };
-    let next = propose(current, event).map_err(refuse)?;
+    let next = propose(current, event, limits).map_err(refuse)?;
     if !is_legal(current.kind(), event.kind(), next.kind()) {
         return Err(refuse(CallRejection::NotInTable));
     }
     Ok(next)
 }
 
-fn propose(current: &Call, event: &CallEvent) -> Result<Call, CallRejection> {
+fn propose(current: &Call, event: &CallEvent, limits: CallLimits) -> Result<Call, CallRejection> {
     match event {
         CallEvent::Heard { signal, at } => heard(current, *signal, *at),
         CallEvent::PauseRequested { at } => {
@@ -88,13 +91,15 @@ fn propose(current: &Call, event: &CallEvent) -> Result<Call, CallRejection> {
             let last_heard_at = open_last_heard(current)?;
             match intake {
                 LineIntake::Interrupted => return Err(CallRejection::IntakeInterrupted),
-                LineIntake::OpenSince { since } if at.duration_since(*since) < IDLE_CALL_END => {
+                LineIntake::OpenSince { since }
+                    if at.duration_since(*since) < limits.idle_timeout() =>
+                {
                     return Err(CallRejection::IntakeRecentlyOpened);
                 }
                 LineIntake::OpenSince { .. } => {}
             }
-            let is_heard_recently = at.duration_since(last_heard_at) < IDLE_CALL_END;
-            let is_received_recently = at.duration_since(*last_received_at) < IDLE_CALL_END;
+            let is_heard_recently = at.duration_since(last_heard_at) < limits.idle_timeout();
+            let is_received_recently = at.duration_since(*last_received_at) < limits.idle_timeout();
             if is_heard_recently || is_received_recently {
                 return Err(CallRejection::NotIdleYet);
             }
@@ -108,7 +113,7 @@ fn propose(current: &Call, event: &CallEvent) -> Result<Call, CallRejection> {
             if *reason == CallEndReason::UserStopped {
                 return Err(CallRejection::StoppedByUser);
             }
-            if at.duration_since(*ended_at) > REJOIN_WINDOW {
+            if at.duration_since(*ended_at) > limits.rejoin_window() {
                 return Err(CallRejection::RejoinWindowClosed);
             }
             Ok(Call::detected(*at))

@@ -11,8 +11,9 @@ use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{DefinedClass as _, MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
-    NSAppearanceCustomization as _, NSAppearanceNameVibrantDark, NSAppearanceNameVibrantLight,
-    NSStatusBarButton, NSStatusItem,
+    NSAppearanceCustomization as _, NSAppearanceNameAccessibilityHighContrastVibrantDark,
+    NSAppearanceNameAccessibilityHighContrastVibrantLight, NSAppearanceNameVibrantDark,
+    NSAppearanceNameVibrantLight, NSStatusBarButton, NSStatusItem,
 };
 use objc2_foundation::{
     NSDictionary, NSKeyValueChangeKey, NSKeyValueObservingOptions, NSObject,
@@ -73,15 +74,23 @@ define_class!(
 /// The shade, or `None` while the button draws in a plain window appearance. Until the status
 /// item is placed, `AppKit` alternates the button between the window's own `Aqua` or `DarkAqua`
 /// and the menu bar's `Vibrant` appearance, and the vibrant one still reads light while the
-/// window is dark. Only the vibrant names are the menu bar's, so only they are a shade.
+/// window is dark. Only the vibrant names and their Increase contrast variants
+/// are the menu bar's, so only they are a shade.
 fn shade_of(button: &NSStatusBarButton) -> Option<MenuBarShade> {
     // SAFETY: The names are AppKit constants, valid for the process's life.
-    let (vibrant_light, vibrant_dark) =
-        unsafe { (NSAppearanceNameVibrantLight, NSAppearanceNameVibrantDark) };
+    let (vibrant_light, vibrant_dark, contrast_vibrant_light, contrast_vibrant_dark) = unsafe {
+        (
+            NSAppearanceNameVibrantLight,
+            NSAppearanceNameVibrantDark,
+            NSAppearanceNameAccessibilityHighContrastVibrantLight,
+            NSAppearanceNameAccessibilityHighContrastVibrantDark,
+        )
+    };
     let name = button.effectiveAppearance().name();
-    if name.isEqualToString(vibrant_dark) {
+    // Increase contrast swaps the vibrant names for their high-contrast variants.
+    if name.isEqualToString(vibrant_dark) || name.isEqualToString(contrast_vibrant_dark) {
         Some(MenuBarShade::Dark)
-    } else if name.isEqualToString(vibrant_light) {
+    } else if name.isEqualToString(vibrant_light) || name.isEqualToString(contrast_vibrant_light) {
         Some(MenuBarShade::Light)
     } else {
         None

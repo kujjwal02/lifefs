@@ -3,8 +3,10 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-/// The extension's request for the desktop theme.
-pub const PROTOCOL_VERSION: u32 = 1;
+/// The port protocol both sides must share. The host and the extension refuse a peer on another
+/// version, because a frame one side sends (such as `stop_session`) is dropped as unknown by the
+/// other. Bump it with any change to a frame's meaning or to the set of frames.
+pub const PROTOCOL_VERSION: u32 = 2;
 
 /// A frame from the extension.
 #[derive(Deserialize, TS)]
@@ -103,6 +105,12 @@ pub enum HostMessage {
     CallStatus {
         session_id: String,
         state: CallStatusState,
+    },
+    /// The `hello` named another protocol version. The host ends the port after this frame, and
+    /// the extension shows the state instead of retrying as if the app were missing.
+    ProtocolMismatch {
+        host_protocol: u32,
+        app_version: &'static str,
     },
     /// The user pressed Stop on the call in the desktop. The extension applies its Stop for
     /// that session once per `request_id` and answers `stop_applied` each time, so a stop sent

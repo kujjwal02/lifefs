@@ -27,6 +27,7 @@ mod token;
 
 use std::time::Duration;
 
+use lifefs_core::CallLimits;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 
@@ -68,6 +69,7 @@ pub enum Recorded<T> {
 #[derive(Debug, Clone)]
 pub struct Store {
     pool: PgPool,
+    call_limits: CallLimits,
 }
 
 impl Store {
@@ -81,7 +83,18 @@ impl Store {
             .acquire_timeout(ACQUIRE_TIMEOUT)
             .connect(database_url)
             .await?;
-        Ok(Self { pool })
+        Ok(Self {
+            pool,
+            call_limits: CallLimits::default(),
+        })
+    }
+
+    /// Sets the idle and rejoin limits the call book gives `step`. The server passes its config
+    /// here once at start; a store left alone uses [`CallLimits::default`].
+    #[must_use]
+    pub fn with_call_limits(mut self, call_limits: CallLimits) -> Self {
+        self.call_limits = call_limits;
+        self
     }
 
     /// Applies every migration in `crates/store/migrations` that the database lacks.

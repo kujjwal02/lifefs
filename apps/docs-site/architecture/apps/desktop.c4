@@ -32,7 +32,7 @@ model {
       }
       outbox-drain = module 'Outbox drainer' {
         technology 'Rust, reqwest'
-        description 'Sends due outbox rows to the server. 400, 409, 413 and 422 reject the row for good. 401, 403 and 404 pause the drainer with every row pending until the user fixes the setup. Any other failure asks GET /health: a server that is down backs the drainer off from 1 s to 60 s; a row that fails on a working server waits with the rest of its session, 1 s doubling to 5 min, while other sessions drain; the outbox owns that order and the tray shows the stuck calls. One enum with a pure step.'
+        description 'Sends due outbox rows to the server. 409, 413 and a 422 whose body code is invalid_params reject the row for good with a typed fault; a rejected row leaves its session order and stays in the outbox, and the tray lists the rejected rows by fault with a count. 401, 403 and any other 4xx pause the drainer with every row pending until the user fixes the setup. Any other failure asks GET /health: a server that is down backs the drainer off from 1 s to 60 s; a row that fails on a working server waits with the rest of its session, 1 s doubling to 5 min, while other sessions drain; the outbox owns that order and the tray shows the stuck calls. One enum with a pure step.'
         summary 'Uploads observations'
       }
       huddle-reader = module 'Huddle reader' {

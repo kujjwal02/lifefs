@@ -4,7 +4,7 @@
 
 use jiff::Timestamp;
 use lifefs_core::{
-    Call, CallEvent, CallId, CallTransitionError, ClosedSet, LineIntake, ObservationId,
+    Call, CallEvent, CallId, CallLimits, CallTransitionError, ClosedSet, LineIntake, ObservationId,
     PipelineVersion, SourceConnection, SourceKind, call::step,
 };
 use sqlx::PgConnection;
@@ -187,8 +187,9 @@ pub(crate) async fn apply(
     event: &CallEvent,
     observation: Option<ObservationId>,
     version: &PipelineVersion,
+    limits: CallLimits,
 ) -> Result<std::result::Result<Call, CallTransitionError>> {
-    let next = match step(current, event) {
+    let next = match step(current, event, limits) {
         Ok(next) => next,
         Err(refused) => return Ok(Err(refused)),
     };

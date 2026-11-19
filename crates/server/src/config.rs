@@ -15,11 +15,13 @@
 //!
 //! [calls]                       # optional
 //! idle_sweep_interval_ms = 30000
+//! idle_timeout_ms = 300000      # must be greater than idle_sweep_interval_ms
 //! ```
 
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
+use lifefs_core::CallLimits;
 use lifefs_settings::SecretKey;
 use serde::Deserialize;
 
@@ -28,6 +30,7 @@ const MAX_POLL_INTERVAL_MS: u64 = 60_000;
 const DEFAULT_IDLE_SWEEP_INTERVAL_MS: u64 = 30_000;
 const MIN_IDLE_SWEEP_INTERVAL_MS: u64 = 1_000;
 const MAX_IDLE_SWEEP_INTERVAL_MS: u64 = 300_000;
+const MAX_IDLE_TIMEOUT_MS: u32 = 3_600_000;
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -83,16 +86,28 @@ pub struct WorkerConfig {
 }
 
 #[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(default, deny_unknown_fields)]
 pub struct CallsConfig {
-    /// How often the sweeper looks for calls idle for 5 min. An idle end lands up to this late.
+    /// How often the sweeper looks for idle calls. An idle end lands up to this late.
     pub idle_sweep_interval_ms: u64,
+    /// How long a call gets no line, with its intake open, before it ends `idle`. The rejoin
+    /// window is twice this.
+    pub idle_timeout_ms: u32,
+}
+
+impl CallsConfig {
+    /// The limits `core::call::step` applies.
+    #[must_use]
+    pub fn limits(&self) -> CallLimits {
+        CallLimits::from_idle_timeout_ms(self.idle_timeout_ms)
+    }
 }
 
 impl Default for CallsConfig {
     fn default() -> Self {
         Self {
             idle_sweep_interval_ms: DEFAULT_IDLE_SWEEP_INTERVAL_MS,
+            idle_timeout_ms: CallLimits::DEFAULT_IDLE_TIMEOUT_MS,
         }
     }
 }
@@ -184,13 +199,34 @@ impl ServerConfig {
                 reason: format!("must be {MIN_POLL_INTERVAL_MS} to {MAX_POLL_INTERVAL_MS}"),
             });
         }
-        let sweep_ms = self.calls.idle_sweep_interval_ms;
+        self.calls.validate()
+    }
+}
+
+impl CallsConfig {
+    fn validate(&self) -> Result<(), ConfigError> {
+        let sweep_ms = self.idle_sweep_interval_ms;
         if !(MIN_IDLE_SWEEP_INTERVAL_MS..=MAX_IDLE_SWEEP_INTERVAL_MS).contains(&sweep_ms) {
             return Err(ConfigError::Invalid {
                 field: "calls.idle_sweep_interval_ms",
                 reason: format!(
                     "must be {MIN_IDLE_SWEEP_INTERVAL_MS} to {MAX_IDLE_SWEEP_INTERVAL_MS}"
                 ),
+            });
+        }
+        let timeout_ms = self.idle_timeout_ms;
+        if u64::from(timeout_ms) <= sweep_ms {
+            return Err(ConfigError::Invalid {
+                field: "calls.idle_timeout_ms",
+                reason: format!(
+                    "must be greater than calls.idle_sweep_interval_ms, got {timeout_ms} and {sweep_ms}"
+                ),
+            });
+        }
+        if timeout_ms > MAX_IDLE_TIMEOUT_MS {
+            return Err(ConfigError::Invalid {
+                field: "calls.idle_timeout_ms",
+                reason: format!("must be at most {MAX_IDLE_TIMEOUT_MS}"),
             });
         }
         Ok(())

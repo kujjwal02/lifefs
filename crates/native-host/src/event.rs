@@ -23,7 +23,9 @@ pub enum EventReading {
 /// What a paused Meet does with an event.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WhilePaused {
-    /// `call_started`: it carries no speech and gives the call its title and Meet code.
+    /// `call_started` and `call_ended`: they carry no speech. The start gives the call its title
+    /// and Meet code. The end must reach the server, or a meeting that ends during the pause
+    /// stays open and the next meeting with the same Meet code joins it.
     Stored,
     /// A caption, chat or roster line: the meeting's content, which a pause must not record.
     /// A tab that sends one after it confirmed the pause was resumed in its popup.
@@ -47,7 +49,7 @@ impl DecodedEvent {
             return WhilePaused::RefusedSignal;
         };
         match event {
-            CallEvent::CallStarted { .. } => WhilePaused::Stored,
+            CallEvent::CallStarted { .. } | CallEvent::CallEnded { .. } => WhilePaused::Stored,
             CallEvent::Caption { .. } | CallEvent::Chat { .. } | CallEvent::Roster { .. } => {
                 WhilePaused::RefusedSpeech
             }
@@ -55,7 +57,6 @@ impl DecodedEvent {
             | CallEvent::Heartbeat { .. }
             | CallEvent::RecordingStopped { .. }
             | CallEvent::RecordingResumed { .. }
-            | CallEvent::CallEnded { .. }
             | CallEvent::Unknown => WhilePaused::RefusedSignal,
         }
     }

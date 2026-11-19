@@ -24,16 +24,50 @@ pub use line::{CallLine, LineClass};
 pub use step::{CallRejection, CallTransitionError, step};
 pub use table::{CALL_TRANSITIONS, CallTransitionRule};
 
-/// A call whose newest line, by its own time and by the time the server received it, is this
-/// old ends with [`CallEndReason::Idle`]: the browser quit or crashed without a `call_ended`. A
-/// live Meet tab sends a heartbeat every minute, so a silent meeting stays open. The server must
-/// also have been able to store the call's lines for this long: quiet time starts when its
-/// [`LineIntake`] opened.
-pub const IDLE_CALL_END: SignedDuration = SignedDuration::from_mins(5);
+/// The two time limits `step` applies, passed in as input so the lifecycle stays pure. The server
+/// reads the idle limit from its config; the rejoin window follows from it.
+///
+/// A call whose newest line, by its own time and by the time the server received it, is
+/// [`idle_timeout`](Self::idle_timeout) old ends with [`CallEndReason::Idle`]: the browser quit
+/// or crashed without a `call_ended`. A live Meet tab sends a heartbeat every minute, so a silent
+/// meeting stays open. The server must also have been able to store the call's lines for this
+/// long: quiet time starts when its [`LineIntake`] opened.
+///
+/// A call that ended [`rejoin_window`](Self::rejoin_window) ago or less opens again on a rejoin
+/// or a late line and keeps its id. The window is twice the idle limit, so a rejoin stays
+/// possible for one full idle limit after the end whatever the limit is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CallLimits {
+    idle_timeout: SignedDuration,
+}
 
-/// A call that ended this long ago or less opens again on a rejoin or a late line and keeps its
-/// id.
-pub const REJOIN_WINDOW: SignedDuration = SignedDuration::from_mins(10);
+impl CallLimits {
+    /// The idle limit when the server config sets none: 5 min.
+    pub const DEFAULT_IDLE_TIMEOUT_MS: u32 = 300_000;
+
+    #[must_use]
+    pub fn from_idle_timeout_ms(idle_timeout_ms: u32) -> Self {
+        Self {
+            idle_timeout: SignedDuration::from_millis(i64::from(idle_timeout_ms)),
+        }
+    }
+
+    #[must_use]
+    pub fn idle_timeout(self) -> SignedDuration {
+        self.idle_timeout
+    }
+
+    #[must_use]
+    pub fn rejoin_window(self) -> SignedDuration {
+        self.idle_timeout * 2
+    }
+}
+
+impl Default for CallLimits {
+    fn default() -> Self {
+        Self::from_idle_timeout_ms(Self::DEFAULT_IDLE_TIMEOUT_MS)
+    }
+}
 
 /// Where a call is. Every change goes through [`step`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -45,7 +79,7 @@ pub enum Call {
     Recording { last_heard_at: Timestamp },
     /// The user paused it from the extension popup. Lines that still arrive are not expected.
     Paused { last_heard_at: Timestamp },
-    /// It ended. A rejoin within [`REJOIN_WINDOW`] of `ended_at` opens it again.
+    /// It ended. A rejoin within [`CallLimits::rejoin_window`] of `ended_at` opens it again.
     Ended {
         reason: CallEndReason,
         ended_at: Timestamp,
@@ -53,6 +87,17 @@ pub enum Call {
 }
 
 impl Call {
+    /// The newest line time the call heard, while it is open.
+    #[must_use]
+    pub fn last_heard_at(&self) -> Option<Timestamp> {
+        match self {
+            Call::Detected { last_heard_at }
+            | Call::Recording { last_heard_at }
+            | Call::Paused { last_heard_at } => Some(*last_heard_at),
+            Call::Ended { .. } => None,
+        }
+    }
+
     /// A call a source reported open at `at`.
     #[must_use]
     pub fn detected(at: Timestamp) -> Self {
@@ -101,7 +146,7 @@ pub enum CallEndReason {
     PageUnload,
     /// The huddle window closed, or the watcher stopped reading it.
     WindowClosed,
-    /// No line of any kind reached the call for [`IDLE_CALL_END`].
+    /// No line of any kind reached the call for [`CallLimits::idle_timeout`].
     Idle,
     /// The user pressed Stop on the tray's live call row.
     UserStopped,
