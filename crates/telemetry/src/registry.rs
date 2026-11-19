@@ -90,6 +90,7 @@ static FIELDS: &[FieldSpec] = &[
     field("http.route", FieldClass::Code, "Route template of a request, without ids"),
     field("huddle.health", FieldClass::Code, "How well the reader sees a huddle, such as healthy or degraded"),
     field("huddle.is_resumed", FieldClass::Code, "Whether a huddle continues one from the earlier run"),
+    field("huddle.last_seq", FieldClass::Count, "Seq of the last huddle line the outbox accepted"),
     field("input.revision", FieldClass::Id, "Input revision a pipeline run reads"),
     field("job.attempt", FieldClass::Count, "Attempt number of a job, from 1"),
     field("job.count", FieldClass::Count, "Jobs a deploy or a lease sweep moved"),
