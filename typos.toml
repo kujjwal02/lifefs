@@ -14,3 +14,10 @@ extend-exclude = [
 IST = "IST"
 trak = "trak"
 trun = "trun"
+# The upstream sherpa-onnx release is named `speaker-recongition-models`.
+recongition = "recongition"
+
+# cidre spells these two AVFoundation and VideoToolbox keys this way.
+[default.extend-identifiers]
+avarage_bit_rate = "avarage_bit_rate"
+encoder_propery_keys = "encoder_propery_keys"
