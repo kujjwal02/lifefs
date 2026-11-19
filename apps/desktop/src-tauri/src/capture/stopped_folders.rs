@@ -37,10 +37,7 @@ impl CaptureDriver {
         match self.job_queue.enqueue_call_media(&call_key, &folder) {
             Ok(()) => tracing::info!("queued a call's audio for transcription"),
             Err(error) => {
-                tracing::error!(
-                    exception.message = %error,
-                    "could not queue a call's audio for transcription; trying again"
-                );
+                log_refused_folder(&error);
                 self.unqueued_folders
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)
@@ -83,6 +80,13 @@ fn call_key_of_folder(folder_name: &str) -> Option<CallKey> {
         return None;
     }
     CallKey::parse(call_key).ok()
+}
+
+fn log_refused_folder(error: &dyn std::fmt::Display) {
+    tracing::error!(
+        exception.message = %error,
+        "could not queue a call's audio for transcription; trying again"
+    );
 }
 
 fn has_wav_file(folder: &Path) -> bool {
