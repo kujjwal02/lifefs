@@ -31,8 +31,18 @@ function stuckCalls(count: number): string {
   return count === 1 ? "1 call" : `${String(count)} calls`;
 }
 
-/** Sessions whose oldest line the server keeps failing on. lifefs retries them; this keeps it visible. */
-function StuckNotice({ stuck }: { readonly stuck: readonly StuckUpload[] }) {
+/**
+ * Sessions whose oldest line the server keeps failing on. lifefs retries them; this keeps it
+ * visible. The wait is measured at `readAtMs`, when the drainer was last read, so render stays pure
+ * and the figure moves with each 5 s reread.
+ */
+function StuckNotice({
+  stuck,
+  readAtMs,
+}: {
+  readonly stuck: readonly StuckUpload[];
+  readonly readAtMs: number;
+}) {
   const lines = stuck.reduce((sum, session) => sum + session.waiting_rows, 0);
   // The list is oldest first.
   const oldest = stuck[0]?.waiting_since;
@@ -49,7 +59,7 @@ function StuckNotice({ stuck }: { readonly stuck: readonly StuckUpload[] }) {
       </h2>
       <p className="text-muted">
         The server fails on a line from {stuckCalls(stuck.length)}. {waitingLines(lines)} The oldest
-        has waited {elapsed(oldest, Date.now())}, since {istClock(oldest)}. lifefs keeps retrying;
+        has waited {elapsed(oldest, readAtMs)}, since {istClock(oldest)}. lifefs keeps retrying;
         other calls still upload.
       </p>
     </section>
@@ -69,7 +79,8 @@ export function UploadsNotice() {
     enabled: isTauri(),
   });
   const drain = status.data?.drain;
-  if (drain?.state !== "paused") return <StuckNotice stuck={status.data?.stuck ?? []} />;
+  if (drain?.state !== "paused")
+    return <StuckNotice stuck={status.data?.stuck ?? []} readAtMs={status.dataUpdatedAt} />;
   const retry = async () => {
     // Rereads the token file and wakes the drainer at once.
     await commands.reconnectServer().catch(() => null);
