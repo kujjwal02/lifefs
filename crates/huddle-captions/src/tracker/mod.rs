@@ -189,6 +189,22 @@ impl HuddleTracker {
         }
     }
 
+    /// Whether the title still waits for capture to record, so the window's current title matters.
+    pub(crate) fn is_title_withheld(&self) -> bool {
+        match self.title {
+            TitleSend::Withheld(_) => true,
+            TitleSend::Sent => false,
+        }
+    }
+
+    /// Keeps the window's current title for the `titled` line: a DM huddle's title changes as
+    /// people join, and the title sent at the resume names the huddle as it is then.
+    pub(crate) fn note_window_title(&mut self, window_title: WindowTitle) {
+        if let TitleSend::Withheld(held) = &mut self.title {
+            *held = window_title;
+        }
+    }
+
     pub(crate) fn huddle_id(&self) -> &HuddleId {
         &self.huddle_id
     }
