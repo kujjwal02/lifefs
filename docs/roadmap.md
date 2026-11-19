@@ -122,7 +122,8 @@ Done when, with the evidence each check needs:
 Status: code-complete on branch `phase2`, not yet merged to `main`. `just check` passes on
 `afk-agents`. E4 and E5 pass unattended in headless Chrome (`just live batch meet-chrome`, 132 s).
 E12 and E15 pass a static `/impeccable audit` after the token fixes. Open: E1, E2 and E11 until
-real calls after the switch; E6 rerun on the final build; E7 needs the Google sign-in; E9's
+real calls after the switch; E6 after a restart (the huddle reader can go silent, see
+`docs/tech-debt.md`); E7 needs the Google sign-in; E9's
 updater needs a signed release; E13 and E14 need the test accounts. Deferred work is listed in
 `docs/tech-debt.md`.
 
