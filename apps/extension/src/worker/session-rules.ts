@@ -6,7 +6,7 @@
 // so seq runs 1, 2, 3 ... per session and survives a worker restart. An event the worker makes
 // itself (a call_ended) takes the next seq, and the session is ended from then on: any later
 // event of it is dropped, so no seq is ever used twice.
-import { RESUME_WINDOW_MS } from "../shared/names";
+import { CLOSE_ORDER_WINDOW_MS, RESUME_WINDOW_MS } from "../shared/names";
 import type { TabToWorker } from "../shared/tab-messages";
 import {
   attachTab,
@@ -176,13 +176,16 @@ function apply(outcome: Outcome, input: SessionInput, nowMs: number): void {
     case "tab_closed": {
       const held = sessionOfTab(outcome.book, input.tabId);
       if (held) {
-        // A person closing a tab that still showed the call chose to end it. A session already
-        // away lost its page earlier (a crash or a reload), and the close only ends the wait,
-        // so it ends as the drop it was.
+        // A person closing a tab that still showed the call chose to end it. Chrome documents no
+        // order between the tab's port disconnect (which marks the session away) and this
+        // removal, so a removal within CLOSE_ORDER_WINDOW_MS of the disconnect is that same
+        // close. A session away for longer lost its page earlier (a crash or a reload), and the
+        // close only ends the wait, so it ends as the drop it was.
         const [sessionId, session] = held;
-        if (session.phase === "away")
-          endSession(outcome, sessionId, "page_unload", session.awayAtMs);
-        else endSession(outcome, sessionId, "tab_closed", nowMs);
+        const isCloseOfShownCall =
+          session.phase !== "away" || nowMs - session.awayAtMs <= CLOSE_ORDER_WINDOW_MS;
+        if (isCloseOfShownCall) endSession(outcome, sessionId, "tab_closed", nowMs);
+        else endSession(outcome, sessionId, "page_unload", session.awayAtMs);
       }
       schedulePendingEnds(outcome, nowMs);
       return;

@@ -34,3 +34,9 @@ export const MEET_TABS = "https://meet.google.com/*";
 
 /** A page that unloads mid-call, or a stopped call, has this long to resume its session. */
 export const RESUME_WINDOW_MS = 5 * 60 * 1000;
+
+/**
+ * Chrome documents no order between a tab's port disconnect and `tabs.onRemoved`. A removal this
+ * soon after the port closed is the close of a tab that still showed the call.
+ */
+export const CLOSE_ORDER_WINDOW_MS = 2000;
