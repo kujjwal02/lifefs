@@ -346,16 +346,20 @@ fn close_after_failed_open(
     observer: &mut impl SegmentObserver,
 ) -> SegmentError {
     match segment.finish() {
-        Ok(report) => {
-            if let Err(error) = observer.segment_events(report.number, report.events) {
-                tracing::error!(exception.message = %error, "segment.report_failed");
-            }
-        }
+        Ok(report) => report_closed_segment(report, observer),
         Err(close_error) => {
             tracing::error!(exception.message = %close_error, "segment.close_failed");
         }
     }
     open_error
+}
+
+/// Sends the closed segment's events. A failed send is logged: the open error is the one
+/// the caller returns.
+fn report_closed_segment(report: SegmentReport, observer: &mut impl SegmentObserver) {
+    if let Err(error) = observer.segment_events(report.number, report.events) {
+        tracing::error!(exception.message = %error, "segment.report_failed");
+    }
 }
 
 /// Starts the listeners a recording process needs: device changes, and sleep and wake sent to

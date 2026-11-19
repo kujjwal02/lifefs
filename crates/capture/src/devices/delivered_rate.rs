@@ -68,25 +68,33 @@ impl DeliveredRate {
         let delivered_hz = f64::from(stamped_rate_hz) / median;
         let is_mismatched = (median - 1.0).abs() > RATE_TOLERANCE;
         if is_mismatched {
-            self.mismatched_windows += 1;
-            tracing::warn!(
-                audio.sample_rate_hz = stamped_rate_hz,
-                audio.delivered_rate_hz = delivered_hz,
-                tap.mismatched_windows = self.mismatched_windows,
-                "tap.rate_mismatch"
-            );
+            self.count_mismatched_window(stamped_rate_hz, delivered_hz);
         } else {
-            self.mismatched_windows = 0;
-            if std::mem::take(&mut self.is_next_window_logged) {
-                tracing::info!(
-                    audio.sample_rate_hz = stamped_rate_hz,
-                    audio.delivered_rate_hz = delivered_hz,
-                    "tap.delivered_rate"
-                );
-            }
+            self.count_matched_window(stamped_rate_hz, delivered_hz);
         }
         self.paces = paces;
         self.paces.clear();
+    }
+
+    fn count_mismatched_window(&mut self, stamped_rate_hz: u32, delivered_hz: f64) {
+        self.mismatched_windows += 1;
+        tracing::warn!(
+            audio.sample_rate_hz = stamped_rate_hz,
+            audio.delivered_rate_hz = delivered_hz,
+            tap.mismatched_windows = self.mismatched_windows,
+            "tap.rate_mismatch"
+        );
+    }
+
+    fn count_matched_window(&mut self, stamped_rate_hz: u32, delivered_hz: f64) {
+        self.mismatched_windows = 0;
+        if std::mem::take(&mut self.is_next_window_logged) {
+            tracing::info!(
+                audio.sample_rate_hz = stamped_rate_hz,
+                audio.delivered_rate_hz = delivered_hz,
+                "tap.delivered_rate"
+            );
+        }
     }
 
     pub(crate) fn is_mismatched(&self) -> bool {

@@ -179,20 +179,30 @@ impl DeviceWatch {
             return None;
         }
         let (Some(mic), None) = (mic, lost_cause) else {
-            let cause = lost_cause.unwrap_or(DeviceChangeCause::MicLost);
-            self.is_mic_check_due = false;
-            let request = self.mic_request(MicMoment::MidCall);
-            return Some(match capture::mic_pick(&request) {
-                Ok(_) => MicSwap::Open(cause, request),
-                Err(error) => {
-                    self.mic_open_failed(now);
-                    MicSwap::Unavailable(cause, error)
-                }
-            });
+            return Some(self.lost_mic_swap(now, lost_cause));
         };
         if !std::mem::take(&mut self.is_mic_check_due) {
             return None;
         }
+        self.repicked_mic_swap(mic)
+    }
+
+    /// The swap for a lost or absent mic: open the picked input, or report that none is safe.
+    fn lost_mic_swap(&mut self, now: Instant, lost_cause: Option<DeviceChangeCause>) -> MicSwap {
+        let cause = lost_cause.unwrap_or(DeviceChangeCause::MicLost);
+        self.is_mic_check_due = false;
+        let request = self.mic_request(MicMoment::MidCall);
+        match capture::mic_pick(&request) {
+            Ok(_) => MicSwap::Open(cause, request),
+            Err(error) => {
+                self.mic_open_failed(now);
+                MicSwap::Unavailable(cause, error)
+            }
+        }
+    }
+
+    /// Picks again for a recording mic. A swap is due only when the pick names another device.
+    fn repicked_mic_swap(&mut self, mic: &MicStream) -> Option<MicSwap> {
         let request = self.mic_request(MicMoment::MidCall);
         let pick = match capture::mic_pick(&request) {
             Ok(pick) => pick,
