@@ -7,7 +7,9 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import { isTauri } from "@tauri-apps/api/core";
 import { createContext, useContext } from "react";
+import { commands } from "../gen/bindings";
 import { failureMessage, type ServerApi } from "./api";
 import type { LiveCall, SourceKind } from "./schema";
 import { relayStop } from "./stop-relay";
@@ -103,6 +105,8 @@ export function useSetSourcePaused() {
   return useMutation({
     mutationFn: (change: { readonly source: SourceKind; readonly isPaused: boolean }) =>
       api.setSourcePaused(change),
+    // The app polls the switches every 10 s; this makes the Meet tab and the huddle reader stop now.
+    onSuccess: () => (isTauri() ? commands.refreshSourceSwitches() : undefined),
     onSettled: () => refresh(client, keys.sourcesHealth),
   });
 }

@@ -102,15 +102,20 @@ export type TabToWorker = z.infer<typeof tabToWorkerSchema>;
 export type EventMessage = Extract<TabToWorker, { type: "event" }>;
 export type TabTelemetry = Extract<TabToWorker, { type: "telemetry" }>;
 
+/** Whether a tab sends lines: the user's Stop, or a Pause of the Meet source in the desktop app. */
+export const captureSchema = z.enum(["capturing", "stopped", "paused"]);
+export type Capture = z.infer<typeof captureSchema>;
+
 export const workerToTabSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("stored"), session_id: z.string(), n: z.number() }),
   z.object({ type: z.literal("session_ended"), session_id: z.string() }),
-  z.object({ type: z.literal("recording_state"), session_id: z.string(), is_stopped: z.boolean() }),
-  // The user pressed Stop or Resume: the tab records it as an event with its next number.
+  z.object({ type: z.literal("recording_state"), session_id: z.string(), capture: captureSchema }),
+  // Stop, Resume, or the desktop's Pause. A Stop or Resume is recorded as an event with the tab's
+  // next number; a Pause is not, since the app takes no events while paused.
   z.object({
     type: z.literal("recording_changed"),
     session_id: z.string(),
-    is_stopped: z.boolean(),
+    capture: captureSchema,
   }),
   z.object({ type: z.literal("snapshot_request"), session_id: z.string() }),
   z.object({ type: z.literal("debug_mode"), until_ms: z.number() }),
@@ -141,7 +146,7 @@ export const tabStatusSchema = z.discriminatedUnion("kind", [
     meeting_code: z.string(),
     title: z.string(),
     started_ms: z.number(),
-    is_stopped: z.boolean(),
+    capture: captureSchema,
     captions: captionStatusSchema,
     caption_lines: z.number(),
     chat_lines: z.number(),

@@ -54,6 +54,11 @@ Stop marks the session stopped and tells the tab, which drops captions and chat 
 Resume within 5 min continues the same session. A later Resume ends the stopped session with
 `call_ended` reason `stopped`, and the tab starts a new one.
 
+When the user pauses the Meet source in the desktop app, the host sends `call_status` `paused`.
+The session is paused with no time limit: the tab drops captions and chat, and the popup shows
+"Meet paused in lifefs" with no Stop button. `call_status` `recording` resumes it. Neither
+change is stored as an event, since the app takes no events while paused.
+
 ## Theme and debug report
 
 The worker asks the app for its appearance with `get_appearance` and stores the answer. The

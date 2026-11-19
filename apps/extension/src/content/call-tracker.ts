@@ -1,6 +1,6 @@
 // The tab's call: finds call start and end, runs the caption source policy and the DOM reader it
 // picks, forwards readings as events, and sends health and roster changes. While the call is
-// stopped it sends no caption or chat.
+// stopped or paused it sends no caption or chat.
 import {
   type CallEvent,
   captionLine,
@@ -11,6 +11,7 @@ import {
 } from "../shared/call-events";
 import type { Reading } from "../shared/page-messages";
 import { postToPage } from "../shared/page-messages";
+import type { Capture } from "../shared/tab-messages";
 import {
   type CaptionFact,
   type CaptionSourceState,
@@ -37,7 +38,7 @@ type TabCall =
   | { readonly kind: "idle" }
   | { readonly kind: "in_call"; readonly session: TabSession; readonly leaveButton: LeaveButton };
 
-export type Recording = "capturing" | "stopped";
+export type Recording = Capture;
 type RosterSource = "dom" | "channel";
 
 export class CallTracker {
@@ -129,11 +130,11 @@ export class CallTracker {
       this.#liveUtterances.add(key);
       // The policy hears of channel captions during a stop too, or it would start the DOM reader.
       if (origin === "channel") this.follow({ kind: "channel_caption", atMs: Date.now() });
-      if (this.recording === "stopped" || this.captionSource.source !== origin) return;
+      if (this.recording !== "capturing" || this.captionSource.source !== origin) return;
       session.send(captionLine(reading));
       return;
     }
-    if (this.recording === "stopped") return;
+    if (this.recording !== "capturing") return;
     session.send(chatLine(reading));
   }
 

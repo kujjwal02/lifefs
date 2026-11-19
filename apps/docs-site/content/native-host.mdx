@@ -24,7 +24,10 @@ A frame of a known type whose fields do not decode is skipped; an `event` that s
 | any other type | none |
 
 After `hello`, the host checks the outbox every second for stop requests of the sessions it holds
-(those in `hello` and in events) and sends `call_status` `stopped` for each.
+(those in `hello` and in events) and sends `call_status` `stopped` for each. It also reads the
+paused sources the desktop wrote. While `meet` is paused, it answers every event `rejected` with
+reason `paused` and stores nothing, and sends `call_status` `paused` once to each held session.
+After Resume it sends `call_status` `recording` to each session it paused.
 
 An event becomes one observation of source `meet`, with `external_id` `<session_id>:<seq>` and
 `stream_key` `<session_id>`. Its body is `{seq, received_at, event}`. Every event kind is stored,

@@ -31,7 +31,7 @@ export function tabStatus(tracker: CallTracker): TabStatus {
     meeting_code: stored.meeting_code,
     title: stored.title,
     started_ms: stored.started_ms,
-    is_stopped: tracker.recording === "stopped",
+    capture: tracker.recording,
     captions: captionStatus(source),
     caption_lines: stored.caption_lines,
     chat_lines: stored.chat_lines,

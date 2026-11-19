@@ -12,7 +12,7 @@ import {
   parseDetail,
   postToPage,
 } from "../shared/page-messages";
-import { popupToTabSchema, type WorkerToTab } from "../shared/tab-messages";
+import { type Capture, popupToTabSchema, type WorkerToTab } from "../shared/tab-messages";
 import { CallTracker } from "./call-tracker";
 import { HeldTelemetry } from "./captions-press";
 import { installCaptionBoxHider } from "./dom-readers";
@@ -46,15 +46,15 @@ function onWorkerMessage(message: WorkerToTab): void {
   switch (message.type) {
     case "recording_state":
       if (sessionId === message.session_id) {
-        tracker.setRecording(message.is_stopped ? "stopped" : "capturing");
+        tracker.setRecording(message.capture);
       }
       return;
     case "recording_changed":
       if (sessionId === message.session_id) {
-        tracker.setRecording(message.is_stopped ? "stopped" : "capturing");
-        tracker.session?.send(
-          message.is_stopped ? recordingStopped(Date.now()) : recordingResumed(Date.now()),
-        );
+        const before = tracker.recording;
+        tracker.setRecording(message.capture);
+        const marker = captureMarker(before, message.capture, Date.now());
+        if (marker) tracker.session?.send(marker);
       }
       return;
     case "snapshot_request":
@@ -227,4 +227,12 @@ function start(): void {
 if (Reflect.get(globalThis, CONTENT_GUARD) !== true) {
   Reflect.set(globalThis, CONTENT_GUARD, true);
   start();
+}
+
+// A Stop or Resume of the user's own is an event; a desktop Pause or its Resume is not, since
+// the app takes no events while the source is paused.
+function captureMarker(before: Capture, after: Capture, nowMs: number) {
+  if (after === "stopped") return recordingStopped(nowMs);
+  if (before === "stopped" && after === "capturing") return recordingResumed(nowMs);
+  return null;
 }

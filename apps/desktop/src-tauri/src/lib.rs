@@ -83,6 +83,7 @@ fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             commands::request_huddle_stop,
             commands::outbox_status,
             commands::requeue_rejected_uploads,
+            commands::refresh_source_switches,
         ])
         .events(collect_events![
             state::AppearanceChanged,
@@ -223,7 +224,11 @@ fn start_drainer(app: &tauri::AppHandle) {
         outbox: Arc::clone(&outbox),
         drain: Arc::clone(&drain),
     });
-    let switches = Arc::new(source_switches::SourceSwitches::default());
+    let switches = Arc::new(source_switches::SourceSwitches::new(
+        Arc::clone(&outbox),
+        Arc::clone(&drain),
+    ));
+    app.manage(Arc::clone(&switches));
     let reader_app = app.clone();
     let followed = Arc::clone(&switches);
     tauri::async_runtime::spawn(async move {

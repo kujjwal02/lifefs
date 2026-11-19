@@ -23,7 +23,9 @@ function StopButton({
 }) {
   const tab = view.tab;
   if (tab.kind !== "meet" || tab.status.kind !== "in_call") return <span />;
-  const isStopped = tab.status.is_stopped;
+  // A desktop Pause is undone in the desktop app, not here.
+  if (tab.status.capture === "paused") return <span />;
+  const isStopped = tab.status.capture === "stopped";
   return (
     <Button
       variant={isStopped ? "primary" : "secondary"}

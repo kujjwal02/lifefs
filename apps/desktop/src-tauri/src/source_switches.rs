@@ -1,25 +1,39 @@
-//! Which sources the user paused, as the server stores it. The tray's Pause posts to the server;
-//! this poll brings the switch to the huddle reader (it stops reading) and the drainer (it holds
-//! that source's rows `Pending` until Resume).
+//! Which sources the user paused, as the server stores it. The tray's Pause posts to the server
+//! and then calls `refresh_source_switches`; a poll every 10 s catches a change made elsewhere.
+//! The huddle reader stops reading a paused `slack-huddle`; the drainer holds a paused source's
+//! rows `Pending`; the list goes into the outbox file, where the native host refuses Meet events
+//! and tells each tab to pause.
 
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use lifefs_core::SourceKind;
+use lifefs_outbox::Outbox;
 use serde::Deserialize;
 
+use crate::outbox_drain::{DrainControl, on_outbox};
 use crate::server::{ServerClient, ServerError};
 
 const POLL: Duration = Duration::from_secs(10);
 
 /// The paused sources, refreshed every `POLL`. An outage keeps the last known list, so a server
 /// restart neither pauses nor resumes anything.
-#[derive(Debug, Default)]
 pub struct SourceSwitches {
     paused: Mutex<Vec<SourceKind>>,
+    outbox: Arc<Outbox>,
+    drain: Arc<DrainControl>,
 }
 
 impl SourceSwitches {
+    #[must_use]
+    pub fn new(outbox: Arc<Outbox>, drain: Arc<DrainControl>) -> Self {
+        Self {
+            paused: Mutex::new(Vec::new()),
+            outbox,
+            drain,
+        }
+    }
+
     #[must_use]
     pub fn paused(&self) -> Vec<SourceKind> {
         self.paused
@@ -46,9 +60,28 @@ impl SourceSwitches {
             }
         };
         let paused = paused_sources(&rows);
-        let mut stored = self.paused.lock().unwrap_or_else(PoisonError::into_inner);
-        log_changes(&stored, &paused);
-        *stored = paused;
+        let is_changed = {
+            let mut stored = self.paused.lock().unwrap_or_else(PoisonError::into_inner);
+            log_changes(&stored, &paused);
+            let is_changed = *stored != paused;
+            stored.clone_from(&paused);
+            is_changed
+        };
+        // Written every time, so a list left in the file by an earlier run is replaced at start.
+        if on_outbox(&self.outbox, move |outbox| {
+            outbox.set_paused_sources(&paused)
+        })
+        .await
+        .is_none()
+        {
+            crate::log::error(
+                "outbox.paused_write_failed",
+                "could not write the paused sources for the native host",
+            );
+        }
+        if is_changed {
+            self.drain.wake();
+        }
     }
 
     /// Refreshes until the app quits.

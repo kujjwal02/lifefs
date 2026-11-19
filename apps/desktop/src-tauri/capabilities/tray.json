@@ -16,6 +16,7 @@
     "allow-request-tab-stop",
     "allow-request-huddle-stop",
     "allow-outbox-status",
-    "allow-desktop-preferences"
+    "allow-desktop-preferences",
+    "allow-refresh-source-switches"
   ]
 }

@@ -102,11 +102,27 @@ export function onAppMessage(context: WorkerContext, message: AppMessage): void 
       return;
     case "call_status":
       serially(async () => {
-        await apply(context, { kind: "stop_session", sessionId: message.session_id });
+        await apply(context, {
+          kind: callStatusInput(message.state),
+          sessionId: message.session_id,
+        });
       });
       return;
     case "app_unavailable":
     case "pong":
       return;
+  }
+}
+
+function callStatusInput(
+  state: Extract<AppMessage, { type: "call_status" }>["state"],
+): "stop_session" | "desktop_paused" | "desktop_resumed" {
+  switch (state) {
+    case "stopped":
+      return "stop_session";
+    case "paused":
+      return "desktop_paused";
+    case "recording":
+      return "desktop_resumed";
   }
 }
