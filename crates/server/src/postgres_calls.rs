@@ -179,10 +179,11 @@ impl CallStore for PostgresStore {
     }
 }
 
-/// Sources whose reader runs in the desktop app rather than on the server.
+/// Sources whose reader runs in the desktop app rather than on the server. Call audio has no
+/// switch of its own: capture follows the pause of the source that opened the call.
 const fn is_desktop_source(source: SourceKind) -> bool {
     match source {
         SourceKind::Meet | SourceKind::SlackHuddle => true,
-        SourceKind::GoogleCalendar | SourceKind::McLegacy => false,
+        SourceKind::GoogleCalendar | SourceKind::McLegacy | SourceKind::CallAudio => false,
     }
 }
