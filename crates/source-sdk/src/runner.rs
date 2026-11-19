@@ -80,6 +80,14 @@ pub trait SourceRepository: Send + Sync {
         connection: &StoredConnection,
     ) -> impl Future<Output = Result<(), Self::Error>> + Send;
 
+    /// Writes the connection's state and nothing else, so a cursor or pull time written by a
+    /// pull or a reader in between stays. Adds the connection, with no cursor, when it is new.
+    fn set_state(
+        &self,
+        key: &ConnectionKey,
+        state: SourceConnection,
+    ) -> impl Future<Output = Result<(), Self::Error>> + Send;
+
     /// Every stored connection, ordered by kind and account.
     fn connections(
         &self,
@@ -229,7 +237,8 @@ fn apply_outcome<C: serde::Serialize, E: std::error::Error + 'static>(
     }
 }
 
-/// Applies `event` to the stored connection, such as a sign-in, and returns the new state. A
+/// Applies `event` to the stored connection's state, such as a sign-in or a pause, and returns
+/// the new state. Only the state is written: the cursor belongs to the pull or the reader. A
 /// connection seen for the first time starts healthy at the event's time.
 ///
 /// # Errors
@@ -239,13 +248,13 @@ pub async fn record<R: SourceRepository>(
     key: &ConnectionKey,
     event: &SourceConnectionEvent,
 ) -> Result<SourceConnection, R::Error> {
-    let mut stored = repository
-        .connection(key)
-        .await?
-        .unwrap_or_else(|| StoredConnection::new(event_at(event)));
-    stored.state = moved(stored.state, event);
-    repository.put_connection(key, &stored).await?;
-    Ok(stored.state)
+    let current = repository.connection(key).await?.map_or_else(
+        || StoredConnection::new(event_at(event)).state,
+        |stored| stored.state,
+    );
+    let next = moved(current, event);
+    repository.set_state(key, next).await?;
+    Ok(next)
 }
 
 /// The state after `event`, or `current` when the lifecycle refuses the move: a pull result

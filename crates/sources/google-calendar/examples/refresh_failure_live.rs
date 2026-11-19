@@ -8,7 +8,7 @@ use axum::Router;
 use axum::http::StatusCode;
 use axum::routing::post;
 use jiff::Timestamp;
-use lifefs_core::SourceKind;
+use lifefs_core::{SourceConnection, SourceKind};
 use lifefs_source_google_calendar::{GoogleCalendar, OAuthClient};
 use lifefs_source_sdk::{
     ConnectionKey, ObservationOutcome, SourceObservation, SourceRepository, StoredConnection,
@@ -40,6 +40,19 @@ impl SourceRepository for MemoryRepository {
             .lock()
             .await
             .insert(key.account.clone(), connection.clone());
+        Ok(())
+    }
+
+    async fn set_state(
+        &self,
+        key: &ConnectionKey,
+        state: SourceConnection,
+    ) -> Result<(), Self::Error> {
+        let mut connections = self.connections.lock().await;
+        let stored = connections
+            .entry(key.account.clone())
+            .or_insert_with(|| StoredConnection::new(Timestamp::now()));
+        stored.state = state;
         Ok(())
     }
 
