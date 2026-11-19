@@ -17,6 +17,7 @@ path = "src/main.rs"
 [dependencies]
 anyhow = { workspace = true }
 directories = { workspace = true }
+getrandom = { workspace = true }
 jiff = { workspace = true }
 lifefs-core = { path = "../../../crates/core" }
 lifefs-huddle-captions = { path = "../../../crates/huddle-captions" }

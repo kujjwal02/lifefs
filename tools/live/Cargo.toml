@@ -23,6 +23,7 @@ lifefs-source-google-calendar = { path = "../../crates/sources/google-calendar" 
 lifefs-source-sdk = { path = "../../crates/source-sdk" }
 lifefs-store = { path = "../../crates/store" }
 reqwest = { workspace = true }
+rustix = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }

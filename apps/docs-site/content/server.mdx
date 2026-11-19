@@ -125,15 +125,20 @@ stores the observation. The upload answers only after both commit.
   and time, and a browser that dies during the pause ends its call `idle`. The outbox retries at
   least once a minute, so a backlog starts within that grace at the default timeout. An outage
   shorter than one sweep interval can go unseen; it costs at most one interval of quiet time.
-- A huddle that starts while paused sends `started` with an empty channel, and the call is titled
-  "Slack huddle". The `titled` line sent at the first recording
-  carries the real channel. The call book sets it as the call's title (`CallLine::Titled`), and the
-  transcript takes it as its title too. A `titled` line with no channel counts as a roster line.
-- Known limit: a new session's `Opened` line joins the open call with its Meet code even when the
-  call's newest line is older than the idle timeout by line time. This happens only when the
-  desktop was offline, the old tab's browser died with no `call_ended`, and a meeting with the
-  same code began within that backlog: the backlog uploads in one burst, so the old call's lines
-  read as just received. The two meetings then share one call.
+- A huddle that starts while paused sends `started` with no channel, window title or workspace
+  (`null`), and the call is titled "Slack huddle". The `titled` line sent at the first recording
+  carries the real channel and workspace. The call book sets it as the call's title
+  (`CallLine::Titled`), and the transcript takes it as its title too. If a pause begins just
+  before the reader sends `titled`, the reader holds the line and sends it at the resume.
+- Known limit: a new session's `Opened` line joins the open call with its Meet code when the
+  call's newest line is older than the idle timeout by line time. Chrome restarts do not cause
+  this: the worker ends the old session with `call_ended` before a new tab starts. It needs the
+  operating system or the machine to die with no `call_ended`, or meeting B in another browser
+  profile, and a meeting with the same code that begins within the backlog. The backlog uploads in
+  one burst, so the old call's lines read as just received, and the two meetings share one call.
+- Known limit: a session with the same Meet code that opens within the rejoin window after a drop
+  (`tab_closed`, `page_unload`, `idle`) rejoins the old call. Back-to-back meetings in one
+  personal Meet room merge when the first one ended by a tab close.
 - A call that ends gets a meeting keyed by the call id and submits the observation ids of its
   lines as the meeting's input (`Store::submit_input`), which queues `transcribe`. A rejoined
   call that ends again with more lines opens the next input revision; the old jobs end

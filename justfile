@@ -117,11 +117,12 @@ fmt:
 hooks:
     lefthook install
 
-# Live runs: build the server, the CLI and the kit once, then run the kit from the repo root.
-# `cargo run` finds the kit wherever cargo puts its output: a target dir set by env, by
-# `.cargo/config.toml` (the VM) or the default.
+# Live runs: build the server, the CLI and the kit in one command, then run the built kit from the
+# repo root. A second `cargo run -p lifefs-live` would resolve features for the kit alone and could
+# relink it on every run. The target dir comes from cargo itself: env, `.cargo/config.toml` (the
+# VM) or the default.
 # `just live batch "<step>"...`, `just live run <scenario>`, `just live --help`.
 [positional-arguments]
 live *args:
     cargo build --quiet --locked -p lifefs-server -p lifefs-cli -p lifefs-live
-    cargo run --quiet --locked -p lifefs-live -- "$@"
+    "$(cargo metadata --quiet --format-version 1 --no-deps | jq -r .target_directory)/debug/lifefs-live" "$@"

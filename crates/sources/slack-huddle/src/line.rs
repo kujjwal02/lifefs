@@ -8,22 +8,50 @@ use serde::Deserialize;
 /// The line format version, written on the `started` line.
 pub const SCHEMA: u32 = 1;
 
+/// The channel of a huddle. `Withheld` when the huddle started while capture was stopped or
+/// paused, which the reader writes as `null`. An empty string, which an earlier build wrote, reads
+/// as `Withheld` too.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(from = "Option<String>")]
+pub enum Channel {
+    Withheld,
+    Named(String),
+}
+
+impl Channel {
+    #[must_use]
+    pub fn into_name(self) -> Option<String> {
+        match self {
+            Self::Named(name) => Some(name),
+            Self::Withheld => None,
+        }
+    }
+}
+
+impl From<Option<String>> for Channel {
+    fn from(name: Option<String>) -> Self {
+        match name {
+            Some(name) if !name.is_empty() => Self::Named(name),
+            Some(_) | None => Self::Withheld,
+        }
+    }
+}
+
 /// One body of a huddle. The wire form has an `event` field; `read_lines` nests the line under
 /// it first, because serde loses the field path inside a tagged enum.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum HuddleLine {
-    /// The first line. `channel` is a channel name, or the other people's names in a DM. Both
-    /// it and `window_title` are empty when the huddle started while capture was stopped or
-    /// paused; a `titled` line then gives them.
+    /// The first line. `channel`, `window_title` and `workspace` are withheld when the huddle
+    /// started while capture was stopped or paused; a `titled` line then gives them.
     Started {
         schema: u32,
         seen_at: Timestamp,
         slack_version: String,
         layout_profile: String,
-        window_title: String,
-        channel: String,
-        workspace: String,
+        window_title: Option<String>,
+        channel: Channel,
+        workspace: Option<String>,
     },
     Health {
         seen_at: Timestamp,
@@ -35,6 +63,9 @@ pub enum HuddleLine {
         seen_at: Timestamp,
         window_title: String,
         channel: String,
+        /// Absent on a line an earlier build wrote.
+        #[serde(default)]
+        workspace: Option<String>,
     },
     /// A participant tile appeared.
     Tile {

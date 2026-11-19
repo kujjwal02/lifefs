@@ -11,11 +11,11 @@ use super::tree::{self, Node};
 use crate::emitter::Emitter;
 use crate::lifecycle::{self, DiscoveryEvent, HuddlePhase};
 use crate::profile::LayoutProfile;
-use crate::state::{self, HuddleId, ReaderState};
+use crate::state::{HuddleId, ReaderState};
 use crate::tracker::{
     HealthChange, HuddleTracker, ListMatch, Moment, RowSight, Tile, WindowSight, WindowTitle,
 };
-use crate::{Capture, WatchSettings};
+use crate::{Capture, ChannelKeys, WatchSettings};
 
 pub(super) struct Huddle {
     pub(super) channel: String,
@@ -46,6 +46,7 @@ impl Huddle {
         window_title: WindowTitle,
         profile: Option<Rc<LayoutProfile>>,
         capture: Capture,
+        channel_keys: &ChannelKeys,
     ) -> Self {
         let moment = Moment::now();
         let channel = window_title.channel.clone();
@@ -55,7 +56,7 @@ impl Huddle {
         let emitter = resumed.unwrap_or_else(|| {
             Emitter::new(ReaderState::new(
                 HuddleId::at(moment.seen_at),
-                state::channel_key(&channel),
+                channel_keys.key_of(&channel),
                 moment.seen_at,
             ))
         });

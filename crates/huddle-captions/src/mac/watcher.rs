@@ -16,7 +16,7 @@ use crate::outbox::LineOutbox;
 use crate::profile::{self, LayoutProfile};
 use crate::state::ReaderState;
 use crate::tracker::{HealthChange, Moment, WindowTitle};
-use crate::{Capture, HuddleStart, HuddleWindow, Notice, WatchPaths, WatchSettings};
+use crate::{Capture, ChannelKeys, HuddleStart, HuddleWindow, Notice, WatchPaths, WatchSettings};
 
 // Walking a window costs one IPC call per attribute per node, so windows are walked less often
 // than the cached caption list is read.
@@ -36,6 +36,7 @@ pub(super) struct Watcher<O, N> {
     pub(super) profiles: Vec<Rc<LayoutProfile>>,
     pub(super) outbox: O,
     pub(super) notify: N,
+    pub(super) channel_keys: ChannelKeys,
     is_trusted: Option<bool>,
     permission_checked_at: Option<Instant>,
     discovered_at: Option<Instant>,
@@ -60,6 +61,7 @@ impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
             profiles: profiles.into_iter().map(Rc::new).collect(),
             outbox,
             notify,
+            channel_keys: paths.channel_keys.clone(),
             is_trusted: None,
             permission_checked_at: None,
             discovered_at: None,
@@ -297,7 +299,15 @@ impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
             HuddleStart::New
         };
         let window_title_text = window_title.title.clone();
-        let huddle = Huddle::start(resumed, slack, window, window_title, profile, capture);
+        let huddle = Huddle::start(
+            resumed,
+            slack,
+            window,
+            window_title,
+            profile,
+            capture,
+            &self.channel_keys,
+        );
         tracing::info!(
             slack.version = slack.version,
             slack.layout_profile = huddle.tracker.layout_profile_id(),

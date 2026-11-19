@@ -2,8 +2,8 @@
 # Run a command for one worktree on afk-agents: scripts/vm.sh <worktree-dir> <command...>
 # Syncs the worktree to ~/lifefs-wt/<name> and runs the command there, with its own
 # target directory and database lifefs_<name>. The VM copy keeps its own git index, so
-# scripts that list tracked files work. Files the VM generates (lockfiles, .sqlx, openapi.json)
-# come back to the worktree.
+# scripts that list tracked files work. Files the VM generates (lockfiles, .sqlx, openapi.json and
+# the generated TypeScript folders) come back to the worktree.
 set -euo pipefail
 wt=$(cd "$1" && pwd); shift
 name=$(basename "$wt" | tr -c 'a-z0-9\n' '_')
@@ -31,6 +31,6 @@ ssh afk-agents "cd ~/lifefs-wt/$name && { [ -d .git ] || { rm -f .git; git init 
   && export SQLX_OFFLINE=$offline \
   DATABASE_URL=postgres://lifefs@127.0.0.1:54329/$db && $cmd" || status=$?
 rsync -az -m --include='*/' --include='Cargo.lock' --include='tools/oracle/Cargo.lock' --include='.sqlx/***' \
-  --include='openapi.json' --exclude='target/' --exclude='node_modules/' --exclude='*' \
+  --include='openapi.json' --include='packages/api-client/src/gen/***' --include='apps/extension/src/gen/***' --exclude='target/' --exclude='node_modules/' --exclude='*' \
   "afk-agents:lifefs-wt/$name/" "$wt"/
 exit "${status:-0}"

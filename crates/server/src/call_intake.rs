@@ -4,7 +4,7 @@
 use jiff::Timestamp;
 use lifefs_core::{CallLine, CallSignal, ClosedSet, SourceEndReason, SourceKind};
 use lifefs_source_meet::{CallEvent as MeetEvent, EndReason};
-use lifefs_source_slack_huddle::{HuddleLine, UNNAMED_HUDDLE_TITLE};
+use lifefs_source_slack_huddle::{Channel, HuddleLine, UNNAMED_HUDDLE_TITLE};
 use lifefs_store::CallIntake;
 
 use crate::store_port::NewObservation;
@@ -82,17 +82,11 @@ fn huddle_intake(observation: &NewObservation) -> CallIntake {
         HuddleLine::Started { channel, .. } => CallLine::Opened {
             meeting_key: observation.stream_key.clone(),
             // A huddle that started while paused names no channel (decision 54).
-            title: Some(if channel.is_empty() {
-                UNNAMED_HUDDLE_TITLE.to_owned()
-            } else {
-                channel
+            title: Some(match channel {
+                Channel::Named(name) => name,
+                Channel::Withheld => UNNAMED_HUDDLE_TITLE.to_owned(),
             }),
         },
-        // It names people, like a roster line. A line with no channel names nothing, so it
-        // only shows the huddle is live.
-        HuddleLine::Titled { channel, .. } if channel.is_empty() => {
-            CallLine::Heard(CallSignal::Roster)
-        }
         HuddleLine::Titled { channel, .. } => CallLine::Titled { title: channel },
         HuddleLine::Row { .. } | HuddleLine::Overlay { .. } => CallLine::Heard(CallSignal::Caption),
         HuddleLine::Tile { .. } | HuddleLine::TileGone { .. } => {
