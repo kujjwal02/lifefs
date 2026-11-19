@@ -220,7 +220,7 @@ function start(): void {
   document.addEventListener(
     "click",
     (event) => {
-      if (isLeaveCallPress(event.target)) tracker.noteLeavePressed();
+      if (isLeaveCallPress(event.target)) tracker.noteLeavePressed(Date.now());
     },
     true,
   );

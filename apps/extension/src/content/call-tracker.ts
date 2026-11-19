@@ -29,6 +29,10 @@ import { meetingTitle, TabSession } from "./tab-session";
 import type { WorkerPort } from "./worker-port";
 
 const LEAVE_GRACE_MS = 3000;
+// A press of Leave counts only when the call controls vanish this soon after it. A tick runs each
+// second, so the vanish is seen up to a second late. A cancelled "End call for everyone" dialog or
+// a failed leave must not turn a later drop into a final `left`.
+const LEAVE_PRESS_WINDOW_MS = 5000;
 const ROSTER_WAIT_MS = 30_000;
 const DOM_ROSTER_EVERY_MS = 10_000;
 const STORE_SESSION_EVERY_MS = 5000;
@@ -40,6 +44,7 @@ const HEARTBEAT_EVERY_MS = 60_000;
 type LeaveButton =
   | { readonly kind: "present" }
   | { readonly kind: "missing"; readonly sinceMs: number };
+type LeavePress = { readonly kind: "none" } | { readonly kind: "pressed"; readonly atMs: number };
 type TabCall =
   | { readonly kind: "idle" }
   | { readonly kind: "in_call"; readonly session: TabSession; readonly leaveButton: LeaveButton };
@@ -63,8 +68,8 @@ export class CallTracker {
   #liveUtterances = new Set<string>();
   readonly #cutUtterances = new Set<string>();
   #isSelfRemoved = false;
-  // The person pressed Leave in this call. The call controls vanish for other reasons too.
-  #isLeavePressed = false;
+  // The call controls vanish for other reasons too, so only a recent press explains a vanish.
+  #leavePress: LeavePress = { kind: "none" };
   #selfName = "";
   #rosterSource: RosterSource = "dom";
   #channelRoster: readonly RosterParticipant[] = [];
@@ -107,8 +112,8 @@ export class CallTracker {
     this.#isSelfRemoved = true;
   }
 
-  noteLeavePressed(): void {
-    if (this.call.kind === "in_call") this.#isLeavePressed = true;
+  noteLeavePressed(nowMs: number): void {
+    if (this.call.kind === "in_call") this.#leavePress = { kind: "pressed", atMs: nowMs };
   }
 
   /** The worker's word on this session: whether it captures, and whether the app has the title. */
@@ -230,7 +235,7 @@ export class CallTracker {
     const leave = this.call.leaveButton;
     const sinceMs = leave.kind === "missing" ? leave.sinceMs : nowMs;
     this.call = { ...this.call, leaveButton: { kind: "missing", sinceMs } };
-    if (nowMs - sinceMs >= LEAVE_GRACE_MS) this.#end(this.#endReason());
+    if (nowMs - sinceMs >= LEAVE_GRACE_MS) this.#end(this.#endReason(sinceMs));
   }
 
   #begin(nowMs: number): void {
@@ -253,11 +258,14 @@ export class CallTracker {
     postToPage({ t: "listen" });
   }
 
-  // Decision 55: `left` is final, so it needs the press. Controls that vanish with no press (a
+  // Decision 55: `left` is final, so it needs a press shortly before the controls vanished. Controls that vanish with no press (a
   // lost connection page, a meeting Meet ended) are a drop, which may rejoin.
-  #endReason(): "left" | "kicked" | "page_unload" {
+  #endReason(vanishedAtMs: number): "left" | "kicked" | "page_unload" {
     if (this.#isSelfRemoved) return "kicked";
-    return this.#isLeavePressed ? "left" : "page_unload";
+    const press = this.#leavePress;
+    if (press.kind === "none") return "page_unload";
+    const sincePressMs = vanishedAtMs - press.atMs;
+    return sincePressMs >= 0 && sincePressMs <= LEAVE_PRESS_WINDOW_MS ? "left" : "page_unload";
   }
 
   #end(reason: "left" | "kicked" | "page_unload"): void {
@@ -265,7 +273,7 @@ export class CallTracker {
     this.call = { kind: "idle" };
     this.follow({ kind: "call_ended" });
     this.#isSelfRemoved = false;
-    this.#isLeavePressed = false;
+    this.#leavePress = { kind: "none" };
   }
 
   // The host stores the start of a call that began or ran while paused without its title, which
