@@ -7,6 +7,7 @@ pub mod access;
 pub mod agent_health;
 pub mod api_error;
 pub mod app;
+pub mod audio_intake;
 pub mod bearer;
 pub mod call_intake;
 pub mod call_port;

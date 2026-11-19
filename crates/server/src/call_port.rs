@@ -3,8 +3,9 @@
 
 use jiff::Timestamp;
 pub use lifefs_core::CallId;
-use lifefs_core::{PipelineVersion, SourceConnectionEvent, SourceKind};
+use lifefs_core::{CallAudioLine, PipelineVersion, SourceConnectionEvent, SourceKind};
 pub use lifefs_source_sdk::{ConnectionKey, StoredConnection};
+pub use lifefs_store::call_audio::AudioLineWrite;
 pub use lifefs_store::{
     CallIntake, CallRecord, CallTransitionRecord, IdleSweep, IntakeOpen, NoteProgress,
     NoteState as StoredNoteState, RecentCall,
@@ -77,6 +78,14 @@ pub trait CallStore: Send + Sync + 'static {
         intake: &CallIntake,
         version: &PipelineVersion,
     ) -> Result<ObservationWrite, CallStoreError>;
+
+    /// Stores a `call-audio` observation whose body is `line`. A new `transcripts_complete`
+    /// line queues its meeting's transcribe step again in the same transaction.
+    async fn put_call_audio(
+        &self,
+        observation: &NewObservation,
+        line: &CallAudioLine,
+    ) -> Result<AudioLineWrite, CallStoreError>;
 
     async fn stop_call(
         &self,
