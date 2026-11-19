@@ -17,7 +17,7 @@ export type CaptionSource = HealthSource;
 /**
  * Why a call ended, from the ones this extension sends. The content script sends left and
  * kicked; the worker sends tab_closed, page_unload and stopped (a stopped call resumed after the
- * resume window). The app writes idle and app_restarted itself.
+ * resume window). idle and app_restarted are meeting-capture's; lifefs never sends them.
  */
 export type CallEndReason = Exclude<EndReason, "idle" | "app_restarted">;
 
@@ -33,6 +33,7 @@ export type CaptionLine = EventOfKind<"caption">;
 export type ChatLine = EventOfKind<"chat">;
 export type Roster = EventOfKind<"roster">;
 export type Health = EventOfKind<"health">;
+export type Heartbeat = EventOfKind<"heartbeat">;
 export type RecordingStopped = EventOfKind<"recording_stopped">;
 export type RecordingResumed = EventOfKind<"recording_resumed">;
 
@@ -43,6 +44,7 @@ export type CallEvent =
   | ChatLine
   | Roster
   | Health
+  | Heartbeat
   | RecordingStopped
   | RecordingResumed;
 
@@ -61,6 +63,12 @@ export function callStarted(atMs: number, meetingCode: string, title: string): C
 
 export function callEnded(atMs: number, reason: CallEndReason): CallEnded {
   return { kind: "call_ended", at: iso(atMs), reason };
+}
+
+/** The tab is in the call and recording. Sent each minute, so the server can tell a silent
+ * meeting from a call the browser left. */
+export function heartbeat(atMs: number): Heartbeat {
+  return { kind: "heartbeat", at: iso(atMs) };
 }
 
 export function recordingStopped(atMs: number): RecordingStopped {

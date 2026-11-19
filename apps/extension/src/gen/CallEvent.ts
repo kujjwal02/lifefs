@@ -40,4 +40,4 @@ captions_unavailable: boolean,
 /**
  * Frames on a caption channel fail to decode in a row, with no channel caption since.
  */
-caption_frames_failing: boolean, parse_failures: number, detail?: string | null, } | { "kind": "recording_stopped", at: string, } | { "kind": "recording_resumed", at: string, } | { "kind": "call_ended", at: string, reason: EndReason, };
+caption_frames_failing: boolean, parse_failures: number, detail?: string | null, } | { "kind": "heartbeat", at: string, } | { "kind": "recording_stopped", at: string, } | { "kind": "recording_resumed", at: string, } | { "kind": "call_ended", at: string, reason: EndReason, };

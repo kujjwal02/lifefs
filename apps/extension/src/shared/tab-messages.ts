@@ -58,21 +58,24 @@ export const callEventSchema = z.discriminatedUnion("kind", [
     parse_failures: z.number(),
     detail: z.string().nullable().exactOptional(),
   }),
+  z.object({ kind: z.literal("heartbeat"), at: z.string() }),
   z.object({ kind: z.literal("recording_stopped"), at: z.string() }),
   z.object({ kind: z.literal("recording_resumed"), at: z.string() }),
 ]) satisfies z.ZodType<CallEvent>;
 
 const sessionId = z.string().regex(/^[A-Za-z0-9-]{1,64}$/);
 
+export const eventMessageSchema = z.object({
+  type: z.literal("event"),
+  session_id: sessionId,
+  /** The session's event number, from 1. It becomes the event's seq. */
+  n: z.number().int().positive(),
+  event: callEventSchema,
+});
+
 export const tabToWorkerSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("resume"), session_id: sessionId }),
-  z.object({
-    type: z.literal("event"),
-    session_id: sessionId,
-    /** The session's event number, from 1. It becomes the event's seq. */
-    n: z.number().int().positive(),
-    event: callEventSchema,
-  }),
+  eventMessageSchema,
   z.object({ type: z.literal("ping") }),
   z.object({
     type: z.literal("telemetry"),
@@ -99,7 +102,7 @@ export const tabToWorkerSchema = z.discriminatedUnion("type", [
   }),
 ]);
 export type TabToWorker = z.infer<typeof tabToWorkerSchema>;
-export type EventMessage = Extract<TabToWorker, { type: "event" }>;
+export type EventMessage = z.infer<typeof eventMessageSchema>;
 export type TabTelemetry = Extract<TabToWorker, { type: "telemetry" }>;
 
 export const workerToTabSchema = z.discriminatedUnion("type", [

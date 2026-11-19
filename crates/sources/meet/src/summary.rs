@@ -49,6 +49,7 @@ impl CallStart {
             | CallEvent::Chat { .. }
             | CallEvent::Roster { .. }
             | CallEvent::Health { .. }
+            | CallEvent::Heartbeat { .. }
             | CallEvent::RecordingStopped { .. }
             | CallEvent::RecordingResumed { .. }
             | CallEvent::CallEnded { .. }
@@ -100,6 +101,7 @@ pub fn summarize(lines: &[MeetLine]) -> CallSummary {
                 | CallEvent::Chat { .. }
                 | CallEvent::Roster { .. }
                 | CallEvent::Health { .. }
+                | CallEvent::Heartbeat { .. }
                 | CallEvent::CallEnded { .. }
                 | CallEvent::Unknown => None,
             })
@@ -149,6 +151,7 @@ pub fn caption_refusal(lines: &[MeetLine]) -> CaptionRefusal {
             CallEvent::CallStarted { .. }
             | CallEvent::Chat { .. }
             | CallEvent::Roster { .. }
+            | CallEvent::Heartbeat { .. }
             | CallEvent::RecordingStopped { .. }
             | CallEvent::RecordingResumed { .. }
             | CallEvent::CallEnded { .. }

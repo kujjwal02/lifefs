@@ -29,13 +29,13 @@ model {
       }
       call-intake = module 'Call intake' {
         technology 'Rust'
-        description 'Reads a Meet or huddle observation body with the source parser and names what it says about its call: opened (with the Meet code or huddle id), heard caption, roster, chat or health, pause, resume, or a source end. An unreadable body is still stored and moves no call.'
+        description 'Reads a Meet or huddle observation body with the source parser and names what it says about its call: opened (with the Meet code or huddle id), heard caption, roster, chat, health or heartbeat, pause, resume, or a source end. An unreadable body is still stored and moves no call.'
         summary 'Body to call line'
       }
       call-sweeper = module 'Idle call sweeper' {
         technology 'tokio'
-        description 'Every calls.idle_sweep_interval_ms (default 30 s) sends an idle check to each open call; core::call::step ends those no source heard for 5 min. At start, before serving, the server ends open Meet calls with app_restarted; huddle calls stay open for the reader to resume.'
-        summary 'Idle end, restart end'
+        description 'Every calls.idle_sweep_interval_ms (default 30 s) sends an idle check, with the receive time of the newest line, to each open call; core::call::step ends those whose newest line is 5 min old by its own time and by its receive time. A server restart ends no call.'
+        summary 'Idle end'
       }
       call-port = module 'CallStore' {
         technology 'Rust trait'

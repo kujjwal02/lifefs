@@ -61,21 +61,30 @@ source's parser, then the store moves the call through `core::call::step` in the
 stores the observation. The upload answers only after both commit.
 
 - A session is a Meet tab session or a huddle id: the observation's `stream_key`. Each session
-  links to one call in `call_sessions`.
+  sends its next line to one call (`call_sessions`), and each line belongs to one call
+  (`call_lines`).
 - A new Meet session joins the open call with the same Meet code. When that call ended within
   10 min, the session rejoins it and the call keeps its id. After a tray Stop, or after 10 min,
   the session opens a new call.
-- A line on a call the server ended itself (idle, restart) rejoins that call: the source was still
-  on it.
+- A late line, one that arrives after its call ended:
+  - said before a source end or a Stop, it joins that call's input as a new revision;
+  - otherwise it rejoins the call within 10 min of the end, unless the user stopped it;
+  - otherwise a caption, chat, roster or resume line opens a new call and moves the session
+    there. So a Resume after a tray Stop opens a new call. A pause, end, health or heartbeat
+    line stays with the ended call: it holds no speech.
+- Two tabs on one meeting share a call. One tab's `call_ended` ends the call only when no other
+  session of the call is attached and sent a line in the last 5 min.
 - A Meet `call_ended` with reason `stopped` (popup Stop, not resumed within 5 min) ends the call
   `user_stopped`, as the tray's Stop does. `recording_stopped` and `recording_resumed` pause
   and resume it.
-- A call no source heard for 5 min ends `idle`. The sweeper runs every
-  `calls.idle_sweep_interval_ms` (default 30000) in the server config.
-- At start the server ends every open Meet call with `app_restarted`. Huddle calls stay open,
-  because the huddle reader resumes from its stored reader state.
+- A call ends `idle` when its newest line is 5 min old both by the line's own time and by the
+  time the server received it. The Meet tab sends a `heartbeat` line each minute, so a silent
+  meeting stays open, and a backlog of old lines uploaded at once does not end the call again.
+  The sweeper runs every `calls.idle_sweep_interval_ms` (default 30000) in the server config.
+- A server restart keeps open calls; they end by idle or Stop. The extension, the host and the
+  desktop outbox carry on without the server.
 - A call that ends gets a meeting keyed by the call id and submits the observation ids of its
-  sessions as the meeting's input (`Store::submit_input`), which queues `transcribe`. A rejoined
+  lines as the meeting's input (`Store::submit_input`), which queues `transcribe`. A rejoined
   call that ends again with more lines opens the next input revision; the old jobs end
   `superseded`.
 

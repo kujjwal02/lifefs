@@ -52,6 +52,7 @@ pub(crate) fn collect(lines: &[MeetLine]) -> Collected {
             // The app logs no caption or chat between a stop and a resume.
             CallEvent::CallStarted { .. }
             | CallEvent::Health { .. }
+            | CallEvent::Heartbeat { .. }
             | CallEvent::RecordingStopped { .. }
             | CallEvent::RecordingResumed { .. }
             | CallEvent::CallEnded { .. }

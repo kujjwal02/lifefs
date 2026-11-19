@@ -1,11 +1,12 @@
 // The tab's call: finds call start and end, runs the caption source policy and the DOM reader it
 // picks, forwards readings as events, and sends health and roster changes. While the call is
-// stopped it sends no caption or chat.
+// stopped it sends no caption, chat or heartbeat.
 import {
   type CallEvent,
   captionLine,
   chatLine,
   health,
+  heartbeat,
   roster,
   type RosterParticipant,
 } from "../shared/call-events";
@@ -28,6 +29,9 @@ const LEAVE_GRACE_MS = 3000;
 const ROSTER_WAIT_MS = 30_000;
 const DOM_ROSTER_EVERY_MS = 10_000;
 const STORE_SESSION_EVERY_MS = 5000;
+// The server ends a call that got no line for 5 min. A heartbeat each minute keeps a silent
+// meeting (a screen share, a break) open while the tab is in it.
+const HEARTBEAT_EVERY_MS = 60_000;
 
 /** The page's call. The leave button can vanish for a moment; the call ends after a grace. */
 type LeaveButton =
@@ -59,6 +63,7 @@ export class CallTracker {
   #lastRosterKey = "";
   #lastHealthKey = "";
   #lastDomRosterMs = 0;
+  #lastHeartbeatMs = 0;
 
   constructor(port: WorkerPort, telemetry: HeldTelemetry) {
     this.#port = port;
@@ -167,6 +172,10 @@ export class CallTracker {
       this.#sendRoster(readDomRoster());
     }
     this.reportHealth();
+    if (this.recording === "capturing" && nowMs - this.#lastHeartbeatMs >= HEARTBEAT_EVERY_MS) {
+      this.#lastHeartbeatMs = nowMs;
+      session.send(heartbeat(nowMs));
+    }
   }
 
   reportHealth(): void {
@@ -209,6 +218,7 @@ export class CallTracker {
     this.call = { kind: "in_call", session, leaveButton: { kind: "present" } };
     this.#lastRosterKey = "";
     this.#lastHealthKey = "";
+    this.#lastHeartbeatMs = nowMs;
     this.presser.reset();
     // The last call's "unavailable" text would read as this call's notice.
     this.controlReader.forget();

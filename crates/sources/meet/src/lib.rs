@@ -48,12 +48,13 @@ pub fn read_lines<B: AsRef<[u8]>>(bodies: &[B]) -> Result<Vec<MeetLine>, ParseEr
 }
 
 /// The event kinds this parser knows. A kind outside this list is read as [`CallEvent::Unknown`].
-const KNOWN_KINDS: [&str; 8] = [
+const KNOWN_KINDS: [&str; 9] = [
     "call_started",
     "caption",
     "chat",
     "roster",
     "health",
+    "heartbeat",
     "recording_stopped",
     "recording_resumed",
     "call_ended",
