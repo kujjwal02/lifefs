@@ -4,7 +4,8 @@
 use std::fs::{File, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use capture_protocol::AudioCommand;
@@ -44,8 +45,32 @@ pub(crate) enum HelperExit {
     Forced,
 }
 
+/// The helper's process. A clone lets `Supervisor::pause` kill it while the call thread is
+/// busy and cannot.
+#[derive(Clone)]
+pub(crate) struct HelperProcess(Arc<Mutex<Child>>);
+
+impl HelperProcess {
+    fn child(&self) -> MutexGuard<'_, Child> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn pid(&self) -> u32 {
+        self.child().id()
+    }
+
+    fn try_wait(&self) -> std::io::Result<Option<ExitStatus>> {
+        self.child().try_wait()
+    }
+
+    /// Kills the process and waits for it. A process that is gone stays gone.
+    pub(crate) fn kill(&self) {
+        kill(&mut self.child());
+    }
+}
+
 pub(crate) struct Helper {
-    child: Child,
+    process: HelperProcess,
     stdin: ChildStdin,
     next_seq: u64,
 }
@@ -90,14 +115,18 @@ impl Helper {
             return Err(error);
         }
         Ok(Self {
-            child,
+            process: HelperProcess(Arc::new(Mutex::new(child))),
             stdin,
             next_seq: 1,
         })
     }
 
     pub(crate) fn pid(&self) -> u32 {
-        self.child.id()
+        self.process.pid()
+    }
+
+    pub(crate) fn process(&self) -> HelperProcess {
+        self.process.clone()
     }
 
     /// Writes one command line.
@@ -116,18 +145,17 @@ impl Helper {
         if let Err(error) = self.send(&AudioCommand::Stop) {
             tracing::debug!(exception.message = %error, "the helper took no stop command");
         }
-        let Self {
-            mut child, stdin, ..
-        } = self;
+        let Self { process, stdin, .. } = self;
         drop(stdin);
         let deadline = Instant::now() + limit;
         loop {
-            match child.try_wait() {
+            // The lock is held per poll only, so a pause can kill between two polls.
+            match process.try_wait() {
                 Ok(Some(status)) if status.success() => return HelperExit::Clean,
                 Ok(Some(_)) => return HelperExit::Forced,
                 Ok(None) if Instant::now() < deadline => std::thread::sleep(EXIT_POLL),
                 Ok(None) | Err(_) => {
-                    kill(&mut child);
+                    process.kill();
                     return HelperExit::Forced;
                 }
             }
@@ -135,8 +163,8 @@ impl Helper {
     }
 
     /// Kills the process and waits for it.
-    pub(crate) fn kill(mut self) {
-        kill(&mut self.child);
+    pub(crate) fn kill(self) {
+        self.process.kill();
     }
 }
 

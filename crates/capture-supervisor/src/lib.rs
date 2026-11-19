@@ -2,8 +2,9 @@
 //! resumes and ends; this crate spawns `lifefs-capture record`, speaks its JSON lines, restarts
 //! it after a failure, and records each segment in the `capture_segments` table.
 //!
-//! Privacy rule: no sample reaches disk while a call is paused. `pause` returns only when the
-//! helper process has exited or was killed, and only `resume` starts a new one.
+//! Privacy rule: no sample reaches disk while a call is paused. `pause` returns, with `Ok` or
+//! with an error, only when the helper process has exited or was killed, and only `resume`
+//! starts a new one.
 
 mod error;
 mod helper;
@@ -31,12 +32,20 @@ pub use error::CaptureError;
 pub use helper::HelperLogFolders;
 pub use lifecycle::{CaptureEvent, CaptureProcess, step};
 
-use run::{CallRun, Input, Request, STOP_LIMIT, Shared, StartedLine};
+use run::{CallRun, Input, PAUSE_LIMIT, Request, STOP_LIMIT, Shared, SharedHelperSlot, StartedLine};
 
 /// Reports a slow receiver has not read yet. Older ones are dropped.
 const REPORT_BACKLOG: usize = 64;
 /// A request waits this much longer than the helper's close limit for its answer.
 const ANSWER_MARGIN: Duration = Duration::from_secs(5);
+/// A pause waits only this much longer than `PAUSE_LIMIT`, then kills the helper itself.
+const PAUSE_ANSWER_MARGIN: Duration = Duration::from_secs(1);
+
+/// What the supervisor keeps of one call's thread.
+struct CallHandle {
+    inputs: Sender<Input>,
+    helper_slot: SharedHelperSlot,
+}
 
 /// What the app hears about a capture.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -60,7 +69,7 @@ pub enum CaptureReport {
 pub struct Supervisor {
     shared: Arc<Shared>,
     media_root: PathBuf,
-    calls: Mutex<HashMap<CallKey, Sender<Input>>>,
+    calls: Mutex<HashMap<CallKey, CallHandle>>,
 }
 
 impl Supervisor {
@@ -106,7 +115,7 @@ impl Supervisor {
         })
     }
 
-    fn calls(&self) -> MutexGuard<'_, HashMap<CallKey, Sender<Input>>> {
+    fn calls(&self) -> MutexGuard<'_, HashMap<CallKey, CallHandle>> {
         self.calls.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -131,6 +140,7 @@ impl Supervisor {
         })?;
         let (inputs_in, inputs) = channel();
         let now = Instant::now();
+        let helper_slot = SharedHelperSlot::new();
         let call_run = CallRun {
             shared: Arc::clone(&self.shared),
             call_key: call_key.clone(),
@@ -139,6 +149,7 @@ impl Supervisor {
             inputs_from_helper: inputs_in.clone(),
             state: CaptureProcess::Idle,
             helper: None,
+            helper_slot: helper_slot.clone(),
             generation: 0,
             liveness: liveness::Liveness::new(0),
             backoff: restart_backoff::RestartBackoff::default(),
@@ -151,18 +162,51 @@ impl Supervisor {
             .name("capture-call".to_owned())
             .spawn(move || call_run.run())
             .map_err(CaptureError::SpawnThread)?;
-        calls.insert(call_key, inputs_in);
+        calls.insert(
+            call_key,
+            CallHandle {
+                inputs: inputs_in,
+                helper_slot,
+            },
+        );
         Ok(folder)
     }
 
-    /// Stops the helper so nothing is written, and returns when it is gone. A paused call stays
-    /// paused.
+    /// Stops the helper so nothing is written, and returns when it is gone. The helper gets
+    /// `Stop` and 2 s to exit, then it is killed. A paused call stays paused.
     ///
     /// # Errors
     ///
-    /// Returns `NotCapturing`, `InvalidTransition` for a failed capture, or `NoAnswer`.
+    /// Returns `NotCapturing`, `InvalidTransition` for a failed capture, or `NoAnswer`. With
+    /// `NoAnswer` the call thread was busy for 3 s: the helper was killed from this thread
+    /// and none starts before a `resume`. The call counts as paused.
     pub fn pause(&self, call_key: &CallKey) -> Result<(), CaptureError> {
-        self.ask(call_key, Request::Pause)
+        let outcome = self.ask(call_key, Request::Pause, PAUSE_LIMIT + PAUSE_ANSWER_MARGIN);
+        match outcome {
+            Err(CaptureError::NoAnswer) => {
+                let helper_slot = self
+                    .calls()
+                    .get(call_key)
+                    .map(|call| call.helper_slot.clone());
+                // The pause request stays in the thread's queue: the thread repairs the
+                // folder, ends the segment rows and moves to `Paused` when it is free.
+                if let Some(helper_slot) = helper_slot {
+                    helper_slot.kill_and_bar();
+                    tracing::warn!("capture helper killed: its call thread did not take a pause");
+                }
+            }
+            Ok(())
+            | Err(
+                CaptureError::InvalidTransition { .. }
+                | CaptureError::AlreadyCapturing
+                | CaptureError::NotCapturing
+                | CaptureError::HelperMissing(_)
+                | CaptureError::CreateFolder { .. }
+                | CaptureError::SpawnThread(_)
+                | CaptureError::Segments(_),
+            ) => {}
+        }
+        outcome
     }
 
     /// Starts a helper on the folder's next segment.
@@ -171,7 +215,7 @@ impl Supervisor {
     ///
     /// Returns `NotCapturing`, `InvalidTransition` when the call is not paused, or `NoAnswer`.
     pub fn resume(&self, call_key: &CallKey) -> Result<(), CaptureError> {
-        self.ask(call_key, Request::Resume)
+        self.ask(call_key, Request::Resume, STOP_LIMIT + ANSWER_MARGIN)
     }
 
     /// Ends the capture: closes the helper within 12 s, writes `capture_ended` to the outbox
@@ -182,7 +226,7 @@ impl Supervisor {
     ///
     /// Returns `NotCapturing` or `NoAnswer`.
     pub fn stop(&self, call_key: &CallKey) -> Result<(), CaptureError> {
-        let outcome = self.ask(call_key, Request::Stop);
+        let outcome = self.ask(call_key, Request::Stop, STOP_LIMIT + ANSWER_MARGIN);
         match outcome {
             // The thread ended, or is gone: the key is free for the next call.
             Ok(()) | Err(CaptureError::NoAnswer) => {
@@ -207,18 +251,23 @@ impl Supervisor {
         self.shared.reports.subscribe()
     }
 
-    fn ask(&self, call_key: &CallKey, request: Request) -> Result<(), CaptureError> {
+    fn ask(
+        &self,
+        call_key: &CallKey,
+        request: Request,
+        answer_limit: Duration,
+    ) -> Result<(), CaptureError> {
         let inputs = self
             .calls()
             .get(call_key)
-            .cloned()
+            .map(|call| call.inputs.clone())
             .ok_or(CaptureError::NotCapturing)?;
         let (answer, answered) = sync_channel(1);
         inputs
             .send(Input::Request { request, answer })
             .map_err(|_| CaptureError::NoAnswer)?;
         answered
-            .recv_timeout(STOP_LIMIT + ANSWER_MARGIN)
+            .recv_timeout(answer_limit)
             .map_err(|_| CaptureError::NoAnswer)?
     }
 }
