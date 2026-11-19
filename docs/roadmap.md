@@ -154,6 +154,12 @@ is code-complete. mc and lifefs never run at the same time. Until then the insta
 Done when: Meet and a huddle each give one lifefs note; a `kill -9` of the helper
 leaves stems that play; mc is stopped and lifefs records every call.
 
+Status: the code is on branch `phase3`, not merged to `main`. `cargo check` passes per crate.
+`just check` has not run, no live run has happened and switch S5 has not started. Every
+done-when check is open until the live run. Deferred work is listed in `docs/tech-debt.md`.
+
+Decision 10 was settled as "port mc's Rust helper, no spike". Finalize moved to phase 4.
+
 ### Phase 4: meeting library, then retire mc (about 30 slots)
 
 | Work | From | Slots |

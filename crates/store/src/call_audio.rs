@@ -3,9 +3,9 @@
 //!
 //! The link is a rule, not a row. A line carries its call key (the Meet code or the huddle id),
 //! which is `calls.meeting_key`, and a time. One key names many calls (a weekly Meet code, a
-//! rejoin after the call ended for good), so the line belongs to the newest call of its key that
-//! started no later than the line's time ([`owning_call`]). Nothing is written when a line joins,
-//! so the link is rebuilt from the observations and the call rows on every read.
+//! rejoin after the call ended for good), so [`owning_call`] holds the one rule that picks the
+//! call, and every reader and writer here asks it. Nothing is written when a line joins, so the
+//! link is rebuilt from the observations and the call rows on every read.
 //!
 //! The lifecycle of a line:
 //!
@@ -29,7 +29,7 @@
 //! call at transcribe time, so the parsers of the call sources never see them.
 
 use jiff::{SignedDuration, Timestamp};
-use lifefs_core::{CallAudioLine, CallId, CallKey, ClosedSet, MeetingId, SourceKind, Stem};
+use lifefs_core::{Call, CallAudioLine, CallId, CallKey, ClosedSet, MeetingId, SourceKind, Stem};
 use sqlx::{PgConnection, Row};
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -38,9 +38,14 @@ use crate::meeting_pipeline::{Resubmit, Submission, submit_input_in};
 use crate::observations::put_in;
 use crate::{Error, NewObservation, ObservationWrite, Result, Store, calls, clock};
 
-/// How far a line's time may precede its call's start. The desktop starts capture on the event
-/// that also becomes the call's first line, so the two times differ by scheduling only.
-const CALL_START_SLACK: SignedDuration = SignedDuration::from_secs(30);
+/// How far a line's time may fall outside its call, before the start or after the end. The
+/// desktop starts and stops capture on the events that also open and end the call, so the times
+/// differ by scheduling only.
+const CALL_EDGE_SLACK: SignedDuration = SignedDuration::from_secs(30);
+
+/// The sources that open a call. A line's key is a Meet code or a huddle id, and the line does
+/// not say which, so the rule reads the calls of both.
+const CALL_SOURCES: [SourceKind; 2] = [SourceKind::Meet, SourceKind::SlackHuddle];
 
 /// What storing a line did to its call's transcript step.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,8 +85,8 @@ pub async fn put_line(
     calls::lock(&mut transaction).await?;
     let observation = put_in(&mut transaction, new).await?;
     let rerun = match (observation, line) {
-        (ObservationWrite::Inserted(_), CallAudioLine::TranscriptsComplete { call_key, at }) => {
-            rerun_transcript(&mut transaction, call_key, *at).await?
+        (ObservationWrite::Inserted(_), CallAudioLine::TranscriptsComplete { call_key, .. }) => {
+            rerun_transcript(&mut transaction, call_key, said_at(line)).await?
         }
         (
             ObservationWrite::Inserted(_),
@@ -180,21 +185,45 @@ impl Store {
 struct KeyedCall {
     id: CallId,
     started_at: Timestamp,
+    /// `None` while the call is open.
+    ended_at: Option<Timestamp>,
 }
 
-/// The call a line said at `at` belongs to: the newest call of the key that had started by
-/// then. `None` when every call of the key started later, or the key has no call.
+impl KeyedCall {
+    /// How far `at` falls outside the call: zero from its start to its end, or to any later
+    /// time while it is open.
+    fn distance_to(&self, at: Timestamp) -> SignedDuration {
+        let before_start = self.started_at.duration_since(at);
+        let after_end = self
+            .ended_at
+            .map_or(SignedDuration::ZERO, |ended_at| at.duration_since(ended_at));
+        before_start.max(after_end).max(SignedDuration::ZERO)
+    }
+}
+
+/// The one rule for which call owns a call-audio line. `calls_of_key` is every call of the
+/// line's key from a call source (Meet or huddle), and `at` is the line's own time
+/// ([`said_at`]).
+///
+/// - A call can own the line when it started no later than `at` plus [`CALL_EDGE_SLACK`], and it
+///   is still open or `at` is no later than its end plus the same slack. A Meet code names every
+///   call of a recurring meeting, and the end bound keeps a line away from another day's call.
+/// - Among several, the call nearest to `at` wins: one that holds `at` between its start and its
+///   end beats one that needs the slack, so the last window of a call stays with it when the
+///   next call of the key starts seconds later. At equal distance the newest start wins.
+/// - `None` when no call can own the line. The line waits and joins when its call opens.
 fn owning_call(calls_of_key: &[KeyedCall], at: Timestamp) -> Option<CallId> {
     calls_of_key
         .iter()
-        .filter(|call| call.started_at.duration_since(at) <= CALL_START_SLACK)
-        .max_by_key(|call| call.started_at)
-        .map(|call| call.id)
+        .map(|call| (call.distance_to(at), call))
+        .filter(|(distance, _)| *distance <= CALL_EDGE_SLACK)
+        .min_by_key(|(distance, call)| (*distance, std::cmp::Reverse(call.started_at)))
+        .map(|(_, call)| call.id)
 }
 
-/// The time that places a line in a call. A `transcripts_complete` line's time is when
-/// speech-to-text finished, which can be after a later call of the key started, so
-/// [`rerun_transcript`] places it by its windows instead.
+/// The time that places a line in a call: the line's own time, for every kind. A
+/// `transcripts_complete` line's `at` is the end of its capture's last sample, not the time
+/// speech-to-text finished, so it falls in the call it closes.
 const fn said_at(line: &CallAudioLine) -> Timestamp {
     match line {
         CallAudioLine::CaptureStarted { at, .. }
@@ -213,16 +242,27 @@ fn read_body(raw: &[u8]) -> Result<CallAudioLine> {
 }
 
 async fn calls_sharing_key(connection: &mut PgConnection, key: &str) -> Result<Vec<KeyedCall>> {
-    let rows = sqlx::query("SELECT id, started_at FROM calls WHERE meeting_key = $1")
-        .bind(key)
-        .fetch_all(connection)
-        .await?;
+    let call_sources: Vec<&str> = CALL_SOURCES.map(SourceKind::as_str).to_vec();
+    // Naming the source kinds lets the `calls_by_key` index serve the query.
+    let rows = sqlx::query(
+        "SELECT id, started_at, call FROM calls
+         WHERE source_kind = ANY($1) AND meeting_key = $2",
+    )
+    .bind(call_sources)
+    .bind(key)
+    .fetch_all(connection)
+    .await?;
     rows.iter()
         .map(|row| {
             let started_at: OffsetDateTime = row.try_get("started_at")?;
+            let ended_at = match serde_json::from_value::<Call>(row.try_get("call")?)? {
+                Call::Detected { .. } | Call::Recording { .. } | Call::Paused { .. } => None,
+                Call::Ended { ended_at, .. } => Some(ended_at),
+            };
             Ok(KeyedCall {
                 id: CallId::from_uuid(row.try_get("id")?),
                 started_at: clock::from_db(started_at, "started_at")?,
+                ended_at,
             })
         })
         .collect()
@@ -252,29 +292,15 @@ async fn lines_of_call(connection: &mut PgConnection, call: CallId) -> Result<Ve
     Ok(lines)
 }
 
-/// Queues `transcribe` again for the meeting of the call whose capture just finished
-/// speech-to-text. The desktop job sends a capture's windows and then this line, so the window
-/// received last names the capture; `completed_at` places the line only when no window came.
+/// Queues `transcribe` again for the meeting of the call that owns a new `transcripts_complete`
+/// line said at `capture_ended_at`.
 async fn rerun_transcript(
     connection: &mut PgConnection,
     key: &CallKey,
-    completed_at: Timestamp,
+    capture_ended_at: Timestamp,
 ) -> Result<TranscriptRerun> {
-    let newest_window: Option<Vec<u8>> = sqlx::query_scalar(
-        "SELECT raw FROM observations
-         WHERE source_id = $1 AND stream_key = $2 AND body ->> 'type' = 'transcript_window'
-         ORDER BY received_at DESC, observed_at DESC, id DESC LIMIT 1",
-    )
-    .bind(SourceKind::CallAudio.as_str())
-    .bind(key.as_str())
-    .fetch_optional(&mut *connection)
-    .await?;
-    let captured_at = match newest_window {
-        Some(raw) => said_at(&read_body(&raw)?),
-        None => completed_at,
-    };
     let calls_of_key = calls_sharing_key(connection, key.as_str()).await?;
-    let Some(call) = owning_call(&calls_of_key, captured_at) else {
+    let Some(call) = owning_call(&calls_of_key, capture_ended_at) else {
         return Ok(TranscriptRerun::NoCall);
     };
     let input = sqlx::query(
@@ -294,8 +320,13 @@ async fn rerun_transcript(
     // The same set on a new revision: the audio lines are not in the set, so only `Always`
     // runs the step again.
     let submission = submit_input_in(connection, meeting, observations, Resubmit::Always).await?;
-    Ok(match submission {
-        Submission::Revised(_) | Submission::Unchanged(_) => TranscriptRerun::Queued,
-        Submission::Held(_) => TranscriptRerun::Held,
-    })
+    match submission {
+        Submission::Revised(_) => Ok(TranscriptRerun::Queued),
+        Submission::Held(_) => Ok(TranscriptRerun::Held),
+        // `Resubmit::Always` opens a revision every time, so no job was queued and the rerun
+        // is lost if this arm is reached.
+        Submission::Unchanged(_) => Err(Error::Corrupt {
+            field: "meeting input revision for a transcript rerun",
+        }),
+    }
 }
