@@ -171,6 +171,7 @@ async fn late_line(
     )
     .await?;
     if let Ok(reopened) = rejoined {
+        end_silent_siblings(connection, arrival, ended, reason, ended_at).await?;
         return step_line(connection, arrival, ended, reopened).await;
     }
     // A session's heartbeat past the rejoin window says nothing new; only speech, a start or a
@@ -300,7 +301,8 @@ async fn join_or_open(
             arrival.limits,
         )
         .await?;
-        if let Ok(reopened) = rejoined {
+        if let (Ok(reopened), Call::Ended { reason, ended_at }) = (rejoined, current) {
+            end_silent_siblings(connection, arrival, &latest, reason, ended_at).await?;
             return Ok((latest, reopened));
         }
     }
@@ -347,4 +349,17 @@ async fn events_for(
         CallLine::Unrecognised => return Ok(Vec::new()),
     };
     Ok(vec![event])
+}
+
+/// A rejoin after a drop: the sessions silent through the drop are dead, so they hold the call
+/// no longer, and the rejoining session's end can end it.
+async fn end_silent_siblings(
+    connection: &mut PgConnection,
+    arrival: &Arrival<'_>,
+    call_row: &CallRow,
+    reason: CallEndReason,
+    ended_at: Timestamp,
+) -> Result<()> {
+    let rejoining = (arrival.new.source_kind, arrival.new.stream_key.as_str());
+    sessions::end_silent_siblings(connection, call_row.call_id(), rejoining, reason, ended_at).await
 }

@@ -121,6 +121,36 @@ pub(super) async fn set_end(
     Ok(())
 }
 
+/// A rejoin undid the call's drop end at `ended_at`. Each other session with no end of its own and
+/// no line after that end was silent through it, so it died unseen: it takes the drop as its end
+/// and no longer holds the call.
+pub(super) async fn end_silent_siblings(
+    connection: &mut PgConnection,
+    call: CallId,
+    rejoining: (SourceKind, &str),
+    reason: CallEndReason,
+    ended_at: Timestamp,
+) -> Result<()> {
+    let ended_at = clock::to_db(ended_at, "ended_at")?;
+    let reason: &'static str = reason.into();
+    sqlx::query!(
+        "UPDATE call_sessions s SET end_reason = $4, ended_at = $5
+         WHERE s.call_id = $1 AND s.end_reason IS NULL
+           AND NOT (s.source_kind = $2 AND s.stream_key = $3)
+           AND NOT EXISTS (SELECT 1 FROM observations o
+                           WHERE o.source_id = s.source_kind AND o.stream_key = s.stream_key
+                             AND o.observed_at > $5)",
+        call.as_uuid(),
+        rejoining.0.as_str(),
+        rejoining.1,
+        reason,
+        ended_at,
+    )
+    .execute(connection)
+    .await?;
+    Ok(())
+}
+
 /// The ends the call's sessions reported, by capture time.
 pub(super) async fn ends_of(
     connection: &mut PgConnection,
@@ -165,7 +195,7 @@ pub(super) async fn has_other_live_session(
                            FROM observations o
                            WHERE o.source_id = s.source_kind AND o.stream_key = s.stream_key) seen
                ON true
-             WHERE s.call_id = $1 AND s.state = 'attached'
+             WHERE s.call_id = $1 AND s.state = 'attached' AND s.end_reason IS NULL
                AND NOT (s.source_kind = $2 AND s.stream_key = $3)
                AND seen.first_at <= $4
                AND seen.last_at > $4 - make_interval(secs => $5))
