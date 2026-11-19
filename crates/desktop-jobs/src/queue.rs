@@ -10,7 +10,7 @@ use lifefs_core::CallKey;
 use rusqlite::{Connection, TransactionBehavior, params};
 
 use crate::error::DesktopJobError;
-use crate::job::{DesktopJob, DesktopJobEvent, step};
+use crate::job::{DesktopJob, DesktopJobEvent, JobFailure, step};
 
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -105,6 +105,27 @@ impl DesktopJobQueue {
             | DesktopJob::Failed { .. } => Ok(None),
         })?;
         Ok(requeued)
+    }
+
+    /// Queues again every job that failed because the speech model was not installed. The host
+    /// calls it once the model is on disk.
+    ///
+    /// # Errors
+    ///
+    /// Returns the database error, or `UnreadableState`.
+    pub fn requeue_waiting_for_model(&self) -> Result<(), DesktopJobError> {
+        self.for_each_state(|current| match current {
+            DesktopJob::Failed {
+                failure: JobFailure::ModelNotInstalled,
+            } => Ok(Some(step(current, DesktopJobEvent::ModelInstalled)?)),
+            DesktopJob::Failed {
+                failure: JobFailure::Refused | JobFailure::Local,
+            }
+            | DesktopJob::Queued
+            | DesktopJob::Running { .. }
+            | DesktopJob::WaitingRetry { .. }
+            | DesktopJob::Done => Ok(None),
+        })
     }
 
     /// Takes the oldest job that is due at `now` and marks it running. `None` when none is due.

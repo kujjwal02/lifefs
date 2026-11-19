@@ -29,6 +29,17 @@ pub(crate) struct StemWindow {
     pub sample_count: u64,
 }
 
+impl StemWindow {
+    /// UTC wall time of the end of the window's last sample.
+    pub(crate) fn ended_at(&self) -> Timestamp {
+        let length_ms = self.sample_count * 1_000 / u64::from(OUTPUT_RATE_HZ);
+        let length = SignedDuration::from_millis(i64::try_from(length_ms).unwrap_or(i64::MAX));
+        self.window_started_at
+            .checked_add(length)
+            .unwrap_or(self.window_started_at)
+    }
+}
+
 /// Every window of every stem in `folder`, in segment order.
 ///
 /// # Errors
