@@ -112,10 +112,26 @@ pub fn start(app: &AppHandle, outbox: Arc<Outbox>, switches: Arc<SourceSwitches>
     });
 }
 
+/// Restart evidence (E6): whether the reader resumes a huddle, and from which seq.
+fn log_cursor_read(stored: &HuddleCursor) {
+    let last_seq = match stored {
+        HuddleCursor::Open { reader } => Some(reader.last_seq),
+        HuddleCursor::Closed => None,
+    };
+    tracing::info!(
+        huddle.is_resumed = last_seq.is_some(),
+        huddle.last_seq = last_seq,
+        "read the huddle cursor from the server"
+    );
+}
+
 async fn load_cursor(server: &ServerClient) -> HuddleCursor {
     for _ in 0..CURSOR_LOAD_TRIES {
         match cursor::load(server).await {
-            Ok(stored) => return stored,
+            Ok(stored) => {
+                log_cursor_read(&stored);
+                return stored;
+            }
             Err(error) => crate::log::warn(error.kind(), "could not load the huddle cursor"),
         }
         tokio::time::sleep(CURSOR_LOAD_PAUSE).await;
