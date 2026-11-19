@@ -11,14 +11,13 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use crate::Capture;
-use crate::line::{self as huddle_line, Channel, HuddleEndCause, HuddleLine};
-use jiff::Timestamp;
-
 use self::buffer::LineBuffer;
 pub(crate) use self::health::HealthChange;
+use crate::Capture;
+use crate::line::{self as huddle_line, Channel, HuddleEndCause, HuddleLine};
 use crate::profile::LayoutProfile;
 use crate::state::HuddleId;
+use jiff::Timestamp;
 
 /// The server ends a call after 5 min with no line, so a quiet huddle needs a line more often.
 const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(60);
@@ -88,6 +87,8 @@ pub(crate) enum RowSight {
 pub(crate) struct WindowSight {
     /// `None` while the caption panel is hidden.
     pub(crate) list: Option<ListMatch>,
+    /// Slack answered the recent reads of the list; many busy reads in a row make this false.
+    pub(crate) is_list_answering: bool,
     pub(crate) has_overlay: bool,
 }
 
@@ -120,8 +121,7 @@ pub(crate) struct HuddleTracker {
 }
 
 impl HuddleTracker {
-    /// Begins tracking a huddle. A new huddle gets its `started` line first; a resumed one was
-    /// started in an earlier run, so it gets none.
+    /// Begins tracking a huddle. A new huddle gets its `started` line; a resumed one gets none.
     pub(crate) fn start(
         huddle_id: HuddleId,
         is_resumed: bool,
