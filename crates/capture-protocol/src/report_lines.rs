@@ -7,40 +7,8 @@ use crate::{AudioReport, DeviceChangeCause, Stem};
 /// detectors read the level rows instead.
 pub fn log_audio_report(call_id: &str, report: &AudioReport) {
     match report {
-        AudioReport::Recording {
-            segment,
-            stream,
-            rate_hz,
-            first_host_time_ns,
-            mic_route,
-            ..
-        } => tracing::info!(
-            event.name = "capture.audio.recording",
-            call.id = call_id,
-            segment.number = segment,
-            capture.stem = %stream,
-            audio.sample_rate_hz = rate_hz,
-            stem.first_host_time_ns = first_host_time_ns,
-            mic.reason = mic_route.as_ref().map(|route| route.reason.as_str()),
-            "audio stream recording"
-        ),
-        AudioReport::Gap {
-            segment,
-            stream,
-            start_ms,
-            length_ms,
-            cause,
-            ..
-        } => tracing::warn!(
-            event.name = "capture.audio.gap",
-            call.id = call_id,
-            segment.number = segment,
-            capture.stem = %stream,
-            gap.start_ms = start_ms,
-            gap.length_ms = length_ms,
-            gap.cause = %cause,
-            "audio gap"
-        ),
+        AudioReport::Recording { .. } => log_recording(call_id, report),
+        AudioReport::Gap { .. } => log_gap(call_id, report),
         AudioReport::Heartbeat { segment, .. } => tracing::debug!(
             call.id = call_id,
             segment.number = segment,
@@ -92,14 +60,69 @@ pub fn log_audio_report(call_id: &str, report: &AudioReport) {
             call.id = call_id,
             "the Mac woke"
         ),
-        AudioReport::Error { kind, message } => tracing::error!(
-            event.name = "capture.audio.error",
-            call.id = call_id,
-            error.kind = %kind,
-            exception.message = message,
-            "audio helper error"
-        ),
+        AudioReport::Error { .. } => log_helper_error(call_id, report),
     }
+}
+
+fn log_helper_error(call_id: &str, report: &AudioReport) {
+    let AudioReport::Error { kind, message } = report else {
+        return;
+    };
+    tracing::error!(
+        event.name = "capture.audio.error",
+        call.id = call_id,
+        error.kind = %kind,
+        exception.message = message,
+        "audio helper error"
+    );
+}
+
+fn log_recording(call_id: &str, report: &AudioReport) {
+    let AudioReport::Recording {
+        segment,
+        stream,
+        rate_hz,
+        first_host_time_ns,
+        mic_route,
+        ..
+    } = report
+    else {
+        return;
+    };
+    tracing::info!(
+        event.name = "capture.audio.recording",
+        call.id = call_id,
+        segment.number = segment,
+        capture.stem = %stream,
+        audio.sample_rate_hz = rate_hz,
+        stem.first_host_time_ns = first_host_time_ns,
+        mic.reason = mic_route.as_ref().map(|route| route.reason.as_str()),
+        "audio stream recording"
+    );
+}
+
+fn log_gap(call_id: &str, report: &AudioReport) {
+    let AudioReport::Gap {
+        segment,
+        stream,
+        start_ms,
+        length_ms,
+        cause,
+        ..
+    } = report
+    else {
+        return;
+    };
+    tracing::warn!(
+        event.name = "capture.audio.gap",
+        call.id = call_id,
+        segment.number = segment,
+        capture.stem = %stream,
+        gap.start_ms = start_ms,
+        gap.length_ms = length_ms,
+        gap.cause = %cause,
+        "audio gap"
+    );
 }
 
 // Apart from `log_audio_report`, which would pass a function's length limit with it.
