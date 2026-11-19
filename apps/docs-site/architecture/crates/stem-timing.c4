@@ -1,0 +1,22 @@
+model {
+  extend lifefs {
+    stem-timing = module 'stem-timing' {
+      #crate
+      technology 'Rust'
+      description 'The types the capture crates share: which stem (mic or remote), where each device buffer sits in host time, what the ring lost, the host clock read against UTC, the privacy permissions recording needs, and why the mic rule chose its input. It calls no audio API.'
+      summary 'Shared stem and clock types'
+      metadata { cargo 'lifefs-stem-timing' }
+    }
+  }
+
+  lifefs.check -> lifefs.stem-timing 'clippy, cargo deny' { #runtime }
+}
+
+views {
+  view stem-timing of lifefs.stem-timing {
+    title 'stem-timing'
+    description 'The stem and clock types, and the capture crates that use them.'
+    include *, lifefs.capture-audio, lifefs.stem-writer, lifefs.capture-protocol, lifefs.desktop-jobs
+    autoLayout LeftRight
+  }
+}

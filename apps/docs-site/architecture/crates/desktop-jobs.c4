@@ -1,0 +1,30 @@
+model {
+  extend lifefs {
+    desktop-jobs = module 'desktop-jobs' {
+      #crate
+      technology 'Rust, SQLite'
+      description 'The desktop job queue and its host process, binary lifefs-jobs. The queue is a SQLite file this crate owns: the app enqueues one job per finished call folder, and the host runs it. DesktopJob is one enum with a pure step. A job cuts each stem into 5-minute windows and runs Parakeet on each. A window where the VAD found speech and Parakeet returned no words goes to Deepgram through the server proxy. Every window becomes one TranscriptWindow line in the outbox, and one transcripts_complete line closes the call.'
+      summary 'Job queue and host lifefs-jobs'
+      metadata { cargo 'lifefs-desktop-jobs' }
+    }
+  }
+
+  lifefs.check -> lifefs.desktop-jobs 'clippy, cargo deny' { #runtime }
+  lifefs.desktop-jobs -> lifefs.core 'CallAudioLine, Stem, the window length'
+  lifefs.desktop-jobs -> lifefs.outbox 'enqueues one line per window'
+  lifefs.desktop-jobs -> lifefs.stem-timing 'which stem a window belongs to'
+  lifefs.desktop-jobs -> lifefs.stem-writer 'reads audio.json, repairs the folder'
+  lifefs.desktop-jobs -> lifefs.stt 'SpeechToText, the Deepgram provider, saved replies'
+  lifefs.desktop-jobs -> lifefs.stt-local 'loads Parakeet for the first job'
+  lifefs.desktop-jobs -> lifefs.telemetry 'logs and crash dumps'
+  lifefs.desktop-jobs -> lifefs.call-audio 'produces transcript lines for' { #runtime }
+}
+
+views {
+  view desktop-jobs of lifefs.desktop-jobs {
+    title 'Desktop jobs'
+    description 'The job host, the speech engines it runs and where its lines go.'
+    include *, lifefs.stt, lifefs.stt-local, lifefs.stem-writer, lifefs.outbox, lifefs.desktop, lifefs.server.stt-proxy
+    autoLayout LeftRight
+  }
+}

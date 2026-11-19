@@ -11,3 +11,28 @@ model {
 
   lifefs.call-audio -> lifefs.core 'kind named by SourceKind' { #runtime }
 }
+
+views {
+  view call-audio of lifefs {
+    title 'Call audio'
+    description 'How the audio of a call becomes words in its transcript: capture on the Mac, speech-to-text in the job host, lines through the outbox, intake and window merge on the server.'
+    include
+      lifefs.desktop,
+      lifefs.capture-supervisor,
+      lifefs.capture,
+      lifefs.capture-audio,
+      lifefs.stem-writer,
+      lifefs.desktop-jobs,
+      lifefs.stt-local,
+      lifefs.stt,
+      lifefs.outbox,
+      lifefs.server,
+      lifefs.server.audio-intake,
+      lifefs.server.stt-proxy,
+      lifefs.meetings,
+      lifefs.meetings.steps,
+      lifefs.meetings.window-merge
+    exclude * -> * where source.kind = tool
+    autoLayout LeftRight
+  }
+}

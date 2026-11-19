@@ -1,0 +1,27 @@
+model {
+  extend lifefs {
+    capture = module 'capture' {
+      #crate
+      technology 'Rust, Core Audio'
+      description 'The capture helper process, binary lifefs-capture. The app spawns it, so a crash or a hung Core Audio call never takes the tray down. record is the supervised mode: it reads commands on stdin, drains the two audio rings into the stem writer, and prints reports on stdout. probe, record-segment, devices, await-device-change and repair are runs by hand or by the permission probe.'
+      summary 'Helper process lifefs-capture'
+      metadata { cargo 'lifefs-capture-helper' }
+    }
+  }
+
+  lifefs.check -> lifefs.capture 'clippy, cargo deny' { #runtime }
+  lifefs.capture -> lifefs.capture-audio 'opens the mic and remote stems'
+  lifefs.capture -> lifefs.capture-protocol 'reads commands, writes reports'
+  lifefs.capture -> lifefs.stem-writer 'writes each segment of the call folder'
+  lifefs.capture -> lifefs.core 'Platform of the call'
+  lifefs.capture -> lifefs.telemetry 'logs and crash dumps'
+}
+
+views {
+  view capture of lifefs.capture {
+    title 'Capture helper'
+    description 'What the lifefs-capture process links: the audio sources, the stem writer and the line protocol.'
+    include *, lifefs.capture-audio, lifefs.capture-protocol, lifefs.stem-writer, lifefs.capture-supervisor
+    autoLayout LeftRight
+  }
+}
