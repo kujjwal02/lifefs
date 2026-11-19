@@ -10,7 +10,7 @@ use tauri::{AppHandle, Manager as _};
 use crate::DesktopState;
 use crate::job_watch::{self, JobWatch};
 use crate::notifications::{self, NoteAlert};
-use crate::server::{NoteState, RecentNote, ServerClient, SourceConnection};
+use crate::server::{NoteState, RecentNote, ServerClient};
 use crate::tray;
 
 const POLL_INTERVAL: Duration = Duration::from_secs(10);
@@ -118,11 +118,5 @@ async fn refresh_menu_bar(app: &AppHandle, server: &ServerClient) {
     if let Ok(calls) = server.live_calls().await {
         tray::show_recording(app, !calls.is_empty());
     }
-    if let Ok(sources) = server.sources_health().await {
-        let is_all_paused = !sources.is_empty()
-            && sources
-                .iter()
-                .all(|source| source.connection == SourceConnection::Paused);
-        tray::show_pause_label(app, is_all_paused);
-    }
+    crate::pause_menu::refresh_pause_label(app);
 }

@@ -9,10 +9,24 @@ use lifefs_store::CallIntake;
 
 use crate::store_port::NewObservation;
 
+/// A call line and whether it carries the meeting's content.
+pub struct IntakeLine {
+    pub intake: CallIntake,
+    pub content: LineContent,
+}
+
+/// What a pause holds back (decision 54): captions, chat, speech, names and titles. A body the
+/// parser cannot read may carry any of them, so it counts as content.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LineContent {
+    Content,
+    NoContent,
+}
+
 /// The call intake for a call source's observation, or `None` for a source without calls. A body
 /// the source parser cannot read is still stored; it moves no call, and the parse job reports it.
 #[must_use]
-pub fn call_intake(observation: &NewObservation) -> Option<CallIntake> {
+pub fn call_intake(observation: &NewObservation) -> Option<IntakeLine> {
     match observation.source_kind {
         SourceKind::Meet => Some(meet_intake(observation)),
         SourceKind::SlackHuddle => Some(huddle_intake(observation)),
@@ -20,7 +34,7 @@ pub fn call_intake(observation: &NewObservation) -> Option<CallIntake> {
     }
 }
 
-fn meet_intake(observation: &NewObservation) -> CallIntake {
+fn meet_intake(observation: &NewObservation) -> IntakeLine {
     let Ok(lines) = lifefs_source_meet::read_lines(&[&observation.raw]) else {
         log_unreadable(observation.source_kind);
         return unrecognised(observation.observed_at);
@@ -29,29 +43,46 @@ fn meet_intake(observation: &NewObservation) -> CallIntake {
         return unrecognised(observation.observed_at);
     };
     let at = line.event.at().unwrap_or(observation.observed_at);
-    let call_line = match line.event {
+    let (call_line, content) = match line.event {
         MeetEvent::CallStarted {
             meeting_code,
             title,
             ..
-        } => CallLine::Opened {
-            meeting_key: meeting_code,
-            title,
-        },
-        MeetEvent::Titled { title, .. } => CallLine::Titled { title },
-        MeetEvent::Caption { .. } => CallLine::Heard(CallSignal::Caption),
-        MeetEvent::Chat { .. } => CallLine::Heard(CallSignal::Chat),
-        MeetEvent::Roster { .. } => CallLine::Heard(CallSignal::Roster),
-        MeetEvent::Health { .. } => CallLine::Heard(CallSignal::Health),
-        MeetEvent::Heartbeat { .. } => CallLine::Heard(CallSignal::Heartbeat),
-        MeetEvent::RecordingStopped { .. } => CallLine::PauseRequested,
-        MeetEvent::RecordingResumed { .. } => CallLine::ResumeRequested,
-        MeetEvent::CallEnded { reason, .. } => meet_end(reason),
-        MeetEvent::Unknown => CallLine::Unrecognised,
+        } => {
+            // The host strips the title while paused; a start that still has one names people.
+            let content = if title.is_some() {
+                LineContent::Content
+            } else {
+                LineContent::NoContent
+            };
+            (
+                CallLine::Opened {
+                    meeting_key: meeting_code,
+                    title,
+                },
+                content,
+            )
+        }
+        MeetEvent::Titled { title, .. } => (CallLine::Titled { title }, LineContent::Content),
+        MeetEvent::Caption { .. } => (CallLine::Heard(CallSignal::Caption), LineContent::Content),
+        MeetEvent::Chat { .. } => (CallLine::Heard(CallSignal::Chat), LineContent::Content),
+        MeetEvent::Roster { .. } => (CallLine::Heard(CallSignal::Roster), LineContent::Content),
+        MeetEvent::Health { .. } => (CallLine::Heard(CallSignal::Health), LineContent::NoContent),
+        MeetEvent::Heartbeat { .. } => (
+            CallLine::Heard(CallSignal::Heartbeat),
+            LineContent::NoContent,
+        ),
+        MeetEvent::RecordingStopped { .. } => (CallLine::PauseRequested, LineContent::NoContent),
+        MeetEvent::RecordingResumed { .. } => (CallLine::ResumeRequested, LineContent::NoContent),
+        MeetEvent::CallEnded { reason, .. } => (meet_end(reason), LineContent::NoContent),
+        MeetEvent::Unknown => (CallLine::Unrecognised, LineContent::Content),
     };
-    CallIntake {
-        line: call_line,
-        at,
+    IntakeLine {
+        intake: CallIntake {
+            line: call_line,
+            at,
+        },
+        content,
     }
 }
 
@@ -69,7 +100,7 @@ fn meet_end(reason: EndReason) -> CallLine {
     }
 }
 
-fn huddle_intake(observation: &NewObservation) -> CallIntake {
+fn huddle_intake(observation: &NewObservation) -> IntakeLine {
     let Ok(lines) = lifefs_source_slack_huddle::read_lines(&[&observation.raw]) else {
         log_unreadable(observation.source_kind);
         return unrecognised(observation.observed_at);
@@ -78,40 +109,64 @@ fn huddle_intake(observation: &NewObservation) -> CallIntake {
         return unrecognised(observation.observed_at);
     };
     let at = line.seen_at();
-    let call_line = match line {
+    let (call_line, content) = match line {
         // The huddle id is the stream key, so a huddle the reader resumed keeps its call.
-        HuddleLine::Started { channel, .. } => CallLine::Opened {
-            meeting_key: observation.stream_key.clone(),
+        HuddleLine::Started { channel, .. } => {
             // A huddle that started while paused names no channel (decision 54).
-            title: Some(match channel {
-                Channel::Named(name) => name,
-                Channel::Withheld => UNNAMED_HUDDLE_TITLE.to_owned(),
-            }),
-        },
-        HuddleLine::Titled { channel, .. } => CallLine::Titled { title: channel },
-        HuddleLine::Row { .. } | HuddleLine::Overlay { .. } => CallLine::Heard(CallSignal::Caption),
+            let (title, content) = match channel {
+                Channel::Named(name) => (name, LineContent::Content),
+                Channel::Withheld => (UNNAMED_HUDDLE_TITLE.to_owned(), LineContent::NoContent),
+            };
+            (
+                CallLine::Opened {
+                    meeting_key: observation.stream_key.clone(),
+                    title: Some(title),
+                },
+                content,
+            )
+        }
+        HuddleLine::Titled { channel, .. } => {
+            (CallLine::Titled { title: channel }, LineContent::Content)
+        }
+        HuddleLine::Row { .. } | HuddleLine::Overlay { .. } => {
+            (CallLine::Heard(CallSignal::Caption), LineContent::Content)
+        }
         HuddleLine::Tile { .. } | HuddleLine::TileGone { .. } => {
-            CallLine::Heard(CallSignal::Roster)
+            (CallLine::Heard(CallSignal::Roster), LineContent::Content)
         }
         HuddleLine::Health { .. }
         | HuddleLine::Language { .. }
         | HuddleLine::LayoutProfile { .. }
-        | HuddleLine::CaptionsTabPressed { .. } => CallLine::Heard(CallSignal::Health),
-        HuddleLine::RecordingStopped { .. } => CallLine::PauseRequested,
-        HuddleLine::RecordingResumed { .. } => CallLine::ResumeRequested,
-        HuddleLine::Heartbeat { .. } => CallLine::Heard(CallSignal::Heartbeat),
-        HuddleLine::Ended { .. } => CallLine::SourceEnded(SourceEndReason::WindowClosed),
+        | HuddleLine::CaptionsTabPressed { .. } => {
+            (CallLine::Heard(CallSignal::Health), LineContent::NoContent)
+        }
+        HuddleLine::RecordingStopped { .. } => (CallLine::PauseRequested, LineContent::NoContent),
+        HuddleLine::RecordingResumed { .. } => (CallLine::ResumeRequested, LineContent::NoContent),
+        HuddleLine::Heartbeat { .. } => (
+            CallLine::Heard(CallSignal::Heartbeat),
+            LineContent::NoContent,
+        ),
+        HuddleLine::Ended { .. } => (
+            CallLine::SourceEnded(SourceEndReason::WindowClosed),
+            LineContent::NoContent,
+        ),
     };
-    CallIntake {
-        line: call_line,
-        at,
+    IntakeLine {
+        intake: CallIntake {
+            line: call_line,
+            at,
+        },
+        content,
     }
 }
 
-const fn unrecognised(at: Timestamp) -> CallIntake {
-    CallIntake {
-        line: CallLine::Unrecognised,
-        at,
+const fn unrecognised(at: Timestamp) -> IntakeLine {
+    IntakeLine {
+        intake: CallIntake {
+            line: CallLine::Unrecognised,
+            at,
+        },
+        content: LineContent::Content,
     }
 }
 

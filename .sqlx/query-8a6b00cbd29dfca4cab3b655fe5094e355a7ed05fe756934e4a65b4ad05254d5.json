@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT switched_to FROM source_switches\n             WHERE source_kind = $1 AND at <= $2\n             ORDER BY at DESC, id DESC LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "switched_to",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "source_switches",
+            "name": "switched_to"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "8a6b00cbd29dfca4cab3b655fe5094e355a7ed05fe756934e4a65b4ad05254d5"
+}

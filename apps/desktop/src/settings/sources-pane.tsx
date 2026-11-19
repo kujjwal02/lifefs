@@ -43,8 +43,9 @@ export function SourcesPane() {
         loadingLabel="Loading sources"
         loading={<Skeleton className="h-36 w-full rounded-md" />}
         empty={{
-          title: "No sources yet",
-          children: "Install the Meet extension or join a Slack huddle, and the source shows here.",
+          title: "No sources listed",
+          children:
+            "The server listed no sources. Meet and Slack huddles show here once it answers.",
         }}
       >
         {(list) => (

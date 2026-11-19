@@ -1,6 +1,6 @@
 use jiff::Timestamp;
 use lifefs_core::SourceKind;
-use lifefs_outbox::PendingUpload;
+use lifefs_outbox::{PendingUpload, SwitchLog};
 use lifefs_source_meet::{CallEvent, read_lines};
 
 const MAX_SESSION_ID_CHARS: usize = 128;
@@ -67,6 +67,26 @@ impl DecodedEvent {
             | CallEvent::Roster { .. } => WhilePaused::RefusedContent,
             CallEvent::Unknown => WhilePaused::RefusedUnread,
         }
+    }
+}
+
+impl DecodedEvent {
+    /// When the tab captured the event, if the parser read a time from it.
+    pub fn captured_at(&self) -> Option<Timestamp> {
+        match &self.reading {
+            EventReading::Read(event) => event.at(),
+            EventReading::Unreadable => None,
+        }
+    }
+
+    /// Whether Meet was paused when the tab captured the event. A line can reach the host long
+    /// after its capture (a tab or worker queue across a host outage), so the pause at arrival
+    /// says nothing about it. A line with no capture time is judged by the pause now.
+    pub fn was_captured_while_paused(&self, switches: &SwitchLog) -> bool {
+        self.captured_at().map_or_else(
+            || switches.is_paused(SourceKind::Meet),
+            |at| switches.is_paused_at(SourceKind::Meet, at),
+        )
     }
 }
 

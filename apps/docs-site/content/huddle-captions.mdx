@@ -33,7 +33,11 @@ stops content, not the call's life (decision 54). While stopped or paused, the r
 rows so they count as seen and drops every content line (`HuddleLine::is_content`: rows, overlay
 lines, tiles, titles). The tracker starts in the capture state the watcher passes, so a huddle that
 opens while paused takes no tile. Tiles are not taken meanwhile, so the resume sends the tiles that
-changed. The start, end, heartbeat and health lines still go out. A Stop and its Resume send
+changed. At each stop or resume, the book marks every caption row it knows as cut: a cut row is
+never logged again, however it grows, since its text holds words from both sides. A caption list
+or an overlay first read after a change, rather than read in place across it, may show lines
+said during a pause that the reader never saw; that read marks them seen and logs none. The start,
+end, heartbeat and health lines still go out. A Stop and its Resume send
 `recording_stopped` and `recording_resumed`; a source pause sends no line, since the server reads it
 from the source's switch.
 
@@ -80,7 +84,8 @@ reader sends an `ended` line for the old huddle at its last-seen time.
 
 `LineOutbox::enqueue` matches `Outbox::enqueue` in the outbox crate: it commits before it
 returns. It answers `Enqueued::Stored`, or `Enqueued::Withheld` when the app keeps the line on this
-Mac because the source is paused. The app reads its pause switch once per line, in `enqueue`. A
+Mac because the source was paused when the line was seen. The app asks its switch log, once per
+line in `enqueue`, whether the source was paused at the line's `seen_at`. A
 withheld line gets no seq and is dropped. A `started` line that still has its names goes out without
 them, and its names wait as a `titled` line for the resume. A withheld outcome is expected and is
 not logged as a failure.

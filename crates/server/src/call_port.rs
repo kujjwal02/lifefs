@@ -1,6 +1,7 @@
 //! What the call routes, the idle sweeper and the start-up need from the store. Separate from
 //! [`crate::store_port::ServerStore`], so the job worker's port stays as it is.
 
+use jiff::Timestamp;
 pub use lifefs_core::CallId;
 use lifefs_core::{PipelineVersion, SourceConnectionEvent, SourceKind};
 pub use lifefs_source_sdk::{ConnectionKey, StoredConnection};
@@ -122,4 +123,11 @@ pub trait CallStore: Send + Sync + 'static {
         source: SourceKind,
         event: &SourceConnectionEvent,
     ) -> Result<usize, CallStoreError>;
+
+    /// Whether the user had paused `source` at `at`, by the switch log.
+    async fn was_source_paused_at(
+        &self,
+        source: SourceKind,
+        at: Timestamp,
+    ) -> Result<bool, CallStoreError>;
 }

@@ -89,6 +89,30 @@ impl Outbox {
         })
     }
 
+    /// When the user first asked to stop `session_id`, while the extension has not confirmed it.
+    ///
+    /// # Errors
+    ///
+    /// Returns the database error, or `CorruptStopRequest` for a time this build cannot read.
+    pub fn stop_requested_at(&self, session_id: &str) -> Result<Option<Timestamp>, OutboxError> {
+        self.write(|transaction| {
+            let mut statement = transaction
+                .prepare("SELECT requested_at FROM stop_requests WHERE session_id = ?1")?;
+            let texts = statement
+                .query_map(params![session_id], |row| row.get::<_, String>(0))?
+                .collect::<Result<Vec<_>, _>>()?;
+            // The text forms vary in fraction digits, so the times compare parsed, not in SQL.
+            let mut earliest: Option<Timestamp> = None;
+            for text in texts {
+                let at = text
+                    .parse::<Timestamp>()
+                    .map_err(|_| OutboxError::CorruptStopRequest)?;
+                earliest = Some(earliest.map_or(at, |known| known.min(at)));
+            }
+            Ok(earliest)
+        })
+    }
+
     /// Removes a request the extension confirmed it applied.
     ///
     /// # Errors

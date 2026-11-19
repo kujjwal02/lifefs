@@ -19,6 +19,10 @@ pub enum OutboxError {
         field: &'static str,
         reason: String,
     },
+    #[error("a stop request has an unreadable requested_at")]
+    CorruptStopRequest,
+    #[error("source switch {id} has an invalid {field} column")]
+    CorruptSwitch { id: i64, field: &'static str },
     #[error("outbox schema version {found} is newer than this build supports ({supported})")]
     SchemaTooNew { found: i64, supported: i64 },
 }

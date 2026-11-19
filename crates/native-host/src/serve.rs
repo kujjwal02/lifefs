@@ -8,8 +8,9 @@ use jiff::Timestamp;
 use lifefs_core::SourceKind;
 use lifefs_outbox::{Outbox, OutboxError, StopRequest};
 
-use crate::event::{EventReading, WhilePaused, decode_event};
+use crate::event::decode_event;
 use crate::frames::{FrameFlow, read_frame, write_frame};
+use crate::gate::{Admission, Refusal, admit};
 use crate::message::{CallStatusState, ExtensionMessage, HostMessage, PROTOCOL_VERSION};
 use crate::settings::read_appearance;
 
@@ -219,7 +220,7 @@ fn relay_pause<W: Write>(
     outbox: &Outbox,
     port: &mut Port,
 ) -> Result<(), HostError> {
-    let state = if outbox.is_source_paused(SourceKind::Meet)? {
+    let state = if outbox.switch_log()?.is_paused(SourceKind::Meet) {
         CallStatusState::Paused
     } else {
         CallStatusState::Recording
@@ -338,36 +339,27 @@ fn take_event(
         }
     };
     port.hold(&session_id);
-    let while_paused = decoded.while_paused();
-    let upload = if outbox.is_source_paused(SourceKind::Meet)? {
-        let known_fields = match while_paused {
-            WhilePaused::Stored => decoded.into_known_fields_upload(),
-            WhilePaused::RefusedContent | WhilePaused::RefusedUnread => None,
-        };
-        let Some(upload) = known_fields else {
-            // A tab that confirmed the pause and still sends content was resumed in its popup,
-            // so the next relay tells it again.
-            if while_paused == WhilePaused::RefusedContent
-                && port.switch_notices.get(&session_id)
-                    == Some(&SwitchNotice::Confirmed(CallStatusState::Paused))
-            {
-                port.switch_notices.remove(&session_id);
-            }
-            return Ok(HostMessage::Rejected {
-                session_id,
-                seq,
-                reason: "paused".to_owned(),
-            });
-        };
-        upload
-    } else {
-        if matches!(decoded.reading, EventReading::Unreadable) {
-            log_unreadable();
+    let reason = match admit(outbox, &session_id, decoded)? {
+        Admission::Store(upload) => {
+            outbox.enqueue(upload)?;
+            return Ok(HostMessage::Ack { session_id, seq });
         }
-        decoded.upload
+        Admission::Refused(Refusal::Stopped) => "stopped",
+        Admission::Refused(Refusal::PausedContent) => {
+            // A tab that sends content while paused has not applied the pause, whatever it
+            // confirmed before (a popup Resume, a reload, a relay it never heard). Forgetting its
+            // notice makes the next relay tell it the current state again; the worker resends
+            // `titled` on that edge.
+            port.switch_notices.remove(&session_id);
+            "paused"
+        }
+        Admission::Refused(Refusal::PausedUnread) => "paused",
     };
-    outbox.enqueue(upload)?;
-    Ok(HostMessage::Ack { session_id, seq })
+    Ok(HostMessage::Rejected {
+        session_id,
+        seq,
+        reason: reason.to_owned(),
+    })
 }
 
 /// A known frame type whose fields do not decode. An event that names its session and seq is
@@ -387,11 +379,4 @@ fn undecodable(frame: &[u8], kind: &str) -> Option<HostMessage> {
         seq: fields.get("seq")?.as_u64()?,
         reason: "the event frame does not match the native messaging protocol".to_owned(),
     })
-}
-
-fn log_unreadable() {
-    tracing::warn!(
-        error.kind = "native_host.event_unreadable",
-        "stored a Meet event the host's parser cannot read; the server classifies it"
-    );
 }

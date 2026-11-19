@@ -8,8 +8,7 @@ use tauri::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager as _, Wry};
 
-use crate::DesktopState;
-use crate::server::SourceConnection;
+use crate::pause_menu::{PauseLabel, toggle_pause};
 use crate::updater;
 use crate::windows::{self, SettingsPane};
 
@@ -81,19 +80,12 @@ impl MenuBarIcon {
     }
 }
 
-/// What the pause item does when picked. It follows the sources' stored state.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum PauseAction {
-    PauseAll,
-    ResumeAll,
-}
-
 /// The menu items whose text changes, and the icon.
 pub struct TrayMenu {
     icon: TrayIcon<Wry>,
-    pause: MenuItem<Wry>,
+    pub(crate) pause: MenuItem<Wry>,
     install_update: MenuItem<Wry>,
-    pause_action: Mutex<PauseAction>,
+    pub(crate) pause_label: Mutex<PauseLabel>,
     call: Mutex<CallIndicator>,
     /// Shared with the shade watch, which writes it from the main thread.
     shade: Arc<Mutex<MenuBarShade>>,
@@ -156,7 +148,7 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
         icon,
         pause,
         install_update,
-        pause_action: Mutex::new(PauseAction::PauseAll),
+        pause_label: Mutex::new(PauseLabel::PauseAll),
         call: Mutex::new(CallIndicator::Idle),
         shade,
     });
@@ -237,54 +229,6 @@ fn on_menu_event(app: &AppHandle, event: MenuEvent) {
         item::INSTALL_UPDATE => updater::install_from_menu(app),
         item::QUIT => app.exit(0),
         _ => {}
-    }
-}
-
-async fn toggle_pause(app: &AppHandle) {
-    let Some(menu) = app.try_state::<TrayMenu>() else {
-        return;
-    };
-    let action = *menu
-        .pause_action
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner);
-    let is_paused = action == PauseAction::PauseAll;
-    let server = app.state::<DesktopState>().server();
-    match server.sources_health().await {
-        Ok(sources) => {
-            for source in sources
-                .iter()
-                .filter(|source| (source.connection == SourceConnection::Paused) != is_paused)
-            {
-                if let Err(error) = server.set_source_paused(source.source, is_paused).await {
-                    crate::log::warn(error.kind(), "could not pause or resume a source");
-                }
-            }
-            show_pause_label(app, is_paused);
-        }
-        Err(error) => crate::log::warn(error.kind(), "could not read sources to pause them"),
-    }
-}
-
-/// Sets the pause item from the sources' stored state.
-pub fn show_pause_label(app: &AppHandle, is_all_paused: bool) {
-    let Some(menu) = app.try_state::<TrayMenu>() else {
-        return;
-    };
-    let (action, text) = if is_all_paused {
-        (PauseAction::ResumeAll, "Resume all sources")
-    } else {
-        (PauseAction::PauseAll, "Pause all sources")
-    };
-    *menu
-        .pause_action
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner) = action;
-    if menu.pause.set_text(text).is_err() {
-        crate::log::debug(
-            "tray.menu_update_failed",
-            "could not relabel the pause item",
-        );
     }
 }
 

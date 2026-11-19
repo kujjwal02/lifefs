@@ -10,8 +10,9 @@ use lifefs_outbox::Outbox;
 use crate::source_switches::SourceSwitches;
 
 /// The reader's own gate holds content back while the huddle is stopped or paused. This adapter
-/// is the second gate (decision 54): it reads the pause switch once per line, so a race with the
-/// pause switch or a reader bug cannot upload a name, and a withheld line leaves no gap.
+/// is the second gate (decision 54): it asks whether the huddle was paused when the line was
+/// seen, so a race with the pause switch or a reader bug cannot upload a name, a line read late
+/// is judged by when Slack showed it, and a withheld line leaves no gap.
 pub struct OutboxLines {
     pub outbox: Arc<Outbox>,
     pub switches: Arc<SourceSwitches>,
@@ -26,7 +27,11 @@ impl LineOutbox for OutboxLines {
             observed_at,
             body,
         } = upload;
-        if body.is_content() && self.switches.is_paused(SourceKind::SlackHuddle) {
+        if body.is_content()
+            && self
+                .switches
+                .was_paused_at(SourceKind::SlackHuddle, observed_at)
+        {
             return Ok(Enqueued::Withheld);
         }
         // The outbox keeps the bytes as given and every retry sends them unchanged.

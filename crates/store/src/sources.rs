@@ -58,6 +58,7 @@ impl SourceRepository for Store {
         let mut transaction = self.pool.begin().await?;
         let current = lock_state(&mut transaction, key, event_at(event)).await?;
         let next = moved(current, event);
+        record_switch(&mut transaction, key, event).await?;
         let state = serde_json::to_value(next)?;
         sqlx::query!(
             "UPDATE source_connections SET state = $3, updated_at = now()
@@ -204,6 +205,55 @@ impl Store {
                 })
             })
             .collect()
+    }
+}
+
+/// Appends the user's pause or resume to the switch log, in the transaction that moves the
+/// connection, so the log and the state never disagree. Other events are not switches.
+async fn record_switch(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    key: &ConnectionKey,
+    event: &SourceConnectionEvent,
+) -> Result<()> {
+    let (switched_to, at) = match event {
+        SourceConnectionEvent::PauseRequested { at } => ("paused", *at),
+        SourceConnectionEvent::ResumeRequested { at } => ("recording", *at),
+        SourceConnectionEvent::Authorized { .. }
+        | SourceConnectionEvent::AuthLost { .. }
+        | SourceConnectionEvent::CheckPassed { .. }
+        | SourceConnectionEvent::CheckFailed { .. } => return Ok(()),
+    };
+    sqlx::query!(
+        "INSERT INTO source_switches (source_kind, account, switched_to, at)
+         VALUES ($1, $2, $3, $4)",
+        key.kind.as_str(),
+        key.account,
+        switched_to,
+        clock::to_db(at, "at")?,
+    )
+    .execute(&mut **transaction)
+    .await?;
+    Ok(())
+}
+
+impl Store {
+    /// Whether the user had paused `source` at `at`: its newest switch at or before `at` is a
+    /// pause. A source with no switch was never paused.
+    ///
+    /// # Errors
+    ///
+    /// Returns the database error.
+    pub async fn was_source_paused_at(&self, source: SourceKind, at: Timestamp) -> Result<bool> {
+        let newest = sqlx::query_scalar!(
+            "SELECT switched_to FROM source_switches
+             WHERE source_kind = $1 AND at <= $2
+             ORDER BY at DESC, id DESC LIMIT 1",
+            source.as_str(),
+            clock::to_db(at, "at")?,
+        )
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(newest.as_deref() == Some("paused"))
     }
 }
 
