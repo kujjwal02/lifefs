@@ -8,6 +8,11 @@
 use std::collections::BTreeMap;
 
 use lifefs_core::speaker::SpeakerTurn;
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use crate::SpeakersError;
+use crate::{diarization, merge, speakers};
 
 /// The speaker of the span `start_ms..end_ms`, in milliseconds from the capture's first sample.
 /// `None` when no turn overlaps the span.
@@ -38,21 +43,56 @@ pub fn speaker_for_span(turns: &[SpeakerTurn], start_ms: u32, end_ms: u32) -> Op
     best_speaker
 }
 
-/// The label of a remote line: the person's name when the owner or a voice match named the
-/// speaker, else `Speaker N` with the separation's number counted from one. `None` when no turn
-/// overlaps the line, so the caller keeps its own label.
-#[must_use]
-pub fn remote_line_label(
-    turns: &[SpeakerTurn],
-    display_names: &BTreeMap<u8, String>,
-    start_ms: u32,
-    end_ms: u32,
-) -> Option<String> {
-    let speaker = speaker_for_span(turns, start_ms, end_ms)?;
-    Some(display_names.get(&speaker).map_or_else(
-        || format!("Speaker {}", u16::from(speaker) + 1),
-        Clone::clone,
-    ))
+/// What names a call's remote lines: the turns with merged speakers folded into the speaker
+/// they were merged into, and the names of the speakers tied to a person.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoteLineLabels {
+    turns: Vec<SpeakerTurn>,
+    display_names: BTreeMap<u8, String>,
+}
+
+impl RemoteLineLabels {
+    /// The labels of `call_id`. `None` when the call has no diarization, so the caller keeps
+    /// its own labels.
+    ///
+    /// # Errors
+    /// As [`diarization::for_call`], [`merge::canonical_speakers`] and
+    /// [`speakers::display_names`].
+    pub async fn for_call(pool: &PgPool, call_id: Uuid) -> Result<Option<Self>, SpeakersError> {
+        let Some(diarization) = diarization::for_call(pool, call_id).await? else {
+            return Ok(None);
+        };
+        let canonical_speakers = merge::canonical_speakers(pool, call_id).await?;
+        let turns = diarization
+            .turns
+            .into_iter()
+            .map(|turn| SpeakerTurn {
+                speaker: canonical_speakers
+                    .get(&turn.speaker)
+                    .copied()
+                    .unwrap_or(turn.speaker),
+                ..turn
+            })
+            .collect();
+        let display_names = speakers::display_names(pool, call_id).await?;
+        Ok(Some(Self {
+            turns,
+            display_names,
+        }))
+    }
+
+    /// The label of a remote line that spans `start_ms..end_ms` from the capture's first
+    /// sample: the person's name when the owner or a voice match named the speaker, else
+    /// `Speaker N` with the separation's number counted from one. `None` when no turn overlaps
+    /// the line. A mic line is the owner's and is never passed here.
+    #[must_use]
+    pub fn label(&self, start_ms: u32, end_ms: u32) -> Option<String> {
+        let speaker = speaker_for_span(&self.turns, start_ms, end_ms)?;
+        Some(self.display_names.get(&speaker).map_or_else(
+            || format!("Speaker {}", u16::from(speaker) + 1),
+            Clone::clone,
+        ))
+    }
 }
 
 fn union_ms(spans: &mut [(u32, u32)]) -> u32 {
