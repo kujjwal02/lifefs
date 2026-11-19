@@ -119,7 +119,6 @@ impl MicStream {
     pub(crate) fn start(request: &MicRequest) -> Result<(Self, StemReader), CaptureError> {
         let (device, pick) = pick_device(request)?;
         tracing::info!(
-            device.name = pick.device_name.as_deref(),
             mic.transport = %pick.transport,
             mic.rule = %pick.rule,
             mic.reason = %pick.reason,
@@ -320,7 +319,6 @@ fn pick_alternative(
             MicMoment::CallStart,
         ) => {
             tracing::warn!(
-                device.name = default_name,
                 mic.reason = %cause.reason(),
                 "mic.unsafe_fallback"
             );

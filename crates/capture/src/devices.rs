@@ -219,13 +219,10 @@ impl DeviceWatch {
         };
         let current = mic.pick();
         tracing::info!(
-            device.name = pick.device_name.as_deref(),
             mic.transport = %pick.transport,
             mic.rule = %pick.rule,
             mic.reason = %pick.reason,
-            mic.default_input = pick.default_input_name.as_deref(),
             mic.default_input_transport = %pick.default_input_transport,
-            mic.current_device = current.device_name.as_deref(),
             "mic.repicked"
         );
         (pick.device_uid != current.device_uid)

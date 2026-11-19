@@ -251,13 +251,13 @@ pub(crate) fn probe(length: Duration, out: &Path, mic: MicChoice) -> anyhow::Res
         })?;
     drain_outcome?;
     let mut mic_stem = ProbeStem::new(readers.mic?, mic_file);
-    tracing::info!(open_ms = mic_stem.open_ms, "mic.opened");
+    tracing::info!(device.open_ms = mic_stem.open_ms, "mic.opened");
     let mut remote_stem = readers
         .remote
         .map(|opened| ProbeStem::new(opened, StemFile::new(out.join("remote-native.wav"))));
     if let Some(remote) = &remote_stem {
         tracing::info!(
-            open_ms = remote.open_ms,
+            device.open_ms = remote.open_ms,
             device.uid = source.remote().map(capture::RemoteSource::aggregate_uid),
             "tap.opened"
         );

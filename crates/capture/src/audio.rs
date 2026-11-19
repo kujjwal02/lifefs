@@ -59,7 +59,7 @@ impl ReportWriter {
     }
 
     fn error(&self, kind: AudioErrorKind, message: String) -> anyhow::Result<()> {
-        tracing::error!(error.type = %kind, exception.message = message, "audio.error");
+        tracing::error!(error.kind = %kind, exception.message = message, "audio.error");
         self.send(&AudioReport::Error { kind, message })
     }
 }
@@ -425,11 +425,11 @@ impl SegmentObserver for AudioObserver<'_> {
                 Ok(LoopControl::Continue)
             }
             Ok(HelperInput::Power(PowerEvent::WillSleep(ack))) => {
-                tracing::info!(segment = live.number(), "power.will_sleep");
+                tracing::info!(segment.number = live.number(), "power.will_sleep");
                 Ok(LoopControl::Sleep(ack))
             }
             Ok(HelperInput::Power(PowerEvent::Woke)) => {
-                tracing::warn!(segment = live.number(), "power.woke_unannounced");
+                tracing::warn!(segment.number = live.number(), "power.woke_unannounced");
                 Ok(LoopControl::Woke)
             }
             Err(TryRecvError::Empty) => Ok(LoopControl::Continue),

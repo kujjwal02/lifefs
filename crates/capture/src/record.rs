@@ -852,7 +852,7 @@ fn follow_devices(
             }
             CandidateState::NoBuffers => {
                 let cause = waiting.cause;
-                tracing::error!(device.change_cause = %cause, "mic.swap_no_buffers");
+                tracing::error!(audio.change_cause = %cause, "mic.swap_no_buffers");
                 drop(candidate.take());
                 watch.mic_open_failed(now);
                 // The old stream is gone too, so the stem has no mic until a later try.
@@ -911,7 +911,7 @@ fn open_mic_candidate(
     cause: DeviceChangeCause,
     request: MicRequest,
 ) -> Result<Option<MicCandidate>, SegmentError> {
-    tracing::info!(device.change_cause = %cause, "mic.swap_opening");
+    tracing::info!(audio.change_cause = %cause, "mic.swap_opening");
     let mut drained = Ok(());
     let opened = CallAudioSource::open_mic(request, || {
         if drained.is_ok() {
@@ -923,8 +923,7 @@ fn open_mic_candidate(
     match opened {
         Ok((stream, opened)) => {
             tracing::info!(
-                device.name = stream.pick().device_name.as_deref(),
-                device.change_cause = %cause,
+                audio.change_cause = %cause,
                 device.open_ms = u64::try_from(opened.open_duration.as_millis()).unwrap_or(0),
                 "mic.swap_opened"
             );
@@ -933,7 +932,7 @@ fn open_mic_candidate(
         Err(error) => {
             tracing::error!(
                 exception.message = %error,
-                device.change_cause = %cause,
+                audio.change_cause = %cause,
                 "mic.swap_open_failed"
             );
             watch.mic_open_failed(Instant::now());
@@ -965,8 +964,7 @@ fn drop_mic(
     feeds.mic.reader = None;
     feeds.mic.stem.start_reader(0);
     tracing::warn!(
-        device.previous_name = feeds.mic.device_name.as_deref(),
-        device.change_cause = %cause,
+        audio.change_cause = %cause,
         exception.message = message,
         "mic.unavailable"
     );
@@ -1028,9 +1026,7 @@ fn take_over_mic(
     feeds.mic.reader_opened_at = Instant::now();
     feeds.mic.device_name = Some(new_device.clone());
     tracing::info!(
-        device.previous_name = old_device.as_deref(),
-        device.name = new_device,
-        device.change_cause = %cause,
+        audio.change_cause = %cause,
         mic.has_sound = has_sound,
         mic.dropped_samples = dropped_samples,
         "mic.swapped"
@@ -1064,7 +1060,7 @@ fn rebuild_tap(
         return Ok(());
     };
     tracing::warn!(
-        device.change_cause = %cause,
+        audio.change_cause = %cause,
         tap.rebuilds_in_episode = watch.rebuild_count(),
         "tap.rebuilding"
     );
@@ -1090,7 +1086,7 @@ fn rebuild_tap(
         Err(error) => {
             tracing::error!(
                 exception.message = %error,
-                device.change_cause = %cause,
+                audio.change_cause = %cause,
                 "tap.reopen_failed"
             );
             watch.tap_open_failed(cause);
@@ -1112,8 +1108,7 @@ fn rebuild_tap(
     feeds.mic_peak_in_remote_zeros = 0.0;
     watch.tap_rebuilt();
     tracing::info!(
-        device.name = new_device,
-        device.change_cause = %cause,
+        audio.change_cause = %cause,
         device.open_ms = u64::try_from(opened.open_duration.as_millis()).unwrap_or(0),
         audio.sample_rate_hz = rate_hz,
         "tap.rebuilt"
@@ -1157,7 +1152,7 @@ fn check_digital_silence(
             && crate::devices::is_lid_closed() == Some(true)
         {
             let pick = mic.pick();
-            tracing::warn!(device.name = pick.device_name.as_deref(), "mic.lid_muted");
+            tracing::warn!("mic.lid_muted");
             devices.watch.skip_lid_muted_mic(pick.device_uid.clone());
             devices.mic_lost_cause = Some(DeviceChangeCause::MicLidClosed);
             mic.mark_lost();
