@@ -1,12 +1,14 @@
 //! lifefs domain types: ids, closed enums, the common transcript format, and the job, call and
 //! source connection lifecycles. Each lifecycle's `step` lives in its module: [`step`] for jobs,
-//! [`call::step`] and [`connection::step`].
+//! [`call::step`], [`connection::step`], [`call_media::step`] and [`chat_step`].
 //!
 //! No IO. The only code that touches the outside world is id minting (clock and random source),
 //! which callers run in the shell, never inside a `step` function.
 
 pub mod call;
 mod call_audio;
+pub mod call_media;
+pub mod chat;
 mod closed_set;
 pub mod connection;
 mod ids;
@@ -14,6 +16,7 @@ mod job;
 mod kinds;
 pub mod legacy;
 mod media_link;
+pub mod speaker;
 mod transcript;
 
 pub use call::{
@@ -24,6 +27,11 @@ pub use call::{
 pub use call_audio::{
     CallAudioLine, CallKey, CallKeyError, Stem, SttProvider, TRANSCRIPT_WINDOW_MS, TimedWord,
 };
+pub use call_media::{
+    CALL_MEDIA_TRANSITIONS, CallMedia, CallMediaError, CallMediaEvent, MediaFile, MediaManifest,
+    MediaRole, VideoPresence,
+};
+pub use chat::{CHAT_TURN_TRANSITIONS, ChatTurn, ChatTurnError, ChatTurnEvent, chat_step};
 pub use closed_set::{ClosedSet, UnknownVariant, VariantArray};
 pub use connection::{
     AuthProblem, PullFault, SOURCE_CONNECTION_TRANSITIONS, SourceConnection, SourceConnectionEvent,
@@ -44,6 +52,9 @@ pub use job::{
 pub use kinds::{InvalidPipelineVersion, JobKind, PipelineVersion, SourceKind, TokenScope};
 pub use media_link::{
     MediaLink, MediaLinkError, MediaLinkScheme, MediaTarget, VIDEO_FILE_NAME, stem_file_name,
+};
+pub use speaker::{
+    Separation, SpeakerIdentity, SpeakerTurn, VOICE_EMBEDDING_DIMS, VoiceEmbedding,
 };
 pub use transcript::{
     Attendee, ChatMessage, HuddleHealth, Platform, Segment, SlackHuddle, SpeakerNaming, Transcript,

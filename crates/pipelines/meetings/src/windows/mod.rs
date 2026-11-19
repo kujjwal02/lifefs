@@ -148,7 +148,11 @@ fn speech_windows(captions: &Transcript, lines: &[CallAudioLine]) -> Vec<SpeechW
             }
             CallAudioLine::CaptureStarted { .. }
             | CallAudioLine::CaptureEnded { .. }
-            | CallAudioLine::TranscriptsComplete { .. } => {}
+            | CallAudioLine::TranscriptsComplete { .. }
+            | CallAudioLine::MediaFinalized { .. }
+            | CallAudioLine::Diarization { .. }
+            | CallAudioLine::MediaArchived { .. }
+            | CallAudioLine::MediaPurged { .. } => {}
         }
     }
     let mut windows: Vec<SpeechWindow> = by_number.into_values().collect();

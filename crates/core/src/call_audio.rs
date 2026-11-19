@@ -8,7 +8,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize};
 use strum::{Display, EnumString, IntoStaticStr, VariantArray};
 
-use crate::{ClosedSet, UnknownVariant};
+use crate::{ClosedSet, MediaManifest, SpeakerTurn, UnknownVariant, VoiceEmbedding};
 
 /// The length of one transcript window. Window `n` of a capture covers the samples from
 /// `n * TRANSCRIPT_WINDOW_MS` up to the next window.
@@ -120,8 +120,9 @@ pub struct TimedWord {
     pub end_ms: u32,
 }
 
-/// One line the desktop writes to the outbox for source `call-audio`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+/// One line the desktop writes to the outbox for source `call-audio`. It is not `Eq`: a
+/// `Diarization` line holds voice vectors of `f32`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum CallAudioLine {
     /// The capture helper started to record the call.
@@ -141,6 +142,27 @@ pub enum CallAudioLine {
     },
     /// Every window of both stems is written.
     TranscriptsComplete { call_key: CallKey, at: Timestamp },
+    /// The finalize job wrote the mixed audio, the video and the manifest.
+    MediaFinalized {
+        call_key: CallKey,
+        at: Timestamp,
+        manifest: MediaManifest,
+    },
+    /// Who spoke when, and one voice vector per speaker.
+    Diarization {
+        call_key: CallKey,
+        at: Timestamp,
+        turns: Vec<SpeakerTurn>,
+        voices: Vec<VoiceEmbedding>,
+    },
+    /// Drive holds a verified copy of the finalized files in folder `drive_folder_id`.
+    MediaArchived {
+        call_key: CallKey,
+        at: Timestamp,
+        drive_folder_id: String,
+    },
+    /// The desktop deleted the call's local media files.
+    MediaPurged { call_key: CallKey, at: Timestamp },
 }
 
 impl CallAudioLine {
@@ -150,7 +172,11 @@ impl CallAudioLine {
             Self::CaptureStarted { call_key, .. }
             | Self::CaptureEnded { call_key, .. }
             | Self::TranscriptWindow { call_key, .. }
-            | Self::TranscriptsComplete { call_key, .. } => call_key,
+            | Self::TranscriptsComplete { call_key, .. }
+            | Self::MediaFinalized { call_key, .. }
+            | Self::Diarization { call_key, .. }
+            | Self::MediaArchived { call_key, .. }
+            | Self::MediaPurged { call_key, .. } => call_key,
         }
     }
 
@@ -158,8 +184,10 @@ impl CallAudioLine {
     /// UTC milliseconds: `window_started_at` of a transcript window and `at` of every other
     /// line. A Meet code names every call of a recurring meeting, so a window number would give
     /// two calls one id. A line written twice has one id only when its time is the same both
-    /// times: the writer of `TranscriptsComplete` sets `at` to the end of the capture's last
-    /// sample, never to the time of writing.
+    /// times: the writer of `TranscriptsComplete` and of the four media lines sets `at` to the
+    /// end of the capture's last sample, never to the time of writing. The store also places a
+    /// line in a call by this time, so a later time would tie an archive or a purge of a
+    /// recurring meeting to the wrong call.
     #[must_use]
     pub fn external_id(&self) -> String {
         match self {
@@ -180,6 +208,18 @@ impl CallAudioLine {
             ),
             Self::TranscriptsComplete { call_key, at } => {
                 format!("{call_key}:transcripts_complete:-:{}", at.as_millisecond())
+            }
+            Self::MediaFinalized { call_key, at, .. } => {
+                format!("{call_key}:media_finalized:-:{}", at.as_millisecond())
+            }
+            Self::Diarization { call_key, at, .. } => {
+                format!("{call_key}:diarization:-:{}", at.as_millisecond())
+            }
+            Self::MediaArchived { call_key, at, .. } => {
+                format!("{call_key}:media_archived:-:{}", at.as_millisecond())
+            }
+            Self::MediaPurged { call_key, at } => {
+                format!("{call_key}:media_purged:-:{}", at.as_millisecond())
             }
         }
     }
