@@ -71,15 +71,25 @@ fn paused_sources(rows: &[ConnectionRow]) -> Vec<SourceKind> {
 }
 
 fn log_changes(before: &[SourceKind], after: &[SourceKind]) {
-    for source in after.iter().filter(|source| !before.contains(source)) {
-        tracing::info!(source.kind = source.to_string(), "the user paused a source");
-    }
-    for source in before.iter().filter(|source| !after.contains(source)) {
-        tracing::info!(
-            source.kind = source.to_string(),
-            "the user resumed a source"
-        );
-    }
+    after
+        .iter()
+        .filter(|source| !before.contains(source))
+        .for_each(|source| log_paused(*source));
+    before
+        .iter()
+        .filter(|source| !after.contains(source))
+        .for_each(|source| log_resumed(*source));
+}
+
+fn log_paused(source: SourceKind) {
+    tracing::info!(source.kind = source.to_string(), "the user paused a source");
+}
+
+fn log_resumed(source: SourceKind) {
+    tracing::info!(
+        source.kind = source.to_string(),
+        "the user resumed a source"
+    );
 }
 
 /// One row of `GET /sources`. Only the state's name is read.
