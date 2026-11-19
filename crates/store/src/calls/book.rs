@@ -9,10 +9,10 @@
 //!     only, after any end reason.
 //!   - After a `user_stopped` end, only a resume opens a new call. Speech joins the stopped
 //!     call's record: the tab had not yet heard about the Stop.
-//!   - Otherwise the line rejoins the call when `step` allows it (within `REJOIN_WINDOW`), or
+//!   - Otherwise the line rejoins the call when `step` allows it (within the rejoin window), or
 //!     opens a new call and moves the session there. So no stored speech is left outside a call.
 //! - An unlinked session's `Opened` line joins the newest call with its meeting key while that
-//!   call is open, rejoins it within `REJOIN_WINDOW` after its end, and opens a new call when
+//!   call is open, rejoins it within the rejoin window after its end, and opens a new call when
 //!   `step` refuses the rejoin.
 //! - An unlinked session whose first stored line is not `Opened` opens a call keyed by the
 //!   session itself, since the line carries no meeting key. It stays that titleless call: the
@@ -23,7 +23,8 @@
 
 use jiff::Timestamp;
 use lifefs_core::{
-    Call, CallEndReason, CallEvent, CallLine, CallSignal, LineClass, ObservationId, PipelineVersion,
+    Call, CallEndReason, CallEvent, CallLimits, CallLine, CallSignal, LineClass, ObservationId,
+    PipelineVersion,
 };
 use sqlx::PgConnection;
 
@@ -38,6 +39,7 @@ pub(super) struct Arrival<'line> {
     pub intake: &'line CallIntake,
     pub observation: ObservationId,
     pub version: &'line PipelineVersion,
+    pub limits: CallLimits,
 }
 
 pub(super) async fn route(connection: &mut PgConnection, arrival: &Arrival<'_>) -> Result<()> {
@@ -81,6 +83,7 @@ async fn step_line(
             &event,
             Some(arrival.observation),
             arrival.version,
+            arrival.limits,
         )
         .await?;
         match moved {
@@ -129,6 +132,7 @@ async fn late_line(
         &rejoin,
         Some(arrival.observation),
         arrival.version,
+        arrival.limits,
     )
     .await?;
     if let Ok(reopened) = rejoined {
@@ -203,6 +207,7 @@ async fn join_or_open(
             &rejoin,
             Some(arrival.observation),
             arrival.version,
+            arrival.limits,
         )
         .await?;
         if let Ok(reopened) = rejoined {
@@ -268,6 +273,7 @@ async fn is_held_by_other_session(
         call_row.call_id(),
         new.source_kind,
         &new.stream_key,
+        arrival.limits.idle_timeout(),
     )
     .await
 }
