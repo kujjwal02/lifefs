@@ -146,10 +146,15 @@ impl CallRun {
         match self.started_line {
             StartedLine::Written => {}
             StartedLine::Owed => {
-                self.write_line(&CallAudioLine::CaptureStarted {
+                let line = CallAudioLine::CaptureStarted {
                     call_key: self.call_key.clone(),
                     at,
-                });
+                };
+                // The line stays owed when the outbox refuses it, so no `capture_ended`
+                // follows without it. The first buffer of the next stem or segment retries.
+                if self.write_line(&line).is_err() {
+                    return;
+                }
                 self.started_line = StartedLine::Written;
                 self.shared
                     .reports

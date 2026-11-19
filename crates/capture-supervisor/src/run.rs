@@ -305,22 +305,28 @@ impl CallRun {
             }
             Request::Stop => {
                 self.apply(CaptureEvent::StopRequested)?;
+                // The close can take `STOP_LIMIT`; the capture ended when the stop came.
+                let ended_at = Timestamp::now();
                 self.drop_helper(STOP_LIMIT);
-                match self.started_line {
+                let report = match self.started_line {
                     StartedLine::Written => {
-                        let at = Timestamp::now();
+                        // A refused end line is in the log; the folder still has the audio.
                         self.write_line(&CallAudioLine::CaptureEnded {
                             call_key: self.call_key.clone(),
-                            at,
-                        });
+                            at: ended_at,
+                        })
+                        .ok();
+                        CaptureReport::Stopped {
+                            call_key: self.call_key.clone(),
+                            folder: self.folder.clone(),
+                        }
                     }
-                    StartedLine::Owed => {}
-                }
+                    StartedLine::Owed => CaptureReport::StoppedEmpty {
+                        call_key: self.call_key.clone(),
+                    },
+                };
                 self.apply(CaptureEvent::HelperClosed)?;
-                self.report(CaptureReport::Stopped {
-                    call_key: self.call_key.clone(),
-                    folder: self.folder.clone(),
-                });
+                self.report(report);
                 Ok(())
             }
         }

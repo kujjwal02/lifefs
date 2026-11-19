@@ -265,6 +265,9 @@ impl CaptureDriver {
                     ),
                 }
             }
+            CaptureReport::StoppedEmpty { .. } => {
+                tracing::info!("call audio capture ended with no audio to transcribe");
+            }
             CaptureReport::Failed { call_key } => {
                 crate::log::error(
                     "capture.failed",

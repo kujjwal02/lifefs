@@ -42,8 +42,13 @@ const ANSWER_MARGIN: Duration = Duration::from_secs(5);
 pub enum CaptureReport {
     /// The first sample of the call reached its folder.
     Started { call_key: CallKey, folder: PathBuf },
-    /// The call ended and the helper is gone. The folder is ready for the transcript job.
+    /// The call ended and the helper is gone. The outbox has `capture_started` and the folder
+    /// is ready for the transcript job.
     Stopped { call_key: CallKey, folder: PathBuf },
+    /// The call ended and the helper is gone, but the outbox has no `capture_started` line: no
+    /// sample arrived, or the outbox refused the line. No `capture_ended` was written. Queue
+    /// no transcript job for this call.
+    StoppedEmpty { call_key: CallKey },
     /// The helper failed too often. The capture waits for `stop`.
     Failed { call_key: CallKey },
     /// Both stems were silent for five minutes. The capture goes on.
@@ -164,7 +169,8 @@ impl Supervisor {
     }
 
     /// Ends the capture: closes the helper within 12 s, writes `capture_ended` to the outbox
-    /// and sends `CaptureReport::Stopped`.
+    /// and sends `CaptureReport::Stopped`. A capture with no `capture_started` line writes
+    /// nothing and sends `CaptureReport::StoppedEmpty`.
     ///
     /// # Errors
     ///

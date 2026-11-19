@@ -5,9 +5,13 @@ use lifefs_outbox::PendingUpload;
 
 use crate::run::CallRun;
 
+/// The outbox did not take a line. The log has the reason.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct LineNotStored;
+
 impl CallRun {
     /// Puts one line of the call into the outbox. `at` of the line is its observation time.
-    pub(crate) fn write_line(&self, line: &CallAudioLine) {
+    pub(crate) fn write_line(&self, line: &CallAudioLine) -> Result<(), LineNotStored> {
         let observed_at = match line {
             CallAudioLine::CaptureStarted { at, .. }
             | CallAudioLine::CaptureEnded { at, .. }
@@ -20,7 +24,7 @@ impl CallRun {
             Ok(body) => body,
             Err(error) => {
                 tracing::error!(exception.message = %error, "call audio line did not encode");
-                return;
+                return Err(LineNotStored);
             }
         };
         let upload = PendingUpload {
@@ -30,8 +34,12 @@ impl CallRun {
             observed_at,
             body,
         };
-        if let Err(error) = self.shared.outbox.enqueue(upload) {
-            tracing::error!(exception.message = %error, "call audio line was not stored");
+        match self.shared.outbox.enqueue(upload) {
+            Ok(_) => Ok(()),
+            Err(error) => {
+                tracing::error!(exception.message = %error, "call audio line was not stored");
+                Err(LineNotStored)
+            }
         }
     }
 }
