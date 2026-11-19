@@ -22,7 +22,7 @@ use uuid::Uuid;
 use crate::{Error, Result, Store};
 
 pub(crate) use chain::submit_input_in;
-use chain::{Queue, cancel, lock_meeting, queue_on, retry, submit};
+use chain::{Queue, cancel, is_held, lock_meeting, queue_on, retry, submit};
 
 pub use guard::MeetingHold;
 pub use notes::{NewNoteWrite, NoteState, NoteStatus, NoteWriteOutcome, StoredNoteProjection};
@@ -67,12 +67,21 @@ pub enum Advance {
     AlreadyPending,
     /// The next job finished on this revision and the caller asked to leave it.
     AlreadyDone,
-    /// A person cancelled the next job.
+    /// The meeting is held: a person cancelled its chain and has not retried. Nothing is queued.
     Cancelled,
     /// The meeting moved to a newer revision; this chain is stale.
     Superseded,
     /// A new revision was opened over the same observations.
     Rerun(InputRevision),
+}
+
+/// What a person's retry moved.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RetryChange {
+    /// The job the person retried.
+    pub asked: crate::JobChange,
+    /// Every other job the release of a hold queued again, in id order.
+    pub released: Vec<crate::JobChange>,
 }
 
 /// One observation of a meeting's input, in transcript order.
@@ -159,7 +168,9 @@ impl Store {
     }
 
     /// Queues `next` on `revision` after a step succeeded. A job on an older revision starts
-    /// over; a job that finished on this revision is left or rerun as `when_done` says.
+    /// over; a job that finished on this revision is left or rerun as `when_done` says. A held
+    /// meeting queues nothing: a step that finishes after its job was cancelled reaches here
+    /// before its worker learns of the cancel, and only a person's retry moves the chain on.
     ///
     /// # Errors
     /// [`Error::MeetingNotFound`], [`Error::Transition`] or [`Error::Database`].
@@ -175,6 +186,12 @@ impl Store {
         if current != revision {
             transaction.commit().await?;
             return Ok(Advance::Superseded);
+        }
+        // Under the meeting lock, so a cancel commits wholly before or after this check: before,
+        // the hold is seen; after, the cancel cancels the job queued here.
+        if is_held(&mut transaction, meeting).await? {
+            transaction.commit().await?;
+            return Ok(Advance::Cancelled);
         }
         let advance = match queue_on(&mut transaction, meeting, next, revision).await? {
             Queue::Queued => Advance::Queued,
@@ -210,12 +227,13 @@ impl Store {
 
     /// A person's retry of a failed or cancelled job. The retry of a cancelled job releases its
     /// meeting's hold: when input arrived during the hold, the chain restarts on the newest
-    /// revision from its first step, and the cancelled jobs move when the chain reaches them.
+    /// revision from its first step, and the cancelled jobs move when the chain reaches them;
+    /// otherwise every cancelled job on the held revision is queued again.
     ///
     /// # Errors
     /// [`Error::JobNotFound`], [`Error::Transition`] when the job is not failed or cancelled, or
     /// [`Error::Database`].
-    pub async fn retry_job(&self, job: lifefs_core::JobId) -> Result<crate::JobChange> {
+    pub async fn retry_job(&self, job: lifefs_core::JobId) -> Result<RetryChange> {
         let mut transaction = self.pool.begin().await?;
         let change = retry(&mut transaction, job).await?;
         transaction.commit().await?;

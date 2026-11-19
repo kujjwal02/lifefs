@@ -1,13 +1,14 @@
 //! The chain writes inside one transaction: lock a meeting, submit an input, queue a job on a
 //! revision.
 
+use jiff::Timestamp;
 use lifefs_core::{
     ClosedSet, InputRevision, Job, JobEvent, JobId, JobKind, JobProgress, JobState, MeetingId,
 };
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use super::{Resubmit, Submission};
+use super::{Resubmit, RetryChange, Submission};
 use crate::jobs::row::{ErrorNote, JobRow, apply};
 use crate::jobs::select_jobs;
 use crate::{Error, JobChange, Result, clock};
@@ -130,30 +131,24 @@ async fn record_revision(
     Ok(())
 }
 
-/// The job that holds the meeting, when a person's cancel holds it: a cancelled job on the
-/// newest revision any job of the meeting reached. The `meeting_holds` view owns the rule, so
-/// the tray's note state reads the same one.
-async fn hold_head(
+/// The revision a person's cancel holds the meeting on, when one holds it: the newest
+/// revision any job of the meeting reached, with a cancelled job on it. The `meeting_holds`
+/// view owns the rule, so the tray's note state reads the same one.
+async fn held_revision(
     connection: &mut PgConnection,
     meeting: MeetingId,
-) -> Result<Option<(JobId, InputRevision)>> {
-    let head = sqlx::query!(
-        r#"SELECT job_id AS "job_id!", input_revision AS "input_revision!"
-           FROM meeting_holds WHERE meeting_id = $1"#,
+) -> Result<Option<InputRevision>> {
+    let revision = sqlx::query_scalar!(
+        r#"SELECT input_revision AS "input_revision!" FROM meeting_holds WHERE meeting_id = $1"#,
         meeting.as_uuid(),
     )
     .fetch_optional(connection)
     .await?;
-    Ok(head.map(|head| {
-        (
-            JobId::from_i64(head.job_id),
-            InputRevision::from_i64(head.input_revision),
-        )
-    }))
+    Ok(revision.map(InputRevision::from_i64))
 }
 
-async fn is_held(connection: &mut PgConnection, meeting: MeetingId) -> Result<bool> {
-    Ok(hold_head(connection, meeting).await?.is_some())
+pub(super) async fn is_held(connection: &mut PgConnection, meeting: MeetingId) -> Result<bool> {
+    Ok(held_revision(connection, meeting).await?.is_some())
 }
 
 /// A person's cancel, under the meeting lock. Cancel is per meeting (decision 53): the job and
@@ -184,39 +179,31 @@ pub(super) async fn cancel(connection: &mut PgConnection, job: JobId) -> Result<
 }
 
 /// A person's retry of a stopped job, under the meeting lock. The retry of any cancelled job
-/// of a held meeting releases the hold: when input arrived during the hold, the chain restarts
-/// on the newest input from its first step, and the cancelled jobs move forward when the chain
-/// reaches them; otherwise the job that holds the meeting takes `ManualRetry`. Any other
+/// of a held meeting releases the hold for the whole meeting: when input arrived during the
+/// hold, the chain restarts on the newest input from its first step, and the cancelled jobs
+/// move forward when the chain reaches them; otherwise every job the cancel stopped on the hold
+/// revision takes `ManualRetry`, so no cancelled job is left to hold the meeting. Any other
 /// stopped job takes `ManualRetry` on its own revision.
-pub(super) async fn retry(connection: &mut PgConnection, job: JobId) -> Result<JobChange> {
+pub(super) async fn retry(connection: &mut PgConnection, job: JobId) -> Result<RetryChange> {
     let meeting = meeting_of(connection, job).await?;
     let current = lock_meeting(connection, meeting).await?;
     let row = locked_job(connection, job).await?;
     let before = row.progress()?;
     let now = clock::now(&mut *connection).await?;
-    let held_by = match before.state {
-        Job::Cancelled => hold_head(connection, meeting).await?,
+    let held_on = match before.state {
+        Job::Cancelled => held_revision(connection, meeting).await?,
         Job::Queued
         | Job::Leased { .. }
         | Job::WaitingRetry { .. }
         | Job::Succeeded
         | Job::Failed { .. } => None,
     };
-    match held_by {
-        Some((_, revision)) if revision < current => {
+    let mut released = Vec::new();
+    match held_on {
+        Some(revision) if revision < current => {
             queue_on(connection, meeting, JobKind::Transcribe, current).await?;
         }
-        Some((head, _)) => {
-            let head = locked_job(connection, head).await?;
-            apply(
-                &mut *connection,
-                &head,
-                &JobEvent::ManualRetry,
-                now,
-                ErrorNote::Keep,
-            )
-            .await?;
-        }
+        Some(revision) => released = requeue_stopped(connection, meeting, revision, now).await?,
         None => {
             apply(
                 &mut *connection,
@@ -229,7 +216,48 @@ pub(super) async fn retry(connection: &mut PgConnection, job: JobId) -> Result<J
         }
     }
     let after = locked_job(connection, job).await?.progress()?;
-    Ok(JobChange { job, before, after })
+    released.retain(|change| change.job != job);
+    Ok(RetryChange {
+        asked: JobChange { job, before, after },
+        released,
+    })
+}
+
+/// `ManualRetry` for every cancelled job of the meeting on `revision`: the hold is one fact of
+/// the meeting, so its release moves every job the cancel stopped there, in one transaction.
+async fn requeue_stopped(
+    connection: &mut PgConnection,
+    meeting: MeetingId,
+    revision: InputRevision,
+    now: Timestamp,
+) -> Result<Vec<JobChange>> {
+    // Id order, the order cancel and `revise_input` lock a meeting's jobs in.
+    let stopped: Vec<JobRow> = select_jobs!(
+        "WHERE meeting_id = $1 AND input_revision = $2 AND state = 'cancelled'
+         ORDER BY id FOR UPDATE",
+        meeting.as_uuid(),
+        revision.as_i64(),
+    )
+    .fetch_all(&mut *connection)
+    .await?;
+    let mut changes = Vec::with_capacity(stopped.len());
+    for stopped_job in &stopped {
+        let before = stopped_job.progress()?;
+        let after = apply(
+            &mut *connection,
+            stopped_job,
+            &JobEvent::ManualRetry,
+            now,
+            ErrorNote::Keep,
+        )
+        .await?;
+        changes.push(JobChange {
+            job: JobId::from_i64(stopped_job.id),
+            before,
+            after,
+        });
+    }
+    Ok(changes)
 }
 
 async fn meeting_of(connection: &mut PgConnection, job: JobId) -> Result<MeetingId> {

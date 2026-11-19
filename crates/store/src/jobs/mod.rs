@@ -145,7 +145,7 @@ impl Store {
         let event = match event {
             // A retry may restart the meeting's chain, and a cancel holds the whole meeting:
             // both are the meeting pipeline's.
-            ControlEvent::ManualRetry => return self.retry_job(job).await,
+            ControlEvent::ManualRetry => return Ok(self.retry_job(job).await?.asked),
             ControlEvent::Cancel => return self.cancel_job(job).await,
             ControlEvent::UserActed => JobEvent::UserActed,
         };
