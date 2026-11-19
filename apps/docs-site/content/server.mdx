@@ -75,6 +75,8 @@ stores the observation. The upload answers only after both commit.
 - A late line, one that arrives after its call ended:
   - said before a source end or a Stop, it joins that call's input as a new revision, unless it
     is a heartbeat, health or end line, which queue no new revision;
+  - after an idle end, a heartbeat, health or end line joins the call's record only. It does not
+    reopen the call or queue a revision. Speech still rejoins, as below;
   - after a Stop (`user_stopped`), only a resume opens a new call. Any other late line joins the
     stopped call's record and no note uses it, because the tab had not yet heard about the Stop;
   - otherwise it rejoins the call within 10 min of the end;
