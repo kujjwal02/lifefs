@@ -84,6 +84,9 @@ impl AskService {
     ) -> Result<mpsc::Receiver<AskEvent>, TurnRefusal> {
         self.recover().await?;
         let mut running = self.running.lock().await;
+        if !running.contains_key(&chat) {
+            self.end_orphaned_turn(chat).await?;
+        }
         self.apply(chat, ChatTurnEvent::TurnStarted).await?;
         let question_step = json!({ "text": question });
         if let Err(error) = self.chats.append_chat_step(chat, ChatStepKind::Question, &question_step).await {
@@ -111,30 +114,57 @@ impl AskService {
         Ok(receiver)
     }
 
-    /// Asks the chat's running turn to stop.
+    /// Asks the chat's running turn to stop. A chat with no live task is stepped to `Idle`
+    /// here, since no task is left to complete the cancel.
     ///
     /// # Errors
     /// [`TurnRefusal`] when the chat is unknown, runs no turn, or the store fails.
     pub async fn stop_turn(&self, chat: Uuid) -> Result<ChatTurn, TurnRefusal> {
         self.recover().await?;
         let running = self.running.lock().await;
-        let turn = self.apply(chat, ChatTurnEvent::CancelRequested).await?;
         if let Some(cancelled) = running.get(&chat) {
+            let turn = self.apply(chat, ChatTurnEvent::CancelRequested).await?;
             cancelled.cancel();
+            return Ok(turn);
         }
-        Ok(turn)
+        match self.apply(chat, ChatTurnEvent::CancelRequested).await {
+            Ok(_) | Err(TurnRefusal::WrongState(ChatTurn::Cancelling)) => {
+                self.apply(chat, ChatTurnEvent::CancelCompleted).await
+            }
+            Err(refusal) => Err(refusal),
+        }
+    }
+
+    /// Ends a turn the store shows as open while no task runs it. The caller holds the
+    /// `running` lock and has checked that the chat has no entry.
+    async fn end_orphaned_turn(&self, chat: Uuid) -> Result<(), TurnRefusal> {
+        let event = match self.chats.chat_turn(chat).await.map_err(store_refusal)? {
+            Some(ChatTurn::Running) => ChatTurnEvent::TurnFailed,
+            Some(ChatTurn::Cancelling) => ChatTurnEvent::CancelCompleted,
+            Some(ChatTurn::Idle | ChatTurn::Failed) | None => return Ok(()),
+        };
+        self.apply(chat, event).await.map(|_ended| ())
     }
 
     async fn end_turn(&self, chat: Uuid, end: TurnEnd, events: &mpsc::Sender<AskEvent>) {
-        let (turn_event, error) = match end {
-            TurnEnd::Completed => (ChatTurnEvent::TurnCompleted, None),
+        let (turn_event, last_event) = match end {
+            TurnEnd::Completed { citations, dropped_citation_count } => (
+                ChatTurnEvent::TurnCompleted,
+                AskEvent::MessageEnd { citations, dropped_citation_count },
+            ),
             TurnEnd::Cancelled => (
                 ChatTurnEvent::CancelCompleted,
-                Some(("cancelled", "The turn was stopped.".to_owned())),
+                AskEvent::Error {
+                    code: "cancelled".to_owned(),
+                    message: "The turn was stopped.".to_owned(),
+                },
             ),
             TurnEnd::Failed(failure) => {
                 self.record_failure(chat, failure).await;
-                (ChatTurnEvent::TurnFailed, Some((failure.kind(), failure.message())))
+                (
+                    ChatTurnEvent::TurnFailed,
+                    AskEvent::Error { code: failure.kind().to_owned(), message: failure.message() },
+                )
             }
         };
         let mut running = self.running.lock().await;
@@ -144,10 +174,9 @@ impl AskService {
         if applied.is_err() {
             log_end_refused(turn_event);
         }
-        if let Some((code, message)) = error {
-            // A closed stream means the client left; the state change above already happened.
-            let _closed = events.send(AskEvent::Error { code: code.to_owned(), message }).await;
-        }
+        // The last event goes out after the state change, so the chat accepts the next turn
+        // when the client reads it. A closed stream means the client left.
+        let _closed = events.send(last_event).await;
     }
 
     async fn record_failure(&self, chat: Uuid, failure: AskFailure) {

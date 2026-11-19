@@ -7,6 +7,8 @@ use std::collections::BTreeSet;
 use lifefs_core::TokenScope;
 use serde_json::{Value, json};
 
+use crate::access::ApiRoute;
+
 /// Every tool the MCP server has.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum MeetingTool {
@@ -24,8 +26,11 @@ pub enum MeetingTool {
 pub enum ToolAccess {
     /// Reads meetings. `AgentRead` opens it.
     Read,
-    /// Changes a note or a live call. Only `AgentControl` opens it.
+    /// Changes a note. Only `AgentControl` opens it.
     Control,
+    /// Stops a live call. The scopes of `POST /calls/{call_id}/stop` open it, so one action
+    /// has one rule on both transports.
+    CallStop,
 }
 
 impl MeetingTool {
@@ -66,20 +71,32 @@ impl MeetingTool {
             | Self::GetMeeting
             | Self::GetTranscript
             | Self::GetNote => ToolAccess::Read,
-            Self::EditNote | Self::StopRecording => ToolAccess::Control,
+            Self::EditNote => ToolAccess::Control,
+            Self::StopRecording => ToolAccess::CallStop,
         }
     }
 
     /// Whether a token with `scopes` may call this tool. `Admin` opens every tool,
-    /// `AgentControl` includes `AgentRead`, and a `Device` token opens no tool.
+    /// `AgentControl` includes `AgentRead`, and a `Device` scope opens no read or note tool.
+    /// `stop_recording` asks the route table, so no agent scope stops a call.
     #[must_use]
     pub fn permits(self, scopes: &BTreeSet<TokenScope>) -> bool {
-        scopes.iter().any(|held| match (held, self.access()) {
-            (TokenScope::Admin | TokenScope::AgentControl, ToolAccess::Read | ToolAccess::Control)
-            | (TokenScope::AgentRead, ToolAccess::Read) => true,
-            (TokenScope::AgentRead, ToolAccess::Control)
-            | (TokenScope::Device, ToolAccess::Read | ToolAccess::Control) => false,
-        })
+        let access = self.access();
+        match access {
+            ToolAccess::CallStop => ApiRoute::StopCall.permits(scopes),
+            ToolAccess::Read | ToolAccess::Control => scopes.iter().any(|held| match (held, access) {
+                (
+                    TokenScope::Admin | TokenScope::AgentControl,
+                    ToolAccess::Read | ToolAccess::Control | ToolAccess::CallStop,
+                )
+                | (TokenScope::AgentRead, ToolAccess::Read) => true,
+                (TokenScope::AgentRead, ToolAccess::Control | ToolAccess::CallStop)
+                | (
+                    TokenScope::Device,
+                    ToolAccess::Read | ToolAccess::Control | ToolAccess::CallStop,
+                ) => false,
+            }),
+        }
     }
 
     /// One sentence for the model.
@@ -87,7 +104,7 @@ impl MeetingTool {
     pub const fn description(self) -> &'static str {
         match self {
             Self::SearchMeetings => {
-                "Search meeting titles, notes and transcripts. Returns matching meetings."
+                "Search meeting titles only, not notes or transcripts. Returns matching meetings."
             }
             Self::ListMeetings => "List meetings, newest first, one page at a time.",
             Self::GetMeeting => "Get one meeting: title, times, attendees and media state.",
