@@ -14,7 +14,7 @@ model {
       }
       host-serve = module 'Serve loop' {
         technology 'Rust'
-        description 'Maps each message to a reply. An event gets its ack only after the outbox commit returned. An outbox failure ends the port, so the extension resends what it holds.'
+        description 'Maps each message to a reply. An event gets its ack only after the outbox commit returned. An outbox failure ends the port, so the extension resends what it holds. A known frame that does not decode is skipped, and an event is answered rejected. Stop requests go out only for sessions this host holds, and are removed after the frame is written.'
         summary 'Ack after commit'
       }
     }

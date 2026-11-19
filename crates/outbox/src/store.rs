@@ -34,8 +34,8 @@ pub struct PendingUpload {
 pub struct ClaimedUpload {
     pub id: OutboxId,
     pub upload: PendingUpload,
-    /// How many times a drainer has claimed the row, this claim included.
-    pub attempt: u32,
+    /// How many uploads of this row failed before this claim. A server outage does not count.
+    pub failed_attempts: u32,
 }
 
 /// The outbox file. Safe to share between threads.
@@ -115,7 +115,8 @@ impl Outbox {
         })
     }
 
-    /// Takes up to `max` pending rows, oldest first, and marks them `Sending`.
+    /// Takes up to `max` pending rows that are due, oldest first, and marks them `Sending`. A row
+    /// put off by `defer` waits, and the rows behind it go first.
     ///
     /// # Errors
     ///
@@ -126,21 +127,17 @@ impl Outbox {
             let mut claimed = Vec::new();
             {
                 let mut statement = transaction.prepare(
-                    "SELECT id, source, external_id, stream_key, observed_at, body, attempts
-                     FROM outbox WHERE state = 'pending' ORDER BY id LIMIT ?1",
+                    "SELECT id, source, external_id, stream_key, observed_at, body, failed_attempts
+                     FROM outbox WHERE state = 'pending' AND due_at_ms <= ?2 ORDER BY id LIMIT ?1",
                 )?;
-                let mut rows = statement.query(params![limit])?;
+                let mut rows =
+                    statement.query(params![limit, Timestamp::now().as_millisecond()])?;
                 while let Some(row) = rows.next()? {
                     claimed.push(read_claimed(row)?);
                 }
             }
-            for upload in &mut claimed {
+            for upload in &claimed {
                 set_state(transaction, upload.id, OutboxEvent::Claimed)?;
-                transaction.execute(
-                    "UPDATE outbox SET attempts = attempts + 1 WHERE id = ?1",
-                    params![upload.id.as_row()],
-                )?;
-                upload.attempt += 1;
             }
             Ok(claimed)
         })
@@ -168,7 +165,8 @@ impl Outbox {
         self.write(|transaction| set_state(transaction, id, OutboxEvent::Refused { reason }))
     }
 
-    /// Gives rows back after a transport failure.
+    /// Gives rows back, due at once and with no failure counted: the server was down or refused
+    /// the device, so the rows themselves did not fail.
     ///
     /// # Errors
     ///
@@ -268,7 +266,10 @@ fn check_upload(upload: &PendingUpload) -> Result<(), OutboxError> {
     }
 }
 
-fn ids_in_state(transaction: &Transaction<'_>, state: &str) -> Result<Vec<OutboxId>, OutboxError> {
+pub(crate) fn ids_in_state(
+    transaction: &Transaction<'_>,
+    state: &str,
+) -> Result<Vec<OutboxId>, OutboxError> {
     let mut statement =
         transaction.prepare("SELECT id FROM outbox WHERE state = ?1 ORDER BY id")?;
     let ids = statement
@@ -278,7 +279,7 @@ fn ids_in_state(transaction: &Transaction<'_>, state: &str) -> Result<Vec<Outbox
     Ok(ids)
 }
 
-fn set_state(
+pub(crate) fn set_state(
     transaction: &Transaction<'_>,
     id: OutboxId,
     event: OutboxEvent,
@@ -333,7 +334,7 @@ fn read_claimed(row: &Row<'_>) -> Result<ClaimedUpload, OutboxError> {
     let observed_at = observed_at_text
         .parse::<Timestamp>()
         .map_err(|error| corrupt("observed_at", error.to_string()))?;
-    let attempts: i64 = row.get(6)?;
+    let failed_attempts: i64 = row.get(6)?;
     Ok(ClaimedUpload {
         id,
         upload: PendingUpload {
@@ -343,6 +344,6 @@ fn read_claimed(row: &Row<'_>) -> Result<ClaimedUpload, OutboxError> {
             observed_at,
             body: row.get(5)?,
         },
-        attempt: u32::try_from(attempts).unwrap_or(u32::MAX),
+        failed_attempts: u32::try_from(failed_attempts).unwrap_or(u32::MAX),
     })
 }

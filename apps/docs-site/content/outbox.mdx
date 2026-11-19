@@ -16,6 +16,7 @@ returns, and only then does the producer get its ack (decision 8).
 | `Sending` | `Delivered` | `Sent` |
 | `Sending` | `Refused { reason }` | `Rejected { reason }` |
 | `Sending` | `TransportFailed` or `Restarted` | `Pending` |
+| `Rejected` | `Requeued` | `Pending` |
 
 Every other pair is an `InvalidTransition` error and changes nothing.
 
@@ -27,4 +28,12 @@ Every other pair is an `InvalidTransition` error and changes nothing.
 - The native messaging host and the drainer open the same file from two processes. Every write
   takes the lock at `BEGIN`, and waits up to 5 s for it.
 - `open` never moves `Sending` rows back. The drainer calls `requeue_interrupted` once at start.
+- `claim_batch` takes only rows whose `due_at_ms` has passed. `release` gives rows back due at once
+  with no failure counted (the server was down). `defer` gives one row back, counts the failure in
+  `failed_attempts` and sets its due time, so later rows go first.
+- `requeue_rejected` moves every rejected row back to `Pending`, due at once.
+- Stop requests: the desktop writes `request_stop(session_id)`. A host reads
+  `stop_requests_for(held sessions)` and calls `forget_stop_request` only after it wrote the frame,
+  so a failed write loses no stop and a second Chrome profile's host never takes another's. The
+  newest 100 requests are kept.
 - Sent and rejected rows stay. The file is a ledger of what left the machine.

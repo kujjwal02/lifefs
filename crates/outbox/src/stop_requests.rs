@@ -1,10 +1,23 @@
 //! Stop requests: the desktop asks the host to stop a Meet session the tab still captures. The
-//! desktop writes, the host polls. Both are different processes on the same file.
+//! desktop writes, the host polls. Both are different processes on the same file, and a second
+//! Chrome profile runs a second host, so each host reads only the sessions it holds and removes a
+//! request only after it told the extension.
 
 use jiff::Timestamp;
 use rusqlite::params;
 
 use crate::{Outbox, OutboxError};
+
+// A request whose session no host holds (the tab closed first) is never taken. The newest ones
+// are kept so the table stays small.
+const KEPT_REQUESTS: i64 = 100;
+
+/// One session to stop, and the stored requests that asked for it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StopRequest {
+    pub session_id: String,
+    request_ids: Vec<i64>,
+}
 
 impl Outbox {
     /// Records that the user stopped `session_id` in the desktop app. Commits before it returns.
@@ -18,32 +31,64 @@ impl Outbox {
                 "INSERT INTO stop_requests (session_id, requested_at) VALUES (?1, ?2)",
                 params![session_id, Timestamp::now().to_string()],
             )?;
+            transaction.execute(
+                "DELETE FROM stop_requests
+                 WHERE id NOT IN (SELECT id FROM stop_requests ORDER BY id DESC LIMIT ?1)",
+                params![KEPT_REQUESTS],
+            )?;
             Ok(())
         })
     }
 
-    /// Removes every stop request and returns the session ids, oldest first, once each.
+    /// The stop requests for sessions in `held`, oldest first, one per session. They stay stored
+    /// until `forget_stop_request`, so a failed write to the extension loses no stop.
     ///
     /// # Errors
     ///
     /// Returns the database error.
-    pub fn take_stop_requests(&self) -> Result<Vec<String>, OutboxError> {
+    pub fn stop_requests_for(&self, held: &[String]) -> Result<Vec<StopRequest>, OutboxError> {
+        if held.is_empty() {
+            return Ok(Vec::new());
+        }
         self.write(|transaction| {
             let mut statement =
-                transaction.prepare("DELETE FROM stop_requests RETURNING session_id, id")?;
-            let mut rows = statement
+                transaction.prepare("SELECT id, session_id FROM stop_requests ORDER BY id")?;
+            let rows = statement
                 .query_map([], |row| {
-                    Ok((row.get::<_, i64>(1)?, row.get::<_, String>(0)?))
+                    Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
                 })?
                 .collect::<Result<Vec<_>, _>>()?;
-            rows.sort();
-            let mut session_ids: Vec<String> = Vec::new();
-            for (_, session_id) in rows {
-                if !session_ids.contains(&session_id) {
-                    session_ids.push(session_id);
+            let mut requests: Vec<StopRequest> = Vec::new();
+            for (id, session_id) in rows {
+                if !held.contains(&session_id) {
+                    continue;
+                }
+                match requests
+                    .iter_mut()
+                    .find(|request| request.session_id == session_id)
+                {
+                    Some(request) => request.request_ids.push(id),
+                    None => requests.push(StopRequest {
+                        session_id,
+                        request_ids: vec![id],
+                    }),
                 }
             }
-            Ok(session_ids)
+            Ok(requests)
+        })
+    }
+
+    /// Removes a request the host has told the extension about.
+    ///
+    /// # Errors
+    ///
+    /// Returns the database error.
+    pub fn forget_stop_request(&self, request: &StopRequest) -> Result<(), OutboxError> {
+        self.write(|transaction| {
+            for id in &request.request_ids {
+                transaction.execute("DELETE FROM stop_requests WHERE id = ?1", params![id])?;
+            }
+            Ok(())
         })
     }
 }
