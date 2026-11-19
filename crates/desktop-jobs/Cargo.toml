@@ -12,7 +12,7 @@ name = "lifefs-jobs"
 path = "src/main.rs"
 
 [dependencies]
-call-finalize = { workspace = true }
+call-finalize = { package = "lifefs-call-finalize", path = "../call-finalize" }
 clap = { workspace = true }
 jiff = { workspace = true }
 lifefs-core = { path = "../core" }

@@ -199,6 +199,20 @@ fn failure_event(error: &DesktopJobError) -> DesktopJobEvent {
         },
         // Another process held the database lock longer than the busy timeout.
         DesktopJobError::Queue(_) | DesktopJobError::Outbox(_) => passing,
+        // Another finalize run or a capture that is still closing holds the folder for now.
+        DesktopJobError::Finalize(
+            call_finalize::FinalizeError::Busy | call_finalize::FinalizeError::Recording,
+        ) => passing,
+        DesktopJobError::Finalize(
+            call_finalize::FinalizeError::Io { .. }
+            | call_finalize::FinalizeError::Audio(_)
+            | call_finalize::FinalizeError::Video(_)
+            | call_finalize::FinalizeError::Mp4Write { .. }
+            | call_finalize::FinalizeError::PartRead { .. }
+            | call_finalize::FinalizeError::Record { .. }
+            | call_finalize::FinalizeError::Unsupported
+            | call_finalize::FinalizeError::NoMedia,
+        ) => local,
         // Drive is a network service, and the upload starts where the last run stopped.
         DesktopJobError::Archive(_) => passing,
         DesktopJobError::CreateFolder { .. }
@@ -210,7 +224,6 @@ fn failure_event(error: &DesktopJobError) -> DesktopJobEvent {
         | DesktopJobError::ReadFile { .. }
         | DesktopJobError::WriteFile { .. }
         | DesktopJobError::LoadModel { .. }
-        | DesktopJobError::Finalize(_)
         | DesktopJobError::Diarize(_)
         | DesktopJobError::TooManySpeakers { .. }
         | DesktopJobError::ArchiveRuntime(_)
