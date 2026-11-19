@@ -27,6 +27,7 @@ pub use extract::ExtractionUse;
 pub use fault::StepFault;
 pub use reprocess::{ReprocessError, ReprocessReport};
 pub use short_call::{MIN_CAPTION_SEGMENTS, MIN_HUDDLE_LENGTH};
+pub use transcribe::unreadable_count;
 
 /// The settings' `notes.folder`, or `~/Documents/lifefs/Meetings`. `None` when the settings name
 /// no folder and no home folder is known.

@@ -1,7 +1,7 @@
 //! Layer 2 records the meeting pipeline derives per input revision: the parsed transcript and
 //! the calendar match. Each is rebuilt from observations by running its step again.
 
-use lifefs_core::{InputRevision, MeetingId, ObservationId, PipelineVersion};
+use lifefs_core::{InputRevision, MeetingId, ObservationId, PipelineVersion, SourceKind};
 
 use crate::{Error, Result, Store};
 
@@ -82,9 +82,9 @@ pub enum CalendarMatchRecord {
     Unmatched(NoMatchReason),
 }
 
-/// Counts the bodies the deployed parser cannot read in one meeting's stored Meet bodies. The
-/// caller passes it because the store never links a source crate.
-pub type UnreadableProbe = dyn Fn(&[&[u8]]) -> u32 + Send + Sync;
+/// Counts the bodies the deployed parser for a source kind cannot read in one meeting's stored
+/// bodies. The caller passes it because the store never links a source crate.
+pub type UnreadableProbe = dyn Fn(SourceKind, &[&[u8]]) -> u32 + Send + Sync;
 
 impl Store {
     /// Runs the transcribe step again on every meeting whose current transcript skipped
@@ -106,6 +106,7 @@ impl Store {
              JOIN meetings ON meetings.id = transcript.meeting_id
               AND meetings.input_revision = transcript.input_revision
              WHERE transcript.unreadable_bodies > 0 AND transcript.pipeline_version <> $1
+               AND transcript.probed_pipeline_version IS DISTINCT FROM $1
              ORDER BY transcript.meeting_id",
             version.as_str(),
         )
@@ -113,22 +114,33 @@ impl Store {
         .await?;
         let mut resubmitted = 0;
         for transcript in transcripts {
-            // Same order as `input_observations`: the parsers read bodies in that order.
-            let bodies = sqlx::query_scalar!(
-                r#"SELECT observations.raw FROM meeting_inputs
-                   CROSS JOIN LATERAL unnest(meeting_inputs.observation_ids) AS input(id)
-                   JOIN observations ON observations.id = input.id
-                   WHERE meeting_inputs.meeting_id = $1 AND meeting_inputs.input_revision = $2
-                   ORDER BY observations.observed_at, length(observations.external_id),
-                            observations.external_id"#,
-                transcript.meeting_id,
-                transcript.input_revision,
+            let observations = super::input_observations_in(
+                connection,
+                MeetingId::from_uuid(transcript.meeting_id),
+                InputRevision::from_i64(transcript.input_revision),
             )
-            .fetch_all(&mut *connection)
             .await?;
-            let slices: Vec<&[u8]> = bodies.iter().map(Vec::as_slice).collect();
+            // The transcribe step refuses an input that mixes source kinds, so the first
+            // observation names the parser.
+            let Some(first) = observations.first() else {
+                continue;
+            };
+            let slices: Vec<&[u8]> = observations
+                .iter()
+                .map(|observation| observation.raw.as_slice())
+                .collect();
             let stored_unreadable = u32::try_from(transcript.unreadable_bodies).unwrap_or(0);
-            if unreadable_now(&slices) >= stored_unreadable {
+            if unreadable_now(first.source_kind, &slices) >= stored_unreadable {
+                // Recorded so the next deploy of this version skips the reparse.
+                sqlx::query!(
+                    "UPDATE meeting_transcripts SET probed_pipeline_version = $3
+                     WHERE meeting_id = $1 AND input_revision = $2",
+                    transcript.meeting_id,
+                    transcript.input_revision,
+                    version.as_str(),
+                )
+                .execute(&mut *connection)
+                .await?;
                 continue;
             }
             let submission = super::submit(
@@ -156,7 +168,8 @@ impl Store {
                                               duration_ms, transcript_sha256, transcript)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
              ON CONFLICT (meeting_id, input_revision) DO UPDATE SET
-               pipeline_version = EXCLUDED.pipeline_version, verdict = EXCLUDED.verdict,
+               pipeline_version = EXCLUDED.pipeline_version, probed_pipeline_version = NULL,
+               verdict = EXCLUDED.verdict,
                segment_count = EXCLUDED.segment_count,
                unreadable_bodies = EXCLUDED.unreadable_bodies,
                duration_ms = EXCLUDED.duration_ms,
