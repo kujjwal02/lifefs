@@ -62,8 +62,9 @@ follows one huddle.
 ## Restart
 
 The reader keeps no state in statics. After each batch the outbox accepts, it reports
-`Notice::StateAdvanced(ReaderState)`: the huddle id, `channel_key` (a hash of the channel, so the
-cursor holds no name), the last seq, a hash of the last line Slack can show again (never a
+`Notice::StateAdvanced(ReaderState)`: the huddle id, `channel_key` (an HMAC-SHA256 of the channel under
+a random secret that stays on the Mac, so the cursor holds no name and no hash to test names
+against), the last seq, a hash of the last line Slack can show again (never a
 heartbeat) and the time it was last seen. The app stores that value and passes it to `spawn` after a
 restart.
 

@@ -2877,6 +2877,7 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "directories",
+ "getrandom 0.3.4",
  "jiff",
  "lifefs-core",
  "lifefs-desktop-macos",
@@ -2945,6 +2946,7 @@ dependencies = [
 name = "lifefs-huddle-captions"
 version = "0.0.0"
 dependencies = [
+ "hmac",
  "jiff",
  "lifefs-core",
  "objc2",

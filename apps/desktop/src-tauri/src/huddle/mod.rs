@@ -3,6 +3,7 @@
 //! Its lines go into the outbox; its cursor goes to the server, and comes back as `resume` at the
 //! next start (E6).
 
+mod channel_secret;
 mod cursor;
 mod lines;
 mod reader_view;
@@ -106,12 +107,23 @@ pub fn start(app: &AppHandle, outbox: Arc<Outbox>, switches: Arc<SourceSwitches>
         let loaded = load_cursor(&server()).await;
         control.switches.refresh(&server()).await;
         let (cursors, newest) = watch::channel(loaded.clone());
-        let layouts = app
-            .state::<DesktopState>()
-            .dirs()
-            .data_dir()
-            .join("huddle-layouts");
-        if !spawn_reader(&control, layouts, loaded.resume(), outbox) {
+        let data_dir = app.state::<DesktopState>().dirs().data_dir().to_path_buf();
+        let channel_keys = match channel_secret::load_or_create(&data_dir) {
+            Ok(keys) => keys,
+            Err(error) => {
+                tracing::error!(exception.message = %error, "no huddle channel secret");
+                crate::log::error(
+                    "huddle.channel_secret_unavailable",
+                    "the huddle reader does not start without its channel secret",
+                );
+                return;
+            }
+        };
+        let paths = WatchPaths {
+            layout_override_dir: data_dir.join("huddle-layouts"),
+            channel_keys,
+        };
+        if !spawn_reader(&control, paths, loaded.resume(), outbox) {
             return;
         }
         let notices = follow_notices(Arc::clone(&control), received, cursors);
@@ -154,16 +166,14 @@ async fn load_cursor(server: &ServerClient) -> HuddleCursor {
 
 fn spawn_reader(
     control: &Arc<HuddleControl>,
-    layout_override_dir: std::path::PathBuf,
+    paths: WatchPaths,
     resume: Option<ReaderState>,
     outbox: Arc<Outbox>,
 ) -> bool {
     let messages = control.messages.clone();
     let reader = Arc::clone(control);
     let started = lifefs_huddle_captions::spawn(
-        WatchPaths {
-            layout_override_dir,
-        },
+        paths,
         move || reader.settings(),
         resume,
         lines::OutboxLines {

@@ -14,7 +14,7 @@ impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
     /// means the earlier huddle is over.
     pub(super) fn take_resume(&mut self, channel: &str) -> Option<Emitter> {
         let pending = self.resume.take()?;
-        if pending.state.channel_key == crate::state::channel_key(channel) {
+        if pending.state.channel_key == self.channel_keys.key_of(channel) {
             return Some(Emitter::resumed(pending.state));
         }
         self.resume = Some(pending);

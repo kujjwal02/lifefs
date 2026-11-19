@@ -1,6 +1,7 @@
 //! What the caller stores between runs so a restart resumes the same huddle. The reader keeps no
 //! other state across a restart.
 
+use hmac::{Hmac, KeyInit as _, Mac as _};
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -80,16 +81,56 @@ pub fn line_hash(line: &HuddleLine) -> String {
     format!("{:016x}", u64::from_be_bytes(prefix))
 }
 
-/// A name-free key for a channel, to tell after a restart whether a window is the same huddle's.
-/// A channel name or a DM's people never reach the server through it. The key is a hash, so
-/// whoever holds a list of names can still test them against it.
-#[must_use]
-pub fn channel_key(channel: &str) -> String {
-    let digest = Sha256::digest(channel.as_bytes());
-    let prefix = digest
-        .as_slice()
-        .first_chunk::<8>()
-        .copied()
-        .unwrap_or_default();
-    format!("{:016x}", u64::from_be_bytes(prefix))
+/// The secret that keys `channel_key`: random bytes made once per install and kept on the Mac.
+pub const CHANNEL_SECRET_LEN: usize = 32;
+
+/// Makes the name-free key of a channel. The key is an HMAC-SHA256 under a secret that never
+/// leaves the Mac, so the cursor on the server cannot be tested against a list of channel names
+/// or DM members. The same Mac resumes a huddle by recomputing the key.
+#[derive(Clone)]
+pub struct ChannelKeys {
+    mac: Hmac<Sha256>,
+}
+
+impl ChannelKeys {
+    /// # Errors
+    ///
+    /// `BadChannelSecret` when `secret` is not `CHANNEL_SECRET_LEN` bytes.
+    pub fn from_secret(secret: &[u8]) -> Result<Self, BadChannelSecret> {
+        if secret.len() != CHANNEL_SECRET_LEN {
+            return Err(BadChannelSecret {
+                found_len: secret.len(),
+            });
+        }
+        let mac = Hmac::<Sha256>::new_from_slice(secret).map_err(|_| BadChannelSecret {
+            found_len: secret.len(),
+        })?;
+        Ok(Self { mac })
+    }
+
+    /// The key of `channel`: the tag as 64 hex digits.
+    #[must_use]
+    pub fn key_of(&self, channel: &str) -> String {
+        let mut mac = self.mac.clone();
+        mac.update(channel.as_bytes());
+        mac.finalize()
+            .into_bytes()
+            .iter()
+            .flat_map(|byte| [byte >> 4, byte & 0x0f])
+            .filter_map(|nibble| char::from_digit(u32::from(nibble), 16))
+            .collect()
+    }
+}
+
+/// The channel secret has the wrong size: the file is damaged.
+#[derive(Debug, thiserror::Error)]
+#[error("the channel secret has {found_len} bytes; it needs {CHANNEL_SECRET_LEN}")]
+pub struct BadChannelSecret {
+    pub found_len: usize,
+}
+
+impl std::fmt::Debug for ChannelKeys {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("ChannelKeys(..)")
+    }
 }

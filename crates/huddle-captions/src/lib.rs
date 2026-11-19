@@ -24,7 +24,7 @@ use std::path::PathBuf;
 
 pub use line::HuddleHealth;
 pub use outbox::{LineOutbox, OutboxRefused, PendingUpload};
-pub use state::{HuddleId, ReaderState, channel_key};
+pub use state::{BadChannelSecret, CHANNEL_SECRET_LEN, ChannelKeys, HuddleId, ReaderState};
 
 /// Read before each huddle step, so a settings change applies without a restart.
 #[derive(Debug, Clone)]
@@ -53,6 +53,8 @@ pub enum Capture {
 pub struct WatchPaths {
     /// Layout profile files here override the built-in ones.
     pub layout_override_dir: PathBuf,
+    /// Keys the cursor's channel key. The caller keeps the secret on this Mac only.
+    pub channel_keys: ChannelKeys,
 }
 
 /// The window a huddle runs in, as the window server knows it.

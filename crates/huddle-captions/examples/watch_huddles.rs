@@ -12,8 +12,8 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
 use lifefs_huddle_captions::{
-    Capture, LineOutbox, Notice, OutboxRefused, PendingUpload, ReaderState, WatchPaths,
-    WatchSettings,
+    CHANNEL_SECRET_LEN, Capture, ChannelKeys, LineOutbox, Notice, OutboxRefused, PendingUpload,
+    ReaderState, WatchPaths, WatchSettings,
 };
 
 struct PrintOutbox;
@@ -57,9 +57,14 @@ fn main() {
 
 fn start_watcher(state_file: &Path, resume: Option<ReaderState>, notices: Sender<Notice>) -> bool {
     let auto_start_captions = std::env::var_os("NO_AUTO_START").is_none();
+    // A fixed secret, so a state file resumes across runs. The app keeps a random one.
+    let Ok(channel_keys) = ChannelKeys::from_secret(&[7; CHANNEL_SECRET_LEN]) else {
+        return false;
+    };
     let started = lifefs_huddle_captions::spawn(
         WatchPaths {
             layout_override_dir: state_file.with_extension("layouts"),
+            channel_keys,
         },
         move || WatchSettings {
             read_captions: true,
