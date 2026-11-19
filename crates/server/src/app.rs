@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use axum::extract::DefaultBodyLimit;
 use axum::{Extension, Router, middleware};
 use jiff::Timestamp;
 use lifefs_core::PipelineVersion;
@@ -21,7 +22,7 @@ use crate::guard::guard;
 use crate::job_port::JobControl;
 use crate::routes::{
     calls, debug_bundle, health, jobs, journey, observations, search, settings, source_switch,
-    sources,
+    sources, stt_proxy,
 };
 use crate::store_port::ServerStore;
 
@@ -91,6 +92,13 @@ fn intake_routes() -> OpenApiRouter<AppState> {
             OpenApiRouter::new()
                 .routes(routes!(search::search))
                 .route_layer(guarded(ApiRoute::Search)),
+        )
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(stt_proxy::deepgram_listen))
+                // An audio file is larger than axum's 2 MiB default.
+                .layer(DefaultBodyLimit::max(stt_proxy::MAX_BODY_BYTES))
+                .route_layer(guarded(ApiRoute::SttDeepgram)),
         )
 }
 
