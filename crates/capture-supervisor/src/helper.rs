@@ -1,4 +1,4 @@
-//! One running `lifefs-capture record` process: its stdin for commands, a thread that reads
+//! One running `lifefs-capture record` or `lifefs-capture video` process: its stdin for commands, a thread that reads
 //! its stdout, and a bounded close.
 
 use std::fs::{File, OpenOptions};
@@ -8,10 +8,12 @@ use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use capture_protocol::AudioCommand;
+use serde::Serialize;
 
-/// The helper's subcommand that serves commands on stdin.
-const SUBCOMMAND: &str = "record";
+/// The helper's subcommand that serves audio commands on stdin.
+pub(crate) const AUDIO_SUBCOMMAND: &str = "record";
+/// The helper's subcommand that serves video commands on stdin.
+pub(crate) const VIDEO_SUBCOMMAND: &str = "video";
 /// The helper's stderr goes to this file beside the segments database. The helper logs to its
 /// log folder, so this file has only a panic message or the log of a folder that did not open.
 pub(crate) const STDERR_FILE_NAME: &str = "lifefs-capture-stderr.log";
@@ -80,6 +82,7 @@ impl Helper {
     /// end.
     pub(crate) fn spawn(
         helper: &Path,
+        subcommand: &str,
         log_folders: &HelperLogFolders,
         stderr_log: &Path,
         on_output: impl Fn(HelperOutput) + Send + 'static,
@@ -90,7 +93,7 @@ impl Helper {
             .arg(&log_folders.log)
             .arg("--debug-dir")
             .arg(&log_folders.debug)
-            .arg(SUBCOMMAND)
+            .arg(subcommand)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::from(open_stderr(stderr_log)?))
@@ -130,7 +133,7 @@ impl Helper {
     }
 
     /// Writes one command line.
-    pub(crate) fn send(&mut self, command: &AudioCommand) -> std::io::Result<()> {
+    pub(crate) fn send<C: Serialize>(&mut self, command: &C) -> std::io::Result<()> {
         let line =
             capture_protocol::encode(self.next_seq, command).map_err(std::io::Error::other)?;
         self.next_seq += 1;
@@ -139,11 +142,11 @@ impl Helper {
         self.stdin.flush()
     }
 
-    /// Sends `Stop`, closes stdin and waits up to `limit` for the exit, then kills. When this
+    /// Sends `stop`, the process's own stop command, closes stdin and waits up to `limit` for the exit, then kills. When this
     /// returns the process is gone, so it writes nothing more.
-    pub(crate) fn close(mut self, limit: Duration) -> HelperExit {
+    pub(crate) fn close<C: Serialize>(mut self, stop: &C, limit: Duration) -> HelperExit {
         // A helper that cannot read the stop still sees its stdin close.
-        if let Err(error) = self.send(&AudioCommand::Stop) {
+        if let Err(error) = self.send(stop) {
             tracing::debug!(exception.message = %error, "the helper took no stop command");
         }
         let Self { process, stdin, .. } = self;

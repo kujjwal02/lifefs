@@ -4,6 +4,7 @@
 // Chrome registers listeners only from the worker's first run, so they all register at load.
 import { MEET_ORIGIN, MEET_TABS, POPUP_PORT_NAME, TAB_PORT_NAME } from "../shared/names";
 import { tabToWorkerSchema } from "../shared/tab-messages";
+import { createTabVideo } from "../tab-video/tab-video";
 import { DEBUG_MODE_KEY, popupToWorkerSchema } from "../shared/worker-state";
 import { closeIfIdle, onAppMessage } from "./app-messages";
 import { NativeConnection } from "./native-port";
@@ -27,12 +28,18 @@ const native: NativeConnection = new NativeConnection({
   hasWork: () => hasWork(popups),
   onMessage: (message) => {
     onAppMessage(context, message);
+    if (message.type === "welcome") tabVideo.onAppWelcomed();
   },
   onLinkChanged: () => {
     serially(refreshLooks);
   },
 });
 const context: WorkerContext = { tabs, popups, native };
+// Records the Meet tab of a session that captures; it follows the stored session book.
+const tabVideo = createTabVideo({
+  sendToApp: (message) => native.send(message),
+  ensureApp: () => void native.ensure(),
+});
 
 function connectTab(port: chrome.runtime.Port): void {
   const tabId = port.sender?.tab?.id;
@@ -87,6 +94,8 @@ function isPopupPage(port: chrome.runtime.Port): boolean {
 
 function connectPopup(port: chrome.runtime.Port): void {
   popups.add(port);
+  // Opening the popup grants the active tab's stream to tab video.
+  tabVideo.onPopupOpened();
   // The popup follows the app's theme, so it asks afresh on each open.
   if (!native.send({ type: "get_appearance" })) void native.ensure();
   port.onMessage.addListener((raw: unknown) => {
@@ -191,4 +200,5 @@ chrome.runtime.onStartup.addListener(() => {
 void chrome.alarms.create(RECONNECT_ALARM, { periodInMinutes: 0.5 });
 serially(() => holdSessionsOfMissingTabs(false));
 serially(refreshLooks);
+tabVideo.reconcile();
 void native.ensure();

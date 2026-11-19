@@ -1437,7 +1437,6 @@ impl Segment<'_> {
         });
         tracing::info!(
             video.window_id = listed.window_id,
-            video.title = listed.title.as_deref(),
             video.is_on_screen = listed.is_on_screen,
             video.width_px = size.width_px,
             video.height_px = size.height_px,

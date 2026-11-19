@@ -13,6 +13,7 @@ use crate::frames::{FrameFlow, read_frame, write_frame};
 use crate::gate::{Admission, Refusal, admit};
 use crate::message::{CallStatusState, ExtensionMessage, HostMessage, PROTOCOL_VERSION};
 use crate::settings::read_appearance;
+use crate::video::TabVideos;
 
 /// How often the host looks for stop requests and pause changes the desktop wrote. A timer sets
 /// it, not an idle port: a tab in a busy call sends frames faster than once a second.
@@ -54,6 +55,8 @@ struct Port {
     stops_in_flight: HashMap<String, StopRequest>,
     /// When the stop and pause relays last ran. `None` runs them at the next turn.
     last_relay: Option<Instant>,
+    /// The Meet tab videos this port writes into call folders.
+    tab_videos: TabVideos,
 }
 
 /// Where the host is in telling one session the Meet switch, `Paused` or `Recording`.
@@ -132,6 +135,7 @@ pub fn serve<R: Read + Send + 'static, W: Write>(
         switch_notices: HashMap::new(),
         stops_in_flight: HashMap::new(),
         last_relay: None,
+        tab_videos: TabVideos::new(data_dir),
     };
     loop {
         let wait = port
@@ -140,6 +144,7 @@ pub fn serve<R: Read + Send + 'static, W: Write>(
         match incoming.recv_timeout(wait) {
             Ok(frame) => {
                 let Some(frame) = frame? else {
+                    port.tab_videos.close_all();
                     return Ok(());
                 };
                 if let Some(reply) = answer(&frame, outbox, data_dir, &mut port)? {
@@ -300,6 +305,17 @@ fn answer(
             request_id,
         } => {
             confirm_stop(outbox, port, &session_id, request_id)?;
+            return Ok(None);
+        }
+        ExtensionMessage::VideoFragment(fragment) => {
+            // The hello is the version gate, as for events.
+            if port.is_welcomed {
+                port.tab_videos.take_gated_fragment(outbox, &fragment)?;
+            }
+            return Ok(None);
+        }
+        ExtensionMessage::VideoState(state) => {
+            port.tab_videos.take_state(&state);
             return Ok(None);
         }
         ExtensionMessage::Event { .. } if !port.is_welcomed => {

@@ -17,14 +17,14 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use jiff::Timestamp;
-use lifefs_capture_supervisor::{CaptureError, HelperLogFolders, Supervisor};
+use lifefs_capture_supervisor::{CaptureError, HelperLogFolders, Supervisor, WindowHint};
 use lifefs_core::CallKey;
 use lifefs_desktop_jobs::DesktopJobQueue;
 use lifefs_outbox::Outbox;
 use tauri::{AppHandle, Manager as _};
 
 use crate::app_dirs::AppDirs;
-use crate::huddle::HuddleControl;
+use crate::huddle::{HuddleControl, HuddleWindowSeen};
 use crate::sibling_binary::{self, SiblingBinary};
 use crate::source_switches::SourceSwitches;
 pub use call_audio::CaptureWish;
@@ -33,6 +33,8 @@ use meet_calls::MeetCalls;
 
 /// A popup Stop reaches the outbox in well under a second; this bounds what is recorded after.
 const RECONCILE_EVERY: Duration = Duration::from_millis(500);
+/// Slack's desktop app, whose huddle window the video records.
+const SLACK_BUNDLE_ID: &str = "com.tinyspeck.slackmacgap";
 
 enum Driven {
     Driving {
@@ -177,7 +179,8 @@ impl CaptureDriver {
                     .map(|call_key| (call_key.clone(), CaptureWish::Hold))
                     .collect()
             });
-        if let Some((call_key, wish)) = self.huddle_wish() {
+        let huddle = self.huddle_wish();
+        if let Some((call_key, wish)) = huddle.clone() {
             wishes.insert(call_key, wish);
         }
         for call_key in known {
@@ -203,6 +206,10 @@ impl CaptureDriver {
                 }
             }
         }
+        if let Some((call_key, _wish)) = huddle {
+            let state = calls.get(&call_key).copied().unwrap_or(CallAudio::Absent);
+            self.start_huddle_video(&call_key, state);
+        }
     }
 
     /// The huddle the reader follows, if any. The call key is the huddle id, which is also the
@@ -217,6 +224,35 @@ impl CaptureDriver {
             return None;
         };
         Some((call_key, wish))
+    }
+
+    /// Names the huddle's window to the supervisor, which starts window video beside an open
+    /// audio segment. The supervisor drops a hint it already has, so each reconcile may send it.
+    fn start_huddle_video(&self, call_key: &CallKey, state: CallAudio) {
+        match state {
+            CallAudio::Recording => {}
+            CallAudio::Absent | CallAudio::Held | CallAudio::Refused => return,
+        }
+        let HuddleWindowSeen::Seen { huddle_id, window } = self.huddle.window_seen() else {
+            return;
+        };
+        // A window of an earlier huddle shows another conversation.
+        if huddle_id.as_str() != call_key.as_str() {
+            return;
+        }
+        // Without the id a title could pick a conversation window, which shows private messages.
+        let Some(window_id) = window.window_id else {
+            return;
+        };
+        let window_hint = WindowHint {
+            bundle_id: SLACK_BUNDLE_ID.to_owned(),
+            title: Some(window.title),
+            pid: Some(window.pid),
+            window_id,
+        };
+        if let Err(error) = self.supervisor.set_video_window(call_key, window_hint) {
+            tracing::warn!(exception.message = %error, "the huddle window did not reach video");
+        }
     }
 
     /// Sends one order and returns the state the call is in after it. This is the only place

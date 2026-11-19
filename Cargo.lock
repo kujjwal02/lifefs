@@ -3128,7 +3128,9 @@ dependencies = [
  "lifefs-core",
  "lifefs-outbox",
  "lifefs-stem-writer",
+ "lifefs-video-capture",
  "rusqlite",
+ "serde",
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
@@ -3401,11 +3403,13 @@ dependencies = [
 name = "lifefs-native-host"
 version = "0.0.0"
 dependencies = [
+ "base64 0.22.1",
  "directories",
  "jiff",
  "lifefs-core",
  "lifefs-outbox",
  "lifefs-source-meet",
+ "lifefs-video-capture",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

@@ -3,6 +3,8 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::video::{VideoFragmentFrame, VideoStateFrame};
+
 /// The port protocol both sides must share. The host and the extension refuse a peer on another
 /// version, because a frame one side sends (such as `stop_session`) is dropped as unknown by the
 /// other. Bump it with any change to a frame's meaning or to the set of frames, or to what the
@@ -51,19 +53,26 @@ pub enum ExtensionMessage {
         #[ts(type = "number")]
         request_id: i64,
     },
+    /// One fragment of the Meet tab's video. The host writes it into the call folder and sends
+    /// no answer: a lost fragment costs two seconds of video.
+    VideoFragment(VideoFragmentFrame),
+    /// The tab capture of a session changed state.
+    VideoState(VideoStateFrame),
 }
 
 impl ExtensionMessage {
     /// The `type` values this enum decodes. Any other type comes from a newer extension or is for
     /// the app, so the host skips it. ts-rs cannot read `#[serde(other)]`, so a catch-all
     /// variant is not possible here.
-    pub const TYPES: [&'static str; 6] = [
+    pub const TYPES: [&'static str; 8] = [
         "ping",
         "hello",
         "event",
         "get_appearance",
         "call_status_applied",
         "stop_applied",
+        "video_fragment",
+        "video_state",
     ];
 }
 
