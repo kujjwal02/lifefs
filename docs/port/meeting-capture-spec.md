@@ -205,8 +205,8 @@ repo-relative (GitHub style). Feature status and traps come from its `docs/03-ro
    restart; "Stop recording this call" lives as log lines replayed at reopen. Store `Paused` and
    problems as transitions.
 6. 1,642 lines. Rewrite 4 evenings.
-7. Proven on real calls including an app kill mid-call. Bring: step tests; restart test that ends
-   open calls with `app_restarted`.
+7. Proven on real calls including an app kill mid-call. Bring: step tests; restart test that
+   keeps open calls open (lifefs drops mc's `app_restarted` end; idle or Stop ends them).
 
 ### F11. Slack huddle captions
 

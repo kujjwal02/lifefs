@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (\n             SELECT 1 FROM call_sessions s\n             WHERE s.call_id = $1 AND s.state = 'attached'\n               AND NOT (s.source_kind = $2 AND s.stream_key = $3)\n               AND EXISTS (SELECT 1 FROM observations o\n                           WHERE o.source_id = s.source_kind AND o.stream_key = s.stream_key\n                             AND o.received_at > now() - make_interval(secs => $4)))\n           AS \"is_held!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "is_held!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Float8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "61f12617c0e16a86305351b0d6a63551fbdada378d1ca6ee3154481809c757c9"
+}

@@ -1,6 +1,7 @@
 // Runs one session input: reads the book, calls the pure `decide`, writes the next book with
 // its queued events in one storage write, sends the events, and runs the effects.
 import { type Effect, type SessionBook } from "./session-book";
+import { noteError } from "./error-log";
 import { decide, type SessionInput } from "./session-rules";
 import { refreshLooks, type WorkerContext } from "./worker-context";
 import { commit, readBook } from "./worker-storage";
@@ -44,6 +45,9 @@ async function runEffect(context: WorkerContext, effect: Effect): Promise<void> 
       return;
     case "clear_pending_alarm":
       await chrome.alarms.clear(PENDING_END_ALARM);
+      return;
+    case "fault":
+      await noteError({ kind: effect.fault, session_id: effect.sessionId, seq: effect.seq });
       return;
   }
 }

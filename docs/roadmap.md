@@ -103,7 +103,7 @@ Done when, with the evidence each check needs:
 | E2 Every quote checks out | Verdicts per note (exact, neighbour, fuzzy, moved). 0 failed after at most 2 repair turns |
 | E3 Notes match the mc format | Same path scheme, `%% mc:begin %%` markers, section names and frontmatter keys as mc's notes |
 | E4 No caption line is lost | Observations `<session_id>:<seq>` have no gaps. After `kill -9` of the server mid-call and a restart, the outbox drains and the count matches the extension's |
-| E5 Rejoin and idle end | Rejoin within 10 min gives one `Call`. 5 min idle ends it. Restarting the app ends open Meet calls with `app_restarted` |
+| E5 Rejoin and idle end | Rejoin within 10 min gives one `Call`. 5 min with no line, heartbeats included, ends it. A server restart keeps open calls; they end by idle or Stop |
 | E6 Huddle survives an app restart | One `Call` across the restart, with its source state read from the store |
 | E7 Google OAuth on the server | The refresh token sits in the secrets table. Events arrive as observations. A revoked token moves the source to `NeedsAuth` and the tray shows it |
 | E8 `lifefs reprocess <meeting>` | A second run reports 0 changes and writes 0 bytes |

@@ -1,6 +1,7 @@
 //! The call book: each Meet or huddle observation finds or opens its call, and `core::call::step`
 //! moves it, in the transaction that stores the observation. A call that ends gets a meeting, the
-//! frozen set of its observation ids, and a queued `Transcribe` job.
+//! frozen set of its line ids, and a queued `Transcribe` job. A server restart ends no call; the
+//! idle sweep ends calls that got no line for `IDLE_CALL_END`.
 //!
 //! Every write takes one transaction-level advisory lock, so two lines of one new session cannot
 //! open two calls. Call traffic is a few lines a second, so one lock costs nothing.
@@ -9,11 +10,12 @@ mod book;
 mod end;
 mod read;
 mod row;
+mod sessions;
 
 use jiff::Timestamp;
 use lifefs_core::{
-    Call, CallEndReason, CallEvent, CallEventKind, CallId, CallSignal, CallState, ObservationId,
-    PipelineVersion, SourceEndReason, SourceKind,
+    Call, CallEvent, CallEventKind, CallId, CallSignal, CallState, ObservationId, PipelineVersion,
+    SourceEndReason, SourceKind,
 };
 use sqlx::PgConnection;
 
@@ -61,10 +63,10 @@ pub struct CallRecord {
     pub call: Call,
     pub started_at: Timestamp,
     pub updated_at: Timestamp,
-    /// The stream key of the session linked last: the Meet tab session or the huddle id. A
-    /// stop for the call goes to this session.
+    /// The stream key of the session that sent the call's newest line: the Meet tab session or
+    /// the huddle id. A stop for the call goes to this session.
     pub session_id: String,
-    /// Observations of every session linked to the call.
+    /// The call's lines, from every session that sent it one.
     pub observation_count: u64,
 }
 
@@ -75,14 +77,13 @@ pub struct CallTransitionRecord {
     pub to: CallState,
     pub cause: CallEventKind,
     pub event: CallEvent,
-    /// The observation that caused it; `None` for the sweeper, the tray Stop and the restart.
+    /// The observation that caused it; `None` for the sweeper and the tray Stop.
     pub observation: Option<ObservationId>,
 }
 
 impl Store {
-    /// Stores a Meet or huddle observation and, when it is new, moves its call, in one
-    /// transaction. A line the call's state does not take, such as a caption after `left`, is
-    /// stored and changes no call.
+    /// Stores a Meet or huddle observation and, when it is new, adds it to a call and moves the
+    /// call, in one transaction. `book.rs` says which call a line joins.
     ///
     /// # Errors
     /// As [`Store::put_observation`], and [`Error::Database`] when a call write fails.
@@ -96,7 +97,13 @@ impl Store {
         lock(&mut transaction).await?;
         let written = put_in(&mut transaction, new).await?;
         if let ObservationWrite::Inserted(observation) = written {
-            book::route(&mut transaction, new, intake, observation, version).await?;
+            let arrival = book::Arrival {
+                new,
+                intake,
+                observation,
+                version,
+            };
+            book::route(&mut transaction, &arrival).await?;
         }
         transaction.commit().await?;
         Ok(written)
@@ -127,8 +134,9 @@ impl Store {
         Ok(record)
     }
 
-    /// Ends every open call no source heard for `IDLE_CALL_END`, on the database clock.
-    /// Returns how many ended.
+    /// Ends every open call whose newest line is older than `IDLE_CALL_END`, both by the line's
+    /// own time and by the time the server received it, on the database clock. Returns how many
+    /// ended.
     ///
     /// # Errors
     /// [`Error::Database`] or a stored-value error.
@@ -136,32 +144,20 @@ impl Store {
         let mut transaction = self.pool.begin().await?;
         lock(&mut transaction).await?;
         let at = clock::now(&mut transaction).await?;
-        let ended = end_open(
-            &mut transaction,
-            None,
-            &CallEvent::IdleChecked { at },
-            version,
-        )
-        .await?;
-        transaction.commit().await?;
-        Ok(ended)
-    }
-
-    /// Ends every open call of `source` with `app_restarted`. The server calls it at start for
-    /// Meet: a Meet session cannot carry on across a restart, while a huddle reader resumes.
-    ///
-    /// # Errors
-    /// [`Error::Database`] or a stored-value error.
-    pub async fn end_calls_at_restart(
-        &self,
-        source: SourceKind,
-        version: &PipelineVersion,
-    ) -> Result<u64> {
-        let mut transaction = self.pool.begin().await?;
-        lock(&mut transaction).await?;
-        let at = clock::now(&mut transaction).await?;
-        let event = CallEvent::AppRestarted { at };
-        let ended = end_open(&mut transaction, Some(source), &event, version).await?;
+        let mut ended: u64 = 0;
+        for open in row::open(&mut transaction).await? {
+            let event = CallEvent::IdleChecked {
+                at,
+                last_received_at: open.last_received_at,
+            };
+            let current = open.row.call()?;
+            let moved =
+                row::apply(&mut transaction, &open.row, &current, &event, None, version).await?;
+            // A refusal is a call heard lately; it stays as it is.
+            if let Ok(Call::Ended { .. }) = moved {
+                ended += 1;
+            }
+        }
         transaction.commit().await?;
         Ok(ended)
     }
@@ -243,45 +239,4 @@ async fn lock(connection: &mut PgConnection) -> Result<()> {
         .execute(connection)
         .await?;
     Ok(())
-}
-
-/// Sends `event` to every open call, of one source or all. A refusal, such as an idle check
-/// on a call heard a minute ago, leaves that call as it is.
-async fn end_open(
-    connection: &mut PgConnection,
-    source: Option<SourceKind>,
-    event: &CallEvent,
-    version: &PipelineVersion,
-) -> Result<u64> {
-    let rows = row::open(connection, source).await?;
-    let mut ended: u64 = 0;
-    for call_row in &rows {
-        let moved = row::apply(
-            connection,
-            call_row,
-            &call_row.call()?,
-            event,
-            None,
-            version,
-        )
-        .await?;
-        if let Ok(Call::Ended { .. }) = moved {
-            ended += 1;
-        }
-    }
-    Ok(ended)
-}
-
-/// Whether a call that ended for `reason` opens again when its own session speaks: the app
-/// ended it, not the source, so more lines mean the call was still on.
-pub(crate) const fn reopens_on_line(reason: CallEndReason) -> bool {
-    match reason {
-        CallEndReason::Idle | CallEndReason::AppRestarted => true,
-        CallEndReason::Left
-        | CallEndReason::TabClosed
-        | CallEndReason::Kicked
-        | CallEndReason::PageUnload
-        | CallEndReason::WindowClosed
-        | CallEndReason::UserStopped => false,
-    }
 }

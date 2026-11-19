@@ -16,7 +16,7 @@ const fn rule(from: S, event: E, to: S) -> CallTransitionRule {
 }
 
 pub const CALL_TRANSITIONS: &[CallTransitionRule] = &[
-    // Chat and health lines keep the call alive but do not show captions arrive.
+    // Chat, health and heartbeat lines keep the call alive but do not show captions arrive.
     rule(S::Detected, E::Heard, S::Detected),
     rule(S::Detected, E::Heard, S::Recording),
     rule(S::Recording, E::Heard, S::Recording),
@@ -34,10 +34,7 @@ pub const CALL_TRANSITIONS: &[CallTransitionRule] = &[
     rule(S::Detected, E::UserStopped, S::Ended),
     rule(S::Recording, E::UserStopped, S::Ended),
     rule(S::Paused, E::UserStopped, S::Ended),
-    rule(S::Detected, E::AppRestarted, S::Ended),
-    rule(S::Recording, E::AppRestarted, S::Ended),
-    rule(S::Paused, E::AppRestarted, S::Ended),
-    // A rejoin keeps the call's id, so one meeting stays one call. The table names states, not
+    // A rejoin or a late line keeps the call's id, so one meeting stays one call. The table names states, not
     // end reasons: `step` refuses this move after a `user_stopped` end, and the next join
     // starts a new call.
     rule(S::Ended, E::Rejoined, S::Detected),

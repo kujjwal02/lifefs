@@ -20,11 +20,13 @@ use crate::{ClosedSet, UnknownVariant};
 pub use step::{CallRejection, CallTransitionError, step};
 pub use table::{CALL_TRANSITIONS, CallTransitionRule};
 
-/// A call no extension port held and no source heard for this long ends with
-/// [`CallEndReason::Idle`]: the browser quit or crashed without a `call_ended`.
+/// A call whose newest line, by its own time and by the time the server received it, is this
+/// old ends with [`CallEndReason::Idle`]: the browser quit or crashed without a `call_ended`. A
+/// live Meet tab sends a heartbeat every minute, so a silent meeting stays open.
 pub const IDLE_CALL_END: SignedDuration = SignedDuration::from_mins(5);
 
-/// A call that ended this long ago or less opens again on a rejoin and keeps its id.
+/// A call that ended this long ago or less opens again on a rejoin or a late line and keeps its
+/// id.
 pub const REJOIN_WINDOW: SignedDuration = SignedDuration::from_mins(10);
 
 /// Where a call is. Every change goes through [`step`].
@@ -80,7 +82,7 @@ impl ClosedSet for CallState {
     const FIELD: &'static str = "call_state";
 }
 
-/// Why a call ended. The first five come from the source; the rest the app decides.
+/// Why a call ended. The first five come from the source; the rest the app or the user decides.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[derive(JsonSchema, EnumString, IntoStaticStr, Display, VariantArray)]
@@ -93,12 +95,10 @@ pub enum CallEndReason {
     PageUnload,
     /// The huddle window closed, or the watcher stopped reading it.
     WindowClosed,
-    /// No port held the call and no source heard it for [`IDLE_CALL_END`].
+    /// No line of any kind reached the call for [`IDLE_CALL_END`].
     Idle,
     /// The user pressed Stop on the tray's live call row.
     UserStopped,
-    /// The app found the call open at launch, after a quit or a crash.
-    AppRestarted,
 }
 
 impl ClosedSet for CallEndReason {
@@ -137,7 +137,8 @@ impl From<SourceEndReason> for CallEndReason {
 }
 
 /// What a source heard on an open call. Captions and roster lines show the call is live and
-/// move it to `Recording`; the others only keep it from going idle.
+/// move it to `Recording`; the others only keep it from going idle. A heartbeat carries nothing
+/// but the session being alive.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[derive(JsonSchema, EnumString, IntoStaticStr, Display, VariantArray)]
@@ -148,6 +149,7 @@ pub enum CallSignal {
     Roster,
     Chat,
     Health,
+    Heartbeat,
 }
 
 impl ClosedSet for CallSignal {
@@ -172,19 +174,17 @@ pub enum CallEvent {
         reason: SourceEndReason,
         at: Timestamp,
     },
-    /// The shell's periodic check, sent only for calls no extension port holds.
+    /// The shell's periodic check of every open call. `last_received_at` is when the server
+    /// last received a line for the call, on its own clock: a backlog upload carries old line
+    /// times, and must not read as a quiet call.
     IdleChecked {
         at: Timestamp,
+        last_received_at: Timestamp,
     },
     UserStopped {
         at: Timestamp,
     },
-    /// Sent at launch for each call still open. The shell sends it only for calls whose source
-    /// cannot carry on across a restart, such as Meet; a huddle keeps its stored state.
-    AppRestarted {
-        at: Timestamp,
-    },
-    /// A new session of the same meeting, or late events after an idle end.
+    /// A new session of the same meeting, or a late line of a session whose call ended.
     Rejoined {
         at: Timestamp,
     },
@@ -200,7 +200,6 @@ impl CallEvent {
             CallEvent::SourceEnded { .. } => CallEventKind::SourceEnded,
             CallEvent::IdleChecked { .. } => CallEventKind::IdleChecked,
             CallEvent::UserStopped { .. } => CallEventKind::UserStopped,
-            CallEvent::AppRestarted { .. } => CallEventKind::AppRestarted,
             CallEvent::Rejoined { .. } => CallEventKind::Rejoined,
         }
     }
@@ -220,7 +219,6 @@ pub enum CallEventKind {
     SourceEnded,
     IdleChecked,
     UserStopped,
-    AppRestarted,
     Rejoined,
 }
 

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, source_kind, title, call, started_at FROM calls\n         WHERE source_kind = $1 AND meeting_key = $2\n         ORDER BY started_at DESC, id DESC LIMIT 1 FOR UPDATE",
+  "query": "SELECT id, source_kind, meeting_key, title, call, started_at FROM calls WHERE id = $1 FOR UPDATE",
   "describe": {
     "columns": [
       {
@@ -27,6 +27,17 @@
       },
       {
         "ordinal": 2,
+        "name": "meeting_key",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "calls",
+            "name": "meeting_key"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
         "name": "title",
         "type_info": "Text",
         "origin": {
@@ -37,7 +48,7 @@
         }
       },
       {
-        "ordinal": 3,
+        "ordinal": 4,
         "name": "call",
         "type_info": "Jsonb",
         "origin": {
@@ -48,7 +59,7 @@
         }
       },
       {
-        "ordinal": 4,
+        "ordinal": 5,
         "name": "started_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -61,11 +72,11 @@
     ],
     "parameters": {
       "Left": [
-        "Text",
-        "Text"
+        "Uuid"
       ]
     },
     "nullable": [
+      false,
       false,
       false,
       true,
@@ -73,5 +84,5 @@
       false
     ]
   },
-  "hash": "f8da303912f954d62c7a34069072a102a79c093844f68d6ec1b764b4249d9e7f"
+  "hash": "3fc5db9ed9e67844e5d1b1f6e7b9bf71878f896eee2098e5662c165d540a821d"
 }

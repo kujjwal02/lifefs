@@ -42,6 +42,7 @@ fn meet_intake(observation: &NewObservation) -> CallIntake {
         MeetEvent::Chat { .. } => CallLine::Heard(CallSignal::Chat),
         MeetEvent::Roster { .. } => CallLine::Heard(CallSignal::Roster),
         MeetEvent::Health { .. } => CallLine::Heard(CallSignal::Health),
+        MeetEvent::Heartbeat { .. } => CallLine::Heard(CallSignal::Heartbeat),
         MeetEvent::RecordingStopped { .. } => CallLine::PauseRequested,
         MeetEvent::RecordingResumed { .. } => CallLine::ResumeRequested,
         MeetEvent::CallEnded { reason, .. } => meet_end(reason),

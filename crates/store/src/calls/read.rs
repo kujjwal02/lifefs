@@ -68,12 +68,11 @@ macro_rules! select_records {
         sqlx::query_as!(
             RecordRow,
             r#"SELECT c.id, c.source_kind, c.title, c.call, c.started_at, c.updated_at,
-                      (SELECT s.stream_key FROM call_sessions s WHERE s.call_id = c.id
-                       ORDER BY s.linked_at DESC, s.stream_key DESC LIMIT 1) AS "session_id!",
-                      (SELECT count(*) FROM call_sessions s
-                       JOIN observations o
-                         ON o.source_id = s.source_kind AND o.stream_key = s.stream_key
-                       WHERE s.call_id = c.id) AS "observation_count!"
+                      (SELECT o.stream_key FROM call_lines l
+                       JOIN observations o ON o.id = l.observation_id
+                       WHERE l.call_id = c.id ORDER BY l.id DESC LIMIT 1) AS "session_id!",
+                      (SELECT count(*) FROM call_lines l WHERE l.call_id = c.id)
+                        AS "observation_count!"
                FROM calls c "# + $tail
             $(, $argument)*
         )

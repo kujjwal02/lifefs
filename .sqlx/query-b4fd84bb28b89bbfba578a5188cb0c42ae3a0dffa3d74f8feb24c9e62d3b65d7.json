@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE call_sessions SET call_id = $3, linked_at = now(), state = 'attached'\n         WHERE source_kind = $1 AND stream_key = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b4fd84bb28b89bbfba578a5188cb0c42ae3a0dffa3d74f8feb24c9e62d3b65d7"
+}

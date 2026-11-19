@@ -56,8 +56,16 @@ function onEvent(
     return;
   }
   if (known?.phase === "ended") {
-    outcome.effects.push(stored, { kind: "session_ended", tabId, sessionId });
+    outcome.effects.push(
+      { kind: "fault", fault: "event_after_end", sessionId, seq: message.n },
+      stored,
+      { kind: "session_ended", tabId, sessionId },
+    );
     return;
+  }
+  const expectedSeq = (known?.lastSeq ?? 0) + 1;
+  if (message.n > expectedSeq) {
+    outcome.effects.push({ kind: "fault", fault: "seq_gap", sessionId, seq: expectedSeq });
   }
   let event = message.event;
   if (event.kind === "call_started") event = { ...event, tab_id: tabId };

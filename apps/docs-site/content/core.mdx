@@ -60,15 +60,16 @@ one of four states:
 `call::step` takes the stored state and one `CallEvent`, and returns the next state. Like the job
 `step`, it reads no clock and refuses a move missing from `CALL_TRANSITIONS`. Its rules:
 
-- A caption or roster line moves `Detected` to `Recording`. Chat and health lines only keep the
-  call from going idle.
-- An idle check ends a call nobody heard for 5 minutes (`IDLE_CALL_END`) with reason `idle`. The
-  desktop sends it only for calls no extension port holds.
+- A caption or roster line moves `Detected` to `Recording`. Chat, health and heartbeat lines
+  only keep the call from going idle.
+- An idle check ends a call with reason `idle` when its newest line is 5 minutes old
+  (`IDLE_CALL_END`) both by the line's own time and by the time the server received it. The
+  check carries the receive time, so `step` stays pure.
 - A rejoin within 10 minutes of the end (`REJOIN_WINDOW`) opens the call again with the same id.
-  A later rejoin is refused, and the desktop starts a new call. A rejoin after Stop on the tray
-  is refused too: the user ended that call on purpose, so the next join starts a new call.
-- Stop on the tray ends the call with `user_stopped`. At launch the desktop ends each open Meet
-  call with `app_restarted`. A huddle keeps its stored state across a restart.
+  A late line of the call's own session rejoins the same way. A later rejoin is refused, and the
+  server starts a new call. A rejoin after Stop on the tray is refused too: the user ended that
+  call on purpose, so the next join starts a new call.
+- Stop on the tray ends the call with `user_stopped`. A server restart ends no call.
 - The source reports the other ends: `left`, `tab_closed`, `kicked`, `page_unload` and
   `window_closed`. The source end reasons are a separate enum, so a source cannot claim an
   end only the app decides.

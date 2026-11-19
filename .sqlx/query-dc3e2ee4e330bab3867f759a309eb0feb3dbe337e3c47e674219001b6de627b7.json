@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT c.id, c.source_kind, c.title, c.call, c.started_at\n         FROM call_sessions s JOIN calls c ON c.id = s.call_id\n         WHERE s.source_kind = $1 AND s.stream_key = $2\n         FOR UPDATE OF c",
+  "query": "SELECT c.id, c.source_kind, c.title, c.call, c.started_at, c.updated_at,\n                      (SELECT o.stream_key FROM call_lines l\n                       JOIN observations o ON o.id = l.observation_id\n                       WHERE l.call_id = c.id ORDER BY l.id DESC LIMIT 1) AS \"session_id!\",\n                      (SELECT count(*) FROM call_lines l WHERE l.call_id = c.id)\n                        AS \"observation_count!\"\n               FROM calls c ORDER BY c.started_at DESC, c.id DESC LIMIT $1",
   "describe": {
     "columns": [
       {
@@ -57,12 +57,34 @@
             "name": "started_at"
           }
         }
+      },
+      {
+        "ordinal": 5,
+        "name": "updated_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "calls",
+            "name": "updated_at"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "session_id!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "observation_count!",
+        "type_info": "Int8",
+        "origin": "Expression"
       }
     ],
     "parameters": {
       "Left": [
-        "Text",
-        "Text"
+        "Int8"
       ]
     },
     "nullable": [
@@ -70,8 +92,11 @@
       false,
       true,
       false,
-      false
+      false,
+      false,
+      null,
+      null
     ]
   },
-  "hash": "c6ea29cf70800a86dac9bb21d4fb677c5ea120ee0270597a5dbf5846a897df54"
+  "hash": "dc3e2ee4e330bab3867f759a309eb0feb3dbe337e3c47e674219001b6de627b7"
 }

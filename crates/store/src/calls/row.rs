@@ -18,6 +18,7 @@ use crate::{Result, clock};
 pub(crate) struct CallRow {
     pub id: Uuid,
     pub source_kind: String,
+    pub meeting_key: String,
     pub title: Option<String>,
     pub call: serde_json::Value,
     pub started_at: OffsetDateTime,
@@ -36,7 +37,7 @@ impl CallRow {
 pub(crate) async fn by_id(connection: &mut PgConnection, id: CallId) -> Result<Option<CallRow>> {
     Ok(sqlx::query_as!(
         CallRow,
-        "SELECT id, source_kind, title, call, started_at FROM calls WHERE id = $1 FOR UPDATE",
+        "SELECT id, source_kind, meeting_key, title, call, started_at FROM calls WHERE id = $1 FOR UPDATE",
         id.as_uuid(),
     )
     .fetch_optional(connection)
@@ -51,7 +52,7 @@ pub(crate) async fn linked(
 ) -> Result<Option<CallRow>> {
     Ok(sqlx::query_as!(
         CallRow,
-        "SELECT c.id, c.source_kind, c.title, c.call, c.started_at
+        "SELECT c.id, c.source_kind, c.meeting_key, c.title, c.call, c.started_at
          FROM call_sessions s JOIN calls c ON c.id = s.call_id
          WHERE s.source_kind = $1 AND s.stream_key = $2
          FOR UPDATE OF c",
@@ -70,7 +71,7 @@ pub(crate) async fn latest_for_key(
 ) -> Result<Option<CallRow>> {
     Ok(sqlx::query_as!(
         CallRow,
-        "SELECT id, source_kind, title, call, started_at FROM calls
+        "SELECT id, source_kind, meeting_key, title, call, started_at FROM calls
          WHERE source_kind = $1 AND meeting_key = $2
          ORDER BY started_at DESC, id DESC LIMIT 1 FOR UPDATE",
         source.as_str(),
@@ -80,20 +81,39 @@ pub(crate) async fn latest_for_key(
     .await?)
 }
 
-/// Open calls, of one source or of all.
-pub(crate) async fn open(
-    connection: &mut PgConnection,
-    source: Option<SourceKind>,
-) -> Result<Vec<CallRow>> {
-    Ok(sqlx::query_as!(
-        CallRow,
-        "SELECT id, source_kind, title, call, started_at FROM calls
-         WHERE state <> 'ended' AND ($1::text IS NULL OR source_kind = $1)
-         ORDER BY started_at, id FOR UPDATE",
-        source.map(SourceKind::as_str),
+/// An open call and when the server last received a line for it.
+pub(crate) struct OpenCall {
+    pub row: CallRow,
+    pub last_received_at: Timestamp,
+}
+
+/// Every open call, with the receive time of its newest line on the database clock.
+pub(crate) async fn open(connection: &mut PgConnection) -> Result<Vec<OpenCall>> {
+    let rows = sqlx::query!(
+        r#"SELECT c.id, c.source_kind, c.meeting_key, c.title, c.call, c.started_at,
+                  coalesce((SELECT max(o.received_at) FROM call_lines l
+                            JOIN observations o ON o.id = l.observation_id
+                            WHERE l.call_id = c.id), c.updated_at) AS "last_received_at!"
+           FROM calls c WHERE c.state <> 'ended'
+           ORDER BY c.started_at, c.id FOR UPDATE OF c"#,
     )
     .fetch_all(connection)
-    .await?)
+    .await?;
+    rows.into_iter()
+        .map(|found| {
+            Ok(OpenCall {
+                last_received_at: clock::from_db(found.last_received_at, "last_received_at")?,
+                row: CallRow {
+                    id: found.id,
+                    source_kind: found.source_kind,
+                    meeting_key: found.meeting_key,
+                    title: found.title,
+                    call: found.call,
+                    started_at: found.started_at,
+                },
+            })
+        })
+        .collect()
 }
 
 /// A new call in `Detected`. Not a transition: no state came before it, as an imported job.
@@ -110,7 +130,7 @@ pub(crate) async fn insert(
         CallRow,
         "INSERT INTO calls (id, source_kind, meeting_key, title, state, call, started_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7)
-         RETURNING id, source_kind, title, call, started_at",
+         RETURNING id, source_kind, meeting_key, title, call, started_at",
         CallId::mint().as_uuid(),
         source.as_str(),
         meeting_key,
@@ -204,9 +224,8 @@ fn event_at(event: &CallEvent) -> Timestamp {
         | CallEvent::PauseRequested { at }
         | CallEvent::ResumeRequested { at }
         | CallEvent::SourceEnded { at, .. }
-        | CallEvent::IdleChecked { at }
+        | CallEvent::IdleChecked { at, .. }
         | CallEvent::UserStopped { at }
-        | CallEvent::AppRestarted { at }
         | CallEvent::Rejoined { at } => *at,
     }
 }

@@ -1,6 +1,10 @@
-//! Ends calls no source heard for `IDLE_CALL_END` (5 min): the browser quit, the Mac slept, or
-//! the desktop app died without a `call_ended`. `core::call::step` refuses the idle check on a
-//! call heard more recently, so the sweep interval sets only how late an idle end lands.
+//! Ends calls that got no line for `IDLE_CALL_END` (5 min): the browser quit, the Mac slept, or
+//! the desktop app died without a `call_ended`. A live Meet tab sends a heartbeat each minute, so
+//! a silent meeting stays open. `core::call::step` refuses the idle check while the newest line's
+//! own time or its receive time is recent, so a backlog upload of old lines does not end the call
+//! again. The sweep interval sets only how late an idle end lands. A server restart ends no call:
+//! the extension, the host and the outbox carry on without the server, and this sweep ends the
+//! calls that did stop.
 
 use std::sync::Arc;
 use std::time::Duration;

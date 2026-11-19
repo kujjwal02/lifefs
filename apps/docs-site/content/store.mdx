@@ -63,11 +63,12 @@ nothing.
 | Table | Holds |
 |---|---|
 | `calls` | core's `Call` as JSON in `call`, its tag in `state`, the Meet code or huddle id in `meeting_key`, the title |
-| `call_sessions` | one row per source stream, linking it to its call. A table, not an observations column: observations are immutable, and a session links once while it has many lines |
+| `call_sessions` | one row per source stream: the call its next line goes to, and `state` (`attached` or `ended`). A table, not an observations column: observations are immutable, and a session links once while it has many lines |
+| `call_lines` | one row per Meet or huddle line: the call it belongs to. A session's lines can span two calls when a late line opens a new one |
 | `call_transitions` | one row per change of state name, with the `CallEvent` and the observation that caused it |
 
 A call that ends creates its meeting (stream key: the call id) and submits the observation ids
-of its sessions as the meeting's input, in the transaction that ends it. The submission is the
+of its `call_lines` as the meeting's input, in the transaction that ends it. The submission is the
 meeting pipeline's `submit_input`: the first one queues `transcribe`, and a call that ends again
 after a rejoin with a different set opens the next input revision. The tray's note state for a
 call is the `meeting_note_states` row of its meeting.

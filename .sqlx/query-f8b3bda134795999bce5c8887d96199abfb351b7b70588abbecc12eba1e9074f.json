@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT observation_id FROM call_lines WHERE call_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "observation_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "call_lines",
+            "name": "observation_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "f8b3bda134795999bce5c8887d96199abfb351b7b70588abbecc12eba1e9074f"
+}

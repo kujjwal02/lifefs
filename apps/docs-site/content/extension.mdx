@@ -32,6 +32,15 @@ waits, it presses Meet's captions button, up to 3 times.
 A session is one call in one tab. The content script numbers the session's events 1, 2, 3, and
 that number is the event's `seq`. It keeps the session and its next number in the tab's
 `sessionStorage`, so a reload within 5 min resumes the same session and the numbering goes on.
+Each event the worker has not stored yet is kept there too, one key per event, so a reload
+during a worker outage sends them again with their numbers.
+
+While the tab is in the call and recording, it sends a `heartbeat` event each minute. The server
+ends a call that got no line for 5 min, so the heartbeat keeps a silent meeting open.
+
+The worker never drops an event silently. An event numbered past the next one records a
+`seq_gap` fault, and an event for a session it already ended records `event_after_end`. Both
+show in the debug report.
 
 `session-rules.ts` holds the worker's lifecycle: one union per session, `attached`, `away` or
 `ended`, and a pure `decide` step. A session whose page stays away for 5 min ends with a

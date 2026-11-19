@@ -2,7 +2,8 @@
 // starts and keeps it in sessionStorage with the meeting code, so a reload of the same meeting in
 // this tab within the resume window continues the session. Events are numbered n = 1, 2, ... per
 // session; the worker uses n as the event's seq, so the numbers survive a worker restart and an
-// extension reload.
+// extension reload. Events the worker has not stored yet wait in the port's outbox, which the
+// tab's sessionStorage keeps across a reload.
 import { z } from "zod";
 import { type CallEvent, callEnded, callStarted, type CallEndReason } from "../shared/call-events";
 import { RESUME_WINDOW_MS, TAB_SESSION_KEY } from "../shared/names";
@@ -79,7 +80,9 @@ export class TabSession {
     const code = meetingCode();
     const stored = readStored();
     if (stored?.meeting_code === code && nowMs - stored.last_seen_ms < RESUME_WINDOW_MS) {
-      const resumed = new TabSession(stored, port);
+      // The kept outbox goes out again with its numbers, so the next event follows the highest.
+      const next_n = Math.max(stored.next_n, port.highestKept(stored.session_id) + 1);
+      const resumed = new TabSession({ ...stored, next_n }, port);
       resumed.store(nowMs);
       port.post({ type: "resume", session_id: stored.session_id });
       return resumed;
@@ -155,6 +158,7 @@ export class TabSession {
       case "call_started":
       case "call_ended":
       case "health":
+      case "heartbeat":
       case "recording_stopped":
       case "recording_resumed":
         return;

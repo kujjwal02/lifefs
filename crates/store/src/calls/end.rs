@@ -1,5 +1,5 @@
 //! What a call's end starts: its meeting and the meeting's input, the observation ids of every
-//! session linked to the call. The meeting's stream key is the call id, so a rejoined call that
+//! line of the call. The meeting's stream key is the call id, so a rejoined call that
 //! ends again submits a new input to the same meeting instead of adding one.
 
 use lifefs_core::{MeetingId, PipelineVersion};
@@ -11,8 +11,9 @@ use crate::Result;
 use crate::meeting_pipeline::{Resubmit, submit_input_in};
 use crate::meetings::index_title;
 
-/// Submits the call's observations as its meeting's input, in the caller's transaction. The
-/// first end queues `transcribe`; a later end with more lines opens the next revision.
+/// Submits the call's lines as its meeting's input, in the caller's transaction. The first end
+/// queues `transcribe`; a later end, or a late line said before the end, opens the next revision
+/// when the set changed.
 pub(super) async fn queue_first_job(
     connection: &mut PgConnection,
     call: &CallRow,
@@ -21,10 +22,7 @@ pub(super) async fn queue_first_job(
     let meeting = upsert_meeting(connection, call, version).await?;
     // One statement for the whole set.
     let observations = sqlx::query_scalar!(
-        r#"SELECT o.id AS "id!"
-           FROM call_sessions s
-           JOIN observations o ON o.source_id = s.source_kind AND o.stream_key = s.stream_key
-           WHERE s.call_id = $1"#,
+        "SELECT observation_id FROM call_lines WHERE call_id = $1",
         call.id,
     )
     .fetch_all(&mut *connection)

@@ -93,6 +93,12 @@ pub enum CallEvent {
         #[ts(optional = nullable)]
         detail: Option<String>,
     },
+    /// The tab is in the call and recording. The extension sends one a minute, so a silent
+    /// meeting does not read as a call the browser left.
+    Heartbeat {
+        #[ts(type = "string")]
+        at: Timestamp,
+    },
     /// The user stopped recording the call, in the popup or the desktop app. Captions and chat
     /// are not stored until `recording_resumed`.
     RecordingStopped {
@@ -124,6 +130,7 @@ impl CallEvent {
             | CallEvent::Chat { at, .. }
             | CallEvent::Roster { at, .. }
             | CallEvent::Health { at, .. }
+            | CallEvent::Heartbeat { at }
             | CallEvent::RecordingStopped { at }
             | CallEvent::RecordingResumed { at }
             | CallEvent::CallEnded { at, .. } => Some(*at),
@@ -141,6 +148,7 @@ impl CallEvent {
             | CallEvent::Chat { .. }
             | CallEvent::Roster { .. }
             | CallEvent::Health { .. }
+            | CallEvent::Heartbeat { .. }
             | CallEvent::RecordingStopped { .. }
             | CallEvent::RecordingResumed { .. }
             | CallEvent::Unknown => None,
@@ -203,9 +211,11 @@ pub enum EndReason {
     PageUnload,
     /// The user pressed Stop, then Resume after the 5 minute resume window.
     Stopped,
-    /// Written by the app: no extension port had the call open for 5 minutes.
+    /// Written by meeting-capture's app: no extension port had the call open for 5 minutes.
+    /// lifefs never writes it; its server decides idle ends itself.
     Idle,
-    /// Written by the app: it found the call open at start, after a quit or a crash.
+    /// Written by meeting-capture's app: it found the call open at start. lifefs never writes
+    /// it.
     AppRestarted,
 }
 
