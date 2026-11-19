@@ -24,6 +24,9 @@ pub enum SourceKind {
     /// Facts meeting-capture computed and lifefs cannot recompute, such as the calendar event
     /// as it was at match time. Written once by `lifefs import mc`.
     McLegacy,
+    /// Capture times and speech-to-text windows of a call's recorded stems, from the desktop.
+    /// It never opens a call: a line joins the call Meet or the huddle reader opened.
+    CallAudio,
 }
 
 impl ClosedSet for SourceKind {
