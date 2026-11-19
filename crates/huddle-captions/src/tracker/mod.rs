@@ -366,12 +366,9 @@ impl HuddleTracker {
     }
 
     /// Adds the last overlay line and the `ended` line, and returns every line not yet taken.
-    pub(crate) fn end(mut self, ended_at: Timestamp, cause: HuddleEndCause) -> Vec<HuddleLine> {
+    pub(crate) fn end(mut self, seen_at: Timestamp, cause: HuddleEndCause) -> Vec<HuddleLine> {
         self.book.flush_overlay(&mut self.buffer);
-        self.buffer.append(HuddleLine::Ended {
-            seen_at: ended_at,
-            cause,
-        });
+        self.buffer.append(HuddleLine::Ended { seen_at, cause });
         self.book.trace_ended();
         self.buffer.take()
     }

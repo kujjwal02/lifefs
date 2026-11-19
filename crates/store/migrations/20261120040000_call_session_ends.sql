@@ -1,9 +1,10 @@
 -- Each session's own end, by capture time, so the call's end is the newest one when its last
 -- session ends, and a sibling that died unseen cannot turn a deliberate end into a drop. Null
--- while the session is attached.
+-- while the session is attached. `idle` is the end of a session silent through a drop its call
+-- rejoined from.
 ALTER TABLE call_sessions
   ADD COLUMN end_reason text CHECK (end_reason IN (
-    'left', 'tab_closed', 'kicked', 'page_unload', 'window_closed', 'user_stopped'
+    'left', 'tab_closed', 'kicked', 'page_unload', 'window_closed', 'user_stopped', 'idle'
   )),
   ADD COLUMN ended_at timestamptz,
   ADD CONSTRAINT call_sessions_end_whole CHECK ((end_reason IS NULL) = (ended_at IS NULL));
