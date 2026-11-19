@@ -10,10 +10,15 @@ use sqlx::error::ErrorKind;
 /// A store failure. Messages name fields and ids, never stored content.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    /// The message names the classified cause only. The sqlx error is not the `source`, because
-    /// its text carries the Postgres message, which can quote stored values.
+    /// The database refused or failed the statement. The message names the classified cause
+    /// only. The sqlx error is not the `source`, because its text carries the Postgres message,
+    /// which can quote stored values.
     #[error("the database operation failed: {}", DatabaseCause(.0))]
     Database(sqlx::Error),
+    /// The database cannot serve now: no connection, a dropped one, or a server that is shutting
+    /// down, recovering or full. Nothing was written; the same call may succeed later.
+    #[error("the database cannot be reached: {}", DatabaseCause(.0))]
+    Unreachable(sqlx::Error),
     #[error("a database migration failed")]
     Migrate(#[from] sqlx::migrate::MigrateError),
     /// The lease expired, or another worker or event took the job. The worker must stop and
@@ -59,9 +64,52 @@ pub enum Error {
 
 pub type Result<T> = std::result::Result<T, Error>;
 
+/// Every sqlx error enters the store's error type here, so whether the database could serve is
+/// decided once, for every caller.
 impl From<sqlx::Error> for Error {
     fn from(error: sqlx::Error) -> Self {
-        Self::Database(error)
+        if is_unreachable(&error) {
+            Self::Unreachable(error)
+        } else {
+            Self::Database(error)
+        }
+    }
+}
+
+/// SQLSTATEs that say the server cannot serve this session now, as opposed to refusing the
+/// statement: class 08 (connection exception), 57P01 to 57P03 (admin shutdown, crash shutdown,
+/// cannot connect now, the codes of a restart or crash recovery), 57P05 (idle session timeout)
+/// and 53300 (too many connections). sqlx names no SQLSTATE constants, so the list is here.
+fn is_unavailable_state(code: &str) -> bool {
+    code.starts_with("08") || matches!(code, "57P01" | "57P02" | "57P03" | "57P05" | "53300")
+}
+
+fn is_unreachable(error: &sqlx::Error) -> bool {
+    match error {
+        sqlx::Error::Io(_)
+        | sqlx::Error::Tls(_)
+        | sqlx::Error::PoolTimedOut
+        | sqlx::Error::PoolClosed
+        | sqlx::Error::WorkerCrashed => true,
+        sqlx::Error::Database(database) => database
+            .code()
+            .is_some_and(|code| is_unavailable_state(&code)),
+        sqlx::Error::Configuration(_)
+        | sqlx::Error::InvalidArgument(_)
+        | sqlx::Error::Protocol(_)
+        | sqlx::Error::RowNotFound
+        | sqlx::Error::TypeNotFound { .. }
+        | sqlx::Error::ColumnIndexOutOfBounds { .. }
+        | sqlx::Error::ColumnNotFound(_)
+        | sqlx::Error::ColumnDecode { .. }
+        | sqlx::Error::Encode(_)
+        | sqlx::Error::Decode(_)
+        | sqlx::Error::AnyDriverError(_)
+        | sqlx::Error::Migrate(_)
+        | sqlx::Error::InvalidSavePointStatement
+        | sqlx::Error::BeginFailed
+        // sqlx::Error is non_exhaustive; a kind added upstream counts as a refused statement.
+        | _ => false,
     }
 }
 

@@ -106,10 +106,13 @@ stores the observation. The upload answers only after both commit.
   The sweeper runs every `calls.idle_sweep_interval_ms` (default 30000) in the server config.
 - A server restart keeps open calls; they end by idle or Stop. Quiet time counts only while the
   server can store lines. The idle sweeper keeps an intake clock: the intake opens at the first
-  sweep that reaches Postgres after the server's start or after a sweep found Postgres
-  unreachable, and `core::call::step` refuses an idle end (`intake_recently_opened`) until it
-  has been open 5 min. A Postgres stop, a dropped database tunnel or a server restart thus ends
-  no call, and the extension, the host and the desktop outbox upload their held lines first.
+  sweep that succeeds after the server's start or after a failed sweep, and
+  `core::call::step` refuses an idle end (`intake_recently_opened`) until it has been open
+  5 min. A Postgres stop, restart or crash recovery, a dropped database tunnel or a server
+  restart thus ends no call, and the extension, the host and the desktop outbox upload their
+  held lines first. The store classifies a sqlx error once, as `Error::Unreachable` (no
+  connection, or SQLSTATE class 08, 57P01 to 57P03, 57P05 or 53300) or `Error::Database`, so
+  every route answers 503 for the first and 500 for the second.
   The outbox retries at least once a minute, so a backlog starts within that grace. An outage
   shorter than one sweep interval can go unseen; it costs at most one interval of quiet time.
 - A call that ends gets a meeting keyed by the call id and submits the observation ids of its

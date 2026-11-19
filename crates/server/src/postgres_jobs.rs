@@ -9,65 +9,58 @@ use crate::job_port::{
 };
 use crate::postgres_store::PostgresStore;
 
-fn classify(error: Error) -> JobControlError {
-    match error {
-        Error::JobNotFound(_) | Error::MeetingNotFound(_) | Error::CallNotFound(_) => {
-            JobControlError::NotFound
-        }
-        Error::Transition(_) | Error::CallTransition(_) => JobControlError::TransitionRefused,
-        Error::Invalid { .. } => JobControlError::Invalid,
-        Error::Database(database) => {
-            let is_unreachable = matches!(
-                database,
-                sqlx::Error::Io(_)
-                    | sqlx::Error::Tls(_)
-                    | sqlx::Error::PoolTimedOut
-                    | sqlx::Error::PoolClosed
-                    | sqlx::Error::WorkerCrashed
-            );
-            if is_unreachable {
-                JobControlError::Unreachable
-            } else {
-                JobControlError::Internal
+/// The server's view of a store failure. The store decided reachability once, at its edge.
+impl From<Error> for JobControlError {
+    fn from(error: Error) -> Self {
+        match error {
+            Error::JobNotFound(_) | Error::MeetingNotFound(_) | Error::CallNotFound(_) => {
+                JobControlError::NotFound
             }
+            Error::Transition(_) | Error::CallTransition(_) => JobControlError::TransitionRefused,
+            Error::Invalid { .. } => JobControlError::Invalid,
+            Error::Unreachable(_) => JobControlError::Unreachable,
+            Error::Database(_)
+            | Error::Migrate(_)
+            | Error::LeaseLost
+            | Error::StoredVariant(_)
+            | Error::StoredPipelineVersion(_)
+            | Error::Corrupt { .. }
+            | Error::Json(_)
+            | Error::TimeRange { .. }
+            | Error::ImportedSecretConflict { .. }
+            | Error::Settings(_) => JobControlError::Internal,
         }
-        Error::Migrate(_)
-        | Error::LeaseLost
-        | Error::StoredVariant(_)
-        | Error::StoredPipelineVersion(_)
-        | Error::Corrupt { .. }
-        | Error::Json(_)
-        | Error::TimeRange { .. }
-        | Error::ImportedSecretConflict { .. }
-        | Error::Settings(_) => JobControlError::Internal,
     }
 }
 
 #[async_trait::async_trait]
 impl JobControl for PostgresStore {
     async fn list_jobs(&self, filter: JobFilter) -> Result<Vec<JobSummary>, JobControlError> {
-        self.0.list_recent_jobs(filter).await.map_err(classify)
+        self.0
+            .list_recent_jobs(filter)
+            .await
+            .map_err(JobControlError::from)
     }
 
     async fn job(&self, job: JobId) -> Result<JobSummary, JobControlError> {
-        self.0.job(job).await.map_err(classify)
+        self.0.job(job).await.map_err(JobControlError::from)
     }
 
     async fn retry_job(&self, job: JobId) -> Result<JobChange, JobControlError> {
         self.0
             .send(job, ControlEvent::ManualRetry)
             .await
-            .map_err(classify)
+            .map_err(JobControlError::from)
     }
 
     async fn job_transitions(&self, job: JobId) -> Result<Vec<JobTransition>, JobControlError> {
         // `job_history` of an unknown id is an empty list; the lookup gives the 404.
         self.job(job).await?;
-        self.0.job_history(job).await.map_err(classify)
+        self.0.job_history(job).await.map_err(JobControlError::from)
     }
 
     async fn journey(&self, subject: &JourneySubject) -> Result<Journey, JobControlError> {
-        self.0.journey(subject).await.map_err(classify)
+        self.0.journey(subject).await.map_err(JobControlError::from)
     }
 
     async fn debug_snapshot(
@@ -77,6 +70,6 @@ impl JobControl for PostgresStore {
         self.0
             .debug_snapshot(recent_call_limit)
             .await
-            .map_err(classify)
+            .map_err(JobControlError::from)
     }
 }

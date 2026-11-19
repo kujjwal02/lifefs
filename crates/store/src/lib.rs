@@ -74,7 +74,7 @@ impl Store {
     /// Connects to `database_url`. Does not migrate.
     ///
     /// # Errors
-    /// Returns [`Error::Database`] when no connection can be opened.
+    /// Returns [`Error::Unreachable`] when no connection can be opened.
     pub async fn connect(database_url: &str) -> Result<Self> {
         let pool = PgPoolOptions::new()
             .max_connections(MAX_CONNECTIONS)
