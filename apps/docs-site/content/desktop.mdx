@@ -124,12 +124,13 @@ stopped the huddle, it sends the huddle's start, end and heartbeats but no capti
 permission; macOS asks once. Each caption line goes into the outbox, and the drainer sends it like a
 Meet line.
 
-After each batch the outbox takes, the app stores the reader's cursor (huddle id, a keyed hash of the
-channel, last seq, last line hash) with `PUT /sources/slack-huddle/reader-state`, at most every 2 s.
-At start it reads the cursor back and the reader resumes the same huddle when Slack shows the same
-channel within 60 s. When a huddle ends, the cursor is stored as closed, so the next start does not
-send its end again. The key of the hash is a random secret in the app data folder
-(`huddle-channel-secret`, mode 600), never sent to the server. Five seconds after start with no huddle open, the log says `no huddle window`.
+After each batch the outbox takes, the app stores the reader's cursor (huddle id, a keyed hash of
+the channel, last seq, last line hash) with `PUT /sources/slack-huddle/reader-state`, at most every
+2 s. At start it reads the cursor back and the reader resumes the same huddle when Slack shows the
+same channel within 60 s. When a huddle ends, the cursor is stored as closed, so the next start does
+not send its end again. The key of the hash is a random secret in the app data folder
+(`huddle-channel-secret`, mode 600), never sent to the server. Five seconds after start with no
+huddle open, the log says `no huddle window`.
 
 ## Windows and commands
 
