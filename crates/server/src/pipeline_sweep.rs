@@ -6,9 +6,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use jiff::Timestamp;
-use lifefs_core::{AuthProblem, SourceConnectionEvent};
+use lifefs_core::{AuthProblem, PullFault, SourceConnectionEvent};
 use lifefs_meetings::MeetingPipeline;
-use lifefs_settings::{SecretSlot, SettingsService};
+use lifefs_settings::{SecretSlot, SecretValue, SettingsService};
 use lifefs_source_google_calendar::{GoogleCalendar, OAuthClient};
 use lifefs_source_sdk::Source as _;
 use lifefs_source_sdk::{
@@ -80,6 +80,43 @@ impl PipelineSweep {
         OAuthClient::new(client_id?, client_secret.expose().to_owned()).ok()
     }
 
+    async fn record_connection(&self, key: &ConnectionKey, event: SourceConnectionEvent) {
+        if record(&self.store, key, &event).await.is_err() {
+            log_failed("store_failed");
+        }
+    }
+
+    /// The stored refresh token. When there is none, the account's state records why.
+    async fn refresh_token(
+        &self,
+        key: &ConnectionKey,
+        slot: &SecretSlot,
+        now: Timestamp,
+    ) -> Option<SecretValue> {
+        match self.settings.secret(slot).await {
+            Ok(Some(refresh_token)) => Some(refresh_token),
+            Ok(None) => {
+                let event = SourceConnectionEvent::AuthLost {
+                    problem: AuthProblem::NotSignedIn,
+                    at: now,
+                };
+                self.record_connection(key, event).await;
+                None
+            }
+            // A database blip or an unreadable secret says nothing about the sign-in, and
+            // `NeedsAuth` is never retried. Degraded retries after a backoff.
+            Err(_error) => {
+                log_failed("secret_unreadable");
+                let event = SourceConnectionEvent::CheckFailed {
+                    fault: PullFault::Service,
+                    at: now,
+                };
+                self.record_connection(key, event).await;
+                None
+            }
+        }
+    }
+
     async fn pull_account(&self, client: &OAuthClient, account: String, now: Timestamp) {
         let key = ConnectionKey {
             kind: GoogleCalendar::KIND,
@@ -95,14 +132,7 @@ impl PipelineSweep {
         let slot = SecretSlot::GoogleRefreshToken {
             account: account.clone(),
         };
-        let Ok(Some(refresh_token)) = self.settings.secret(&slot).await else {
-            let event = SourceConnectionEvent::AuthLost {
-                problem: AuthProblem::NotSignedIn,
-                at: now,
-            };
-            if record(&self.store, &key, &event).await.is_err() {
-                log_failed("store_failed");
-            }
+        let Some(refresh_token) = self.refresh_token(&key, &slot, now).await else {
             return;
         };
         let source = GoogleCalendar::new(

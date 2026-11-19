@@ -84,7 +84,8 @@ impl Store {
     /// Returns [`Error::Corrupt`] for a row that breaks the table's checks, and
     /// [`Error::Database`] when the read fails.
     pub async fn latest_extraction(&self, meeting: MeetingId) -> Result<Option<ExtractionRecord>> {
-        let row = sqlx::query!(
+        let row = sqlx::query_as!(
+            ExtractionRow,
             "SELECT id, meeting_id, input_revision, prompt_version, runner, model, repair_turns,
                     status, extraction, failure_code, recorded_at
              FROM extractions WHERE meeting_id = $1 ORDER BY id DESC LIMIT 1",
@@ -92,10 +93,59 @@ impl Store {
         )
         .fetch_optional(&self.pool)
         .await?;
-        let Some(row) = row else {
-            return Ok(None);
-        };
-        let body = match (row.status.as_str(), row.extraction, row.failure_code) {
+        row.map(ExtractionRow::into_record).transpose()
+    }
+
+    /// The newest complete extraction of a meeting that was made from a transcript with
+    /// `transcript_sha256`, on any input revision. A later failed or empty run does not hide it.
+    ///
+    /// # Errors
+    /// Returns [`Error::Corrupt`] for a row that breaks the table's checks, and
+    /// [`Error::Database`] when the read fails.
+    pub async fn latest_complete_extraction(
+        &self,
+        meeting: MeetingId,
+        transcript_sha256: &[u8],
+    ) -> Result<Option<ExtractionRecord>> {
+        let row = sqlx::query_as!(
+            ExtractionRow,
+            "SELECT extractions.id, extractions.meeting_id, extractions.input_revision,
+                    extractions.prompt_version, extractions.runner, extractions.model,
+                    extractions.repair_turns, extractions.status, extractions.extraction,
+                    extractions.failure_code, extractions.recorded_at
+             FROM extractions
+             JOIN meeting_transcripts AS transcript
+               ON transcript.meeting_id = extractions.meeting_id
+              AND transcript.input_revision = extractions.input_revision
+             WHERE extractions.meeting_id = $1 AND extractions.status = 'complete'
+               AND transcript.transcript_sha256 = $2
+             ORDER BY extractions.id DESC LIMIT 1",
+            meeting.as_uuid(),
+            transcript_sha256,
+        )
+        .fetch_optional(&self.pool)
+        .await?;
+        row.map(ExtractionRow::into_record).transpose()
+    }
+}
+
+struct ExtractionRow {
+    id: i64,
+    meeting_id: uuid::Uuid,
+    input_revision: i64,
+    prompt_version: String,
+    runner: String,
+    model: String,
+    repair_turns: i16,
+    status: String,
+    extraction: Option<serde_json::Value>,
+    failure_code: Option<String>,
+    recorded_at: time::OffsetDateTime,
+}
+
+impl ExtractionRow {
+    fn into_record(self) -> Result<ExtractionRecord> {
+        let body = match (self.status.as_str(), self.extraction, self.failure_code) {
             ("complete", Some(extraction), None) => ExtractionBody::Complete(extraction),
             ("partial", None, Some(failure_code)) => ExtractionBody::Partial { failure_code },
             ("empty", None, None) => ExtractionBody::Empty,
@@ -105,18 +155,18 @@ impl Store {
                 });
             }
         };
-        Ok(Some(ExtractionRecord {
-            id: row.id,
-            meeting_id: MeetingId::from_uuid(row.meeting_id),
-            input_revision: InputRevision::from_i64(row.input_revision),
-            prompt_version: row.prompt_version,
-            runner: row.runner,
-            model: row.model,
-            repair_turns: u8::try_from(row.repair_turns).map_err(|_| Error::Corrupt {
+        Ok(ExtractionRecord {
+            id: self.id,
+            meeting_id: MeetingId::from_uuid(self.meeting_id),
+            input_revision: InputRevision::from_i64(self.input_revision),
+            prompt_version: self.prompt_version,
+            runner: self.runner,
+            model: self.model,
+            repair_turns: u8::try_from(self.repair_turns).map_err(|_| Error::Corrupt {
                 field: "extractions.repair_turns",
             })?,
-            recorded_at: clock::from_db(row.recorded_at, "recorded_at")?,
+            recorded_at: clock::from_db(self.recorded_at, "recorded_at")?,
             body,
-        }))
+        })
     }
 }

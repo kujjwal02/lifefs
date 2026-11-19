@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use lifefs_agents::{ClaudeCode, ClaudeModel};
 use lifefs_core::{InputRevision, MeetingId};
-use lifefs_extraction::{CallContext, ExtractionOutcome, PROMPT_VERSION, StoredOutcome};
+use lifefs_extraction::{CallContext, ExtractionOutcome, PROMPT_VERSION, StoredExtractionError};
 use lifefs_settings::{LlmProvider, Settings};
 use lifefs_store::{CalendarMatchRecord, Store};
 
@@ -83,7 +83,7 @@ pub(crate) async fn run(
         lifefs_extraction::extract(&runner, &kept.transcript, context, deadline).await;
     lifefs_extraction::save(store, meeting, revision, &extraction_run)
         .await
-        .map_err(|error| StepFault::needs_code_fix(format!("saving the extraction: {error}")))?;
+        .map_err(|error| extraction_fault("saving the extraction", &error))?;
     match extraction_run.outcome {
         ExtractionOutcome::Complete(_) => {
             log_extraction(ExtractionUse::Ran);
@@ -100,41 +100,40 @@ pub(crate) async fn run(
     }
 }
 
-/// Whether the newest stored extraction is complete, has this prompt version, and came from a
-/// transcript equal to `transcript_sha256`.
+/// Whether the newest complete extraction of a transcript equal to `transcript_sha256` has this
+/// prompt version.
 pub(crate) async fn is_reusable(
     store: &Store,
     meeting: MeetingId,
     transcript_sha256: &[u8],
 ) -> Result<bool, StepFault> {
-    let Some(latest) = complete_extraction(store, meeting, transcript_sha256).await? else {
+    let Some(stored) = complete_extraction(store, meeting, transcript_sha256).await? else {
         return Ok(false);
     };
-    Ok(latest.prompt_version == PROMPT_VERSION)
+    Ok(stored.prompt_version == PROMPT_VERSION)
 }
 
-/// The newest stored extraction when it is complete and came from a transcript equal to
-/// `transcript_sha256`. A failed or empty run after it means the notes no longer stand.
+/// The newest complete extraction made from a transcript equal to `transcript_sha256`. A failed
+/// re-extraction after it does not hide it, so a complete note never turns partial.
 pub(crate) async fn complete_extraction(
     store: &Store,
     meeting: MeetingId,
     transcript_sha256: &[u8],
 ) -> Result<Option<lifefs_extraction::StoredExtraction>, StepFault> {
-    let latest = lifefs_extraction::latest(store, meeting)
+    lifefs_extraction::latest_complete(store, meeting, transcript_sha256)
         .await
-        .map_err(|error| StepFault::needs_code_fix(format!("reading the extraction: {error}")))?;
-    let Some(latest) = latest else {
-        return Ok(None);
-    };
-    match latest.outcome {
-        StoredOutcome::Complete(_) => {}
-        StoredOutcome::Partial { .. } | StoredOutcome::Empty => return Ok(None),
+        .map_err(|error| extraction_fault("reading the extraction", &error))
+}
+
+/// A database error retries on the network schedule (decision 39); only a stored shape the code
+/// no longer parses needs a code change.
+fn extraction_fault(action: &str, error: &StoredExtractionError) -> StepFault {
+    match error {
+        StoredExtractionError::Store(error) => StepFault::store(error),
+        StoredExtractionError::Shape { .. } => {
+            StepFault::needs_code_fix(format!("{action}: {error}"))
+        }
     }
-    let made_from = store
-        .transcript_sha256(meeting, latest.input_revision)
-        .await
-        .map_err(|error| StepFault::store(&error))?;
-    Ok((made_from.as_deref() == Some(transcript_sha256)).then_some(latest))
 }
 
 fn claude_code(settings: &Settings) -> Result<ClaudeCode, StepFault> {

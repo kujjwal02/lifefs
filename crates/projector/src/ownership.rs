@@ -17,6 +17,9 @@ pub struct NoteOwnership {
     /// SHA-256 of each section as lifefs last wrote it, by name. A section whose text on disk
     /// differs was edited by the user.
     pub section_sha256s: BTreeMap<String, String>,
+    /// Paths other meetings' notes hold in the store. A path chosen for a new note skips them
+    /// even when the file is gone, because the store allows one note per path.
+    pub paths_held_by_other_notes: BTreeSet<PathBuf>,
 }
 
 /// The hashes to store once a write is on disk.

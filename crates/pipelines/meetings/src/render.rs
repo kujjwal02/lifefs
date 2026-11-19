@@ -4,8 +4,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
+use jiff::SignedDuration;
 use jiff::Timestamp;
-use jiff::tz::TimeZone;
+use jiff::tz::{Offset, TimeZone};
 use lifefs_core::{FailureKind, InputRevision, MeetingId, PipelineVersion, StepFailure};
 use lifefs_extraction::StoredOutcome;
 use lifefs_projector::{
@@ -45,7 +46,7 @@ pub(crate) async fn run<L: LeaseCheck>(
         Extraction::Complete { .. } => NoteStatus::Complete,
         Extraction::Partial => NoteStatus::Partial,
     };
-    let ownership = ownership(store, meeting).await?;
+    let ownership = ownership(store, meeting, &step_settings.notes_folder).await?;
     let plan = plan_note(
         &step_settings.notes_folder,
         &model,
@@ -159,7 +160,8 @@ async fn note(
     let time_zone = match settings.time_zone.as_deref() {
         Some(name) => TimeZone::get(name)
             .map_err(|error| StepFault::needs_user(format!("time_zone: {error}")))?,
-        None => TimeZone::system(),
+        // Never the host zone: a render on Linux and on the Mac must give the same bytes.
+        None => TimeZone::fixed(Offset::constant(5).saturating_add(SignedDuration::from_mins(30))),
     };
     Ok(NoteModel {
         meeting_id: meeting,
@@ -174,21 +176,35 @@ async fn note(
     })
 }
 
-async fn ownership(store: &Store, meeting: MeetingId) -> Result<NoteOwnership, StepFault> {
+async fn ownership(
+    store: &Store,
+    meeting: MeetingId,
+    notes_folder: &std::path::Path,
+) -> Result<NoteOwnership, StepFault> {
     let stored = store
         .note_projection(meeting)
         .await
         .map_err(|error| StepFault::store(&error))?;
-    Ok(match stored {
-        Some(stored) => NoteOwnership {
-            note_path: Some(PathBuf::from(stored.note_path)),
-            known_note_sha256s: stored
-                .known_note_sha256s
-                .into_iter()
-                .collect::<BTreeSet<_>>(),
-            section_sha256s: stored.section_sha256s,
-        },
-        None => NoteOwnership::default(),
+    let Some(stored) = stored else {
+        // Only a note with no path yet chooses one, so only it needs the held paths.
+        let folder = path_text(notes_folder)?;
+        let held = store
+            .note_paths_held_by_others(meeting, &folder)
+            .await
+            .map_err(|error| StepFault::store(&error))?;
+        return Ok(NoteOwnership {
+            paths_held_by_other_notes: held.into_iter().map(PathBuf::from).collect(),
+            ..NoteOwnership::default()
+        });
+    };
+    Ok(NoteOwnership {
+        note_path: Some(PathBuf::from(stored.note_path)),
+        known_note_sha256s: stored
+            .known_note_sha256s
+            .into_iter()
+            .collect::<BTreeSet<_>>(),
+        section_sha256s: stored.section_sha256s,
+        paths_held_by_other_notes: BTreeSet::new(),
     })
 }
 

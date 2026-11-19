@@ -27,7 +27,9 @@ pub use notes::{
 pub use prompt::{CallContext, Prompt};
 pub use quotes::{QuoteCheck, QuoteVerdict, check_quotes};
 pub use run::extract;
-pub use stored::{StoredExtraction, StoredExtractionError, StoredOutcome, latest, save};
+pub use stored::{
+    StoredExtraction, StoredExtractionError, StoredOutcome, latest, latest_complete, save,
+};
 
 /// The version of the system prompt, the envelope and the reply schema. Stored with each
 /// extraction. Raise it when any of the three changes.

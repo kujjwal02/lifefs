@@ -111,6 +111,24 @@ pub fn project_note(
     plan_note(notes_folder, note, ownership, scope, edit_policy, now)?.commit()
 }
 
+fn path_for(
+    notes_folder: &Path,
+    note: &NoteModel,
+    ownership: &NoteOwnership,
+) -> Result<PathBuf, ProjectorError> {
+    if let Some(path) = &ownership.note_path {
+        return Ok(path.clone());
+    }
+    let started_at = note.transcript.started_at.to_zoned(note.time_zone.clone());
+    note_path::choose(
+        notes_folder,
+        note.meeting_id,
+        &started_at,
+        note_title(note),
+        &ownership.paths_held_by_other_notes,
+    )
+}
+
 /// Renders the note and fits it to the file on disk. A new note gets a path under `notes_folder`
 /// named from its start time and title. An existing one keeps the path in `ownership`. Text the
 /// user added outside the markers survives. An edit inside a marked section is refused under
@@ -129,12 +147,7 @@ pub fn plan_note(
     now: Timestamp,
 ) -> Result<NotePlan, ProjectorError> {
     let rendered = render_note(note, now)?;
-    let path = if let Some(path) = &ownership.note_path {
-        path.clone()
-    } else {
-        let started_at = note.transcript.started_at.to_zoned(note.time_zone.clone());
-        note_path::choose(notes_folder, note.meeting_id, &started_at, note_title(note))?
-    };
+    let path = path_for(notes_folder, note, ownership)?;
     let on_disk = match std::fs::read_to_string(&path) {
         Ok(on_disk) => Some(on_disk),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
