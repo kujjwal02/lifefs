@@ -1,0 +1,61 @@
+# Library and Ask
+
+The library is the stored set of meetings: the list, one meeting, its transcript and its note.
+Ask is a chat that answers from the library. Agents reach the same meetings through a closed
+list of tools, each behind a token scope.
+
+<ArchitectureView viewId="call-media-library" />
+
+## What it does
+
+| Part | Where | Crate |
+|---|---|---|
+| Meeting list, one meeting, transcript pages, deletion | server | `lifefs-store` (library) |
+| Meeting titles | server | `lifefs-store` (meeting titles) |
+| Note revisions | server | `lifefs-store` (note revisions) |
+| Markdown export records | server | `lifefs-store` (projection files) |
+| Chats and their steps | server | `lifefs-store` (chats) |
+| Meeting tools and their scopes | server | `lifefs-server` (meeting tools) |
+
+## The library
+
+The store reads the library from the records the meeting pipeline wrote. `list_meetings` returns
+one page of meetings for a query. `meeting_detail` returns one meeting with its media state.
+`transcript_page` returns one page of transcript lines. `delete_meeting` deletes a meeting, and
+every later read hides it.
+
+A note is a list of revisions. The store appends a revision and never changes one. A correction
+names the revision it read, so two editors cannot overwrite each other.
+
+## Meeting tools
+
+`MeetingTool` is one closed enum. Each tool names the scope that opens it.
+
+| Tool | Scope |
+|---|---|
+| `search_meetings` | AgentRead |
+| `list_meetings` | AgentRead |
+| `get_meeting` | AgentRead |
+| `get_transcript` | AgentRead |
+| `get_note` | AgentRead |
+| `edit_note` | AgentControl |
+| `stop_recording` | AgentControl |
+
+One route carries every tool, so the route table cannot tell the tools apart.
+`MeetingTool::permits` is the scope check, and every caller of a tool runs it first. The tools
+read meetings through one trait, the meeting port.
+
+## Ask
+
+A chat holds turns. `ChatTurn` is one enum with a pure `chat_step` in `lifefs-core`: idle,
+running, cancelling or failed. The store changes the turn of a chat only through `chat_step`,
+under a row lock. The steps of a chat are append-only.
+
+An answer cites a transcript line as `[meeting:<uuid>:seq:N]`. `transcript_line_exists` tells
+the server whether a cited line is in the store.
+
+## Known limits
+
+- No HTTP route serves the library, the note revisions, the chats or the meeting tools.
+- The desktop app has no main window. The tray popover and Settings are its only screens.
+- The CLI has no `mcp` command.

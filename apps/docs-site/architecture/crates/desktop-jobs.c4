@@ -17,6 +17,9 @@ model {
   lifefs.desktop-jobs -> lifefs.stt 'SpeechToText, the Deepgram provider, saved replies'
   lifefs.desktop-jobs -> lifefs.stt-local 'loads Parakeet for the first job'
   lifefs.desktop-jobs -> lifefs.telemetry 'logs and crash dumps'
+  lifefs.desktop-jobs -> lifefs.call-finalize 'finalize_folder after speech-to-text'
+  lifefs.desktop-jobs -> lifefs.diarize 'separates the remote stem into speaker turns'
+  lifefs.desktop-jobs -> lifefs.media-archive 'archive_call when the archive is on'
   lifefs.desktop-jobs -> lifefs.call-audio 'produces transcript lines for' { #runtime }
 }
 

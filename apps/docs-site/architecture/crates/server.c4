@@ -42,6 +42,21 @@ model {
         description 'POST /stt/deepgram with a device token: forwards an Ogg Opus body of up to 8 MiB and an allowed set of query keys to Deepgram with the key the server holds, and returns the status and JSON of Deepgram. 409 when the key is unset, 503 when Deepgram is unreachable, 504 after 120 s.'
         summary 'Holds the Deepgram key'
       }
+      media = module 'Call media' {
+        technology 'Rust, tokio'
+        description 'One media record per call: its CallMedia state and its manifest. The media files stay on the Mac. The record moves only through core::call_media::step: the media_finalized, media_archived and media_purged lines of the desktop move it at intake. GET /calls/{call_id}/media returns the record. The purge job runs every hour while media.purge_enabled is on: 90 days after a call, it marks an Archived record due for purge. GET /media/purge-due lists the marked records for the desktop. The server deletes no file.'
+        summary 'Media record, manifest, purge mark'
+      }
+      people = module 'People routes' {
+        technology 'axum, utoipa'
+        description 'GET and POST /people, GET /meetings/{id}/speakers, POST /meetings/{id}/speakers/{speaker}/assign with a person and remember_voice, POST /meetings/{id}/speakers/merge and DELETE /people/{id}/voice. Every route needs the Admin scope.'
+        summary 'People, speakers, assign, merge'
+      }
+      mcp-tools = module 'Meeting tools' {
+        technology 'Rust'
+        description 'MeetingTool is the closed list of tools an agent calls: search_meetings, list_meetings, get_meeting, get_transcript and get_note need AgentRead; edit_note and stop_recording need AgentControl. MeetingTool::permits is the scope check, and every caller of a tool runs it first. The meeting port is the trait the tools read meetings through.'
+        summary 'Seven tools, a scope per tool'
+      }
       call-sweeper = module 'Idle call sweeper' {
         technology 'tokio'
         description 'Every calls.idle_sweep_interval_ms (default 30 s) sends an idle check, with the receive time of the newest line, to each open call; core::call::step ends those whose newest line is calls.idle_timeout_ms (default 5 min) old by its own time and by its receive time. A server restart ends no call.'
@@ -72,6 +87,13 @@ model {
   lifefs.server -> lifefs.source-sdk 'pull_once, stored connections for the Sources rows'
   lifefs.server -> lifefs.settings 'secrets key, settings for each step and pull'
   lifefs.server -> lifefs.agents 'GET /agents/health runs one check call in the background, at most every 5 min'
+  lifefs.server -> lifefs.speakers 'people, speakers of a meeting, assign, merge, forget voice'
+  lifefs.server.routes -> lifefs.server.media 'GET /calls/{call_id}/media, GET /media/purge-due' { #runtime }
+  lifefs.server.audio-intake -> lifefs.server.media 'media_finalized, media_archived and media_purged lines' { #runtime }
+  lifefs.server.media -> lifefs.server.call-port 'steps the call media record' { #runtime }
+  lifefs.server.routes -> lifefs.server.people 'people and speakers routes' { #runtime }
+  lifefs.server.people -> lifefs.speakers 'assign, merge, people, voiceprints' { #runtime }
+  lifefs.server.mcp-tools -> lifefs.server.store-port 'reads meetings, transcripts and notes' { #runtime }
   lifefs.check -> lifefs.server 'clippy, openapi.json up to date' { #runtime }
   lifefs.server.guard -> lifefs.server.routes 'passes authorized requests' { #runtime }
   lifefs.server.guard -> lifefs.server.store-port 'looks tokens up by hash' { #runtime }

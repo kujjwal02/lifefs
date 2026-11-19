@@ -1,0 +1,23 @@
+model {
+  extend lifefs {
+    diarize = module 'diarize' {
+      #crate
+      technology 'Rust, sherpa-onnx'
+      description 'Local speaker separation. Pyannote::load reads the model folder, and Pyannote::separate turns one stem into speaker turns and one CAM++ voice vector of 512 numbers per speaker. It runs in process through the sherpa-onnx bindings, and it blocks, so the caller gives it its own thread. It downloads nothing, stores nothing, reads no transcript text and names no person.'
+      summary 'Speaker turns and voice vectors'
+      metadata { cargo 'lifefs-diarize' }
+    }
+  }
+
+  lifefs.check -> lifefs.diarize 'clippy, cargo deny' { #runtime }
+  lifefs.diarize -> lifefs.core 'SpeakerTurn, VoiceEmbedding, Separation'
+}
+
+views {
+  view diarize of lifefs.diarize {
+    title 'diarize'
+    description 'The speaker separation and the job host that runs it.'
+    include *, lifefs.core, lifefs.desktop-jobs
+    autoLayout LeftRight
+  }
+}
