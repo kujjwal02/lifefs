@@ -1,9 +1,7 @@
-//! Live check that a pause during a pull holds. Usage: `pull_race_live` with `DATABASE_URL` set.
-//! A google-calendar pull runs against a fake token endpoint that answers after 3 seconds. The
+//! A pause during a pull holds. A google-calendar pull runs against a fake token endpoint that answers after 3 seconds. The
 //! source is paused 1 second in. The pull ends, and the state must still be paused while the
 //! cursor has advanced. Writes one synthetic connection row.
 
-use std::io::Write as _;
 use std::time::Duration;
 
 use axum::Router;
@@ -13,6 +11,8 @@ use lifefs_core::SourceConnectionEvent;
 use lifefs_source_google_calendar::{GoogleCalendar, OAuthClient};
 use lifefs_source_sdk::{ConnectionKey, PullReport, SourceRepository as _, pull_once, record};
 use lifefs_store::Store;
+
+use crate::narrate::say;
 
 const SLOW_TOKEN_DELAY: Duration = Duration::from_secs(3);
 const PAUSE_AFTER: Duration = Duration::from_secs(1);
@@ -40,15 +40,11 @@ async fn serve_fakes() -> anyhow::Result<String> {
     Ok(format!("http://{address}"))
 }
 
-fn say(line: &str) -> anyhow::Result<()> {
-    writeln!(std::io::stdout().lock(), "{line}")?;
-    Ok(())
-}
-
-#[tokio::main]
-async fn main() -> anyhow::Result<()> {
-    let store = Store::connect(&std::env::var("DATABASE_URL")?).await?;
-    store.migrate().await?;
+/// Runs the race and checks the state stays paused while the cursor advanced.
+///
+/// # Errors
+/// The pull did not finish, the pause was refused, or the state is not paused afterwards.
+pub async fn pull_race(store: &Store) -> anyhow::Result<()> {
     let key = ConnectionKey {
         kind: lifefs_core::SourceKind::GoogleCalendar,
         account: ACCOUNT.to_owned(),
@@ -62,40 +58,37 @@ async fn main() -> anyhow::Result<()> {
     let resumed = SourceConnectionEvent::ResumeRequested {
         at: Timestamp::now(),
     };
-    record(&store, &key, &resumed).await?;
+    record(store, &key, &resumed).await?;
     let signed_in = SourceConnectionEvent::Authorized {
         at: Timestamp::now(),
     };
-    let before = record(&store, &key, &signed_in).await?;
-    say(&format!("before: {:?}", before.kind()))?;
+    let before = record(store, &key, &signed_in).await?;
+    say(format!("before: {:?}", before.kind()));
 
-    let pull = pull_once(&source, ACCOUNT, &store, Timestamp::now());
+    let pull = pull_once(&source, ACCOUNT, store, Timestamp::now());
     let pause = async {
         tokio::time::sleep(PAUSE_AFTER).await;
         let paused = SourceConnectionEvent::PauseRequested {
             at: Timestamp::now(),
         };
-        record(&store, &key, &paused).await
+        record(store, &key, &paused).await
     };
     let (pulled, paused) = tokio::join!(pull, pause);
-    say(&format!(
-        "pause during the pull wrote: {:?}",
-        paused?.kind()
-    ))?;
+    say(format!("pause during the pull wrote: {:?}", paused?.kind()));
     let report = pulled?;
     let PullReport::Pulled { state, .. } = report else {
         anyhow::bail!("the pull did not finish: {report:?}");
     };
-    say(&format!("pull report state: {:?}", state.kind()))?;
+    say(format!("pull report state: {:?}", state.kind()));
     let stored = store
         .connection(&key)
         .await?
         .ok_or_else(|| anyhow::anyhow!("the connection row is missing"))?;
-    say(&format!(
+    say(format!(
         "after: state={:?} cursor_set={} last_success_set={}",
         stored.state.kind(),
         stored.cursor.is_some(),
         stored.last_success_at.is_some()
-    ))?;
+    ));
     Ok(())
 }

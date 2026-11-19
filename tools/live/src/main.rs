@@ -1,0 +1,65 @@
+//! `lifefs-live`: the live-run kit. `just live <command>` builds it with the server and the CLI
+//! into one target folder, then runs it from the repo root.
+//!
+//! - `batch <steps file>`: every listed scenario against one shared server and database.
+//! - `run <scenario>`: one scenario, for debugging a step.
+//! - `drive <driver>`: one driver against `DATABASE_URL`.
+
+mod drivers;
+mod evidence;
+mod kit;
+mod link;
+mod live;
+mod narrate;
+mod postgres;
+mod scenarios;
+mod server;
+mod wait;
+
+use std::path::PathBuf;
+
+use anyhow::Context as _;
+use clap::Parser;
+use lifefs_store::Store;
+
+use crate::drivers::Driver;
+use crate::scenarios::Scenario;
+
+#[derive(Parser)]
+#[command(
+    about = "Live runs: a fresh database, the built server on short timers, scenarios and evidence"
+)]
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(clap::Subcommand)]
+enum Command {
+    /// Run the steps in a file, one scenario per line, and stop at the first failure.
+    Batch { steps: PathBuf },
+    /// Run one scenario.
+    Run {
+        #[command(subcommand)]
+        scenario: Scenario,
+    },
+    /// Run one driver against the database in `DATABASE_URL`, migrating it first.
+    Drive {
+        #[command(subcommand)]
+        driver: Driver,
+    },
+}
+
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
+    match Cli::parse().command {
+        Command::Batch { steps } => kit::run_batch(&kit::read_steps(&steps)?).await,
+        Command::Run { scenario } => kit::run_batch(&[scenario]).await,
+        Command::Drive { driver } => {
+            let database_url = std::env::var("DATABASE_URL").context("DATABASE_URL is not set")?;
+            let store = Store::connect(&database_url).await?;
+            store.migrate().await?;
+            driver.drive(&store, &database_url).await
+        }
+    }
+}

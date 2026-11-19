@@ -70,3 +70,10 @@ fmt:
 # Install git hooks: fast checks before commit, clippy before push.
 hooks:
     lefthook install
+
+# Live runs: build the server, the CLI and the kit once, then run the kit from the repo root.
+# `just live batch <steps file>`, `just live run <scenario>`, `just live --help`.
+[positional-arguments]
+live *args:
+    cargo build --quiet --locked -p lifefs-server -p lifefs-cli -p lifefs-live
+    "${CARGO_TARGET_DIR:-target}/debug/lifefs-live" "$@"

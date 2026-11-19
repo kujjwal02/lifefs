@@ -1,27 +1,25 @@
-//! Live-test driver until intake lands: writes a synthetic Meet call as observations in the
-//! extension's wire shape, records a meeting for it, and submits the observation set as the
-//! meeting's input, which queues the transcribe job. Prints the meeting id.
-//!
-//! `cargo run -p lifefs-meetings --example submit_call -- --captions 14`
-
-use std::io::Write as _;
+//! A synthetic Meet call written straight to the store, in the extension's wire shape, with its
+//! meeting and submitted input. The pipeline then has a transcribe job to run, with no server
+//! and no extension. Every line is made up.
 
 use anyhow::Context as _;
-use clap::Parser;
 use jiff::{SignedDuration, Timestamp};
-use lifefs_core::{InputRevision, ObservationId, PipelineVersion, SourceKind};
-use lifefs_store::{NewMeeting, NewObservation, ObservationWrite, Resubmit, Store};
+use lifefs_core::{InputRevision, MeetingId, ObservationId, PipelineVersion, SourceKind};
+use lifefs_store::{NewMeeting, NewObservation, ObservationWrite, Recorded, Resubmit, Store};
 use serde_json::{Value, json};
 
-#[derive(Parser)]
-struct Args {
-    /// Caption lines to send, at most 14. Under 3 makes a call too short for a note.
-    #[arg(long, default_value_t = 14)]
-    captions: usize,
-    /// Add one stored body the Meet parser cannot read, among the caption lines.
-    #[arg(long)]
-    unreadable_body: bool,
+use crate::narrate::say;
+
+/// Whether the call carries one stored body the Meet parser cannot read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum Bodies {
+    Readable,
+    /// One caption without `text`, among the caption lines: the host stores such a line raw.
+    WithUnreadable,
 }
+
+/// Caption lines the script holds. Under 3 makes a call too short for a note.
+pub const MAX_CAPTIONS: usize = 14;
 
 const SCRIPT: [(&str, &str); 14] = [
     (
@@ -79,24 +77,25 @@ const SCRIPT: [(&str, &str); 14] = [
     ("Ben", "Thanks Asha, see you then."),
 ];
 
-#[tokio::main]
-async fn main() -> anyhow::Result<()> {
-    let args = Args::parse();
-    let database_url = std::env::var("DATABASE_URL").context("DATABASE_URL is not set")?;
-    let store = Store::connect(&database_url).await?;
-    store.migrate().await?;
+/// Writes the call's observations, records its meeting and submits the observation set, which
+/// queues the transcribe job. Returns the meeting id.
+///
+/// # Errors
+/// A store write failed.
+pub async fn submit_call(
+    store: &Store,
+    captions: usize,
+    bodies: Bodies,
+) -> anyhow::Result<MeetingId> {
+    let captions = captions.min(MAX_CAPTIONS);
     let started_at = Timestamp::now() - SignedDuration::from_mins(20);
-    let session = format!(
-        "live-{}-{}",
-        Timestamp::now().as_nanosecond(),
-        args.captions
-    );
-    let mut bodies = call_bodies(started_at, args.captions.min(SCRIPT.len()))?;
-    if args.unreadable_body {
-        bodies.insert(5, unreadable_body(started_at));
+    let session = format!("live-{}-{captions}", Timestamp::now().as_nanosecond());
+    let mut call = call_bodies(started_at, captions)?;
+    if bodies == Bodies::WithUnreadable {
+        call.insert(5, unreadable_body(started_at));
     }
-    let mut ids: Vec<ObservationId> = Vec::with_capacity(bodies.len());
-    for (offset_s, body) in bodies {
+    let mut ids: Vec<ObservationId> = Vec::with_capacity(call.len());
+    for (offset_s, body) in call {
         let seq = body.get("seq").and_then(Value::as_u64).context("seq")?;
         let written = store
             .put_observation(&NewObservation {
@@ -123,18 +122,15 @@ async fn main() -> anyhow::Result<()> {
             pipeline_version: PipelineVersion::parse(env!("CARGO_PKG_VERSION"))?,
         })
         .await?;
-    let meeting = match meeting {
-        lifefs_store::Recorded::Inserted(id) | lifefs_store::Recorded::Existing(id) => id,
-    };
+    let (Recorded::Inserted(meeting) | Recorded::Existing(meeting)) = meeting;
     let submission = store
         .submit_input(meeting, &ids, Resubmit::WhenChanged)
         .await?;
-    writeln!(
-        std::io::stdout().lock(),
+    say(format!(
         "meeting {meeting} observations {} submission {submission:?}",
         ids.len()
-    )?;
-    Ok(())
+    ));
+    Ok(meeting)
 }
 
 /// The extension's lines for one call: start, roster, health, captions, end. Each with its

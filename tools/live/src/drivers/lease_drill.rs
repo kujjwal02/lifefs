@@ -1,4 +1,4 @@
-//! Lease-loss drill on a dev database. Usage: `lease_drill <mode>` with `DATABASE_URL` set.
+//! Lease-loss drill.
 //!
 //! - `expire`: once the step runs, the drill moves the job's `lease_expires_at` to 1 s from now.
 //!   The next renewal is refused, and the step must stop at once.
@@ -6,11 +6,10 @@
 //!   renewal hits `MAX_RUN_TIME`, and the worker records an `out_of_run_time` failure.
 //!
 //! The drill renews every 3 s instead of 30 s and edits the job row by hand; production timings
-//! (decision 25) stay as they are. It cancels every unfinished job first, so run it on a dev
-//! database only.
+//! (decision 25) stay as they are. It cancels every unfinished job first, so it runs on the kit's
+//! own database only.
 
 use std::collections::BTreeSet;
-use std::io::Write as _;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -29,27 +28,24 @@ use lifefs_store::{ControlEvent, JobFilter, NewMeeting, Recorded, SecretHash, St
 use tokio::sync::{mpsc, watch};
 use tokio_util::sync::CancellationToken;
 
+use crate::narrate::say;
+
 const DRILL_RENEW_INTERVAL: Duration = Duration::from_secs(3);
 
-#[derive(Clone, Copy)]
-enum Drill {
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum Drill {
     Expire,
     RunTimeOver,
 }
 
-#[tokio::main]
-async fn main() -> anyhow::Result<()> {
-    let drill = match std::env::args().nth(1).as_deref() {
-        Some("expire") => Drill::Expire,
-        Some("run-time-over") => Drill::RunTimeOver,
-        other => anyhow::bail!("mode {other:?}; valid options: expire, run-time-over"),
-    };
-    let database_url = std::env::var("DATABASE_URL")?;
-    let store = Store::connect(&database_url).await?;
-    store.migrate().await?;
+/// Runs the drill with a worker in this process and checks the job's history.
+///
+/// # Errors
+/// The step outlived the failed renewal by 2 s or more, or the history lacks the drill's event.
+pub async fn lease_drill(store: &Store, database_url: &str, drill: Drill) -> anyhow::Result<()> {
     let version = PipelineVersion::parse("lease-drill")?;
-    let job = queue_one_job(&store, &version).await?;
-    let pool = sqlx::PgPool::connect(&database_url).await?;
+    let job = queue_one_job(store, &version).await?;
+    let pool = sqlx::PgPool::connect(database_url).await?;
 
     let (started_tx, mut started_rx) = mpsc::channel(1);
     let (token_fired_tx, mut token_fired_rx) = mpsc::channel(1);
@@ -74,7 +70,7 @@ async fn main() -> anyhow::Result<()> {
     let worker_task = tokio::spawn(worker.run(stopping));
 
     started_rx.recv().await;
-    say(&format!("{} step started on job {job}", Timestamp::now()))?;
+    say(format!("{} step started on job {job}", Timestamp::now()));
     let edit = match drill {
         Drill::Expire => {
             "UPDATE jobs SET lease_expires_at = now() + interval '1 second' WHERE id = $1"
@@ -84,14 +80,14 @@ async fn main() -> anyhow::Result<()> {
         }
     };
     sqlx::query(edit).bind(job.as_i64()).execute(&pool).await?;
-    say(&format!("{} job row edited", Timestamp::now()))?;
+    say(format!("{} job row edited", Timestamp::now()));
 
     measure(&mut renew_failed_rx, &mut token_fired_rx).await?;
     // Give the worker time to record the failure before reading the row.
     tokio::time::sleep(Duration::from_millis(500)).await;
     let _was_stopping = stop.send(true);
     worker_task.await?;
-    report_job(&store, job, drill).await
+    report_job(store, job, drill).await
 }
 
 /// Prints when the renewal failed, when the step's token fired, and the gap between them.
@@ -106,13 +102,13 @@ async fn measure(
     let token_fired_at = tokio::time::timeout(Duration::from_secs(5), token_fired_rx.recv())
         .await?
         .ok_or_else(|| anyhow::anyhow!("the step's token never fired"))?;
-    say(&format!(
+    say(format!(
         "{renew_failed_at} renewal failed: {}",
         error.kind()
-    ))?;
-    say(&format!("{token_fired_at} step token fired"))?;
+    ));
+    say(format!("{token_fired_at} step token fired"));
     let gap = token_fired_at.duration_since(renew_failed_at);
-    say(&format!("gap from failed renewal to step stop: {gap:#}"))?;
+    say(format!("gap from failed renewal to step stop: {gap:#}"));
     anyhow::ensure!(
         gap < jiff::SignedDuration::from_secs(2),
         "the step outlived the failed renewal by 2 s or more"
@@ -125,10 +121,10 @@ async fn measure(
 async fn report_job(store: &Store, job: lifefs_core::JobId, drill: Drill) -> anyhow::Result<()> {
     let history = store.job_history(job).await?;
     for transition in &history {
-        say(&format!(
+        say(format!(
             "transition {} {} -> {} ({})",
             transition.at, transition.from, transition.to, transition.cause
-        ))?;
+        ));
     }
     let is_expected = |event: &JobEvent| match drill {
         Drill::Expire => matches!(event, JobEvent::LeaseExpired { .. }),
@@ -146,7 +142,8 @@ async fn report_job(store: &Store, job: lifefs_core::JobId, drill: Drill) -> any
             .any(|transition| is_expected(&transition.event)),
         "the history lacks the drill's event"
     );
-    say("drill passed")
+    say("drill passed");
+    Ok(())
 }
 
 /// Cancels unfinished jobs and adds one queued transcribe job.
@@ -188,11 +185,6 @@ async fn queue_one_job(
         anyhow::bail!("the job existed already");
     };
     Ok(job)
-}
-
-fn say(line: &str) -> anyhow::Result<()> {
-    writeln!(std::io::stdout().lock(), "{line}")?;
-    Ok(())
 }
 
 /// A step that never finishes. A task it spawned reports when the lease-lost token fires, as

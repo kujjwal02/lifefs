@@ -1,8 +1,5 @@
-//! Seeds a dev database through the store API for the CLI's live run: one call with three
-//! observations, its meeting, and one job in each of four states. Usage: `cli_seed` with
-//! `DATABASE_URL` set. Migrates first. Synthetic rows only; run it on a dev database.
-
-use std::io::Write as _;
+//! Seeds a database through the store API for the CLI's live steps: one call with three
+//! observations, its meeting, and one job in each of four states. Synthetic rows only.
 
 use jiff::Timestamp;
 use lifefs_core::{
@@ -11,10 +8,11 @@ use lifefs_core::{
 };
 use lifefs_store::{NewMeeting, NewObservation, Recorded, Store};
 
-#[tokio::main(flavor = "current_thread")]
-async fn main() -> anyhow::Result<()> {
-    let store = Store::connect(&std::env::var("DATABASE_URL")?).await?;
-    store.migrate().await?;
+use crate::narrate::say;
+
+/// # Errors
+/// A store write failed, or the rows existed already.
+pub async fn seed_cli(store: &Store) -> anyhow::Result<()> {
     let version = PipelineVersion::parse("cli-seed")?;
     let stream_key = format!("cli-seed-{}", Timestamp::now().as_millisecond());
     let lines = [
@@ -32,7 +30,7 @@ async fn main() -> anyhow::Result<()> {
                 raw: line.as_bytes().to_vec(),
             })
             .await?;
-        say(&format!("observation {number}: {write:?}"))?;
+        say(format!("observation {number}: {write:?}"));
     }
     let Recorded::Inserted(meeting) = store
         .add_meeting(&NewMeeting {
@@ -47,8 +45,8 @@ async fn main() -> anyhow::Result<()> {
     else {
         anyhow::bail!("meeting for {stream_key} existed already");
     };
-    say(&format!("call {stream_key}, meeting {meeting}"))?;
-    add_jobs(&store, meeting, &version).await
+    say(format!("call {stream_key}, meeting {meeting}"));
+    add_jobs(store, meeting, &version).await
 }
 
 async fn add_jobs(
@@ -78,7 +76,7 @@ async fn add_jobs(
             version,
         )
         .await?;
-    say(&format!("match_calendar: {after:?}"))?;
+    say(format!("match_calendar: {after:?}"));
     // Extract: imported as failed for good (decision 26), no transitions.
     let failed = JobProgress {
         state: Job::Failed {
@@ -90,10 +88,6 @@ async fn add_jobs(
     store.add_job(meeting, JobKind::Extract, &failed).await?;
     // Render: queued.
     store.add_job(meeting, JobKind::RenderNote, &queued).await?;
-    say("jobs: transcribe succeeded, match_calendar failed, extract failed, render_note queued")
-}
-
-fn say(line: &str) -> anyhow::Result<()> {
-    writeln!(std::io::stdout().lock(), "{line}")?;
+    say("jobs: transcribe succeeded, match_calendar failed, extract failed, render_note queued");
     Ok(())
 }

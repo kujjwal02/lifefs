@@ -35,9 +35,5 @@ uuid = { workspace = true }
 utoipa = { workspace = true, features = ["axum_extras", "jiff_0_2"] }
 utoipa-axum = { workspace = true }
 
-[dev-dependencies]
-anyhow = { workspace = true }
-sqlx = { workspace = true }
-
 [lints]
 workspace = true
