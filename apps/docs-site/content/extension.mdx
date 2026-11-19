@@ -68,11 +68,11 @@ The desktop's Stop arrives as `call_status` `stopped`. It also stops a session w
 stores the change, it answers `call_status_applied` with the same state. The host keeps the stop
 request until that answer, so a port that closes first gets the stop again from the next host.
 
-When the user pauses the Meet source in the desktop app, the host sends `call_status` `paused`.
-The session is paused with no time limit: the tab drops captions and chat, and the popup shows
-"Meet paused in lifefs" with no Stop button. `call_status` `recording` resumes it. Neither
-change is stored as an event, since the app takes no events while paused. A session whose page is away
-keeps the pause or the resume, and the worker confirms each with `call_status_applied`.
+When the user pauses the Meet source in the desktop app, the host sends `call_status` `paused`. The
+session is paused with no time limit: the tab drops captions and chat, and the popup shows "Meet
+paused in lifefs" with no Stop button. `call_status` `recording` resumes it. Neither change is
+stored as an event, since the app takes no events while paused. A session whose page is away keeps
+the pause or the resume, and the worker confirms each with `call_status_applied`.
 
 ## Theme and debug report
 
