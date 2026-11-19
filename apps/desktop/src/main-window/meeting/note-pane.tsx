@@ -83,11 +83,11 @@ export function NotePane({ meetingId }: { readonly meetingId: string }) {
   const note = useNote(meetingId);
   return (
     <AsyncView
-      state={asyncState(note, (read) => read.markdown.trim() === "")}
+      state={asyncState(note, (read) => read === null || read.markdown.trim() === "")}
       loadingLabel="Reading the note"
       empty={{ title: "No note yet", children: "It appears here when the summary is written." }}
     >
-      {(read) => <NoteBody meetingId={meetingId} note={read} />}
+      {(read) => (read === null ? null : <NoteBody meetingId={meetingId} note={read} />)}
     </AsyncView>
   );
 }

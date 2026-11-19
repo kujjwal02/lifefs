@@ -78,6 +78,7 @@ export type FailureKind =
   | "unreachable"
   | "refused"
   | "not_built"
+  | "not_found"
   | "bad_reply";
 
 export class ServerFailure extends Error {

@@ -48,7 +48,7 @@ function SearchBox({
         ref={inputRef}
         type="search"
         aria-label="Search meetings"
-        placeholder="Search titles, notes and transcripts"
+        placeholder="Search titles"
         value={text}
         onChange={(event) => {
           onText(event.target.value);

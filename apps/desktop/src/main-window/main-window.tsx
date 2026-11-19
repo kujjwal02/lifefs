@@ -93,9 +93,9 @@ function Screen({ view }: { readonly view: MainView }) {
       return <PeopleScreen />;
     case "meeting":
       // The key remounts the page for another meeting, so no playback state crosses over.
-      return <MeetingScreen key={view.meetingId} meetingId={view.meetingId} atMs={view.atMs} />;
+      return <MeetingScreen key={view.meetingId} meetingId={view.meetingId} opening={view} />;
     case "call":
-      return <CallScreen key={view.folderName} folderName={view.folderName} atMs={view.atMs} />;
+      return <CallScreen key={view.folderName} folderName={view.folderName} opening={view} />;
   }
 }
 

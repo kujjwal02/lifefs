@@ -1,4 +1,4 @@
-import { AsyncView, Badge, type BadgeTone, Button, Checkbox, Select } from "@lifefs/ui";
+import { AsyncView, Badge, type BadgeTone, Button, Checkbox, Confirm, Select } from "@lifefs/ui";
 import { useState } from "react";
 import { failureMessage } from "../../server/api";
 import { asyncState } from "../../server/queries";
@@ -29,6 +29,57 @@ function identityBadge(identity: SpeakerIdentity): { tone: BadgeTone; word: stri
 
 function speakerTitle(speaker: MeetingSpeaker): string {
   return speaker.name ?? `Speaker ${String(speaker.speaker + 1)}`;
+}
+
+/** A merge removes the speaker, so the owner confirms the target first. */
+type MergePrompt =
+  | { readonly step: "closed" }
+  | { readonly step: "confirming"; readonly into: MeetingSpeaker };
+
+function MergeControl({
+  speaker,
+  others,
+  onMerge,
+}: {
+  readonly speaker: MeetingSpeaker;
+  readonly others: readonly MeetingSpeaker[];
+  readonly onMerge: (intoSpeaker: number) => void;
+}) {
+  const [prompt, setPrompt] = useState<MergePrompt>({ step: "closed" });
+  return (
+    <>
+      <Select
+        aria-label={`Merge ${speakerTitle(speaker)} into`}
+        className="w-44"
+        placeholder="Merge into…"
+        value={undefined}
+        options={others.map((other) => ({
+          value: String(other.speaker),
+          label: speakerTitle(other),
+        }))}
+        onValueChange={(picked) => {
+          const into = others.find((other) => String(other.speaker) === picked);
+          if (into !== undefined) setPrompt({ step: "confirming", into });
+        }}
+      />
+      {prompt.step === "confirming" ? (
+        <Confirm
+          open
+          onOpenChange={(isOpen) => {
+            if (!isOpen) setPrompt({ step: "closed" });
+          }}
+          title={`Merge ${speakerTitle(speaker)} into ${speakerTitle(prompt.into)}?`}
+          description={`Every line of ${speakerTitle(speaker)} moves to ${speakerTitle(prompt.into)}. This cannot be undone.`}
+          action="Merge"
+          tone="danger"
+          onConfirm={() => {
+            onMerge(prompt.into.speaker);
+            setPrompt({ step: "closed" });
+          }}
+        />
+      ) : null}
+    </>
+  );
 }
 
 function SpeakerRow({
@@ -88,17 +139,11 @@ function SpeakerRow({
           Assign
         </Button>
         {others.length === 0 ? null : (
-          <Select
-            aria-label={`Merge ${speakerTitle(speaker)} into`}
-            className="w-44"
-            placeholder="Merge into…"
-            value={undefined}
-            options={others.map((other) => ({
-              value: String(other.speaker),
-              label: speakerTitle(other),
-            }))}
-            onValueChange={(intoSpeaker) => {
-              merge.mutate({ fromSpeaker: speaker.speaker, intoSpeaker: Number(intoSpeaker) });
+          <MergeControl
+            speaker={speaker}
+            others={others}
+            onMerge={(intoSpeaker) => {
+              merge.mutate({ fromSpeaker: speaker.speaker, intoSpeaker });
             }}
           />
         )}

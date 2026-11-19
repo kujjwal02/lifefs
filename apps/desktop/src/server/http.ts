@@ -28,17 +28,20 @@ async function failureFrom(response: Response): Promise<ServerFailure> {
       "The server refused this Mac's device token. Add a new token, then reconnect.",
     );
   }
-  if (response.status === 404 || response.status === 405) {
-    return new ServerFailure(
-      "not_built",
-      "This server does not have this view yet. Update the server.",
-    );
-  }
+  const notBuilt = new ServerFailure(
+    "not_built",
+    "This server does not have this view yet. Update the server.",
+  );
+  if (response.status === 405) return notBuilt;
   const reply: unknown = await response.json().catch(() => null);
   const message: unknown =
     typeof reply === "object" && reply !== null ? Reflect.get(reply, "message") : undefined;
   const apiMessage: ApiError["message"] | undefined =
     typeof message === "string" ? message : undefined;
+  if (response.status === 404) {
+    // A route this server lacks answers 404 with no error body; a missing record names itself.
+    return apiMessage === undefined ? notBuilt : new ServerFailure("not_found", apiMessage);
+  }
   return new ServerFailure(
     "bad_reply",
     apiMessage ?? `The server answered ${String(response.status)}.`,

@@ -9,7 +9,23 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { createContext, useContext } from "react";
+import { ServerFailure } from "../../server/api";
 import type { LibraryClient, LibraryOperations } from "./api";
+
+/** A record the server does not have reads as `null`, so its screen shows the empty state. */
+async function absentWhenNotFound<Found>(reading: Promise<Found>): Promise<Found | null> {
+  try {
+    return await reading;
+  } catch (failure) {
+    if (failure instanceof ServerFailure && failure.kind === "not_found") return null;
+    throw failure;
+  }
+}
+
+/** The transcript's first page has no line before it. */
+function firstPageAfterSeq(): number | null {
+  return null;
+}
 
 export const LibraryClientContext = createContext<LibraryClient | null>(null);
 
@@ -47,7 +63,7 @@ export function useMeeting(meetingId: string) {
   const { api } = useLibraryClient();
   return useQuery({
     queryKey: libraryKeys.meeting(meetingId),
-    queryFn: ({ signal }) => api.meeting({ meetingId }, signal),
+    queryFn: ({ signal }) => absentWhenNotFound(api.meeting({ meetingId }, signal)),
   });
 }
 
@@ -55,7 +71,7 @@ export function useMeetingForCall(folderName: string) {
   const { api } = useLibraryClient();
   return useQuery({
     queryKey: libraryKeys.meetingForCall(folderName),
-    queryFn: ({ signal }) => api.meetingForCall({ folderName }, signal),
+    queryFn: ({ signal }) => absentWhenNotFound(api.meetingForCall({ folderName }, signal)),
   });
 }
 
@@ -65,7 +81,7 @@ export function useTranscript(meetingId: string) {
   return useInfiniteQuery({
     queryKey: libraryKeys.transcript(meetingId),
     queryFn: ({ pageParam, signal }) => api.transcript({ meetingId, afterSeq: pageParam }, signal),
-    initialPageParam: null as number | null,
+    initialPageParam: firstPageAfterSeq(),
     getNextPageParam: (last) => last.next_after_seq,
   });
 }
@@ -74,7 +90,7 @@ export function useNote(meetingId: string) {
   const { api } = useLibraryClient();
   return useQuery({
     queryKey: libraryKeys.note(meetingId),
-    queryFn: ({ signal }) => api.note({ meetingId }, signal),
+    queryFn: ({ signal }) => absentWhenNotFound(api.note({ meetingId }, signal)),
   });
 }
 
@@ -91,7 +107,7 @@ export function useCallMedia(callId: string | null) {
   const { api } = useLibraryClient();
   return useQuery({
     queryKey: libraryKeys.callMedia(callId ?? ""),
-    queryFn: ({ signal }) => api.callMedia({ callId: callId ?? "" }, signal),
+    queryFn: ({ signal }) => absentWhenNotFound(api.callMedia({ callId: callId ?? "" }, signal)),
     enabled: callId !== null,
   });
 }
