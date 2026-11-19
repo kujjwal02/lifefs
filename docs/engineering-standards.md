@@ -36,7 +36,7 @@ non-null `!`.
 | Rust lints | clippy | `pedantic` warn; `unwrap_used`, `expect_used`, `panic`, `todo`, `dbg_macro`, `print_stdout`, `wildcard_enum_match_arm`, `let_underscore_must_use`, `indexing_slicing` deny; `-D warnings` in `just check` |
 | Function size | clippy `too_many_lines` | `too-many-lines-threshold = 60` in `clippy.toml` |
 | Complexity | clippy `cognitive_complexity` | threshold 15 |
-| Unsafe | rustc | `unsafe_code = "forbid"` except in `capture` and OS adapter crates |
+| Unsafe | rustc | `unsafe_code = "forbid"` except in OS adapter crates (see below) |
 | Licences, advisories, sources | cargo-deny | MIT, Apache-2.0, BSD, ISC, Zlib, Unicode, MPL-2.0, Unlicense; crates.io only |
 | Unused dependencies | cargo-shear | none allowed |
 | TOML format | taplo | |
@@ -47,6 +47,19 @@ non-null `!`.
 | Markdown | rumdl | |
 | Architecture | `just arch-check` | see [architecture docs](architecture-docs.md) |
 | UI quality | impeccable `detect` | on `apps/desktop-ui`, `apps/extension`, `apps/docs-site` |
+
+### Unsafe code
+
+The workspace forbids unsafe code. An OS adapter crate is the exception: a crate whose job is to
+call an OS API that has no safe binding. The adapter crates are `desktop-macos` (AppKit and
+UserNotifications), `huddle-captions` (the macOS accessibility API) and `capture` when it lands.
+
+- An adapter crate restates the workspace lints in its own `[lints]` table with
+  `unsafe_code = "deny"`, since `forbid` cannot be lowered below the workspace.
+- It may allow unsafe code at the crate root, or in the one module that calls the OS. Prefer the
+  module.
+- Every `unsafe` block has a `// SAFETY:` comment that says why the call is sound.
+- The crate exposes safe functions only. No other crate holds unsafe code.
 
 ### File size
 
