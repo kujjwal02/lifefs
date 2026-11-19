@@ -82,20 +82,27 @@ pub enum CalendarMatchRecord {
     Unmatched(NoMatchReason),
 }
 
+/// Counts the bodies the deployed parser cannot read in one meeting's stored Meet bodies. The
+/// caller passes it because the store never links a source crate.
+pub type UnreadableProbe = dyn Fn(&[&[u8]]) -> u32 + Send + Sync;
+
 impl Store {
     /// Runs the transcribe step again on every meeting whose current transcript skipped
-    /// unreadable bodies under a pipeline version other than `version`: the newer parser may
-    /// read them (decision 18). A cancelled meeting stays held. Returns how many meetings got a
-    /// new revision.
+    /// unreadable bodies under a pipeline version other than `version`, when the deployed parser
+    /// reads at least one of them (decision 18). A body no parser reads would otherwise add a
+    /// revision and a chain rerun at every deploy and rollback. A cancelled meeting stays held.
+    /// Returns how many meetings got a new revision.
     ///
     /// # Errors
     /// [`Error::Database`].
     pub(crate) async fn resubmit_unreadable(
         connection: &mut sqlx::PgConnection,
         version: &PipelineVersion,
+        unreadable_now: &UnreadableProbe,
     ) -> Result<u64> {
-        let meetings = sqlx::query_scalar!(
-            "SELECT transcript.meeting_id FROM meeting_transcripts AS transcript
+        let transcripts = sqlx::query!(
+            "SELECT transcript.meeting_id, transcript.input_revision, transcript.unreadable_bodies
+             FROM meeting_transcripts AS transcript
              JOIN meetings ON meetings.id = transcript.meeting_id
               AND meetings.input_revision = transcript.input_revision
              WHERE transcript.unreadable_bodies > 0 AND transcript.pipeline_version <> $1
@@ -105,10 +112,28 @@ impl Store {
         .fetch_all(&mut *connection)
         .await?;
         let mut resubmitted = 0;
-        for meeting in meetings {
+        for transcript in transcripts {
+            // Same order as `input_observations`: the parsers read bodies in that order.
+            let bodies = sqlx::query_scalar!(
+                r#"SELECT observations.raw FROM meeting_inputs
+                   CROSS JOIN LATERAL unnest(meeting_inputs.observation_ids) AS input(id)
+                   JOIN observations ON observations.id = input.id
+                   WHERE meeting_inputs.meeting_id = $1 AND meeting_inputs.input_revision = $2
+                   ORDER BY observations.observed_at, length(observations.external_id),
+                            observations.external_id"#,
+                transcript.meeting_id,
+                transcript.input_revision,
+            )
+            .fetch_all(&mut *connection)
+            .await?;
+            let slices: Vec<&[u8]> = bodies.iter().map(Vec::as_slice).collect();
+            let stored_unreadable = u32::try_from(transcript.unreadable_bodies).unwrap_or(0);
+            if unreadable_now(&slices) >= stored_unreadable {
+                continue;
+            }
             let submission = super::submit(
                 connection,
-                MeetingId::from_uuid(meeting),
+                MeetingId::from_uuid(transcript.meeting_id),
                 None,
                 super::Resubmit::Always,
             )
