@@ -88,6 +88,11 @@ stores the observation. The upload answers only after both commit.
   session, with no title, and keeps it. The desktop outbox uploads a session's lines in order,
   so this happens only when the `call_started` never reached the server. Known limit: such a
   call never rejoins by Meet code, and its note has no title.
+- "Said before a source end or a Stop" compares the line's own time, from the tab's or the
+  Mac's clock, with the end time. A source end carries the tab's time too; a tray Stop takes
+  the database clock. Known limit: with Postgres on another host (`just dev afk-agents`), clock
+  skew between the Mac and that host moves this edge by the skew. With Postgres on the Mac it is
+  near 0.
 - Two tabs on one meeting share a call. One tab's `call_ended` ends the call only when no other
   session of the call is attached and sent a line in the last 5 min.
 - A Meet `call_ended` with reason `stopped` (popup Stop, not resumed within 5 min) ends the call
