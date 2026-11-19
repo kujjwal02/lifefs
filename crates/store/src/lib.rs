@@ -32,7 +32,7 @@ use sqlx::postgres::PgPoolOptions;
 pub use access::{
     ActiveToken, IssuedToken, NewToken, Revocation, TokenGrant, TokenListing, TokenStatus,
 };
-pub use calls::{CallIntake, CallLine, CallRecord, CallTransitionRecord, NoteProgress, RecentCall};
+pub use calls::{CallIntake, CallRecord, CallTransitionRecord, NoteProgress, RecentCall};
 pub use error::{Error, Result};
 pub use extractions::{ExtractionBody, ExtractionRecord, NewExtraction};
 pub use jobs::{ControlEvent, JobChange, JobFilter, JobLease, JobSummary, JobTransition};

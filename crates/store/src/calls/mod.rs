@@ -14,8 +14,8 @@ mod sessions;
 
 use jiff::Timestamp;
 use lifefs_core::{
-    Call, CallEvent, CallEventKind, CallId, CallSignal, CallState, ObservationId, PipelineVersion,
-    SourceEndReason, SourceKind,
+    Call, CallEvent, CallEventKind, CallId, CallLine, CallState, ObservationId, PipelineVersion,
+    SourceKind,
 };
 use sqlx::PgConnection;
 
@@ -26,26 +26,6 @@ pub use read::{NoteProgress, RecentCall};
 
 /// The lock every call book write holds. Any constant works; this one spells "call" in ASCII.
 const CALL_BOOK_LOCK: i64 = 0x6361_6c6c;
-
-/// What one source line says about its call. The server reads it from the body.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CallLine {
-    /// The first line of a session: a Meet `call_started` or a huddle `started`. `meeting_key`
-    /// is the Meet code or the huddle id; a later session with the same key may rejoin.
-    Opened {
-        meeting_key: String,
-        title: Option<String>,
-    },
-    Heard(CallSignal),
-    PauseRequested,
-    ResumeRequested,
-    SourceEnded(SourceEndReason),
-    /// The user pressed the extension's Stop and did not resume within 5 min: the same end as
-    /// the tray's Stop.
-    UserStopped,
-    /// A line that says nothing about the call, such as a kind from a newer extension.
-    Unrecognised,
-}
 
 /// A source line and its time, from the body.
 #[derive(Debug, Clone, PartialEq, Eq)]

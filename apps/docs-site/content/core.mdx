@@ -74,8 +74,13 @@ one of four states:
   `window_closed`. The source end reasons are a separate enum, so a source cannot claim an
   end only the app decides.
 
-Which call an event belongs to (the session, the meeting code) is the desktop's job. `step`
-decides only what the event does to that call.
+Which call an event belongs to (the session, the meeting code) is the server's call book.
+`step` decides only what the event does to that call.
+
+A `CallLine` is what one source line says about its call. `CallLine::class` sorts it into one
+`LineClass`, the single rule for a line that reaches an ended call: `Speech` (caption, roster,
+chat), `SessionStart`, `Resume`, or `Signal` (heartbeat, health, pause, Stop, end, unknown).
+Only the first three may reopen an ended call; a `Signal` joins its record only.
 
 ## The source connection lifecycle
 

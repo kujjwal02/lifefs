@@ -7,6 +7,7 @@
 //! back. The shell decides which call an event belongs to (session to call link, meeting code);
 //! `step` only decides what the event does to that call.
 
+mod line;
 mod step;
 mod table;
 
@@ -17,6 +18,7 @@ use strum::{Display, EnumString, IntoStaticStr, VariantArray};
 
 use crate::{ClosedSet, UnknownVariant};
 
+pub use line::{CallLine, LineClass};
 pub use step::{CallRejection, CallTransitionError, step};
 pub use table::{CALL_TRANSITIONS, CallTransitionRule};
 
