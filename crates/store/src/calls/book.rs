@@ -10,6 +10,8 @@
 //!   stopped call's record and stays out of its input: the tab had not yet heard about the Stop.
 //! - A late heartbeat, health or end line said before the end joins the input set but queues no
 //!   new revision.
+//! - A late heartbeat, health or end line on an idle-ended call joins only the call's record: it
+//!   neither reopens the call nor queues a revision. A caption or other speech still rejoins.
 //! - An unlinked session's `Opened` line joins the newest call with its meeting key while that
 //!   call is open, rejoins it within `REJOIN_WINDOW` after its end, and opens a new call when
 //!   `step` refuses the rejoin.
@@ -127,6 +129,11 @@ async fn late_line(
             return Ok(());
         }
         return end::queue_first_job(connection, ended, arrival.version).await;
+    }
+    // An idle end means the source went quiet. A heartbeat, health or end line that arrives after
+    // it holds no speech, so reopening would only end the call again and rerun its note.
+    if reason == CallEndReason::Idle && holds_no_speech(&intake.line) {
+        return add_line(connection, arrival, ended, UseInNote::No).await;
     }
     // The tab keeps capturing until it hears about the Stop, so lines said after it are not part
     // of a meeting the user stopped. Only a resume starts a new call.
