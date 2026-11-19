@@ -17,5 +17,8 @@ export async function relayStop(call: LiveCall): Promise<void> {
     case "mc-legacy":
       // Nothing on this Mac captures these, so the server's stop is the whole stop.
       return;
+    case "call-audio":
+      // No call has this source: audio joins the call that Meet or the huddle reader opened.
+      return;
   }
 }
