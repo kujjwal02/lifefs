@@ -140,7 +140,6 @@ fn spawn_sweepers(
                 calls: store.clone(),
                 pipeline_version: pipeline_version.clone(),
                 interval: Duration::from_millis(config.calls.idle_sweep_interval_ms),
-                started_at: jiff::Timestamp::now(),
             }
             .run(stop.subscribe()),
         ),

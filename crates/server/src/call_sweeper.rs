@@ -2,10 +2,15 @@
 //! the desktop app died without a `call_ended`. A live Meet tab sends a heartbeat each minute, so
 //! a silent meeting stays open. `core::call::step` refuses the idle check while the newest line's
 //! own time or its receive time is recent, so a backlog upload of old lines does not end the call
-//! again. The sweep interval sets only how late an idle end lands. A server restart ends no call:
-//! the extension, the host and the outbox carry on without the server. A call last heard
-//! before the server started counts idle from the start, so a backlog upload after an outage
-//! reaches the call before this sweep can end it.
+//! again. The sweep interval sets only how late an idle end lands.
+//!
+//! The sweeper also owns the intake clock: since when the server could store lines. Quiet time
+//! while the server was down or could not reach Postgres is not the call's quiet time: the
+//! extension, the host and the outbox hold lines meanwhile and upload them on recovery. The
+//! intake opens at the first sweep that reaches the store after the server's start or after a
+//! sweep found the store unreachable, and `step` refuses idle ends for `IDLE_CALL_END` after
+//! that. An outage shorter than one sweep interval can go unseen; it costs at most one interval
+//! of quiet time, far under the 5 min limit.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -14,14 +19,49 @@ use jiff::Timestamp;
 use lifefs_core::PipelineVersion;
 use tokio::sync::watch;
 
-use crate::call_port::{CallStore, CallStoreError};
+use crate::call_port::{CallStore, CallStoreError, IdleSweep, IntakeOpen};
 
 pub struct CallSweeper {
     pub calls: Arc<dyn CallStore>,
     pub pipeline_version: PipelineVersion,
     pub interval: Duration,
-    /// When this server process started. Lines that waited out an outage are not idle time.
-    pub started_at: Timestamp,
+}
+
+/// Whether the server could store lines, as the sweeps last saw it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Intake {
+    /// The server just started, or the last sweep found the store unreachable.
+    Interrupted,
+    /// Sweeps have reached the store since this time, on the database clock.
+    OpenSince(Timestamp),
+}
+
+impl Intake {
+    const fn for_sweep(self) -> IntakeOpen {
+        match self {
+            Intake::Interrupted => IntakeOpen::ThisSweep,
+            Intake::OpenSince(since) => IntakeOpen::Since(since),
+        }
+    }
+
+    /// The intake after a sweep. Only an unreachable store interrupts it: another failure says
+    /// nothing about whether lines could be stored.
+    fn after(self, sweep: &Result<IdleSweep, CallStoreError>) -> Self {
+        match (self, sweep) {
+            (Intake::Interrupted, Ok(done)) => Intake::OpenSince(done.swept_at),
+            (Intake::OpenSince(since), Ok(_)) => Intake::OpenSince(since),
+            (_, Err(CallStoreError::Unreachable)) => Intake::Interrupted,
+            (
+                unchanged,
+                Err(
+                    CallStoreError::CallNotFound
+                    | CallStoreError::TransitionRefused
+                    | CallStoreError::Invalid
+                    | CallStoreError::Internal,
+                ),
+            ) => unchanged,
+        }
+    }
 }
 
 impl CallSweeper {
@@ -38,20 +78,49 @@ impl CallSweeper {
 
     async fn sweep_forever(&self) {
         let mut tick = tokio::time::interval(self.interval);
+        let mut intake = Intake::Interrupted;
         loop {
             tick.tick().await;
-            match self
+            let sweep = self
                 .calls
-                .end_idle_calls(&self.pipeline_version, self.started_at)
-                .await
-            {
-                Ok(0) => {}
-                Ok(count) => log_ended(count),
+                .end_idle_calls(&self.pipeline_version, intake.for_sweep())
+                .await;
+            let next = intake.after(&sweep);
+            log_intake_change(intake, next);
+            intake = next;
+            match sweep {
+                Ok(IdleSweep { ended_count: 0, .. }) => {}
+                Ok(IdleSweep { ended_count, .. }) => log_ended(ended_count),
                 // The next tick tries again.
                 Err(error) => log_sweep_failed(error),
             }
         }
     }
+}
+
+fn log_intake_change(before: Intake, after: Intake) {
+    match (before, after) {
+        (Intake::Interrupted, Intake::OpenSince(_)) => log_intake_opened(),
+        (Intake::OpenSince(_), Intake::Interrupted) => log_intake_interrupted(),
+        (Intake::Interrupted, Intake::Interrupted)
+        | (Intake::OpenSince(_), Intake::OpenSince(_)) => {}
+    }
+}
+
+fn log_intake_opened() {
+    tracing::info!(
+        lifecycle.name = "call_intake",
+        lifecycle.to = "open",
+        "the store answered; idle ends wait 5 min from now"
+    );
+}
+
+fn log_intake_interrupted() {
+    tracing::warn!(
+        lifecycle.name = "call_intake",
+        lifecycle.to = "interrupted",
+        "the store cannot be reached; idle time stops counting"
+    );
 }
 
 fn log_ended(count: u64) {

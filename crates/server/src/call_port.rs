@@ -5,8 +5,8 @@ pub use lifefs_core::CallId;
 use lifefs_core::{PipelineVersion, SourceConnectionEvent, SourceKind};
 pub use lifefs_source_sdk::{ConnectionKey, StoredConnection};
 pub use lifefs_store::{
-    CallIntake, CallRecord, CallTransitionRecord, NoteProgress, NoteState as StoredNoteState,
-    RecentCall,
+    CallIntake, CallRecord, CallTransitionRecord, IdleSweep, IntakeOpen, NoteProgress,
+    NoteState as StoredNoteState, RecentCall,
 };
 
 use crate::api_error::{ApiError, ErrorCode};
@@ -83,13 +83,12 @@ pub trait CallStore: Send + Sync + 'static {
         version: &PipelineVersion,
     ) -> Result<CallRecord, CallStoreError>;
 
-    /// Ends open calls idle for `IDLE_CALL_END`. A call last heard before `server_started_at`
-    /// counts idle from that time instead: the server was away, not the call.
+    /// Ends open calls idle for `IDLE_CALL_END` while the intake was open that long too.
     async fn end_idle_calls(
         &self,
         version: &PipelineVersion,
-        server_started_at: jiff::Timestamp,
-    ) -> Result<u64, CallStoreError>;
+        intake: IntakeOpen,
+    ) -> Result<IdleSweep, CallStoreError>;
 
     async fn live_calls(&self) -> Result<Vec<CallRecord>, CallStoreError>;
 

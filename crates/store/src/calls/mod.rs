@@ -1,7 +1,7 @@
 //! The call book: each Meet or huddle observation finds or opens its call, and `core::call::step`
 //! moves it, in the transaction that stores the observation. A call that ends gets a meeting, the
 //! frozen set of its line ids, and a queued `Transcribe` job. A server restart ends no call; the
-//! idle sweep ends calls that got no line for `IDLE_CALL_END`.
+//! idle sweep ends calls that got no line for `IDLE_CALL_END` while the server could store lines.
 //!
 //! Every write takes one transaction-level advisory lock, so two lines of one new session cannot
 //! open two calls. Call traffic is a few lines a second, so one lock costs nothing.
@@ -26,6 +26,22 @@ pub use read::{NoteProgress, RecentCall};
 
 /// The lock every call book write holds. Any constant works; this one spells "call" in ASCII.
 const CALL_BOOK_LOCK: i64 = 0x6361_6c6c;
+
+/// Since when the server could store lines, for the idle sweep.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IntakeOpen {
+    /// The store just answered after the server's start or an outage: open from this sweep.
+    ThisSweep,
+    Since(Timestamp),
+}
+
+/// What one idle sweep did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct IdleSweep {
+    /// The sweep's time on the database clock.
+    pub swept_at: Timestamp,
+    pub ended_count: u64,
+}
 
 /// A source line and its time, from the body.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -115,36 +131,44 @@ impl Store {
     }
 
     /// Ends every open call whose newest line is older than `IDLE_CALL_END`, both by the line's
-    /// own time and by the time the server received it, on the database clock. A line received
-    /// before `server_started_at` counts as received then, so a restart never ends a call whose
-    /// lines waited in an outbox. Returns how many ended.
+    /// own time and by the time the server received it, while the server's intake has been
+    /// open that long too. Times are on the database clock. `intake` says since when the server
+    /// could store lines; [`IntakeOpen::ThisSweep`] opens it at this sweep's own time.
     ///
     /// # Errors
     /// [`Error::Database`] or a stored-value error.
     pub async fn end_idle_calls(
         &self,
         version: &PipelineVersion,
-        server_started_at: Timestamp,
-    ) -> Result<u64> {
+        intake: IntakeOpen,
+    ) -> Result<IdleSweep> {
         let mut transaction = self.pool.begin().await?;
         lock(&mut transaction).await?;
         let at = clock::now(&mut transaction).await?;
-        let mut ended: u64 = 0;
+        let intake_open_since = match intake {
+            IntakeOpen::ThisSweep => at,
+            IntakeOpen::Since(since) => since,
+        };
+        let mut ended_count: u64 = 0;
         for open in row::open(&mut transaction).await? {
             let event = CallEvent::IdleChecked {
                 at,
-                last_received_at: open.last_received_at.max(server_started_at),
+                last_received_at: open.last_received_at,
+                intake_open_since,
             };
             let current = open.row.call()?;
             let moved =
                 row::apply(&mut transaction, &open.row, &current, &event, None, version).await?;
-            // A refusal is a call heard lately; it stays as it is.
+            // A refusal is a call heard lately, or an intake that opened lately; it stays as is.
             if let Ok(Call::Ended { .. }) = moved {
-                ended += 1;
+                ended_count += 1;
             }
         }
         transaction.commit().await?;
-        Ok(ended)
+        Ok(IdleSweep {
+            swept_at: at,
+            ended_count,
+        })
     }
 
     /// Calls that have not ended, newest first.

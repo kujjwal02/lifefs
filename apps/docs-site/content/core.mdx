@@ -63,8 +63,10 @@ one of four states:
 - A caption or roster line moves `Detected` to `Recording`. Chat, health and heartbeat lines
   only keep the call from going idle.
 - An idle check ends a call with reason `idle` when its newest line is 5 minutes old
-  (`IDLE_CALL_END`) both by the line's own time and by the time the server received it. The
-  check carries the receive time, so `step` stays pure.
+  (`IDLE_CALL_END`) both by the line's own time and by the time the server received it, and the
+  server's intake has been open that long too (`intake_open_since`, after its start or a store
+  outage). The check carries both times, so `step` stays pure and names the refusal:
+  `NotIdleYet` or `IntakeRecentlyOpened`.
 - A rejoin within 10 minutes of the end (`REJOIN_WINDOW`) opens the call again with the same id.
   A late line of the call's own session rejoins the same way. A later rejoin is refused, and the
   server starts a new call. A rejoin after Stop on the tray is refused too: the user ended that
