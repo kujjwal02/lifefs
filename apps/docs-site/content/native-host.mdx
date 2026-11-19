@@ -15,13 +15,18 @@ A frame of a known type whose fields do not decode is skipped; an `event` that s
 
 ## Protocol version
 
-`PROTOCOL_VERSION` is 2. The host and the extension must match, because each drops a frame type it
-does not know. Stop is a `stop_session` and `stop_applied` pair with a request id, which version 1
-has not, so a host and an extension on different versions would lose the stop. A host that gets
-another version in `hello` answers `protocol_mismatch` with its own, stores nothing and ends. An
-extension that gets a `welcome` or `protocol_mismatch` with another version closes the port. A
-version 1 extension cannot read `protocol_mismatch`; its port closes and it shows the app as not
-reachable.
+`PROTOCOL_VERSION` is 3. The host and the extension must match. Each drops a frame type it does
+not know: stop is a `stop_session` and `stop_applied` pair with a request id, which version 1 has
+not. Version 3 also rests on the tab's heartbeat. While Meet is paused, the server keeps the call
+open on the tab's heartbeats, and an extension on version 2 sends none during a pause. A host that
+gets another version in `hello` answers `protocol_mismatch` with its own, stores nothing and ends.
+An extension that gets a `welcome` or `protocol_mismatch` with another version closes the port and
+the popup shows "Update needed". A version 1 extension cannot read `protocol_mismatch`; its port
+closes and it shows the app as not reachable.
+
+Within one version, a heartbeat the host cannot decode cannot happen: the host refuses a peer on
+another version, and every extension of this version sends the heartbeat shape the host's parser
+reads. An unreadable event is still stored and refused during a pause, as the section below says.
 
 ## Messages
 
@@ -41,16 +46,18 @@ After `hello`, the host checks the outbox every second for stop requests of the 
 host. The request stays in the outbox until the worker answers `stop_applied` with that id, so a
 host that starts after a closed port sends it again. The worker applies each id once and confirms a
 repeat without acting, so a repeat never stops a session the user resumed in the popup since. It
-also reads the paused sources the desktop wrote. A pause stops the meeting's content, not the
-call's life (decision 54). While `meet` is paused, the host answers a caption, chat or roster
-line `rejected` with reason `paused` and stores nothing. Every line with no content is stored as
-usual: `call_started`, `call_ended`, `heartbeat`, `health`, `recording_stopped` and
-`recording_resumed`. The server then keeps the paused call open on its heartbeats, and a meeting
-that ends during the pause ends at its real time. `WhilePaused` in `event.rs` is the one place
-that says which kinds pass. The host sends `call_status` `paused` once to each held session, and
-after Resume `recording` to each session it paused. A sent state waits for the worker's
-`call_status_applied`. If a session that confirmed `paused` still sends content (the user resumed
-it in the popup), the host tells it `paused` again.
+also reads the paused sources the desktop wrote. A pause stops the meeting's content, not the call's
+life (decision 54). While `meet` is paused, the host answers a caption, chat or roster line
+`rejected` with reason `paused` and stores nothing. Every line with no content is stored:
+`call_started`, `call_ended`, `heartbeat`, `health`, `recording_stopped` and `recording_resumed`.
+While paused, the host stores the line rebuilt from the fields its parser knows, not the tab's raw
+body, so a field a newer extension adds to one of these kinds is dropped and cannot carry content.
+The server then keeps the paused call open on its heartbeats, and a meeting that ends during the
+pause ends at its real time. `WhilePaused` in `event.rs` is the one place that says which kinds
+pass. The host sends `call_status` `paused` once to each held session, and after Resume `recording`
+to each session it paused. A sent state waits for the worker's `call_status_applied`. If a session
+that confirmed `paused` still sends content (the user resumed it in the popup), the host tells it
+`paused` again.
 
 An event becomes one observation of source `meet`, with `external_id` `<session_id>:<seq>` and
 `stream_key` `<session_id>`. Its body is `{seq, received_at, event}`. The host decodes the body with

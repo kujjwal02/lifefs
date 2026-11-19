@@ -88,9 +88,12 @@ fn huddle_intake(observation: &NewObservation) -> CallIntake {
                 channel
             }),
         },
-        // It names people, like a roster line. The call keeps its start title; the transcript
-        // takes the real one.
-        HuddleLine::Titled { .. } => CallLine::Heard(CallSignal::Roster),
+        // It names people, like a roster line. A line with no channel names nothing, so it
+        // only shows the huddle is live.
+        HuddleLine::Titled { channel, .. } if channel.is_empty() => {
+            CallLine::Heard(CallSignal::Roster)
+        }
+        HuddleLine::Titled { channel, .. } => CallLine::Titled { title: channel },
         HuddleLine::Row { .. } | HuddleLine::Overlay { .. } => CallLine::Heard(CallSignal::Caption),
         HuddleLine::Tile { .. } | HuddleLine::TileGone { .. } => {
             CallLine::Heard(CallSignal::Roster)

@@ -40,7 +40,10 @@ pub enum WhilePaused {
 /// stores it.
 pub struct DecodedEvent {
     pub reading: EventReading,
+    /// The observation with the body as the tab sent it.
     pub upload: PendingUpload,
+    seq: u64,
+    received_at: Timestamp,
 }
 
 impl DecodedEvent {
@@ -65,6 +68,27 @@ impl DecodedEvent {
     }
 }
 
+impl DecodedEvent {
+    /// The observation to store while Meet is paused: the body rebuilt from the fields this build
+    /// knows, not the tab's raw body. The Meet wire type ignores unknown fields, so a newer
+    /// extension that adds a content field to a kind with no content (`heartbeat`, `health`)
+    /// would pass the pause gate by its kind alone. `None` for an event the parser did not read.
+    pub fn into_known_fields_upload(self) -> Option<PendingUpload> {
+        let EventReading::Read(event) = &self.reading else {
+            return None;
+        };
+        let known = event.to_wire_value()?;
+        Some(PendingUpload {
+            body: body_text(self.seq, self.received_at, &known),
+            ..self.upload
+        })
+    }
+}
+
+fn body_text(seq: u64, received_at: Timestamp, event: impl std::fmt::Display) -> String {
+    format!(r#"{{"seq":{seq},"received_at":"{received_at}","event":{event}}}"#)
+}
+
 /// Decodes one event. Its body is mc's log line, which the Meet parser reads: `seq`,
 /// `received_at` and the event. The host reads it with the same parser, for its pause rule
 /// and the line's time. A body the parser cannot read is stored as it came: the host must not
@@ -80,7 +104,7 @@ pub fn decode_event(
     received_at: Timestamp,
 ) -> Result<DecodedEvent, InvalidEvent> {
     check_session_id(session_id)?;
-    let body = format!(r#"{{"seq":{seq},"received_at":"{received_at}","event":{event}}}"#);
+    let body = body_text(seq, received_at, event);
     let reading = match read_lines(&[body.as_bytes()]).map(|lines| lines.into_iter().next()) {
         Ok(Some(line)) => EventReading::Read(line.event),
         Ok(None) | Err(_) => EventReading::Unreadable,
@@ -98,6 +122,8 @@ pub fn decode_event(
             body,
         },
         reading,
+        seq,
+        received_at,
     })
 }
 

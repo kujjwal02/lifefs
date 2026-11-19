@@ -330,25 +330,34 @@ fn take_event(
     };
     port.hold(&session_id);
     let while_paused = decoded.while_paused();
-    if while_paused != WhilePaused::Stored && outbox.is_source_paused(SourceKind::Meet)? {
-        // A tab that confirmed the pause and still sends content was resumed in its popup, so
-        // the next relay tells it again.
-        if while_paused == WhilePaused::RefusedContent
-            && port.switch_notices.get(&session_id)
-                == Some(&SwitchNotice::Confirmed(CallStatusState::Paused))
-        {
-            port.switch_notices.remove(&session_id);
+    let upload = if outbox.is_source_paused(SourceKind::Meet)? {
+        let known_fields = match while_paused {
+            WhilePaused::Stored => decoded.into_known_fields_upload(),
+            WhilePaused::RefusedContent | WhilePaused::RefusedUnread => None,
+        };
+        let Some(upload) = known_fields else {
+            // A tab that confirmed the pause and still sends content was resumed in its popup,
+            // so the next relay tells it again.
+            if while_paused == WhilePaused::RefusedContent
+                && port.switch_notices.get(&session_id)
+                    == Some(&SwitchNotice::Confirmed(CallStatusState::Paused))
+            {
+                port.switch_notices.remove(&session_id);
+            }
+            return Ok(HostMessage::Rejected {
+                session_id,
+                seq,
+                reason: "paused".to_owned(),
+            });
+        };
+        upload
+    } else {
+        if matches!(decoded.reading, EventReading::Unreadable) {
+            log_unreadable();
         }
-        return Ok(HostMessage::Rejected {
-            session_id,
-            seq,
-            reason: "paused".to_owned(),
-        });
-    }
-    if matches!(decoded.reading, EventReading::Unreadable) {
-        log_unreadable();
-    }
-    outbox.enqueue(decoded.upload)?;
+        decoded.upload
+    };
+    outbox.enqueue(upload)?;
     Ok(HostMessage::Ack { session_id, seq })
 }
 

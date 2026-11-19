@@ -28,6 +28,7 @@ impl SessionState {
             CallLine::SourceEnded(_) | CallLine::UserStopped => Some(SessionState::Ended),
             CallLine::Opened { .. }
             | CallLine::Heard(_)
+            | CallLine::Titled { .. }
             | CallLine::PauseRequested
             | CallLine::ResumeRequested => Some(SessionState::Attached),
             CallLine::Unrecognised => None,

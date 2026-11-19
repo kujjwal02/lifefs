@@ -75,6 +75,7 @@ async fn step_line(
     mut current: Call,
 ) -> Result<()> {
     add_line(connection, arrival, call_row, UseInNote::Yes).await?;
+    retitle(connection, arrival, call_row).await?;
     for event in events_for(connection, arrival, call_row).await? {
         let moved = row::apply(
             connection,
@@ -94,6 +95,19 @@ async fn step_line(
     Ok(())
 }
 
+/// A `Titled` line replaces the call's title. Only a line that joins the call's input retitles:
+/// one said after a final end joins the record only.
+async fn retitle(
+    connection: &mut PgConnection,
+    arrival: &Arrival<'_>,
+    call_row: &CallRow,
+) -> Result<()> {
+    let CallLine::Titled { title } = &arrival.intake.line else {
+        return Ok(());
+    };
+    row::set_title(connection, call_row, title).await
+}
+
 async fn late_line(
     connection: &mut PgConnection,
     arrival: &Arrival<'_>,
@@ -107,6 +121,7 @@ async fn late_line(
     // An idle end has no such edge, since a backlog upload carries old times by nature.
     if intake.at <= ended_at && reason != CallEndReason::Idle {
         add_line(connection, arrival, ended, UseInNote::Yes).await?;
+        retitle(connection, arrival, ended).await?;
         return match class {
             LineClass::Speech => end::queue_first_job(connection, ended, arrival.version).await,
             // No content: a new revision would only rerun the transcript step on the same text.
@@ -242,6 +257,12 @@ async fn events_for(
         },
         CallLine::Heard(signal) => CallEvent::Heard {
             signal: *signal,
+            at,
+        },
+        // The title is written with the line; to the lifecycle it shows the call is live, like a
+        // roster line.
+        CallLine::Titled { .. } => CallEvent::Heard {
+            signal: CallSignal::Roster,
             at,
         },
         CallLine::PauseRequested => CallEvent::PauseRequested { at },
