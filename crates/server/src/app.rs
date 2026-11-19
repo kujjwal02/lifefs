@@ -25,6 +25,7 @@ use crate::routes::{
     calls, debug_bundle, health, jobs, journey, observations, reminders, search, settings,
     source_switch, sources, stt_proxy,
 };
+use crate::routes::people;
 use crate::store_port::ServerStore;
 
 /// What every handler shares.
@@ -44,6 +45,8 @@ pub struct AppState {
     /// The meeting library, for the MCP tools and Ask.
     pub meetings: Arc<dyn crate::mcp::meeting_port::MeetingPort>,
     pub ask: Arc<crate::ask::AskService>,
+    /// The pool the speakers pipeline reads and writes people and speakers through.
+    pub speaker_store: Store,
 }
 
 /// The `OpenAPI` name of the bearer scheme every route lists.
@@ -262,6 +265,41 @@ fn ask_routes() -> OpenApiRouter<AppState> {
         )
 }
 
+fn people_routes() -> OpenApiRouter<AppState> {
+    let guarded = |route: ApiRoute| middleware::from_fn_with_state(route, guard);
+    OpenApiRouter::new()
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(people::get_people))
+                .route_layer(guarded(ApiRoute::ListPeople)),
+        )
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(people::post_person))
+                .route_layer(guarded(ApiRoute::CreatePerson)),
+        )
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(people::meeting_speakers))
+                .route_layer(guarded(ApiRoute::MeetingSpeakers)),
+        )
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(people::assign_meeting_speaker))
+                .route_layer(guarded(ApiRoute::AssignSpeaker)),
+        )
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(people::merge_meeting_speakers))
+                .route_layer(guarded(ApiRoute::MergeSpeakers)),
+        )
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(people::delete_person_voice))
+                .route_layer(guarded(ApiRoute::ForgetVoice)),
+        )
+}
+
 fn api_routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::with_openapi(ApiDoc::openapi())
         .merge(intake_routes())
@@ -271,6 +309,7 @@ fn api_routes() -> OpenApiRouter<AppState> {
         .merge(settings_routes())
         .merge(reminder_routes())
         .merge(ask_routes())
+        .merge(people_routes())
 }
 
 /// The served router.

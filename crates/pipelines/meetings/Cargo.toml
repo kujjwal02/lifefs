@@ -18,6 +18,7 @@ lifefs-settings = { path = "../../settings" }
 lifefs-source-google-calendar = { path = "../../sources/google-calendar" }
 lifefs-source-meet = { path = "../../sources/meet" }
 lifefs-source-slack-huddle = { path = "../../sources/slack-huddle" }
+lifefs-speakers = { path = "../speakers" }
 lifefs-store = { path = "../../store" }
 schemars = { workspace = true }
 serde = { workspace = true }

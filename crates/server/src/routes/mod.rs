@@ -9,6 +9,7 @@ pub mod jobs;
 pub mod journey;
 pub mod observations;
 pub mod reminders;
+pub mod people;
 pub mod search;
 pub mod settings;
 pub mod source_switch;

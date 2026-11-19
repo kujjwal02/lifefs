@@ -123,6 +123,12 @@ impl Store {
         Ok(())
     }
 
+    /// The connection pool, for the pipeline crates that take a `PgPool` (speakers).
+    #[must_use]
+    pub const fn pool(&self) -> &PgPool {
+        &self.pool
+    }
+
     /// One `SELECT 1` round trip: whether the database answers.
     ///
     /// # Errors

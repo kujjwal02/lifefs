@@ -93,6 +93,7 @@ pub async fn serve(
         logs: config.logs.clone(),
         meetings: store.clone(),
         ask: Arc::new(crate::ask::AskService::new(meetings.clone())),
+        speaker_store: meetings.clone(),
     };
     let (stop, stopping) = watch::channel(false);
     let pipeline = MeetingPipeline::new(meetings.clone(), pipeline_version.clone());

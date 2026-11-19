@@ -13,6 +13,7 @@ use sha2::{Digest as _, Sha256};
 use crate::echo;
 use crate::fault::StepFault;
 use crate::short_call;
+use crate::speaker_labels;
 use crate::windows;
 
 pub(crate) async fn run(
@@ -51,6 +52,7 @@ pub(crate) async fn run(
         .map_err(|error| StepFault::store(&error))?;
     let merged = windows::merged_transcript(&captions, &speech_lines);
     let transcript = echo::reconciled(merged, settings).await;
+    let transcript = speaker_labels::labelled(store, meeting, transcript).await?;
     let verdict = short_call::judge(&transcript);
     let transcript_json = serde_json::to_value(&transcript)
         .map_err(|error| StepFault::needs_code_fix(format!("transcript json: {error}")))?;

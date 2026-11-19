@@ -22,7 +22,8 @@ const MAX_PAUSE_IN_LINE_S: f64 = 0.8;
 /// A speech line this long ends at the next word, so a monologue stays readable.
 const MAX_LINE_WORDS: usize = 60;
 /// The label of a remote line no caption names.
-const UNNAMED_SPEAKER: &str = "Speaker";
+/// The label of a remote line no caption speaker names. The speaker labels step replaces it.
+pub(crate) const UNNAMED_SPEAKER: &str = "Speaker";
 
 /// One speech-to-text line before its speaker is named.
 pub(super) struct SpeechLine {

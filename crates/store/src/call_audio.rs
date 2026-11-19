@@ -25,6 +25,9 @@
 //!   `Conflict`; neither queues anything, so a desktop job that resumes after a kill reruns no
 //!   transcript.
 //!
+//! A new `diarization` line queues `transcribe` by the same rule as `transcripts_complete`: it
+//! arrives later, and the merged transcript needs its speaker turns.
+//!
 //! A meeting's input revision lists Meet or huddle observations only. Audio lines are read by
 //! call at transcribe time, so the parsers of the call sources never see them.
 
@@ -50,7 +53,7 @@ const CALL_SOURCES: [SourceKind; 2] = [SourceKind::Meet, SourceKind::SlackHuddle
 /// What storing a line did to its call's transcript step.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TranscriptRerun {
-    /// The line asks for none: it is not a new `transcripts_complete` line.
+    /// The line asks for none: it is not a new `transcripts_complete` or `diarization` line.
     NotDue,
     /// No call of the key owns the capture yet. The lines join when the call opens.
     NoCall,
@@ -69,8 +72,8 @@ pub struct AudioLineWrite {
     pub rerun: TranscriptRerun,
 }
 
-/// Stores a `call-audio` observation whose body is `line`. A new `transcripts_complete` line
-/// queues the owning meeting's transcribe step again, in the same transaction and under the call
+/// Stores a `call-audio` observation whose body is `line`. A new `transcripts_complete` or
+/// `diarization` line queues the owning meeting's transcribe step again, in the same transaction and under the call
 /// book lock, so a call that ends at the same moment either has its meeting here or queues its
 /// first job after this line is stored.
 ///
@@ -85,16 +88,19 @@ pub async fn put_line(
     calls::lock(&mut transaction).await?;
     let observation = put_in(&mut transaction, new).await?;
     let rerun = match (observation, line) {
-        (ObservationWrite::Inserted(_), CallAudioLine::TranscriptsComplete { call_key, .. }) => {
-            rerun_transcript(&mut transaction, call_key, said_at(line)).await?
-        }
+        // The diarization arrives after `transcripts_complete`, so the transcript merged
+        // without speaker turns must be merged again to carry them.
+        (
+            ObservationWrite::Inserted(_),
+            CallAudioLine::TranscriptsComplete { call_key, .. }
+            | CallAudioLine::Diarization { call_key, .. },
+        ) => rerun_transcript(&mut transaction, call_key, said_at(line)).await?,
         (
             ObservationWrite::Inserted(_),
             CallAudioLine::CaptureStarted { .. }
             | CallAudioLine::CaptureEnded { .. }
             | CallAudioLine::TranscriptWindow { .. }
             | CallAudioLine::MediaFinalized { .. }
-            | CallAudioLine::Diarization { .. }
             | CallAudioLine::MediaArchived { .. }
             | CallAudioLine::MediaPurged { .. },
         )
