@@ -12,7 +12,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use crate::Capture;
-use crate::line::{self as huddle_line, Channel, HuddleLine};
+use crate::line::{self as huddle_line, Channel, HuddleEndCause, HuddleLine};
 use jiff::Timestamp;
 
 use self::buffer::LineBuffer;
@@ -350,9 +350,12 @@ impl HuddleTracker {
     }
 
     /// Adds the last overlay line and the `ended` line, and returns every line not yet taken.
-    pub(crate) fn end(mut self, ended_at: Timestamp) -> Vec<HuddleLine> {
+    pub(crate) fn end(mut self, ended_at: Timestamp, cause: HuddleEndCause) -> Vec<HuddleLine> {
         self.book.flush_overlay(&mut self.buffer);
-        self.buffer.append(HuddleLine::Ended { seen_at: ended_at });
+        self.buffer.append(HuddleLine::Ended {
+            seen_at: ended_at,
+            cause,
+        });
         self.book.trace_ended();
         self.buffer.take()
     }

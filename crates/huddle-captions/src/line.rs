@@ -36,6 +36,24 @@ impl From<Channel> for Option<String> {
     }
 }
 
+/// Why the reader stopped following a huddle. Only `WindowClosed` says the person left
+/// (decision 55); `Lost` is a drop, which the server lets rejoin.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HuddleEndCause {
+    /// The person left the huddle, or turned reading off.
+    WindowClosed,
+    /// The reader lost the huddle: Slack quit or crashed and came back without its window, or
+    /// the Accessibility permission went away and the window did not show again.
+    Lost,
+}
+
+impl HuddleEndCause {
+    const fn window_closed() -> Self {
+        Self::WindowClosed
+    }
+}
+
 /// One thing the watcher saw.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "event", rename_all = "snake_case")]
@@ -121,9 +139,12 @@ pub enum HuddleLine {
     Heartbeat {
         seen_at: Timestamp,
     },
-    /// The huddle window closed.
+    /// The reader stopped following the huddle, for `cause`.
     Ended {
         seen_at: Timestamp,
+        /// A line from a build before causes was a closed window.
+        #[serde(default = "HuddleEndCause::window_closed")]
+        cause: HuddleEndCause,
     },
 }
 
@@ -226,7 +247,7 @@ impl HuddleLine {
             | HuddleLine::RecordingStopped { seen_at }
             | HuddleLine::RecordingResumed { seen_at }
             | HuddleLine::Heartbeat { seen_at }
-            | HuddleLine::Ended { seen_at } => *seen_at,
+            | HuddleLine::Ended { seen_at, .. } => *seen_at,
         }
     }
 }

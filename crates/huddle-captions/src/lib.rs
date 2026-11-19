@@ -22,7 +22,7 @@ mod tracker;
 
 use std::path::PathBuf;
 
-pub use line::HuddleHealth;
+pub use line::{HuddleEndCause, HuddleHealth};
 pub use outbox::{Enqueued, LineOutbox, OutboxRefused, PendingUpload};
 pub use state::{BadChannelSecret, CHANNEL_SECRET_LEN, ChannelKeys, HuddleId, ReaderState};
 

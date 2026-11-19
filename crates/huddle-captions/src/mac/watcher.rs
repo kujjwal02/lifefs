@@ -6,6 +6,8 @@ use std::time::{Duration, Instant};
 
 use jiff::Timestamp;
 
+use crate::line::HuddleEndCause;
+
 use super::ax::{self, Element, SlackProcess};
 use super::huddle::Huddle;
 use super::tree;
@@ -22,14 +24,11 @@ use crate::{Capture, ChannelKeys, HuddleStart, HuddleWindow, Notice, WatchPaths,
 // than the cached caption list is read.
 const DISCOVERY_INTERVAL: Duration = Duration::from_secs(2);
 const PERMISSION_CHECK_INTERVAL: Duration = Duration::from_secs(5);
-// After a restart, Slack may still be starting. A resumed huddle that shows no window within this
-// time is over.
-const RESUME_WAIT: Duration = Duration::from_secs(60);
-
-/// A huddle from an earlier run, waiting for its window to show again.
+/// A huddle from an earlier run, or one the reader lost, waiting for its window to show again. It
+/// waits until Slack runs and gives a window list without it, never for a fixed time: after a
+/// reboot Slack can take minutes to start.
 pub(super) struct PendingResume {
     pub(super) state: ReaderState,
-    pub(super) since: Instant,
 }
 
 pub(super) struct Watcher<O, N> {
@@ -66,10 +65,7 @@ impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
             permission_checked_at: None,
             discovered_at: None,
             huddle: None,
-            resume: resume.map(|state| PendingResume {
-                state,
-                since: Instant::now(),
-            }),
+            resume: resume.map(|state| PendingResume { state }),
             draining: Vec::new(),
             has_reported_refusal: false,
         };
@@ -85,7 +81,7 @@ impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
     pub(super) fn tick(&mut self, settings: &WatchSettings) {
         self.drain_ended();
         if !settings.read_captions {
-            self.end_huddle();
+            self.end_huddle(HuddleEndCause::WindowClosed);
             return;
         }
         if !self.check_permission() {
@@ -103,13 +99,6 @@ impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
             huddle.tracker.beat(Moment::now());
         }
         self.send_lines();
-        if self
-            .resume
-            .as_ref()
-            .is_some_and(|pending| pending.since.elapsed() >= RESUME_WAIT)
-        {
-            self.discard_resume();
-        }
     }
 
     // The user can grant or revoke the permission at any time, without a relaunch.
@@ -135,8 +124,8 @@ impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
         tracing::warn!("the Accessibility permission is missing");
         ax::ask_for_trust();
         (self.notify)(Notice::PermissionMissing);
-        // Nothing can be read until the grant, so the huddle's lines so far are final.
-        self.end_huddle();
+        // Nothing can be read until the grant. The huddle waits for its window after it.
+        self.lose_huddle();
     }
 
     fn on_permission_granted(&mut self) {
@@ -146,7 +135,8 @@ impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
 
     fn discover(&mut self, settings: &WatchSettings) {
         let Some(slack) = ax::find_slack() else {
-            self.end_huddle();
+            // Slack quit, crashed or is updating: the huddle waits for Slack and its window.
+            self.lose_huddle();
             return;
         };
         let app = Element::application(slack.pid);
@@ -162,6 +152,8 @@ impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
             .iter()
             .any(|window| self.discover_window(&slack, &windows, window, settings));
         if !is_seen {
+            // Slack runs and listed its windows without the waiting huddle's: it is over.
+            self.discard_resume();
             self.handle_missing_window(&windows);
         }
     }
@@ -340,7 +332,7 @@ impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
             huddle.phase.needs_sidebar_check() && tree::is_in_huddle(windows, None, &self.profiles);
         huddle.apply(DiscoveryEvent::WindowNotFound { is_still_in_huddle });
         match huddle.phase {
-            HuddlePhase::Ended => self.end_huddle(),
+            HuddlePhase::Ended => self.end_huddle(HuddleEndCause::WindowClosed),
             HuddlePhase::WindowClosed => {
                 let moment = Moment::now();
                 huddle.last_seen_at = moment.seen_at;
