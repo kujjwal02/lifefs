@@ -13,7 +13,7 @@ import { spawnSync } from "bun";
 
 const EXTENSION_ID = "cgificjpdmkmkalgdmikmpfncgmgcflm";
 const HOST_NAME = "app.lifefs.host";
-const CALL_LIMIT_MS = 20_000;
+const CALL_LIMIT_MS = 30_000;
 
 const [runDir, hostLauncher, extensionDist, chromePath] = process.argv.slice(2);
 if (!runDir || !hostLauncher || !extensionDist || !chromePath) {
@@ -137,6 +137,8 @@ async function evaluate(sessionId: string, expression: string, isPromise = false
 const tabs = new Map<string, { targetId: string; sessionId: string }>();
 
 async function open(tab: string, code: string) {
+  // A worker that has not started yet holds no sessions.
+  const known = new Set((await book().catch(() => ({ sessions: [] }))).sessions.map((session: { session_id: string }) => session.session_id));
   const { targetId } = await send("Target.createTarget", { url: "about:blank" });
   const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
   tabs.set(tab, { targetId, sessionId });
@@ -145,12 +147,12 @@ async function open(tab: string, code: string) {
   // the blank one and holds the session's later evaluates, so polling starts after 3 s.
   void send("Page.navigate", { url: `https://meet.google.com/${code}` }, sessionId).catch(() => undefined);
   await Bun.sleep(3_000);
-  await until("the fake call page", CALL_LIMIT_MS, async () => {
-    const ready = await Promise.race([
-      evaluate(sessionId, `document.getElementById("leave") !== null`).catch(() => false),
-      Bun.sleep(2_000).then(() => false),
-    ]);
-    return ready ? true : undefined;
+  // An evaluate in a tab that has not committed the Meet document can hang for good, so the
+  // join is read from the worker: the tab's content script has opened a new session.
+  await until("the tab to open a session in the worker", CALL_LIMIT_MS, async () => {
+    const sessions: { session_id: string }[] = (await book().catch(() => ({ sessions: [] }))).sessions;
+    const fresh = sessions.find((session) => !known.has(session.session_id));
+    return fresh ? true : undefined;
   });
   return { target: targetId.slice(0, 8) };
 }
@@ -194,8 +196,12 @@ async function book() {
 
 async function tabSession(tab: string) {
   return until("the tab's session", CALL_LIMIT_MS, async () => {
-    const stored = await evaluate(tabOf(tab).sessionId, `sessionStorage.getItem("lifefs-meet-session")`).catch(() => null);
-    if (!stored) return undefined;
+    const answer = await Promise.race([
+      send("Runtime.evaluate", { expression: `sessionStorage.getItem("lifefs-meet-session")`, returnByValue: true }, tabOf(tab).sessionId).catch(() => null),
+      Bun.sleep(2_000).then(() => null),
+    ]);
+    const stored = answer?.result?.value;
+    if (typeof stored !== "string") return undefined;
     const parsed = JSON.parse(stored);
     return { session_id: parsed.session_id as string, meeting_code: parsed.meeting_code as string };
   });
