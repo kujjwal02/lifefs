@@ -5,6 +5,8 @@ use std::sync::Arc;
 use axum::{Extension, Router, middleware};
 use jiff::Timestamp;
 use lifefs_core::PipelineVersion;
+use lifefs_settings::SettingsService;
+use lifefs_store::Store;
 use utoipa::openapi::security::{HttpAuthScheme, HttpBuilder, SecurityScheme};
 use utoipa::{Modify, OpenApi};
 use utoipa_axum::router::OpenApiRouter;
@@ -14,14 +16,17 @@ use crate::access::ApiRoute;
 use crate::api_error::{ApiError, ErrorCode};
 use crate::call_port::CallStore;
 use crate::guard::guard;
-use crate::routes::{calls, health, observations, search, sources};
+use crate::job_port::JobControl;
+use crate::routes::{calls, health, jobs, journey, observations, search, settings, sources};
 use crate::store_port::ServerStore;
 
 /// What every handler shares.
 #[derive(Clone)]
 pub struct AppState {
     pub store: Arc<dyn ServerStore>,
+    pub jobs: Arc<dyn JobControl>,
     pub calls: Arc<dyn CallStore>,
+    pub settings: Arc<SettingsService<Store>>,
     /// Recorded on the meeting a call's end creates.
     pub pipeline_version: PipelineVersion,
     pub started_at: Timestamp,
@@ -61,9 +66,9 @@ impl Modify for BearerScheme {
 }
 
 // Each route sits in its own router, so its guard layer sees only its own `ApiRoute`.
-fn api_routes() -> OpenApiRouter<AppState> {
+fn intake_routes() -> OpenApiRouter<AppState> {
     let guarded = |route: ApiRoute| middleware::from_fn_with_state(route, guard);
-    OpenApiRouter::with_openapi(ApiDoc::openapi())
+    OpenApiRouter::new()
         .merge(
             OpenApiRouter::new()
                 .routes(routes!(health::health))
@@ -79,6 +84,36 @@ fn api_routes() -> OpenApiRouter<AppState> {
                 .routes(routes!(search::search))
                 .route_layer(guarded(ApiRoute::Search)),
         )
+}
+
+fn job_routes() -> OpenApiRouter<AppState> {
+    let guarded = |route: ApiRoute| middleware::from_fn_with_state(route, guard);
+    OpenApiRouter::new()
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(jobs::list_jobs))
+                .route_layer(guarded(ApiRoute::ListJobs)),
+        )
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(jobs::job_transitions))
+                .route_layer(guarded(ApiRoute::JobTransitions)),
+        )
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(jobs::retry_job))
+                .route_layer(guarded(ApiRoute::RetryJob)),
+        )
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(journey::journey))
+                .route_layer(guarded(ApiRoute::Journey)),
+        )
+}
+
+fn call_routes() -> OpenApiRouter<AppState> {
+    let guarded = |route: ApiRoute| middleware::from_fn_with_state(route, guard);
+    OpenApiRouter::new()
         .merge(
             OpenApiRouter::new()
                 .routes(routes!(calls::live_calls))
@@ -99,6 +134,16 @@ fn api_routes() -> OpenApiRouter<AppState> {
                 .routes(routes!(calls::stop_call))
                 .route_layer(guarded(ApiRoute::StopCall)),
         )
+}
+
+fn source_routes() -> OpenApiRouter<AppState> {
+    let guarded = |route: ApiRoute| middleware::from_fn_with_state(route, guard);
+    OpenApiRouter::new()
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(sources::sources_health))
+                .route_layer(guarded(ApiRoute::SourceHealth)),
+        )
         .merge(
             OpenApiRouter::new()
                 .routes(routes!(sources::source_connections))
@@ -114,6 +159,35 @@ fn api_routes() -> OpenApiRouter<AppState> {
                 .routes(routes!(sources::get_reader_state))
                 .route_layer(guarded(ApiRoute::GetReaderState)),
         )
+}
+
+fn settings_routes() -> OpenApiRouter<AppState> {
+    let guarded = |route: ApiRoute| middleware::from_fn_with_state(route, guard);
+    OpenApiRouter::new()
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(settings::get_notes))
+                .route_layer(guarded(ApiRoute::GetNotesSettings)),
+        )
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(settings::put_notes))
+                .route_layer(guarded(ApiRoute::PutNotesSettings)),
+        )
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(settings::agents_health))
+                .route_layer(guarded(ApiRoute::AgentsHealth)),
+        )
+}
+
+fn api_routes() -> OpenApiRouter<AppState> {
+    OpenApiRouter::with_openapi(ApiDoc::openapi())
+        .merge(intake_routes())
+        .merge(job_routes())
+        .merge(call_routes())
+        .merge(source_routes())
+        .merge(settings_routes())
 }
 
 /// The served router.

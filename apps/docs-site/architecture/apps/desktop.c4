@@ -20,6 +20,11 @@ model {
         description 'General: appearance, open at login, note notifications. Sources: pause per source, notes folder, file names, the summary runner.'
         summary 'General and Sources panes'
       }
+      inspector = module 'Dev inspector' {
+        technology 'React, TanStack Query'
+        description 'One window with every call and job lifecycle: the transitions of each, a jobs table, and a live stream that polls every 2 s. Retry job queues a failed job again. Copy journey puts lifefs debug journey text on the clipboard. Dump bundle writes ids, states, transitions and error kinds, with the tail of the desktop log, to a folder. It reads the server API only.'
+        summary 'Lifecycles, jobs, live stream'
+      }
       shell = module 'Shell' {
         technology 'Tauri, tauri-specta, objc2'
         description 'Tray icon and menu, windows and the Dock icon, appearance on every window, single instance, notifications whose click opens the note, the updater that refuses to install during a call.'
@@ -49,6 +54,9 @@ model {
   lifefs.check -> lifefs.desktop 'clippy, tsc, eslint' { #runtime }
   owner -> lifefs.desktop.tray 'clicks the menu bar icon' { #runtime }
   lifefs.desktop.tray -> lifefs.desktop.shell 'opens windows through' { #runtime }
+  lifefs.desktop.inspector -> lifefs.desktop.shell 'writes the debug bundle through' { #runtime }
+  lifefs.desktop.inspector -> lifefs.server 'reads calls, jobs and transitions; retries a job' { #runtime }
+  lifefs.desktop.shell -> lifefs.desktop.inspector 'opens it on a failed job' { #runtime }
   lifefs.desktop.settings-window -> lifefs.desktop.shell 'saves per-Mac settings through' { #runtime }
   lifefs.desktop.tray -> lifefs.server 'reads calls, sources and notes' { #runtime }
   lifefs.desktop.settings-window -> lifefs.server 'reads and saves the notes folder' { #runtime }
@@ -65,7 +73,7 @@ model {
 views {
   view desktop of lifefs.desktop {
     title 'Desktop app'
-    description 'The tray popover and Settings over the native shell, and what each reads from the server.'
+    description 'The tray popover, Settings and the dev inspector over the native shell, and what each reads from the server.'
     include *, lifefs.server
     autoLayout LeftRight
   }

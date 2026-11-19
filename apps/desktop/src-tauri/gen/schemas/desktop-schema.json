@@ -585,6 +585,12 @@
           "markdownDescription": "Enables the set_open_at_login command without any pre-configured scope."
         },
         {
+          "description": "Enables the write_debug_bundle command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-write-debug-bundle",
+          "markdownDescription": "Enables the write_debug_bundle command without any pre-configured scope."
+        },
+        {
           "description": "Denies the choose_notes_folder command without any pre-configured scope.",
           "type": "string",
           "const": "deny-choose-notes-folder",
@@ -685,6 +691,12 @@
           "type": "string",
           "const": "deny-set-open-at-login",
           "markdownDescription": "Denies the set_open_at_login command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the write_debug_bundle command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-write-debug-bundle",
+          "markdownDescription": "Denies the write_debug_bundle command without any pre-configured scope."
         },
         {
           "description": "This permission set configures if your\napplication can enable or disable auto\nstarting the application on boot.\n\n#### Granted Permissions\n\nIt allows all to check, enable and\ndisable the automatic start on boot.\n\n\n#### This default permission set includes:\n\n- `allow-enable`\n- `allow-disable`\n- `allow-is-enabled`",

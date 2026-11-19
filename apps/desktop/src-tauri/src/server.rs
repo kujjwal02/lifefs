@@ -2,18 +2,20 @@
 //! updater's live-call check, the note watcher, the tray menu and the outbox drainer). The
 //! webview has its own client from `@lifefs/api-client`.
 //!
-//! `GET /calls/live`, `GET /notes/recent`, `GET /sources/health` and the pause routes are not on
-//! the server yet; the handoff requests them with these shapes.
+//! The pause routes are not on the server yet. Last notes come from `GET /calls/recent`.
 
 use std::time::Duration;
 
 use jiff::Timestamp;
-use lifefs_core::{ClosedSet as _, SourceKind};
+use lifefs_core::{ClosedSet as _, JobKind, SourceKind};
 use reqwest::StatusCode;
 use serde::Deserialize;
 use url::Url;
 
 use crate::device_token::DeviceToken;
+
+mod recent_calls;
+use recent_calls::{RECENT_CALL_WINDOW, RecentCallReply};
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 const DEFAULT_BASE_URL: &str = "http://127.0.0.1:7420";
@@ -92,6 +94,14 @@ pub enum NoteState {
     TooShort,
     SummaryFailed { path: String, job_id: String },
     NoteFailed { job_id: String },
+}
+
+/// A job in `failed`, from `GET /jobs?state=failed`. The reply holds more fields; the watcher
+/// reads these.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct FailedJob {
+    pub id: i64,
+    pub kind: JobKind,
 }
 
 /// One source's connection state.
@@ -237,8 +247,27 @@ impl ServerClient {
     pub async fn recent_notes(&self, limit: u8) -> Result<Vec<RecentNote>, ServerError> {
         let request = self.request(
             reqwest::Method::GET,
-            &format!("/notes/recent?limit={limit}"),
+            &format!("/calls/recent?limit={RECENT_CALL_WINDOW}"),
         )?;
+        let calls: Vec<RecentCallReply> = Self::send(request)
+            .await?
+            .json()
+            .await
+            .map_err(ServerError::Reply)?;
+        Ok(calls
+            .into_iter()
+            .filter_map(RecentCallReply::into_note)
+            .take(usize::from(limit))
+            .collect())
+    }
+
+    /// Failed jobs, up to 200, the most recently changed first.
+    ///
+    /// # Errors
+    ///
+    /// `ServerError` when the server cannot answer.
+    pub async fn failed_jobs(&self) -> Result<Vec<FailedJob>, ServerError> {
+        let request = self.request(reqwest::Method::GET, "/jobs?state=failed&limit=200")?;
         Self::send(request)
             .await?
             .json()

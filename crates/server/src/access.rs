@@ -16,6 +16,11 @@ pub enum ApiRoute {
     Health,
     PutObservation,
     Search,
+    ListJobs,
+    JobTransitions,
+    RetryJob,
+    Journey,
+    SourceHealth,
     LiveCalls,
     RecentCalls,
     CallTransitions,
@@ -23,6 +28,9 @@ pub enum ApiRoute {
     SourceConnections,
     PutReaderState,
     GetReaderState,
+    GetNotesSettings,
+    PutNotesSettings,
+    AgentsHealth,
 }
 
 /// The desktop's tray and inspector read with its device token; agents read too.
@@ -42,13 +50,19 @@ impl ApiRoute {
         match self {
             Self::Health
             | Self::Search
+            | Self::ListJobs
+            | Self::JobTransitions
+            | Self::Journey
+            | Self::SourceHealth
             | Self::LiveCalls
             | Self::RecentCalls
             | Self::CallTransitions
             | Self::SourceConnections
-            | Self::GetReaderState => "GET",
-            Self::PutObservation | Self::PutReaderState => "PUT",
-            Self::StopCall => "POST",
+            | Self::GetReaderState
+            | Self::GetNotesSettings
+            | Self::AgentsHealth => "GET",
+            Self::PutObservation | Self::PutReaderState | Self::PutNotesSettings => "PUT",
+            Self::RetryJob | Self::StopCall => "POST",
         }
     }
 
@@ -59,12 +73,19 @@ impl ApiRoute {
             Self::Health => "/health",
             Self::PutObservation => "/observations/{source}/{external_id}",
             Self::Search => "/search",
+            Self::ListJobs => "/jobs",
+            Self::JobTransitions => "/jobs/{job_id}/transitions",
+            Self::RetryJob => "/jobs/{job_id}/retry",
+            Self::Journey => "/debug/journey/{subject}",
+            Self::SourceHealth => "/sources/health",
             Self::LiveCalls => "/calls/live",
             Self::RecentCalls => "/calls/recent",
             Self::CallTransitions => "/calls/{call_id}/transitions",
             Self::StopCall => "/calls/{call_id}/stop",
             Self::SourceConnections => "/sources",
             Self::PutReaderState | Self::GetReaderState => "/sources/{source}/reader-state",
+            Self::GetNotesSettings | Self::PutNotesSettings => "/settings/notes",
+            Self::AgentsHealth => "/agents/health",
         }
     }
 
@@ -73,14 +94,23 @@ impl ApiRoute {
     pub const fn accepts(self) -> &'static [TokenScope] {
         match self {
             Self::Health => EVERY_SCOPE,
-            Self::PutObservation | Self::StopCall | Self::PutReaderState | Self::GetReaderState => {
-                &[TokenScope::Device]
-            }
+            Self::PutObservation
+            | Self::RetryJob
+            | Self::StopCall
+            | Self::PutReaderState
+            | Self::GetReaderState
+            | Self::PutNotesSettings => &[TokenScope::Device],
             Self::Search => &[TokenScope::AgentRead],
-            Self::LiveCalls
+            Self::ListJobs
+            | Self::JobTransitions
+            | Self::Journey
+            | Self::SourceHealth
+            | Self::LiveCalls
             | Self::RecentCalls
             | Self::CallTransitions
-            | Self::SourceConnections => DEVICE_OR_READER,
+            | Self::SourceConnections
+            | Self::GetNotesSettings
+            | Self::AgentsHealth => DEVICE_OR_READER,
         }
     }
 

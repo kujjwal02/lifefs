@@ -12,6 +12,7 @@ async-trait = { workspace = true }
 axum = { workspace = true }
 clap = { workspace = true }
 jiff = { workspace = true }
+lifefs-agents = { path = "../agents" }
 lifefs-core = { path = "../core" }
 lifefs-meetings = { path = "../pipelines/meetings" }
 lifefs-settings = { path = "../settings" }

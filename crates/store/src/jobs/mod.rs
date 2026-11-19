@@ -5,6 +5,7 @@
 //! orchestration adds the next step's job after a success.
 
 mod lease;
+mod recent;
 pub(crate) mod row;
 
 use jiff::Timestamp;

@@ -9,7 +9,7 @@ use uuid::Uuid;
 use crate::jobs::{JobSummary, JobTransition, select_jobs, summary};
 use crate::{Error, Result, Store, clock};
 
-/// What to trace: a meeting, or a call by its stream key (the log stem).
+/// What to trace: a meeting or a call, by uuid, or a call by its stream key (the log stem).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum JourneySubject {
     Meeting(MeetingId),
@@ -80,7 +80,20 @@ impl Store {
     /// Returns [`Error::MeetingNotFound`] for an unknown meeting, or a stored-value error.
     pub async fn journey(&self, subject: &JourneySubject) -> Result<Journey> {
         let stream_key = match subject {
-            JourneySubject::Meeting(id) => self.meeting(*id).await?.stream_key,
+            JourneySubject::Meeting(id) => match self.meeting(*id).await {
+                Ok(meeting) => meeting.stream_key,
+                // A call id is a uuid too, and a meeting's `stream_key` holds it.
+                Err(Error::MeetingNotFound(_)) => {
+                    let call = lifefs_core::CallId::from_uuid(id.as_uuid());
+                    match self.call_transitions(call).await {
+                        Ok(_) => {}
+                        Err(Error::CallNotFound(_)) => return Err(Error::MeetingNotFound(*id)),
+                        Err(other) => return Err(other),
+                    }
+                    id.as_uuid().to_string()
+                }
+                Err(other) => return Err(other),
+            },
             JourneySubject::Call(stream_key) => stream_key.clone(),
         };
         let meetings = sqlx::query_as!(
@@ -115,9 +128,15 @@ impl Store {
             r#"SELECT source_kind, count(*) AS "count!",
                       min(observed_at) AS "first_observed_at!", max(observed_at) AS "last_observed_at!",
                       min(received_at) AS "first_received_at!", max(received_at) AS "last_received_at!"
-               FROM observations WHERE stream_key = $1
+               FROM observations
+               WHERE stream_key = $1
+                  OR (source_kind, stream_key) IN
+                     (SELECT source_kind, stream_key FROM call_sessions WHERE call_id = $2)
                GROUP BY source_kind ORDER BY source_kind"#,
             stream_key,
+            // A call id also names the capture sessions linked to it, whose observations
+            // carry the session id as their stream key.
+            stream_key.parse::<uuid::Uuid>().ok(),
         )
         .fetch_all(&self.pool)
         .await?;

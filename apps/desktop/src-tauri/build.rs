@@ -17,6 +17,7 @@ const COMMANDS: &[&str] = &[
     "open_note",
     "open_notes_folder",
     "choose_notes_folder",
+    "write_debug_bundle",
     "request_tab_stop",
     "request_huddle_stop",
     "outbox_status",

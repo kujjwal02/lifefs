@@ -3,8 +3,11 @@
 
 pub mod calls;
 pub mod health;
+pub mod jobs;
+pub mod journey;
 pub mod observations;
 pub mod search;
+pub mod settings;
 pub mod sources;
 
 use lifefs_core::{ClosedSet, SourceKind};

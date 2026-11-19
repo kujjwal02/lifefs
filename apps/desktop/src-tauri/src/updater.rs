@@ -224,7 +224,7 @@ pub fn install_from_menu(app: &AppHandle) {
             let alert = NoteAlert {
                 title: "Update waits for the call".to_owned(),
                 body: "lifefs installs the update after the live call ends.".to_owned(),
-                meeting_id: crate::notifications::UPDATE_ALERT_ID.to_owned(),
+                click_target: crate::notifications::UPDATE_ALERT_ID.to_owned(),
             };
             notifications::send(&app, alert).await.ok();
             return;
