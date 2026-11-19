@@ -4,8 +4,8 @@
 //
 // A session is one call in one tab. Its events carry seq = the content script's event number n,
 // so seq runs 1, 2, 3 ... per session and survives a worker restart. An event the worker makes
-// itself (a call_ended) takes the next seq, and the session is ended from then on: any later
-// event of it is dropped, so no seq is ever used twice.
+// itself (a call_ended) takes the next seq, and the session is ended from then on: a later tab
+// event with a new `n` is queued after that end at the next seq, so no seq is ever used twice.
 import { CLOSE_ORDER_WINDOW_MS, RESUME_WINDOW_MS } from "../shared/names";
 import type { TabToWorker } from "../shared/tab-messages";
 import {
@@ -60,16 +60,26 @@ function onEvent(
   const sessionId = message.session_id;
   const stored: Effect = { kind: "stored", tabId, sessionId, n: message.n };
   const known = outcome.book.sessions[sessionId];
-  if (known && known.lastSeq >= message.n) {
-    outcome.effects.push(stored);
+  if (known?.phase === "ended") {
+    if (known.lastTabN >= message.n) {
+      outcome.effects.push(stored);
+      return;
+    }
+    // Kept events of a session the worker already ended (a reload after the resume window) are
+    // sent as late lines after the worker's own end. The server rejoins them to the call, settles
+    // the end with them or files them, by their capture time.
+    const seq = known.lastSeq + 1;
+    outcome.book = withSession(outcome.book, sessionId, {
+      ...known,
+      lastSeq: seq,
+      lastTabN: message.n,
+    });
+    queueEvent(outcome, sessionId, seq, message.event);
+    outcome.effects.push(stored, { kind: "session_ended", tabId, sessionId });
     return;
   }
-  if (known?.phase === "ended") {
-    // Kept events of a session the worker already ended (a reload after the resume window) are
-    // sent as late lines. The server rejoins them to the call or files them.
-    outcome.book = withSession(outcome.book, sessionId, { ...known, lastSeq: message.n });
-    queueEvent(outcome, sessionId, message.n, message.event);
-    outcome.effects.push(stored, { kind: "session_ended", tabId, sessionId });
+  if (known && known.lastSeq >= message.n) {
+    outcome.effects.push(stored);
     return;
   }
   const expectedSeq = (known?.lastSeq ?? 0) + 1;
@@ -81,7 +91,12 @@ function onEvent(
   if (known?.phase !== "attached" || known.tabId !== tabId)
     attachTab(outcome, tabId, sessionId, nowMs);
   if (event.kind === "call_ended") {
-    const ended: Session = { phase: "ended", lastSeq: message.n, endedAtMs: nowMs };
+    const ended: Session = {
+      phase: "ended",
+      lastSeq: message.n,
+      lastTabN: message.n,
+      endedAtMs: nowMs,
+    };
     outcome.book = pruneEnded(withSession(outcome.book, sessionId, ended));
     outcome.effects.push({ kind: "set_discardable", tabId, isDiscardable: true });
   } else {

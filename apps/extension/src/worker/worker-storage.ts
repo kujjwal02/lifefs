@@ -49,7 +49,15 @@ const sessionSchema = z.discriminatedUnion("phase", [
     // A book stored before the title was tracked owes it, which a duplicate title costs nothing.
     title: z.enum(["owed", "delivered"]).default("owed"),
   }),
-  z.object({ phase: z.literal("ended"), lastSeq: z.number(), endedAtMs: z.number() }),
+  z
+    .object({
+      phase: z.literal("ended"),
+      lastSeq: z.number(),
+      // A book stored before tab numbers were kept apart: its `lastSeq` is the safe floor.
+      lastTabN: z.number().optional(),
+      endedAtMs: z.number(),
+    })
+    .transform(({ lastTabN, ...ended }) => ({ ...ended, lastTabN: lastTabN ?? ended.lastSeq })),
 ]);
 
 const bookSchema = z.object({ sessions: z.record(z.string(), sessionSchema) });

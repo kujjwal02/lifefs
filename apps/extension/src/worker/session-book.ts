@@ -44,7 +44,15 @@ export type Session =
       readonly stopRequestId: number;
       readonly title: TitleDelivery;
     }
-  | { readonly phase: "ended"; readonly lastSeq: number; readonly endedAtMs: number };
+  | {
+      readonly phase: "ended";
+      /** The newest seq queued for the session, the worker's own end included. */
+      readonly lastSeq: number;
+      /** The newest event number `n` the tab sent. Kept apart from `lastSeq`, because a worker end
+       * takes a seq the tab never numbered, and a kept tab event with that `n` is still new. */
+      readonly lastTabN: number;
+      readonly endedAtMs: number;
+    };
 
 export interface SessionBook {
   readonly sessions: Readonly<Record<string, Session>>;
@@ -146,7 +154,8 @@ export function pruneEnded(book: SessionBook): SessionBook {
   return { sessions: Object.fromEntries(kept) };
 }
 
-/** Ends a session the worker tracks, with a call_ended of its own at the next seq. */
+/** Ends a session the worker tracks, with a call_ended of its own at the next seq. Tab events
+ * that arrive later take the seqs after it (`onEvent`), so no seq is used twice. */
 export function endSession(
   outcome: Outcome,
   sessionId: string,
@@ -159,7 +168,12 @@ export function endSession(
   if (session.phase === "attached") {
     outcome.effects.push({ kind: "set_discardable", tabId: session.tabId, isDiscardable: true });
   }
-  const ended: Session = { phase: "ended", lastSeq: seq, endedAtMs: atMs };
+  const ended: Session = {
+    phase: "ended",
+    lastSeq: seq,
+    lastTabN: session.lastSeq,
+    endedAtMs: atMs,
+  };
   outcome.book = pruneEnded(withSession(outcome.book, sessionId, ended));
   queueEvent(outcome, sessionId, seq, callEnded(atMs, reason));
 }
