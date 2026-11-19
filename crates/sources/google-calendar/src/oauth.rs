@@ -68,7 +68,7 @@ impl OAuthClient {
 
     /// A fresh access token. Never opens a browser: a refused refresh token is
     /// [`SourceError::NeedsAuth`].
-    pub(crate) async fn access_token(
+    pub async fn access_token(
         &self,
         refresh_token: &RefreshToken,
     ) -> Result<AccessToken, SourceError> {
