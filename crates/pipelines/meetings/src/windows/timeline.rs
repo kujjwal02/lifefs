@@ -193,7 +193,11 @@ fn call_time(captions: &Transcript, call_s: f64) -> Timestamp {
 
 /// A name per line, `None` for a mic line or a remote line nothing names: the caption speaker
 /// whose lines overlap the line most, else the sole other attendee.
-fn speaker_names(captions: &Transcript, my_label: &str, lines: &[SpeechLine]) -> Vec<Option<String>> {
+fn speaker_names(
+    captions: &Transcript,
+    my_label: &str,
+    lines: &[SpeechLine],
+) -> Vec<Option<String>> {
     let self_names: Vec<&str> = captions
         .attendees
         .iter()

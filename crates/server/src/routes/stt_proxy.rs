@@ -160,15 +160,16 @@ async fn deepgram_authorization(app: &AppState) -> Result<reqwest::header::Heade
                 format!("The {KEY_SECRET_NAME} secret is not set, so Deepgram cannot be called."),
             )
         })?;
-    let mut authorization =
-        reqwest::header::HeaderValue::from_str(&format!("Token {}", key.expose())).map_err(
-            |_invalid| {
-                ApiError::new(
-                    ErrorCode::Conflict,
-                    format!("The {KEY_SECRET_NAME} secret has a character an HTTP header cannot carry."),
-                )
-            },
-        )?;
+    let mut authorization = reqwest::header::HeaderValue::from_str(&format!(
+        "Token {}",
+        key.expose()
+    ))
+    .map_err(|_invalid| {
+        ApiError::new(
+            ErrorCode::Conflict,
+            format!("The {KEY_SECRET_NAME} secret has a character an HTTP header cannot carry."),
+        )
+    })?;
     // Kept out of reqwest's debug output and any HTTP/2 header table.
     authorization.set_sensitive(true);
     Ok(authorization)
