@@ -6,7 +6,13 @@ import { z } from "zod";
 const timestamp = z.iso.datetime({ offset: true });
 
 /** The sources lifefs reads, as `SourceKind` serialises them (kebab-case). */
-export const sourceKind = z.enum(["meet", "slack-huddle", "google-calendar", "mc-legacy"]);
+export const sourceKind = z.enum([
+  "meet",
+  "slack-huddle",
+  "google-calendar",
+  "mc-legacy",
+  "call-audio",
+]);
 export type SourceKind = z.infer<typeof sourceKind>;
 
 /** Where a live call is: the server's `CallStatus` without `ended`. */
