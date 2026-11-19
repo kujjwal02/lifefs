@@ -1,0 +1,107 @@
+//! The lifecycle of one desktop job. `lifefs_core::job` models leases, input revisions and
+//! pipeline deploys of a multi-worker server queue; one host process on one SQLite file has none
+//! of those, so the desktop job is this smaller enum.
+
+use jiff::Timestamp;
+use serde::{Deserialize, Serialize};
+
+/// The wait before the first retry. Each later retry doubles it, up to `MAX_RETRY_WAIT_S`.
+const FIRST_RETRY_WAIT_S: i64 = 30;
+const MAX_RETRY_WAIT_S: i64 = 600;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum DesktopJob {
+    /// Due now.
+    Queued,
+    /// The host runs it. A host that died left it here; the next host queues it again.
+    Running { attempt: u32 },
+    /// A failure that may pass, such as no network. Due again at `due_at`.
+    WaitingRetry { attempt: u32, due_at: Timestamp },
+    /// Every line is in the outbox.
+    Done,
+    /// A failure that a retry repeats.
+    Failed { failure: JobFailure },
+}
+
+/// Why a job failed for good.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum JobFailure {
+    /// The provider refused the token, the account or the request.
+    Refused,
+    /// The call folder, its stems or a reply could not be read.
+    Local,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DesktopJobEvent {
+    /// The host took the job.
+    Claimed,
+    /// A host started and found the job running under a host that is gone.
+    HostRestarted,
+    RunSucceeded,
+    /// The run failed in a way that may pass.
+    RunFailedPassing { at: Timestamp },
+    RunFailedForGood { failure: JobFailure },
+    /// The retry wait is over.
+    RetryDue,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("a desktop job in {from:?} cannot take {event:?}")]
+pub struct InvalidJobStep {
+    pub from: DesktopJob,
+    pub event: DesktopJobEvent,
+}
+
+/// The job's next state. Pure: the caller stores the state it returns.
+///
+/// # Errors
+///
+/// Returns `InvalidJobStep` when `event` cannot happen in `current`.
+pub fn step(current: &DesktopJob, event: DesktopJobEvent) -> Result<DesktopJob, InvalidJobStep> {
+    let invalid = || InvalidJobStep {
+        from: current.clone(),
+        event,
+    };
+    match (current, event) {
+        (DesktopJob::Queued, DesktopJobEvent::Claimed) => Ok(DesktopJob::Running { attempt: 1 }),
+        (DesktopJob::WaitingRetry { attempt, .. }, DesktopJobEvent::RetryDue) => {
+            Ok(DesktopJob::Running {
+                attempt: attempt.saturating_add(1),
+            })
+        }
+        (DesktopJob::Running { .. }, DesktopJobEvent::HostRestarted) => Ok(DesktopJob::Queued),
+        (DesktopJob::Running { .. }, DesktopJobEvent::RunSucceeded) => Ok(DesktopJob::Done),
+        (DesktopJob::Running { attempt }, DesktopJobEvent::RunFailedPassing { at }) => {
+            let doublings = attempt.saturating_sub(1).min(16);
+            let wait_s = FIRST_RETRY_WAIT_S
+                .saturating_mul(1_i64 << doublings)
+                .min(MAX_RETRY_WAIT_S);
+            let due_at = at
+                .checked_add(jiff::SignedDuration::from_secs(wait_s))
+                .unwrap_or(at);
+            Ok(DesktopJob::WaitingRetry {
+                attempt: *attempt,
+                due_at,
+            })
+        }
+        (DesktopJob::Running { .. }, DesktopJobEvent::RunFailedForGood { failure }) => {
+            Ok(DesktopJob::Failed { failure })
+        }
+        (
+            DesktopJob::Queued
+            | DesktopJob::Running { .. }
+            | DesktopJob::WaitingRetry { .. }
+            | DesktopJob::Done
+            | DesktopJob::Failed { .. },
+            DesktopJobEvent::Claimed
+            | DesktopJobEvent::HostRestarted
+            | DesktopJobEvent::RunSucceeded
+            | DesktopJobEvent::RunFailedPassing { .. }
+            | DesktopJobEvent::RunFailedForGood { .. }
+            | DesktopJobEvent::RetryDue,
+        ) => Err(invalid()),
+    }
+}

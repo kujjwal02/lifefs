@@ -1,0 +1,114 @@
+//! `lifefs-jobs`: the desktop job host. The app spawns it and restarts it when it exits. It runs
+//! the queue's jobs one at a time, oldest first.
+
+use std::path::PathBuf;
+use std::process::ExitCode;
+use std::time::Duration;
+
+use clap::Parser;
+use jiff::Timestamp;
+use lifefs_desktop_jobs::{
+    ClaimedJob, DesktopJobError, DesktopJobEvent, DesktopJobQueue, JobFailure, SpeechEngines,
+    run_call_media,
+};
+use lifefs_outbox::Outbox;
+use lifefs_stt::FailureClass;
+
+/// How long the host waits before it looks at an empty queue again.
+const IDLE_POLL: Duration = Duration::from_secs(2);
+
+#[derive(Parser)]
+#[command(name = "lifefs-jobs", about = "Runs the desktop job queue")]
+struct Arguments {
+    /// The job queue's SQLite file.
+    #[arg(long)]
+    queue: PathBuf,
+    /// The outbox's SQLite file.
+    #[arg(long)]
+    outbox: PathBuf,
+    /// The folder the speech model is installed in.
+    #[arg(long)]
+    models: PathBuf,
+    /// The lifefs server's base URL.
+    #[arg(long)]
+    server: String,
+    /// A file that holds the device token.
+    #[arg(long)]
+    device_token_file: PathBuf,
+}
+
+fn main() -> ExitCode {
+    let arguments = Arguments::parse();
+    match host(&arguments) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            tracing::error!(exception.message = %error, "the job host stopped");
+            eprintln!("lifefs-jobs: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn host(arguments: &Arguments) -> Result<(), DesktopJobError> {
+    let queue = DesktopJobQueue::open(&arguments.queue)?;
+    let outbox = Outbox::open(&arguments.outbox)?;
+    let engines = SpeechEngines::load(
+        &arguments.models,
+        &arguments.server,
+        &arguments.device_token_file,
+    )?;
+    queue.requeue_interrupted()?;
+    loop {
+        let Some(job) = queue.claim_due(Timestamp::now())? else {
+            std::thread::sleep(IDLE_POLL);
+            continue;
+        };
+        let event = run_event(&job, &engines, &outbox);
+        queue.apply(job.job_id, event)?;
+    }
+}
+
+fn run_event(job: &ClaimedJob, engines: &SpeechEngines, outbox: &Outbox) -> DesktopJobEvent {
+    match run_call_media(job, engines, outbox) {
+        Ok(_window_count) => {
+            tracing::info!("call media job done");
+            DesktopJobEvent::RunSucceeded
+        }
+        Err(error) => {
+            tracing::warn!(exception.message = %error, "call media job failed");
+            failure_event(&error)
+        }
+    }
+}
+
+/// Whether the job is tried again after `error`.
+fn failure_event(error: &DesktopJobError) -> DesktopJobEvent {
+    let passing = DesktopJobEvent::RunFailedPassing {
+        at: Timestamp::now(),
+    };
+    let local = DesktopJobEvent::RunFailedForGood {
+        failure: JobFailure::Local,
+    };
+    match error {
+        DesktopJobError::Speech(speech_error) => match speech_error.class() {
+            FailureClass::Passing => passing,
+            FailureClass::Refused => DesktopJobEvent::RunFailedForGood {
+                failure: JobFailure::Refused,
+            },
+            FailureClass::Local => local,
+        },
+        // Another process held the database lock longer than the busy timeout.
+        DesktopJobError::Queue(_) | DesktopJobError::Outbox(_) => passing,
+        DesktopJobError::CreateFolder { .. }
+        | DesktopJobError::UnreadableState { .. }
+        | DesktopJobError::FolderNotUtf8 { .. }
+        | DesktopJobError::UnreadableCallKey { .. }
+        | DesktopJobError::InvalidStep(_)
+        | DesktopJobError::Stems(_)
+        | DesktopJobError::ReadFile { .. }
+        | DesktopJobError::WriteFile { .. }
+        | DesktopJobError::LoadModel { .. }
+        | DesktopJobError::LineJson(_)
+        | DesktopJobError::ServerUrl { .. } => local,
+    }
+}
