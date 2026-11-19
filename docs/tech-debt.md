@@ -408,7 +408,6 @@ are not published.
 | Note corrections | Check `meeting_deletions` inside `correct_note` and the revision reads, under the advisory lock | MCP `edit_note` calls the store directly and can edit a deleted meeting's note | Review media-library-video B1 |
 | Meeting library | Add `AND invited.name IS NOT NULL` to the `invited_names` array | A JSON `null` element fails the `Vec<String>` decode and the whole page returns an error | Review media-library-video B3 |
 | Meeting library | Run the page query and the count query in one transaction, or use `count(*) OVER ()` | `total_count` can differ from the page by one under a write | Review media-library-video B6 |
-<<<<<<< HEAD
 | Video capture | Request Screen Recording permission at first use and show a denial in the tray | A denied permission gives an audio-only call with no sign | Review video V2 |
 | Video capture | Restart video after a fatal video error and tell the user | Video stays off until the next audio segment | Review video V6 |
 | Video capture | Send `Stop` once on pause and stop | The helper logs a false ERROR on every pause and stop | Review video V9 |
@@ -422,14 +421,12 @@ are not published.
 | Meeting library | Review the CLI meeting commands, `routes/search.rs`, the projector's folder scan and the main window's use of write routes | No review has read them | Review backup-library, not read |
 | Migrations | Run `create extension if not exists vector` in `lifefs_live` as the Postgres superuser before the first phase 4 migration, if the live role is not a superuser | `vector` is an untrusted extension; the live role's rights are unchecked | Handoff migrate |
 | Migrations | Run each phase 4 query with real binds | 76 queries passed `PREPARE` against the migrated schema; Rust bind and decode types are unchecked | Handoff migrate |
-=======
 | Forget a voice | Erase the desktop copies on a forget: the sent `call-audio` row in the outbox SQLite file (rows stay after `sent`) and `diarization.json` in the call folder. Needs a server-to-desktop redaction request | Both keep every speaker's vector on the Mac after `DELETE /people/{id}/voice`. No media is deleted | Decision 58, review speakers S7 |
 | Forget a voice | Refuse or strip a vector that comes back for a redacted `(call, speaker)`: check `observation_voice_redactions` at diarization intake | A resend of the first line is a conflict and is not applied. A new diarization line for the call under another external id would store the vectors again | Decision 58 |
 | Forget a voice | State what a forget does to backups and to Postgres dead rows | `pg_dump` backups taken before the forget, WAL, and dead tuples until vacuum still hold the vectors | Decision 58, review speakers S7 |
 | Forget a voice | Match speakers across several diarization lines of one call by voice, not by number | The redaction erases the person's speaker numbers in every diarization line the call owns; a line that numbers speakers differently can lose another speaker's vector or keep the person's | Decision 58 |
 | Forget a voice | A call row that no longer exists cannot be mapped to its lines | `redact_voice_vectors` skips the pair; `voice_enrollments.call_id` has no foreign key (S20) | Decision 58 |
 | People routes | Split `crates/server/src/routes/people.rs` | The file is over the 400-line cap | p4/forget-voice |
->>>>>>> p4/forget-voice
 | Forget a voice | Erase the person's vectors from the Mac outbox row and the call folder's `diarization.json`, and state the backup retention | A forget redacts the server's observations only; the Mac copies and old backups still hold the vectors | Handoff forget-voice |
 | Forget a voice | Run the redaction query against a database, and apply its migration | The redaction compiled but has never run | Handoff forget-voice |
 | People routes | Split `crates/server/src/routes/people.rs` under the 400 line cap | The file is 464 lines | Handoff forget-voice |
