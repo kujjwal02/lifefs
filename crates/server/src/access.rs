@@ -35,6 +35,7 @@ pub enum ApiRoute {
     PauseSource,
     ResumeSource,
     SttDeepgram,
+    DriveToken,
 }
 
 /// The desktop's tray and inspector read with its device token; agents read too.
@@ -71,7 +72,8 @@ impl ApiRoute {
             | Self::StopCall
             | Self::PauseSource
             | Self::ResumeSource
-            | Self::SttDeepgram => "POST",
+            | Self::SttDeepgram
+            | Self::DriveToken => "POST",
         }
     }
 
@@ -99,6 +101,7 @@ impl ApiRoute {
             Self::PauseSource => "/sources/{source}/pause",
             Self::ResumeSource => "/sources/{source}/resume",
             Self::SttDeepgram => "/stt/deepgram",
+            Self::DriveToken => "/google/drive/token",
         }
     }
 
@@ -117,6 +120,8 @@ impl ApiRoute {
             | Self::ResumeSource
             // The server's Deepgram key pays for it: the owner's device only.
             | Self::SttDeepgram
+            // A Google token that writes to the owner's Drive: the owner's device only.
+            | Self::DriveToken
             // Server log lines: the owner's device and admin, never an agent.
             | Self::DebugBundle => &[TokenScope::Device],
             Self::Search => &[TokenScope::AgentRead],

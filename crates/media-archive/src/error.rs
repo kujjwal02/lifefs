@@ -10,6 +10,10 @@ pub enum DriveError {
     Network { message: String },
     #[error("the Google account needs to sign in again with Drive access")]
     SignInAgain,
+    /// The client holds a short-lived access token and no refresh token. The caller gets a new
+    /// token and runs again; files Drive already holds are not sent twice.
+    #[error("the Google Drive access token ran out")]
+    AccessTokenExpired,
     #[error("the Google Drive is full")]
     QuotaExceeded,
     #[error("Google Drive has no {what}")]
@@ -25,7 +29,7 @@ impl DriveError {
     #[must_use]
     pub fn is_retryable(&self) -> bool {
         match self {
-            Self::Network { .. } => true,
+            Self::Network { .. } | Self::AccessTokenExpired => true,
             Self::SignInAgain
             | Self::QuotaExceeded
             | Self::NotFound { .. }

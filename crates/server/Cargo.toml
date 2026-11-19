@@ -14,6 +14,7 @@ clap = { workspace = true }
 jiff = { workspace = true }
 lifefs-agents = { path = "../agents" }
 lifefs-core = { path = "../core" }
+lifefs-media-archive = { path = "../media-archive" }
 lifefs-meetings = { path = "../pipelines/meetings" }
 lifefs-settings = { path = "../settings" }
 lifefs-source-google-calendar = { path = "../sources/google-calendar" }
