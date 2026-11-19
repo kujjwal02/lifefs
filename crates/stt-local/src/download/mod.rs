@@ -3,20 +3,24 @@
 use crate::{
     catalogue::{Model, ModelCatalogue, ModelId},
     extract::{extract, private_dir, verify},
-    install_state::{
-        InstallEvent, InstallFailure, InstallStepError, ModelInstall, read_state, step, write_state,
-    },
+    install_state::{InstallEvent, InstallFailure, InstallStepError, ModelInstall, read_state},
 };
 use futures::StreamExt;
 use std::{
-    fs::{self, File, OpenOptions},
-    os::unix::fs::OpenOptionsExt,
+    fs,
     path::{Component, Path, PathBuf},
     sync::{Arc, Mutex},
     time::Duration,
 };
 use tokio::io::AsyncWriteExt;
 use tokio_util::sync::CancellationToken;
+
+mod install_tracker;
+mod model_folder;
+
+use install_tracker::{InstallTracker, TrackedStates};
+pub(crate) use model_folder::{installed_folder, is_install_running};
+use model_folder::{lock_model, open_partial, publish, resumable};
 
 /// A downloading state reaches the state file each time this many more bytes arrived.
 const STATE_FILE_STEP_BYTES: u64 = 8 * 1024 * 1024;
@@ -312,14 +316,7 @@ impl Installer {
             return Err(InstallError::Network);
         }
         let mut received = if append { offset } else { 0 };
-        let file = OpenOptions::new()
-            .write(true)
-            .create(true)
-            .append(append)
-            .truncate(!append)
-            .mode(0o600)
-            .open(partial)?;
-        let mut output = tokio::fs::File::from_std(file);
+        let mut output = tokio::fs::File::from_std(open_partial(partial, append)?);
         let mut stream = response.bytes_stream();
         loop {
             let next = tokio::select! {
@@ -346,139 +343,4 @@ impl Installer {
         }
         Ok(())
     }
-}
-
-/// The one writer of a model's state: it steps the lifecycle, saves it and tells the caller.
-struct InstallTracker {
-    dir: PathBuf,
-    id: ModelId,
-    states: Mutex<TrackedStates>,
-    progress: InstallProgress,
-}
-
-struct TrackedStates {
-    current: ModelInstall,
-    /// The received byte count of the last `Downloading` state written to the state file.
-    persisted_bytes: u64,
-}
-
-impl InstallTracker {
-    fn apply(&self, event: InstallEvent) -> Result<(), InstallError> {
-        let next = {
-            let mut states = self.states.lock().map_err(|_| InstallError::Task)?;
-            let next = step(&states.current, &event)?;
-            let is_due = match next {
-                ModelInstall::Downloading { received_bytes, .. } => {
-                    received_bytes == 0
-                        || received_bytes.saturating_sub(states.persisted_bytes)
-                            >= STATE_FILE_STEP_BYTES
-                }
-                ModelInstall::NotInstalled
-                | ModelInstall::Verifying
-                | ModelInstall::Installed
-                | ModelInstall::Failed { .. }
-                | ModelInstall::Cancelled => true,
-            };
-            if is_due {
-                write_state(&self.dir, self.id, next)?;
-                if let ModelInstall::Downloading { received_bytes, .. } = next {
-                    states.persisted_bytes = received_bytes;
-                }
-            }
-            states.current = next;
-            next
-        };
-        (self.progress)(next);
-        Ok(())
-    }
-}
-
-/// Accept a resumable partial download, or remove one longer than its expected size.
-fn resumable(partial: &Path, size: u64) -> Result<(), InstallError> {
-    if let Ok(meta) = fs::symlink_metadata(partial) {
-        if !meta.is_file() || meta.file_type().is_symlink() {
-            return Err(InstallError::UnsafePath);
-        }
-        if meta.len() > size {
-            fs::remove_file(partial)?;
-        }
-    }
-    Ok(())
-}
-
-/// Move a complete staging folder into place; never replaces an installed model.
-fn publish(root: &Path, stage: &Path, model: &Model) -> Result<PathBuf, InstallError> {
-    let destination = root.join(safe_relative(model.id.as_str())?);
-    if destination.exists() {
-        return Err(InstallError::Busy);
-    }
-    fs::rename(stage, &destination)?;
-    File::open(root)?.sync_all()?;
-    Ok(destination)
-}
-
-fn lock_path(root: &Path, id: ModelId) -> PathBuf {
-    root.join(format!(".{}.lock", id.as_str()))
-}
-
-fn lock_model(root: &Path, id: ModelId) -> Result<File, InstallError> {
-    let path = lock_path(root, id);
-    if fs::symlink_metadata(&path).is_ok_and(|m| !m.is_file() || m.file_type().is_symlink()) {
-        return Err(InstallError::UnsafePath);
-    }
-    let file = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .mode(0o600)
-        .open(path)?;
-    fs2::FileExt::try_lock_exclusive(&file).map_err(|_| InstallError::Busy)?;
-    Ok(file)
-}
-
-/// Whether some process holds the install lock of `id` now. Creates nothing.
-pub(crate) fn is_install_running(root: &Path, id: ModelId) -> bool {
-    let path = lock_path(root, id);
-    if !fs::symlink_metadata(&path).is_ok_and(|m| m.is_file()) {
-        return false;
-    }
-    let Ok(file) = OpenOptions::new().read(true).open(path) else {
-        return false;
-    };
-    // A lock taken here is released when `file` drops at the end of this function.
-    fs2::FileExt::try_lock_exclusive(&file).is_err()
-}
-
-/// The validated folder of an installed model, or `None`. Symlinks are never installations.
-pub(crate) fn installed_folder(
-    root: &Path,
-    model: &Model,
-) -> Result<Option<PathBuf>, InstallError> {
-    let destination = root.join(safe_relative(model.id.as_str())?);
-    let metadata = match fs::symlink_metadata(&destination) {
-        Ok(metadata) => metadata,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(error.into()),
-    };
-    if !metadata.is_dir() || metadata.file_type().is_symlink() {
-        return Err(InstallError::UnsafePath);
-    }
-    let canonical = destination.canonicalize()?;
-    if !canonical.starts_with(root.canonicalize()?) {
-        return Err(InstallError::UnsafePath);
-    }
-    for expected in &model.files {
-        let file = destination.join(safe_relative(expected)?);
-        let Ok(metadata) = fs::symlink_metadata(&file) else {
-            return Ok(None);
-        };
-        if !metadata.is_file()
-            || metadata.len() == 0
-            || !file.canonicalize()?.starts_with(&canonical)
-        {
-            return Ok(None);
-        }
-    }
-    Ok(Some(destination))
 }

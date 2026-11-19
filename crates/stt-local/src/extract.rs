@@ -80,62 +80,72 @@ pub(crate) fn extract(
             copy_cancelled(&mut File::open(archive)?, &mut output, cancel)?;
             output.sync_all()?;
         }
-        Artifact::TarBz2 { root } => {
-            safe_relative(root)?;
-            let mut tar = tar::Archive::new(BzDecoder::new(File::open(archive)?));
-            let mut total = 0u64;
-            let mut seen = HashSet::new();
-            for (index, entry) in tar.entries()?.enumerate() {
-                check_cancel(cancel)?;
-                if index >= 4096 {
-                    return Err(InstallError::ArchiveLimit);
-                }
-                let mut entry = entry?;
-                let raw_path = entry.path()?.into_owned();
-                // Official sherpa archives may spell their single root as ./root/.
-                let path = raw_path
-                    .strip_prefix(".")
-                    .unwrap_or(&raw_path)
-                    .to_path_buf();
-                let name = path.to_str().ok_or(InstallError::UnsafePath)?;
-                safe_relative(name)?;
-                if !seen.insert(name.trim_end_matches('/').to_lowercase()) {
-                    return Err(InstallError::UnsafePath);
-                }
-                let relative = path
-                    .strip_prefix(root)
-                    .map_err(|_| InstallError::UnsafePath)?;
-                let kind = entry.header().entry_type();
-                if !(kind.is_file() || kind.is_dir()) {
-                    return Err(InstallError::UnsafePath);
-                }
-                if relative.as_os_str().is_empty() {
-                    if !kind.is_dir() {
-                        return Err(InstallError::UnsafePath);
-                    }
-                    continue;
-                }
-                let destination = stage.join(relative);
-                if kind.is_dir() {
-                    private_dir(&destination)?;
-                    continue;
-                }
-                total = total
-                    .checked_add(entry.size())
-                    .ok_or(InstallError::ArchiveLimit)?;
-                if total > model.size.saturating_mul(4) {
-                    return Err(InstallError::ArchiveLimit);
-                }
-                if let Some(parent) = destination.parent() {
-                    private_dir(parent)?;
-                }
-                let mut output = private_file(&destination)?;
-                copy_cancelled(&mut entry, &mut output, cancel)?;
-                output.sync_all()?;
-            }
-        }
+        Artifact::TarBz2 { root } => extract_tar_bz2(archive, stage, root, model, cancel)?,
     }
     settle(stage, model, cancel)
+}
+
+/// Unpacks the archive's files under its single `root` folder into `stage`.
+fn extract_tar_bz2(
+    archive: &Path,
+    stage: &Path,
+    root: &str,
+    model: &Model,
+    cancel: &CancellationToken,
+) -> Result<(), InstallError> {
+    safe_relative(root)?;
+    let mut tar = tar::Archive::new(BzDecoder::new(File::open(archive)?));
+    let mut total = 0u64;
+    let mut seen = HashSet::new();
+    for (index, entry) in tar.entries()?.enumerate() {
+        check_cancel(cancel)?;
+        if index >= 4096 {
+            return Err(InstallError::ArchiveLimit);
+        }
+        let mut entry = entry?;
+        let raw_path = entry.path()?.into_owned();
+        // Official sherpa archives may spell their single root as ./root/.
+        let path = raw_path
+            .strip_prefix(".")
+            .unwrap_or(&raw_path)
+            .to_path_buf();
+        let name = path.to_str().ok_or(InstallError::UnsafePath)?;
+        safe_relative(name)?;
+        if !seen.insert(name.trim_end_matches('/').to_lowercase()) {
+            return Err(InstallError::UnsafePath);
+        }
+        let relative = path
+            .strip_prefix(root)
+            .map_err(|_| InstallError::UnsafePath)?;
+        let kind = entry.header().entry_type();
+        if !(kind.is_file() || kind.is_dir()) {
+            return Err(InstallError::UnsafePath);
+        }
+        if relative.as_os_str().is_empty() {
+            if !kind.is_dir() {
+                return Err(InstallError::UnsafePath);
+            }
+            continue;
+        }
+        let destination = stage.join(relative);
+        if kind.is_dir() {
+            private_dir(&destination)?;
+            continue;
+        }
+        total = total
+            .checked_add(entry.size())
+            .ok_or(InstallError::ArchiveLimit)?;
+        if total > model.size.saturating_mul(4) {
+            return Err(InstallError::ArchiveLimit);
+        }
+        if let Some(parent) = destination.parent() {
+            private_dir(parent)?;
+        }
+        let mut output = private_file(&destination)?;
+        copy_cancelled(&mut entry, &mut output, cancel)?;
+        output.sync_all()?;
+    }
+    Ok(())
 }
 
 /// Check that every required file is in a staging folder, then flush the folder.

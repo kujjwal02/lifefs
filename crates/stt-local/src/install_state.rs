@@ -78,84 +78,85 @@ pub fn step(
     current: &ModelInstall,
     event: &InstallEvent,
 ) -> Result<ModelInstall, InstallStepError> {
-    let refused = || InstallStepError {
-        current: *current,
-        event: *event,
-    };
-    match (event, current) {
+    let next = match event {
         // A start also follows `Downloading` and `Verifying`: a killed run leaves them behind,
         // and the installer holds the model's lock before it starts.
-        (
-            InstallEvent::Started { total_bytes },
-            ModelInstall::NotInstalled
-            | ModelInstall::Downloading { .. }
-            | ModelInstall::Verifying
-            | ModelInstall::Failed { .. }
-            | ModelInstall::Cancelled,
-        ) => Ok(ModelInstall::Downloading {
-            received_bytes: 0,
-            total_bytes: *total_bytes,
-        }),
-        (InstallEvent::Started { .. }, ModelInstall::Installed) => Err(refused()),
-        (
-            InstallEvent::BytesReceived {
-                received_bytes,
-                total_bytes,
+        InstallEvent::Started { total_bytes } => unless_installed(
+            current,
+            ModelInstall::Downloading {
+                received_bytes: 0,
+                total_bytes: *total_bytes,
             },
-            ModelInstall::Downloading { .. },
-        ) => Ok(ModelInstall::Downloading {
-            received_bytes: *received_bytes,
-            total_bytes: *total_bytes,
-        }),
-        (InstallEvent::DownloadComplete, ModelInstall::Downloading { .. }) => {
-            Ok(ModelInstall::Verifying)
-        }
-        (InstallEvent::Published, ModelInstall::Verifying) => Ok(ModelInstall::Installed),
-        (
-            InstallEvent::FoundOnDisk,
+        ),
+        InstallEvent::BytesReceived {
+            received_bytes,
+            total_bytes,
+        } => while_downloading(
+            current,
+            ModelInstall::Downloading {
+                received_bytes: *received_bytes,
+                total_bytes: *total_bytes,
+            },
+        ),
+        InstallEvent::DownloadComplete => while_downloading(current, ModelInstall::Verifying),
+        InstallEvent::Published => match current {
+            ModelInstall::Verifying => Some(ModelInstall::Installed),
+            ModelInstall::NotInstalled
+            | ModelInstall::Downloading { .. }
+            | ModelInstall::Installed
+            | ModelInstall::Failed { .. }
+            | ModelInstall::Cancelled => None,
+        },
+        InstallEvent::FoundOnDisk => match current {
             ModelInstall::NotInstalled
             | ModelInstall::Downloading { .. }
             | ModelInstall::Verifying
             | ModelInstall::Installed
             | ModelInstall::Failed { .. }
-            | ModelInstall::Cancelled,
-        ) => Ok(ModelInstall::Installed),
+            | ModelInstall::Cancelled => Some(ModelInstall::Installed),
+        },
         // A failure can come before the download starts: an unsafe models folder, a full disk.
-        (
-            InstallEvent::Failed(failure),
-            ModelInstall::NotInstalled
-            | ModelInstall::Downloading { .. }
-            | ModelInstall::Verifying
-            | ModelInstall::Failed { .. }
-            | ModelInstall::Cancelled,
-        ) => Ok(ModelInstall::Failed { failure: *failure }),
-        (InstallEvent::Failed(_), ModelInstall::Installed) => Err(refused()),
-        (InstallEvent::Cancelled, ModelInstall::Downloading { .. } | ModelInstall::Verifying) => {
-            Ok(ModelInstall::Cancelled)
+        InstallEvent::Failed(failure) => {
+            unless_installed(current, ModelInstall::Failed { failure: *failure })
         }
-        (
-            InstallEvent::BytesReceived { .. } | InstallEvent::DownloadComplete,
-            ModelInstall::NotInstalled
-            | ModelInstall::Verifying
-            | ModelInstall::Installed
-            | ModelInstall::Failed { .. }
-            | ModelInstall::Cancelled,
-        )
-        | (
-            InstallEvent::Published,
-            ModelInstall::NotInstalled
-            | ModelInstall::Downloading { .. }
-            | ModelInstall::Installed
-            | ModelInstall::Failed { .. }
-            | ModelInstall::Cancelled,
-        )
-        | (
-            InstallEvent::Cancelled,
+        InstallEvent::Cancelled => match current {
+            ModelInstall::Downloading { .. } | ModelInstall::Verifying => {
+                Some(ModelInstall::Cancelled)
+            }
             ModelInstall::NotInstalled
             | ModelInstall::Installed
             | ModelInstall::Failed { .. }
-            | ModelInstall::Cancelled,
-        ) => Err(refused()),
+            | ModelInstall::Cancelled => None,
+        },
+    };
+    next.ok_or(InstallStepError {
+        current: *current,
+        event: *event,
+    })
+}
+
+/// `next` unless `current` is `Installed`: an installed model neither starts nor fails.
+fn unless_installed(current: &ModelInstall, next: ModelInstall) -> Option<ModelInstall> {
+    match current {
+        ModelInstall::NotInstalled
+        | ModelInstall::Downloading { .. }
+        | ModelInstall::Verifying
+        | ModelInstall::Failed { .. }
+        | ModelInstall::Cancelled => Some(next),
+        ModelInstall::Installed => None,
+    }
+}
+
+/// `next` when `current` is `Downloading`: the events of a running download follow no other
+/// state.
+fn while_downloading(current: &ModelInstall, next: ModelInstall) -> Option<ModelInstall> {
+    match current {
+        ModelInstall::Downloading { .. } => Some(next),
+        ModelInstall::NotInstalled
+        | ModelInstall::Verifying
+        | ModelInstall::Installed
+        | ModelInstall::Failed { .. }
+        | ModelInstall::Cancelled => None,
     }
 }
 
