@@ -116,9 +116,9 @@ impl Outbox {
     }
 
     /// Takes up to `max` pending rows that are due, oldest first, and marks them `Sending`. A row
-    /// put off by `defer` waits, and the rows of other sessions go first. Later rows of its own
-    /// session wait with it, so a session's lines stay in order. Rows of a source in `held` (the
-    /// user paused it) stay `Pending`.
+    /// put off by `defer` waits, and later rows of its session wait with it, so a session's lines
+    /// stay in order; other sessions go on. When an upload fails mid-batch, `defer` takes back
+    /// the session's later rows. Rows of a source in `held` (the user paused it) stay `Pending`.
     ///
     /// # Errors
     ///

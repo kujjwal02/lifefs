@@ -1,7 +1,7 @@
 //! Sends outbox rows to the server. What a failed upload means is decided in `upload_policy`:
 //! a malformed row goes `Rejected`, a misconfigured server pauses the drainer with every row
 //! `Pending`, a server outage backs the drainer off, and a row that fails on a working server
-//! waits on its own while the rows behind it drain.
+//! waits with the rest of its session while other sessions drain. The outbox keeps the order.
 
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -29,7 +29,7 @@ const PAUSE_RECHECK: Duration = Duration::from_mins(1);
 pub enum PauseCause {
     /// The device token file is missing or empty.
     NoToken,
-    /// Group or others can read the device token file.
+    /// Group or others can read the device token file, or another user owns it.
     TokenFileExposed,
     /// The server answered 401 or 403.
     TokenRefused,
@@ -214,20 +214,17 @@ async fn drain_batch(outbox: &Arc<Outbox>, server: &ServerClient, held: &[Source
 }
 
 /// Sends rows in order. A failure that is not the row's own stops the batch and gives back the
-/// rest with no failure counted.
+/// rest with no failure counted. A row that fails on its own is deferred, and the outbox takes
+/// back the rows of its session behind it.
 async fn upload(
     outbox: &Arc<Outbox>,
     server: &ServerClient,
     claimed: &[ClaimedUpload],
 ) -> (Vec<OutboxId>, Option<BatchEnd>) {
     let mut sent = Vec::with_capacity(claimed.len());
-    // Streams with a deferred row. Their later rows wait, so a session's lines stay in order.
-    let mut deferred_streams: Vec<(SourceKind, &str)> = Vec::new();
-    let mut waiting: Vec<ClaimedUpload> = Vec::new();
+    let mut taken_back: Vec<OutboxId> = Vec::new();
     for (index, row) in claimed.iter().enumerate() {
-        let stream = (row.upload.source, row.upload.stream_key.as_str());
-        if deferred_streams.contains(&stream) {
-            waiting.push(row.clone());
+        if taken_back.contains(&row.id) {
             continue;
         }
         let failure = match server.put_observation(&row.upload).await {
@@ -245,21 +242,30 @@ async fn upload(
                     RowFailure::Misconfigured(cause) => BatchEnd::Misconfigured(cause),
                     // Only a working server tells a row that fails from a server that is down.
                     RowFailure::Unexplained => match server_check(server).await {
-                        Ok(()) => {
-                            defer(outbox, row).await;
-                            deferred_streams.push(stream);
-                            continue;
-                        }
+                        Ok(()) => match defer(outbox, row).await {
+                            Some(session_rows) => {
+                                taken_back.extend(session_rows);
+                                continue;
+                            }
+                            // The outbox file failed, so the order of the session's rows behind
+                            // this one is unknown: the batch ends and backs off.
+                            None => BatchEnd::ServerDown,
+                        },
                         Err(end) => end,
                     },
                 }
             }
         };
-        release(outbox, claimed.get(index..).unwrap_or_default()).await;
-        release(outbox, &waiting).await;
+        let rest: Vec<ClaimedUpload> = claimed
+            .get(index..)
+            .unwrap_or_default()
+            .iter()
+            .filter(|rest| !taken_back.contains(&rest.id))
+            .cloned()
+            .collect();
+        release(outbox, &rest).await;
         return (sent, Some(failure));
     }
-    release(outbox, &waiting).await;
     (sent, None)
 }
 
@@ -295,24 +301,25 @@ async fn reject(outbox: &Arc<Outbox>, row: &ClaimedUpload, refusal: Refusal) {
     }
 }
 
-async fn defer(outbox: &Arc<Outbox>, row: &ClaimedUpload) {
+/// Returns the rows the outbox took back behind the deferred one, or `None` when the outbox
+/// call failed.
+async fn defer(outbox: &Arc<Outbox>, row: &ClaimedUpload) -> Option<Vec<OutboxId>> {
     let delay = row_retry_delay(row.failed_attempts.saturating_add(1));
     tracing::warn!(
         observation.id = row.id.as_row(),
         source.kind = row.upload.source.to_string(),
         retry.delay_ms = u64::try_from(delay.as_millis()).unwrap_or(u64::MAX),
-        "an outbox row failed on a working server; the rows behind it go first"
+        "an outbox row failed on a working server; its session waits, other sessions go on"
     );
     let id = row.id;
     let retry_at = Timestamp::now()
         .checked_add(delay)
         .unwrap_or_else(|_| Timestamp::now());
-    if on_outbox(outbox, move |outbox| outbox.defer(id, retry_at))
-        .await
-        .is_none()
-    {
+    let taken_back = on_outbox(outbox, move |outbox| outbox.defer(id, retry_at)).await;
+    if taken_back.is_none() {
         log::error("outbox.defer_failed", "could not put an outbox row off");
     }
+    taken_back
 }
 
 async fn release(outbox: &Arc<Outbox>, rows: &[ClaimedUpload]) {

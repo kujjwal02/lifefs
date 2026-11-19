@@ -9,17 +9,26 @@ license.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = { workspace = true }
+dispatch2 = { workspace = true, features = ["objc2"] }
 objc2 = { workspace = true }
-objc2-app-kit = { workspace = true, features = ["NSApplication", "NSEvent", "NSResponder"] }
+objc2-app-kit = { workspace = true, features = [
+  "NSAppearance",
+  "NSApplication",
+  "NSButton",
+  "NSControl",
+  "NSEvent",
+  "NSResponder",
+  "NSStatusBarButton",
+  "NSStatusItem",
+  "NSView",
+] }
 objc2-foundation = { workspace = true, features = [
+  "NSArray",
   "NSBundle",
   "NSDictionary",
-  "NSDistributedNotificationCenter",
   "NSError",
-  "NSNotification",
-  "NSOperation",
+  "NSKeyValueObserving",
   "NSString",
-  "NSUserDefaults",
   "block2",
 ] }
 objc2-user-notifications = { workspace = true, features = [

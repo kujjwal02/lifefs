@@ -203,5 +203,4 @@ Not ported: the Wispr Flow provider (mc F17, against Wispr's terms) and mrec's p
   server with its Postgres (`brew services` `postgresql@17`, database `lifefs_live`).
 - `afk-agents` (Ubuntu 26.04, x86_64, 8 cores, 22 GB, docker, cargo, bun): test Postgres, the
   server, parsers, pipelines, the React UI, telemetry backend. Rsync source in; never rsync
-  `target/`.
-  It cannot build the macOS capture crates.
+  `target/`. It cannot build the macOS capture crates.

@@ -1,7 +1,7 @@
 use jiff::Timestamp;
 use lifefs_core::SourceKind;
 use lifefs_outbox::PendingUpload;
-use serde::Deserialize;
+use lifefs_source_meet::{CallEvent, ParseError, read_lines};
 
 const MAX_SESSION_ID_CHARS: usize = 128;
 
@@ -10,41 +10,66 @@ const MAX_SESSION_ID_CHARS: usize = 128;
 pub enum InvalidEvent {
     #[error("session_id {0}")]
     SessionId(&'static str),
-    #[error("event is not a JSON object with a text kind: {0}")]
-    Shape(serde_json::Error),
+    #[error("the event is not a Meet call event: {0}")]
+    Shape(ParseError),
 }
 
-#[derive(Deserialize)]
-struct EventHeader {
-    // Read only to prove the object has one. Unknown kinds still queue: a gap in `seq` would
-    // look like a lost line.
-    #[allow(dead_code)]
-    kind: String,
-    #[serde(default)]
-    at: Option<Timestamp>,
+/// One event from the tab, decoded as the Meet call event the server will parse, with the
+/// observation that stores it.
+pub struct DecodedEvent {
+    pub event: CallEvent,
+    pub upload: PendingUpload,
 }
 
-/// The observation for one event. Its body is mc's log line, which the Meet parser reads:
-/// `seq`, `received_at` and the event.
+impl DecodedEvent {
+    /// Whether the event may be stored while the user has paused Meet. Only `call_started`
+    /// passes: it carries no speech and gives the call its title and Meet code. Every other
+    /// kind, including a kind a newer extension adds, waits for Resume.
+    pub fn passes_pause(&self) -> bool {
+        match self.event {
+            CallEvent::CallStarted { .. } => true,
+            CallEvent::Caption { .. }
+            | CallEvent::Chat { .. }
+            | CallEvent::Roster { .. }
+            | CallEvent::Health { .. }
+            | CallEvent::Heartbeat { .. }
+            | CallEvent::RecordingStopped { .. }
+            | CallEvent::RecordingResumed { .. }
+            | CallEvent::CallEnded { .. }
+            | CallEvent::Unknown => false,
+        }
+    }
+}
+
+/// Decodes one event. Its body is mc's log line, which the Meet parser reads: `seq`,
+/// `received_at` and the event. The host reads it with the same parser, so an event the server
+/// could not parse is refused here, before the tab drops its copy.
 ///
 /// # Errors
 ///
 /// Returns `InvalidEvent` for a session id or event that cannot be stored.
-pub fn observation_of(
+pub fn decode_event(
     session_id: &str,
     seq: u64,
     event: &serde_json::Value,
     received_at: Timestamp,
-) -> Result<PendingUpload, InvalidEvent> {
+) -> Result<DecodedEvent, InvalidEvent> {
     check_session_id(session_id)?;
-    let header = EventHeader::deserialize(event).map_err(InvalidEvent::Shape)?;
     let body = format!(r#"{{"seq":{seq},"received_at":"{received_at}","event":{event}}}"#);
-    Ok(PendingUpload {
-        source: SourceKind::Meet,
-        external_id: format!("{session_id}:{seq}"),
-        stream_key: session_id.to_owned(),
-        observed_at: header.at.unwrap_or(received_at),
-        body,
+    let line = read_lines(&[body.as_bytes()])
+        .map_err(InvalidEvent::Shape)?
+        .into_iter()
+        .next()
+        .ok_or(InvalidEvent::Shape(ParseError::NoEvents))?;
+    Ok(DecodedEvent {
+        upload: PendingUpload {
+            source: SourceKind::Meet,
+            external_id: format!("{session_id}:{seq}"),
+            stream_key: session_id.to_owned(),
+            observed_at: line.event.at().unwrap_or(received_at),
+            body,
+        },
+        event: line.event,
     })
 }
 
