@@ -3,6 +3,15 @@
 `just check` runs every check below. Lefthook runs the fast ones before each commit and the rest
 before each push. CI runs `just check` on macOS for each push.
 
+`just check` runs its groups at the same time through `scripts/run-parallel.sh`: Rust lints, the
+oracle lint, the two generators, file checks, and the web group (format, package typechecks, then
+the root typecheck, ESLint and the architecture check together). Each group keeps its steps in
+order. The script prints the output of every group and exits 1 when any group failed. Run one
+group alone, for example `just check-rust`, to see its output without the others. On the VM,
+`scripts/vm.sh` sets the cargo target dir through a VM-only `.cargo/config.toml` and never through
+`CARGO_TARGET_DIR`: sccache hashes every `CARGO_*` variable, so a per-worktree value keeps
+dependencies from hitting the shared cache.
+
 ## Strong types everywhere
 
 One source of truth per contract, and generated types on every other side.
@@ -15,7 +24,9 @@ One source of truth per contract, and generated types on every other side.
 | LLM output | Rust types with `schemars` | JSON schema passed to the agent runner |
 | SQL | Postgres schema | Rust via `sqlx::query_as!` checked at compile time (offline `.sqlx/` cache committed) |
 
-`just check` regenerates every file above and fails if git shows a diff.
+`just check` regenerates `openapi.json`, the API client and the extension types into
+`.scratch/check-gen/` and fails when `diff` shows a difference from the tracked files. It never
+rewrites tracked files. `just openapi` and `just extension-types` write them in place.
 
 Rust rules:
 
