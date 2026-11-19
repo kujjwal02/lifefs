@@ -10,6 +10,9 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 pub mod report_lines;
+pub mod video;
+pub use video::{VideoCommand, VideoErrorKind, VideoRebuildCause, VideoReport, log_video_report};
+pub use video_capture::{VideoCodec, VideoGapCause, WindowChangeCause, WindowHint, WindowRecord};
 
 pub use lifefs_core::Platform;
 pub use stem_timing::{

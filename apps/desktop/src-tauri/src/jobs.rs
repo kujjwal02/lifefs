@@ -7,9 +7,12 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use lifefs_desktop_jobs::{DesktopJob, DesktopJobQueue, JobFailure};
+use serde::Serialize;
 use tauri::{AppHandle, Manager as _};
 
 use crate::DesktopState;
+use crate::commands::CommandError;
 use crate::sibling_binary::{self, SiblingBinary};
 
 const EXIT_CHECK_EVERY: Duration = Duration::from_secs(1);
@@ -257,4 +260,84 @@ fn log_transition(from: JobHost, to: JobHost) {
         lifecycle.to = name(to),
         "the job host changed state"
     );
+}
+
+/// One call's job as the job list shows it.
+#[derive(Debug, Clone, Serialize, specta::Type)]
+pub struct CallJob {
+    pub call_key: String,
+    pub folder: String,
+    pub progress: CallJobProgress,
+    /// UTC, RFC 3339. The webview shows it in IST.
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, specta::Type)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum CallJobProgress {
+    Queued,
+    Running,
+    WaitingRetry,
+    Done,
+    Failed { reason: CallJobFailure },
+}
+
+#[derive(Debug, Clone, Copy, Serialize, specta::Type)]
+#[serde(rename_all = "snake_case")]
+pub enum CallJobFailure {
+    Refused,
+    Local,
+    ModelNotInstalled,
+    RetriesSpent,
+}
+
+/// Every call job on this Mac, oldest first.
+#[tauri::command]
+#[specta::specta]
+pub fn list_call_jobs(app: AppHandle) -> Result<Vec<CallJob>, CommandError> {
+    let listed = open_queue(&app)?
+        .list_jobs()
+        .map_err(|error| CommandError::new(format!("The job list could not be read: {error}")))?;
+    Ok(listed
+        .into_iter()
+        .map(|job| CallJob {
+            call_key: job.call_key,
+            folder: job.folder.display().to_string(),
+            progress: progress_of(&job.state),
+            updated_at: job.updated_at,
+        })
+        .collect())
+}
+
+/// Queues the failed job of `folder` again. Finished steps are not repeated.
+#[tauri::command]
+#[specta::specta]
+pub fn requeue_call_job(app: AppHandle, folder: String) -> Result<(), CommandError> {
+    open_queue(&app)?
+        .requeue_failed(std::path::Path::new(&folder))
+        .map_err(|error| CommandError::new(format!("The job could not be queued again: {error}")))
+}
+
+// SQLite opens the file in under a millisecond, so a command holds no queue of its own.
+fn open_queue(app: &AppHandle) -> Result<DesktopJobQueue, CommandError> {
+    let queue_file = app.state::<DesktopState>().dirs().desktop_jobs();
+    DesktopJobQueue::open(&queue_file)
+        .map_err(|error| CommandError::new(format!("The job queue could not be opened: {error}")))
+}
+
+const fn progress_of(state: &DesktopJob) -> CallJobProgress {
+    match state {
+        DesktopJob::Queued { .. } => CallJobProgress::Queued,
+        DesktopJob::Running { .. } => CallJobProgress::Running,
+        DesktopJob::WaitingRetry { .. } => CallJobProgress::WaitingRetry,
+        DesktopJob::Done => CallJobProgress::Done,
+        DesktopJob::Failed { failure } => CallJobProgress::Failed {
+            reason: match failure {
+                JobFailure::Refused => CallJobFailure::Refused,
+                JobFailure::Local => CallJobFailure::Local,
+                JobFailure::ModelNotInstalled => CallJobFailure::ModelNotInstalled,
+                JobFailure::RetriesSpent => CallJobFailure::RetriesSpent,
+            },
+        },
+    }
 }

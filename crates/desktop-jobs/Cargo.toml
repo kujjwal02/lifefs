@@ -12,9 +12,12 @@ name = "lifefs-jobs"
 path = "src/main.rs"
 
 [dependencies]
+call-finalize = { package = "lifefs-call-finalize", path = "../call-finalize" }
 clap = { workspace = true }
 jiff = { workspace = true }
 lifefs-core = { path = "../core" }
+lifefs-diarize = { path = "../diarize" }
+lifefs-media-archive = { path = "../media-archive" }
 lifefs-outbox = { path = "../outbox" }
 lifefs-stt = { path = "../stt" }
 lifefs-stt-local = { path = "../stt-local" }
@@ -25,6 +28,7 @@ stem-timing = { workspace = true }
 stem-writer = { workspace = true }
 telemetry = { workspace = true }
 thiserror = { workspace = true }
+tokio = { workspace = true }
 tracing = { workspace = true }
 url = { workspace = true }
 

@@ -42,6 +42,16 @@ pub enum DesktopJobError {
     Outbox(#[from] lifefs_outbox::OutboxError),
     #[error("could not write a line as JSON: {0}")]
     LineJson(#[source] serde_json::Error),
+    #[error("could not finalize the call's media: {0}")]
+    Finalize(#[from] call_finalize::FinalizeError),
+    #[error("could not diarise the call: {0}")]
+    Diarize(#[from] lifefs_diarize::DiarizeError),
+    #[error("the call folder {folder} holds more than 256 speakers")]
+    TooManySpeakers { folder: PathBuf },
+    #[error("could not archive the call's media: {0}")]
+    Archive(#[from] lifefs_media_archive::ArchiveError),
+    #[error("could not start the archive's async runtime: {0}")]
+    ArchiveRuntime(#[source] std::io::Error),
     #[error("the server URL {raw:?} is not a URL: {source}")]
     ServerUrl {
         raw: String,

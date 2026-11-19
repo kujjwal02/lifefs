@@ -95,3 +95,33 @@ fn file_sample_count(wav_path: &Path) -> Result<u64, DesktopJobError> {
         .len();
     Ok(file_bytes.saturating_sub(u64::from(STEM_WAV_HEADER_BYTES)) / BYTES_PER_SAMPLE)
 }
+
+/// The wall-clock stretch of a capture, from the stems' sample times. A run that starts over
+/// reads the same two times, so a line whose id holds one of them keeps its id.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct CaptureSpan {
+    /// UTC wall time of the capture's first sample.
+    pub started_at: Timestamp,
+    /// UTC wall time of the end of the capture's last sample.
+    pub ended_at: Timestamp,
+}
+
+/// The span of the capture in `folder`.
+///
+/// # Errors
+///
+/// Returns what `call_windows` returns, or `NoAudio` when no stem holds a stamped sample.
+pub(crate) fn capture_span(folder: &Path) -> Result<CaptureSpan, DesktopJobError> {
+    let windows = call_windows(folder)?;
+    let started_at = windows.iter().map(|window| window.window_started_at).min();
+    let ended_at = windows.iter().map(StemWindow::ended_at).max();
+    match (started_at, ended_at) {
+        (Some(started_at), Some(ended_at)) => Ok(CaptureSpan {
+            started_at,
+            ended_at,
+        }),
+        (None, _) | (_, None) => Err(DesktopJobError::NoAudio {
+            folder: folder.to_path_buf(),
+        }),
+    }
+}

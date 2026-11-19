@@ -33,6 +33,18 @@ pub struct ClaimedJob {
     pub folder: PathBuf,
 }
 
+/// One job as the app lists it.
+#[derive(Debug, Clone)]
+pub struct ListedJob {
+    pub job_id: i64,
+    /// As stored. A row whose key does not parse is listed too, in `Failed`.
+    pub call_key: String,
+    pub folder: PathBuf,
+    pub state: DesktopJob,
+    /// UTC time of the state's last change, as RFC 3339 text.
+    pub updated_at: String,
+}
+
 /// The queue file. Safe to share between threads.
 pub struct DesktopJobQueue {
     connection: Mutex<Connection>,
@@ -247,6 +259,25 @@ impl DesktopJobQueue {
             .map(|row| row.state))
     }
 
+    /// Every job, oldest first, for the app's job list.
+    ///
+    /// # Errors
+    ///
+    /// Returns the database error or `UnreadableState`.
+    pub fn list_jobs(&self) -> Result<Vec<ListedJob>, DesktopJobError> {
+        let connection = self.lock();
+        Ok(read_rows(&connection)?
+            .into_iter()
+            .map(|row| ListedJob {
+                job_id: row.job_id,
+                call_key: row.call_key,
+                folder: PathBuf::from(row.folder),
+                state: row.state,
+                updated_at: row.updated_at,
+            })
+            .collect())
+    }
+
     fn for_each_state(
         &self,
         mut next_state: impl FnMut(&DesktopJob) -> Result<Option<DesktopJob>, DesktopJobError>,
@@ -276,6 +307,7 @@ struct JobRow {
     call_key: String,
     folder: String,
     state: DesktopJob,
+    updated_at: String,
 }
 
 /// Every row whose state this build can read. A row whose state it cannot read has no state to
@@ -283,7 +315,7 @@ struct JobRow {
 /// stop every claim.
 fn read_rows(connection: &Connection) -> Result<Vec<JobRow>, DesktopJobError> {
     let mut statement = connection
-        .prepare("SELECT id, call_key, folder, state FROM call_media_jobs ORDER BY id")?;
+        .prepare("SELECT id, call_key, folder, state, updated_at FROM call_media_jobs ORDER BY id")?;
     let raw_rows = statement
         .query_map([], |row| {
             Ok((
@@ -291,17 +323,19 @@ fn read_rows(connection: &Connection) -> Result<Vec<JobRow>, DesktopJobError> {
                 row.get::<_, String>(1)?,
                 row.get::<_, String>(2)?,
                 row.get::<_, String>(3)?,
+                row.get::<_, String>(4)?,
             ))
         })?
         .collect::<Result<Vec<_>, _>>()?;
     let mut rows = Vec::with_capacity(raw_rows.len());
-    for (job_id, call_key, folder, state_text) in raw_rows {
+    for (job_id, call_key, folder, state_text, updated_at) in raw_rows {
         if let Ok(state) = parse_state(job_id, &state_text) {
             rows.push(JobRow {
                 job_id,
                 call_key,
                 folder,
                 state,
+                updated_at,
             });
         } else {
             tracing::warn!(job.id = job_id, "a job row holds an unreadable state");
