@@ -1,5 +1,5 @@
 //! The `lifefs-media` URI scheme: the webview's player reads call media through it, one byte
-//! range at a time. A request names a call folder and a path inside it; nothing outside the call
+//! range at a time; a request with no `Range` gets the whole file. A request names a call folder and a path inside it; nothing outside the call
 //! media folder is ever read, and nothing is written or deleted here.
 
 use std::fs::File;
@@ -8,7 +8,7 @@ use std::path::{Component, Path, PathBuf};
 
 use lifefs_core::{MediaLink, MediaTarget};
 use tauri::http::header::{
-    ACCEPT_RANGES, ALLOW, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, RANGE,
+    ACCEPT_RANGES, ALLOW, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, ORIGIN, RANGE,
 };
 use tauri::http::{HeaderValue, Method, Request, Response, StatusCode};
 use tauri::{AppHandle, Manager as _};
@@ -21,6 +21,9 @@ const SCHEME: &str = "lifefs-media";
 /// The most bytes one response holds. A seek in a long video then never loads the whole file in
 /// memory; the webview asks for the next part.
 const PART_CAP_BYTES: u64 = 4 * 1024 * 1024;
+
+/// The bytes one read call asks for when a request with no `Range` gets the whole file.
+const WHOLE_READ_CHUNK_BYTES: usize = 1024 * 1024;
 
 /// Why a media request got no bytes. The message never holds the path.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -156,6 +159,23 @@ pub fn register(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wr
             return;
         }
         let app = context.app_handle().clone();
+        // The label belongs to the webview, not to the page in it. A page from another origin in
+        // the main webview gets no media.
+        if let Some(origin) = request.headers().get(ORIGIN) {
+            let is_app_page = origin
+                .to_str()
+                .ok()
+                .and_then(|origin| url::Url::parse(origin).ok())
+                .is_some_and(|origin| crate::windows::is_app_origin(&app, &origin));
+            if !is_app_page {
+                crate::log::warn(
+                    "media_protocol.window_not_allowed",
+                    "a media request came from a page that is not the app's",
+                );
+                responder.respond(refusal(MediaRequestError::WindowNotAllowed, None));
+                return;
+            }
+        }
         // File reads block; the scheme handler runs on the webview's thread.
         tauri::async_runtime::spawn_blocking(move || {
             responder.respond(answer(&app, &request));
@@ -206,10 +226,14 @@ fn serve(
         ByteRange::Whole => (0, file_bytes),
         ByteRange::Part { first, last } => (first, last - first + 1),
     };
-    let body = if has_body {
-        read_part(&mut file, first, part_bytes).map_err(|error| (error, Some(file_bytes)))?
-    } else {
-        Vec::new()
+    let body = match (has_body, range) {
+        (false, ByteRange::Whole | ByteRange::Part { .. }) => Vec::new(),
+        (true, ByteRange::Whole) => {
+            read_whole(&mut file, file_bytes).map_err(|error| (error, Some(file_bytes)))?
+        }
+        (true, ByteRange::Part { .. }) => {
+            read_part(&mut file, first, part_bytes).map_err(|error| (error, Some(file_bytes)))?
+        }
     };
     Ok(media_response(kind, range, part_bytes, file_bytes, body))
 }
@@ -295,15 +319,9 @@ fn is_plain_component(component: &str) -> bool {
 /// Fails when the header is not one `bytes=a-b`, `bytes=a-` or `bytes=-n` range inside the file.
 pub fn byte_range(header: Option<&str>, file_bytes: u64) -> Result<ByteRange, MediaRequestError> {
     let Some(header) = header else {
-        return Ok(if file_bytes <= PART_CAP_BYTES {
-            ByteRange::Whole
-        } else {
-            // The webview continues with ranges after a 206 for the first part.
-            ByteRange::Part {
-                first: 0,
-                last: PART_CAP_BYTES - 1,
-            }
-        });
+        // HTTP allows 206 only as the answer to a `Range`; a client that sent none reads the
+        // body as the whole file.
+        return Ok(ByteRange::Whole);
     };
     let unsatisfiable = MediaRequestError::RangeNotSatisfiable;
     let last_in_file = file_bytes.checked_sub(1).ok_or(unsatisfiable)?;
@@ -351,6 +369,34 @@ fn read_part(file: &mut File, first: u64, part_bytes: u64) -> Result<Vec<u8>, Me
         // The file shrank or went away after the length was read.
         .map_err(|_| MediaRequestError::NotFound)?;
     Ok(part)
+}
+
+/// The whole file, read one chunk at a time so no single read call spans a long video.
+fn read_whole(file: &mut File, file_bytes: u64) -> Result<Vec<u8>, MediaRequestError> {
+    let body_bytes = usize::try_from(file_bytes).map_err(|_| MediaRequestError::NotFound)?;
+    let mut body = Vec::new();
+    body.try_reserve_exact(body_bytes)
+        .map_err(|_| MediaRequestError::NotFound)?;
+    let mut chunk = vec![0; WHOLE_READ_CHUNK_BYTES];
+    file.seek(SeekFrom::Start(0))
+        .map_err(|_| MediaRequestError::NotFound)?;
+    // `take` stops at the length the headers state, even when the file grew after it was read.
+    let mut rest = file.take(file_bytes);
+    loop {
+        let read_bytes = rest
+            .read(&mut chunk)
+            .map_err(|_| MediaRequestError::NotFound)?;
+        if read_bytes == 0 {
+            break;
+        }
+        body.extend_from_slice(chunk.get(..read_bytes).unwrap_or_default());
+    }
+    // The file shrank after the length was read; the stated `Content-Length` would be wrong.
+    if body.len() == body_bytes {
+        Ok(body)
+    } else {
+        Err(MediaRequestError::NotFound)
+    }
 }
 
 fn media_response(

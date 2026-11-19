@@ -6,6 +6,7 @@ use lifefs_core::MediaLink;
 use tauri::{AppHandle, Manager as _};
 
 use crate::DesktopState;
+use crate::main_view_ids::CallFolderName;
 use crate::windows::MainTarget;
 
 /// Handles the URLs of one `RunEvent::Opened`. A URL that is not a media link is ignored: no
@@ -36,7 +37,7 @@ fn open(app: &AppHandle, url: &url::Url) {
     crate::windows::open_main(
         app,
         MainTarget::Call {
-            folder_name: link.folder_name().to_owned(),
+            folder_name: CallFolderName::from(&link),
             at_ms: start_at_ms(url),
         },
     );
