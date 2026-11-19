@@ -9,7 +9,7 @@ use crate::error::{ArchiveError, DriveError};
 use crate::receipt::{ArchiveReceipt, ArchivedFile};
 
 /// A download keeps this suffix until its size and checksum are checked.
-const STAGED_SUFFIX: &str = ".restoring";
+const STAGED_SUFFIX: &str = "restoring";
 
 /// Downloads every file of `receipt` into `into` under its relative path, and checks size and
 /// SHA-256 before the file takes its final name. A file that is already there with the right
@@ -52,9 +52,33 @@ async fn restore_file(
         .into());
     }
     let staged = staged_path(&target);
-    let downloaded = drive
-        .download(&file.drive_file_id, &staged, file.bytes)
+    // `create_new` fails on an existing file or symlink, so the staged file is ours alone.
+    tokio::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&staged)
+        .await
+        .map_err(ArchiveError::local_file(&staged))?;
+    let placed = download_and_place(file, &staged, &target, drive).await;
+    // The staged name is this run's own file, never a media file; a failed run must not leave
+    // a full copy behind.
+    let discarded = tokio::fs::remove_file(&staged)
+        .await
+        .map_err(ArchiveError::local_file(&staged));
+    placed.and(discarded)
+}
+
+async fn download_and_place(
+    file: &ArchivedFile,
+    staged: &Path,
+    target: &Path,
+    drive: &DriveClient,
+) -> Result<(), ArchiveError> {
+    drive
+        .download(&file.drive_file_id, staged, file.bytes)
         .await?;
+    // The check reads the file back, so it covers what the disk holds, not what the socket sent.
+    let downloaded = local_stamp(staged).await?;
     if downloaded.bytes != file.bytes {
         return Err(download_mismatch(
             file,
@@ -71,13 +95,19 @@ async fn restore_file(
             downloaded.sha256,
         ));
     }
-    // A file that appeared during the download is not ours to replace.
-    if is_present(&target).await? {
-        return Err(ArchiveError::LocalFileDiffers { path: target });
-    }
-    tokio::fs::rename(&staged, &target)
+    // A hard link fails when the target exists, where a rename would replace it. A file that
+    // appeared during the download is not ours to replace.
+    tokio::fs::hard_link(staged, target)
         .await
-        .map_err(ArchiveError::local_file(&target))
+        .map_err(|source| match source.kind() {
+            std::io::ErrorKind::AlreadyExists => ArchiveError::LocalFileDiffers {
+                path: target.to_owned(),
+            },
+            _ => ArchiveError::LocalFile {
+                path: target.to_owned(),
+                source,
+            },
+        })
 }
 
 async fn keep_matching(file: &ArchivedFile, target: PathBuf) -> Result<(), ArchiveError> {
@@ -96,8 +126,13 @@ async fn is_present(path: &Path) -> Result<bool, ArchiveError> {
 }
 
 fn staged_path(target: &Path) -> PathBuf {
+    // The process id and the clock make the name unique for each run, so two restores never
+    // share one staged file.
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since_epoch| since_epoch.as_nanos());
     let mut name = target.file_name().unwrap_or_default().to_owned();
-    name.push(STAGED_SUFFIX);
+    name.push(format!(".{}-{nanos}.{STAGED_SUFFIX}", std::process::id()));
     target.with_file_name(name)
 }
 
