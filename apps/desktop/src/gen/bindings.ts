@@ -9,7 +9,7 @@ import * as __TAURI_EVENT from "@tauri-apps/api/event";
 /** Commands */
 export const commands = {
 	serverConnection: (options?: InvokeOptions) => __TAURI_INVOKE<ServerConnection>("server_connection", undefined, options),
-	/**  Reads the Keychain again after the user added the token. */
+	/**  Reads the Keychain again after the user added the token, and wakes a paused drainer. */
 	reconnectServer: (options?: InvokeOptions) => __TAURI_INVOKE<ServerConnection>("reconnect_server", undefined, options),
 	desktopPreferences: (options?: InvokeOptions) => __TAURI_INVOKE<DesktopPreferences>("desktop_preferences", undefined, options),
 	setAppearance: (appearance: Appearance, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_appearance", { appearance }, options),
@@ -34,6 +34,14 @@ export const commands = {
 	 *  outbox and tells the extension. The server has already ended the call.
 	 */
 	requestTabStop: (sessionId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("request_tab_stop", { sessionId }, options),
+	/**
+	 *  Stops sending the huddle whose id is `session_id`, after the server ended its call. A huddle
+	 *  the reader no longer follows is left alone.
+	 */
+	requestHuddleStop: (sessionId: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("request_huddle_stop", { sessionId }, options),
+	outboxStatus: (options?: InvokeOptions) => __TAURI_INVOKE<OutboxStatus>("outbox_status", undefined, options),
+	/**  Sends every refused row again, for example after a server fix. Returns how many went back. */
+	requeueRejectedUploads: (options?: InvokeOptions) => __TAURI_INVOKE<number>("requeue_rejected_uploads", undefined, options),
 };
 
 /** Events */
@@ -64,10 +72,43 @@ export type DesktopPreferences = {
 	open_at_login: boolean,
 };
 
+/**  The drainer's lifecycle between batches. */
+export type Drain = 
+/**  The last batch was full: more rows are waiting. */
+{ state: "draining" } | 
+/**  No row was due. */
+{ state: "idle" } | 
+/**
+ *  The server could not be reached or its database was down, or the outbox file failed, this
+ *  many times in a row.
+ */
+{ state: "backing_off"; failures: number } | { state: "paused"; cause: PauseCause };
+
 /**  Asks the popover to scroll to and highlight a note's row. */
 export type FocusNote = {
 	meeting_id: string,
 };
+
+/**  The drainer's state and the rows it holds, for the tray and the inspector. */
+export type OutboxStatus = {
+	drain: Drain,
+	/**  Rows waiting for the drainer, deferred rows included. */
+	pending: number,
+	/**  Rows the server refused for good. `requeue_rejected_uploads` sends them again. */
+	rejected: number,
+};
+
+/**  Why the drainer stopped sending. Each needs the user, so rows wait `Pending` meanwhile. */
+export type PauseCause = 
+/**  The Keychain holds no device token. */
+"no_token" | 
+/**  The server answered 401 or 403. */
+"token_refused" | 
+/**
+ *  The server answered 404 or another 4xx no lifefs server sends for a valid upload: an older
+ *  server, a wrong `LIFEFS_SERVER_URL`, or another program on the port.
+ */
+"not_lifefs";
 
 /**  How the webview reaches the server. */
 export type ServerConnection = { status: "ready"; base_url: string; token: string } | 

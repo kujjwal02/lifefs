@@ -14,6 +14,8 @@ pub enum Service {
     Server,
     /// The `lifefs` CLI.
     Cli,
+    /// The desktop binary started by Chrome as the native messaging host.
+    NativeHost,
 }
 
 /// A service name that names no service.
@@ -26,7 +28,7 @@ pub struct ServiceError {
 }
 
 impl Service {
-    pub const ALL: [Self; 3] = [Self::Desktop, Self::Server, Self::Cli];
+    pub const ALL: [Self; 4] = [Self::Desktop, Self::Server, Self::Cli, Self::NativeHost];
 
     #[must_use]
     pub fn name(self) -> &'static str {
@@ -34,6 +36,7 @@ impl Service {
             Self::Desktop => "desktop",
             Self::Server => "server",
             Self::Cli => "cli",
+            Self::NativeHost => "native-host",
         }
     }
 

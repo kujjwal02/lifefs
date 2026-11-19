@@ -3,7 +3,7 @@ model {
     desktop = module 'desktop' {
       #crate #package
       technology 'Tauri 2, React, TanStack Query'
-      description 'The menu bar app. A tray popover shows the live call, source health and the last five notes; Settings holds the per-Mac switches and the notes folder. The Rust side owns the tray, windows, notifications, the updater, the login item, the native messaging manifest and the outbox drainer. The webviews read the server over HTTP and hold no state of their own.'
+      description 'The menu bar app. A tray popover shows the live call, source health and the last five notes; Settings holds the per-Mac switches and the notes folder. The Rust side owns the tray, windows, notifications, the updater, the login item, the native messaging manifest, the Slack huddle reader and the outbox drainer. The webviews read the server over HTTP and hold no state of their own.'
       summary 'Menu bar app and Settings'
       metadata {
         cargo 'lifefs-desktop'
@@ -12,7 +12,7 @@ model {
 
       tray = module 'Tray popover' {
         technology 'React, Motion'
-        description 'Now, Sources and Last notes, read from the server every 5 s while open. Stop ends the live call and asks the Meet tab to stop through the outbox; Retry reruns a failed summary or a failed note.'
+        description 'Now, Sources and Last notes, read from the server every 5 s while open. Stop ends the live call and asks the Meet tab (through the outbox) or the huddle reader to stop; Retry reruns a failed summary or a failed note. A notice shows when uploads are paused.'
         summary 'One click to stop'
       }
       settings-window = module 'Settings window' {
@@ -27,8 +27,13 @@ model {
       }
       outbox-drain = module 'Outbox drainer' {
         technology 'Rust, reqwest'
-        description 'Sends claimed outbox rows to the server and marks them sent or rejected. A transport failure releases the rest and backs off from 1 s to 60 s. One enum with a pure step.'
+        description 'Sends due outbox rows to the server. 400, 409, 413 and 422 reject the row for good. 401, 403 and 404 pause the drainer with every row pending until the user fixes the setup. Any other failure asks GET /health: a server that is down backs the drainer off from 1 s to 60 s; a row that fails on a working server waits on its own, 1 s doubling to 5 min, while the rows behind it drain. One enum with a pure step.'
         summary 'Uploads observations'
+      }
+      huddle-reader = module 'Huddle reader' {
+        technology 'Rust, tokio'
+        description 'Runs the huddle-captions reader while the slack-huddle source is not paused. Lines go into the outbox. The reader cursor is stored as the source reader state on the server and passed back at start, so a restart resumes the same huddle; an ended huddle stores a closed cursor.'
+        summary 'Slack huddle captions'
       }
     }
   }
@@ -49,6 +54,11 @@ model {
   lifefs.desktop.settings-window -> lifefs.server 'reads and saves the notes folder' { #runtime }
   lifefs.desktop.outbox-drain -> lifefs.server 'PUT /observations' { #runtime }
   lifefs.desktop.outbox-drain -> lifefs.outbox 'claims and marks rows' { #runtime }
+  lifefs.desktop.outbox-drain -> lifefs.server 'GET /health after an unexplained failure' { #runtime }
+  lifefs.desktop -> lifefs.huddle-captions 'runs the reader, LineOutbox over the outbox'
+  lifefs.desktop.huddle-reader -> lifefs.huddle-captions 'starts with the stored cursor' { #runtime }
+  lifefs.desktop.huddle-reader -> lifefs.server 'reader state of slack-huddle, source pause' { #runtime }
+  lifefs.desktop.tray -> lifefs.desktop.huddle-reader 'Stop on a huddle call' { #runtime }
   lifefs.desktop.shell -> lifefs.server 'polls live calls and notes for alerts and the update guard' { #runtime }
 }
 

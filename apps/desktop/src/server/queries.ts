@@ -10,7 +10,7 @@ import {
 import { createContext, useContext } from "react";
 import { failureMessage, type ServerApi } from "./api";
 import type { LiveCall, SourceKind } from "./schema";
-import { relayStopToTab } from "./stop-relay";
+import { relayStop } from "./stop-relay";
 
 export const ServerApiContext = createContext<ServerApi | null>(null);
 
@@ -85,7 +85,7 @@ export function useStopCall() {
   return useMutation({
     mutationFn: async (call: LiveCall) => {
       await api.stopCall({ callId: call.id });
-      await relayStopToTab(call);
+      await relayStop(call);
     },
     onSettled: () =>
       Promise.all([refresh(client, keys.liveCalls), refresh(client, keys.recentNotes)]),

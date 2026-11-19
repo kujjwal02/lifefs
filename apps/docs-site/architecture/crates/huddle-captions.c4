@@ -36,13 +36,14 @@ model {
   lifefs.huddle-captions.ax-watcher -> lifefs.huddle-captions.line-emitter 'passes new lines to' { #runtime }
   lifefs.huddle-captions -> lifefs.slack-huddle 'produces lines for' { #runtime }
   lifefs.huddle-captions -> lifefs.core 'uses SourceKind'
+  lifefs.huddle-captions -> lifefs.outbox 'enqueues each line, through the desktop LineOutbox' { #runtime }
 }
 
 views {
   view huddle-captions of lifefs.huddle-captions {
     title 'Huddle captions'
     description 'How the reader turns Slack huddle windows into numbered lines, and where the state a restart needs lives.'
-    include *, lifefs.slack-huddle
+    include *, lifefs.slack-huddle, lifefs.outbox
     autoLayout LeftRight
   }
 }

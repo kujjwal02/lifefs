@@ -55,8 +55,9 @@ reader sends an `ended` line for the old huddle at its last-seen time.
 
 `LineOutbox::enqueue` matches `Outbox::enqueue` in the outbox crate: it commits before it
 returns. The reader advances its seq only after `Ok`. On a refusal it keeps the line, reports
-`Notice::OutboxRefused` once, and tries again on the next poll. The app implements the trait over
-the real outbox.
+`Notice::OutboxRefused` once, and tries again on the next poll. The desktop app implements the
+trait over the real outbox and stores each `StateAdvanced` value on the server (the desktop page,
+Slack huddles).
 
 ## Known limits
 

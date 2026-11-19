@@ -1,7 +1,11 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "inspector",
-  "description": "The inspector: hears the appearance event only. It reads no server until it has content.",
+  "description": "The inspector: hears app events and reads the outbox state. It gets no server_connection, so it never holds the device token.",
   "windows": ["inspector"],
-  "permissions": ["core:event:default"]
+  "permissions": [
+    "core:event:default",
+    "allow-outbox-status",
+    "allow-requeue-rejected-uploads"
+  ]
 }

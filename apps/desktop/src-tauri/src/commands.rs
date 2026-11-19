@@ -15,7 +15,8 @@ use tauri_plugin_autostart::ManagerExt as _;
 use tauri_plugin_dialog::DialogExt as _;
 use tauri_plugin_opener::OpenerExt as _;
 
-use crate::outbox_drain::on_outbox;
+use crate::huddle::HuddleControl;
+use crate::outbox_drain::{Drain, DrainControl, on_outbox};
 use crate::state::{DesktopState, apply_appearance};
 use crate::windows::{self, SettingsPane};
 
@@ -64,14 +65,20 @@ fn connection_of(server: &crate::server::ServerClient) -> ServerConnection {
     }
 }
 
-/// Reads the Keychain again after the user added the token.
+/// Reads the Keychain again after the user added the token, and wakes a paused drainer.
 #[tauri::command]
 #[specta::specta]
-pub fn reconnect_server(state: State<'_, DesktopState>) -> Result<ServerConnection, CommandError> {
-    state
+pub fn reconnect_server(
+    app: AppHandle,
+    state: State<'_, DesktopState>,
+) -> Result<ServerConnection, CommandError> {
+    let server = state
         .reconnect()
-        .map(|server| connection_of(&server))
-        .map_err(|error| CommandError::new(error.to_string()))
+        .map_err(|error| CommandError::new(error.to_string()))?;
+    if let Some(shared) = app.try_state::<SharedOutbox>() {
+        shared.drain.wake();
+    }
+    Ok(connection_of(&server))
 }
 
 /// The per-Mac settings and the login item's state.
@@ -225,22 +232,78 @@ pub async fn choose_notes_folder(app: AppHandle, current: Option<String>) -> Opt
         .map(|path| path.display().to_string())
 }
 
-/// The outbox the drainer empties, shared with the tray's Stop. Absent when it did not open.
-pub struct SharedOutbox(pub Arc<Outbox>);
+/// The outbox the drainer empties, shared with the tray's Stop, and the drainer's state. Absent
+/// when the outbox did not open.
+pub struct SharedOutbox {
+    pub outbox: Arc<Outbox>,
+    pub drain: Arc<DrainControl>,
+}
 
 /// Asks the Meet tab capturing `session_id` to stop: the native host reads the request from the
 /// outbox and tells the extension. The server has already ended the call.
 #[tauri::command]
 #[specta::specta]
 pub async fn request_tab_stop(app: AppHandle, session_id: String) -> Result<(), CommandError> {
-    let Some(outbox) = app.try_state::<SharedOutbox>() else {
+    let Some(shared) = app.try_state::<SharedOutbox>() else {
         return Err(CommandError::new(
             "The call ended, but the Meet tab keeps capturing: the outbox did not open.",
         ));
     };
-    on_outbox(&outbox.0, move |outbox| outbox.request_stop(&session_id))
+    on_outbox(&shared.outbox, move |outbox| {
+        outbox.request_stop(&session_id)
+    })
+    .await
+    .ok_or_else(|| CommandError::new("The call ended, but the Meet tab could not be told to stop."))
+}
+
+/// Stops sending the huddle whose id is `session_id`, after the server ended its call. A huddle
+/// the reader no longer follows is left alone.
+#[tauri::command]
+#[specta::specta]
+pub fn request_huddle_stop(app: AppHandle, session_id: String) {
+    if let Some(control) = app.try_state::<Arc<HuddleControl>>() {
+        control.stop(session_id);
+    }
+}
+
+/// The drainer's state and the rows it holds, for the tray and the inspector.
+#[derive(Debug, Serialize, specta::Type)]
+pub struct OutboxStatus {
+    pub drain: Drain,
+    /// Rows waiting for the drainer, deferred rows included.
+    pub pending: u32,
+    /// Rows the server refused for good. `requeue_rejected_uploads` sends them again.
+    pub rejected: u32,
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn outbox_status(app: AppHandle) -> Result<OutboxStatus, CommandError> {
+    let Some(shared) = app.try_state::<SharedOutbox>() else {
+        return Err(CommandError::new("The outbox did not open."));
+    };
+    let counts = on_outbox(&shared.outbox, |outbox| {
+        Ok((outbox.pending_count()?, outbox.count_in_state("rejected")?))
+    })
+    .await
+    .ok_or_else(|| CommandError::new("The outbox could not be read."))?;
+    Ok(OutboxStatus {
+        drain: shared.drain.drain(),
+        pending: u32::try_from(counts.0).unwrap_or(u32::MAX),
+        rejected: u32::try_from(counts.1).unwrap_or(u32::MAX),
+    })
+}
+
+/// Sends every refused row again, for example after a server fix. Returns how many went back.
+#[tauri::command]
+#[specta::specta]
+pub async fn requeue_rejected_uploads(app: AppHandle) -> Result<u32, CommandError> {
+    let Some(shared) = app.try_state::<SharedOutbox>() else {
+        return Err(CommandError::new("The outbox did not open."));
+    };
+    let requeued = on_outbox(&shared.outbox, Outbox::requeue_rejected)
         .await
-        .ok_or_else(|| {
-            CommandError::new("The call ended, but the Meet tab could not be told to stop.")
-        })
+        .ok_or_else(|| CommandError::new("The refused rows could not be queued again."))?;
+    shared.drain.wake();
+    Ok(u32::try_from(requeued).unwrap_or(u32::MAX))
 }

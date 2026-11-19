@@ -10,6 +10,7 @@ import { NotesSection } from "./notes-section";
 import { NowSection } from "./now-section";
 import { ServerNotice, useServerFailure } from "./server-notice";
 import { SourcesSection } from "./sources-section";
+import { UploadsNotice } from "./uploads-notice";
 
 /** How long a note row stays marked after its notification is clicked. */
 const FOCUS_MS = 2_400;
@@ -114,6 +115,7 @@ export function TrayPopover() {
     <main className="flex min-h-dvh flex-col bg-(--frost) text-body text-ink select-none">
       {failure === null ? (
         <>
+          <UploadsNotice />
           <NowSection />
           <SourcesSection />
           <NotesSection focusedMeetingId={focusedMeetingId} />

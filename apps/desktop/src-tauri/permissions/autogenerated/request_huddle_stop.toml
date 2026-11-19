@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-request-huddle-stop"
+description = "Enables the request_huddle_stop command without any pre-configured scope."
+commands.allow = ["request_huddle_stop"]
+
+[[permission]]
+identifier = "deny-request-huddle-stop"
+description = "Denies the request_huddle_stop command without any pre-configured scope."
+commands.deny = ["request_huddle_stop"]

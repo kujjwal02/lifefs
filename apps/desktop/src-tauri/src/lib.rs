@@ -6,6 +6,7 @@ pub mod app_dirs;
 mod commands;
 mod device_token;
 pub mod host_mode;
+mod huddle;
 mod log;
 mod native_manifest;
 mod notifications;
@@ -15,6 +16,7 @@ mod server_watch;
 mod state;
 mod tray;
 mod updater;
+mod upload_policy;
 mod windows;
 
 use std::path::{Path, PathBuf};
@@ -74,6 +76,9 @@ fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             commands::open_notes_folder,
             commands::choose_notes_folder,
             commands::request_tab_stop,
+            commands::request_huddle_stop,
+            commands::outbox_status,
+            commands::requeue_rejected_uploads,
         ])
         .events(collect_events![
             state::AppearanceChanged,
@@ -189,7 +194,8 @@ fn install_manifest() {
     }
 }
 
-/// The host writes the same `outbox.sqlite`; SQLite's WAL lets both open it at once.
+/// The host writes the same `outbox.sqlite`; SQLite's WAL lets both open it at once. The huddle
+/// reader runs in this process and writes the same outbox.
 fn start_drainer(app: &tauri::AppHandle) {
     let Ok(dirs) = app_dirs::AppDirs::locate() else {
         log::error(
@@ -206,10 +212,15 @@ fn start_drainer(app: &tauri::AppHandle) {
         return;
     };
     let outbox = Arc::new(outbox);
-    // The tray's Stop writes stop requests into the same file.
-    app.manage(commands::SharedOutbox(Arc::clone(&outbox)));
+    let drain = Arc::new(outbox_drain::DrainControl::default());
+    // The tray's Stop writes stop requests into the same file, and reads the drainer's state.
+    app.manage(commands::SharedOutbox {
+        outbox: Arc::clone(&outbox),
+        drain: Arc::clone(&drain),
+    });
+    huddle::start(app, Arc::clone(&outbox));
     let drainer = app.clone();
-    tauri::async_runtime::spawn(outbox_drain::run(outbox, move || {
+    tauri::async_runtime::spawn(outbox_drain::run(outbox, drain, move || {
         drainer.state::<DesktopState>().server()
     }));
 }

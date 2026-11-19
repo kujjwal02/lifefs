@@ -1,31 +1,55 @@
-//! Sends outbox rows to the server. A row the server stores goes `Sent`; a row it refuses for
-//! good goes `Rejected`; a transport failure or a refused token returns the rest of the batch to
-//! `Pending` and the drainer backs off.
+//! Sends outbox rows to the server. What a failed upload means is decided in `upload_policy`:
+//! a malformed row goes `Rejected`, a misconfigured server pauses the drainer with every row
+//! `Pending`, a server outage backs the drainer off, and a row that fails on a working server
+//! waits on its own while the rows behind it drain.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use crate::log;
+use jiff::Timestamp;
 use lifefs_outbox::{ClaimedUpload, Outbox, OutboxError, OutboxId, RejectReason};
+use serde::Serialize;
 
-use crate::server::{Refusal, ServerClient, ServerError, UploadOutcome};
+use crate::log;
+use crate::server::{Refusal, ServerClient, UploadOutcome};
+use crate::upload_policy::{RowFailure, row_failure, row_retry_delay, server_check};
 
 const BATCH_SIZE: usize = 64;
 const IDLE_WAIT: Duration = Duration::from_secs(2);
 const FIRST_BACKOFF: Duration = Duration::from_secs(1);
 const MAX_BACKOFF: Duration = Duration::from_mins(1);
+/// A paused drainer checks again this often, so a server fixed outside the app resumes it.
+const PAUSE_RECHECK: Duration = Duration::from_mins(1);
+
+/// Why the drainer stopped sending. Each needs the user, so rows wait `Pending` meanwhile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(rename_all = "snake_case")]
+pub enum PauseCause {
+    /// The Keychain holds no device token.
+    NoToken,
+    /// The server answered 401 or 403.
+    TokenRefused,
+    /// The server answered 404 or another 4xx no lifefs server sends for a valid upload: an older
+    /// server, a wrong `LIFEFS_SERVER_URL`, or another program on the port.
+    NotLifefs,
+}
 
 /// The drainer's lifecycle between batches.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(tag = "state", rename_all = "snake_case")]
 pub enum Drain {
     /// The last batch was full: more rows are waiting.
     Draining,
-    /// The outbox was empty or nearly so.
+    /// No row was due.
     Idle,
-    /// The server could not be reached, or the outbox file failed, this many times in a row.
-    BackingOff { failures: u32 },
-    /// The server refused the device token. Waits for the user to fix the token.
-    TokenRefused,
+    /// The server could not be reached or its database was down, or the outbox file failed, this
+    /// many times in a row.
+    BackingOff {
+        failures: u32,
+    },
+    Paused {
+        cause: PauseCause,
+    },
 }
 
 /// How one batch ended.
@@ -34,8 +58,8 @@ pub enum BatchEnd {
     Full,
     Partial,
     Empty,
-    TransportFailed,
-    TokenRefused,
+    ServerDown,
+    Misconfigured(PauseCause),
 }
 
 impl Drain {
@@ -44,11 +68,11 @@ impl Drain {
         match (self, batch) {
             (_, BatchEnd::Full) => Self::Draining,
             (_, BatchEnd::Partial | BatchEnd::Empty) => Self::Idle,
-            (_, BatchEnd::TokenRefused) => Self::TokenRefused,
-            (Self::BackingOff { failures }, BatchEnd::TransportFailed) => Self::BackingOff {
+            (_, BatchEnd::Misconfigured(cause)) => Self::Paused { cause },
+            (Self::BackingOff { failures }, BatchEnd::ServerDown) => Self::BackingOff {
                 failures: failures.saturating_add(1),
             },
-            (Self::Draining | Self::Idle | Self::TokenRefused, BatchEnd::TransportFailed) => {
+            (Self::Draining | Self::Idle | Self::Paused { .. }, BatchEnd::ServerDown) => {
                 Self::BackingOff { failures: 1 }
             }
         }
@@ -65,13 +89,57 @@ impl Drain {
                     .saturating_mul(1 << doublings)
                     .min(MAX_BACKOFF)
             }
-            Self::TokenRefused => MAX_BACKOFF,
+            Self::Paused { .. } => PAUSE_RECHECK,
+        }
+    }
+
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Draining => "draining",
+            Self::Idle => "idle",
+            Self::BackingOff { .. } => "backing_off",
+            Self::Paused { .. } => "paused",
         }
     }
 }
 
+/// The drainer's state for the tray, and a way to wake it after the user fixed something.
+pub struct DrainControl {
+    drain: Mutex<Drain>,
+    wake: tokio::sync::Notify,
+}
+
+impl Default for DrainControl {
+    fn default() -> Self {
+        Self {
+            drain: Mutex::new(Drain::Idle),
+            wake: tokio::sync::Notify::new(),
+        }
+    }
+}
+
+impl DrainControl {
+    #[must_use]
+    pub fn drain(&self) -> Drain {
+        *self.drain.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Ends the current wait, for example after a reconnect or a requeue.
+    pub fn wake(&self) {
+        self.wake.notify_one();
+    }
+
+    fn set(&self, drain: Drain) {
+        *self.drain.lock().unwrap_or_else(PoisonError::into_inner) = drain;
+    }
+}
+
 /// Drains until the app quits. `server` is read per batch, so a token added later is used.
-pub async fn run(outbox: Arc<Outbox>, server: impl Fn() -> ServerClient + Send + 'static) {
+pub async fn run(
+    outbox: Arc<Outbox>,
+    control: Arc<DrainControl>,
+    server: impl Fn() -> ServerClient + Send + 'static,
+) {
     // Only this process sends, so a row still `Sending` at start was cut off by a crash.
     if on_outbox(&outbox, Outbox::requeue_interrupted)
         .await
@@ -82,32 +150,29 @@ pub async fn run(outbox: Arc<Outbox>, server: impl Fn() -> ServerClient + Send +
             "could not requeue interrupted outbox rows",
         );
     }
-    let mut drain = Drain::Idle;
     loop {
+        let drain = control.drain();
         let end = drain_batch(&outbox, &server()).await;
         let next = drain.step(end);
-        if next != drain {
-            tracing::debug!(
-                lifecycle.name = "outbox_drain",
-                lifecycle.from = drain.name(),
-                lifecycle.to = next.name(),
-                "outbox drainer changed state"
-            );
+        // A backoff that grows stays one state in the log.
+        if next.name() != drain.name() {
+            log_transition(drain, next);
         }
-        drain = next;
-        tokio::time::sleep(drain.wait()).await;
+        control.set(next);
+        tokio::select! {
+            () = tokio::time::sleep(next.wait()) => {}
+            () = control.wake.notified() => {}
+        }
     }
 }
 
-impl Drain {
-    const fn name(self) -> &'static str {
-        match self {
-            Self::Draining => "draining",
-            Self::Idle => "idle",
-            Self::BackingOff { .. } => "backing_off",
-            Self::TokenRefused => "token_refused",
-        }
-    }
+fn log_transition(from: Drain, to: Drain) {
+    tracing::info!(
+        lifecycle.name = "outbox_drain",
+        lifecycle.from = from.name(),
+        lifecycle.to = to.name(),
+        "outbox drainer changed state"
+    );
 }
 
 /// Runs one SQLite call off the async workers. `None` when the call failed or its task died.
@@ -125,21 +190,22 @@ pub(crate) async fn on_outbox<T: Send + 'static>(
 async fn drain_batch(outbox: &Arc<Outbox>, server: &ServerClient) -> BatchEnd {
     let Some(claimed) = on_outbox(outbox, |outbox| outbox.claim_batch(BATCH_SIZE)).await else {
         log::warn("outbox.claim_failed", "could not claim outbox rows");
-        return BatchEnd::TransportFailed;
+        return BatchEnd::ServerDown;
     };
     if claimed.is_empty() {
         return BatchEnd::Empty;
     }
-    let (sent, failure) = upload(outbox, server, &claimed).await;
+    let (sent, stop) = upload(outbox, server, &claimed).await;
     mark_sent(outbox, sent).await;
-    match failure {
+    match stop {
         Some(end) => end,
         None if claimed.len() == BATCH_SIZE => BatchEnd::Full,
         None => BatchEnd::Partial,
     }
 }
 
-/// Sends rows in order. Stops at the first transport failure and releases the rest.
+/// Sends rows in order. A failure that is not the row's own stops the batch and gives back the
+/// rest with no failure counted.
 async fn upload(
     outbox: &Arc<Outbox>,
     server: &ServerClient,
@@ -147,29 +213,34 @@ async fn upload(
 ) -> (Vec<OutboxId>, Option<BatchEnd>) {
     let mut sent = Vec::with_capacity(claimed.len());
     for (index, row) in claimed.iter().enumerate() {
-        match server.put_observation(&row.upload).await {
-            Ok(UploadOutcome::Stored) => sent.push(row.id),
-            Ok(UploadOutcome::Refused(refusal)) => reject(outbox, row, refusal).await,
-            Err(error) => {
-                log::warn(
-                    error.kind(),
-                    "outbox upload failed; rows go back to pending",
-                );
-                release(outbox, claimed.get(index..).unwrap_or_default()).await;
-                return (sent, Some(batch_end(&error)));
+        let failure = match server.put_observation(&row.upload).await {
+            Ok(UploadOutcome::Stored) => {
+                sent.push(row.id);
+                continue;
             }
-        }
+            Ok(UploadOutcome::Refused(refusal)) => {
+                reject(outbox, row, refusal).await;
+                continue;
+            }
+            Err(error) => {
+                log::warn(error.kind(), "an outbox upload failed");
+                match row_failure(&error) {
+                    RowFailure::Misconfigured(cause) => BatchEnd::Misconfigured(cause),
+                    // Only a working server tells a row that fails from a server that is down.
+                    RowFailure::Unexplained => match server_check(server).await {
+                        Ok(()) => {
+                            defer(outbox, row).await;
+                            continue;
+                        }
+                        Err(end) => end,
+                    },
+                }
+            }
+        };
+        release(outbox, claimed.get(index..).unwrap_or_default()).await;
+        return (sent, Some(failure));
     }
     (sent, None)
-}
-
-const fn batch_end(error: &ServerError) -> BatchEnd {
-    match error {
-        ServerError::Refused(_) | ServerError::NoToken => BatchEnd::TokenRefused,
-        ServerError::Transport(_) | ServerError::Status(_) | ServerError::Reply(_) => {
-            BatchEnd::TransportFailed
-        }
-    }
 }
 
 async fn mark_sent(outbox: &Arc<Outbox>, sent: Vec<OutboxId>) {
@@ -185,7 +256,12 @@ async fn mark_sent(outbox: &Arc<Outbox>, sent: Vec<OutboxId>) {
 }
 
 async fn reject(outbox: &Arc<Outbox>, row: &ClaimedUpload, refusal: Refusal) {
-    log_rejection(row, refusal);
+    tracing::warn!(
+        observation.id = row.id.as_row(),
+        source.kind = row.upload.source.to_string(),
+        error.kind = refusal.code(),
+        "the server refused an outbox row for good"
+    );
     let id = row.id;
     let reason = RejectReason(refusal.code().to_owned());
     if on_outbox(outbox, move |outbox| outbox.mark_rejected(id, reason))
@@ -199,13 +275,24 @@ async fn reject(outbox: &Arc<Outbox>, row: &ClaimedUpload, refusal: Refusal) {
     }
 }
 
-fn log_rejection(row: &ClaimedUpload, refusal: Refusal) {
+async fn defer(outbox: &Arc<Outbox>, row: &ClaimedUpload) {
+    let delay = row_retry_delay(row.failed_attempts.saturating_add(1));
     tracing::warn!(
         observation.id = row.id.as_row(),
         source.kind = row.upload.source.to_string(),
-        error.kind = refusal.code(),
-        "the server refused an outbox row for good"
+        retry.delay_ms = u64::try_from(delay.as_millis()).unwrap_or(u64::MAX),
+        "an outbox row failed on a working server; the rows behind it go first"
     );
+    let id = row.id;
+    let retry_at = Timestamp::now()
+        .checked_add(delay)
+        .unwrap_or_else(|_| Timestamp::now());
+    if on_outbox(outbox, move |outbox| outbox.defer(id, retry_at))
+        .await
+        .is_none()
+    {
+        log::error("outbox.defer_failed", "could not put an outbox row off");
+    }
 }
 
 async fn release(outbox: &Arc<Outbox>, rows: &[ClaimedUpload]) {

@@ -2894,6 +2894,7 @@ dependencies = [
  "keyring",
  "lifefs-core",
  "lifefs-desktop-macos",
+ "lifefs-huddle-captions",
  "lifefs-native-host",
  "lifefs-outbox",
  "lifefs-settings",
