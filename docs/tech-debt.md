@@ -132,3 +132,27 @@ are not published.
 | Metrics | Build call and host metrics (F27) | No samplers | Phase 3 owner cut |
 | Recording | Build marks and the live view | Neither exists | Phase 3 owner cut |
 | Tooling | Run `just check` on phase 3 | Only `cargo check` ran per crate; clippy, file-size caps, docs pages and LikeC4 elements for the new crates are missing | Phase 3 owner cut |
+| Call audio | Carry the source kind in the call-audio line | A Meet code equal to a huddle id shares lines | Phase 3 server review |
+| Call audio | Bound a call's lines by the capture span | A line more than 30 s after the call's recorded end waits with no owner, and that call gets no speech rerun | Phase 3 server review |
+| Call audio | Withhold a call-audio line whose time falls in a pause of its source; refuse `call-audio` in the pause and resume routes | The server stores every uploaded window; only the desktop pause keeps paused audio out | Phase 3 server review |
+| Call audio | Take the call book lock only for `transcripts_complete` | Every audio line takes the global lock | Phase 3 server review |
+| Capture | Recover non-final segment rows in `Supervisor::new` | App death leaves `capture_started` with no `capture_ended`; the rows stay open | Phase 3 capture review |
+| Capture | Add an `Asleep` state to `CaptureProcess` | A wake can send two `Start` commands; dark wakes can trip the 60 s limit | Phase 3 capture review |
+| Capture | Move the paused-pause rule and the helper slot into `step` | Two rules sit outside the transition table | Phase 3 capture review |
+| Capture | Keep the call key until the call thread confirms a stop | After `NoAnswer` on stop, a second thread can run for the same key | Phase 3 capture review |
+| Capture | End segment rows on `Slept` | Only line order closes them | Phase 3 capture review |
+| Capture | Keep a capture alive across a pause that times out | The desktop stops the capture after any pause error; a resume starts a new folder | Phase 3 capture review |
+| Desktop | Skip the 180 s silence rule for a stopped or paused Meet session | Heartbeats every 60 s keep the session; if they stop, the call ends and a resume is ignored | Phase 3 desktop review |
+| Desktop | Find a call that started more than 4 hours before an app restart | The call has no audio after the restart | Phase 3 desktop review |
+| Desktop | Hold capture on an unparsed or unknown Meet row | The stop is missed and audio continues | Phase 3 desktop review |
+| Desktop | Stop calls off the main thread at quit, and enqueue their jobs at quit | Quit blocks up to 12 s per call; the job is queued at the next app start | Phase 3 desktop review |
+| Desktop | Hold when any session of a call key is stopped | A second tab or a rejoin resumes audio while the first tab is stopped | Phase 3 desktop review |
+| Desktop | Repair a lagged capture report channel at once | A lost `Stopped` report gets its job at the next app start | Phase 3 desktop review |
+| Desktop | Add a requeue button for a failed transcription job | Nothing calls `DesktopJobQueue::requeue_failed` | Phase 3 speech review |
+| Job host | Tell an app quit from a host crash | Three interrupted runs fail the job | Phase 3 speech review |
+| Job host | Keep the retry count across a host restart | A restart resets attempts to 1 | Phase 3 speech review |
+| Job host | Tell Deepgram's 409 from the server's 409 | Every 409 waits 600 s per run with no limit | Phase 3 speech review |
+| Telemetry | Register `job_id` | Two warnings log it unregistered | Phase 3 speech review |
+| Window merge | Carry the window's audio length in `TranscriptWindow` | A span ends at the last speech word; later captions in the window stay, even where speech-to-text heard silence | Phase 3 speech review |
+| Window merge | Shift the caption-only path to the capture start | A call that keeps all captions starts at the first caption event | Phase 3 speech review |
+| Window merge | Break speech lines on a speaker change | Two remote speakers with no 0.8 s pause share a line and a name | Phase 3 speech review |
