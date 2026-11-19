@@ -1,6 +1,8 @@
 //! The lifecycle of one call's capture helper process, as one enum and a pure `step`.
 
 use crate::CaptureError;
+use CaptureEvent as E;
+use CaptureProcess as S;
 
 /// Where the capture helper of one call stands.
 ///
@@ -113,95 +115,109 @@ pub fn step(
     current: &CaptureProcess,
     event: &CaptureEvent,
 ) -> Result<CaptureProcess, CaptureError> {
-    use CaptureEvent as E;
-    use CaptureProcess as S;
-    let next = match (current, event) {
-        (S::Idle, E::StartRequested)
-        | (S::Spawning | S::Recording, E::Slept | E::Woke)
-        | (S::Restarting { .. }, E::RestartDue)
-        | (S::Paused, E::ResumeRequested) => S::Spawning,
-        (S::Spawning | S::Recording, E::SamplesFlowing) => S::Recording,
-        (S::Spawning | S::Recording, E::HelperFailed { attempt }) => {
-            S::Restarting { attempt: *attempt }
-        }
-        (S::Spawning | S::Recording, E::RestartsExhausted) => S::Failed,
-        (S::Spawning | S::Recording | S::Restarting { .. }, E::HelperClosedForPause) => S::Paused,
-        (
-            S::Spawning | S::Recording | S::Paused | S::Restarting { .. } | S::Failed,
-            E::StopRequested,
-        ) => S::Stopping,
-        (S::Stopping, E::HelperClosed) => S::Idle,
-        (
-            S::Idle,
-            E::SamplesFlowing
-            | E::Slept
-            | E::Woke
-            | E::HelperFailed { .. }
-            | E::RestartsExhausted
-            | E::RestartDue
-            | E::HelperClosedForPause
-            | E::ResumeRequested
-            | E::StopRequested
-            | E::HelperClosed,
-        )
-        | (
-            S::Spawning | S::Recording,
-            E::StartRequested | E::RestartDue | E::ResumeRequested | E::HelperClosed,
-        )
-        | (
-            S::Paused,
-            E::StartRequested
-            | E::SamplesFlowing
-            | E::Slept
-            | E::Woke
-            | E::HelperFailed { .. }
-            | E::RestartsExhausted
-            | E::RestartDue
-            | E::HelperClosedForPause
-            | E::HelperClosed,
-        )
-        | (
-            S::Stopping,
-            E::StartRequested
-            | E::SamplesFlowing
-            | E::Slept
-            | E::Woke
-            | E::HelperFailed { .. }
-            | E::RestartsExhausted
-            | E::RestartDue
-            | E::HelperClosedForPause
-            | E::ResumeRequested
-            | E::StopRequested,
-        )
-        | (
-            S::Restarting { .. },
-            E::StartRequested
-            | E::SamplesFlowing
-            | E::Slept
-            | E::Woke
-            | E::HelperFailed { .. }
-            | E::RestartsExhausted
-            | E::ResumeRequested
-            | E::HelperClosed,
-        )
-        | (
-            S::Failed,
-            E::StartRequested
-            | E::SamplesFlowing
-            | E::Slept
-            | E::Woke
-            | E::HelperFailed { .. }
-            | E::RestartsExhausted
-            | E::RestartDue
-            | E::HelperClosedForPause
-            | E::ResumeRequested
-            | E::HelperClosed,
-        ) => {
-            return Err(CaptureError::InvalidTransition {
-                state: current.name(),
-                event: event.name(),
-            });
-        }
+    let next = match current {
+        CaptureProcess::Idle => after_idle(*event),
+        CaptureProcess::Spawning | CaptureProcess::Recording => after_helper_running(*event),
+        CaptureProcess::Paused => after_paused(*event),
+        CaptureProcess::Stopping => after_stopping(*event),
+        CaptureProcess::Restarting { .. } => after_restarting(*event),
+        CaptureProcess::Failed => after_failed(*event),
     };
-    Ok(next)
+    next.ok_or_else(|| CaptureError::InvalidTransition {
+        state: current.name(),
+        event: event.name(),
+    })
+}
+
+const fn after_idle(event: CaptureEvent) -> Option<CaptureProcess> {
+    match event {
+        E::StartRequested => Some(S::Spawning),
+        E::SamplesFlowing
+        | E::Slept
+        | E::Woke
+        | E::HelperFailed { .. }
+        | E::RestartsExhausted
+        | E::RestartDue
+        | E::HelperClosedForPause
+        | E::ResumeRequested
+        | E::StopRequested
+        | E::HelperClosed => None,
+    }
+}
+
+/// From `Spawning` or `Recording`, the two states that have a helper.
+const fn after_helper_running(event: CaptureEvent) -> Option<CaptureProcess> {
+    match event {
+        E::Slept | E::Woke => Some(S::Spawning),
+        E::SamplesFlowing => Some(S::Recording),
+        E::HelperFailed { attempt } => Some(S::Restarting { attempt }),
+        E::RestartsExhausted => Some(S::Failed),
+        E::HelperClosedForPause => Some(S::Paused),
+        E::StopRequested => Some(S::Stopping),
+        E::StartRequested | E::RestartDue | E::ResumeRequested | E::HelperClosed => None,
+    }
+}
+
+const fn after_paused(event: CaptureEvent) -> Option<CaptureProcess> {
+    match event {
+        E::ResumeRequested => Some(S::Spawning),
+        E::StopRequested => Some(S::Stopping),
+        E::StartRequested
+        | E::SamplesFlowing
+        | E::Slept
+        | E::Woke
+        | E::HelperFailed { .. }
+        | E::RestartsExhausted
+        | E::RestartDue
+        | E::HelperClosedForPause
+        | E::HelperClosed => None,
+    }
+}
+
+const fn after_stopping(event: CaptureEvent) -> Option<CaptureProcess> {
+    match event {
+        E::HelperClosed => Some(S::Idle),
+        E::StartRequested
+        | E::SamplesFlowing
+        | E::Slept
+        | E::Woke
+        | E::HelperFailed { .. }
+        | E::RestartsExhausted
+        | E::RestartDue
+        | E::HelperClosedForPause
+        | E::ResumeRequested
+        | E::StopRequested => None,
+    }
+}
+
+const fn after_restarting(event: CaptureEvent) -> Option<CaptureProcess> {
+    match event {
+        E::RestartDue => Some(S::Spawning),
+        E::HelperClosedForPause => Some(S::Paused),
+        E::StopRequested => Some(S::Stopping),
+        E::StartRequested
+        | E::SamplesFlowing
+        | E::Slept
+        | E::Woke
+        | E::HelperFailed { .. }
+        | E::RestartsExhausted
+        | E::ResumeRequested
+        | E::HelperClosed => None,
+    }
+}
+
+const fn after_failed(event: CaptureEvent) -> Option<CaptureProcess> {
+    match event {
+        E::StopRequested => Some(S::Stopping),
+        E::StartRequested
+        | E::SamplesFlowing
+        | E::Slept
+        | E::Woke
+        | E::HelperFailed { .. }
+        | E::RestartsExhausted
+        | E::RestartDue
+        | E::HelperClosedForPause
+        | E::ResumeRequested
+        | E::HelperClosed => None,
+    }
 }

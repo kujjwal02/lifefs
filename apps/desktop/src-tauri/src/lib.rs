@@ -12,6 +12,8 @@ mod huddle;
 mod job_watch;
 mod jobs;
 mod log;
+// macOS alone hands the app a URL of a registered scheme (`RunEvent::Opened`).
+#[cfg(target_os = "macos")]
 mod media_links;
 mod native_manifest;
 mod notifications;

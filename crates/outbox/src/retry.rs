@@ -8,7 +8,7 @@ use jiff::Timestamp;
 use rusqlite::params;
 
 use crate::entry::{OutboxEvent, RowFault};
-use crate::store::{ids_in_state, set_state};
+use crate::row_state::{ids_in_state, set_state};
 use crate::{Outbox, OutboxError, OutboxId};
 
 /// A session whose oldest waiting row failed on a working server and waits for its retry.

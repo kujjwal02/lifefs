@@ -16,7 +16,7 @@ use crate::source_switches::SourceSwitches;
 /// The tab sends a heartbeat every 60 s. Three missed ones mean the tab died with no end line.
 const SILENT_SESSION_AFTER: Duration = Duration::from_secs(180);
 /// How far back the first read goes, so a call that was live before an app restart is found.
-const FIRST_READ_REACH: Duration = Duration::from_secs(4 * 60 * 60);
+const FIRST_READ_REACH: Duration = Duration::from_hours(4);
 const ROWS_PER_READ: usize = 500;
 
 /// Whether the tab records, as its own Stop and Resume lines say.

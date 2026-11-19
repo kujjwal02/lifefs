@@ -8,10 +8,12 @@
 
 mod error;
 mod helper;
+mod helper_slot;
 mod lifecycle;
 mod lines;
 mod liveness;
 mod reports;
+mod requests;
 mod restart_backoff;
 mod run;
 mod segments;
@@ -32,9 +34,8 @@ pub use error::CaptureError;
 pub use helper::HelperLogFolders;
 pub use lifecycle::{CaptureEvent, CaptureProcess, step};
 
-use run::{
-    CallRun, Input, PAUSE_LIMIT, Request, STOP_LIMIT, Shared, SharedHelperSlot, StartedLine,
-};
+use helper_slot::SharedHelperSlot;
+use run::{CallRun, Input, PAUSE_LIMIT, Request, STOP_LIMIT, Shared, StartedLine};
 
 /// Reports a slow receiver has not read yet. Older ones are dropped.
 const REPORT_BACKLOG: usize = 64;

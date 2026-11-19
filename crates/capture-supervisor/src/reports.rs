@@ -2,7 +2,7 @@
 
 use std::time::Instant;
 
-use capture_protocol::AudioReport;
+use capture_protocol::{AudioReport, StemLevel, StreamCounters};
 use jiff::Timestamp;
 use lifefs_core::{CallAudioLine, Stem};
 
@@ -33,7 +33,7 @@ impl CallRun {
                 | CaptureProcess::Failed => {}
             },
             HelperOutput::Line(line) => match capture_protocol::decode::<AudioReport>(&line) {
-                Ok(report) => self.take_report(report.message),
+                Ok(report) => self.take_report(&report.message),
                 Err(error) => tracing::warn!(
                     exception.message = %error,
                     "ignored a helper line that is not valid"
@@ -42,8 +42,8 @@ impl CallRun {
         }
     }
 
-    fn take_report(&mut self, report: AudioReport) {
-        match report {
+    fn take_report(&mut self, report: &AudioReport) {
+        match *report {
             AudioReport::Recording {
                 segment, stream, ..
             } => self.note_samples(segment, stream),
@@ -53,43 +53,11 @@ impl CallRun {
                 remote,
                 mic_level,
                 remote_level,
-            } => {
-                let counter_total = [mic, remote]
-                    .into_iter()
-                    .flatten()
-                    .map(|counters| counters.samples_in.saturating_add(counters.samples_written))
-                    .fold(0_u64, u64::saturating_add);
-                self.liveness.note_progress(segment, counter_total);
-                let at_ms =
-                    u64::try_from(self.thread_started_at.elapsed().as_millis()).unwrap_or(u64::MAX);
-                if self
-                    .silence
-                    .observe(at_ms, mic_level, remote_level)
-                    .is_some()
-                {
-                    self.shared
-                        .reports
-                        .send(CaptureReport::BothStemsSilent {
-                            call_key: self.call_key.clone(),
-                        })
-                        .ok();
-                }
-            }
+            } => self.note_heartbeat(segment, [mic, remote], mic_level, remote_level),
             AudioReport::Rotated {
                 from_segment,
                 to_segment,
-            } => {
-                let segments = &self.shared.segments;
-                let rows = segments
-                    .end_segment(&self.folder, from_segment, SegmentEnd::Closed)
-                    .and_then(|()| {
-                        segments.request(&self.call_key, &self.folder, to_segment, Timestamp::now())
-                    });
-                if let Err(error) = rows {
-                    tracing::warn!(exception.message = %error, "segment rows missed a rotation");
-                }
-                self.liveness.note_progress(to_segment, 0);
-            }
+            } => self.note_rotation(from_segment, to_segment),
             AudioReport::Stopped { segment } => {
                 if let Err(error) =
                     self.shared
@@ -123,6 +91,47 @@ impl CallRun {
             | AudioReport::MicUnavailable { .. }
             | AudioReport::Permission { .. } => {}
         }
+    }
+
+    fn note_heartbeat(
+        &mut self,
+        segment: u32,
+        counters: [Option<StreamCounters>; 2],
+        mic_level: Option<StemLevel>,
+        remote_level: Option<StemLevel>,
+    ) {
+        let counter_total = counters
+            .into_iter()
+            .flatten()
+            .map(|counters| counters.samples_in.saturating_add(counters.samples_written))
+            .fold(0_u64, u64::saturating_add);
+        self.liveness.note_progress(segment, counter_total);
+        let at_ms = u64::try_from(self.thread_started_at.elapsed().as_millis()).unwrap_or(u64::MAX);
+        if self
+            .silence
+            .observe(at_ms, mic_level, remote_level)
+            .is_some()
+        {
+            self.shared
+                .reports
+                .send(CaptureReport::BothStemsSilent {
+                    call_key: self.call_key.clone(),
+                })
+                .ok();
+        }
+    }
+
+    fn note_rotation(&mut self, from_segment: u32, to_segment: u32) {
+        let segments = &self.shared.segments;
+        let rows = segments
+            .end_segment(&self.folder, from_segment, SegmentEnd::Closed)
+            .and_then(|()| {
+                segments.request(&self.call_key, &self.folder, to_segment, Timestamp::now())
+            });
+        if let Err(error) = rows {
+            tracing::warn!(exception.message = %error, "segment rows missed a rotation");
+        }
+        self.liveness.note_progress(to_segment, 0);
     }
 
     /// A stem delivered its first buffer into `segment`.
