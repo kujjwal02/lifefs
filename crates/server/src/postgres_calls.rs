@@ -1,13 +1,15 @@
 //! [`CallStore`] over the Postgres store.
 
 use jiff::Timestamp;
-use lifefs_core::{CallAudioLine, PipelineVersion, SourceConnectionEvent, SourceKind, VariantArray as _};
+use lifefs_core::{
+    CallAudioLine, PipelineVersion, SourceConnectionEvent, SourceKind, VariantArray as _,
+};
 use lifefs_source_sdk::SourceRepository as _;
 use lifefs_store::Error;
 
 use crate::call_port::{
-    AudioLineWrite, CallId, CallIntake, CallRecord, CallStore, CallStoreError, CallTransitionRecord, ConnectionKey,
-    IdleSweep, IntakeOpen, RecentCall, StoredConnection,
+    AudioLineWrite, CallId, CallIntake, CallRecord, CallStore, CallStoreError,
+    CallTransitionRecord, ConnectionKey, IdleSweep, IntakeOpen, RecentCall, StoredConnection,
 };
 use crate::postgres_store::PostgresStore;
 use crate::store_port::{NewObservation, ObservationWrite};

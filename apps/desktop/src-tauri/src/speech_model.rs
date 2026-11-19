@@ -7,8 +7,8 @@ use lifefs_stt_local::{ModelCatalogue, ModelId, ModelInstall, install, installed
 use serde::Serialize;
 use tauri::{AppHandle, Manager as _};
 
-use crate::commands::CommandError;
 use crate::DesktopState;
+use crate::commands::CommandError;
 
 const BYTES_PER_MEGABYTE: u64 = 1_000_000;
 
@@ -39,7 +39,9 @@ enum InstallRun {
     NoneStarted,
     /// From the click until the installer returns.
     Running,
-    Failed { message: String },
+    Failed {
+        message: String,
+    },
 }
 
 pub struct SpeechInstall {

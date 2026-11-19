@@ -45,7 +45,10 @@ impl DesktopJobQueue {
     ///
     /// Returns the database error, or `CreateFolder` when the folder cannot be made.
     pub fn open(path: &Path) -> Result<Self, DesktopJobError> {
-        if let Some(folder) = path.parent().filter(|folder| !folder.as_os_str().is_empty()) {
+        if let Some(folder) = path
+            .parent()
+            .filter(|folder| !folder.as_os_str().is_empty())
+        {
             std::fs::create_dir_all(folder).map_err(|source| DesktopJobError::CreateFolder {
                 path: folder.to_path_buf(),
                 source,
@@ -183,7 +186,10 @@ impl DesktopJobQueue {
             // Parsed before the row is marked running: a row that can never run must not be
             // claimed again by every later pass.
             let Ok(call_key) = CallKey::parse(&row.call_key) else {
-                tracing::warn!(job_id = row.job_id, "a job row holds an unreadable call key");
+                tracing::warn!(
+                    job_id = row.job_id,
+                    "a job row holds an unreadable call key"
+                );
                 let failed = step(&row.state, DesktopJobEvent::RowUnreadable)?;
                 write_state(&transaction, row.job_id, &failed)?;
                 continue;
@@ -208,7 +214,11 @@ impl DesktopJobQueue {
     ///
     /// Returns `InvalidStep` when the event cannot happen in the stored state, or the database
     /// error.
-    pub fn apply(&self, job_id: i64, event: DesktopJobEvent) -> Result<DesktopJob, DesktopJobError> {
+    pub fn apply(
+        &self,
+        job_id: i64,
+        event: DesktopJobEvent,
+    ) -> Result<DesktopJob, DesktopJobError> {
         let mut connection = self.lock();
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let text: String = transaction.query_row(
@@ -272,8 +282,8 @@ struct JobRow {
 /// step from, so it is written as `Failed { Local }` here and left out: one bad row must not
 /// stop every claim.
 fn read_rows(connection: &Connection) -> Result<Vec<JobRow>, DesktopJobError> {
-    let mut statement =
-        connection.prepare("SELECT id, call_key, folder, state FROM call_media_jobs ORDER BY id")?;
+    let mut statement = connection
+        .prepare("SELECT id, call_key, folder, state FROM call_media_jobs ORDER BY id")?;
     let raw_rows = statement
         .query_map([], |row| {
             Ok((
@@ -309,8 +319,7 @@ fn read_rows(connection: &Connection) -> Result<Vec<JobRow>, DesktopJobError> {
 }
 
 fn parse_state(job_id: i64, text: &str) -> Result<DesktopJob, DesktopJobError> {
-    serde_json::from_str(text)
-        .map_err(|source| DesktopJobError::UnreadableState { job_id, source })
+    serde_json::from_str(text).map_err(|source| DesktopJobError::UnreadableState { job_id, source })
 }
 
 fn state_json(state: &DesktopJob) -> Result<String, DesktopJobError> {

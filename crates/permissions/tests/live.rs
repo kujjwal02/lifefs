@@ -1,8 +1,8 @@
 #![cfg(target_os = "macos")]
 #![allow(clippy::unwrap_used)]
 //! Do not run prompting checks from a terminal. See README for signed-app manual checks.
-use lifefs_permissions::{Error, NativeBackend, PermissionBackend, login_item_status};
 use lifefs_permissions::Permission;
+use lifefs_permissions::{Error, NativeBackend, PermissionBackend, login_item_status};
 
 #[tokio::test]
 #[ignore = "Non-prompting status reads; intentionally excludes notification center outside an app"]

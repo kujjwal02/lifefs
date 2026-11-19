@@ -68,10 +68,16 @@ pub enum DesktopJobEvent {
     HostRestarted,
     RunSucceeded,
     /// The run failed in a way that may pass.
-    RunFailedPassing { at: Timestamp },
+    RunFailedPassing {
+        at: Timestamp,
+    },
     /// The server holds no Deepgram key yet. The job waits and spends no attempt.
-    RunFailedAwaitingServerKey { at: Timestamp },
-    RunFailedForGood { failure: JobFailure },
+    RunFailedAwaitingServerKey {
+        at: Timestamp,
+    },
+    RunFailedForGood {
+        failure: JobFailure,
+    },
     /// The user asked for a failed job to run again.
     RequeueRequested,
     /// The retry wait is over.
@@ -117,7 +123,12 @@ pub fn step(current: &DesktopJob, event: DesktopJobEvent) -> Result<DesktopJob, 
             attempt: attempt.saturating_add(1),
             interrupted_runs: *interrupted_runs,
         }),
-        (DesktopJob::Running { interrupted_runs, .. }, DesktopJobEvent::HostRestarted) => {
+        (
+            DesktopJob::Running {
+                interrupted_runs, ..
+            },
+            DesktopJobEvent::HostRestarted,
+        ) => {
             let interrupted_runs = interrupted_runs.saturating_add(1);
             if interrupted_runs >= MAX_INTERRUPTED_RUNS {
                 Ok(DesktopJob::Failed {

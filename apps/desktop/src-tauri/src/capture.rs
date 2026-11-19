@@ -80,7 +80,10 @@ pub fn start(
             .await
             .is_err()
         {
-            crate::log::error("capture.folder_scan_panicked", "the call folder scan panicked");
+            crate::log::error(
+                "capture.folder_scan_panicked",
+                "the call folder scan panicked",
+            );
         }
         loop {
             let tick = Arc::clone(&driver);
@@ -435,11 +438,14 @@ async fn follow_reports(
 fn call_key_of_folder(folder_name: &str) -> Option<CallKey> {
     let (call_key, started_at) = folder_name.rsplit_once('-')?;
     let is_start_time = started_at.len() == 16
-        && started_at.bytes().enumerate().all(|(index, byte)| match index {
-            8 => byte == b'T',
-            15 => byte == b'Z',
-            _ => byte.is_ascii_digit(),
-        });
+        && started_at
+            .bytes()
+            .enumerate()
+            .all(|(index, byte)| match index {
+                8 => byte == b'T',
+                15 => byte == b'Z',
+                _ => byte.is_ascii_digit(),
+            });
     if !is_start_time {
         return None;
     }
@@ -448,9 +454,11 @@ fn call_key_of_folder(folder_name: &str) -> Option<CallKey> {
 
 fn has_wav_file(folder: &Path) -> bool {
     std::fs::read_dir(folder).is_ok_and(|files| {
-        files
-            .flatten()
-            .any(|file| file.path().extension().is_some_and(|extension| extension == "wav"))
+        files.flatten().any(|file| {
+            file.path()
+                .extension()
+                .is_some_and(|extension| extension == "wav")
+        })
     })
 }
 

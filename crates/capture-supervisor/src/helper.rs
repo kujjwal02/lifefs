@@ -131,7 +131,8 @@ impl Helper {
 
     /// Writes one command line.
     pub(crate) fn send(&mut self, command: &AudioCommand) -> std::io::Result<()> {
-        let line = capture_protocol::encode(self.next_seq, command).map_err(std::io::Error::other)?;
+        let line =
+            capture_protocol::encode(self.next_seq, command).map_err(std::io::Error::other)?;
         self.next_seq += 1;
         self.stdin.write_all(line.as_bytes())?;
         self.stdin.write_all(b"\n")?;

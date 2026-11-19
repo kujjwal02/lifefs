@@ -109,7 +109,10 @@ impl CaptureEvent {
 /// # Errors
 ///
 /// Returns `InvalidTransition` when the state has no rule for the event.
-pub fn step(current: &CaptureProcess, event: &CaptureEvent) -> Result<CaptureProcess, CaptureError> {
+pub fn step(
+    current: &CaptureProcess,
+    event: &CaptureEvent,
+) -> Result<CaptureProcess, CaptureError> {
     use CaptureEvent as E;
     use CaptureProcess as S;
     let next = match (current, event) {

@@ -2,8 +2,8 @@
 //! and does the work the transition names.
 
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, SyncSender};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use capture_protocol::{AudioCommand, MicMoment};
@@ -276,8 +276,8 @@ impl CallRun {
             .segments
             .next_segment(&self.folder)
             .map_err(|_| Failure::SegmentsFailed)?;
-        let from_files = stem_writer::next_segment_number(&self.folder)
-            .map_err(|_| Failure::SegmentsFailed)?;
+        let from_files =
+            stem_writer::next_segment_number(&self.folder).map_err(|_| Failure::SegmentsFailed)?;
         let segment = from_rows.max(from_files);
         self.shared
             .segments
@@ -318,7 +318,10 @@ impl CallRun {
                 }
             }
             Restart::GiveUp => {
-                tracing::error!(error.kind = failure.name(), "capture helper failed for good");
+                tracing::error!(
+                    error.kind = failure.name(),
+                    "capture helper failed for good"
+                );
                 if self.apply(CaptureEvent::RestartsExhausted).is_ok() {
                     self.report(CaptureReport::Failed {
                         call_key: self.call_key.clone(),
@@ -416,11 +419,10 @@ impl CallRun {
         let now = Instant::now();
         match self.state {
             CaptureProcess::Recording => {
-                let files = capture_protocol::Stem::ALL
-                    .map(|stem| {
-                        self.folder
-                            .join(stem_writer::stem_file_name(self.liveness.segment, stem))
-                    });
+                let files = capture_protocol::Stem::ALL.map(|stem| {
+                    self.folder
+                        .join(stem_writer::stem_file_name(self.liveness.segment, stem))
+                });
                 if self.liveness.is_hung(&files) {
                     self.fail(Failure::Hung);
                 }

@@ -3,10 +3,10 @@
 //! supplies the private marker path and the capture helper's path; the helper runs only on an
 //! explicit system-audio request.
 
+mod capture_probe;
 #[cfg(target_os = "macos")]
 #[allow(unsafe_code)]
 mod mac;
-mod capture_probe;
 mod marker;
 pub mod status;
 

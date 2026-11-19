@@ -27,7 +27,11 @@ pub struct UnknownModelId {
 }
 
 impl ModelId {
-    pub const ALL: [Self; 3] = [Self::ParakeetTdtV3, Self::ParakeetTdt110mEn, Self::SileroVad];
+    pub const ALL: [Self; 3] = [
+        Self::ParakeetTdtV3,
+        Self::ParakeetTdt110mEn,
+        Self::SileroVad,
+    ];
     /// What `Parakeet::load` needs when nothing is installed yet: the wide-coverage Parakeet and
     /// the VAD.
     pub const SPEECH_SET: [Self; 2] = [Self::ParakeetTdtV3, Self::SileroVad];

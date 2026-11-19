@@ -4,7 +4,7 @@
 
 use crate::{
     catalogue::{ModelCatalogue, ModelId},
-    download::{is_install_running, installed_folder},
+    download::{installed_folder, is_install_running},
 };
 use serde::{Deserialize, Serialize};
 use std::{fs, io::Write, path::Path, path::PathBuf};
@@ -14,11 +14,16 @@ use std::{fs, io::Write, path::Path, path::PathBuf};
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum ModelInstall {
     NotInstalled,
-    Downloading { received_bytes: u64, total_bytes: u64 },
+    Downloading {
+        received_bytes: u64,
+        total_bytes: u64,
+    },
     /// The checksum check and the unpacking.
     Verifying,
     Installed,
-    Failed { failure: InstallFailure },
+    Failed {
+        failure: InstallFailure,
+    },
     /// Stopped before the end. The partial download stays, so the next install resumes it.
     Cancelled,
 }
@@ -42,8 +47,13 @@ pub enum InstallFailure {
 /// What happened to an install.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InstallEvent {
-    Started { total_bytes: u64 },
-    BytesReceived { received_bytes: u64, total_bytes: u64 },
+    Started {
+        total_bytes: u64,
+    },
+    BytesReceived {
+        received_bytes: u64,
+        total_bytes: u64,
+    },
     DownloadComplete,
     Published,
     /// The model's files were found complete in the models directory.
@@ -64,7 +74,10 @@ pub struct InstallStepError {
 /// # Errors
 ///
 /// Returns `InstallStepError` when the event cannot follow the current state.
-pub fn step(current: &ModelInstall, event: &InstallEvent) -> Result<ModelInstall, InstallStepError> {
+pub fn step(
+    current: &ModelInstall,
+    event: &InstallEvent,
+) -> Result<ModelInstall, InstallStepError> {
     let refused = || InstallStepError {
         current: *current,
         event: *event,

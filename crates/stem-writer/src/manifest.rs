@@ -6,8 +6,8 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use jiff::Timestamp;
-use serde::{Deserialize, Serialize};
 use lifefs_core::Platform;
+use serde::{Deserialize, Serialize};
 use stem_timing::{Stem, StemLosses};
 
 use crate::{OUTPUT_RATE_HZ, StemWriterError};

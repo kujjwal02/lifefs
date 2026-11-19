@@ -151,10 +151,18 @@ impl MeetCalls {
                 self.sessions.remove(&row.stream_key);
             }
             CallEvent::RecordingStopped { .. } => {
-                self.heard(&row.stream_key, line.received_at, Some(TabRecording::StoppedByUser));
+                self.heard(
+                    &row.stream_key,
+                    line.received_at,
+                    Some(TabRecording::StoppedByUser),
+                );
             }
             CallEvent::RecordingResumed { .. } => {
-                self.heard(&row.stream_key, line.received_at, Some(TabRecording::Recording));
+                self.heard(
+                    &row.stream_key,
+                    line.received_at,
+                    Some(TabRecording::Recording),
+                );
             }
             CallEvent::Titled { .. }
             | CallEvent::Caption { .. }

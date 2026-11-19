@@ -157,11 +157,7 @@ impl MediaLink {
             MediaTarget::Folder => "folder".to_owned(),
             MediaTarget::Stem { number, stem } => format!("{}/{number}", stem_link_name(stem)),
         };
-        format!(
-            "{}{}/{target}",
-            self.scheme.link_prefix(),
-            self.folder_name
-        )
+        format!("{}{}/{target}", self.scheme.link_prefix(), self.folder_name)
     }
 
     /// The call folder under `calls_dir`.

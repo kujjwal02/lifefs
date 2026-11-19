@@ -60,8 +60,8 @@ pub(crate) fn call_windows(folder: &Path) -> Result<Vec<StemWindow>, DesktopJobE
             };
             let wav_path = folder.join(&stem_record.file);
             let file_samples = file_sample_count(&wav_path)?;
-            let stem_window_count = u32::try_from(file_samples.div_ceil(WINDOW_SAMPLES))
-                .unwrap_or(u32::MAX);
+            let stem_window_count =
+                u32::try_from(file_samples.div_ceil(WINDOW_SAMPLES)).unwrap_or(u32::MAX);
             for window_in_segment in 0..stem_window_count {
                 let start_sample = u64::from(window_in_segment) * WINDOW_SAMPLES;
                 let offset_ms = i64::from(window_in_segment) * i64::from(TRANSCRIPT_WINDOW_MS);

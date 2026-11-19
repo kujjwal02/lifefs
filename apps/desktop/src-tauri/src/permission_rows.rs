@@ -8,9 +8,9 @@ use lifefs_permissions::{Permission, PermissionState, Permissions};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager as _};
 
+use crate::DesktopState;
 use crate::commands::CommandError;
 use crate::sibling_binary::{self, SiblingBinary};
-use crate::DesktopState;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "snake_case")]

@@ -4,8 +4,7 @@ use crate::{
     catalogue::{Model, ModelCatalogue, ModelId},
     extract::{extract, private_dir, verify},
     install_state::{
-        InstallEvent, InstallFailure, InstallStepError, ModelInstall, read_state, step,
-        write_state,
+        InstallEvent, InstallFailure, InstallStepError, ModelInstall, read_state, step, write_state,
     },
 };
 use futures::StreamExt;
@@ -67,7 +66,9 @@ impl InstallError {
     /// What the state file records for this error.
     fn failure(&self) -> InstallFailure {
         match self {
-            Self::UnsafePath | Self::ArchiveLimit | Self::InsecureUrl => InstallFailure::UnsafeFiles,
+            Self::UnsafePath | Self::ArchiveLimit | Self::InsecureUrl => {
+                InstallFailure::UnsafeFiles
+            }
             Self::Integrity => InstallFailure::Integrity,
             Self::DiskSpace => InstallFailure::DiskSpace,
             Self::Network => InstallFailure::Network,
@@ -121,7 +122,11 @@ pub(crate) fn safe_relative(value: &str) -> Result<PathBuf, InstallError> {
 ///
 /// Returns `InstallError`; the state file then holds `Failed` or `Cancelled`, except for `Busy`,
 /// where the other installer owns the state.
-pub async fn install(id: ModelId, dir: &Path, progress: InstallProgress) -> Result<(), InstallError> {
+pub async fn install(
+    id: ModelId,
+    dir: &Path,
+    progress: InstallProgress,
+) -> Result<(), InstallError> {
     Installer::new(dir)?
         .install(id, CancellationToken::new(), progress)
         .await
@@ -223,9 +228,10 @@ impl Installer {
         tracker: Arc<InstallTracker>,
     ) -> Result<(), InstallError> {
         let (found_root, found_model) = (root.clone(), model.clone());
-        let found = tokio::task::spawn_blocking(move || installed_folder(&found_root, &found_model))
-            .await
-            .map_err(|_| InstallError::Task)??;
+        let found =
+            tokio::task::spawn_blocking(move || installed_folder(&found_root, &found_model))
+                .await
+                .map_err(|_| InstallError::Task)??;
         if found.is_some() {
             return tracker.apply(InstallEvent::FoundOnDisk);
         }
@@ -445,7 +451,10 @@ pub(crate) fn is_install_running(root: &Path, id: ModelId) -> bool {
 }
 
 /// The validated folder of an installed model, or `None`. Symlinks are never installations.
-pub(crate) fn installed_folder(root: &Path, model: &Model) -> Result<Option<PathBuf>, InstallError> {
+pub(crate) fn installed_folder(
+    root: &Path,
+    model: &Model,
+) -> Result<Option<PathBuf>, InstallError> {
     let destination = root.join(safe_relative(model.id.as_str())?);
     let metadata = match fs::symlink_metadata(&destination) {
         Ok(metadata) => metadata,

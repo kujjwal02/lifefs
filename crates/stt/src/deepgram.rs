@@ -143,11 +143,10 @@ impl DeepgramProxy {
     ) -> Result<serde_json::Value, SttError> {
         let limit = request_timeout(audio.bytes.len());
         let mut authorization =
-            reqwest::header::HeaderValue::from_str(&format!("Bearer {}", self.device_token.0)).map_err(
-                |_| SttError::KeyMalformed {
+            reqwest::header::HeaderValue::from_str(&format!("Bearer {}", self.device_token.0))
+                .map_err(|_| SttError::KeyMalformed {
                     provider: self.label(),
-                },
-            )?;
+                })?;
         // Kept out of reqwest's debug output and any HTTP/2 header table.
         authorization.set_sensitive(true);
         let mut listen_url = self.listen_url.clone();
@@ -328,9 +327,9 @@ impl SpeechToText for DeepgramProxy {
             .server
             .port_or_known_default()
             .ok_or_else(|| unreachable("the server URL has no port".to_owned()))?;
-        let addresses = (host, port)
-            .to_socket_addrs()
-            .map_err(|error| unreachable(format!("could not look up the lifefs server: {error}")))?;
+        let addresses = (host, port).to_socket_addrs().map_err(|error| {
+            unreachable(format!("could not look up the lifefs server: {error}"))
+        })?;
         let mut last_error = None;
         for address in addresses {
             match TcpStream::connect_timeout(&address, REACHABLE_TIMEOUT) {

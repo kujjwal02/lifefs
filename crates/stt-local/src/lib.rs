@@ -11,7 +11,7 @@ mod speech;
 mod vad;
 
 pub use crate::catalogue::{Artifact, Model, ModelCatalogue, ModelId, ModelKind, UnknownModelId};
-pub use crate::download::{InstallError, Installer, InstallProgress, install};
+pub use crate::download::{InstallError, InstallProgress, Installer, install};
 pub use crate::install_state::{
     InstallEvent, InstallFailure, InstallStepError, ModelInstall, installed, installed_model, step,
 };

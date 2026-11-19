@@ -36,9 +36,7 @@ fn open(app: &AppHandle, url: &str) {
     }
     let opened = match link.target {
         // A folder opens as a Finder window; a file is selected in its folder.
-        MediaTarget::Folder => app
-            .opener()
-            .open_path(path.to_string_lossy(), None::<&str>),
+        MediaTarget::Folder => app.opener().open_path(path.to_string_lossy(), None::<&str>),
         MediaTarget::Video | MediaTarget::Stem { .. } => app.opener().reveal_item_in_dir(&path),
     };
     if opened.is_err() {

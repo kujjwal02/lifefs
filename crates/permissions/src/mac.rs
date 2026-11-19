@@ -1,9 +1,9 @@
+use crate::status::{Permission, PermissionState};
 use crate::{
     Error, LoginItemStatus, access_state, calendar_state, microphone_state, notification_state,
     parse_records, recorded_or,
 };
 use block2::RcBlock;
-use crate::status::{Permission, PermissionState};
 use objc2::{rc::autoreleasepool, runtime::Bool};
 use objc2_application_services::{
     AXIsProcessTrusted, AXIsProcessTrustedWithOptions, kAXTrustedCheckOptionPrompt,

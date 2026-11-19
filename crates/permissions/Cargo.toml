@@ -20,13 +20,32 @@ libc.workspace = true
 block2.workspace = true
 objc2.workspace = true
 objc2-application-services = { workspace = true, features = ["AXUIElement", "HIServices"] }
-objc2-av-foundation = { workspace = true, features = ["AVCaptureDevice", "AVMediaFormat", "block2"] }
+objc2-av-foundation = { workspace = true, features = [
+  "AVCaptureDevice",
+  "AVMediaFormat",
+  "block2",
+] }
 objc2-core-foundation = { workspace = true, features = ["CFDictionary", "CFString", "CFNumber"] }
 objc2-core-graphics = { workspace = true, features = ["CGEvent", "CGWindow"] }
 objc2-event-kit = { workspace = true, features = ["EKEventStore", "EKTypes", "block2"] }
-objc2-foundation = { workspace = true, features = ["NSBundle", "NSDictionary", "NSError", "NSObject", "NSString", "NSURL"] }
-objc2-service-management = { workspace = true, features = ["SMAppService", "objc2", "objc2-foundation"] }
-objc2-user-notifications = { workspace = true, features = ["UNUserNotificationCenter", "UNNotificationSettings", "block2"] }
+objc2-foundation = { workspace = true, features = [
+  "NSBundle",
+  "NSDictionary",
+  "NSError",
+  "NSObject",
+  "NSString",
+  "NSURL",
+] }
+objc2-service-management = { workspace = true, features = [
+  "SMAppService",
+  "objc2",
+  "objc2-foundation",
+] }
+objc2-user-notifications = { workspace = true, features = [
+  "UNUserNotificationCenter",
+  "UNNotificationSettings",
+  "block2",
+] }
 
 # The workspace forbids unsafe code, and `forbid` cannot be lifted below it. This crate restates
 # the workspace lints with `deny`, so its `mac` module can allow unsafe code for the macOS calls.

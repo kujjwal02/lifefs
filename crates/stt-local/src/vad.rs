@@ -59,7 +59,8 @@ impl Silero {
         ranges: &mut Vec<Range<usize>>,
     ) -> Result<(), InferenceError> {
         while let Some(segment) = self.detector.front() {
-            let start = usize::try_from(segment.start()).map_err(|_| InferenceError::ModelFailed)?;
+            let start =
+                usize::try_from(segment.start()).map_err(|_| InferenceError::ModelFailed)?;
             let end = start.saturating_add(segment.samples().len()).min(length);
             let start = start
                 .saturating_sub(CONTEXT_SAMPLES)

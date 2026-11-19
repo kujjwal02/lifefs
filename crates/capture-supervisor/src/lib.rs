@@ -32,7 +32,9 @@ pub use error::CaptureError;
 pub use helper::HelperLogFolders;
 pub use lifecycle::{CaptureEvent, CaptureProcess, step};
 
-use run::{CallRun, Input, PAUSE_LIMIT, Request, STOP_LIMIT, Shared, SharedHelperSlot, StartedLine};
+use run::{
+    CallRun, Input, PAUSE_LIMIT, Request, STOP_LIMIT, Shared, SharedHelperSlot, StartedLine,
+};
 
 /// Reports a slow receiver has not read yet. Older ones are dropped.
 const REPORT_BACKLOG: usize = 64;

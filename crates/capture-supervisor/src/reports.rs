@@ -32,15 +32,13 @@ impl CallRun {
                 | CaptureProcess::Restarting { .. }
                 | CaptureProcess::Failed => {}
             },
-            HelperOutput::Line(line) => {
-                match capture_protocol::decode::<AudioReport>(&line) {
-                    Ok(report) => self.take_report(report.message),
-                    Err(error) => tracing::warn!(
-                        exception.message = %error,
-                        "ignored a helper line that is not valid"
-                    ),
-                }
-            }
+            HelperOutput::Line(line) => match capture_protocol::decode::<AudioReport>(&line) {
+                Ok(report) => self.take_report(report.message),
+                Err(error) => tracing::warn!(
+                    exception.message = %error,
+                    "ignored a helper line that is not valid"
+                ),
+            },
         }
     }
 
@@ -62,9 +60,13 @@ impl CallRun {
                     .map(|counters| counters.samples_in.saturating_add(counters.samples_written))
                     .fold(0_u64, u64::saturating_add);
                 self.liveness.note_progress(segment, counter_total);
-                let at_ms = u64::try_from(self.thread_started_at.elapsed().as_millis())
-                    .unwrap_or(u64::MAX);
-                if self.silence.observe(at_ms, mic_level, remote_level).is_some() {
+                let at_ms =
+                    u64::try_from(self.thread_started_at.elapsed().as_millis()).unwrap_or(u64::MAX);
+                if self
+                    .silence
+                    .observe(at_ms, mic_level, remote_level)
+                    .is_some()
+                {
                     self.shared
                         .reports
                         .send(CaptureReport::BothStemsSilent {

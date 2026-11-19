@@ -21,10 +21,18 @@ const LONGEST_WAIT_SECS: u64 = 60;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum JobHost {
     /// Due to be spawned now.
-    Due { failed_starts: u8 },
-    Running { failed_starts: u8, since: Instant },
+    Due {
+        failed_starts: u8,
+    },
+    Running {
+        failed_starts: u8,
+        since: Instant,
+    },
     /// Exited or failed to spawn; spawned again at `until`.
-    Waiting { failed_starts: u8, until: Instant },
+    Waiting {
+        failed_starts: u8,
+        until: Instant,
+    },
     /// The app is quitting. Nothing is spawned again.
     Closed,
 }

@@ -38,12 +38,7 @@
       "format": "tar_bz2",
       "root": "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8"
     },
-    "files": [
-      "encoder.int8.onnx",
-      "decoder.int8.onnx",
-      "joiner.int8.onnx",
-      "tokens.txt"
-    ],
+    "files": ["encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt"],
     "recommended": true
   },
   {
@@ -51,9 +46,7 @@
     "name": "Parakeet TDT 110M English int8",
     "kind": "transcription",
     "description": "Recommended for fast English dictation.",
-    "languages": [
-      "en"
-    ],
+    "languages": ["en"],
     "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet_tdt_transducer_110m-en-36000-int8.tar.bz2",
     "sha256": "f628312e9fdf8686374cb01a69425c41732529d540860311f16f37cbc32cfe9b",
     "size": 108035095,
@@ -61,12 +54,7 @@
       "format": "tar_bz2",
       "root": "sherpa-onnx-nemo-parakeet_tdt_transducer_110m-en-36000-int8"
     },
-    "files": [
-      "encoder.int8.onnx",
-      "decoder.int8.onnx",
-      "joiner.int8.onnx",
-      "tokens.txt"
-    ],
+    "files": ["encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt"],
     "recommended": true
   },
   {
@@ -82,9 +70,7 @@
       "format": "file",
       "name": "silero_vad.onnx"
     },
-    "files": [
-      "silero_vad.onnx"
-    ],
+    "files": ["silero_vad.onnx"],
     "recommended": true
   }
 ]

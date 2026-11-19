@@ -13,12 +13,7 @@ use lifefs_stt::{
     EncodedAudio, LocalReply, ProviderKind, SpeechToText, StemVoices, SttError, Utterance, Word,
 };
 use sha2::{Digest, Sha256};
-use std::{
-    fmt::Write as _,
-    path::Path,
-    sync::Mutex,
-    time::Duration,
-};
+use std::{fmt::Write as _, path::Path, sync::Mutex, time::Duration};
 
 /// The Silero settings in `vad.rs` and the reply's `speech_ms` field, named in the reply cache
 /// key: a reply made with other boundaries or without the field is not reused.
@@ -100,8 +95,9 @@ impl Parakeet {
             .iter()
             .map(|sample| f32::from(*sample) / 32768.0)
             .collect();
-        let (segments, speech_samples) =
-            self.segments(&normalized).map_err(|error| self.failed(&error))?;
+        let (segments, speech_samples) = self
+            .segments(&normalized)
+            .map_err(|error| self.failed(&error))?;
         Ok(LocalReply {
             speech_ms: milliseconds(speech_samples),
             utterances: segments.into_iter().map(utterance_of).collect(),
