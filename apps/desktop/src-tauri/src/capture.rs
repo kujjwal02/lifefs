@@ -10,6 +10,7 @@ mod call_audio;
 mod meet_calls;
 
 use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -48,6 +49,8 @@ pub struct CaptureDriver {
     switches: Arc<SourceSwitches>,
     huddle: Arc<HuddleControl>,
     driven: Mutex<Driven>,
+    /// Stopped call folders whose job the queue refused. Each reconcile tries them again.
+    unqueued_folders: Mutex<Vec<(CallKey, PathBuf)>>,
 }
 
 /// Builds the supervisor and starts the reconcile loop and the report reader. With no helper
@@ -68,7 +71,16 @@ pub fn start(
     // Subscribed before the first start, so no report is missed.
     let reports = driver.supervisor.reports();
     tauri::async_runtime::spawn(follow_reports(Arc::clone(&driver), reports));
+    let call_media = dirs.call_media();
     tauri::async_runtime::spawn(async move {
+        // Before the first reconcile no capture runs, so every call folder is a stopped one.
+        let scan = Arc::clone(&driver);
+        if tauri::async_runtime::spawn_blocking(move || scan.enqueue_stopped_folders(&call_media))
+            .await
+            .is_err()
+        {
+            crate::log::error("capture.folder_scan_panicked", "the call folder scan panicked");
+        }
         loop {
             let tick = Arc::clone(&driver);
             if tauri::async_runtime::spawn_blocking(move || tick.reconcile(Timestamp::now()))
@@ -132,11 +144,69 @@ fn driver(
             meet: MeetCalls::new(),
             calls: BTreeMap::new(),
         }),
+        unqueued_folders: Mutex::new(Vec::new()),
     })
 }
 
 impl CaptureDriver {
+    /// Queues a job for every call folder on disk. A quit, a crash or a dropped report can leave
+    /// a stopped call with no job, and the queue ignores a folder it already has.
+    fn enqueue_stopped_folders(&self, call_media: &Path) {
+        let Ok(folders) = std::fs::read_dir(call_media) else {
+            crate::log::warn(
+                "capture.call_media_unread",
+                "could not list the call folders, so a stopped call may lack its job",
+            );
+            return;
+        };
+        for folder in folders.flatten().map(|entry| entry.path()) {
+            let call_key = folder
+                .file_name()
+                .and_then(|name| name.to_str())
+                .and_then(call_key_of_folder);
+            match call_key {
+                // A folder with no WAV file has no audio to transcribe.
+                Some(call_key) if has_wav_file(&folder) => self.enqueue(call_key, folder),
+                Some(_) | None => {}
+            }
+        }
+    }
+
+    /// Queues the folder's job. A folder the queue refuses is kept for the next reconcile.
+    fn enqueue(&self, call_key: CallKey, folder: PathBuf) {
+        match self.job_queue.enqueue_call_media(&call_key, &folder) {
+            Ok(()) => tracing::info!("queued a call's audio for transcription"),
+            Err(error) => {
+                tracing::error!(
+                    exception.message = %error,
+                    "could not queue a call's audio for transcription; trying again"
+                );
+                self.unqueued_folders
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .push((call_key, folder));
+            }
+        }
+    }
+
+    /// Tries each refused folder again. The first refusal is logged; a repeat is silent, so a
+    /// broken queue does not write two log lines a second.
+    fn retry_unqueued_folders(&self) {
+        let mut unqueued = self
+            .unqueued_folders
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        unqueued.retain(|(call_key, folder)| {
+            let is_queued = self.job_queue.enqueue_call_media(call_key, folder).is_ok();
+            if is_queued {
+                tracing::info!("queued a call's audio for transcription after a retry");
+            }
+            !is_queued
+        });
+    }
+
     fn reconcile(&self, now: Timestamp) {
+        self.retry_unqueued_folders();
         let mut driven = self.driven.lock().unwrap_or_else(PoisonError::into_inner);
         let (meet, calls) = match &mut *driven {
             Driven::Driving { meet, calls } => (meet, calls),
@@ -270,13 +340,7 @@ impl CaptureDriver {
                     CallAudio::Recording | CallAudio::Held => return,
                     CallAudio::Absent | CallAudio::Refused => {}
                 }
-                match self.job_queue.enqueue_call_media(&call_key, &folder) {
-                    Ok(()) => tracing::info!("queued a call's audio for transcription"),
-                    Err(error) => tracing::error!(
-                        exception.message = %error,
-                        "could not queue a call's audio for transcription"
-                    ),
-                }
+                self.enqueue(call_key, folder);
             }
             CaptureReport::Failed { call_key } => {
                 crate::log::error(
@@ -356,6 +420,30 @@ async fn follow_reports(
             Err(RecvError::Closed) => return,
         }
     }
+}
+
+/// The call key of a call folder. `Supervisor::start` names the folder `{call_key}-{started_at}`
+/// with the start as `%Y%m%dT%H%M%SZ`. A call key may hold `-`, so the split is at the last one.
+fn call_key_of_folder(folder_name: &str) -> Option<CallKey> {
+    let (call_key, started_at) = folder_name.rsplit_once('-')?;
+    let is_start_time = started_at.len() == 16
+        && started_at.bytes().enumerate().all(|(index, byte)| match index {
+            8 => byte == b'T',
+            15 => byte == b'Z',
+            _ => byte.is_ascii_digit(),
+        });
+    if !is_start_time {
+        return None;
+    }
+    CallKey::parse(call_key).ok()
+}
+
+fn has_wav_file(folder: &Path) -> bool {
+    std::fs::read_dir(folder).is_ok_and(|files| {
+        files
+            .flatten()
+            .any(|file| file.path().extension().is_some_and(|extension| extension == "wav"))
+    })
 }
 
 fn log_transition(from: CallAudio, to: CallAudio) {
