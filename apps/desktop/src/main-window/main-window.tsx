@@ -30,8 +30,18 @@ type AskPanelState = "closed" | "open";
 type PaletteState = "closed" | "open";
 
 const sections = [
-  { view: "today", title: "Today", commandKey: "1", icon: <IconCalendarEvent size={16} aria-hidden /> },
-  { view: "meetings", title: "Meetings", commandKey: "2", icon: <IconNotes size={16} aria-hidden /> },
+  {
+    view: "today",
+    title: "Today",
+    commandKey: "1",
+    icon: <IconCalendarEvent size={16} aria-hidden />,
+  },
+  {
+    view: "meetings",
+    title: "Meetings",
+    commandKey: "2",
+    icon: <IconNotes size={16} aria-hidden />,
+  },
   { view: "people", title: "People", commandKey: "3", icon: <IconUsers size={16} aria-hidden /> },
 ] as const satisfies readonly {
   view: MainView["view"];

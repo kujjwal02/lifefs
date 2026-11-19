@@ -196,9 +196,9 @@ fn correction_reply(outcome: NoteCorrectionOutcome) -> Result<NoteView, ApiError
         NoteCorrectionOutcome::RevisionConflict { current_revision } => Err(conflict(format!(
             "The note is at revision {current_revision}. Read it again, then edit."
         ))),
-        NoteCorrectionOutcome::OldTextMissing => Err(conflict(
-            "old_text does not occur in the note.".to_owned(),
-        )),
+        NoteCorrectionOutcome::OldTextMissing => {
+            Err(conflict("old_text does not occur in the note.".to_owned()))
+        }
         NoteCorrectionOutcome::OldTextRepeated { occurrence_count } => Err(conflict(format!(
             "old_text occurs {occurrence_count} times. Send a longer old_text that occurs once."
         ))),

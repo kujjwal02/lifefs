@@ -112,7 +112,10 @@ pub async fn start_turn(
 ) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>, ApiError> {
     let chat = chat_id(path)?;
     let Json(turn) = body.map_err(|_rejected| {
-        ApiError::new(ErrorCode::InvalidParams, "The body needs a question string.")
+        ApiError::new(
+            ErrorCode::InvalidParams,
+            "The body needs a question string.",
+        )
     })?;
     let question = turn.question.trim();
     let char_count = question.chars().count();

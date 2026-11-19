@@ -28,7 +28,10 @@ impl RunCommand for NoteExport {
         let note = match store.current_note_revision(self.meeting).await? {
             Some(note) => note,
             None => {
-                let note_path = detail.note_path.as_deref().context("the meeting has no note")?;
+                let note_path = detail
+                    .note_path
+                    .as_deref()
+                    .context("the meeting has no note")?;
                 let rendered = std::fs::read_to_string(note_path)
                     .with_context(|| format!("could not read {note_path}"))?;
                 store.seed_note_revision(self.meeting, &rendered).await?

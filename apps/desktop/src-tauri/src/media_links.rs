@@ -59,7 +59,10 @@ fn start_at_ms(url: &url::Url) -> u32 {
         .chain(fragment_pairs)
         .find_map(|(name, value)| match name.as_ref() {
             "at_ms" => value.parse::<u32>().ok(),
-            "t" => value.parse::<u32>().ok().map(|at_s| at_s.saturating_mul(1000)),
+            "t" => value
+                .parse::<u32>()
+                .ok()
+                .map(|at_s| at_s.saturating_mul(1000)),
             _ => None,
         })
         .unwrap_or(0)

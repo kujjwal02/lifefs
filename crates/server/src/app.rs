@@ -22,11 +22,11 @@ use crate::guard::guard;
 use crate::job_port::JobControl;
 use crate::reminder_port::ReminderStore;
 use crate::routes::drive_token;
+use crate::routes::people;
 use crate::routes::{
     calls, debug_bundle, health, jobs, journey, observations, reminders, search, settings,
     source_switch, sources, stt_proxy,
 };
-use crate::routes::people;
 use crate::routes::{export, meetings, notes};
 use crate::store_port::ServerStore;
 

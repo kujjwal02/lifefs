@@ -63,8 +63,14 @@ pub enum MainTarget {
     Today,
     Meetings,
     People,
-    Meeting { meeting_id: MeetingId, at_ms: u32 },
-    Call { folder_name: CallFolderName, at_ms: u32 },
+    Meeting {
+        meeting_id: MeetingId,
+        at_ms: u32,
+    },
+    Call {
+        folder_name: CallFolderName,
+        at_ms: u32,
+    },
 }
 
 /// The view the main window was last asked to show and has not read yet. An event sent while the
@@ -318,10 +324,7 @@ fn main_query(target: &MainTarget) -> String {
             .append_pair("view", "meeting")
             .append_pair("meeting", meeting_id.as_str())
             .append_pair("at", &at_ms.to_string()),
-        MainTarget::Call {
-            folder_name,
-            at_ms,
-        } => query
+        MainTarget::Call { folder_name, at_ms } => query
             .append_pair("view", "call")
             .append_pair("folder", folder_name.as_str())
             .append_pair("at", &at_ms.to_string()),

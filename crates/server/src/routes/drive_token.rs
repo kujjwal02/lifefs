@@ -78,9 +78,10 @@ impl From<AuthProblem> for DriveConsentProblem {
     )
 )]
 pub async fn drive_token(State(app): State<AppState>) -> Result<Response, ApiError> {
-    let settings = app.settings.settings().await.map_err(|_error| {
-        ApiError::new(ErrorCode::Internal, "The settings could not be read.")
-    })?;
+    let settings =
+        app.settings.settings().await.map_err(|_error| {
+            ApiError::new(ErrorCode::Internal, "The settings could not be read.")
+        })?;
     if !settings.media.archive_enabled {
         return Ok(not_stored(DriveTokenReply::ArchiveOff));
     }

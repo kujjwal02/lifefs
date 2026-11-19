@@ -192,8 +192,5 @@ pub(crate) const fn fault_code(failure: &StepFailure) -> &'static str {
 
 // The title is the meeting's content, so only what the step did is logged.
 fn log_title(title_use: TitleUse) {
-    tracing::info!(
-        pipeline.outcome = title_use.as_str(),
-        "title step finished"
-    );
+    tracing::info!(pipeline.outcome = title_use.as_str(), "title step finished");
 }

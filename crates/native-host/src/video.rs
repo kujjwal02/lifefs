@@ -158,7 +158,8 @@ impl TabVideos {
         match self.write(frame) {
             Ok(TabFragmentOutcome::Written { .. }) => {}
             // A repeat, a fragment of an ended capture or one from before the audio started.
-            Ok(TabFragmentOutcome::Repeat
+            Ok(
+                TabFragmentOutcome::Repeat
                 | TabFragmentOutcome::FromEndedCapture
                 | TabFragmentOutcome::StaleClock { .. }
                 | TabFragmentOutcome::BeforeSegment,

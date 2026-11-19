@@ -75,7 +75,9 @@ impl ReminderStage {
 /// One occurrence of a calendar event: SHA-256 of the event id and the start time, as 64 hex
 /// characters. It is what the delivery table stores, so no title, invitee or link is kept there.
 /// A rescheduled occurrence has a new start and so a new key.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, JsonSchema)]
+#[derive(
+    Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
+)]
 #[serde(transparent)]
 pub struct OccurrenceKey(String);
 
@@ -280,9 +282,9 @@ fn is_claimable(
         .filter(|stored| stored.stage == stage && &stored.occurrence_key == occurrence_key)
         .all(|stored| match stored.delivery {
             ReminderDelivery::RetryWaiting { retry_at } => retry_at <= now,
-            ReminderDelivery::Claimed
-            | ReminderDelivery::Delivered
-            | ReminderDelivery::GaveUp => false,
+            ReminderDelivery::Claimed | ReminderDelivery::Delivered | ReminderDelivery::GaveUp => {
+                false
+            }
         })
 }
 

@@ -43,7 +43,11 @@ function SearchBox({
 }) {
   return (
     <div className="relative flex items-center">
-      <IconSearch size={16} aria-hidden className="pointer-events-none absolute left-2.5 text-muted" />
+      <IconSearch
+        size={16}
+        aria-hidden
+        className="pointer-events-none absolute left-2.5 text-muted"
+      />
       <Input
         ref={inputRef}
         type="search"
@@ -196,7 +200,13 @@ function emptyMeetings(query: string, onClearSearch: () => void) {
   };
 }
 
-function LoadMore({ isLoading, onLoad }: { readonly isLoading: boolean; readonly onLoad: () => void }) {
+function LoadMore({
+  isLoading,
+  onLoad,
+}: {
+  readonly isLoading: boolean;
+  readonly onLoad: () => void;
+}) {
   return (
     <Button variant="ghost" className="self-start" disabled={isLoading} onClick={onLoad}>
       {isLoading ? "Loading…" : "Load more"}

@@ -17,7 +17,10 @@ pub enum SpeakersError {
     #[error("voice vector has {dims} numbers, expected 512")]
     WrongVectorLength { dims: usize },
     #[error("field {field}: {reason}")]
-    Invalid { field: &'static str, reason: &'static str },
+    Invalid {
+        field: &'static str,
+        reason: &'static str,
+    },
     #[error("stored value: {0}")]
     Stored(String),
     #[error("agent run failed")]

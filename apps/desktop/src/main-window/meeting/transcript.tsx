@@ -158,7 +158,10 @@ export function Transcript({
             : { status: "ready", value: lines }
       }
       loadingLabel="Reading the transcript"
-      empty={{ title: "No transcript yet", children: "It appears here when the call is transcribed." }}
+      empty={{
+        title: "No transcript yet",
+        children: "It appears here when the call is transcribed.",
+      }}
     >
       {(shown) => <Lines lines={shown} playback={playback} />}
     </AsyncView>

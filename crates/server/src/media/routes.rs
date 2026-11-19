@@ -27,8 +27,12 @@ fn call_media_schema() -> RefOr<Schema> {
 pub enum LocalFilesView {
     OnDisk,
     /// The server marked the record due for purge; the desktop has not reported the delete.
-    DeleteDue { marked_at: Timestamp },
-    Deleted { deleted_at: Timestamp },
+    DeleteDue {
+        marked_at: Timestamp,
+    },
+    Deleted {
+        deleted_at: Timestamp,
+    },
 }
 
 impl From<LocalFiles> for LocalFilesView {

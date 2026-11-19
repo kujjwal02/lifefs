@@ -92,10 +92,7 @@ pub async fn owning_call(
     call_key: &str,
     at: Timestamp,
 ) -> Result<Option<Uuid>, SpeakersError> {
-    let call_sources = vec![
-        SourceKind::Meet.as_str(),
-        SourceKind::SlackHuddle.as_str(),
-    ];
+    let call_sources = vec![SourceKind::Meet.as_str(), SourceKind::SlackHuddle.as_str()];
     // An open call has no `ended_at`, so it holds every later time at distance zero.
     let call_id: Option<Uuid> = sqlx::query_scalar(
         "SELECT id FROM (

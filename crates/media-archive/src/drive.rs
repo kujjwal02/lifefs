@@ -164,7 +164,9 @@ impl DriveClient {
         &self,
         call_folder_name: &str,
     ) -> Result<String, DriveError> {
-        let root = self.ensure_folder(&self.root_folder, ROOT_FOLDER_ID).await?;
+        let root = self
+            .ensure_folder(&self.root_folder, ROOT_FOLDER_ID)
+            .await?;
         self.ensure_folder(call_folder_name, &root).await
     }
 

@@ -32,7 +32,10 @@ pub(crate) struct Mcp {}
 /// Why one line got no JSON-RPC answer from the server. No variant holds header text.
 enum RelayFailure {
     Unreachable,
-    Http { status: u16, message: Option<String> },
+    Http {
+        status: u16,
+        message: Option<String>,
+    },
     NotJson,
 }
 
@@ -86,8 +89,8 @@ impl RunCommand for Mcp {
 }
 
 fn endpoint() -> anyhow::Result<Url> {
-    let base = std::env::var(SERVER_URL_VARIABLE)
-        .unwrap_or_else(|_unset| DEFAULT_SERVER_URL.to_owned());
+    let base =
+        std::env::var(SERVER_URL_VARIABLE).unwrap_or_else(|_unset| DEFAULT_SERVER_URL.to_owned());
     let base = Url::parse(&base).with_context(|| format!("{SERVER_URL_VARIABLE} is not a URL"))?;
     base.join("/mcp")
         .with_context(|| format!("{SERVER_URL_VARIABLE} cannot hold the /mcp path"))
@@ -106,18 +109,21 @@ fn authorization() -> anyhow::Result<HeaderValue> {
             "{TOKEN_FILE_VARIABLE} is not set; set it to the path of a file that holds a token from `lifefs tokens issue`"
         )
     })?;
-    let metadata = std::fs::metadata(&token_path)
-        .map_err(|_unreadable| anyhow::anyhow!("the file in {TOKEN_FILE_VARIABLE} cannot be read"))?;
+    let metadata = std::fs::metadata(&token_path).map_err(|_unreadable| {
+        anyhow::anyhow!("the file in {TOKEN_FILE_VARIABLE} cannot be read")
+    })?;
     if is_exposed(&metadata) {
         anyhow::bail!(
             "the file in {TOKEN_FILE_VARIABLE} is open to group or others; run `chmod 600` on it"
         );
     }
-    let token = std::fs::read_to_string(&token_path)
-        .map_err(|_unreadable| anyhow::anyhow!("the file in {TOKEN_FILE_VARIABLE} cannot be read"))?;
-    let mut value = HeaderValue::from_str(&format!("Bearer {}", token.trim())).map_err(|_invalid| {
-        anyhow::anyhow!("the file in {TOKEN_FILE_VARIABLE} holds a character a header cannot")
+    let token = std::fs::read_to_string(&token_path).map_err(|_unreadable| {
+        anyhow::anyhow!("the file in {TOKEN_FILE_VARIABLE} cannot be read")
     })?;
+    let mut value =
+        HeaderValue::from_str(&format!("Bearer {}", token.trim())).map_err(|_invalid| {
+            anyhow::anyhow!("the file in {TOKEN_FILE_VARIABLE} holds a character a header cannot")
+        })?;
     value.set_sensitive(true);
     Ok(value)
 }
@@ -160,7 +166,12 @@ async fn relay(
         // The server's `ApiError` body: its message holds no secret.
         let message = serde_json::from_slice::<Value>(&body)
             .ok()
-            .and_then(|error| error.get("message").and_then(Value::as_str).map(str::to_owned));
+            .and_then(|error| {
+                error
+                    .get("message")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+            });
         return Err(RelayFailure::Http {
             status: status.as_u16(),
             message,

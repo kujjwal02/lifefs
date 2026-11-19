@@ -18,12 +18,7 @@ import {
   tabCaptureSchema,
   type CaptureTarget,
 } from "./capture-rules";
-import {
-  closeOffscreen,
-  offscreenStatus,
-  startOffscreen,
-  stopOffscreen,
-} from "./offscreen-link";
+import { closeOffscreen, offscreenStatus, startOffscreen, stopOffscreen } from "./offscreen-link";
 import {
   OFFSCREEN_PATH,
   type OffscreenFragment,

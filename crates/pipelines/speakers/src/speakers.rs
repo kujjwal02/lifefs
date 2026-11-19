@@ -18,12 +18,20 @@ use crate::people::PersonId;
 pub enum SpeakerAssignment {
     Unassigned,
     /// A stored voice is close, but not close enough to label.
-    SuggestedPerson { person_id: PersonId },
+    SuggestedPerson {
+        person_id: PersonId,
+    },
     /// The name agent read a name from the transcript. No person is tied yet.
-    SuggestedName { name: String },
-    AutoLabelled { person_id: PersonId },
+    SuggestedName {
+        name: String,
+    },
+    AutoLabelled {
+        person_id: PersonId,
+    },
     /// The owner's decision.
-    Confirmed { person_id: PersonId },
+    Confirmed {
+        person_id: PersonId,
+    },
     /// The owner's decision.
     MarkedUnknown,
 }

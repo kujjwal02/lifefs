@@ -6,8 +6,8 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use jiff::Timestamp;
-use serde::{Deserialize, Serialize};
 use lifefs_core::Platform;
+use serde::{Deserialize, Serialize};
 
 use crate::VideoWriterError;
 

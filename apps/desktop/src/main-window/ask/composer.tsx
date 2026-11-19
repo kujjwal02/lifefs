@@ -38,7 +38,12 @@ function TurnControl({
       );
     case "cancelling":
       return (
-        <IconButton label="Stopping" size="sm" icon={<IconPlayerStopFilled aria-hidden />} disabled />
+        <IconButton
+          label="Stopping"
+          size="sm"
+          icon={<IconPlayerStopFilled aria-hidden />}
+          disabled
+        />
       );
   }
 }

@@ -16,8 +16,8 @@ mod job;
 mod kinds;
 pub mod legacy;
 mod media_link;
-pub mod speaker;
 pub mod reminder;
+pub mod speaker;
 mod transcript;
 
 pub use call::{
@@ -26,7 +26,8 @@ pub use call::{
     EndPrecision, LineClass, LineIntake, SourceEndReason, latest_session_end,
 };
 pub use call_audio::{
-    CallAudioLine, CallFolderName, CallFolderNameError, CallKey, CallKeyError, Stem, SttProvider, TRANSCRIPT_WINDOW_MS, TimedWord,
+    CallAudioLine, CallFolderName, CallFolderNameError, CallKey, CallKeyError, Stem, SttProvider,
+    TRANSCRIPT_WINDOW_MS, TimedWord,
 };
 pub use call_media::{
     CALL_MEDIA_TRANSITIONS, CallMedia, CallMediaError, CallMediaEvent, MediaFile, MediaManifest,
@@ -54,9 +55,7 @@ pub use kinds::{InvalidPipelineVersion, JobKind, PipelineVersion, SourceKind, To
 pub use media_link::{
     MediaLink, MediaLinkError, MediaLinkScheme, MediaTarget, VIDEO_FILE_NAME, stem_file_name,
 };
-pub use speaker::{
-    Separation, SpeakerIdentity, SpeakerTurn, VOICE_EMBEDDING_DIMS, VoiceEmbedding,
-};
+pub use speaker::{Separation, SpeakerIdentity, SpeakerTurn, VOICE_EMBEDDING_DIMS, VoiceEmbedding};
 pub use transcript::{
     Attendee, ChatMessage, HuddleHealth, Platform, Segment, SlackHuddle, SpeakerNaming, Transcript,
     TranscriptOrigin,

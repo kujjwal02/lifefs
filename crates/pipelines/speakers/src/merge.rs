@@ -80,7 +80,10 @@ pub fn with_merge(
     if from == into {
         return Err(invalid("from", "a speaker cannot merge into itself"));
     }
-    if aliases.values().any(|canonical| aliases.contains_key(canonical)) {
+    if aliases
+        .values()
+        .any(|canonical| aliases.contains_key(canonical))
+    {
         return Err(invalid("speaker_aliases", "stored aliases form a chain"));
     }
     if aliases.contains_key(&from) || aliases.contains_key(&into) {

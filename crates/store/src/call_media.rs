@@ -13,7 +13,9 @@
 
 use jiff::Timestamp;
 use lifefs_core::call_media::{CallMediaError, step};
-use lifefs_core::{CallAudioLine, CallFolderName, CallId, CallKey, CallMedia, CallMediaEvent, MediaManifest};
+use lifefs_core::{
+    CallAudioLine, CallFolderName, CallId, CallKey, CallMedia, CallMediaEvent, MediaManifest,
+};
 use sqlx::postgres::PgRow;
 use sqlx::{PgConnection, Row};
 use time::OffsetDateTime;
@@ -280,10 +282,11 @@ impl Store {
     /// # Errors
     /// [`Error::CallNotFound`], [`Error::StoredVariant`] or [`Error::Database`].
     pub async fn call_media(&self, call: CallId) -> Result<Option<CallMediaRecord>> {
-        let is_known: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM calls WHERE id = $1)")
-            .bind(call.as_uuid())
-            .fetch_one(&self.pool)
-            .await?;
+        let is_known: bool =
+            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM calls WHERE id = $1)")
+                .bind(call.as_uuid())
+                .fetch_one(&self.pool)
+                .await?;
         if !is_known {
             return Err(Error::CallNotFound(call));
         }
@@ -292,9 +295,9 @@ impl Store {
                     archived_at, purge_marked_at, purged_at
              FROM call_media WHERE call_id = $1",
         )
-            .bind(call.as_uuid())
-            .fetch_optional(&self.pool)
-            .await?;
+        .bind(call.as_uuid())
+        .fetch_optional(&self.pool)
+        .await?;
         row.as_ref().map(read_record).transpose()
     }
 
@@ -357,9 +360,9 @@ impl Store {
                     archived_at, purge_marked_at, purged_at
              FROM call_media WHERE state = $1 AND purged_at IS NULL ORDER BY media_at",
         )
-            .bind(<&'static str>::from(CallMedia::Purged))
-            .fetch_all(&self.pool)
-            .await?;
+        .bind(<&'static str>::from(CallMedia::Purged))
+        .fetch_all(&self.pool)
+        .await?;
         rows.iter().map(read_record).collect()
     }
 }

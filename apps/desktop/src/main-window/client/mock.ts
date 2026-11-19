@@ -8,7 +8,13 @@ import {
   type Scenario,
 } from "@lifefs/ui/mock";
 import type { LibraryApi, LibraryClient, LibraryOperations, SendTurn } from "./api";
-import { mockCallMedia, mockMeetings, mockPeople, mockSpeakers, mockTranscript } from "./mock-world";
+import {
+  mockCallMedia,
+  mockMeetings,
+  mockPeople,
+  mockSpeakers,
+  mockTranscript,
+} from "./mock-world";
 import type { MeetingDetail } from "./schema";
 
 const PAGE_MEETINGS = 4;
@@ -71,8 +77,7 @@ function handlers(scenario: DataScenario): MockHandlers<LibraryOperations> {
     exportNote: ({ meetingId }) => ({
       path: `/Users/you/Documents/lifefs/Meetings/2026/11/${meetingId}.md`,
     }),
-    callMedia: ({ callId }) =>
-      mockCallMedia(found((meeting) => meeting.call_id === callId).media),
+    callMedia: ({ callId }) => mockCallMedia(found((meeting) => meeting.call_id === callId).media),
     people: () => people,
     createPerson: ({ name }) => {
       const created = {

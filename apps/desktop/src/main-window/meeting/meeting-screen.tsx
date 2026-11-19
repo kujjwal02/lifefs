@@ -47,7 +47,11 @@ function TabBody({
   }
 }
 
-function useMeetingCommands(meetingId: string, showTab: (tab: MeetingTab) => void, exportNote: () => void) {
+function useMeetingCommands(
+  meetingId: string,
+  showTab: (tab: MeetingTab) => void,
+  exportNote: () => void,
+) {
   const commands = useMemo(
     (): AppCommand[] => [
       {

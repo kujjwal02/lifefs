@@ -108,7 +108,12 @@ function chatEventFrom(block: string): ChatEvent | null {
 }
 
 const sendTurn: SendTurn = async ({ chatId, text }, onEvent, signal) => {
-  const response = await request("POST", `/chats/${segment(chatId)}/turns`, { question: text }, signal);
+  const response = await request(
+    "POST",
+    `/chats/${segment(chatId)}/turns`,
+    { question: text },
+    signal,
+  );
   const reader = response.body?.pipeThrough(new TextDecoderStream()).getReader();
   if (reader === undefined) return;
   let pending = "";

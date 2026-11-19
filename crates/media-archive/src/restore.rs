@@ -46,10 +46,7 @@ async fn restore_file(
     }
     let stored = drive.file(&file.drive_file_id).await?;
     if stored.is_trashed {
-        return Err(DriveError::Trashed {
-            file_id: stored.id,
-        }
-        .into());
+        return Err(DriveError::Trashed { file_id: stored.id }.into());
     }
     let staged = staged_path(&target);
     // `create_new` fails on an existing file or symlink, so the staged file is ours alone.

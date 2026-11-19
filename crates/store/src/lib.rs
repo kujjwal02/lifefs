@@ -52,21 +52,21 @@ pub use error::{Error, Result};
 pub use extractions::{ExtractionBody, ExtractionRecord, NewExtraction};
 pub use jobs::{ControlEvent, JobChange, JobFilter, JobLease, JobSummary, JobTransition};
 pub use journey::{JobJourney, Journey, JourneySubject, MeetingRecord, SourceObservations};
+pub use library::{
+    MeetingDeletion, MeetingDetail, MeetingListPage, MeetingListQuery, MeetingMedia,
+    MeetingSummary, MeetingTitleSource, TranscriptLine, TranscriptPage,
+};
 pub use meeting_pipeline::{
     Advance, CalendarMatchRecord, InputObservation, MeetingHold, NewNoteWrite, NewTranscript,
     NoMatchReason, NoteState, NoteStatus, NoteTitleSource, NoteWriteOutcome, Resubmit, RetryChange,
     StoredNoteProjection, StoredTranscript, Submission, TranscriptVerdict, UnreadableProbe,
     WhenDone,
 };
-pub use library::{
-    MeetingDeletion, MeetingDetail, MeetingListPage, MeetingListQuery, MeetingMedia,
-    MeetingSummary, MeetingTitleSource, TranscriptLine, TranscriptPage,
-};
 pub use meeting_titles::GeneratedTitleOutcome;
 pub use meetings::NewMeeting;
 pub use note_revisions::{NoteCorrection, NoteCorrectionOutcome, NoteRevision, NoteRevisionOrigin};
-pub use projection_files::{NewProjectionFile, ProjectionFile};
 pub use observations::{NewObservation, ObservationWrite};
+pub use projection_files::{NewProjectionFile, ProjectionFile};
 pub use reader_state::ObservationStats;
 pub use reminder_deliveries::{OpenCall, OpenCallPause, ReminderClaim, ReminderOutcome};
 pub use search::{SearchHit, SearchQuery, SearchTarget};

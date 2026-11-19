@@ -96,7 +96,9 @@ enum EchoOutcome {
     /// The merge made no mic speech line or no remote speech line.
     NothingToJudge,
     /// Every proposal passed the validator. The set can be empty.
-    Judged { muted_seqs: BTreeSet<u32> },
+    Judged {
+        muted_seqs: BTreeSet<u32>,
+    },
     Failed(EchoFailure),
 }
 
@@ -159,10 +161,7 @@ async fn outcome(lines: &[EchoLine], settings: &Settings) -> EchoOutcome {
 async fn judged<R: AgentRunner>(runner: &R, lines: &[EchoLine], deadline: Instant) -> EchoOutcome {
     match propose::proposed(runner, lines, deadline).await {
         Ok(decisions) => EchoOutcome::Judged {
-            muted_seqs: decisions
-                .iter()
-                .map(|decision| decision.mic_seq)
-                .collect(),
+            muted_seqs: decisions.iter().map(|decision| decision.mic_seq).collect(),
         },
         Err(failure) => EchoOutcome::Failed(failure),
     }

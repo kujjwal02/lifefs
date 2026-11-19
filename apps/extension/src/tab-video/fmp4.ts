@@ -182,13 +182,7 @@ export function initSegment(input: InitSegmentInput): Uint8Array {
   const dinf = box("dinf", fullBox("dref", 0, 0, u32(1), fullBox("url ", 0, 1)));
   const stbl = box(
     "stbl",
-    fullBox(
-      "stsd",
-      0,
-      0,
-      u32(1),
-      visualSampleEntry(codec, width, height, description),
-    ),
+    fullBox("stsd", 0, 0, u32(1), visualSampleEntry(codec, width, height, description)),
     fullBox("stts", 0, 0, u32(0)),
     fullBox("stsc", 0, 0, u32(0)),
     fullBox("stsz", 0, 0, u32(0), u32(0)),

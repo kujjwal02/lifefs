@@ -105,9 +105,9 @@ pub const fn speaker_identity_step(
 ) -> Result<SpeakerIdentity, SpeakerIdentityError> {
     let owner_decided = match current {
         SpeakerIdentity::Confirmed | SpeakerIdentity::MarkedUnknown => true,
-        SpeakerIdentity::Unassigned | SpeakerIdentity::Suggested | SpeakerIdentity::AutoLabelled => {
-            false
-        }
+        SpeakerIdentity::Unassigned
+        | SpeakerIdentity::Suggested
+        | SpeakerIdentity::AutoLabelled => false,
     };
     let machine_target = match event {
         SpeakerIdentityEvent::OwnerConfirmed => return Ok(SpeakerIdentity::Confirmed),

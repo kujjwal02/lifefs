@@ -34,10 +34,7 @@ pub struct DumpFile<'a> {
     pub sha256: &'a str,
 }
 
-fn optional_time(
-    at: Option<OffsetDateTime>,
-    field: &'static str,
-) -> Result<Option<Timestamp>> {
+fn optional_time(at: Option<OffsetDateTime>, field: &'static str) -> Result<Option<Timestamp>> {
     at.map(|at| from_db(at, field)).transpose()
 }
 

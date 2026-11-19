@@ -21,7 +21,10 @@ export interface LibraryOperations {
     readonly params: { readonly page: number; readonly query: string };
     readonly output: MeetingPage;
   };
-  readonly meeting: { readonly params: { readonly meetingId: string }; readonly output: MeetingDetail };
+  readonly meeting: {
+    readonly params: { readonly meetingId: string };
+    readonly output: MeetingDetail;
+  };
   /** The meeting recorded in a call folder, for a media link. */
   readonly meetingForCall: {
     readonly params: { readonly folderName: string };
@@ -31,7 +34,10 @@ export interface LibraryOperations {
     readonly params: { readonly meetingId: string; readonly afterSeq: number | null };
     readonly output: TranscriptPage;
   };
-  readonly deleteMeeting: { readonly params: { readonly meetingId: string }; readonly output: null };
+  readonly deleteMeeting: {
+    readonly params: { readonly meetingId: string };
+    readonly output: null;
+  };
   readonly note: { readonly params: { readonly meetingId: string }; readonly output: Note };
   readonly editNote: {
     readonly params: {

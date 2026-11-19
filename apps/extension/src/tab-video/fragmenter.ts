@@ -136,7 +136,8 @@ export function closeFragment(current: Capture, end: FragmentEnd): void {
       // the audio keeps its clock reading then.
       part_clock_offset_ms: part.clockOffsetMs,
       clock_offset_ms: clockOffsetMs(),
-      playback_latency_ms: playback.kind === "held" ? roundedMs(playback.value.outputLatency) : null,
+      playback_latency_ms:
+        playback.kind === "held" ? roundedMs(playback.value.outputLatency) : null,
       playback_base_latency_ms:
         playback.kind === "held" ? roundedMs(playback.value.baseLatency) : null,
       bytes_base64: bytesBase64,

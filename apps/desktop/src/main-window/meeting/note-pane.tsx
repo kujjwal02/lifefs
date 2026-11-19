@@ -64,7 +64,11 @@ function NoteBody({ meetingId, note }: { readonly meetingId: string; readonly no
         </p>
       ) : null}
       <div className="flex gap-2">
-        <Button size="sm" disabled={edit.isPending || editing.draft === note.markdown} onClick={save}>
+        <Button
+          size="sm"
+          disabled={edit.isPending || editing.draft === note.markdown}
+          onClick={save}
+        >
           Save
         </Button>
         <Button

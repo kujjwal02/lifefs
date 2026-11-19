@@ -9,8 +9,7 @@ use sherpa_onnx::{
 };
 
 use crate::bounds::{
-    embedding_config, milliseconds, model_path, normalize, sample_ms, sample_offset,
-    validate_audio,
+    embedding_config, milliseconds, model_path, normalize, sample_ms, sample_offset, validate_audio,
 };
 use crate::types::{Diarization, DiarizedSpeaker, Turn};
 use crate::{
@@ -219,9 +218,7 @@ fn centroid(
     for turn in clean.iter().take(3) {
         let end = sample_offset(turn.end_ms)?.min(samples.len());
         let start = sample_offset(turn.start_ms)?.max(end.saturating_sub(MAX_EMBEDDING_SAMPLES));
-        let clip = samples
-            .get(start..end)
-            .ok_or(DiarizeError::InvalidOutput)?;
+        let clip = samples.get(start..end).ok_or(DiarizeError::InvalidOutput)?;
         if clip.len() < MIN_EMBEDDING_SAMPLES {
             continue;
         }

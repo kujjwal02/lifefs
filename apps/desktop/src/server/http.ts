@@ -95,7 +95,11 @@ export async function send(
   return response.status === 204 ? null : response.json();
 }
 
-export async function read<T>(path: string, schema: z.ZodType<T>, signal?: AbortSignal): Promise<T> {
+export async function read<T>(
+  path: string,
+  schema: z.ZodType<T>,
+  signal?: AbortSignal,
+): Promise<T> {
   const reply = await send("GET", path, undefined, signal);
   return parse(schema, reply);
 }

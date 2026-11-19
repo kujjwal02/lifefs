@@ -378,10 +378,11 @@ async fn add_media(connection: &mut PgConnection, meetings: &mut [MeetingSummary
     if !has_table {
         return Ok(());
     }
-    let rows = sqlx::query("SELECT call_id, state, call_folder FROM call_media WHERE call_id = ANY($1)")
-        .bind(&calls)
-        .fetch_all(&mut *connection)
-        .await?;
+    let rows =
+        sqlx::query("SELECT call_id, state, call_folder FROM call_media WHERE call_id = ANY($1)")
+            .bind(&calls)
+            .fetch_all(&mut *connection)
+            .await?;
     let mut states = BTreeMap::new();
     for row in rows {
         let call: Uuid = row.try_get("call_id")?;

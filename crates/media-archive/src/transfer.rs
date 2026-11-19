@@ -50,7 +50,10 @@ impl DriveClient {
                 .await
                 .map_err(ArchiveError::local_file(local_path))?;
             // The session URI is the credential; no bearer token goes with it.
-            let request = self.http.put(&session_uri).timeout(transfer_timeout(chunk_bytes));
+            let request = self
+                .http
+                .put(&session_uri)
+                .timeout(transfer_timeout(chunk_bytes));
             let request = if total_bytes == 0 {
                 request
             } else {

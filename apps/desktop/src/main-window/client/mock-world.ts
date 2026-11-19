@@ -1,12 +1,6 @@
 // The synthetic meetings, people and transcript of `?scenario=populated`. Every name is an
 // example.
-import type {
-  CallMedia,
-  MeetingDetail,
-  MeetingSpeaker,
-  Person,
-  TranscriptLine,
-} from "./schema";
+import type { CallMedia, MeetingDetail, MeetingSpeaker, Person, TranscriptLine } from "./schema";
 
 function minutesAgo(minutes: number): string {
   return new Date(Date.now() - minutes * 60_000).toISOString();
@@ -43,8 +37,22 @@ export function mockMeetings(): MeetingDetail[] {
     meeting("weekly-sync", "Weekly sync", 90, 42, ["Priya", "Arjun", "Meera"], "finalized"),
     meeting("vendor-renewal", "Vendor call · renewal", 200, 25, ["Arjun"], "finalizing"),
     meeting("one-on-one", "1:1 Priya", DAY_MINUTES + 60, 30, ["Priya"], "archived"),
-    meeting("design-review", "Design review", 2 * DAY_MINUTES + 120, 55, ["Meera", "Kabir"], "finalized"),
-    meeting("hiring-debrief", "Hiring loop debrief", 3 * DAY_MINUTES, 35, ["Kabir", "Priya"], "purged"),
+    meeting(
+      "design-review",
+      "Design review",
+      2 * DAY_MINUTES + 120,
+      55,
+      ["Meera", "Kabir"],
+      "finalized",
+    ),
+    meeting(
+      "hiring-debrief",
+      "Hiring loop debrief",
+      3 * DAY_MINUTES,
+      35,
+      ["Kabir", "Priya"],
+      "purged",
+    ),
     meeting("standup", "Standup", 9 * DAY_MINUTES, 9, [], "none"),
   ];
 }
@@ -60,8 +68,20 @@ export function mockPeople(): Person[] {
 
 export function mockSpeakers(): MeetingSpeaker[] {
   return [
-    { speaker: 0, identity: "confirmed", person_id: "person-priya", name: "Priya", spoken_ms: 612_000 },
-    { speaker: 1, identity: "suggested", person_id: "person-arjun", name: "Arjun", spoken_ms: 431_000 },
+    {
+      speaker: 0,
+      identity: "confirmed",
+      person_id: "person-priya",
+      name: "Priya",
+      spoken_ms: 612_000,
+    },
+    {
+      speaker: 1,
+      identity: "suggested",
+      person_id: "person-arjun",
+      name: "Arjun",
+      spoken_ms: 431_000,
+    },
     { speaker: 2, identity: "unassigned", person_id: null, name: null, spoken_ms: 96_000 },
   ];
 }

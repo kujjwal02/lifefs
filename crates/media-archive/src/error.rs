@@ -64,9 +64,7 @@ pub enum ArchiveError {
     },
     /// The copy at Drive, or a download of it, differs from the manifest or receipt. `actual` is
     /// "none" when Drive reports no value.
-    #[error(
-        "{field} of a file at Drive does not match: expected {expected}, got {actual}"
-    )]
+    #[error("{field} of a file at Drive does not match: expected {expected}, got {actual}")]
     VerificationFailed {
         relative_path: String,
         field: &'static str,

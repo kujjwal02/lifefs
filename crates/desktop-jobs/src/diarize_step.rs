@@ -74,7 +74,10 @@ fn separate_remote_stem(
         voices: Vec::new(),
     };
     // A capture that restarted has one remote file per segment. Each file is separated alone.
-    for segment_start in windows.iter().filter(|window| is_remote_segment_start(window)) {
+    for segment_start in windows
+        .iter()
+        .filter(|window| is_remote_segment_start(window))
+    {
         let (turns, voices) = pyannote.separate(&segment_start.wav_path)?;
         let segment_offset_ms = ms_between(capture_started_at, segment_start.window_started_at);
         // The model numbers the speakers of each file from 0. A segment's numbers start past
@@ -124,6 +127,8 @@ fn speaker_count(turns: &[SpeakerTurn]) -> usize {
 }
 
 fn ms_between(earlier: Timestamp, later: Timestamp) -> u32 {
-    let ms = later.as_millisecond().saturating_sub(earlier.as_millisecond());
+    let ms = later
+        .as_millisecond()
+        .saturating_sub(earlier.as_millisecond());
     u32::try_from(ms.max(0)).unwrap_or(u32::MAX)
 }

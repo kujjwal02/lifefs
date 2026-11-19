@@ -340,7 +340,10 @@ async fn follow_notices(
                 control.apply(event);
             }
             ReaderMessage::WindowFound { huddle_id, window } => {
-                *control.window.lock().unwrap_or_else(PoisonError::into_inner) =
+                *control
+                    .window
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner) =
                     HuddleWindowSeen::Seen { huddle_id, window };
             }
         }

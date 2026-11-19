@@ -48,9 +48,16 @@ impl AskFailure {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum AskEvent {
     /// The next part of the answer. Its citations are already checked.
-    Delta { text: String },
-    ToolStart { tool: String },
-    ToolEnd { tool: String, outcome: ToolOutcome },
+    Delta {
+        text: String,
+    },
+    ToolStart {
+        tool: String,
+    },
+    ToolEnd {
+        tool: String,
+        outcome: ToolOutcome,
+    },
     /// The answer is complete. `dropped_citation_count` marks were removed because no stored
     /// transcript line matches them.
     MessageEnd {
@@ -58,7 +65,10 @@ pub enum AskEvent {
         dropped_citation_count: u32,
     },
     /// The turn ended without an answer. `code` is `cancelled` after a stop request.
-    Error { code: String, message: String },
+    Error {
+        code: String,
+        message: String,
+    },
 }
 
 impl AskEvent {

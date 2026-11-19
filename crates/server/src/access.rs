@@ -93,10 +93,8 @@ impl ApiRoute {
             | Self::GetNotesSettings
             | Self::DueReminders
             | Self::AgentsHealth => "GET",
-            | Self::AgentsHealth
-            | Self::CallMedia
-            | Self::MediaPurgeDue => "GET",
-            | Self::AgentsHealth
+            Self::AgentsHealth | Self::CallMedia | Self::MediaPurgeDue => "GET",
+            Self::AgentsHealth
             | Self::ListMeetings
             | Self::GetMeeting
             | Self::MeetingByCallFolder

@@ -105,7 +105,9 @@ impl CallFolderName {
             && raw.len() <= MAX_CALL_FOLDER_NAME_LEN
             && raw != "."
             && raw != ".."
-            && !raw.chars().any(|character| matches!(character, '/' | '\\') || character.is_control());
+            && !raw
+                .chars()
+                .any(|character| matches!(character, '/' | '\\') || character.is_control());
         if !is_one_component {
             return Err(CallFolderNameError {
                 found: raw.to_owned(),

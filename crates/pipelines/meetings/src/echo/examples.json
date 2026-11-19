@@ -1,9 +1,177 @@
 [
-{"scenario":"garbled_echo","source_data":{"target_mic_seqs":[0],"transcript":[{"seq":0,"track":"mic","start":1000,"end":3000,"speaker":"","text":"Cash spires to marrow."},{"seq":1,"track":"system","start":1000,"end":4000,"speaker":"","text":"The cache expires tomorrow."}]},"expected":{"duplicates":[{"mic_seq":0,"system_seqs":[1],"start":1000,"end":3000}]}},
-{"scenario":"remote_fragment","source_data":{"target_mic_seqs":[0],"transcript":[{"seq":0,"track":"mic","start":2500,"end":4000,"speaker":"","text":"The rows remain visible."},{"seq":1,"track":"system","start":1000,"end":4000,"speaker":"","text":"Only the header is hidden; the rows remain visible."}]},"expected":{"duplicates":[{"mic_seq":0,"system_seqs":[1],"start":2500,"end":4000}]}},
-{"scenario":"genuine_local_aside","source_data":{"target_mic_seqs":[0],"transcript":[{"seq":0,"track":"mic","start":2500,"end":4500,"speaker":"","text":"One moment, my kettle is boiling."},{"seq":1,"track":"system","start":1000,"end":3500,"speaker":"","text":"The test report is ready."}]},"expected":{"duplicates":[]}},
-{"scenario":"genuine_local_repetition","source_data":{"target_mic_seqs":[0],"transcript":[{"seq":0,"track":"mic","start":3200,"end":5000,"speaker":"","text":"The rows remain visible?"},{"seq":1,"track":"system","start":1000,"end":3000,"speaker":"","text":"The rows remain visible."}]},"expected":{"duplicates":[]}},
-{"scenario":"mixed_echo_and_local_interruption","source_data":{"target_mic_seqs":[0],"transcript":[{"seq":0,"track":"mic","start":1000,"end":5000,"speaker":"","text":"The rows remain visible. Wait, hide the attachment too."},{"seq":1,"track":"system","start":1000,"end":3000,"speaker":"","text":"The rows remain visible."}]},"expected":{"duplicates":[]}},
-{"scenario":"unsupported_nonsense","source_data":{"target_mic_seqs":[0],"transcript":[{"seq":0,"track":"mic","start":1000,"end":3000,"speaker":"","text":"Velvet umbrella gearbox."},{"seq":1,"track":"system","start":1000,"end":4000,"speaker":"","text":"Schedule the next test run."}]},"expected":{"duplicates":[]}},
-{"scenario":"genuine_local_correction","source_data":{"target_mic_seqs":[0],"transcript":[{"seq":0,"track":"mic","start":2500,"end":4500,"speaker":"","text":"No, that attachment is still public."},{"seq":1,"track":"system","start":1000,"end":3000,"speaker":"","text":"The attachment is private now."}]},"expected":{"duplicates":[]}}
+  {
+    "scenario": "garbled_echo",
+    "source_data": {
+      "target_mic_seqs": [0],
+      "transcript": [
+        {
+          "seq": 0,
+          "track": "mic",
+          "start": 1000,
+          "end": 3000,
+          "speaker": "",
+          "text": "Cash spires to marrow."
+        },
+        {
+          "seq": 1,
+          "track": "system",
+          "start": 1000,
+          "end": 4000,
+          "speaker": "",
+          "text": "The cache expires tomorrow."
+        }
+      ]
+    },
+    "expected": { "duplicates": [{ "mic_seq": 0, "system_seqs": [1], "start": 1000, "end": 3000 }] }
+  },
+  {
+    "scenario": "remote_fragment",
+    "source_data": {
+      "target_mic_seqs": [0],
+      "transcript": [
+        {
+          "seq": 0,
+          "track": "mic",
+          "start": 2500,
+          "end": 4000,
+          "speaker": "",
+          "text": "The rows remain visible."
+        },
+        {
+          "seq": 1,
+          "track": "system",
+          "start": 1000,
+          "end": 4000,
+          "speaker": "",
+          "text": "Only the header is hidden; the rows remain visible."
+        }
+      ]
+    },
+    "expected": { "duplicates": [{ "mic_seq": 0, "system_seqs": [1], "start": 2500, "end": 4000 }] }
+  },
+  {
+    "scenario": "genuine_local_aside",
+    "source_data": {
+      "target_mic_seqs": [0],
+      "transcript": [
+        {
+          "seq": 0,
+          "track": "mic",
+          "start": 2500,
+          "end": 4500,
+          "speaker": "",
+          "text": "One moment, my kettle is boiling."
+        },
+        {
+          "seq": 1,
+          "track": "system",
+          "start": 1000,
+          "end": 3500,
+          "speaker": "",
+          "text": "The test report is ready."
+        }
+      ]
+    },
+    "expected": { "duplicates": [] }
+  },
+  {
+    "scenario": "genuine_local_repetition",
+    "source_data": {
+      "target_mic_seqs": [0],
+      "transcript": [
+        {
+          "seq": 0,
+          "track": "mic",
+          "start": 3200,
+          "end": 5000,
+          "speaker": "",
+          "text": "The rows remain visible?"
+        },
+        {
+          "seq": 1,
+          "track": "system",
+          "start": 1000,
+          "end": 3000,
+          "speaker": "",
+          "text": "The rows remain visible."
+        }
+      ]
+    },
+    "expected": { "duplicates": [] }
+  },
+  {
+    "scenario": "mixed_echo_and_local_interruption",
+    "source_data": {
+      "target_mic_seqs": [0],
+      "transcript": [
+        {
+          "seq": 0,
+          "track": "mic",
+          "start": 1000,
+          "end": 5000,
+          "speaker": "",
+          "text": "The rows remain visible. Wait, hide the attachment too."
+        },
+        {
+          "seq": 1,
+          "track": "system",
+          "start": 1000,
+          "end": 3000,
+          "speaker": "",
+          "text": "The rows remain visible."
+        }
+      ]
+    },
+    "expected": { "duplicates": [] }
+  },
+  {
+    "scenario": "unsupported_nonsense",
+    "source_data": {
+      "target_mic_seqs": [0],
+      "transcript": [
+        {
+          "seq": 0,
+          "track": "mic",
+          "start": 1000,
+          "end": 3000,
+          "speaker": "",
+          "text": "Velvet umbrella gearbox."
+        },
+        {
+          "seq": 1,
+          "track": "system",
+          "start": 1000,
+          "end": 4000,
+          "speaker": "",
+          "text": "Schedule the next test run."
+        }
+      ]
+    },
+    "expected": { "duplicates": [] }
+  },
+  {
+    "scenario": "genuine_local_correction",
+    "source_data": {
+      "target_mic_seqs": [0],
+      "transcript": [
+        {
+          "seq": 0,
+          "track": "mic",
+          "start": 2500,
+          "end": 4500,
+          "speaker": "",
+          "text": "No, that attachment is still public."
+        },
+        {
+          "seq": 1,
+          "track": "system",
+          "start": 1000,
+          "end": 3000,
+          "speaker": "",
+          "text": "The attachment is private now."
+        }
+      ]
+    },
+    "expected": { "duplicates": [] }
+  }
 ]
