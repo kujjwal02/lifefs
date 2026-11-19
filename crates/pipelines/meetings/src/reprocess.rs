@@ -4,7 +4,6 @@
 
 use lifefs_core::{InputRevision, MeetingId};
 use lifefs_store::{MeetingHold, NoteStatus, NoteWriteOutcome, Store};
-use tokio::sync::Mutex;
 
 use crate::extract::{self, ExtractionUse};
 use crate::fault::StepFault;
@@ -37,51 +36,33 @@ pub enum ReprocessError {
     Step(StepFault),
 }
 
-/// Takes the meeting row lock just before the note is written, and keeps it until the write
-/// is recorded. The render's planning and the model run before it, so a call end, which waits
-/// on this row under the call book lock, stalls intake only for the file write and two row
-/// writes.
-struct HoldBeforeWrite<'store> {
-    store: &'store Store,
+/// The render runs inside the meeting hold, planning included: a worker render that finished
+/// after the checks would otherwise pass them and leave a plan built on the older file. The
+/// model run stays outside, so a call end, which waits on this row under the call book lock,
+/// stalls intake only for the plan, the file write and the note record.
+struct HeldMeeting;
+
+impl LeaseCheck for HeldMeeting {
+    fn confirm(&self) -> impl Future<Output = Result<(), LeaseLost>> + Send {
+        std::future::ready(Ok(()))
+    }
+}
+
+/// Locks the meeting row and refuses while a job may run or the input moved on.
+async fn take_hold(
+    store: &Store,
     meeting: MeetingId,
     revision: InputRevision,
-    stage: Mutex<WriteStage>,
-}
-
-enum WriteStage {
-    Planning,
-    Holding(MeetingHold),
-    Refused(ReprocessError),
-}
-
-impl LeaseCheck for HoldBeforeWrite<'_> {
-    async fn confirm(&self) -> Result<(), LeaseLost> {
-        let mut stage = self.stage.lock().await;
-        match self.take_hold().await {
-            Ok(hold) => {
-                *stage = WriteStage::Holding(hold);
-                Ok(())
-            }
-            Err(refusal) => {
-                *stage = WriteStage::Refused(refusal);
-                Err(LeaseLost)
-            }
-        }
+) -> Result<MeetingHold, ReprocessError> {
+    let mut hold = store.hold_meeting(meeting).await?;
+    let pending_count = hold.pending_job_count(meeting).await?;
+    if pending_count > 0 {
+        return Err(ReprocessError::JobsPending(pending_count));
     }
-}
-
-impl HoldBeforeWrite<'_> {
-    async fn take_hold(&self) -> Result<MeetingHold, ReprocessError> {
-        let mut hold = self.store.hold_meeting(self.meeting).await?;
-        let pending_count = hold.pending_job_count(self.meeting).await?;
-        if pending_count > 0 {
-            return Err(ReprocessError::JobsPending(pending_count));
-        }
-        if hold.revision() != self.revision {
-            return Err(ReprocessError::InputChanged);
-        }
-        Ok(hold)
+    if hold.revision() != revision {
+        return Err(ReprocessError::InputChanged);
     }
+    Ok(hold)
 }
 
 impl MeetingPipeline {
@@ -104,26 +85,17 @@ impl MeetingPipeline {
         let revision = self.store.current_revision(meeting).await?;
         let extraction =
             extract::run(&self.store, meeting, revision, &step_settings.settings).await;
-        let guard = HoldBeforeWrite {
-            store: &self.store,
-            meeting,
-            revision,
-            stage: Mutex::new(WriteStage::Planning),
-        };
+        let hold = take_hold(&self.store, meeting, revision).await?;
         let rendered = render::run(
             &self.store,
             &self.pipeline_version,
             meeting,
             revision,
             step_settings,
-            &guard,
+            &HeldMeeting,
         )
         .await;
-        match guard.stage.into_inner() {
-            WriteStage::Refused(refusal) => return Err(refusal),
-            WriteStage::Holding(hold) => hold.release().await?,
-            WriteStage::Planning => {}
-        }
+        hold.release().await?;
         let report = rendered.map_err(ReprocessError::Step)?;
         Ok(ReprocessReport {
             revision,

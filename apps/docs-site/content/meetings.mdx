@@ -96,8 +96,9 @@ its step.
 
 `lifefs reprocess <meeting>` runs extract and render on the current revision, in the CLI process.
 It refuses while a job of the meeting is queued, running or waiting. It does not change job rows.
-It locks the meeting row only for the file write and the note record, so call intake does
-not wait on the render.
+It locks the meeting row after the model run, for the note's plan, the file write and the note
+record. A worker render that finished before the lock is then part of the plan, and call intake
+does not wait on the model.
 `--json` prints `{"bytes_written":N}`.
 
 ## The sweep
