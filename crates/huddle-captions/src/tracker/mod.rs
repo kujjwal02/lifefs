@@ -11,6 +11,7 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use crate::Capture;
 use crate::line::{self as huddle_line, HuddleLine};
 use jiff::Timestamp;
 
@@ -155,13 +156,13 @@ impl HuddleTracker {
         self.buffer.take()
     }
 
-    pub(crate) fn set_recording_stopped(&mut self, is_stopped: bool, seen_at: Timestamp) {
-        if self.buffer.set_recording_stopped(is_stopped, seen_at) {
+    pub(crate) fn set_capture(&mut self, capture: Capture, seen_at: Timestamp) {
+        if self.buffer.set_capture(capture, seen_at) {
             self.book.cut_live_overlay();
         }
     }
 
-    /// Adds a `heartbeat` line when one is due. The buffer drops it while recording is stopped.
+    /// Adds a `heartbeat` line when one is due, in every capture state.
     pub(crate) fn beat(&mut self, moment: Moment) {
         if moment.instant < self.heartbeat_due_at {
             return;
@@ -198,7 +199,11 @@ impl HuddleTracker {
     }
 
     /// Takes the participant tiles by Slack user id.
+    /// While stopped or paused the tiles are not taken, so the resume sends what changed.
     pub(crate) fn saw_tiles(&mut self, tiles: BTreeMap<String, Tile>, seen_at: Timestamp) {
+        if !self.buffer.is_recording() {
+            return;
+        }
         self.book.saw_tiles(&mut self.buffer, tiles, seen_at);
     }
 

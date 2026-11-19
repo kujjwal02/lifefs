@@ -8,7 +8,6 @@ use jiff::Timestamp;
 
 use super::ax::{Element, SlackProcess};
 use super::tree::{self, Node};
-use crate::WatchSettings;
 use crate::emitter::Emitter;
 use crate::lifecycle::{self, DiscoveryEvent, HuddlePhase};
 use crate::profile::LayoutProfile;
@@ -16,6 +15,7 @@ use crate::state::{HuddleId, ReaderState};
 use crate::tracker::{
     HealthChange, HuddleTracker, ListMatch, Moment, RowSight, Tile, WindowSight, WindowTitle,
 };
+use crate::{Capture, WatchSettings};
 
 pub(super) struct Huddle {
     pub(super) channel: String,
@@ -170,10 +170,9 @@ impl Huddle {
     }
 
     /// Reads the cached caption list, or the overlay while the list is missing. While the user
-    /// has recording stopped, the rows are read so they count as seen, but not logged.
-    pub(super) fn read_captions(&mut self, is_recording_stopped: bool) {
-        self.tracker
-            .set_recording_stopped(is_recording_stopped, Timestamp::now());
+    /// has the huddle stopped or paused, the rows are read so they count as seen, but not logged.
+    pub(super) fn read_captions(&mut self, capture: Capture) {
+        self.tracker.set_capture(capture, Timestamp::now());
         let Some(profile) = self.tracker.profile() else {
             return;
         };

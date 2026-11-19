@@ -116,8 +116,9 @@ The server address comes from `LIFEFS_SERVER_URL`. It must be `https`, or `http`
 
 ## Slack huddles
 
-The app runs the `huddle-captions` reader. While the user has paused the `slack-huddle` source, it
-reads no captions. It needs the Accessibility permission; macOS asks once. Each
+The app runs the `huddle-captions` reader. While the user has paused the `slack-huddle` source or
+stopped the huddle, it sends the huddle's start, end and heartbeats but no caption or tile line
+(decision 54). It needs the Accessibility permission; macOS asks once. Each
 caption line goes into the outbox, and the drainer sends it like a Meet line.
 
 After each batch the outbox takes, the app stores the reader's cursor (huddle id, channel, last
