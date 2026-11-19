@@ -224,10 +224,7 @@ fn start_drainer(app: &tauri::AppHandle) {
         outbox: Arc::clone(&outbox),
         drain: Arc::clone(&drain),
     });
-    let switches = Arc::new(source_switches::SourceSwitches::new(
-        Arc::clone(&outbox),
-        Arc::clone(&drain),
-    ));
+    let switches = Arc::new(source_switches::SourceSwitches::new(Arc::clone(&outbox)));
     app.manage(Arc::clone(&switches));
     let reader_app = app.clone();
     let followed = Arc::clone(&switches);
@@ -236,9 +233,9 @@ fn start_drainer(app: &tauri::AppHandle) {
             .follow(|| reader_app.state::<DesktopState>().server())
             .await;
     });
-    huddle::start(app, Arc::clone(&outbox), Arc::clone(&switches));
+    huddle::start(app, Arc::clone(&outbox), switches);
     let drainer = app.clone();
-    tauri::async_runtime::spawn(outbox_drain::run(outbox, drain, switches, move || {
+    tauri::async_runtime::spawn(outbox_drain::run(outbox, drain, move || {
         drainer.state::<DesktopState>().server()
     }));
 }

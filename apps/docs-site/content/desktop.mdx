@@ -100,12 +100,14 @@ ends on its own clock. The popover lists the rejected lines by fault with a coun
 again" queues them. The row stays in the outbox file. A paused drainer
 checks again every 60 s, and at once after Reconnect.
 
-Pause means nothing is recorded. The tray's Pause posts `POST /sources/{source}/pause` to the
+Pause stops content, not the call's life (decision 54): no caption, chat or roster line is
+recorded, and the call's start, end and heartbeats still reach the server, so it keeps the call
+open and ends it at its real end. The tray's Pause posts `POST /sources/{source}/pause` to the
 server, then calls `refresh_source_switches`, so the app reads `GET /sources` at once; it also
 reads it every 10 s for a change made elsewhere. The app writes the paused list into the outbox
-file. While `meet` is paused, the native host refuses new Meet events and tells each tab to
-pause. While a source is paused, the drainer leaves rows it already holds pending and sends them
-after Resume.
+file. While `meet` is paused, the native host refuses Meet content and tells each tab to pause.
+The drainer uploads every row it has, a paused source's too: lines captured before the pause
+upload as normal.
 
 `requeue_rejected_uploads` sends every rejected row again, for use from Settings or the inspector
 after a server fix. `outbox_status` returns the drainer's state and the pending and rejected
@@ -184,7 +186,4 @@ The data dir and the notes folder stay. Delete them by hand to remove every note
   second call. The popover shows the stuck call.
 - A huddle line the outbox refused after the huddle ended is lost if the app quits before the
   outbox takes it.
-- A Meet call that ends while Meet is paused keeps its `call_ended` in the outbox. The drainer holds
-  every row of a paused source, so the end reaches the server at Resume and the call ends then,
-  not at the time the meeting ended.
 - The device token sits in a file until the hardening phase moves it to the Keychain.

@@ -47,5 +47,6 @@ Every other pair is an `InvalidTransition` error and changes nothing.
   another's. The
   newest 100 requests are kept.
 - Paused sources: the desktop writes the whole list with `set_paused_sources`; a host asks
-  `is_source_paused(meet)`. `claim_batch` skips the rows of the sources it is given as held.
+  `is_source_paused(meet)` and refuses Meet content while it is. `claim_batch` takes the rows of
+  every source: nothing with content is written during a pause (decision 54).
 - Sent and rejected rows stay. The file is a ledger of what left the machine.

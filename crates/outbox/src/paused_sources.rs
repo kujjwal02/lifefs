@@ -1,5 +1,5 @@
 //! The sources the user paused in the desktop app. The desktop writes the list; the native host
-//! reads it, refuses new Meet events while `meet` is in it, and tells each tab to pause. Both are
+//! reads it, refuses Meet content while `meet` is in it, and tells each tab to pause. Both are
 //! different processes on the same file, as with stop requests.
 
 use jiff::Timestamp;
