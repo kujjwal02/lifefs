@@ -1,0 +1,30 @@
+model {
+  extend lifefs {
+    live = module 'live' {
+      #crate
+      technology 'Rust, sqlx, tokio'
+      description 'The live-run kit in tools/live. Runs a batch of scenario steps against one fresh database, copied from a migrated template on the shared dev Postgres, and the built server on short timers behind a Postgres link a step can cut. A step that acts as the worker gets a database of its own. Every wait is bounded, every database it made is dropped on exit or signal, and the evidence is ids, states and counts.'
+      summary 'Live runs: scenarios, drivers, evidence'
+      metadata { cargo 'lifefs-live' }
+    }
+  }
+
+  lifefs.live -> lifefs.core 'job, meeting and token types'
+  lifefs.live -> lifefs.store 'run databases, drivers, evidence queries'
+  lifefs.live -> lifefs.settings 'secrets key file, step settings'
+  lifefs.live -> lifefs.meetings 'acts as the worker for one step'
+  lifefs.live -> lifefs.server 'lease drill worker; starts the built server'
+  lifefs.live -> lifefs.source-google-calendar 'pull race against fake endpoints'
+  lifefs.live -> lifefs.source-sdk 'pull race'
+  lifefs.check -> lifefs.live 'clippy, cargo deny' { #runtime }
+  owner -> lifefs.live 'runs a batch of live steps' { #runtime }
+}
+
+views {
+  view live of lifefs.live {
+    title 'Live-run kit'
+    description 'The live-run kit and the crates its scenarios and drivers call.'
+    include lifefs.live, owner, lifefs.core, lifefs.store, lifefs.settings, lifefs.meetings, lifefs.server, lifefs.source-google-calendar, lifefs.source-sdk
+    autoLayout LeftRight
+  }
+}

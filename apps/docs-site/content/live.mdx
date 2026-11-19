@@ -1,0 +1,89 @@
+# Live-run kit
+
+`lifefs-live` in `tools/live` runs live-test steps against the built server and a real Postgres.
+Each handoff lists its steps as kit scenarios. After a batch of changes merges, one command runs
+every listed step against one shared server and database. The kit stops at the first failed step
+and names the reason.
+
+<ArchitectureView viewId="live" />
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `just live batch "<step>"...` | Runs each step, a quoted scenario line as on the `run` command line, such as `"pipeline-cancel --llm claude-code"`. Stops at the first failure |
+| `just live run <scenario> [options]` | Runs one scenario, for debugging a step |
+| `just live drive <driver> [options]` | Runs one driver against the database in `DATABASE_URL`, after migrating it |
+| `just live --help` | Lists the scenarios and drivers with their options |
+
+`just live` builds `lifefs-server`, `lifefs-cli` and `lifefs-live` with one `cargo build` into the
+current target folder. The kit runs the binaries next to its own, so it never runs a stale build
+from another folder. Run it from the repo root. On the VM, run it through
+`scripts/vm.sh <worktree> just live ...`.
+
+## What one batch sets up
+
+1. The shared Postgres: the `just dev` compose container `lifefs-dev-postgres-1` on port 54329.
+   `LIFEFS_LIVE_POSTGRES` overrides the admin URL. When Postgres does not answer, the kit starts
+   the stopped container, or creates it from `compose.yaml`. It never recreates a running one.
+   The wait is bounded at 120 s and fails with the tail of `docker logs`.
+2. A template database `lifefs_tmpl_<worktree>`, migrated through `Store::migrate`. A second run
+   only checks the migrations. When a branch changed an applied migration, the kit makes the
+   template again. An advisory lock keeps two runs of one worktree apart.
+3. A run database `lifefs_run_<worktree>_<unix s>_<pid>`, copied from the template in about
+   0.1 s. The kit drops it at the end, after a failure, and on SIGINT, SIGTERM or SIGHUP. At start
+   it drops this worktree's run databases older than 6 h, which a `kill -9` left behind.
+4. A device token, issued through the store. The kit keeps it in memory and never prints it.
+5. The server, when the first step needs it: a config with short timers, a free port, and a
+   readiness wait on `/health` bounded at 60 s. A server that exits or does not answer fails the
+   step with the tail of its stderr. A step with other timers restarts the server.
+6. A Postgres link: a TCP relay between the server and Postgres. A scenario cuts it to make an
+   outage for this run only. The shared container keeps serving every other run, and the kit's
+   own queries go straight to Postgres.
+
+A scenario that acts as the worker, breaks a table, or cancels every job gets a database of its
+own and no server. Its writes would disturb the steps after it, and a running server's worker
+would lease its jobs first.
+
+Each batch writes to `.scratch/live/<UTC time>/`: the server config, its stderr, its JSON-lines
+logs, the CLI logs and the notes folder.
+
+## Scenarios
+
+| Scenario | Needs | Checks |
+|---|---|---|
+| `idle-drill` | the shared server, idle timeout 30 s, sweep 2 s | A call through a 90 s Postgres outage, a call through a 90 s Meet pause, and a same-code meeting during a pause each end `idle` one timeout after intake reopens |
+| `pipeline-cancel [--llm unset\|claude-code]` | its own database | Cancel while transcribe runs; cancel while extract waits to retry; `lifefs retry` of the hold head queues both jobs; the note is written |
+| `pull-race` | its own database | A pause during a slow google-calendar pull holds |
+| `lease-drill expire\|run-time-over` | its own database | A step whose lease is lost stops within 2 s |
+
+A scenario prints `ok: <check>` or `FAIL: <check>` for each expectation. A failed check fails the
+step. After each step the kit prints the server's new ERROR lines.
+
+## Drivers
+
+Drivers act as a client, the worker or a person against the store. A scenario calls them in
+process; `just live drive` runs one against `DATABASE_URL`.
+
+| Driver | What it does |
+|---|---|
+| `submit-call [--captions n] [--bodies readable\|with-unreadable]` | Writes a synthetic Meet call, its meeting and its input, which queues transcribe |
+| `step <meeting> <kind> [--cancel never\|while-step-runs] [--llm ...] --notes-folder <dir>` | Leases the meeting's next job of `kind` and runs the real step. Stop the server's worker first |
+| `cancel <job>` | A person's Cancel on one job |
+| `pull-race`, `lease-drill <drill>` | As the scenarios, on the given database |
+| `seed-cli` | One call, its meeting and one job in each of four states, for the CLI's live steps |
+
+## Evidence rules
+
+Every line starts with the UTC time and the seconds since the batch started, so a handoff can
+quote timings and match them to stored UTC times. The kit prints ids, states, kinds and counts.
+It never prints a token, a config value or content. Log tallies read only telemetry registry
+fields.
+
+## Adding a scenario
+
+1. Add a file under `tools/live/src/scenarios/` with `pub async fn run(live: &Live)`.
+2. Add a variant to `Scenario` with its name and its `Needs`.
+3. Use `Live`: `api` for the server, `rows` for evidence queries, `store` for drivers, `cli` for
+   the built CLI, `postgres` to cut the link, `check` for each expectation, and `wait::until` for
+   every wait.

@@ -8,20 +8,20 @@ members that use it. `just check-arch` writes this page from `cargo metadata` an
 
 | Crate | Version | Licence | Used by |
 |---|---|---|---|
-| `anyhow` | 1.0.104 | MIT OR Apache-2.0 | `lifefs-cli`, `lifefs-desktop`, `lifefs-extraction`, `lifefs-import-mc`, `lifefs-meetings`, `lifefs-projector`, `lifefs-server`, `lifefs-settings`, `lifefs-source-google-calendar`, `lifefs-store`, `lifefs-store-import-mc` |
-| `async-trait` | 0.1.92 | MIT OR Apache-2.0 | `lifefs-server` |
-| `axum` | 0.8.9 | MIT | `lifefs-server`, `lifefs-source-google-calendar` |
+| `anyhow` | 1.0.104 | MIT OR Apache-2.0 | `lifefs-cli`, `lifefs-desktop`, `lifefs-extraction`, `lifefs-import-mc`, `lifefs-live`, `lifefs-projector`, `lifefs-settings`, `lifefs-source-google-calendar`, `lifefs-store`, `lifefs-store-import-mc` |
+| `async-trait` | 0.1.92 | MIT OR Apache-2.0 | `lifefs-live`, `lifefs-server` |
+| `axum` | 0.8.9 | MIT | `lifefs-live`, `lifefs-server`, `lifefs-source-google-calendar` |
 | `base64` | 0.22.1 | MIT OR Apache-2.0 | `lifefs-settings`, `lifefs-store` |
 | `block2` | 0.6.2 | MIT | `lifefs-desktop-macos` |
 | `chacha20poly1305` | 0.11.0 | Apache-2.0 OR MIT | `lifefs-settings` |
-| `clap` | 4.6.8 | MIT OR Apache-2.0 | `lifefs-cli`, `lifefs-extraction`, `lifefs-meetings`, `lifefs-server`, `lifefs-settings` |
+| `clap` | 4.6.8 | MIT OR Apache-2.0 | `lifefs-cli`, `lifefs-extraction`, `lifefs-live`, `lifefs-server`, `lifefs-settings` |
 | `directories` | 6.0.0 | MIT OR Apache-2.0 | `lifefs-cli`, `lifefs-desktop`, `lifefs-import-mc`, `lifefs-meetings`, `lifefs-native-host` |
 | `dispatch2` | 0.3.1 | Zlib OR Apache-2.0 OR MIT | `lifefs-desktop-macos` |
 | `futures` | 0.3.34 | MIT OR Apache-2.0 | `lifefs-agents` |
 | `getrandom` | 0.3.4 | MIT OR Apache-2.0 | `lifefs-store` |
 | `hkdf` | 0.13.0 | MIT OR Apache-2.0 | `lifefs-settings` |
 | `hmac` | 0.13.0 | MIT OR Apache-2.0 | `lifefs-settings` |
-| `jiff` | 0.2.46 | Unlicense OR MIT | `lifefs-agents`, `lifefs-cli`, `lifefs-core`, `lifefs-desktop`, `lifefs-extraction`, `lifefs-huddle-captions`, `lifefs-import-mc`, `lifefs-meetings`, `lifefs-native-host`, `lifefs-outbox`, `lifefs-projector`, `lifefs-server`, `lifefs-settings`, `lifefs-source-google-calendar`, `lifefs-source-meet`, `lifefs-source-sdk`, `lifefs-source-slack-huddle`, `lifefs-store`, `lifefs-telemetry` |
+| `jiff` | 0.2.46 | Unlicense OR MIT | `lifefs-agents`, `lifefs-cli`, `lifefs-core`, `lifefs-desktop`, `lifefs-extraction`, `lifefs-huddle-captions`, `lifefs-import-mc`, `lifefs-live`, `lifefs-meetings`, `lifefs-native-host`, `lifefs-outbox`, `lifefs-projector`, `lifefs-server`, `lifefs-settings`, `lifefs-source-google-calendar`, `lifefs-source-meet`, `lifefs-source-sdk`, `lifefs-source-slack-huddle`, `lifefs-store`, `lifefs-telemetry` |
 | `minijinja` | 3.1.0 | Apache-2.0 | `lifefs-projector` |
 | `oauth2` | 5.0.0 | MIT OR Apache-2.0 | `lifefs-source-google-calendar` |
 | `objc2` | 0.6.5 | MIT | `lifefs-desktop-macos`, `lifefs-huddle-captions` |
@@ -31,19 +31,19 @@ members that use it. `just check-arch` writes this page from `cargo metadata` an
 | `objc2-foundation` | 0.3.2 | MIT | `lifefs-desktop-macos`, `lifefs-huddle-captions` |
 | `objc2-user-notifications` | 0.3.2 | Zlib OR Apache-2.0 OR MIT | `lifefs-desktop-macos` |
 | `open` | 5.4.5 | MIT | `lifefs-cli` |
-| `reqwest` | 0.13.5 | MIT OR Apache-2.0 | `lifefs-desktop` |
+| `reqwest` | 0.13.5 | MIT OR Apache-2.0 | `lifefs-desktop`, `lifefs-live` |
 | `rusqlite` | 0.42.0 | MIT | `lifefs-import-mc`, `lifefs-outbox` |
 | `rustix` | 1.1.6 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | `lifefs-desktop` |
 | `schemars` | 1.2.3 | MIT | `lifefs-agents`, `lifefs-core`, `lifefs-extraction`, `lifefs-settings` |
-| `serde` | 1.0.229 | MIT OR Apache-2.0 | `lifefs-agents`, `lifefs-core`, `lifefs-desktop`, `lifefs-extraction`, `lifefs-huddle-captions`, `lifefs-import-mc`, `lifefs-native-host`, `lifefs-projector`, `lifefs-server`, `lifefs-settings`, `lifefs-source-google-calendar`, `lifefs-source-meet`, `lifefs-source-sdk`, `lifefs-source-slack-huddle`, `lifefs-telemetry` |
-| `serde_json` | 1.0.154 | MIT OR Apache-2.0 | `lifefs-agents`, `lifefs-cli`, `lifefs-desktop`, `lifefs-extraction`, `lifefs-huddle-captions`, `lifefs-import-mc`, `lifefs-meetings`, `lifefs-native-host`, `lifefs-outbox`, `lifefs-projector`, `lifefs-server`, `lifefs-settings`, `lifefs-source-google-calendar`, `lifefs-source-meet`, `lifefs-source-sdk`, `lifefs-source-slack-huddle`, `lifefs-store`, `lifefs-store-import-mc`, `lifefs-telemetry` |
+| `serde` | 1.0.229 | MIT OR Apache-2.0 | `lifefs-agents`, `lifefs-core`, `lifefs-desktop`, `lifefs-extraction`, `lifefs-huddle-captions`, `lifefs-import-mc`, `lifefs-live`, `lifefs-native-host`, `lifefs-projector`, `lifefs-server`, `lifefs-settings`, `lifefs-source-google-calendar`, `lifefs-source-meet`, `lifefs-source-sdk`, `lifefs-source-slack-huddle`, `lifefs-telemetry` |
+| `serde_json` | 1.0.154 | MIT OR Apache-2.0 | `lifefs-agents`, `lifefs-cli`, `lifefs-desktop`, `lifefs-extraction`, `lifefs-huddle-captions`, `lifefs-import-mc`, `lifefs-live`, `lifefs-meetings`, `lifefs-native-host`, `lifefs-outbox`, `lifefs-projector`, `lifefs-server`, `lifefs-settings`, `lifefs-source-google-calendar`, `lifefs-source-meet`, `lifefs-source-sdk`, `lifefs-source-slack-huddle`, `lifefs-store`, `lifefs-store-import-mc`, `lifefs-telemetry` |
 | `serde_path_to_error` | 0.1.20 | MIT OR Apache-2.0 | `lifefs-agents`, `lifefs-import-mc`, `lifefs-server`, `lifefs-settings`, `lifefs-source-meet`, `lifefs-source-slack-huddle` |
 | `serde-saphyr` | 2.2.0 | MIT OR Apache-2.0 | `lifefs-projector` |
 | `sha2` | 0.11.1 | MIT OR Apache-2.0 | `lifefs-huddle-captions`, `lifefs-import-mc`, `lifefs-meetings`, `lifefs-projector`, `lifefs-settings`, `lifefs-store`, `lifefs-telemetry` |
 | `slug` | 0.1.6 | MIT/Apache-2.0 | `lifefs-projector` |
 | `specta` | 2.0.0-rc.28 | MIT | `lifefs-desktop`, `lifefs-settings` |
 | `specta-typescript` | 0.0.15 | MIT | `lifefs-desktop` |
-| `sqlx` | 0.9.1 | MIT OR Apache-2.0 | `lifefs-server`, `lifefs-store`, `lifefs-store-import-mc` |
+| `sqlx` | 0.9.1 | MIT OR Apache-2.0 | `lifefs-live`, `lifefs-store`, `lifefs-store-import-mc` |
 | `strum` | 0.28.0 | MIT | `lifefs-core`, `lifefs-import-mc` |
 | `subtle` | 2.6.1 | BSD-3-Clause | `lifefs-source-google-calendar` |
 | `tauri` | 2.12.7 | Apache-2.0 OR MIT | `lifefs-desktop` |
@@ -60,13 +60,13 @@ members that use it. `just check-arch` writes this page from `cargo metadata` an
 | `tempfile` | 3.27.0 | MIT OR Apache-2.0 | `lifefs-agents`, `lifefs-projector`, `lifefs-settings` |
 | `thiserror` | 2.0.21 | MIT OR Apache-2.0 | `lifefs-agents`, `lifefs-cli`, `lifefs-core`, `lifefs-desktop`, `lifefs-extraction`, `lifefs-huddle-captions`, `lifefs-import-mc`, `lifefs-meetings`, `lifefs-native-host`, `lifefs-outbox`, `lifefs-projector`, `lifefs-server`, `lifefs-settings`, `lifefs-source-google-calendar`, `lifefs-source-meet`, `lifefs-source-sdk`, `lifefs-source-slack-huddle`, `lifefs-store`, `lifefs-store-import-mc`, `lifefs-telemetry` |
 | `time` | 0.3.55 | MIT OR Apache-2.0 | `lifefs-store`, `lifefs-store-import-mc` |
-| `tokio` | 1.54.1 | MIT | `lifefs-agents`, `lifefs-cli`, `lifefs-desktop`, `lifefs-desktop-macos`, `lifefs-extraction`, `lifefs-import-mc`, `lifefs-meetings`, `lifefs-server`, `lifefs-settings`, `lifefs-source-google-calendar`, `lifefs-store`, `lifefs-store-import-mc` |
-| `tokio-util` | 0.7.20 | MIT | `lifefs-agents`, `lifefs-server` |
-| `toml` | 1.2.1+spec-1.1.0 | MIT OR Apache-2.0 | `lifefs-huddle-captions`, `lifefs-import-mc`, `lifefs-server`, `lifefs-settings` |
+| `tokio` | 1.54.1 | MIT | `lifefs-agents`, `lifefs-cli`, `lifefs-desktop`, `lifefs-desktop-macos`, `lifefs-extraction`, `lifefs-import-mc`, `lifefs-live`, `lifefs-meetings`, `lifefs-server`, `lifefs-settings`, `lifefs-source-google-calendar`, `lifefs-store`, `lifefs-store-import-mc` |
+| `tokio-util` | 0.7.20 | MIT | `lifefs-agents`, `lifefs-live`, `lifefs-server` |
+| `toml` | 1.2.1+spec-1.1.0 | MIT OR Apache-2.0 | `lifefs-huddle-captions`, `lifefs-import-mc`, `lifefs-live`, `lifefs-server`, `lifefs-settings` |
 | `tracing` | 0.1.44 | MIT | `lifefs-agents`, `lifefs-cli`, `lifefs-desktop`, `lifefs-desktop-macos`, `lifefs-extraction`, `lifefs-huddle-captions`, `lifefs-meetings`, `lifefs-native-host`, `lifefs-server`, `lifefs-telemetry` |
 | `tracing-subscriber` | 0.3.23 | MIT | `lifefs-huddle-captions`, `lifefs-telemetry` |
 | `ts-rs` | 12.0.1 | MIT | `lifefs-native-host`, `lifefs-source-meet` |
-| `url` | 2.5.8 | MIT OR Apache-2.0 | `lifefs-cli`, `lifefs-desktop`, `lifefs-import-mc`, `lifefs-server`, `lifefs-settings`, `lifefs-source-google-calendar` |
+| `url` | 2.5.8 | MIT OR Apache-2.0 | `lifefs-cli`, `lifefs-desktop`, `lifefs-import-mc`, `lifefs-live`, `lifefs-server`, `lifefs-settings`, `lifefs-source-google-calendar` |
 | `utoipa` | 6.0.0 | MIT OR Apache-2.0 | `lifefs-server` |
 | `utoipa-axum` | 0.3.0 | MIT OR Apache-2.0 | `lifefs-server` |
 | `uuid` | 1.29.3 | Apache-2.0 OR MIT | `lifefs-core`, `lifefs-desktop-macos`, `lifefs-server`, `lifefs-store`, `lifefs-store-import-mc` |

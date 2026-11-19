@@ -56,6 +56,25 @@ the same table.
 - `lifefs extract <meeting> --print-prompt` shows the exact prompt without calling the model.
 - `lifefs debug journey <call.id>` prints each stage of a call with times.
 
+### Run a batch of live steps (phase 2)
+
+`tools/live` (`lifefs-live`) runs the live-test steps of a batch of handoffs. The concept page
+`apps/docs-site/content/live.mdx` lists its scenarios and drivers.
+
+- A handoff writes each live-test step as a kit scenario line, such as `idle-drill` or
+  `pipeline-cancel --llm claude-code`, with the evidence to expect. A step the kit has no scenario
+  for adds one in `tools/live/src/scenarios/` in the same change.
+- After the merge, the integrator passes every line, quoted, to one command:
+  `scripts/vm.sh <worktree> timeout 3600 just live batch "idle-drill" "pipeline-cancel"`.
+- `just live` builds the server, the CLI and the kit once. The batch takes a fresh database from a
+  migrated template on the shared dev Postgres, starts the server on short timers, and runs the
+  steps in order. A step that acts as the worker gets a database of its own.
+- Every wait is bounded and names what it waited for. The batch stops at the first failed step
+  with the reason, and drops every database it made, on a signal too.
+- `just live run <scenario>` runs one step, to debug it.
+- Each line of evidence starts with the UTC time and the seconds since the start. The kit prints
+  ids, states and counts, never a token, a config value or content.
+
 ### Break things on purpose (phase 3)
 
 - `LIFEFS_CAPTURE_INJECT` runs meeting-capture's fault timetable (device loss, tap failure, helper
@@ -86,8 +105,10 @@ the same table.
 - A change is done when `just check` passes and review has no High or Medium finding. Its handoff
   lists live-test steps and the evidence to expect, but the change does not run them.
 - Live runs happen once per batch of changes, after the batch is merged: a feature set, a phase or
-  a round of review fixes. The batch is done when every listed step shows its expected evidence.
-  A fix agent runs a live step itself only when the bug cannot be understood without one.
+  a round of review fixes. One `just live batch` runs every listed step. The batch is done when
+  every step passes and shows its expected evidence.
+- A fix agent runs a live step itself, with `just live run`, only when the bug cannot be
+  understood without one.
 
 ## Phase map
 
@@ -95,5 +116,5 @@ the same table.
 |---|---|
 | 0 | `just dev`, dev ids, `just logs`, `just review`, handoff template |
 | 1 | DB snapshots, mc import, oracle, `lifefs jobs`, `retry`, `reprocess`, `debug journey` |
-| 2 | Dev inspector with lifecycle tables and diagrams |
+| 2 | Dev inspector with lifecycle tables and diagrams, `just live` batches |
 | 3 | Fault injection, `kill -9` checks, Meet test calls |
