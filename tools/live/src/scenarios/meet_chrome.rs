@@ -11,7 +11,6 @@ use std::collections::BTreeSet;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use serde_json::{Value, json};
 use tokio::time::Instant;
 
 use crate::evidence;
@@ -20,7 +19,7 @@ use crate::narrate::say;
 use crate::server::Timers;
 use crate::wait;
 
-use super::chrome_browser::{Browser, Drained, drain_forever};
+use super::chrome_browser::{Book, Browser, Drained, DriverCommand, TabSession, drain_forever};
 use super::meet_session::state_of;
 
 /// The rejoin window is two idle timeouts: 60 s. The DOM caption reader starts 20 s after a join,
@@ -65,85 +64,89 @@ async fn drive(live: &Live, browser: &mut Browser, drained: &Drained) -> anyhow:
     let first = join(browser, "a1").await?;
     tokio::time::sleep(CAPTURE).await;
     restart(live, &first, drained).await?;
+    reload(live, browser, &first).await?;
+    let after_leave = leave(live, browser, &first).await?;
+    let after_close = tab_close(live, browser, &after_leave).await?;
+    crash(live, browser, &after_close).await?;
+    no_gaps(live, browser, drained).await
+}
 
-    browser
-        .ask(json!({"command": "reload", "tab": "a1"}))
-        .await?;
+/// E5: a reload is a page unload the tab comes back from in the same session and call.
+async fn reload(live: &Live, browser: &mut Browser, session: &str) -> anyhow::Result<()> {
+    browser.act(&DriverCommand::Reload { tab: "a1" }).await?;
     tokio::time::sleep(SETTLE).await;
     let reloaded = session_of(browser, "a1").await?;
-    live.check("e5 reload: the tab keeps its session", reloaded == first);
-    calls(live, "e5 reload: one call", &[&first], 1).await?;
+    live.check("e5 reload: the tab keeps its session", reloaded == session);
+    calls(live, "e5 reload: one call", &[session], 1).await
+}
 
-    browser
-        .ask(json!({"command": "leave", "tab": "a1"}))
-        .await?;
-    wait_end(live, &first, END_LIMIT).await?;
-    report(live, "e5 leave", &first, "ended left").await?;
-    browser
-        .ask(json!({"command": "close", "tab": "a1"}))
-        .await?;
-    let after_leave = join(browser, "a2").await?;
+/// E5: Leave ends the call `left`, and the next join is a new call. Returns that join's session.
+async fn leave(live: &Live, browser: &mut Browser, session: &str) -> anyhow::Result<String> {
+    browser.act(&DriverCommand::Leave { tab: "a1" }).await?;
+    wait_end(live, session, END_LIMIT).await?;
+    report(live, "e5 leave", session, "ended left").await?;
+    browser.act(&DriverCommand::Close { tab: "a1" }).await?;
+    let next = join(browser, "a2").await?;
     tokio::time::sleep(SETTLE).await;
     calls(
         live,
         "e5 join after leave: a new call",
-        &[&first, &after_leave],
+        &[session, &next],
         2,
     )
     .await?;
+    Ok(next)
+}
 
-    browser
-        .ask(json!({"command": "close", "tab": "a2"}))
-        .await?;
-    wait_end(live, &after_leave, END_LIMIT).await?;
-    report(live, "e5 tab close", &after_leave, "ended tab_closed").await?;
-    let after_close = join(browser, "a3").await?;
+/// E5: a tab close ends the call `tab_closed`, and the next join is a new call.
+async fn tab_close(live: &Live, browser: &mut Browser, session: &str) -> anyhow::Result<String> {
+    browser.act(&DriverCommand::Close { tab: "a2" }).await?;
+    wait_end(live, session, END_LIMIT).await?;
+    report(live, "e5 tab close", session, "ended tab_closed").await?;
+    let next = join(browser, "a3").await?;
     tokio::time::sleep(SETTLE).await;
     calls(
         live,
         "e5 join after tab close: a new call",
-        &[&after_leave, &after_close],
+        &[session, &next],
         2,
     )
     .await?;
+    Ok(next)
+}
 
-    // A crashed tab sends nothing more: the call ends idle, and a rejoin inside the window
-    // takes it back.
-    browser
-        .ask(json!({"command": "crash", "tab": "a3"}))
-        .await?;
+/// E5: a crashed tab sends nothing more, so the call ends `idle`; a rejoin inside the window
+/// takes it back.
+async fn crash(live: &Live, browser: &mut Browser, session: &str) -> anyhow::Result<()> {
+    browser.act(&DriverCommand::Crash { tab: "a3" }).await?;
     let quiet = Instant::now();
-    wait_end(live, &after_close, IDLE_END_LIMIT).await?;
+    wait_end(live, session, IDLE_END_LIMIT).await?;
     say(format!(
         "e5 crash: ended {} s after the crash",
         quiet.elapsed().as_secs()
     ));
-    report(live, "e5 crash then idle", &after_close, "ended idle").await?;
-    let after_crash = join(browser, "a4").await?;
+    report(live, "e5 crash then idle", session, "ended idle").await?;
+    let next = join(browser, "a4").await?;
     tokio::time::sleep(SETTLE).await;
     calls(
         live,
         "e5 rejoin after crash: one call",
-        &[&after_close, &after_crash],
+        &[session, &next],
         1,
     )
     .await?;
     live.check(
         "e5 rejoin after crash: the call records again",
-        state_of(live, &after_crash).await? == "recording",
+        state_of(live, &next).await? == "recording",
     );
-    browser
-        .ask(json!({"command": "leave", "tab": "a4"}))
-        .await?;
-    wait_end(live, &after_crash, END_LIMIT).await?;
-
-    no_gaps(live, browser, drained).await
+    browser.act(&DriverCommand::Leave { tab: "a4" }).await?;
+    wait_end(live, &next, END_LIMIT).await
 }
 
 /// Opens the fake call in a new tab and returns the session the tab numbers its events in.
 async fn join(browser: &mut Browser, tab: &str) -> anyhow::Result<String> {
     browser
-        .ask(json!({"command": "open", "tab": tab, "code": CODE}))
+        .act(&DriverCommand::Open { tab, code: CODE })
         .await?;
     let session = session_of(browser, tab).await?;
     say(format!("tab {tab}: session {session}"));
@@ -151,13 +154,8 @@ async fn join(browser: &mut Browser, tab: &str) -> anyhow::Result<String> {
 }
 
 async fn session_of(browser: &mut Browser, tab: &str) -> anyhow::Result<String> {
-    let answer = browser
-        .ask(json!({"command": "session", "tab": tab}))
-        .await?;
-    answer["session_id"]
-        .as_str()
-        .map(str::to_owned)
-        .ok_or_else(|| anyhow::anyhow!("tab {tab} has no session"))
+    let session: TabSession = browser.ask(&DriverCommand::Session { tab }).await?;
+    Ok(session.session_id)
 }
 
 /// SIGKILL mid-call, a restart, and the drain afterwards. The call stays open as one call.
@@ -206,10 +204,8 @@ async fn no_gaps(live: &Live, browser: &mut Browser, drained: &Drained) -> anyho
     // The driver needs `&mut`, so this bounded wait is a loop of its own.
     let deadline = Instant::now() + DRAIN_LIMIT;
     let book = loop {
-        let book = browser.ask(json!({"command": "book"})).await?;
-        let queued = book["queued"].as_object().map_or(0, |queued| {
-            queued.values().filter_map(Value::as_u64).sum::<u64>()
-        });
+        let book: Book = browser.ask(&DriverCommand::Book).await?;
+        let queued: u64 = book.queued.values().sum();
         if queued == 0 && drained.last_claimed.load(Ordering::SeqCst) == 0 {
             break book;
         }
@@ -220,11 +216,12 @@ async fn no_gaps(live: &Live, browser: &mut Browser, drained: &Drained) -> anyho
         );
         tokio::time::sleep(Duration::from_millis(500)).await;
     };
-    let sessions = book["sessions"].as_array().cloned().unwrap_or_default();
-    live.check("e4: the extension holds sessions", !sessions.is_empty());
-    for session in sessions {
-        let id = session["session_id"].as_str().unwrap_or_default();
-        let last_seq = session["last_seq"].as_u64().unwrap_or(0);
+    live.check(
+        "e4: the extension holds sessions",
+        !book.sessions.is_empty(),
+    );
+    for session in book.sessions {
+        let id = session.session_id.as_str();
         let stored = live
             .rows(
                 "SELECT split_part(external_id, ':', 2) FROM observations \
@@ -233,15 +230,16 @@ async fn no_gaps(live: &Live, browser: &mut Browser, drained: &Drained) -> anyho
             )
             .await?;
         let seqs: BTreeSet<u64> = stored.iter().filter_map(|seq| seq.parse().ok()).collect();
-        let expected: BTreeSet<u64> = (1..=last_seq).collect();
+        let expected: BTreeSet<u64> = (1..=session.last_seq).collect();
         say(format!(
-            "e4 {id}: extension last seq {last_seq}, phase {}, server rows {}, distinct seqs {}",
-            session["phase"].as_str().unwrap_or("?"),
+            "e4 {id}: extension last seq {}, phase {}, server rows {}, distinct seqs {}",
+            session.last_seq,
+            session.phase,
             stored.len(),
             seqs.len()
         ));
         live.check(
-            &format!("e4 {id}: seq 1..{last_seq}, no gap"),
+            &format!("e4 {id}: seq 1..{}, no gap", session.last_seq),
             seqs == expected,
         );
     }

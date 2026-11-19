@@ -2,6 +2,7 @@
 //! desktop's part of the chain: the kit is the native host Chrome starts, and a drain loop
 //! uploads the host's outbox to the server as the desktop's drainer does.
 
+use std::collections::BTreeMap;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -11,6 +12,8 @@ use std::time::Duration;
 use anyhow::{Context as _, bail};
 use lifefs_outbox::Outbox;
 use reqwest::Method;
+use serde::de::{DeserializeOwned, IgnoredAny};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader, Lines};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
@@ -87,36 +90,123 @@ impl Browser {
         })
     }
 
-    /// Sends one command, such as `{"command": "open", "tab": "a", "code": "..."}`, and returns
-    /// the driver's answer.
+    /// Sends one command and returns the driver's typed answer.
     ///
     /// # Errors
-    /// The driver failed the command, died, or did not answer within 45 s.
-    pub async fn ask(&mut self, command: Value) -> anyhow::Result<Value> {
-        let name = command
-            .get("command")
-            .and_then(Value::as_str)
-            .unwrap_or("?")
-            .to_owned();
+    /// The driver failed the command, died, did not answer within 45 s, or answered in another
+    /// shape.
+    pub async fn ask<T: DeserializeOwned>(
+        &mut self,
+        command: &DriverCommand<'_>,
+    ) -> anyhow::Result<T> {
+        let name = command.name();
         self.input
-            .write_all(format!("{command}\n").as_bytes())
+            .write_all(format!("{}\n", serde_json::to_string(command)?).as_bytes())
             .await?;
         self.input.flush().await?;
         let line = tokio::time::timeout(ANSWER_LIMIT, self.answers.next_line())
             .await
             .with_context(|| format!("driver command {name} ran over 45 s"))??
             .with_context(|| format!("the driver exited during {name}"))?;
-        let answer: Value = serde_json::from_str(&line)?;
-        if answer.get("ok").and_then(Value::as_bool) != Some(true) {
-            bail!("driver command {name} failed: {}", answer["error"]);
+        let reply: Reply<T> = serde_json::from_str(&line)
+            .with_context(|| format!("driver answer to {name} has another shape"))?;
+        match reply {
+            Reply {
+                ok: true,
+                answer: Some(answer),
+                ..
+            } => Ok(answer),
+            Reply { error, .. } => bail!(
+                "driver command {name} failed: {}",
+                error.unwrap_or_else(|| "no answer".to_owned())
+            ),
         }
-        Ok(answer["answer"].clone())
+    }
+
+    /// Sends a command whose answer the scenario does not read.
+    ///
+    /// # Errors
+    /// As [`Browser::ask`].
+    pub async fn act(&mut self, command: &DriverCommand<'_>) -> anyhow::Result<()> {
+        self.ask::<IgnoredAny>(command).await.map(|_answer| ())
     }
 
     pub async fn quit(mut self) {
-        let _answer = self.ask(json!({"command": "quit"})).await;
+        let _answer = self.act(&DriverCommand::Quit).await;
         let _waited = tokio::time::timeout(Duration::from_secs(10), self.child.wait()).await;
     }
+}
+
+/// A command to `drive.ts`, one JSON line.
+#[derive(Serialize)]
+#[serde(tag = "command", rename_all = "snake_case")]
+pub enum DriverCommand<'a> {
+    /// Opens `https://meet.google.com/<code>` in a new tab and waits for its session.
+    Open {
+        tab: &'a str,
+        code: &'a str,
+    },
+    /// The tab's session, from its sessionStorage.
+    Session {
+        tab: &'a str,
+    },
+    Leave {
+        tab: &'a str,
+    },
+    Reload {
+        tab: &'a str,
+    },
+    Crash {
+        tab: &'a str,
+    },
+    Close {
+        tab: &'a str,
+    },
+    /// The worker's session book and queue.
+    Book,
+    Quit,
+}
+
+impl DriverCommand<'_> {
+    fn name(&self) -> &'static str {
+        match self {
+            Self::Open { .. } => "open",
+            Self::Session { .. } => "session",
+            Self::Leave { .. } => "leave",
+            Self::Reload { .. } => "reload",
+            Self::Crash { .. } => "crash",
+            Self::Close { .. } => "close",
+            Self::Book => "book",
+            Self::Quit => "quit",
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct Reply<T> {
+    ok: bool,
+    answer: Option<T>,
+    error: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct TabSession {
+    pub session_id: String,
+}
+
+/// The worker's session book: each session's last seq and phase, and per session how many
+/// lines wait for the host's ack.
+#[derive(Deserialize)]
+pub struct Book {
+    pub sessions: Vec<BookSession>,
+    pub queued: BTreeMap<String, u64>,
+}
+
+#[derive(Deserialize)]
+pub struct BookSession {
+    pub session_id: String,
+    pub last_seq: u64,
+    pub phase: String,
 }
 
 /// Google Chrome, unless `LIFEFS_LIVE_CHROME` names another build. The driver loads the
