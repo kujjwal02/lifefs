@@ -135,10 +135,14 @@ async fn crash(live: &Live, browser: &mut Browser, session: &str) -> anyhow::Res
         1,
     )
     .await?;
-    live.check(
-        "e5 rejoin after crash: the call records again",
-        state_of(live, &next).await? == "recording",
-    );
+    // A rejoined call stays `detected` until its first caption or roster line, and the fake page
+    // starts captions some seconds after a join, so wait for it as the first join does.
+    let records_again = wait::until("the rejoined call to record", JOIN_LIMIT, || async {
+        Ok((state_of(live, &next).await? == "recording").then_some(()))
+    })
+    .await
+    .is_ok();
+    live.check("e5 rejoin after crash: the call records again", records_again);
     browser.act(&DriverCommand::Leave { tab: "a4" }).await?;
     wait_end(live, &next, END_LIMIT).await
 }
