@@ -37,10 +37,23 @@ impl OAuthClient {
     /// # Errors
     /// [`OAuthClientError`] when the HTTP client cannot be built.
     pub fn new(client_id: String, client_secret: String) -> Result<Self, OAuthClientError> {
+        Self::with_token_url(client_id, client_secret, TOKEN_URL)
+    }
+
+    /// A client whose refresh requests go to `token_url`, for live runs against a local fake of
+    /// Google's token endpoint.
+    ///
+    /// # Errors
+    /// [`OAuthClientError`] when `token_url` is not a URL or the HTTP client cannot be built.
+    pub fn with_token_url(
+        client_id: String,
+        client_secret: String,
+        token_url: &str,
+    ) -> Result<Self, OAuthClientError> {
         let auth_url =
             AuthUrl::new(AUTH_URL.to_owned()).map_err(|_| OAuthClientError::Endpoint("auth"))?;
         let token_url =
-            TokenUrl::new(TOKEN_URL.to_owned()).map_err(|_| OAuthClientError::Endpoint("token"))?;
+            TokenUrl::new(token_url.to_owned()).map_err(|_| OAuthClientError::Endpoint("token"))?;
         let oauth = BasicClient::new(ClientId::new(client_id))
             .set_client_secret(ClientSecret::new(client_secret))
             .set_auth_uri(auth_url)
