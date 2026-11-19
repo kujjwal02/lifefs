@@ -91,8 +91,20 @@ fn now() -> String {
     Timestamp::now().to_string()
 }
 
-/// The session's state in `/calls/live`, `not live`, or `http <status>`.
+/// The state of the session's call in `/calls/live`, `not live`, or `http <status>`.
+///
+/// The API's `session_id` is the stream key of the call's newest line, so it names whichever tab
+/// spoke last, not every tab in the call. The lookup goes through the call the session joined.
 pub async fn state_of(live: &Live, session: &str) -> anyhow::Result<String> {
+    let call_ids = live
+        .rows(
+            "SELECT call_id::text FROM call_sessions WHERE source_kind = 'meet' AND stream_key = $1",
+            &[session],
+        )
+        .await?;
+    let Some(call_id) = call_ids.first() else {
+        return Ok("not live".to_owned());
+    };
     let reply = live.api(Method::GET, "/calls/live", None).await?;
     if reply.status != 200 {
         return Ok(format!("http {}", reply.status));
@@ -102,7 +114,7 @@ pub async fn state_of(live: &Live, session: &str) -> anyhow::Result<String> {
         .as_array()
         .into_iter()
         .flatten()
-        .find(|call| call.get("session_id").and_then(Value::as_str) == Some(session))
+        .find(|call| call.get("id").and_then(Value::as_str) == Some(call_id.as_str()))
         .and_then(|call| call.pointer("/status/state"))
         .and_then(Value::as_str)
         .unwrap_or("not live");
