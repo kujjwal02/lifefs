@@ -18,9 +18,13 @@ mod extractions;
 pub mod import;
 mod jobs;
 mod journey;
+mod library;
 mod meeting_pipeline;
+mod meeting_titles;
 mod meetings;
+mod note_revisions;
 mod observations;
+mod projection_files;
 mod reader_state;
 mod search;
 mod settings;
@@ -51,7 +55,14 @@ pub use meeting_pipeline::{
     StoredNoteProjection, StoredTranscript, Submission, TranscriptVerdict, UnreadableProbe,
     WhenDone,
 };
+pub use library::{
+    MeetingDeletion, MeetingDetail, MeetingListPage, MeetingListQuery, MeetingMedia,
+    MeetingSummary, MeetingTitleSource, TranscriptLine, TranscriptPage,
+};
+pub use meeting_titles::GeneratedTitleOutcome;
 pub use meetings::NewMeeting;
+pub use note_revisions::{NoteCorrection, NoteCorrectionOutcome, NoteRevision, NoteRevisionOrigin};
+pub use projection_files::{NewProjectionFile, ProjectionFile};
 pub use observations::{NewObservation, ObservationWrite};
 pub use reader_state::ObservationStats;
 pub use search::{SearchHit, SearchQuery, SearchTarget};
