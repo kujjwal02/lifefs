@@ -7,11 +7,13 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use jiff::Timestamp;
+use lifefs_core::SourceKind;
 use lifefs_outbox::{ClaimedUpload, Outbox, OutboxError, OutboxId, RejectReason};
 use serde::Serialize;
 
 use crate::log;
 use crate::server::{Refusal, ServerClient, UploadOutcome};
+use crate::source_switches::SourceSwitches;
 use crate::upload_policy::{RowFailure, row_failure, row_retry_delay, server_check};
 
 const BATCH_SIZE: usize = 64;
@@ -138,6 +140,7 @@ impl DrainControl {
 pub async fn run(
     outbox: Arc<Outbox>,
     control: Arc<DrainControl>,
+    switches: Arc<SourceSwitches>,
     server: impl Fn() -> ServerClient + Send + 'static,
 ) {
     // Only this process sends, so a row still `Sending` at start was cut off by a crash.
@@ -152,7 +155,7 @@ pub async fn run(
     }
     loop {
         let drain = control.drain();
-        let end = drain_batch(&outbox, &server()).await;
+        let end = drain_batch(&outbox, &server(), &switches.paused()).await;
         let next = drain.step(end);
         // A backoff that grows stays one state in the log.
         if next.name() != drain.name() {
@@ -187,8 +190,12 @@ pub(crate) async fn on_outbox<T: Send + 'static>(
         .and_then(Result::ok)
 }
 
-async fn drain_batch(outbox: &Arc<Outbox>, server: &ServerClient) -> BatchEnd {
-    let Some(claimed) = on_outbox(outbox, |outbox| outbox.claim_batch(BATCH_SIZE)).await else {
+/// Rows of a paused source wait `Pending` until the user resumes it.
+async fn drain_batch(outbox: &Arc<Outbox>, server: &ServerClient, held: &[SourceKind]) -> BatchEnd {
+    let held = held.to_vec();
+    let Some(claimed) =
+        on_outbox(outbox, move |outbox| outbox.claim_batch(BATCH_SIZE, &held)).await
+    else {
         log::warn("outbox.claim_failed", "could not claim outbox rows");
         return BatchEnd::ServerDown;
     };

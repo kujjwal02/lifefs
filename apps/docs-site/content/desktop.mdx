@@ -87,6 +87,10 @@ and the drainer backs off from 1 s, doubling to 60 s. When the server is healthy
 the row's own: the row waits 1 s, doubling per failure to at most 5 min, and the rows behind it
 drain meanwhile. A paused drainer checks again every 60 s, and at once after Reconnect.
 
+The tray's Pause posts `POST /sources/{source}/pause` to the server. The app reads `GET /sources`
+every 10 s; while a source is paused, the drainer leaves its rows pending and sends them after
+Resume.
+
 `requeue_rejected_uploads` sends every rejected row again, for use from Settings or the inspector
 after a server fix. `outbox_status` returns the drainer's state and the pending and rejected
 counts.
@@ -96,8 +100,8 @@ The server address comes from `LIFEFS_SERVER_URL`. It must be `https`, or `http`
 
 ## Slack huddles
 
-The app runs the `huddle-captions` reader while the `slack-huddle` source is not paused (the app
-reads `GET /sources` every 10 s). It needs the Accessibility permission; macOS asks once. Each
+The app runs the `huddle-captions` reader. While the user has paused the `slack-huddle` source, it
+reads no captions. It needs the Accessibility permission; macOS asks once. Each
 caption line goes into the outbox, and the drainer sends it like a Meet line.
 
 After each batch the outbox takes, the app stores the reader's cursor (huddle id, channel, last
@@ -157,3 +161,7 @@ The data dir and the notes folder stay. Delete them by hand to remove every note
   huddle open before the restart gets a new id.
 - A huddle line the outbox refused after the huddle ended is lost if the app quits before the
   outbox takes it.
+- Pause holds Meet uploads but the extension still captures; the lines go up after Resume. A
+  Pause takes up to 10 s to reach the app.
+- Debug builds read the device token from the file `LIFEFS_DEV_TOKEN_FILE` names, when set,
+  because each unsigned build asks the Keychain for access again.

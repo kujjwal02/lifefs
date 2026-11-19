@@ -2,9 +2,7 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "tray",
   "description": "The tray popover: hears app events and calls the commands its buttons need. HTTP to the server is granted at start for its one origin (see lib.rs). Files, dialogs and the opener stay behind typed commands.",
-  "windows": [
-    "tray"
-  ],
+  "windows": ["tray"],
   "permissions": [
     "core:event:default",
     "allow-server-connection",

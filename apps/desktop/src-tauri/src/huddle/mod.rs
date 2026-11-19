@@ -1,4 +1,5 @@
-//! Runs the Slack huddle caption reader in the app while the `slack-huddle` source is not paused.
+//! Runs the Slack huddle caption reader in the app; it reads nothing while the user paused the
+//! `slack-huddle` source.
 //! Its lines go into the outbox; its cursor goes to the server, and comes back as `resume` at the
 //! next start (E6).
 
@@ -12,27 +13,19 @@ use std::time::Duration;
 use lifefs_core::SourceKind;
 use lifefs_huddle_captions::{HuddleId, Notice, ReaderState, WatchPaths, WatchSettings};
 use lifefs_outbox::Outbox;
-use serde::Deserialize;
 use tauri::{AppHandle, Manager as _};
 use tokio::sync::{mpsc, watch};
 
 use crate::DesktopState;
-use crate::server::{ServerClient, ServerError};
+use crate::server::ServerClient;
+use crate::source_switches::SourceSwitches;
 use cursor::HuddleCursor;
 use reader_view::{ReaderEvent, ReaderView};
 
 /// The example's wait before it says no huddle is open, kept for the same live check.
 const NO_WINDOW_AFTER: Duration = Duration::from_secs(5);
-const SWITCH_POLL: Duration = Duration::from_secs(10);
 const CURSOR_LOAD_TRIES: u32 = 3;
 const CURSOR_LOAD_PAUSE: Duration = Duration::from_secs(2);
-
-/// Whether the user paused the source, as the server stores it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum SourceSwitch {
-    On,
-    Paused,
-}
 
 /// What reaches the notice task, in the reader's order.
 enum ReaderMessage {
@@ -44,7 +37,7 @@ enum ReaderMessage {
 /// What the reader thread reads before each poll, and what the tray's Stop changes.
 pub struct HuddleControl {
     view: Mutex<ReaderView>,
-    switch: Mutex<SourceSwitch>,
+    switches: Arc<SourceSwitches>,
     messages: mpsc::UnboundedSender<ReaderMessage>,
 }
 
@@ -59,10 +52,9 @@ impl HuddleControl {
     }
 
     fn settings(&self) -> WatchSettings {
-        let switch = *self.switch.lock().unwrap_or_else(PoisonError::into_inner);
         let view = self.view.lock().unwrap_or_else(PoisonError::into_inner);
         WatchSettings {
-            read_captions: switch == SourceSwitch::On,
+            read_captions: !self.switches.is_paused(SourceKind::SlackHuddle),
             auto_start_captions: true,
             is_recording_stopped: view.is_recording_stopped(),
         }
@@ -92,11 +84,11 @@ fn log_transition(from: &'static str, to: &'static str) {
 }
 
 /// Loads the cursor, starts the reader and its helpers, and registers `HuddleControl`.
-pub fn start(app: &AppHandle, outbox: Arc<Outbox>) {
+pub fn start(app: &AppHandle, outbox: Arc<Outbox>, switches: Arc<SourceSwitches>) {
     let (messages, received) = mpsc::unbounded_channel();
     let control = Arc::new(HuddleControl {
         view: Mutex::new(ReaderView::Starting),
-        switch: Mutex::new(SourceSwitch::On),
+        switches,
         messages,
     });
     app.manage(Arc::clone(&control));
@@ -104,7 +96,7 @@ pub fn start(app: &AppHandle, outbox: Arc<Outbox>) {
     tauri::async_runtime::spawn(async move {
         let server = || app.state::<DesktopState>().server();
         let loaded = load_cursor(&server()).await;
-        refresh_switch(&control, &server()).await;
+        control.switches.refresh(&server()).await;
         let (cursors, newest) = watch::channel(loaded.clone());
         let layouts = app
             .state::<DesktopState>()
@@ -116,8 +108,7 @@ pub fn start(app: &AppHandle, outbox: Arc<Outbox>) {
         }
         let notices = follow_notices(Arc::clone(&control), received, cursors);
         let cursor_writes = cursor::store_newest(server, newest);
-        let switches = watch_switch(&control, server);
-        tokio::join!(notices, cursor_writes, switches);
+        tokio::join!(notices, cursor_writes);
     });
 }
 
@@ -238,58 +229,4 @@ async fn follow_notices(
             }
         }
     }
-}
-
-async fn watch_switch(control: &HuddleControl, server: impl Fn() -> ServerClient) {
-    loop {
-        tokio::time::sleep(SWITCH_POLL).await;
-        refresh_switch(control, &server()).await;
-    }
-}
-
-/// One row of `GET /sources`. Only the state's name is read.
-#[derive(Deserialize)]
-struct ConnectionRow {
-    source: SourceKind,
-    status: ConnectionState,
-}
-
-#[derive(Deserialize)]
-#[serde(tag = "state", rename_all = "snake_case")]
-enum ConnectionState {
-    NeedsAuth {},
-    Healthy {},
-    Degraded {},
-    Paused {},
-}
-
-/// Keeps the last known switch when the server cannot answer, so an outage does not stop a huddle.
-async fn refresh_switch(control: &HuddleControl, server: &ServerClient) {
-    let rows = match source_connections(server).await {
-        Ok(rows) => rows,
-        Err(error) => {
-            crate::log::debug(
-                error.kind(),
-                "could not read whether the huddle source is paused",
-            );
-            return;
-        }
-    };
-    let is_paused = rows.iter().any(|row| {
-        row.source == SourceKind::SlackHuddle && matches!(row.status, ConnectionState::Paused {})
-    });
-    let switch = if is_paused {
-        SourceSwitch::Paused
-    } else {
-        SourceSwitch::On
-    };
-    *control
-        .switch
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner) = switch;
-}
-
-async fn source_connections(server: &ServerClient) -> Result<Vec<ConnectionRow>, ServerError> {
-    let response = ServerClient::send(server.request(reqwest::Method::GET, "/sources")?).await?;
-    response.json().await.map_err(ServerError::Reply)
 }

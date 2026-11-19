@@ -15,6 +15,7 @@ mod notifications;
 pub mod outbox_drain;
 mod server;
 mod server_watch;
+mod source_switches;
 mod state;
 mod tray;
 mod updater;
@@ -222,9 +223,17 @@ fn start_drainer(app: &tauri::AppHandle) {
         outbox: Arc::clone(&outbox),
         drain: Arc::clone(&drain),
     });
-    huddle::start(app, Arc::clone(&outbox));
+    let switches = Arc::new(source_switches::SourceSwitches::default());
+    let reader_app = app.clone();
+    let followed = Arc::clone(&switches);
+    tauri::async_runtime::spawn(async move {
+        followed
+            .follow(|| reader_app.state::<DesktopState>().server())
+            .await;
+    });
+    huddle::start(app, Arc::clone(&outbox), Arc::clone(&switches));
     let drainer = app.clone();
-    tauri::async_runtime::spawn(outbox_drain::run(outbox, drain, move || {
+    tauri::async_runtime::spawn(outbox_drain::run(outbox, drain, switches, move || {
         drainer.state::<DesktopState>().server()
     }));
 }
