@@ -134,6 +134,7 @@ impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
             &mut self.notify,
             &mut self.has_reported_refusal,
         );
+        emitter.forget_held_title();
         let huddle_id = emitter.huddle_id().clone();
         if emitter.has_waiting() {
             self.draining.push(emitter);

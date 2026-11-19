@@ -9,6 +9,7 @@
 
 mod event;
 pub mod frames;
+mod gate;
 pub mod message;
 mod serve;
 mod settings;

@@ -11,6 +11,8 @@
 //!     any time, since the server guessed it while lines waited elsewhere; a `page_unload` end only
 //!     when said after it.
 //!   - A `Signal` line (pause, unknown) joins the call's record only, after any end reason.
+//!   - A `Titled` line joins the ended call's input and retitles it, after any end reason: it
+//!     names what was recorded and adds no content.
 //!   - After a deliberate end (decision 55), only a resume opens a new call. Speech joins the
 //!     ended call's record: the tab had not yet heard about the end.
 //!   - After a drop, the line rejoins the call when `step` allows it (within the rejoin window), or
@@ -103,8 +105,8 @@ async fn step_line(
     Ok(())
 }
 
-/// A `Titled` line replaces the call's title. Only a line that joins the call's input retitles:
-/// one said after a final end joins the record only.
+/// A `Titled` line replaces the call's title unless a title said later is stored: two tabs or a
+/// backlog can deliver them out of order, and the note takes the last one said too.
 async fn retitle(
     connection: &mut PgConnection,
     arrival: &Arrival<'_>,
@@ -113,7 +115,7 @@ async fn retitle(
     let CallLine::Titled { title } = &arrival.intake.line else {
         return Ok(());
     };
-    row::set_title(connection, call_row, title).await
+    row::set_title(connection, call_row, title, arrival.intake.at).await
 }
 
 async fn late_line(
@@ -126,8 +128,12 @@ async fn late_line(
     let intake = arrival.intake;
     let class = intake.line.class();
     // Said before the tab left or the user stopped, uploaded after: the call's note needs it.
-    // An idle end has no such edge, since a backlog upload carries old times by nature.
-    let use_in_note = if intake.at <= ended_at && reason != CallEndReason::Idle {
+    // An idle end has no such edge, since a backlog upload carries old times by nature. A title
+    // names what was recorded and adds no content, so it joins whatever the end and its time:
+    // a title withheld during a pause can only be said after the user resumes, which can be
+    // after a Stop the tab had not heard of yet.
+    let is_title = matches!(intake.line, CallLine::Titled { .. });
+    let use_in_note = if is_title || (intake.at <= ended_at && reason != CallEndReason::Idle) {
         UseInNote::Yes
     } else {
         UseInNote::No

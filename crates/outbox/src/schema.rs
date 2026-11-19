@@ -1,11 +1,11 @@
 //! Migrations, tracked in `PRAGMA user_version`. One step per entry. `rusqlite_migration` is not a
-//! workspace dependency and three tables do not justify adding it.
+//! workspace dependency and four tables do not justify adding it.
 
 use rusqlite::Connection;
 
 use crate::OutboxError;
 
-const MIGRATIONS: [&str; 4] = [
+const MIGRATIONS: [&str; 5] = [
     "
 CREATE TABLE outbox (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -42,6 +42,24 @@ CREATE TABLE paused_sources (
     source    TEXT PRIMARY KEY,
     paused_at TEXT NOT NULL
 );
+",
+    // The current paused list became a switch log, so a gate can ask whether a source was paused
+    // when a line was captured. A source paused before keeps its pause, as told to the server.
+    "
+CREATE TABLE source_switches (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    source      TEXT NOT NULL,
+    switched_to TEXT NOT NULL CHECK (switched_to IN ('paused', 'recording')),
+    at_ms       INTEGER NOT NULL,
+    server_sync TEXT NOT NULL CHECK (server_sync IN ('owed', 'told', 'superseded'))
+);
+CREATE INDEX source_switches_by_source ON source_switches (source, at_ms, id);
+INSERT INTO source_switches (source, switched_to, at_ms, server_sync)
+    SELECT source, 'paused',
+        CAST(COALESCE(unixepoch(paused_at, 'subsec'), unixepoch('now', 'subsec')) * 1000 AS INTEGER),
+        'told'
+    FROM paused_sources;
+DROP TABLE paused_sources;
 ",
 ];
 

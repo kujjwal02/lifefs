@@ -1,7 +1,8 @@
-//! The host's pause gate (decision 54): while Meet is paused, caption, chat and roster lines
-//! are refused and heartbeats are stored. The scenario runs the real native host on a scratch
-//! outbox, uploads what the host stored the way the drainer does, and counts what the server
-//! holds for the session.
+//! The pause gates (decision 54): a Meet caption, chat or roster line captured while Meet was
+//! paused is refused, by the host and again by the server, however late it arrives; a line
+//! captured before the pause is stored, and heartbeats are stored. The scenario runs the real
+//! native host on a scratch outbox, uploads what the host stored the way the drainer does, and
+//! counts what the server holds for the session.
 
 use std::io::Cursor;
 use std::path::Path;
@@ -13,7 +14,7 @@ use lifefs_core::SourceKind;
 use lifefs_native_host::frames::{FrameFlow, read_frame, write_frame};
 use lifefs_native_host::message::PROTOCOL_VERSION;
 use lifefs_native_host::{HostError, serve};
-use lifefs_outbox::Outbox;
+use lifefs_outbox::{Outbox, ServerSync, SwitchedTo};
 use reqwest::Method;
 use serde_json::{Value, json};
 
@@ -50,8 +51,9 @@ pub async fn run(live: &Live) -> anyhow::Result<()> {
         before.iter().all(|reply| reply.kind == "ack"),
     );
 
-    outbox.set_paused_sources(&[SourceKind::Meet])?;
-    during_pause(live, &outbox, &data_dir, &session).await?;
+    let paused_at = Timestamp::now();
+    switch(live, &outbox, SwitchedTo::Paused, paused_at).await?;
+    during_pause(live, &outbox, &data_dir, &session, paused_at).await?;
 
     let uploaded = upload(live, &outbox).await?;
     say(format!("gate: uploaded {uploaded} stored lines"));
@@ -67,10 +69,102 @@ pub async fn run(live: &Live) -> anyhow::Result<()> {
         stored.join(", ")
     ));
     live.check(
-        "gate: the server holds the pre-pause caption and the call start, and no other content",
-        stored == ["call_started 1", "caption 1", "heartbeat 2"],
+        "gate: the server holds the pre-pause captions and the call start, and no other content",
+        stored == ["call_started 1", "caption 2", "heartbeat 2"],
     );
     paused_start_has_no_title(live, &outbox, &data_dir, &session).await?;
+    switch(live, &outbox, SwitchedTo::Recording, Timestamp::now()).await?;
+    after_resume(live, &outbox, &data_dir, &session, paused_at).await?;
+    Ok(())
+}
+
+/// Pauses or resumes Meet as the desktop does: the outbox's switch log first, then the server.
+async fn switch(
+    live: &Live,
+    outbox: &Outbox,
+    switched_to: SwitchedTo,
+    at: Timestamp,
+) -> anyhow::Result<()> {
+    outbox.record_switch(SourceKind::Meet, switched_to, at, ServerSync::Told)?;
+    let reply = match switched_to {
+        SwitchedTo::Paused => {
+            let body = json!({"at": at.to_string()});
+            live.api(Method::POST, "/sources/meet/pause", Some(&body))
+                .await?
+        }
+        SwitchedTo::Recording => live.api(Method::POST, "/sources/meet/resume", None).await?,
+    };
+    anyhow::ensure!(
+        reply.status == 204,
+        "the server answered {} to the switch",
+        reply.status
+    );
+    Ok(())
+}
+
+/// After the resume, a caption captured during the pause is still refused by the host, and by
+/// the server when a client skips the host; a caption captured now is stored.
+async fn after_resume(
+    live: &Live,
+    outbox: &Arc<Outbox>,
+    data_dir: &Path,
+    first_session: &str,
+    paused_at: Timestamp,
+) -> anyhow::Result<()> {
+    let session = format!("{first_session}-resumed");
+    let in_pause = (paused_at + jiff::SignedDuration::from_millis(1)).to_string();
+    let replies = through_host(
+        outbox,
+        data_dir,
+        &session,
+        1,
+        &[caption_at(&in_pause, "u2"), caption_at(&now(), "u3")],
+    )
+    .await?;
+    say(format!("gate: after the resume {}", summary(&replies)));
+    live.check(
+        "gate: after the resume the host refuses a line captured in the pause and stores a new one",
+        matches!(
+            replies.as_slice(),
+            [late, fresh]
+                if late.kind == "rejected" && late.reason == "paused" && fresh.kind == "ack"
+        ),
+    );
+    upload(live, outbox).await?;
+    // A client that skips the host: the server's own gate.
+    let body = json!({"stream_key": session, "observed_at": in_pause,
+        "payload": {"seq": 9, "received_at": now(), "event": caption_at(&in_pause, "u4")}});
+    let reply = live
+        .api(
+            Method::PUT,
+            &format!("/observations/meet/{session}:9"),
+            Some(&body),
+        )
+        .await?;
+    let outcome = reply.json()?.get("outcome").cloned().unwrap_or_default();
+    say(format!(
+        "gate: the server answered {} {outcome} to a paused line",
+        reply.status
+    ));
+    live.check(
+        "gate: the server withholds a caption captured in the pause",
+        reply.status == 200 && outcome == "withheld_paused",
+    );
+    let stored = live
+        .rows(
+            "SELECT coalesce(body->'payload'->'event'->>'kind', body->'event'->>'kind', '?'), count(*)::text \
+             FROM observations WHERE stream_key = $1 GROUP BY 1 ORDER BY 1",
+            &[&session],
+        )
+        .await?;
+    say(format!(
+        "gate: after the resume the server holds {}",
+        stored.join(", ")
+    ));
+    live.check(
+        "gate: after the resume the server holds only the caption captured after it",
+        stored == ["caption 1"],
+    );
     Ok(())
 }
 
@@ -132,13 +226,17 @@ async fn during_pause(
     outbox: &Arc<Outbox>,
     data_dir: &Path,
     session: &str,
+    paused_at: Timestamp,
 ) -> anyhow::Result<()> {
+    // Captured before the pause and delivered during it: it was said while recording.
+    let before_pause = (paused_at - jiff::SignedDuration::from_secs(2)).to_string();
     let during = through_host(
         outbox,
         data_dir,
         session,
         3,
         &[
+            caption_at(&before_pause, "u0"),
             caption(),
             json!({"kind": "roster", "at": now(), "participants": [{"device_id": "d1", "name": "Tester"}]}),
             json!({"kind": "chat", "at": now(), "message_id": "m1", "sender": "Tester", "text": "hello", "source": "dom"}),
@@ -148,6 +246,11 @@ async fn during_pause(
     )
     .await?;
     say(format!("gate: during the pause {}", summary(&during)));
+    let (earlier, during) = during.split_at(1);
+    live.check(
+        "gate: a caption captured before the pause and delivered during it is stored",
+        earlier.iter().all(|reply| reply.kind == "ack"),
+    );
     let (content, heartbeats) = during.split_at(3);
     live.check(
         "gate: caption, roster and chat are refused as paused",
@@ -171,8 +274,12 @@ fn now() -> String {
 }
 
 fn caption() -> Value {
-    json!({"kind": "caption", "at": now(), "device_id": "d1", "utterance_id": "u1", "version": 1,
-           "speaker": "Tester", "text": "gate words", "source": "dom"})
+    caption_at(&now(), "u1")
+}
+
+fn caption_at(at: &str, utterance_id: &str) -> Value {
+    json!({"kind": "caption", "at": at, "device_id": "d1", "utterance_id": utterance_id,
+           "version": 1, "speaker": "Tester", "text": "gate words", "source": "dom"})
 }
 
 /// A host reply to one event.

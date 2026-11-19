@@ -51,6 +51,14 @@ export const appMessageSchema = z.discriminatedUnion("type", [
 ]);
 export type AppMessage = z.infer<typeof appMessageSchema>;
 
+/** Why the host refused an event: Meet is paused, or the event can never be stored. */
+export type RejectionCause = "paused" | "invalid";
+
+// The host words a pause refusal "paused" and every other refusal with its decode error.
+export function rejectionCause(reason: string): RejectionCause {
+  return reason === "paused" ? "paused" : "invalid";
+}
+
 // Compile-time check: every message the Rust host can send passes the schema above.
 export const hostMessageParses = (message: HostMessage): AppMessage => message;
 

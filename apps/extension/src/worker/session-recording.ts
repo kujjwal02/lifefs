@@ -6,6 +6,7 @@ import {
   type Outcome,
   type Recording,
   sessionOfTab,
+  type TitleDelivery,
   withSession,
 } from "./session-book";
 
@@ -63,15 +64,22 @@ export function desktopPaused(outcome: Outcome, sessionId: string) {
   }
 }
 
+// A capturing session whose `titled` the paused host refused hears "capturing" again, so its tab
+// resends the title. The worker may never see the pause itself: a call that starts paused and
+// resumes before the host's first relay gets `recording` as the host's first word. The resend
+// answers the refusal, so the title is owed again until the host answers the new `titled`; an
+// away tab keeps "refused" and resends when it returns to capturing.
 export function desktopResumed(outcome: Outcome, sessionId: string) {
   const session = outcome.book.sessions[sessionId];
   if (session === undefined || session.phase === "ended") return;
-  if (session.recording.kind !== "paused") return;
+  const isTitleRefused = session.recording.kind === "capturing" && session.title === "refused";
+  if (session.recording.kind !== "paused" && !isTitleRefused) return;
   const recording: Recording = { kind: "capturing" };
-  outcome.book = withSession(outcome.book, sessionId, { ...session, recording });
   if (session.phase === "attached") {
     const tabId = session.tabId;
     const title = session.title;
+    const owed: TitleDelivery = title === "refused" ? "owed" : title;
+    outcome.book = withSession(outcome.book, sessionId, { ...session, recording, title: owed });
     outcome.effects.push({
       kind: "recording_changed",
       tabId,
@@ -79,15 +87,33 @@ export function desktopResumed(outcome: Outcome, sessionId: string) {
       capture: "capturing",
       title,
     });
+    return;
   }
+  outcome.book = withSession(outcome.book, sessionId, { ...session, recording });
 }
 
-// The app acked a `titled` event, so it holds the title. A rejected one (the host was paused)
-// leaves the title owed, and the tab sends it again at its next entry to capturing.
-export function onTitleDelivered(outcome: Outcome, sessionId: string) {
+// The host's answer to a `titled` event settles the title, not a pause edge the worker may miss.
+// An ack means the host stored it. A pause refusal is the host's word that Meet is paused, so the
+// next `recording` from the host prompts a resend. A title once delivered stays delivered.
+export function onTitleDelivered(
+  outcome: Outcome,
+  sessionId: string,
+  verdict: "acked" | "refused",
+) {
   const session = outcome.book.sessions[sessionId];
   if (session === undefined || session.phase === "ended" || session.title === "delivered") return;
-  outcome.book = withSession(outcome.book, sessionId, { ...session, title: "delivered" });
+  const title = titleAfter(verdict);
+  if (session.title === title) return;
+  outcome.book = withSession(outcome.book, sessionId, { ...session, title });
+}
+
+function titleAfter(verdict: "acked" | "refused"): TitleDelivery {
+  switch (verdict) {
+    case "acked":
+      return "delivered";
+    case "refused":
+      return "refused";
+  }
 }
 
 // Resume within the window continues the session. Later, the stopped session ends and the tab

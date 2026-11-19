@@ -1,5 +1,5 @@
 // The popup's desktop app section: is the app reachable, and what it has not saved yet.
-import { Badge } from "@lifefs/ui";
+import { LiveBadge } from "./live-badge";
 import type { LinkStatus } from "../shared/native-messages";
 import { sinceLabel } from "./call-section";
 
@@ -14,13 +14,13 @@ function linkBadge(link: LinkStatus | undefined) {
   switch (link?.kind) {
     case undefined:
     case "connecting":
-      return <Badge tone="working">Connecting</Badge>;
+      return <LiveBadge tone="working">Connecting</LiveBadge>;
     case "connected":
-      return <Badge tone="success">Connected</Badge>;
+      return <LiveBadge tone="success">Connected</LiveBadge>;
     case "not_reachable":
-      return <Badge tone="danger">Not reachable</Badge>;
+      return <LiveBadge tone="danger">Not reachable</LiveBadge>;
     case "protocol_mismatch":
-      return <Badge tone="danger">Update needed</Badge>;
+      return <LiveBadge tone="danger">Update needed</LiveBadge>;
   }
 }
 

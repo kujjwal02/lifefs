@@ -105,14 +105,20 @@ impl Emitter {
                 }
             }
             self.state.last_seq = seq;
-            // Slack never shows a heartbeat again, so a resume could not find its hash.
-            if !matches!(line, HuddleLine::Heartbeat { .. }) {
+            // Only a line Slack shows again can mark where a resumed run picks up.
+            if is_shown_again(&line) {
                 self.state.last_line_hash = line_hash(&line);
             }
             self.state.last_seen_at = self.state.last_seen_at.max(observed_at);
             has_moved = true;
         }
         Ok(has_moved)
+    }
+
+    /// The huddle ended. A title still held means the pause lasted to the end, and decision 54
+    /// drops it, so a retry from `draining` after the pause lifts never sends it.
+    pub(crate) fn forget_held_title(&mut self) {
+        self.held_title = None;
     }
 
     /// The app withheld `line`. A title is held for the resume. A `started` line goes again
@@ -149,10 +155,22 @@ enum ResumeOutcome {
     },
 }
 
-/// Drops the lines through the last one that hashes to `hash`.
+/// Drops the lines Slack shows again through the last one that hashes to `hash`. The lines this
+/// run made itself (its `titled`, health, presses) were never sent and keep their order: a
+/// `health` line can hash the same as one from the earlier run, so matching it would drop the
+/// run's own `titled` before it.
 fn drop_through_hash(lines: Vec<HuddleLine>, hash: &str) -> ResumeOutcome {
-    if let Some(index) = lines.iter().rposition(|line| line_hash(line) == hash) {
-        return ResumeOutcome::Matched(lines.into_iter().skip(index + 1).collect());
+    let matched = lines
+        .iter()
+        .rposition(|line| is_shown_again(line) && line_hash(line) == hash);
+    if let Some(index) = matched {
+        let rest = lines
+            .into_iter()
+            .enumerate()
+            .filter(|(position, line)| *position > index || !is_shown_again(line))
+            .map(|(_, line)| line)
+            .collect();
+        return ResumeOutcome::Matched(rest);
     }
     let has_captions = lines
         .iter()
@@ -160,5 +178,26 @@ fn drop_through_hash(lines: Vec<HuddleLine>, hash: &str) -> ResumeOutcome {
     ResumeOutcome::Unmatched {
         lines,
         has_captions,
+    }
+}
+
+/// Whether Slack shows this line again after a restart, so a resumed run reads it a second time.
+/// Every other line is made by the run that sends it.
+fn is_shown_again(line: &HuddleLine) -> bool {
+    match line {
+        HuddleLine::Row { .. }
+        | HuddleLine::Overlay { .. }
+        | HuddleLine::Tile { .. }
+        | HuddleLine::TileGone { .. } => true,
+        HuddleLine::Started { .. }
+        | HuddleLine::Titled { .. }
+        | HuddleLine::Health { .. }
+        | HuddleLine::Language { .. }
+        | HuddleLine::LayoutProfile { .. }
+        | HuddleLine::CaptionsTabPressed { .. }
+        | HuddleLine::RecordingStopped { .. }
+        | HuddleLine::RecordingResumed { .. }
+        | HuddleLine::Heartbeat { .. }
+        | HuddleLine::Ended { .. } => false,
     }
 }

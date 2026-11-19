@@ -171,7 +171,9 @@ impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
             .as_ref()
             .is_some_and(|huddle| huddle.window.as_ref() == Some(window));
         let mut place = None;
-        if !is_known {
+        if is_known {
+            self.note_known_window_title(window);
+        } else {
             // A second huddle window is ignored: a person is in one huddle at a time.
             if self
                 .huddle
@@ -225,6 +227,18 @@ impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
         let checked = huddle.check_window(&nodes, settings);
         self.report_check(checked);
         true
+    }
+
+    /// Re-reads a known window's title while the huddle's title is withheld, so the `titled` line
+    /// sent at the resume carries the title the window shows then, not the one at attach.
+    fn note_known_window_title(&mut self, window: &Element) {
+        let Some(huddle) = &self.huddle else { return };
+        if huddle.tracker.is_title_withheld()
+            && let Some(window_title) = self.huddle_window_title(window)
+            && let Some(huddle) = &mut self.huddle
+        {
+            huddle.tracker.note_window_title(window_title);
+        }
     }
 
     /// The title parts of `window` when it can be a huddle window.

@@ -112,8 +112,12 @@ export type TabTelemetry = Extract<TabToWorker, { type: "telemetry" }>;
 export const captureSchema = z.enum(["capturing", "stopped", "paused"]);
 export type Capture = z.infer<typeof captureSchema>;
 
-/** Whether the app holds the call's title; the tab sends it at each entry to capturing while owed. */
-export const titleDeliverySchema = z.enum(["owed", "delivered"]);
+/**
+ * Whether the app holds the call's title; the tab sends it at each entry to capturing until
+ * "delivered". "refused" means the paused host refused a `titled`, so the next word that Meet
+ * records prompts a resend even when the worker never saw the pause.
+ */
+export const titleDeliverySchema = z.enum(["owed", "refused", "delivered"]);
 export type TitleDelivery = z.infer<typeof titleDeliverySchema>;
 
 export const workerToTabSchema = z.discriminatedUnion("type", [

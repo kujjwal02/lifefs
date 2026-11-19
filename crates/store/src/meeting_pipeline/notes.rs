@@ -5,14 +5,46 @@ use std::collections::BTreeMap;
 
 use lifefs_core::{InputRevision, MeetingId, PipelineVersion};
 
+use sqlx::PgConnection;
+
 use crate::{Error, Result, Store};
 
 /// Where the note is and the hashes of lifefs's own writes.
 #[derive(Debug, Clone, Default)]
 pub struct StoredNoteProjection {
     pub note_path: String,
+    pub note_path_title_source: NoteTitleSource,
     pub known_note_sha256s: Vec<String>,
     pub section_sha256s: BTreeMap<String, String>,
+}
+
+/// The title a note's file name came from: one the source withheld during a pause (decision 54),
+/// or the call's own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum NoteTitleSource {
+    Withheld,
+    #[default]
+    Captured,
+}
+
+impl NoteTitleSource {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Withheld => "withheld",
+            Self::Captured => "captured",
+        }
+    }
+
+    pub(crate) fn parse(stored: &str) -> Result<Self> {
+        match stored {
+            "withheld" => Ok(Self::Withheld),
+            "captured" => Ok(Self::Captured),
+            _ => Err(Error::Corrupt {
+                field: "note_path_title_source",
+            }),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -56,6 +88,7 @@ pub struct NewNoteWrite {
     pub meeting: MeetingId,
     pub input_revision: InputRevision,
     pub note_path: String,
+    pub note_path_title_source: NoteTitleSource,
     /// The written note's hash, joined to the known ones, and its sections' hashes.
     pub note_sha256: String,
     pub section_sha256s: BTreeMap<String, String>,
@@ -118,8 +151,8 @@ impl Store {
         meeting: MeetingId,
     ) -> Result<Option<StoredNoteProjection>> {
         let row = sqlx::query!(
-            "SELECT note_path, known_note_sha256s, section_sha256s FROM note_projections
-             WHERE meeting_id = $1",
+            "SELECT note_path, note_path_title_source, known_note_sha256s, section_sha256s
+             FROM note_projections WHERE meeting_id = $1",
             meeting.as_uuid(),
         )
         .fetch_optional(&self.pool)
@@ -127,6 +160,7 @@ impl Store {
         row.map(|row| {
             Ok(StoredNoteProjection {
                 note_path: row.note_path,
+                note_path_title_source: NoteTitleSource::parse(&row.note_path_title_source)?,
                 known_note_sha256s: row.known_note_sha256s,
                 section_sha256s: serde_json::from_value(row.section_sha256s)?,
             })
@@ -187,27 +221,8 @@ impl Store {
     /// # Errors
     /// [`Error::Database`].
     pub async fn record_note_write(&self, write: &NewNoteWrite) -> Result<()> {
-        let sections = serde_json::to_value(&write.section_sha256s)?;
         let mut transaction = self.pool.begin().await?;
-        sqlx::query!(
-            "INSERT INTO note_projections (meeting_id, note_path, known_note_sha256s,
-                                           section_sha256s)
-             VALUES ($1, $2, ARRAY[$3], $4)
-             ON CONFLICT (meeting_id) DO UPDATE SET
-               note_path = EXCLUDED.note_path,
-               known_note_sha256s = CASE
-                 WHEN $3 = ANY(note_projections.known_note_sha256s)
-                   THEN note_projections.known_note_sha256s
-                 ELSE array_append(note_projections.known_note_sha256s, $3) END,
-               section_sha256s = EXCLUDED.section_sha256s,
-               updated_at = now()",
-            write.meeting.as_uuid(),
-            write.note_path,
-            write.note_sha256,
-            sections,
-        )
-        .execute(&mut *transaction)
-        .await?;
+        save_projection(&mut transaction, write).await?;
         sqlx::query!(
             "INSERT INTO note_writes (meeting_id, input_revision, note_status, outcome,
                                       bytes_written, pipeline_version)
@@ -224,4 +239,31 @@ impl Store {
         transaction.commit().await?;
         Ok(())
     }
+}
+
+/// The note's path, the title it is named from, and its hashes after a write.
+async fn save_projection(connection: &mut PgConnection, write: &NewNoteWrite) -> Result<()> {
+    let sections = serde_json::to_value(&write.section_sha256s)?;
+    sqlx::query!(
+        "INSERT INTO note_projections (meeting_id, note_path, known_note_sha256s,
+                                       section_sha256s, note_path_title_source)
+         VALUES ($1, $2, ARRAY[$3], $4, $5)
+         ON CONFLICT (meeting_id) DO UPDATE SET
+           note_path = EXCLUDED.note_path,
+           note_path_title_source = EXCLUDED.note_path_title_source,
+           known_note_sha256s = CASE
+             WHEN $3 = ANY(note_projections.known_note_sha256s)
+               THEN note_projections.known_note_sha256s
+             ELSE array_append(note_projections.known_note_sha256s, $3) END,
+           section_sha256s = EXCLUDED.section_sha256s,
+           updated_at = now()",
+        write.meeting.as_uuid(),
+        write.note_path,
+        write.note_sha256,
+        sections,
+        write.note_path_title_source.as_str(),
+    )
+    .execute(connection)
+    .await?;
+    Ok(())
 }

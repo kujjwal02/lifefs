@@ -12,7 +12,7 @@
 //   appearance          the app's appearance setting
 import { z } from "zod";
 import { noteError } from "./error-log";
-import { callEventSchema } from "../shared/tab-messages";
+import { callEventSchema, titleDeliverySchema } from "../shared/tab-messages";
 import { type QueuedEvent, type SessionBook, emptyBook } from "./session-book";
 
 const QUEUE_PREFIX = "q:";
@@ -41,7 +41,7 @@ const sessionSchema = z.discriminatedUnion("phase", [
     // A book stored before stop request ids has none applied.
     stopRequestId: z.number().default(0),
     // A book stored before the title was tracked owes it, which a duplicate title costs nothing.
-    title: z.enum(["owed", "delivered"]).default("owed"),
+    title: titleDeliverySchema.default("owed"),
   }),
   z.object({
     phase: z.literal("away"),
@@ -57,7 +57,7 @@ const sessionSchema = z.discriminatedUnion("phase", [
     // A book stored before stop request ids has none applied.
     stopRequestId: z.number().default(0),
     // A book stored before the title was tracked owes it, which a duplicate title costs nothing.
-    title: z.enum(["owed", "delivered"]).default("owed"),
+    title: titleDeliverySchema.default("owed"),
   }),
   z
     .object({

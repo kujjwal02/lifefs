@@ -39,7 +39,7 @@ export function LifecycleStrip<State extends string>({
                 "rounded-sm px-2 py-0.5 text-caption",
                 isCurrent
                   ? "bg-accent-soft font-semibold text-accent"
-                  : "bg-tint-strong text-muted",
+                  : "bg-tint-strong text-muted-strong",
               )}
             >
               {wordOf(state)}

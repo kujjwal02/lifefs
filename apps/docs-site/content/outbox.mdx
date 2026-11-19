@@ -46,7 +46,13 @@ Every other pair is an `InvalidTransition` error and changes nothing.
   confirmed the stop, so a lost frame loses no stop and a second Chrome profile's host never takes
   another's. The
   newest 100 requests are kept.
-- Paused sources: the desktop writes the whole list with `set_paused_sources`; a host asks
-  `is_source_paused(meet)` and refuses Meet content while it is. `claim_batch` takes the rows of
-  every source: nothing with content is written during a pause (decision 54).
+- Source switches: the desktop appends each pause and resume with `record_switch` (source,
+  `paused` or `recording`, the time, and whether the server has it: `owed`, `told` or
+  `superseded` when a resume came first). `switch_log` returns a `SwitchLog`, which answers
+  `is_paused_at(source, at)` (the newest switch at or before `at`) and `is_paused(source)`. A host
+  refuses Meet content captured while Meet was paused. Switches older than 30 days are dropped,
+  except each source's newest. `claim_batch` takes the rows of every source: nothing with content
+  is written during a pause (decision 54).
+- `stop_requested_at(session)` is the first open stop request's time. The host refuses content
+  captured at or after it until the extension confirms the stop.
 - Sent and rejected rows stay. The file is a ledger of what left the machine.

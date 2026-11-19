@@ -5,15 +5,16 @@
 
 mod entry;
 mod error;
-mod paused_sources;
 mod retry;
 mod schema;
+mod source_switches;
 mod stop_requests;
 mod store;
 
 pub use entry::{InvalidTransition, OutboxEntry, OutboxEvent, RowFault};
 pub use error::OutboxError;
 pub use retry::{RefusedRows, StuckSession};
+pub use source_switches::{ServerSync, SourceSwitch, SwitchLog, SwitchedTo};
 pub use stop_requests::StopRequest;
 pub use store::{ClaimedUpload, Outbox, PendingUpload};
 

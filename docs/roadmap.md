@@ -129,7 +129,7 @@ replaces them.
 |---|---|---|
 | Capture helper spike: mc Rust helper vs mrec Swift helper on one call (decision 10) | mc F18, m3.3 | 1 |
 | Two-stem capture helper, crash-safe WAVs, restart, mic recovery | mc F18 or m3.3, m3.4 | 5 |
-| Mic-holder detection for Zoom, Teams, huddles, FaceTime, Webex; per-app policy; prompt | m3.1, m3.2 | 2 |
+| Mic-holder detection for huddles; per-app policy; prompt. Zoom and Teams are out of scope, as in mc | m3.1, m3.2 | 2 |
 | Recording session: pause, resume, marks, silence watchdog | m3.5, m3.6 | 2 |
 | Fault injection and capture detectors | mc F19, F2 | 2 |
 | Deepgram fallback per failed 5-minute window | mc F16 | 2 |
@@ -138,12 +138,12 @@ replaces them.
 | macOS permissions, login item, first-run prompts | m3.10 | 1 |
 | Call and host metrics | mc F27 | 1 |
 
-Switch-over: S5 (the 9-step switch in a quiet hour, with a rollback per step). It runs once lifefs
-covers Zoom and Teams. mc and lifefs never run at the same time. Until then the installed dev
-app (`just install-dev`) captures nothing: at the switch it registers the native host and the
+Switch-over: S5 (the 9-step switch in a quiet hour, with a rollback per step). It runs once phase 3
+is code-complete. mc and lifefs never run at the same time. Until then the installed dev app
+(`just install-dev`) captures nothing: at the switch it registers the native host and the
 `slack-huddle` source is resumed.
 
-Done when: Teams, Zoom, Meet and a huddle each give one lifefs note; a `kill -9` of the helper
+Done when: Meet and a huddle each give one lifefs note; a `kill -9` of the helper
 leaves stems that play; mc is stopped and lifefs records every call.
 
 ### Phase 4: meeting library, then retire mc (about 30 slots)

@@ -14,4 +14,4 @@ export const popupRowClass =
 
 /** Text inputs and the select trigger. */
 export const fieldClass =
-  "w-full min-w-0 rounded-md border border-control/70 bg-surface text-body text-ink transition-[border-color] duration-(--duration-press) ease-out placeholder:text-muted hover:border-control focus-visible:border-focus focus-visible:outline-1 focus-visible:outline-offset-0 aria-invalid:border-danger disabled:opacity-55";
+  "w-full min-w-0 rounded-md border border-control bg-surface text-body text-ink transition-[border-color] duration-(--duration-press) ease-out placeholder:text-muted hover:border-muted focus-visible:border-focus focus-visible:outline-1 focus-visible:outline-offset-0 aria-invalid:border-danger disabled:opacity-55";

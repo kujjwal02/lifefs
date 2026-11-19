@@ -46,8 +46,8 @@ without a matching scope gets 403.
 | `PUT /settings/notes` | 200 after storing `{ folder }`. 422 when the folder is not absolute. Notes already written stay put |
 | `GET /agents/health` | 200 with the summary runner's last check (`ready`, `signed_out`, `missing`, `failing`), at most 5 min old; a settings change or a panicked check clears it. The check is one model call that runs in the background, one at a time; until the first one ends, the state is `checking` |
 | `GET /debug/bundle` | 200 with the inspector's debug bundle: every open call and the 20 newest, the jobs queued, leased, waiting or failed and every job of a listed call, each with its transitions, each source's state without its account, and the server's log lines of the last 30 min (at most 1000). One read-only database snapshot. Ids, states, counts, times and fault kinds only. Device or admin token; agents get 403 |
-| `GET /sources` | 200 with each source connection's state |
-| `POST /sources/{source}/pause` | 204 after every connection of the source moves to `paused`. A desktop source (`meet`, `slack-huddle`) with no connection gets one. 404 when the source has none |
+| `GET /sources` | 200 with each source connection's state. A desktop source (`meet`, `slack-huddle`) with no stored connection is listed as healthy, so every switch shows |
+| `POST /sources/{source}/pause` | 204 after every connection of the source moves to `paused`, and the pause goes into the switch log. An optional body `{ at }` is when the user paused on the Mac; 422 when it is more than 5 min ahead of the server. A desktop source with no connection gets one. 404 when the source has none |
 | `POST /sources/{source}/resume` | 204 after every paused connection of the source moves to `healthy`. 404 as for pause |
 | `PUT /sources/{source}/reader-state` | 204. Stores the JSON object a desktop reader resumes from (`meet`, `slack-huddle`) |
 | `GET /sources/{source}/reader-state` | 200 with the stored object, 404 when none is stored |
@@ -118,6 +118,11 @@ stores the observation. The upload answers only after both commit.
   store classifies a sqlx error once, as `Error::Unreachable` (no connection, or SQLSTATE class 08,
   57P01 to 57P03, 57P05 or 53300) or `Error::Database`, so every route answers 503 for the first and
   500 for the second.
+- Intake is the second pause gate. The store keeps a switch log (`source_switches`) beside the
+  connection state. A Meet or huddle content line (caption, chat, roster, `titled`, a start with
+  a title or channel, overlay, tile, or a body the parser cannot read) whose own time falls in a
+  pause is not stored: the upload answers 200 with outcome `withheld_paused` and no observation
+  id, so the drainer drops the row. A line captured before the pause is stored.
 - A source Pause does not touch the call book. A pause stops content, not the call's life
   (decision 54): the native host and the huddle reader drop caption, chat and roster lines, and
   the call's start, end, health and heartbeat lines reach the server as usual. A paused call
@@ -130,6 +135,12 @@ stores the observation. The upload answers only after both commit.
   carries the real channel and workspace. The call book sets it as the call's title
   (`CallLine::Titled`), and the transcript takes it as its title too. If a pause begins just
   before the reader sends `titled`, the reader holds the line and sends it at the resume.
+- A `titled` line sets the call's title unless a title said later is stored (`calls.title_at`),
+  so two tabs or a backlog cannot leave an older title. On an ended call it joins the input and
+  retitles the call whatever the end reason: it names what was recorded and adds no content. Each
+  end, and each late line said before the end, carries the call's stored title to its meeting row
+  and replaces the meeting's search title, so a title that arrives after the first end reaches
+  search too.
 - End reasons (decision 55). `left` comes from a vanish of the call controls after a click on
   Leave with no other click since. `tab_closed` is a removal of a tab whose page posted
   `unloading`, in either order; a crash posts nothing and ends as `page_unload`. Controls that
@@ -147,8 +158,9 @@ stores the observation. The upload answers only after both commit.
 - A new session's `Opened` line joins an open call with its key only when the call was heard
   within the idle limit of the start; a call silent for longer ends `idle` at its last line first
   (`SessionStartedAfterSilence`), and the start rejoins it only within the rejoin window.
-- The sweeper reads the wall clock between sweeps: a gap over two intervals (a Mac sleep) stops
-  the intake clock, so the first sweep after a wake ends no call.
+- The sweeper compares wall-clock and monotonic time between sweeps. When the wall clock ran ahead
+  by more than one interval (a Mac sleep), the intake clock restarts, so the first sweep after a
+  wake ends no call.
 - Known limit: with an outage backlog, the next meeting with the same Meet code can upload its
   `call_started` before the last meeting's end reaches the server. The new session joins the open
   call. The late end still ends the call (the new session started after it, so it does not hold

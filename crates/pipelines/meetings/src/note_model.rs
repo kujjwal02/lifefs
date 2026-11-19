@@ -2,9 +2,11 @@
 //! note shows (segment and start of each citation), and the calendar record gives the title and
 //! invitees.
 
+use lifefs_core::{Transcript, TranscriptOrigin};
 use lifefs_extraction::{CheckedCitation, CheckedNotes};
 use lifefs_projector as projector;
-use lifefs_store::CalendarMatchRecord;
+use lifefs_source_slack_huddle::UNNAMED_HUDDLE_TITLE;
+use lifefs_store::{CalendarMatchRecord, NoteTitleSource};
 
 pub(crate) fn calendar_match(record: Option<CalendarMatchRecord>) -> projector::CalendarMatch {
     let event = match record {
@@ -94,5 +96,37 @@ fn strength(strength: lifefs_extraction::CommitmentStrength) -> projector::Commi
         lifefs_extraction::CommitmentStrength::Aspirational => {
             projector::CommitmentStrength::Aspirational
         }
+    }
+}
+
+/// Whether the transcript carries the call's own title, or the neutral one a call that started
+/// paused gets until the source sends `titled` (decision 54): no title for Meet, "Slack huddle"
+/// for a huddle.
+pub(crate) fn title_source(transcript: &Transcript) -> projector::TitleSource {
+    let is_withheld = match transcript.source {
+        TranscriptOrigin::MeetExtension => transcript.title.is_none(),
+        TranscriptOrigin::SlackHuddle => transcript.title.as_deref() == Some(UNNAMED_HUDDLE_TITLE),
+        TranscriptOrigin::Recorder | TranscriptOrigin::MeetApi | TranscriptOrigin::AudioFile => {
+            false
+        }
+    };
+    if is_withheld {
+        projector::TitleSource::Withheld
+    } else {
+        projector::TitleSource::Captured
+    }
+}
+
+pub(crate) fn stored_title_source(source: NoteTitleSource) -> projector::TitleSource {
+    match source {
+        NoteTitleSource::Withheld => projector::TitleSource::Withheld,
+        NoteTitleSource::Captured => projector::TitleSource::Captured,
+    }
+}
+
+pub(crate) fn title_source_to_store(source: projector::TitleSource) -> NoteTitleSource {
+    match source {
+        projector::TitleSource::Withheld => NoteTitleSource::Withheld,
+        projector::TitleSource::Captured => NoteTitleSource::Captured,
     }
 }

@@ -150,7 +150,7 @@ async fn second_tab(live: &Live, stamp: i64) -> anyhow::Result<()> {
     first.open(live, "tabA").await?;
     source(live, "pause").await?;
     let mut second = MeetSession::new("tabB", stamp, Some(&shared));
-    second.start(live).await?;
+    second.start_while_paused(live).await?;
     beat_both(live, &mut first, &mut second).await?;
     say(format!(
         "tabs: A {}, B {}",

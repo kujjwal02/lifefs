@@ -44,7 +44,7 @@ pub use jobs::{ControlEvent, JobChange, JobFilter, JobLease, JobSummary, JobTran
 pub use journey::{JobJourney, Journey, JourneySubject, MeetingRecord, SourceObservations};
 pub use meeting_pipeline::{
     Advance, CalendarMatchRecord, InputObservation, MeetingHold, NewNoteWrite, NewTranscript,
-    NoMatchReason, NoteState, NoteStatus, NoteWriteOutcome, Resubmit, RetryChange,
+    NoMatchReason, NoteState, NoteStatus, NoteTitleSource, NoteWriteOutcome, Resubmit, RetryChange,
     StoredNoteProjection, StoredTranscript, Submission, TranscriptVerdict, UnreadableProbe,
     WhenDone,
 };
