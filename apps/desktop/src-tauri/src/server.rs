@@ -34,7 +34,7 @@ pub enum ServerError {
     Reply(#[source] reqwest::Error),
     #[error("no device token file")]
     NoToken,
-    #[error("the device token file is readable by group or others")]
+    #[error("the device token file is readable by group or others, or owned by another user")]
     TokenFileExposed,
 }
 

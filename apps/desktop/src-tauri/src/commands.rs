@@ -48,7 +48,7 @@ pub enum ServerConnection {
     NoToken {
         base_url: String,
     },
-    /// The token file is readable by group or others, so the app refuses it.
+    /// Group or others can read the token file, or another user owns it, so the app refuses it.
     TokenFileExposed {
         base_url: String,
         path: String,

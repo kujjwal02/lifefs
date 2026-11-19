@@ -60,7 +60,7 @@ async function send(
   if (connection.status === "token_file_exposed") {
     throw new ServerFailure(
       "token_file_exposed",
-      `The device token file is readable by other users. Run: chmod 600 ${connection.path}`,
+      `The device token file is readable by other users or owned by another user. Make it yours with mode 600: chmod 600 ${connection.path}`,
     );
   }
   const headers: Record<string, string> = { Authorization: `Bearer ${connection.token}` };

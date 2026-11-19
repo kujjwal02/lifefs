@@ -29,7 +29,7 @@ const PAUSE_RECHECK: Duration = Duration::from_mins(1);
 pub enum PauseCause {
     /// The device token file is missing or empty.
     NoToken,
-    /// Group or others can read the device token file.
+    /// Group or others can read the device token file, or another user owns it.
     TokenFileExposed,
     /// The server answered 401 or 403.
     TokenRefused,

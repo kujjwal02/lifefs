@@ -2,10 +2,12 @@
 //! or debug output can show it.
 
 use std::fmt;
+use std::fs::File;
+use std::io::Read as _;
 use std::path::PathBuf;
 
 /// Relative to the home folder.
-const DEFAULT_TOKEN_FILE: &str = ".config/lifefs/device.token";
+const TOKEN_FILE: &str = ".config/lifefs/device.token";
 
 #[derive(Clone)]
 pub struct DeviceToken(String);
@@ -22,38 +24,44 @@ pub enum TokenFile {
     Present(DeviceToken),
     /// No file, an empty file or an unreadable one.
     Missing,
-    /// Group or others can read the file, so it is not trusted.
+    /// Group or others can read the file, or another user owns it, so it is not trusted.
     Exposed {
         path: PathBuf,
     },
 }
 
 impl DeviceToken {
-    /// Reads the token file. A file that group or others can read is refused, as ssh does with a
-    /// private key.
+    /// Reads the token file. A file that group or others can read, or that another user owns, is
+    /// refused, as ssh does with a private key. The checks run on the open handle, so a file
+    /// swapped in after the check is never read.
     #[must_use]
     pub fn read() -> TokenFile {
         let Some(path) = token_path() else {
             return TokenFile::Missing;
         };
-        if is_exposed(&path) {
-            crate::log::warn(
-                "token_file.exposed",
-                "the device token file is readable by group or others",
-            );
-            return TokenFile::Exposed { path };
-        }
-        match std::fs::read_to_string(&path) {
-            Ok(text) if !text.trim().is_empty() => TokenFile::Present(Self(text.trim().to_owned())),
-            Ok(_) => TokenFile::Missing,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => TokenFile::Missing,
-            Err(_) => {
-                crate::log::warn(
-                    "token_file.read_failed",
-                    "could not read the device token file",
-                );
-                TokenFile::Missing
+        let mut file = match File::open(&path) {
+            Ok(file) => file,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return TokenFile::Missing;
             }
+            Err(_) => return read_failed(),
+        };
+        match file.metadata() {
+            Ok(metadata) if is_exposed(&metadata) => {
+                crate::log::warn(
+                    "token_file.exposed",
+                    "the device token file is readable by group or others, or owned by another user",
+                );
+                return TokenFile::Exposed { path };
+            }
+            Ok(_) => {}
+            Err(_) => return read_failed(),
+        }
+        let mut text = String::new();
+        match file.read_to_string(&mut text) {
+            Ok(_) if !text.trim().is_empty() => TokenFile::Present(Self(text.trim().to_owned())),
+            Ok(_) => TokenFile::Missing,
+            Err(_) => read_failed(),
         }
     }
 
@@ -64,22 +72,26 @@ impl DeviceToken {
     }
 }
 
+fn read_failed() -> TokenFile {
+    crate::log::warn(
+        "token_file.read_failed",
+        "could not read the device token file",
+    );
+    TokenFile::Missing
+}
+
 fn token_path() -> Option<PathBuf> {
-    Some(
-        directories::BaseDirs::new()?
-            .home_dir()
-            .join(DEFAULT_TOKEN_FILE),
-    )
+    Some(directories::BaseDirs::new()?.home_dir().join(TOKEN_FILE))
 }
 
 #[cfg(unix)]
-fn is_exposed(path: &std::path::Path) -> bool {
-    use std::os::unix::fs::PermissionsExt;
+fn is_exposed(metadata: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt;
     const GROUP_OR_OTHERS: u32 = 0o077;
-    std::fs::metadata(path).is_ok_and(|meta| meta.permissions().mode() & GROUP_OR_OTHERS != 0)
+    metadata.mode() & GROUP_OR_OTHERS != 0 || metadata.uid() != rustix::process::geteuid().as_raw()
 }
 
 #[cfg(not(unix))]
-fn is_exposed(_path: &std::path::Path) -> bool {
+fn is_exposed(_metadata: &std::fs::Metadata) -> bool {
     false
 }
