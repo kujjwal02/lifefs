@@ -9,16 +9,13 @@ use std::path::Path;
 use jiff::Timestamp;
 use lifefs_core::{CallAudioLine, SourceKind, SttProvider, TimedWord};
 use lifefs_outbox::{Outbox, PendingUpload};
-use lifefs_stt::{DeepgramProxy, ReplyCacheKey, SpeechToText, StemVoices, Utterance};
+use lifefs_stt::{DeepgramProxy, LocalReply, ReplyCacheKey, SpeechToText, StemVoices, Utterance};
 use lifefs_stt_local::Parakeet;
 
 use crate::error::DesktopJobError;
 use crate::queue::ClaimedJob;
 use crate::replies::{save_reply, saved_reply};
-use crate::stems::{StemWindow, call_windows, voiced_seconds};
-
-/// Less speech than this is not worth a request to Deepgram.
-const MIN_REQUEST_S: f64 = 0.5;
+use crate::stems::{StemWindow, call_windows};
 
 /// Runs the job to its end and returns how many window lines the call has.
 ///
@@ -66,11 +63,14 @@ fn window_line(
         window.sample_count,
     )?;
     let voices = voices_of(window.stem);
-    let parakeet_words = heard_words(parakeet, &job.folder, &samples, voices)?;
-    let (provider, words) = if parakeet_words.is_empty() && voiced_seconds(&samples) >= MIN_REQUEST_S
-    {
-        let deepgram_words = heard_words(deepgram, &job.folder, &samples, voices)?;
-        (SttProvider::Deepgram, deepgram_words)
+    let local = LocalReply::read(&heard_reply(parakeet, &job.folder, &samples, voices)?)?;
+    let parakeet_words = timed_words(&local.utterances);
+    // Audio leaves the Mac only when the local VAD found speech that Parakeet could not put
+    // into words. Loudness is no reason: key clicks and hold music are loud.
+    let (provider, words) = if parakeet_words.is_empty() && local.speech_ms > 0 {
+        let reply = heard_reply(deepgram, &job.folder, &samples, voices)?;
+        let utterances = deepgram.kind().utterances(&reply)?;
+        (SttProvider::Deepgram, timed_words(&utterances))
     } else {
         (SttProvider::Parakeet, parakeet_words)
     };
@@ -84,26 +84,27 @@ fn window_line(
     })
 }
 
-/// The words `engine` hears in `samples`, from a saved reply when one answers the same request.
-fn heard_words(
+/// The reply of `engine` to `samples`, from a saved reply when one answers the same request.
+/// The reply reads with the engine's `ProviderKind::utterances`.
+fn heard_reply(
     engine: &impl SpeechToText,
     folder: &Path,
     samples: &[i16],
     voices: StemVoices,
-) -> Result<Vec<TimedWord>, DesktopJobError> {
+) -> Result<serde_json::Value, DesktopJobError> {
     let key = ReplyCacheKey::of(engine, voices, samples);
     let kind = engine.kind();
     if let Some(reply) = saved_reply(folder, &key)
-        && let Ok(utterances) = kind.utterances(&reply)
+        && kind.utterances(&reply).is_ok()
     {
-        return Ok(timed_words(&utterances));
+        return Ok(reply);
     }
     let audio = engine.encode(samples)?;
     let reply = engine.transcribe(&audio, voices)?;
     // A reply saved unread would pass for a cache hit and fail every later run.
-    let utterances = kind.utterances(&reply)?;
+    kind.utterances(&reply)?;
     save_reply(folder, &key, &reply)?;
-    Ok(timed_words(&utterances))
+    Ok(reply)
 }
 
 fn timed_words(utterances: &[Utterance]) -> Vec<TimedWord> {

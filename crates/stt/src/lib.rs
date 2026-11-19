@@ -63,12 +63,7 @@ impl ProviderKind {
     pub fn utterances(self, reply: &serde_json::Value) -> Result<Vec<Utterance>, SttError> {
         match self {
             Self::Deepgram => deepgram::read_utterances(reply),
-            Self::Parakeet => LocalReply::deserialize(reply)
-                .map(|reply| reply.utterances)
-                .map_err(|error| SttError::UnreadableReply {
-                    provider: self.as_str().to_owned(),
-                    detail: json_error_place(&error),
-                }),
+            Self::Parakeet => LocalReply::read(reply).map(|reply| reply.utterances),
         }
     }
 
@@ -101,6 +96,9 @@ pub(crate) fn json_error_place(error: &serde_json::Error) -> String {
 /// like a remote provider's.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LocalReply {
+    /// Milliseconds of the audio the voice activity detector marked as speech, with its padding.
+    /// 0 means it found none, whatever the loudness.
+    pub speech_ms: u64,
     pub utterances: Vec<Utterance>,
 }
 
@@ -109,7 +107,19 @@ impl LocalReply {
     /// reads it back.
     #[must_use]
     pub fn into_json(self) -> serde_json::Value {
-        serde_json::json!({ "utterances": self.utterances })
+        serde_json::json!({ "speech_ms": self.speech_ms, "utterances": self.utterances })
+    }
+
+    /// Reads a reply `into_json` made, now or in an earlier run.
+    ///
+    /// # Errors
+    ///
+    /// Returns `SttError::UnreadableReply` when the reply lacks a field.
+    pub fn read(reply: &serde_json::Value) -> Result<Self, SttError> {
+        Self::deserialize(reply).map_err(|error| SttError::UnreadableReply {
+            provider: ProviderKind::Parakeet.as_str().to_owned(),
+            detail: json_error_place(&error),
+        })
     }
 }
 

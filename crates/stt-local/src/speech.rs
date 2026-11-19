@@ -20,9 +20,9 @@ use std::{
     time::Duration,
 };
 
-/// The Silero settings in `vad.rs`, named in the reply cache key: a reply made with other
-/// boundaries is not reused.
-const VAD_KEY: &str = "silero-t0.5-s0.5-m0.15";
+/// The Silero settings in `vad.rs` and the reply's `speech_ms` field, named in the reply cache
+/// key: a reply made with other boundaries or without the field is not reused.
+const VAD_KEY: &str = "silero-t0.5-s0.5-m0.15-speech-ms";
 /// The longest one window may take. A 5-minute window decodes in seconds; this bounds a hang.
 const WINDOW_TIMEOUT: Duration = Duration::from_secs(600);
 
@@ -88,22 +88,28 @@ impl Parakeet {
         self.model
     }
 
-    /// Transcribes one stretch of 16 kHz mono samples. Times count from its first sample. An
-    /// empty list means the VAD or the model found no speech.
+    /// Transcribes one stretch of 16 kHz mono samples. Times count from its first sample.
+    /// `speech_ms` is 0 when the VAD found no speech; the utterances are empty when the VAD or
+    /// the model found none.
     ///
     /// # Errors
     ///
     /// Returns `SttError::UnreadableReply` when the model fails; its class is `Local`.
-    pub fn utterances(&self, samples: &[i16]) -> Result<Vec<Utterance>, SttError> {
+    pub fn heard(&self, samples: &[i16]) -> Result<LocalReply, SttError> {
         let normalized: Vec<f32> = samples
             .iter()
             .map(|sample| f32::from(*sample) / 32768.0)
             .collect();
-        let segments = self.segments(&normalized).map_err(|error| self.failed(&error))?;
-        Ok(segments.into_iter().map(utterance_of).collect())
+        let (segments, speech_samples) =
+            self.segments(&normalized).map_err(|error| self.failed(&error))?;
+        Ok(LocalReply {
+            speech_ms: milliseconds(speech_samples),
+            utterances: segments.into_iter().map(utterance_of).collect(),
+        })
     }
 
-    fn segments(&self, samples: &[f32]) -> Result<Vec<SpeechSegment>, InferenceError> {
+    /// The segments the model heard, and how many samples the VAD marked as speech.
+    fn segments(&self, samples: &[f32]) -> Result<(Vec<SpeechSegment>, usize), InferenceError> {
         // A poisoned lock means an earlier window panicked inside the native model.
         let mut engines = self
             .engines
@@ -111,7 +117,9 @@ impl Parakeet {
             .map_err(|_| InferenceError::ModelFailed)?;
         let regions = engines.vad.regions(samples)?;
         let mut segments = Vec::new();
+        let mut speech_samples: usize = 0;
         for region in regions {
+            speech_samples = speech_samples.saturating_add(region.len());
             let offset_ms = milliseconds(region.start);
             let speech = samples.get(region).ok_or(InferenceError::ModelFailed)?;
             for mut segment in engines.recognizer.transcribe(speech)? {
@@ -119,7 +127,7 @@ impl Parakeet {
                 segments.push(segment);
             }
         }
-        Ok(segments)
+        Ok((segments, speech_samples))
     }
 
     fn failed(&self, error: &InferenceError) -> SttError {
@@ -216,10 +224,7 @@ impl SpeechToText for Parakeet {
             });
         }
         let samples: Vec<i16> = pairs.iter().map(|pair| i16::from_le_bytes(*pair)).collect();
-        Ok(LocalReply {
-            utterances: self.utterances(&samples)?,
-        }
-        .into_json())
+        Ok(self.heard(&samples)?.into_json())
     }
 
     /// Parakeet tags no word with a language, so this is the transcript reply;

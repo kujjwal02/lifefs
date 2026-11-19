@@ -95,32 +95,3 @@ fn file_sample_count(wav_path: &Path) -> Result<u64, DesktopJobError> {
         .len();
     Ok(file_bytes.saturating_sub(u64::from(STEM_WAV_HEADER_BYTES)) / BYTES_PER_SAMPLE)
 }
-
-/// 100 ms.
-const FRAME_SAMPLES: usize = OUTPUT_RATE_HZ as usize / 10;
-/// A frame louder than this holds speech. Room noise and a quiet line sit well below it.
-const VOICE_GATE_DBFS: f64 = -40.0;
-
-/// Seconds of `samples` that hold speech by loudness, in 100 ms frames.
-pub(crate) fn voiced_seconds(samples: &[i16]) -> f64 {
-    let voiced_frames = samples
-        .chunks(FRAME_SAMPLES)
-        .filter(|frame| frame_dbfs(frame) > VOICE_GATE_DBFS)
-        .count();
-    voiced_frames as f64 / 10.0
-}
-
-fn frame_dbfs(frame: &[i16]) -> f64 {
-    if frame.is_empty() {
-        return f64::NEG_INFINITY;
-    }
-    let sum_of_squares: f64 = frame
-        .iter()
-        .map(|sample| {
-            let level = f64::from(*sample) / f64::from(i16::MAX);
-            level * level
-        })
-        .sum();
-    let rms = (sum_of_squares / frame.len() as f64).sqrt();
-    20.0 * rms.log10()
-}
