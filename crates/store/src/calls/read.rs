@@ -134,7 +134,7 @@ macro_rules! select_recent {
                LEFT JOIN LATERAL (
                  SELECT j.id FROM jobs j
                  WHERE j.meeting_id = m.id AND j.state IN ('failed', 'cancelled')
-                 ORDER BY j.updated_at DESC, j.id DESC LIMIT 1
+                 ORDER BY j.input_revision DESC, j.updated_at DESC, j.id DESC LIMIT 1
                ) AS stopped ON true "# + $tail
             $(, $argument)*
         )
