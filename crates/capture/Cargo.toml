@@ -18,6 +18,7 @@ serde_json.workspace = true
 stem-writer.workspace = true
 telemetry.workspace = true
 tracing.workspace = true
+video-capture.workspace = true
 
 # Only the macOS commands record.
 [target.'cfg(target_os = "macos")'.dependencies]
