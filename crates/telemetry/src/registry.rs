@@ -138,7 +138,7 @@ static FIELDS: &[FieldSpec] = &[
     field("recorder.reason", FieldClass::Code, "Why a recorder dump was written"),
     field("retry.delay_ms", FieldClass::DurationMs, "Wait before a failed outbox row is sent again"),
     field("service.instance.id", FieldClass::Id, "Process instance id, set at start"),
-    field("service.name", FieldClass::Code, "Service that wrote the line: desktop, server, cli or native-host"),
+    field("service.name", FieldClass::Code, "Service that wrote the line: desktop, server, cli, native-host, capture or jobs"),
     field("service.version", FieldClass::Version, "Version of the running binary"),
     field("slack.layout_profile", FieldClass::Code, "Layout profile id that matched the huddle window"),
     field("slack.version", FieldClass::Version, "Slack app version"),
