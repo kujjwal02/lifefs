@@ -1,6 +1,7 @@
 // The tab's call: finds call start and end, runs the caption source policy and the DOM reader it
 // picks, forwards readings as events, and sends health and roster changes. While the call is
-// stopped or paused it sends no caption, chat or heartbeat.
+// stopped or paused it sends no content (caption, chat, roster) but keeps its heartbeat, so the
+// server keeps the call open (decision 54).
 import {
   type CallEvent,
   captionLine,
@@ -30,8 +31,8 @@ const LEAVE_GRACE_MS = 3000;
 const ROSTER_WAIT_MS = 30_000;
 const DOM_ROSTER_EVERY_MS = 10_000;
 const STORE_SESSION_EVERY_MS = 5000;
-// The server ends a call that got no line for 5 min. A heartbeat each minute keeps a silent
-// meeting (a screen share, a break) open while the tab is in it.
+// The server ends a call that got no line for 5 min. A heartbeat each minute keeps a silent,
+// stopped or paused meeting open while the tab is in it.
 const HEARTBEAT_EVERY_MS = 60_000;
 
 /** The page's call. The leave button can vanish for a moment; the call ends after a grace. */
@@ -105,6 +106,11 @@ export class CallTracker {
     this.recording = recording;
     for (const key of this.#liveUtterances) this.#cutUtterances.add(key);
     this.#liveUtterances = new Set();
+    // The roster held back while not capturing goes out with the resume.
+    if (recording === "capturing") {
+      this.#lastRosterKey = "";
+      this.#sendRoster(this.#rosterSource === "channel" ? this.#channelRoster : readDomRoster());
+    }
   }
 
   /** The worker ended the session while the page was away. A new one starts on the next check. */
@@ -173,7 +179,7 @@ export class CallTracker {
       this.#sendRoster(readDomRoster());
     }
     this.reportHealth();
-    if (this.recording === "capturing" && nowMs - this.#lastHeartbeatMs >= HEARTBEAT_EVERY_MS) {
+    if (nowMs - this.#lastHeartbeatMs >= HEARTBEAT_EVERY_MS) {
       this.#lastHeartbeatMs = nowMs;
       session.send(heartbeat(nowMs));
     }
@@ -238,7 +244,8 @@ export class CallTracker {
 
   #sendRoster(participants: readonly RosterParticipant[]): void {
     const session = this.session;
-    if (!session || participants.length === 0) return;
+    // Roster names are content, which a stop or a pause must not send.
+    if (!session || participants.length === 0 || this.recording !== "capturing") return;
     const key = JSON.stringify(participants);
     if (key === this.#lastRosterKey) return;
     this.#lastRosterKey = key;

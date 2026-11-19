@@ -1,8 +1,8 @@
 //! Which sources the user paused, as the server stores it. The tray's Pause posts to the server
 //! and then calls `refresh_source_switches`; a poll every 10 s catches a change made elsewhere.
-//! The huddle reader stops reading a paused `slack-huddle`; the drainer holds a paused source's
-//! rows `Pending`; the list goes into the outbox file, where the native host refuses Meet events
-//! and tells each tab to pause.
+//! A pause stops content, not the call's life (decision 54): the huddle reader sends no content
+//! of a paused `slack-huddle`, and the list goes into the outbox file, where the native host
+//! refuses Meet content and tells each tab to pause.
 
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -11,7 +11,7 @@ use lifefs_core::SourceKind;
 use lifefs_outbox::Outbox;
 use serde::Deserialize;
 
-use crate::outbox_drain::{DrainControl, on_outbox};
+use crate::outbox_drain::on_outbox;
 use crate::server::{ServerClient, ServerError};
 
 const POLL: Duration = Duration::from_secs(10);
@@ -21,14 +21,13 @@ const POLL: Duration = Duration::from_secs(10);
 pub struct SourceSwitches {
     paused: Mutex<Vec<SourceKind>>,
     outbox: Arc<Outbox>,
-    drain: Arc<DrainControl>,
 }
 
 impl SourceSwitches {
     #[must_use]
-    pub fn new(outbox: Arc<Outbox>, drain: Arc<DrainControl>) -> Self {
-        // The file holds the list the last run wrote. Starting from it keeps the drainer from
-        // uploading a paused source's rows before the first refresh returns.
+    pub fn new(outbox: Arc<Outbox>) -> Self {
+        // The file holds the list the last run wrote. Starting from it keeps the huddle reader
+        // from sending a paused huddle's content before the first refresh returns.
         let paused = outbox.paused_sources().unwrap_or_else(|_| {
             crate::log::error(
                 "outbox.paused_read_failed",
@@ -39,16 +38,7 @@ impl SourceSwitches {
         Self {
             paused: Mutex::new(paused),
             outbox,
-            drain,
         }
-    }
-
-    #[must_use]
-    pub fn paused(&self) -> Vec<SourceKind> {
-        self.paused
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
     }
 
     #[must_use]
@@ -69,13 +59,11 @@ impl SourceSwitches {
             }
         };
         let paused = paused_sources(&rows);
-        let is_changed = {
+        {
             let mut stored = self.paused.lock().unwrap_or_else(PoisonError::into_inner);
             log_changes(&stored, &paused);
-            let is_changed = *stored != paused;
             stored.clone_from(&paused);
-            is_changed
-        };
+        }
         // Written every time, so a list left in the file by an earlier run is replaced at start.
         if on_outbox(&self.outbox, move |outbox| {
             outbox.set_paused_sources(&paused)
@@ -87,9 +75,6 @@ impl SourceSwitches {
                 "outbox.paused_write_failed",
                 "could not write the paused sources for the native host",
             );
-        }
-        if is_changed {
-            self.drain.wake();
         }
     }
 

@@ -118,23 +118,13 @@ impl Outbox {
     /// Takes up to `max` pending rows that are due, oldest first, and marks them `Sending`. A row
     /// put off by `defer` waits, and later rows of its session wait with it, so a session's lines
     /// stay in order; other sessions go on. When an upload fails mid-batch, `defer` takes back
-    /// the session's later rows. Rows of a source in `held` (the user paused it) stay `Pending`.
+    /// the session's later rows.
     ///
     /// # Errors
     ///
     /// Returns the database error, or `CorruptRow` for a row it cannot read.
-    pub fn claim_batch(
-        &self,
-        max: usize,
-        held: &[SourceKind],
-    ) -> Result<Vec<ClaimedUpload>, OutboxError> {
+    pub fn claim_batch(&self, max: usize) -> Result<Vec<ClaimedUpload>, OutboxError> {
         let limit = i64::try_from(max).unwrap_or(i64::MAX);
-        let held = serde_json::Value::from(
-            held.iter()
-                .map(|source| <&'static str>::from(*source))
-                .collect::<Vec<_>>(),
-        )
-        .to_string();
         self.write(|transaction| {
             let mut claimed = Vec::new();
             {
@@ -142,7 +132,6 @@ impl Outbox {
                     "SELECT id, source, external_id, stream_key, observed_at, body, failed_attempts
                      FROM outbox
                      WHERE state = 'pending' AND due_at_ms <= ?2
-                       AND source NOT IN (SELECT value FROM json_each(?3))
                        AND NOT EXISTS (
                            SELECT 1 FROM outbox AS earlier
                            WHERE earlier.source = outbox.source
@@ -152,7 +141,7 @@ impl Outbox {
                      ORDER BY id LIMIT ?1",
                 )?;
                 let mut rows =
-                    statement.query(params![limit, Timestamp::now().as_millisecond(), held])?;
+                    statement.query(params![limit, Timestamp::now().as_millisecond()])?;
                 while let Some(row) = rows.next()? {
                     claimed.push(read_claimed(row)?);
                 }

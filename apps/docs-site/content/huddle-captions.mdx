@@ -24,9 +24,17 @@ panel to stay hidden for 2 minutes, so a person who picked the Thread tab keeps 
 
 While a huddle is open, the reader sends a `heartbeat` line every 60 s. The server ends a call
 after 5 min with no line, and a huddle where nobody speaks sends no captions. The heartbeat goes on
-while the user has closed the huddle window and the huddle runs in the sidebar. It stops while the
-user has recording stopped, and when the user pauses the `slack-huddle` source, since a pause ends
-the huddle.
+while the user has closed the huddle window and the huddle runs in the sidebar, and while the
+huddle is stopped or paused.
+
+`WatchSettings.capture` says whether the reader sends the huddle's content: `Recording`,
+`Stopped` (the user's Stop on this huddle) or `Paused` (the user paused the `slack-huddle`
+source). A pause stops content, not the call's life (decision 54). While stopped or paused, the
+reader reads caption rows so they count as seen and drops every content line
+(`HuddleLine::is_content`: rows, overlay lines, tiles). Tiles are not taken meanwhile, so the
+resume sends the tiles that changed. The start, end, heartbeat and health lines still go out. A
+Stop and its Resume send `recording_stopped` and `recording_resumed`; a source pause sends no
+line, since the server reads it from the source's switch.
 
 ## The huddle lifecycle
 

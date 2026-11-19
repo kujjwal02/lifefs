@@ -2,38 +2,54 @@
 
 use jiff::Timestamp;
 
+use crate::Capture;
 use crate::line::HuddleLine;
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(super) struct LineBuffer {
     lines: Vec<HuddleLine>,
-    is_recording_stopped: bool,
+    capture: Capture,
+}
+
+impl Default for LineBuffer {
+    fn default() -> Self {
+        Self {
+            lines: Vec::new(),
+            capture: Capture::Recording,
+        }
+    }
 }
 
 impl LineBuffer {
-    /// Adds `line`, except a caption or heartbeat line while the user has recording stopped.
+    /// Adds `line`, except a content line while the user has the huddle stopped or paused.
     pub(super) fn append(&mut self, line: HuddleLine) {
-        let is_recording_only = matches!(
-            line,
-            HuddleLine::Row { .. } | HuddleLine::Overlay { .. } | HuddleLine::Heartbeat { .. }
-        );
-        if is_recording_only && self.is_recording_stopped {
+        if line.is_content() && !self.is_recording() {
             return;
         }
         self.lines.push(line);
     }
 
-    /// Adds a stop or a resume line when the user's choice changes. Returns whether it changed.
-    pub(super) fn set_recording_stopped(&mut self, is_stopped: bool, seen_at: Timestamp) -> bool {
-        if self.is_recording_stopped == is_stopped {
+    pub(super) const fn is_recording(&self) -> bool {
+        match self.capture {
+            Capture::Recording => true,
+            Capture::Stopped | Capture::Paused => false,
+        }
+    }
+
+    /// Adds a stop or a resume line when the user's own Stop changes; a source pause adds none.
+    /// Returns whether the capture changed.
+    pub(super) fn set_capture(&mut self, capture: Capture, seen_at: Timestamp) -> bool {
+        if self.capture == capture {
             return false;
         }
-        self.lines.push(if is_stopped {
-            HuddleLine::RecordingStopped { seen_at }
-        } else {
-            HuddleLine::RecordingResumed { seen_at }
-        });
-        self.is_recording_stopped = is_stopped;
+        let was_stopped = self.capture == Capture::Stopped;
+        let is_stopped = capture == Capture::Stopped;
+        if is_stopped && !was_stopped {
+            self.lines.push(HuddleLine::RecordingStopped { seen_at });
+        } else if was_stopped && !is_stopped {
+            self.lines.push(HuddleLine::RecordingResumed { seen_at });
+        }
+        self.capture = capture;
         true
     }
 

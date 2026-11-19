@@ -20,18 +20,20 @@ pub enum EventReading {
     Unreadable,
 }
 
-/// What a paused Meet does with an event.
+/// What a pause of Meet does with an event (decision 54). A pause stops the meeting's content,
+/// not the call's life: lines with no content still reach the server, so it keeps a paused call
+/// open on its heartbeats and ends it at its real end.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WhilePaused {
-    /// `call_started` and `call_ended`: they carry no speech. The start gives the call its title
-    /// and Meet code. The end must reach the server, or a meeting that ends during the pause
-    /// stays open and the next meeting with the same Meet code joins it.
+    /// A line with no content: the call's start, end, heartbeats and health, and the user's own
+    /// Stop and Resume. The start gives the call its title and Meet code.
     Stored,
     /// A caption, chat or roster line: the meeting's content, which a pause must not record.
     /// A tab that sends one after it confirmed the pause was resumed in its popup.
-    RefusedSpeech,
-    /// Any other line waits for Resume too, but says nothing about the tab's own state.
-    RefusedSignal,
+    RefusedContent,
+    /// A kind the host cannot read may carry content, so it is refused too. It says nothing
+    /// about the tab's own state.
+    RefusedUnread,
 }
 
 /// One event from the tab, as the host's Meet parser reads it, with the observation that
@@ -42,22 +44,23 @@ pub struct DecodedEvent {
 }
 
 impl DecodedEvent {
-    /// What a pause of Meet does with the event. An event the parser cannot read may carry
-    /// speech, so it waits for Resume.
+    /// What a pause of Meet does with the event. This is the one place that says which kinds
+    /// pass a pause.
     pub const fn while_paused(&self) -> WhilePaused {
         let EventReading::Read(event) = &self.reading else {
-            return WhilePaused::RefusedSignal;
+            return WhilePaused::RefusedUnread;
         };
         match event {
-            CallEvent::CallStarted { .. } | CallEvent::CallEnded { .. } => WhilePaused::Stored,
-            CallEvent::Caption { .. } | CallEvent::Chat { .. } | CallEvent::Roster { .. } => {
-                WhilePaused::RefusedSpeech
-            }
-            CallEvent::Health { .. }
+            CallEvent::CallStarted { .. }
+            | CallEvent::CallEnded { .. }
             | CallEvent::Heartbeat { .. }
+            | CallEvent::Health { .. }
             | CallEvent::RecordingStopped { .. }
-            | CallEvent::RecordingResumed { .. }
-            | CallEvent::Unknown => WhilePaused::RefusedSignal,
+            | CallEvent::RecordingResumed { .. } => WhilePaused::Stored,
+            CallEvent::Caption { .. } | CallEvent::Chat { .. } | CallEvent::Roster { .. } => {
+                WhilePaused::RefusedContent
+            }
+            CallEvent::Unknown => WhilePaused::RefusedUnread,
         }
     }
 }

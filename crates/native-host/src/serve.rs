@@ -211,7 +211,7 @@ fn confirm_switch(port: &mut Port, session_id: &str, state: CallStatusState) {
 }
 
 /// Tells each held session the current Meet switch once, and again each time it changes. A sent
-/// state counts as told until the worker confirms or a paused tab sends speech. A new host has
+/// state counts as told until the worker confirms or a paused tab sends content. A new host has
 /// told nobody, so it sends the state after `hello` even when no change happened: a tab
 /// paused by an earlier host would never resume otherwise.
 fn relay_pause<W: Write>(
@@ -331,9 +331,9 @@ fn take_event(
     port.hold(&session_id);
     let while_paused = decoded.while_paused();
     if while_paused != WhilePaused::Stored && outbox.is_source_paused(SourceKind::Meet)? {
-        // A tab that confirmed the pause and still sends speech was resumed in its popup, so
-        // the next relay tells it again. Its heartbeats say nothing of that.
-        if while_paused == WhilePaused::RefusedSpeech
+        // A tab that confirmed the pause and still sends content was resumed in its popup, so
+        // the next relay tells it again.
+        if while_paused == WhilePaused::RefusedContent
             && port.switch_notices.get(&session_id)
                 == Some(&SwitchNotice::Confirmed(CallStatusState::Paused))
         {

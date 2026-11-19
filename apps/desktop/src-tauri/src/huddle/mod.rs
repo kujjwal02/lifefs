@@ -1,5 +1,5 @@
-//! Runs the Slack huddle caption reader in the app; it reads nothing while the user paused the
-//! `slack-huddle` source.
+//! Runs the Slack huddle caption reader in the app. While the user has a huddle stopped or the
+//! `slack-huddle` source paused, it sends the huddle's life but not its content (decision 54).
 //! Its lines go into the outbox; its cursor goes to the server, and comes back as `resume` at the
 //! next start (E6).
 
@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use lifefs_core::SourceKind;
-use lifefs_huddle_captions::{HuddleId, Notice, ReaderState, WatchPaths, WatchSettings};
+use lifefs_huddle_captions::{Capture, HuddleId, Notice, ReaderState, WatchPaths, WatchSettings};
 use lifefs_outbox::Outbox;
 use tauri::{AppHandle, Manager as _};
 use tokio::sync::{mpsc, watch};
@@ -53,10 +53,17 @@ impl HuddleControl {
 
     fn settings(&self) -> WatchSettings {
         let view = self.view.lock().unwrap_or_else(PoisonError::into_inner);
+        let capture = if view.is_recording_stopped() {
+            Capture::Stopped
+        } else if self.switches.is_paused(SourceKind::SlackHuddle) {
+            Capture::Paused
+        } else {
+            Capture::Recording
+        };
         WatchSettings {
-            read_captions: !self.switches.is_paused(SourceKind::SlackHuddle),
+            read_captions: true,
             auto_start_captions: true,
-            is_recording_stopped: view.is_recording_stopped(),
+            capture,
         }
     }
 

@@ -32,9 +32,21 @@ pub struct WatchSettings {
     pub read_captions: bool,
     /// Press Slack's Captions tab when captions are on but the caption panel is hidden.
     pub auto_start_captions: bool,
-    /// The user stopped recording the huddle. Captions are read but not sent, so a resume does
-    /// not send what was said while stopped.
-    pub is_recording_stopped: bool,
+    pub capture: Capture,
+}
+
+/// Whether the reader sends the huddle's content. Stopped and paused rows are read but not sent,
+/// so a resume does not send what was said meanwhile. Lines with no content (start, end,
+/// heartbeat, health) are sent in every state, so the server keeps the call open (decision 54).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Capture {
+    Recording,
+    /// The user stopped recording this huddle. The change is sent as a `recording_stopped` or
+    /// `recording_resumed` line.
+    Stopped,
+    /// The user paused the `slack-huddle` source. The server reads the pause from the source's
+    /// switch, so the change sends no line.
+    Paused,
 }
 
 #[derive(Debug, Clone)]

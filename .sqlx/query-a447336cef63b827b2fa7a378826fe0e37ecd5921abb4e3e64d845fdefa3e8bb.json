@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT c.id, c.source_kind, c.meeting_key, c.title, c.call, c.started_at,\n                  coalesce((SELECT max(o.received_at) FROM call_lines l\n                            JOIN observations o ON o.id = l.observation_id\n                            WHERE l.call_id = c.id), c.updated_at) AS \"last_received_at!\",\n                  coalesce((SELECT jsonb_agg(s.state) FROM source_connections s\n                            WHERE s.source_kind = c.source_kind), '[]'::jsonb)\n                    AS \"source_connections!\"\n           FROM calls c WHERE c.state <> 'ended'\n           ORDER BY c.started_at, c.id FOR UPDATE OF c",
+  "query": "SELECT c.id, c.source_kind, c.meeting_key, c.title, c.call, c.started_at,\n                  coalesce((SELECT max(o.received_at) FROM call_lines l\n                            JOIN observations o ON o.id = l.observation_id\n                            WHERE l.call_id = c.id), c.updated_at) AS \"last_received_at!\"\n           FROM calls c WHERE c.state <> 'ended'\n           ORDER BY c.started_at, c.id FOR UPDATE OF c",
   "describe": {
     "columns": [
       {
@@ -74,12 +74,6 @@
         "name": "last_received_at!",
         "type_info": "Timestamptz",
         "origin": "Expression"
-      },
-      {
-        "ordinal": 7,
-        "name": "source_connections!",
-        "type_info": "Jsonb",
-        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -92,9 +86,8 @@
       true,
       false,
       false,
-      null,
       null
     ]
   },
-  "hash": "e729552719ec661755d9339075a39721d138b4cf06c29ca4c92daad6350d8512"
+  "hash": "a447336cef63b827b2fa7a378826fe0e37ecd5921abb4e3e64d845fdefa3e8bb"
 }

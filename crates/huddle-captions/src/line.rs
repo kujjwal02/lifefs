@@ -77,8 +77,8 @@ pub enum HuddleLine {
     RecordingResumed {
         seen_at: Timestamp,
     },
-    /// Sent every 60 s while the huddle is open and recording, so the server can tell a quiet
-    /// huddle from one the reader lost.
+    /// Sent every 60 s while the huddle is open, stopped or paused too, so the server can tell a
+    /// quiet huddle from one the reader lost.
     Heartbeat {
         seen_at: Timestamp,
     },
@@ -89,6 +89,27 @@ pub enum HuddleLine {
 }
 
 impl HuddleLine {
+    /// Whether the line carries the huddle's content: caption text or a participant's name. A
+    /// stop or a pause sends no such line; every other line still goes out.
+    #[must_use]
+    pub const fn is_content(&self) -> bool {
+        match self {
+            HuddleLine::Row { .. }
+            | HuddleLine::Overlay { .. }
+            | HuddleLine::Tile { .. }
+            | HuddleLine::TileGone { .. } => true,
+            HuddleLine::Started { .. }
+            | HuddleLine::Health { .. }
+            | HuddleLine::Language { .. }
+            | HuddleLine::LayoutProfile { .. }
+            | HuddleLine::CaptionsTabPressed { .. }
+            | HuddleLine::RecordingStopped { .. }
+            | HuddleLine::RecordingResumed { .. }
+            | HuddleLine::Heartbeat { .. }
+            | HuddleLine::Ended { .. } => false,
+        }
+    }
+
     #[must_use]
     pub fn seen_at(&self) -> Timestamp {
         match self {
