@@ -1,7 +1,7 @@
 //! The menu bar icon. A click opens the popover, an Option-click the inspector, and a right-click
 //! the menu: Pause all sources, Settings…, Inspector, an update when one is ready, and Quit.
 
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
@@ -16,12 +16,10 @@ use crate::windows::{self, SettingsPane};
 const TRAY_ID: &str = "lifefs";
 const IDLE_ICON: &[u8] = include_bytes!("../icons/tray-idle.png");
 // The live icon is not a template, so macOS keeps the dot red and does not recolour the lines.
-// The lines carry the menu bar's text colour in the PNG, one file for each menu bar shade.
+// The lines carry the menu bar's text colour in the PNG, one file for each menu bar shade. The
+// shade comes from the status item's own appearance, so it follows the wallpaper too.
 const LIVE_ON_LIGHT_ICON: &[u8] = include_bytes!("../icons/tray-live-on-light.png");
 const LIVE_ON_DARK_ICON: &[u8] = include_bytes!("../icons/tray-live-on-dark.png");
-// The theme notification can arrive before the preference it announces is readable.
-#[cfg(target_os = "macos")]
-const APPEARANCE_SETTLE_MS: u64 = 200;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum CallIndicator {
@@ -37,12 +35,19 @@ enum MenuBarIcon {
     LiveOnDark,
 }
 
+/// The shade of the menu bar behind the icon, as the status item last reported it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MenuBarShade {
+    Light,
+    Dark,
+}
+
 impl MenuBarIcon {
-    fn pick(call: CallIndicator, is_menu_bar_dark: bool) -> Self {
-        match (call, is_menu_bar_dark) {
+    fn pick(call: CallIndicator, shade: MenuBarShade) -> Self {
+        match (call, shade) {
             (CallIndicator::Idle, _) => Self::Idle,
-            (CallIndicator::Live, false) => Self::LiveOnLight,
-            (CallIndicator::Live, true) => Self::LiveOnDark,
+            (CallIndicator::Live, MenuBarShade::Light) => Self::LiveOnLight,
+            (CallIndicator::Live, MenuBarShade::Dark) => Self::LiveOnDark,
         }
     }
 
@@ -73,8 +78,11 @@ pub struct TrayMenu {
     install_update: MenuItem<Wry>,
     pause_action: Mutex<PauseAction>,
     call: Mutex<CallIndicator>,
+    /// Shared with the shade watch, which writes it from the main thread.
+    shade: Arc<Mutex<MenuBarShade>>,
+    /// `None` when macOS gave the status item no button: the shade then stays light.
     #[cfg(target_os = "macos")]
-    _appearance_watch: lifefs_desktop_macos::AppearanceWatch,
+    _shade_watch: Option<lifefs_desktop_macos::MenuBarShadeWatch>,
 }
 
 mod item {
@@ -123,38 +131,41 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
         .on_tray_icon_event(|icon, event| on_icon_event(icon.app_handle(), &event))
         .on_menu_event(on_menu_event)
         .build(app)?;
+    // Light until the watch reports, which it does once before `watch_shade` returns.
+    let shade = Arc::new(Mutex::new(MenuBarShade::Light));
     app.manage(TrayMenu {
+        #[cfg(target_os = "macos")]
+        _shade_watch: watch_shade(app, &icon, &shade)?,
         icon,
         pause,
         install_update,
         pause_action: Mutex::new(PauseAction::PauseAll),
         call: Mutex::new(CallIndicator::Idle),
-        #[cfg(target_os = "macos")]
-        _appearance_watch: watch_appearance(app),
+        shade,
     });
     Ok(())
 }
 
+/// Follows the shade of the menu bar behind the status item. The status item lives on the main
+/// thread, so the watch starts there through Tauri's handle to it.
 #[cfg(target_os = "macos")]
-fn watch_appearance(app: &AppHandle) -> lifefs_desktop_macos::AppearanceWatch {
+fn watch_shade(
+    app: &AppHandle,
+    icon: &TrayIcon<Wry>,
+    shade: &Arc<Mutex<MenuBarShade>>,
+) -> tauri::Result<Option<lifefs_desktop_macos::MenuBarShadeWatch>> {
     let app = app.clone();
-    lifefs_desktop_macos::AppearanceWatch::start(move || {
-        let app = app.clone();
-        tauri::async_runtime::spawn(async move {
-            tokio::time::sleep(std::time::Duration::from_millis(APPEARANCE_SETTLE_MS)).await;
+    let shade = Arc::clone(shade);
+    icon.with_inner_tray_icon(move |inner| {
+        let status_item = inner.ns_status_item()?;
+        lifefs_desktop_macos::MenuBarShadeWatch::start(&status_item, move |reported| {
+            *shade.lock().unwrap_or_else(PoisonError::into_inner) = match reported {
+                lifefs_desktop_macos::MenuBarShade::Light => MenuBarShade::Light,
+                lifefs_desktop_macos::MenuBarShade::Dark => MenuBarShade::Dark,
+            };
             refresh_icon(&app);
-        });
+        })
     })
-}
-
-#[cfg(target_os = "macos")]
-fn is_menu_bar_dark() -> bool {
-    lifefs_desktop_macos::is_system_dark()
-}
-
-#[cfg(not(target_os = "macos"))]
-fn is_menu_bar_dark() -> bool {
-    false
 }
 
 fn on_icon_event(app: &AppHandle, event: &TrayIconEvent) {
@@ -259,16 +270,19 @@ pub fn show_recording(app: &AppHandle, is_live: bool) {
     refresh_icon(app);
 }
 
-/// Draws the icon for the current call and menu bar shade.
+/// Draws the icon for the current call and menu bar shade. The image and its template flag are
+/// set in one call, so the bar never shows a live image tinted as a template.
 fn refresh_icon(app: &AppHandle) {
     let Some(menu) = app.try_state::<TrayMenu>() else {
         return;
     };
     let call = *menu.call.lock().unwrap_or_else(PoisonError::into_inner);
-    let icon = MenuBarIcon::pick(call, is_menu_bar_dark());
-    let changed = Image::from_bytes(icon.png())
-        .and_then(|image| menu.icon.set_icon(Some(image)))
-        .and_then(|()| menu.icon.set_icon_as_template(icon.is_template()));
+    let shade = *menu.shade.lock().unwrap_or_else(PoisonError::into_inner);
+    let icon = MenuBarIcon::pick(call, shade);
+    let changed = Image::from_bytes(icon.png()).and_then(|image| {
+        menu.icon
+            .set_icon_with_as_template(Some(image), icon.is_template())
+    });
     if changed.is_err() {
         tracing::debug!(
             error.kind = "tray.icon_update_failed",

@@ -27,7 +27,9 @@ is ready, and Quit. An Option-click or ⌥⌘I opens the inspector. ⌘, opens S
 
 The icon shows a red record dot while a call is live. The idle icon is a template image that macOS
 colours to the menu bar. The live icon is not, so the dot stays red: its lines are black on a light
-menu bar and white on a dark one, and the app swaps the file when the system appearance changes.
+menu bar and white on a dark one. The menu bar's shade follows the wallpaper as well as the light or
+dark setting, so the app reads it from the status item's own button: `desktop-macos` observes the
+button's `effectiveAppearance` and the app swaps the file on each change.
 The Rust side polls the server every 10 s for this, for the pause item's label, and for notes to
 announce.
 
