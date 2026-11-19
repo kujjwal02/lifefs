@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT c.id, c.source_kind, c.title, c.call, c.started_at, c.updated_at,\n                      (SELECT o.stream_key FROM call_lines l\n                       JOIN observations o ON o.id = l.observation_id\n                       WHERE l.call_id = c.id ORDER BY l.id DESC LIMIT 1) AS \"session_id!\",\n                      (SELECT count(*) FROM call_lines l WHERE l.call_id = c.id)\n                        AS \"observation_count!\"\n               FROM calls c WHERE c.state <> 'ended' ORDER BY c.started_at DESC, c.id DESC",
+  "query": "SELECT c.id, c.source_kind, c.title, c.call, c.started_at, c.updated_at,\n                      (SELECT o.stream_key FROM call_lines l\n                       JOIN observations o ON o.id = l.observation_id\n                       WHERE l.call_id = c.id ORDER BY l.id DESC LIMIT 1) AS \"session_id!\",\n                      ARRAY(SELECT s.stream_key FROM call_sessions s\n                            WHERE s.call_id = c.id AND s.state = 'attached'\n                            ORDER BY s.linked_at, s.stream_key) AS \"session_ids!\",\n                      (SELECT count(*) FROM call_lines l WHERE l.call_id = c.id)\n                        AS \"observation_count!\"\n               FROM calls c WHERE c.state <> 'ended' ORDER BY c.started_at DESC, c.id DESC",
   "describe": {
     "columns": [
       {
@@ -77,6 +77,12 @@
       },
       {
         "ordinal": 7,
+        "name": "session_ids!",
+        "type_info": "TextArray",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
         "name": "observation_count!",
         "type_info": "Int8",
         "origin": "Expression"
@@ -93,8 +99,9 @@
       false,
       false,
       null,
+      null,
       null
     ]
   },
-  "hash": "1b3db8dfbf627074be1d5fbbb26c47c59402e19026b9b334935f39bc8b6f2518"
+  "hash": "fcb2f796673fee842442971ab2f200e9ff86bda7d5d60998489d5f84f5a78a5f"
 }

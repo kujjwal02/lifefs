@@ -4,7 +4,7 @@
 use jiff::Timestamp;
 use lifefs_core::{CallLine, CallSignal, ClosedSet, SourceEndReason, SourceKind};
 use lifefs_source_meet::{CallEvent as MeetEvent, EndReason, clean_title};
-use lifefs_source_slack_huddle::{Channel, HuddleLine, UNNAMED_HUDDLE_TITLE};
+use lifefs_source_slack_huddle::{Channel, HuddleEndCause, HuddleLine, UNNAMED_HUDDLE_TITLE};
 use lifefs_store::CallIntake;
 
 use crate::store_port::NewObservation;
@@ -151,8 +151,12 @@ fn huddle_intake(observation: &NewObservation) -> IntakeLine {
             CallLine::Heard(CallSignal::Heartbeat),
             LineContent::NoContent,
         ),
-        HuddleLine::Ended { .. } => (
-            CallLine::SourceEnded(SourceEndReason::WindowClosed),
+        // Decision 55: only a closed window is the person leaving; a lost huddle is a drop.
+        HuddleLine::Ended { cause, .. } => (
+            CallLine::SourceEnded(match cause {
+                HuddleEndCause::WindowClosed => SourceEndReason::WindowClosed,
+                HuddleEndCause::Lost => SourceEndReason::PageUnload,
+            }),
             LineContent::NoContent,
         ),
     };

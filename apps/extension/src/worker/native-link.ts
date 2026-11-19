@@ -1,6 +1,13 @@
 // The native link's lifecycle: closed, connecting, welcomed, or waiting to retry with backoff.
 // `stepLink` is pure; the port object rides along as an opaque value.
 
+/**
+ * Whether a welcomed link may take a new tab event. A new port first replays every unacked
+ * event in seq order; an event sent before that replay would reach the host ahead of older
+ * ones, and the host stores rows in arrival order (a `titled` ahead of its `call_started`).
+ */
+export type EventOrder = "replay_owed" | "in_order";
+
 const BACKOFF_MIN_MS = 1000;
 const BACKOFF_MAX_MS = 60_000;
 
@@ -8,7 +15,12 @@ export type NativeLink<Port> =
   | { readonly kind: "closed"; readonly backoffMs: number }
   | { readonly kind: "retry_wait"; readonly backoffMs: number }
   | { readonly kind: "connecting"; readonly port: Port; readonly backoffMs: number }
-  | { readonly kind: "welcomed"; readonly port: Port; readonly appVersion: string };
+  | {
+      readonly kind: "welcomed";
+      readonly port: Port;
+      readonly appVersion: string;
+      readonly events: EventOrder;
+    };
 
 export type LinkEvent<Port> =
   /** connectNative returned a port. */
@@ -16,6 +28,8 @@ export type LinkEvent<Port> =
   /** connectNative threw. */
   | { readonly kind: "open_failed" }
   | { readonly kind: "welcomed"; readonly appVersion: string }
+  /** Every unacked event went out on the welcomed port, oldest seq first. */
+  | { readonly kind: "replayed" }
   /** The host speaks another protocol version than the extension. */
   | { readonly kind: "protocol_mismatch"; readonly hostProtocol: number }
   /** The port closed, or the host said the app did not start. */
@@ -65,9 +79,17 @@ export function stepLink<Port>(
     case "welcomed":
       if (link.kind !== "connecting") return { link, effects: [] };
       return {
-        link: { kind: "welcomed", port: link.port, appVersion: event.appVersion },
+        link: {
+          kind: "welcomed",
+          port: link.port,
+          appVersion: event.appVersion,
+          events: "replay_owed",
+        },
         effects: [{ kind: "note_reachable", appVersion: event.appVersion }],
       };
+    case "replayed":
+      if (link.kind !== "welcomed") return { link, effects: [] };
+      return { link: { ...link, events: "in_order" }, effects: [] };
     case "protocol_mismatch":
       // Retries wait the backoff, so an app update is found without a restart of Chrome.
       if (link.kind !== "connecting") return { link, effects: [] };

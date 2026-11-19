@@ -3,10 +3,10 @@
 use jiff::Timestamp;
 
 use super::huddle::Huddle;
-use super::watcher::Watcher;
+use super::watcher::{PendingResume, Watcher};
 use crate::Notice;
 use crate::emitter::Emitter;
-use crate::line::HuddleLine;
+use crate::line::{HuddleEndCause, HuddleLine};
 use crate::outbox::LineOutbox;
 
 impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
@@ -22,15 +22,45 @@ impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
         None
     }
 
-    /// The earlier run's huddle never showed again. Sends its `ended` line.
+    /// The waiting huddle did not show again in a window list Slack gave. Sends its `ended`
+    /// line as a loss, at the time the reader last saw it.
     pub(super) fn discard_resume(&mut self) {
         let Some(pending) = self.resume.take() else {
             return;
         };
         let ended_at = pending.state.last_seen_at;
         let mut emitter = Emitter::new(pending.state);
-        emitter.push(vec![HuddleLine::Ended { seen_at: ended_at }]);
+        emitter.push(vec![HuddleLine::Ended {
+            seen_at: ended_at,
+            cause: HuddleEndCause::Lost,
+        }]);
         self.finish_emitter(emitter);
+    }
+
+    /// The reader lost sight of the huddle without the person leaving it: Slack is gone or the
+    /// permission is. The huddle waits to resume like one from an earlier run, so its window
+    /// coming back keeps its id and its call. Lines the outbox has not taken cannot wait in a
+    /// cursor, so such a huddle ends as a loss instead, which the server may still rejoin.
+    pub(super) fn lose_huddle(&mut self) {
+        let Some(huddle) = &mut self.huddle else {
+            return;
+        };
+        huddle.emitter.push(huddle.tracker.take_lines());
+        Self::flush(
+            &mut huddle.emitter,
+            &self.outbox,
+            &mut self.notify,
+            &mut self.has_reported_refusal,
+        );
+        if huddle.emitter.has_waiting() {
+            self.end_huddle(HuddleEndCause::Lost);
+            return;
+        }
+        let state = huddle.emitter.state().clone();
+        self.huddle = None;
+        // One huddle waits at a time; an older waiting one is over.
+        self.discard_resume();
+        self.resume = Some(PendingResume { state });
     }
 
     pub(super) fn send_lines(&mut self) {
@@ -77,7 +107,7 @@ impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
         self.draining.retain(Emitter::has_waiting);
     }
 
-    pub(super) fn end_huddle(&mut self) {
+    pub(super) fn end_huddle(&mut self, cause: HuddleEndCause) {
         let Some(huddle) = self.huddle.take() else {
             return;
         };
@@ -91,7 +121,7 @@ impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
             mut emitter,
             ..
         } = huddle;
-        emitter.push(tracker.end(ended_at));
+        emitter.push(tracker.end(ended_at, cause));
         self.finish_emitter(emitter);
     }
 

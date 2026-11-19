@@ -60,7 +60,7 @@ export async function apply(context: WorkerContext, input: SessionInput): Promis
   const decision = decide(book, input, Date.now());
   if (decision.book !== book) await commit(decision.book, decision.queued);
   for (const message of decision.queued) {
-    if (!context.native.send(message)) void context.native.ensure();
+    if (!context.native.sendEvent(message)) void context.native.ensure();
   }
   for (const effect of decision.effects) await runEffect(context, effect);
   if (decision.book !== book) await refreshLooks();

@@ -78,6 +78,8 @@ export const tabToWorkerSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("resume"), session_id: sessionId }),
   eventMessageSchema,
   z.object({ type: z.literal("ping") }),
+  // Posted on `pagehide`: the page unloads (reload, navigation, close). A crash posts nothing.
+  z.object({ type: z.literal("unloading"), session_id: sessionId }),
   z.object({
     type: z.literal("telemetry"),
     session_id: sessionId,

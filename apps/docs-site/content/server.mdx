@@ -141,16 +141,31 @@ stores the observation. The upload answers only after both commit.
   end, and each late line said before the end, carries the call's stored title to its meeting row
   and replaces the meeting's search title, so a title that arrives after the first end reaches
   search too.
-- End reasons (decision 55). `left` comes only from a click on Leave. `tab_closed` is a person
-  closing the tab while its session is attached, so it is deliberate. A crash, a lost port, a tab
-  removed after its session was already away, and call controls that vanish with no click all end
-  as `page_unload`, which is a drop.
-- Known limit: a new session's `Opened` line joins the open call with its Meet code when that
-  call's newest line is older than the idle timeout by line time. It needs a session that never
-  sent `call_ended`: the operating system or the machine died, or the old meeting ran in another
-  browser profile. A same-code meeting must then begin within the backlog, which uploads in one
-  burst, so the old call's lines read as just received and the two meetings share one call. A
-  Chrome restart does not cause this: the worker ends the old session as `page_unload` first.
+- End reasons (decision 55). `left` comes from a vanish of the call controls after a click on
+  Leave with no other click since. `tab_closed` is a removal of a tab whose page posted
+  `unloading`, in either order; a crash posts nothing and ends as `page_unload`. Controls that
+  vanish with no click keep the session; it ends `page_unload` at the vanish time if they do not
+  return within the resume window.
+- A drop end (`idle`, `page_unload`) is provisional. A later end of one of the call's sessions with
+  a more precise reason (`CallEndReason::precision`), within the rejoin window, settles the reason
+  and `ended_at` to its own capture time and writes a transition; it queues no new job. A
+  heartbeat or health line of a linked session rejoins an `idle` end, and a `page_unload` end when
+  said after it. A deliberate end never changes.
+- Each session's end is stored on `call_sessions` with its capture time. A session's end ends the
+  call only when no other attached session started before it and was heard within two heartbeats
+  of it, by capture time; the call then takes the newest stored session end. An idle sweep end
+  settles to the newest stored session end at once.
+- A new session's `Opened` line joins an open call with its key only when the call was heard
+  within the idle limit of the start; a call silent for longer ends `idle` at its last line first
+  (`SessionStartedAfterSilence`), and the start rejoins it only within the rejoin window.
+- The sweeper compares wall-clock and monotonic time between sweeps. When the wall clock ran ahead
+  by more than one interval (a Mac sleep), the intake clock restarts, so the first sweep after a
+  wake ends no call.
+- Known limit: with an outage backlog, the next meeting with the same Meet code can upload its
+  `call_started` before the last meeting's end reaches the server. The new session joins the open
+  call. The late end still ends the call (the new session started after it, so it does not hold
+  the call), but the next meeting's lines uploaded before that end stay in the first call's input,
+  and its lines after it join that call's record only, outside any note.
 - Known limit: a session with the same Meet code that opens within the rejoin window after a drop
   (`page_unload`, `idle`) rejoins the old call. Back-to-back meetings in one personal Meet room
   merge when the first one ended by a crash, a lost page or a Chrome restart. A closed tab or a

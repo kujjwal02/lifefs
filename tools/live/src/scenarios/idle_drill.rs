@@ -3,7 +3,8 @@
 //! content, not the call's life: heartbeats keep a paused call open as one call, a meeting that
 //! ends during a pause ends at once, and a second tab on the same code joins the open call. A
 //! same-code meeting after a deliberate end opens a call of its own; after a dropped call it
-//! rejoins.
+//! rejoins. A drop end is provisional: a `left` that arrives after the idle end settles it, and a
+//! sibling tab that went silent does not hold the call against the last tab's `left`.
 
 use std::time::Duration;
 
@@ -34,6 +35,8 @@ const STATUS_EVERY: Duration = Duration::from_secs(15);
 /// The tab's real heartbeat is one a minute; the drill sends them faster than its 30 s timeout.
 const HEARTBEAT_EVERY: Duration = Duration::from_secs(10);
 const SETTLE: Duration = Duration::from_secs(5);
+/// Over core's sibling live window (two 60 s heartbeats), so the silent tab no longer holds.
+const SIBLING_SILENCE: Duration = Duration::from_secs(130);
 /// One idle timeout plus sweeps, with room for a loaded machine.
 const END_LIMIT: Duration = Duration::from_secs(120);
 /// A `call_ended` line ends its call at once; the sweep interval is 2 s.
@@ -49,6 +52,8 @@ pub async fn run(live: &Live) -> anyhow::Result<()> {
     second_tab(live, stamp).await?;
     same_code_after_end(live, stamp).await?;
     same_code_after_drop(live, stamp).await?;
+    idle_then_left(live, stamp).await?;
+    dead_sibling(live, stamp).await?;
     let log = live.server_log()?;
     say(format!(
         "sweep failures by kind: {}",
@@ -233,6 +238,36 @@ async fn same_code_after_drop(live: &Live, stamp: i64) -> anyhow::Result<()> {
 }
 
 /// Heartbeats from both tabs through the pause, the only thing that keeps the call open.
+/// The server guesses `idle` while the tab's lines wait elsewhere; the tab's `left`, arriving
+/// after, settles the end to `left` at its own time (decision 55).
+async fn idle_then_left(live: &Live, stamp: i64) -> anyhow::Result<()> {
+    let mut call = MeetSession::new("settle", stamp, None);
+    call.open(live, "settle").await?;
+    wait_end(live, &call.key, END_LIMIT).await?;
+    report_calls(live, "settle: idle first", &call.key, "ended idle").await?;
+    call.end(live, "left").await?;
+    tokio::time::sleep(SETTLE).await;
+    report_calls(live, "settle", &call.key, "ended left").await
+}
+
+/// Tab A goes silent (a crash the worker never saw) while tab B stays. B's `left`, more than two
+/// heartbeats after A's last line, ends the call `left`: A no longer holds it.
+async fn dead_sibling(live: &Live, stamp: i64) -> anyhow::Result<()> {
+    let shared = format!("codesibling{stamp}");
+    let mut first = MeetSession::new("deadA", stamp, Some(&shared));
+    first.open(live, "deadA").await?;
+    let mut second = MeetSession::new("liveB", stamp, Some(&shared));
+    second.start(live).await?;
+    let silent_since = Instant::now();
+    while silent_since.elapsed() < SIBLING_SILENCE {
+        second.heartbeat(live).await?;
+        tokio::time::sleep(HEARTBEAT_EVERY).await;
+    }
+    second.end(live, "left").await?;
+    wait_end(live, &second.key, PROMPT_END_LIMIT).await?;
+    report_calls(live, "sibling", &second.key, "ended left").await
+}
+
 async fn beat_both(
     live: &Live,
     first: &mut MeetSession,

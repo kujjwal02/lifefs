@@ -1,11 +1,13 @@
 //! The lines and sessions of a call: which call each stored line belongs to, which call a
 //! session's next line goes to, and whether the session's source still holds the call.
 
-use jiff::SignedDuration;
-use lifefs_core::{CallId, CallLine, ClosedSet, ObservationId, SourceKind};
+use std::str::FromStr;
+
+use jiff::{SignedDuration, Timestamp};
+use lifefs_core::{CallEndReason, CallId, CallLine, ClosedSet, ObservationId, SourceKind};
 use sqlx::PgConnection;
 
-use crate::Result;
+use crate::{Result, clock};
 
 /// Whether a session's source still holds its call. Stored in `call_sessions.state`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -84,7 +86,8 @@ pub(super) async fn relink(
     call: CallId,
 ) -> Result<()> {
     sqlx::query!(
-        "UPDATE call_sessions SET call_id = $3, linked_at = now(), state = 'attached'
+        "UPDATE call_sessions SET call_id = $3, linked_at = now(), state = 'attached',
+             end_reason = NULL, ended_at = NULL
          WHERE source_kind = $1 AND stream_key = $2",
         source.as_str(),
         stream_key,
@@ -95,29 +98,113 @@ pub(super) async fn relink(
     Ok(())
 }
 
-/// Whether another session of `call` is attached and sent a line within `idle_timeout`, such
-/// as a second tab on the same meeting. A heartbeat each minute keeps a live tab in this set.
+/// Records a session's own end, by capture time. The call's end is decided from these.
+pub(super) async fn set_end(
+    connection: &mut PgConnection,
+    source: SourceKind,
+    stream_key: &str,
+    reason: CallEndReason,
+    at: Timestamp,
+) -> Result<()> {
+    let ended_at = clock::to_db(at, "ended_at")?;
+    let reason: &'static str = reason.into();
+    sqlx::query!(
+        "UPDATE call_sessions SET end_reason = $3, ended_at = $4
+         WHERE source_kind = $1 AND stream_key = $2",
+        source.as_str(),
+        stream_key,
+        reason,
+        ended_at,
+    )
+    .execute(connection)
+    .await?;
+    Ok(())
+}
+
+/// A rejoin undid the call's drop end at `ended_at`. Each other session with no end of its own and
+/// no line after that end was silent through it, so it died unseen: it takes the drop as its end
+/// and no longer holds the call.
+pub(super) async fn end_silent_siblings(
+    connection: &mut PgConnection,
+    call: CallId,
+    rejoining: (SourceKind, &str),
+    reason: CallEndReason,
+    ended_at: Timestamp,
+) -> Result<()> {
+    let ended_at = clock::to_db(ended_at, "ended_at")?;
+    let reason: &'static str = reason.into();
+    sqlx::query!(
+        "UPDATE call_sessions s SET end_reason = $4, ended_at = $5
+         WHERE s.call_id = $1 AND s.end_reason IS NULL
+           AND NOT (s.source_kind = $2 AND s.stream_key = $3)
+           AND NOT EXISTS (SELECT 1 FROM observations o
+                           WHERE o.source_id = s.source_kind AND o.stream_key = s.stream_key
+                             AND o.observed_at > $5)",
+        call.as_uuid(),
+        rejoining.0.as_str(),
+        rejoining.1,
+        reason,
+        ended_at,
+    )
+    .execute(connection)
+    .await?;
+    Ok(())
+}
+
+/// The ends the call's sessions reported, by capture time.
+pub(super) async fn ends_of(
+    connection: &mut PgConnection,
+    call: CallId,
+) -> Result<Vec<(CallEndReason, Timestamp)>> {
+    let rows = sqlx::query!(
+        r#"SELECT end_reason AS "end_reason!", ended_at AS "ended_at!" FROM call_sessions
+           WHERE call_id = $1 AND end_reason IS NOT NULL AND ended_at IS NOT NULL"#,
+        call.as_uuid(),
+    )
+    .fetch_all(connection)
+    .await?;
+    rows.into_iter()
+        .map(|found| {
+            Ok((
+                CallEndReason::from_str(&found.end_reason)?,
+                clock::from_db(found.ended_at, "ended_at")?,
+            ))
+        })
+        .collect()
+}
+
+/// Whether another session of `call` holds it at `ended_at`, a session's end time: attached,
+/// started before that end, and heard within `live_window` of it. Capture times, not receive
+/// times, so a backlog upload reads the same as live lines: a sibling that died unseen stops
+/// holding two heartbeats after its last line, and a session that started after the end (the
+/// next meeting, uploaded first) never held it.
 pub(super) async fn has_other_live_session(
     connection: &mut PgConnection,
     call: CallId,
     source: SourceKind,
     stream_key: &str,
-    idle_timeout: SignedDuration,
+    ended_at: Timestamp,
+    live_window: SignedDuration,
 ) -> Result<bool> {
-    let idle_secs = idle_timeout.as_secs_f64();
+    let ended_at = clock::to_db(ended_at, "ended_at")?;
+    let live_secs = live_window.as_secs_f64();
     let is_held = sqlx::query_scalar!(
         r#"SELECT EXISTS (
              SELECT 1 FROM call_sessions s
-             WHERE s.call_id = $1 AND s.state = 'attached'
+             JOIN LATERAL (SELECT min(o.observed_at) AS first_at, max(o.observed_at) AS last_at
+                           FROM observations o
+                           WHERE o.source_id = s.source_kind AND o.stream_key = s.stream_key) seen
+               ON true
+             WHERE s.call_id = $1 AND s.state = 'attached' AND s.end_reason IS NULL
                AND NOT (s.source_kind = $2 AND s.stream_key = $3)
-               AND EXISTS (SELECT 1 FROM observations o
-                           WHERE o.source_id = s.source_kind AND o.stream_key = s.stream_key
-                             AND o.received_at > now() - make_interval(secs => $4)))
+               AND seen.first_at <= $4
+               AND seen.last_at > $4 - make_interval(secs => $5))
            AS "is_held!""#,
         call.as_uuid(),
         source.as_str(),
         stream_key,
-        idle_secs,
+        ended_at,
+        live_secs,
     )
     .fetch_one(connection)
     .await?;

@@ -34,9 +34,12 @@ pub enum CallRejection {
     IntakeRecentlyOpened,
     #[error("the call ended longer ago than the rejoin window")]
     RejoinWindowClosed,
-    /// The call ended on purpose, so the next join starts a new call.
-    #[error("the call ended on purpose, so a rejoin starts a new call")]
+    /// The call ended on purpose, so the next join starts a new call and its end is final.
+    #[error("the call ended on purpose, so a rejoin starts a new call and the end is final")]
     EndedDeliberately,
+    /// A later end of an ended call knows no more than its stored reason.
+    #[error("the end reason is no more precise than the stored one")]
+    EndNoMorePrecise,
 }
 
 /// Applies `event` to `current` and returns the state to write. The caller writes it and one
@@ -82,30 +85,14 @@ fn propose(current: &Call, event: &CallEvent, limits: CallLimits) -> Result<Call
                 last_heard_at: (*last_heard_at).max(*at),
             })
         }
-        CallEvent::SourceEnded { reason, at } => end(current, (*reason).into(), *at),
+        CallEvent::SourceEnded { reason, at } => end(current, (*reason).into(), *at, limits),
         CallEvent::IdleChecked {
             at,
             last_received_at,
             intake,
-        } => {
-            let last_heard_at = open_last_heard(current)?;
-            match intake {
-                LineIntake::Interrupted => return Err(CallRejection::IntakeInterrupted),
-                LineIntake::OpenSince { since }
-                    if at.duration_since(*since) < limits.idle_timeout() =>
-                {
-                    return Err(CallRejection::IntakeRecentlyOpened);
-                }
-                LineIntake::OpenSince { .. } => {}
-            }
-            let is_heard_recently = at.duration_since(last_heard_at) < limits.idle_timeout();
-            let is_received_recently = at.duration_since(*last_received_at) < limits.idle_timeout();
-            if is_heard_recently || is_received_recently {
-                return Err(CallRejection::NotIdleYet);
-            }
-            end(current, CallEndReason::Idle, *at)
-        }
-        CallEvent::UserStopped { at } => end(current, CallEndReason::UserStopped, *at),
+        } => idle_checked(current, *at, *last_received_at, *intake, limits),
+        CallEvent::UserStopped { at } => end(current, CallEndReason::UserStopped, *at, limits),
+        CallEvent::SessionStartedAfterSilence { at } => started_after_silence(current, *at, limits),
         CallEvent::Rejoined { at } => {
             let Call::Ended { reason, ended_at } = current else {
                 return Err(CallRejection::NotInTable);
@@ -120,6 +107,49 @@ fn propose(current: &Call, event: &CallEvent, limits: CallLimits) -> Result<Call
             Ok(Call::detected(*at))
         }
     }
+}
+
+fn idle_checked(
+    current: &Call,
+    at: Timestamp,
+    last_received_at: Timestamp,
+    intake: LineIntake,
+    limits: CallLimits,
+) -> Result<Call, CallRejection> {
+    let last_heard_at = open_last_heard(current)?;
+    match intake {
+        LineIntake::Interrupted => return Err(CallRejection::IntakeInterrupted),
+        LineIntake::OpenSince { since } if at.duration_since(since) < limits.idle_timeout() => {
+            return Err(CallRejection::IntakeRecentlyOpened);
+        }
+        LineIntake::OpenSince { .. } => {}
+    }
+    let is_heard_recently = at.duration_since(last_heard_at) < limits.idle_timeout();
+    let is_received_recently = at.duration_since(last_received_at) < limits.idle_timeout();
+    if is_heard_recently || is_received_recently {
+        return Err(CallRejection::NotIdleYet);
+    }
+    Ok(Call::Ended {
+        reason: CallEndReason::Idle,
+        ended_at: at,
+    })
+}
+
+/// A new session's start finds the call silent for the idle limit: it ends `Idle` at its last
+/// line, not at the start, since nothing was heard after that line.
+fn started_after_silence(
+    current: &Call,
+    at: Timestamp,
+    limits: CallLimits,
+) -> Result<Call, CallRejection> {
+    let last_heard_at = open_last_heard(current)?;
+    if at.duration_since(last_heard_at) < limits.idle_timeout() {
+        return Err(CallRejection::NotIdleYet);
+    }
+    Ok(Call::Ended {
+        reason: CallEndReason::Idle,
+        ended_at: last_heard_at,
+    })
 }
 
 /// Late or reordered events never move the idle clock back.
@@ -145,12 +175,43 @@ fn heard(current: &Call, signal: CallSignal, at: Timestamp) -> Result<Call, Call
     }
 }
 
-fn end(current: &Call, reason: CallEndReason, at: Timestamp) -> Result<Call, CallRejection> {
-    open_last_heard(current)?;
-    Ok(Call::Ended {
+/// Ends an open call, or settles an ended one. Sources and the server do not share an order:
+/// the server's idle guess, the worker's `page_unload` and the tab's `left` reach the store in any
+/// order, so a drop is provisional and the most precise reason wins, at its own capture time.
+fn end(
+    current: &Call,
+    reason: CallEndReason,
+    at: Timestamp,
+    limits: CallLimits,
+) -> Result<Call, CallRejection> {
+    let settled = Call::Ended {
         reason,
         ended_at: at,
-    })
+    };
+    let (stored, ended_at) = match current {
+        Call::Detected { .. } | Call::Recording { .. } | Call::Paused { .. } => return Ok(settled),
+        Call::Ended { reason, ended_at } => (*reason, *ended_at),
+    };
+    match stored.end_kind() {
+        EndKind::Drop => {}
+        EndKind::Deliberate => return Err(CallRejection::EndedDeliberately),
+    }
+    if reason.precision() <= stored.precision() {
+        return Err(CallRejection::EndNoMorePrecise);
+    }
+    if at.duration_since(ended_at).abs() > limits.rejoin_window() {
+        return Err(CallRejection::RejoinWindowClosed);
+    }
+    Ok(settled)
+}
+
+/// Of the ends a call's sessions reported, the one that decides the call's end: the newest by
+/// capture time. A sibling that died earlier ends before the person who left last.
+#[must_use]
+pub fn latest_session_end(
+    ends: &[(CallEndReason, Timestamp)],
+) -> Option<(CallEndReason, Timestamp)> {
+    ends.iter().copied().max_by_key(|(_, at)| *at)
 }
 
 fn open_last_heard(current: &Call) -> Result<Timestamp, CallRejection> {

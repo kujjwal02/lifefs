@@ -4,14 +4,12 @@
 //
 // A session is one call in one tab. Its events carry seq = the content script's event number n,
 // so seq runs 1, 2, 3 ... per session and survives a worker restart. An event the worker makes
-// itself (a call_ended) takes the next seq, and the session is ended from then on: any later
-// event of it is dropped, so no seq is ever used twice.
-import { CLOSE_ORDER_WINDOW_MS, RESUME_WINDOW_MS } from "../shared/names";
+// itself (a call_ended) takes the next seq, and the session is ended from then on: a later tab
+// event with a new `n` is queued after that end at the next seq, so no seq is ever used twice.
 import type { TabToWorker } from "../shared/tab-messages";
 import {
   attachTab,
   type Effect,
-  endSession,
   type Outcome,
   pruneEnded,
   type QueuedEvent,
@@ -19,9 +17,9 @@ import {
   schedulePendingEnds,
   type Session,
   type SessionBook,
-  sessionOfTab,
   withSession,
 } from "./session-book";
+import { onPendingDue, onTabClosed, onTabGone, onTabsMissing, onUnloading } from "./session-page";
 import {
   desktopPaused,
   desktopResumed,
@@ -33,8 +31,9 @@ import {
 
 export type SessionInput =
   | { readonly kind: "tab_message"; readonly tabId: number; readonly message: TabToWorker }
-  | { readonly kind: "tab_gone"; readonly tabId: number }
-  | { readonly kind: "tab_closed"; readonly tabId: number }
+  // Stamped in the listener, so time spent queued on the serial chain does not count.
+  | { readonly kind: "tab_gone"; readonly tabId: number; readonly atMs: number }
+  | { readonly kind: "tab_closed"; readonly tabId: number; readonly atMs: number }
   | { readonly kind: "pending_due" }
   | { readonly kind: "tabs_missing"; readonly tabIds: readonly number[] }
   | { readonly kind: "stop"; readonly tabId: number }
@@ -64,16 +63,26 @@ function onEvent(
   const sessionId = message.session_id;
   const stored: Effect = { kind: "stored", tabId, sessionId, n: message.n };
   const known = outcome.book.sessions[sessionId];
-  if (known && known.lastSeq >= message.n) {
-    outcome.effects.push(stored);
+  if (known?.phase === "ended") {
+    if (known.lastTabN >= message.n) {
+      outcome.effects.push(stored);
+      return;
+    }
+    // Kept events of a session the worker already ended (a reload after the resume window) are
+    // sent as late lines after the worker's own end. The server rejoins them to the call, settles
+    // the end with them or files them, by their capture time.
+    const seq = known.lastSeq + 1;
+    outcome.book = withSession(outcome.book, sessionId, {
+      ...known,
+      lastSeq: seq,
+      lastTabN: message.n,
+    });
+    queueEvent(outcome, sessionId, seq, message.event);
+    outcome.effects.push(stored, { kind: "session_ended", tabId, sessionId });
     return;
   }
-  if (known?.phase === "ended") {
-    // Kept events of a session the worker already ended (a reload after the resume window) are
-    // sent as late lines. The server rejoins them to the call or files them.
-    outcome.book = withSession(outcome.book, sessionId, { ...known, lastSeq: message.n });
-    queueEvent(outcome, sessionId, message.n, message.event);
-    outcome.effects.push(stored, { kind: "session_ended", tabId, sessionId });
+  if (known && known.lastSeq >= message.n) {
+    outcome.effects.push(stored);
     return;
   }
   const expectedSeq = (known?.lastSeq ?? 0) + 1;
@@ -85,7 +94,12 @@ function onEvent(
   if (known?.phase !== "attached" || known.tabId !== tabId)
     attachTab(outcome, tabId, sessionId, nowMs);
   if (event.kind === "call_ended") {
-    const ended: Session = { phase: "ended", lastSeq: message.n, endedAtMs: nowMs };
+    const ended: Session = {
+      phase: "ended",
+      lastSeq: message.n,
+      lastTabN: message.n,
+      endedAtMs: nowMs,
+    };
     outcome.book = pruneEnded(withSession(outcome.book, sessionId, ended));
     outcome.effects.push({ kind: "set_discardable", tabId, isDiscardable: true });
   } else {
@@ -116,84 +130,21 @@ function onResume(outcome: Outcome, tabId: number, sessionId: string, nowMs: num
   }
 }
 
-// The page of a tab in a call went away: a reload, a navigation or a crash. The call ends
-// unless the same tab resumes the session within the window.
-function onTabGone(outcome: Outcome, tabId: number, nowMs: number) {
-  const held = sessionOfTab(outcome.book, tabId);
-  if (held?.[1].phase !== "attached") return;
-  const [sessionId, session] = held;
-  outcome.book = withSession(outcome.book, sessionId, {
-    phase: "away",
-    tab: { kind: "known", tabId },
-    awayAtMs: nowMs,
-    lastSeq: session.lastSeq,
-    recording: session.recording,
-    stopRequestId: session.stopRequestId,
-    title: session.title,
-  });
-  schedulePendingEnds(outcome, nowMs);
-}
-
-// A session whose tab no longer exists lost its page with no tab close seen: a browser restart
-// or crash, or the extension was off. A restored tab may still resume it.
-function onTabsMissing(outcome: Outcome, tabIds: readonly number[], nowMs: number) {
-  for (const tabId of tabIds) {
-    const held = sessionOfTab(outcome.book, tabId);
-    if (!held) continue;
-    const [sessionId, session] = held;
-    if (session.phase === "ended") continue;
-    const awayAtMs = session.phase === "away" ? session.awayAtMs : nowMs;
-    const next: Session = {
-      phase: "away",
-      tab: { kind: "lost" },
-      awayAtMs,
-      lastSeq: session.lastSeq,
-      recording: session.recording,
-      stopRequestId: session.stopRequestId,
-      title: session.title,
-    };
-    outcome.book = withSession(outcome.book, sessionId, next);
-  }
-  if (outcome.queued.length > 0 || outcome.book !== outcome.start)
-    schedulePendingEnds(outcome, nowMs);
-}
-
-function onPendingDue(outcome: Outcome, nowMs: number) {
-  for (const [sessionId, session] of Object.entries(outcome.book.sessions)) {
-    if (session.phase === "away" && session.awayAtMs + RESUME_WINDOW_MS <= nowMs) {
-      endSession(outcome, sessionId, "page_unload", session.awayAtMs);
-    }
-  }
-  schedulePendingEnds(outcome, nowMs);
-}
-
 function apply(outcome: Outcome, input: SessionInput, nowMs: number): void {
   switch (input.kind) {
     case "tab_message":
       if (input.message.type === "event") onEvent(outcome, input.tabId, input.message, nowMs);
       else if (input.message.type === "resume")
         onResume(outcome, input.tabId, input.message.session_id, nowMs);
+      else if (input.message.type === "unloading")
+        onUnloading(outcome, input.tabId, input.message.session_id);
       return;
     case "tab_gone":
-      onTabGone(outcome, input.tabId, nowMs);
+      onTabGone(outcome, input.tabId, input.atMs);
       return;
-    case "tab_closed": {
-      const held = sessionOfTab(outcome.book, input.tabId);
-      if (held) {
-        // A person closing a tab that still showed the call chose to end it. Chrome documents no
-        // order between the tab's port disconnect (which marks the session away) and this
-        // removal, so a removal within CLOSE_ORDER_WINDOW_MS of the disconnect is that same
-        // close. A session away for longer lost its page earlier (a crash or a reload), and the
-        // close only ends the wait, so it ends as the drop it was.
-        const [sessionId, session] = held;
-        const isCloseOfShownCall =
-          session.phase !== "away" || nowMs - session.awayAtMs <= CLOSE_ORDER_WINDOW_MS;
-        if (isCloseOfShownCall) endSession(outcome, sessionId, "tab_closed", nowMs);
-        else endSession(outcome, sessionId, "page_unload", session.awayAtMs);
-      }
-      schedulePendingEnds(outcome, nowMs);
+    case "tab_closed":
+      onTabClosed(outcome, input.tabId, input.atMs);
       return;
-    }
     case "pending_due":
       onPendingDue(outcome, nowMs);
       return;

@@ -21,7 +21,7 @@ use crate::{ClosedSet, UnknownVariant};
 
 pub use intake::LineIntake;
 pub use line::{CallLine, LineClass};
-pub use step::{CallRejection, CallTransitionError, step};
+pub use step::{CallRejection, CallTransitionError, latest_session_end, step};
 pub use table::{CALL_TRANSITIONS, CallTransitionRule};
 
 /// The two time limits `step` applies, passed in as input so the lifecycle stays pure. The server
@@ -45,6 +45,15 @@ pub struct CallLimits {
 impl CallLimits {
     /// The idle limit when the server config sets none: 5 min.
     pub const DEFAULT_IDLE_TIMEOUT_MS: u32 = 300_000;
+    /// How often a live Meet tab sends a heartbeat. The extension's `HEARTBEAT_EVERY_MS`.
+    pub const SESSION_HEARTBEAT_MS: u32 = 60_000;
+
+    /// How close to another session's end, by capture time, a sibling's newest line must be for
+    /// the sibling to hold the call: two heartbeats, so one late beat does not count as dead.
+    #[must_use]
+    pub fn sibling_live_window(self) -> SignedDuration {
+        SignedDuration::from_millis(i64::from(Self::SESSION_HEARTBEAT_MS) * 2)
+    }
 
     #[must_use]
     pub fn from_idle_timeout_ms(idle_timeout_ms: u32) -> Self {
@@ -82,7 +91,8 @@ pub enum Call {
     /// open; no content arrives until the resume.
     Paused { last_heard_at: Timestamp },
     /// It ended. After a drop, a rejoin within [`CallLimits::rejoin_window`] of `ended_at` opens
-    /// it again; after a deliberate end, never.
+    /// it again; after a deliberate end, never. A drop is provisional: a later end with a more
+    /// precise reason ([`EndPrecision`]) within the rejoin window settles `reason` and `ended_at`.
     Ended {
         reason: CallEndReason,
         ended_at: Timestamp,
@@ -192,6 +202,37 @@ impl CallEndReason {
     }
 }
 
+/// How much an end reason knows, lowest first. An end settles only to a reason that knows more
+/// (decision 55): the server guesses `Idle` from silence, a `PageUnload` saw the page go, and a
+/// deliberate reason saw the person act. Each reason is placed once, in
+/// [`CallEndReason::precision`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum EndPrecision {
+    /// The server heard nothing for the idle limit.
+    Guessed,
+    /// A source saw its page or window go, with no act by the person.
+    Seen,
+    /// The person or the meeting ended it. Final.
+    Deliberate,
+}
+
+impl CallEndReason {
+    /// How much this reason knows. Agrees with [`end_kind`](Self::end_kind): every deliberate
+    /// reason is [`EndPrecision::Deliberate`], and only those.
+    #[must_use]
+    pub fn precision(self) -> EndPrecision {
+        match self {
+            CallEndReason::Idle => EndPrecision::Guessed,
+            CallEndReason::PageUnload => EndPrecision::Seen,
+            CallEndReason::Left
+            | CallEndReason::Kicked
+            | CallEndReason::TabClosed
+            | CallEndReason::WindowClosed
+            | CallEndReason::UserStopped => EndPrecision::Deliberate,
+        }
+    }
+}
+
 /// An end the source itself reports. A subset of [`CallEndReason`], so a source cannot claim
 /// an end only the app may decide.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -278,6 +319,12 @@ pub enum CallEvent {
     Rejoined {
         at: Timestamp,
     },
+    /// A new session of the call's meeting started at `at`, and the open call heard nothing for
+    /// the idle limit before it: the call's sessions died unseen (the Mac shut down mid call).
+    /// The call ends `Idle` at its last line, so the new session cannot join a stale call.
+    SessionStartedAfterSilence {
+        at: Timestamp,
+    },
 }
 
 impl CallEvent {
@@ -291,6 +338,9 @@ impl CallEvent {
             CallEvent::IdleChecked { .. } => CallEventKind::IdleChecked,
             CallEvent::UserStopped { .. } => CallEventKind::UserStopped,
             CallEvent::Rejoined { .. } => CallEventKind::Rejoined,
+            CallEvent::SessionStartedAfterSilence { .. } => {
+                CallEventKind::SessionStartedAfterSilence
+            }
         }
     }
 }
@@ -310,6 +360,25 @@ pub enum CallEventKind {
     IdleChecked,
     UserStopped,
     Rejoined,
+    SessionStartedAfterSilence,
+}
+
+impl CallEvent {
+    /// The event a session's own end sends to its call. `None` for `Idle`, which only the
+    /// server's sweep decides, never a session.
+    #[must_use]
+    pub fn session_end(reason: CallEndReason, at: Timestamp) -> Option<Self> {
+        let source = match reason {
+            CallEndReason::Left => SourceEndReason::Left,
+            CallEndReason::TabClosed => SourceEndReason::TabClosed,
+            CallEndReason::Kicked => SourceEndReason::Kicked,
+            CallEndReason::PageUnload => SourceEndReason::PageUnload,
+            CallEndReason::WindowClosed => SourceEndReason::WindowClosed,
+            CallEndReason::UserStopped => return Some(CallEvent::UserStopped { at }),
+            CallEndReason::Idle => return None,
+        };
+        Some(CallEvent::SourceEnded { reason: source, at })
+    }
 }
 
 impl ClosedSet for CallEventKind {

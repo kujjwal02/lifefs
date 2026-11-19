@@ -28,6 +28,14 @@ const sessionSchema = z.discriminatedUnion("phase", [
   z.object({
     phase: z.literal("attached"),
     tabId: z.number(),
+    // A book stored before the page was tracked: the tab showed the call.
+    page: z
+      .discriminatedUnion("kind", [
+        z.object({ kind: z.literal("shown") }),
+        z.object({ kind: z.literal("unloading") }),
+        z.object({ kind: z.literal("removed"), removedAtMs: z.number() }),
+      ])
+      .default({ kind: "shown" }),
     lastSeq: z.number(),
     recording: recordingSchema,
     // A book stored before stop request ids has none applied.
@@ -42,6 +50,8 @@ const sessionSchema = z.discriminatedUnion("phase", [
       z.object({ kind: z.literal("lost") }),
     ]),
     awayAtMs: z.number(),
+    // A book stored before causes: no `unloading` was seen, so a later removal is a drop.
+    cause: z.enum(["unloaded", "lost"]).default("lost"),
     lastSeq: z.number(),
     recording: recordingSchema,
     // A book stored before stop request ids has none applied.
@@ -49,7 +59,15 @@ const sessionSchema = z.discriminatedUnion("phase", [
     // A book stored before the title was tracked owes it, which a duplicate title costs nothing.
     title: titleDeliverySchema.default("owed"),
   }),
-  z.object({ phase: z.literal("ended"), lastSeq: z.number(), endedAtMs: z.number() }),
+  z
+    .object({
+      phase: z.literal("ended"),
+      lastSeq: z.number(),
+      // A book stored before tab numbers were kept apart: its `lastSeq` is the safe floor.
+      lastTabN: z.number().optional(),
+      endedAtMs: z.number(),
+    })
+    .transform(({ lastTabN, ...ended }) => ({ ...ended, lastTabN: lastTabN ?? ended.lastSeq })),
 ]);
 
 const bookSchema = z.object({ sessions: z.record(z.string(), sessionSchema) });

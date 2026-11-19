@@ -25,11 +25,27 @@ export type AwayTab =
   | { readonly kind: "known"; readonly tabId: number }
   | { readonly kind: "lost" };
 
+/**
+ * What the worker knows of an attached session's page. Chrome documents no order between a tab's
+ * removal and its port's disconnect, but a port delivers its messages before its disconnect, and
+ * the page posts `unloading` on `pagehide` (a crash posts nothing). So each order is a state:
+ * `unloading` then removal, or removal then `unloading`, is a close; removal then a disconnect with
+ * no `unloading` is a crash.
+ */
+export type TabPage =
+  | { readonly kind: "shown" }
+  | { readonly kind: "unloading" }
+  | { readonly kind: "removed"; readonly removedAtMs: number };
+
+/** Why an away session's page went: it unloaded (reload, navigation, close) or was lost (crash). */
+export type AwayCause = "unloaded" | "lost";
+
 /** An open session. `stopRequestId` is the newest desktop Stop request it applied, 0 for none. */
 export type Session =
   | {
       readonly phase: "attached";
       readonly tabId: number;
+      readonly page: TabPage;
       readonly lastSeq: number;
       readonly recording: Recording;
       readonly stopRequestId: number;
@@ -39,12 +55,21 @@ export type Session =
       readonly phase: "away";
       readonly tab: AwayTab;
       readonly awayAtMs: number;
+      readonly cause: AwayCause;
       readonly lastSeq: number;
       readonly recording: Recording;
       readonly stopRequestId: number;
       readonly title: TitleDelivery;
     }
-  | { readonly phase: "ended"; readonly lastSeq: number; readonly endedAtMs: number };
+  | {
+      readonly phase: "ended";
+      /** The newest seq queued for the session, the worker's own end included. */
+      readonly lastSeq: number;
+      /** The newest event number `n` the tab sent. Kept apart from `lastSeq`, because a worker end
+       * takes a seq the tab never numbered, and a kept tab event with that `n` is still new. */
+      readonly lastTabN: number;
+      readonly endedAtMs: number;
+    };
 
 export interface SessionBook {
   readonly sessions: Readonly<Record<string, Session>>;
@@ -146,7 +171,8 @@ export function pruneEnded(book: SessionBook): SessionBook {
   return { sessions: Object.fromEntries(kept) };
 }
 
-/** Ends a session the worker tracks, with a call_ended of its own at the next seq. */
+/** Ends a session the worker tracks, with a call_ended of its own at the next seq. Tab events
+ * that arrive later take the seqs after it (`onEvent`), so no seq is used twice. */
 export function endSession(
   outcome: Outcome,
   sessionId: string,
@@ -159,7 +185,12 @@ export function endSession(
   if (session.phase === "attached") {
     outcome.effects.push({ kind: "set_discardable", tabId: session.tabId, isDiscardable: true });
   }
-  const ended: Session = { phase: "ended", lastSeq: seq, endedAtMs: atMs };
+  const ended: Session = {
+    phase: "ended",
+    lastSeq: seq,
+    lastTabN: session.lastSeq,
+    endedAtMs: atMs,
+  };
   outcome.book = pruneEnded(withSession(outcome.book, sessionId, ended));
   queueEvent(outcome, sessionId, seq, callEnded(atMs, reason));
 }
@@ -177,6 +208,7 @@ export function attachTab(outcome: Outcome, tabId: number, sessionId: string, no
   outcome.book = withSession(outcome.book, sessionId, {
     phase: "attached",
     tabId,
+    page: { kind: "shown" },
     lastSeq,
     recording: isKnownOpen ? known.recording : { kind: "capturing" },
     stopRequestId: isKnownOpen ? known.stopRequestId : 0,
@@ -185,11 +217,27 @@ export function attachTab(outcome: Outcome, tabId: number, sessionId: string, no
   outcome.effects.push({ kind: "set_discardable", tabId, isDiscardable: false });
 }
 
-/** The pending end alarm falls due at the earliest away session's window end. */
+/** When an open session's wait ends: an away page's resume window, or a removed tab whose port
+ * never disconnected (the worker restarted between the two). */
+export function pendingEndDueMs(session: Session): number | undefined {
+  switch (session.phase) {
+    case "away":
+      return session.awayAtMs + RESUME_WINDOW_MS;
+    case "attached":
+      return session.page.kind === "removed"
+        ? session.page.removedAtMs + RESUME_WINDOW_MS
+        : undefined;
+    case "ended":
+      return undefined;
+  }
+}
+
+/** The pending end alarm falls due at the earliest open session's wait end. */
 export function schedulePendingEnds(outcome: Outcome, nowMs: number): void {
-  const dueTimes = Object.values(outcome.book.sessions).flatMap((session) =>
-    session.phase === "away" ? [session.awayAtMs + RESUME_WINDOW_MS] : [],
-  );
+  const dueTimes = Object.values(outcome.book.sessions).flatMap((session) => {
+    const dueMs = pendingEndDueMs(session);
+    return dueMs === undefined ? [] : [dueMs];
+  });
   if (dueTimes.length === 0) {
     outcome.effects.push({ kind: "clear_pending_alarm" });
     return;

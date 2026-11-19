@@ -1809,7 +1809,8 @@
               "source_ended",
               "idle_checked",
               "user_stopped",
-              "rejoined"
+              "rejoined",
+              "session_started_after_silence"
             ]
           },
           "event": {
@@ -1840,6 +1841,7 @@
           "started_at",
           "updated_at",
           "session_id",
+          "session_ids",
           "observation_count"
         ],
         "properties": {
@@ -1855,7 +1857,14 @@
           },
           "session_id": {
             "type": "string",
-            "description": "The session linked to the call last: the Meet tab session or the huddle id. The tray\nrelays a Stop to this session."
+            "description": "The session linked to the call last: the Meet tab session or the huddle id."
+          },
+          "session_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Every session still attached to the call. The tray relays a Stop to each, since two tabs\non one meeting share a call."
           },
           "source": {
             "type": "string",

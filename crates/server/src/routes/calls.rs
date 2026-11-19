@@ -79,9 +79,11 @@ pub struct CallView {
     pub status: CallStatus,
     pub started_at: Timestamp,
     pub updated_at: Timestamp,
-    /// The session linked to the call last: the Meet tab session or the huddle id. The tray
-    /// relays a Stop to this session.
+    /// The session linked to the call last: the Meet tab session or the huddle id.
     pub session_id: String,
+    /// Every session still attached to the call. The tray relays a Stop to each, since two tabs
+    /// on one meeting share a call.
+    pub session_ids: Vec<String>,
     /// Observations stored for the call across its sessions.
     pub observation_count: u64,
 }
@@ -96,6 +98,7 @@ impl From<&CallRecord> for CallView {
             started_at: record.started_at,
             updated_at: record.updated_at,
             session_id: record.session_id.clone(),
+            session_ids: record.session_ids.clone(),
             observation_count: record.observation_count,
         }
     }

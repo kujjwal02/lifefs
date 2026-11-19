@@ -205,7 +205,9 @@ pub(crate) async fn apply(
     )
     .execute(&mut *connection)
     .await?;
-    if next.kind() != current.kind() {
+    // A settled end keeps the state name and changes the reason, so it is a transition too.
+    let is_end_settled = matches!((current, &next), (Call::Ended { .. }, Call::Ended { .. }));
+    if next.kind() != current.kind() || is_end_settled {
         record_transition(connection, row, current, &next, event, observation).await?;
     }
     let has_ended = matches!(next, Call::Ended { .. }) && !matches!(current, Call::Ended { .. });
@@ -249,6 +251,7 @@ fn event_at(event: &CallEvent) -> Timestamp {
         | CallEvent::SourceEnded { at, .. }
         | CallEvent::IdleChecked { at, .. }
         | CallEvent::UserStopped { at }
-        | CallEvent::Rejoined { at } => *at,
+        | CallEvent::Rejoined { at }
+        | CallEvent::SessionStartedAfterSilence { at } => *at,
     }
 }

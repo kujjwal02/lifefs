@@ -3,6 +3,8 @@
 // ligature text inside an <i> and do not change with the UI language.
 // Adapted from TranscripTonic (MIT, commit 0cb5eb5): see LICENSE-transcriptonic.
 
+import type { ClickTarget } from "./call-exit";
+
 export const selectors = {
   /** Icon text of the Leave call button. Its presence means the page is in a call. */
   leaveCallIcon: "call_end",
@@ -55,6 +57,17 @@ export function findIconButton(iconText: string): HTMLElement | null {
     if (button) return button;
   }
   return null;
+}
+
+/**
+ * Where a click landed, for the call's end. A click inside a dialog, such as the host's "End call
+ * for everyone" choice that Leave opens, keeps a Leave press: its buttons carry no leave icon.
+ */
+export function clickTarget(target: EventTarget | null): ClickTarget {
+  if (isLeaveCallPress(target)) return "leave";
+  const isInDialog =
+    target instanceof Element && target.closest("[role='dialog'], [role='alertdialog']") !== null;
+  return isInDialog ? "dialog" : "other";
 }
 
 /**

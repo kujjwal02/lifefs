@@ -123,10 +123,29 @@ pub enum HuddleLine {
     Heartbeat {
         seen_at: Timestamp,
     },
-    /// The huddle window closed.
+    /// The reader stopped following the huddle, for `cause`.
     Ended {
         seen_at: Timestamp,
+        /// A line from a reader before causes was a closed window.
+        #[serde(default = "HuddleEndCause::window_closed")]
+        cause: HuddleEndCause,
     },
+}
+
+/// Why the reader stopped following a huddle. Only `WindowClosed` is the person leaving
+/// (decision 55); `Lost` is a drop: Slack or the Accessibility permission went away and the
+/// window did not show again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HuddleEndCause {
+    WindowClosed,
+    Lost,
+}
+
+impl HuddleEndCause {
+    const fn window_closed() -> Self {
+        Self::WindowClosed
+    }
 }
 
 impl HuddleLine {
@@ -146,7 +165,7 @@ impl HuddleLine {
             | HuddleLine::RecordingStopped { seen_at }
             | HuddleLine::RecordingResumed { seen_at }
             | HuddleLine::Heartbeat { seen_at }
-            | HuddleLine::Ended { seen_at } => *seen_at,
+            | HuddleLine::Ended { seen_at, .. } => *seen_at,
         }
     }
 }

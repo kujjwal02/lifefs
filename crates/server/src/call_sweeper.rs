@@ -14,9 +14,16 @@
 //! stored either. A user's Pause of a source does not stop the clock: a paused tab or huddle keeps
 //! its heartbeat (decision 54). An outage shorter than one sweep interval can go unseen; it costs
 //! at most one interval of quiet time, far under the idle timeout.
+//!
+//! A sleeping Mac stops the server with everything else. The monotonic clock stops during sleep
+//! and the wall clock does not, so the sweeper compares the two between sweeps: wall time beyond
+//! monotonic time is time the server slept. Sleep over one interval is an outage, and the intake
+//! opens again from the next sweep. Without it the first sweep after a wake ended every open call
+//! before its tab's first heartbeat arrived. A slow sweep moves both clocks alike, so it never
+//! reads as sleep.
 
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant, SystemTime};
 
 use lifefs_core::{LineIntake, PipelineVersion};
 use tokio::sync::watch;
@@ -56,6 +63,16 @@ impl ServerIntake {
             (_, Err(_)) => LineIntake::Interrupted,
         })
     }
+
+    /// The intake after the server slept for `slept` (a Mac sleep): it cannot vouch for that
+    /// time, so a sleep over one sweep interval stops the clock.
+    fn after_sleep(self, slept: Duration, interval: Duration) -> Self {
+        if slept > interval {
+            Self(LineIntake::Interrupted)
+        } else {
+            self
+        }
+    }
 }
 
 impl CallSweeper {
@@ -72,9 +89,20 @@ impl CallSweeper {
 
     async fn sweep_forever(&self) {
         let mut tick = tokio::time::interval(self.interval);
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut intake = ServerIntake(LineIntake::Interrupted);
+        let mut last_wall = SystemTime::now();
+        let mut last_monotonic = Instant::now();
         loop {
             tick.tick().await;
+            let (wall, monotonic) = (SystemTime::now(), Instant::now());
+            // A wall clock set back reads as no sleep.
+            let wall_elapsed = wall.duration_since(last_wall).unwrap_or_default();
+            let slept = wall_elapsed.saturating_sub(monotonic.duration_since(last_monotonic));
+            (last_wall, last_monotonic) = (wall, monotonic);
+            let woke = intake.after_sleep(slept, self.interval);
+            log_intake_change(intake, woke);
+            intake = woke;
             let sweep = self
                 .calls
                 .end_idle_calls(&self.pipeline_version, intake.for_sweep())

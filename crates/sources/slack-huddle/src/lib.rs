@@ -8,7 +8,7 @@ mod merge;
 use lifefs_core::{Attendee, Platform, SlackHuddle, SpeakerNaming, Transcript, TranscriptOrigin};
 use merge::{Collected, collect, merge_overlays, segments};
 
-pub use line::{Channel, HuddleLine, SCHEMA};
+pub use line::{Channel, HuddleEndCause, HuddleLine, SCHEMA};
 
 /// A body that is not a huddle line, or a huddle that does not start properly.
 #[derive(Debug, thiserror::Error)]
