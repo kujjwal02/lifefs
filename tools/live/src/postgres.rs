@@ -140,7 +140,9 @@ impl SharedPostgres {
 
     /// Drops the templates and run databases of worktrees whose key is not in `live_keys`: a
     /// deleted worktree leaves them behind, and no later run of any other worktree sweeps them.
-    /// Returns how many it dropped.
+    /// A copy of the repo under a folder layout the sweep does not list looks departed, so a
+    /// database is dropped only when nothing uses it: a run database's process (the pid in its
+    /// name) is gone and no session is open on it. Returns how many it dropped.
     ///
     /// # Errors
     /// Postgres refused the listing or a drop.
@@ -161,12 +163,23 @@ impl SharedPostgres {
                 name.strip_prefix(RUN_PREFIX)
                     .and_then(|rest| rest.rsplitn(3, '_').nth(2))
             };
-            if key.is_some_and(|key| !live_keys.iter().any(|live| live == key)) {
+            let is_departed = key.is_some_and(|key| !live_keys.iter().any(|live| live == key));
+            if is_departed && !is_run_of_live_process(&name) && !self.has_sessions(&name).await? {
                 self.drop_named(&name).await?;
                 dropped += 1;
             }
         }
         Ok(dropped)
+    }
+
+    async fn has_sessions(&self, database: &str) -> anyhow::Result<bool> {
+        let count: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()",
+        )
+        .bind(database)
+        .fetch_one(&self.admin)
+        .await?;
+        Ok(count > 0)
     }
 
     pub fn host_port(&self) -> anyhow::Result<std::net::SocketAddr> {
@@ -259,6 +272,25 @@ impl SharedPostgres {
         url.set_path(database);
         url.to_string()
     }
+}
+
+/// Whether `name` is a run database (`<prefix><key>_<unix s>_<pid>`) whose process still runs on
+/// this machine. The Postgres container and every kit run share one machine, so the pid means the
+/// same process to both. A process owned by another user answers "not permitted", which also
+/// means it lives.
+fn is_run_of_live_process(name: &str) -> bool {
+    let Some(pid) = name
+        .strip_prefix(RUN_PREFIX)
+        .and_then(|rest| rest.rsplit('_').next())
+        .and_then(|pid| pid.parse::<i32>().ok())
+        .and_then(rustix::process::Pid::from_raw)
+    else {
+        return false;
+    };
+    !matches!(
+        rustix::process::test_kill_process(pid),
+        Err(rustix::io::Errno::SRCH)
+    )
 }
 
 /// A database-name key for one worktree folder: its name, cut to fit Postgres's 63-byte
