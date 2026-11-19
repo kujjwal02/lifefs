@@ -32,6 +32,8 @@ pub enum JobFailure {
     Refused,
     /// The call folder, its stems or a reply could not be read.
     Local,
+    /// The speech model is not installed. The job is queued again once it is.
+    ModelNotInstalled,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,6 +48,8 @@ pub enum DesktopJobEvent {
     RunFailedForGood { failure: JobFailure },
     /// The retry wait is over.
     RetryDue,
+    /// The speech model is now complete on disk.
+    ModelInstalled,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -91,6 +95,12 @@ pub fn step(current: &DesktopJob, event: DesktopJobEvent) -> Result<DesktopJob, 
             Ok(DesktopJob::Failed { failure })
         }
         (
+            DesktopJob::Failed {
+                failure: JobFailure::ModelNotInstalled,
+            },
+            DesktopJobEvent::ModelInstalled,
+        ) => Ok(DesktopJob::Queued),
+        (
             DesktopJob::Queued
             | DesktopJob::Running { .. }
             | DesktopJob::WaitingRetry { .. }
@@ -101,7 +111,8 @@ pub fn step(current: &DesktopJob, event: DesktopJobEvent) -> Result<DesktopJob, 
             | DesktopJobEvent::RunSucceeded
             | DesktopJobEvent::RunFailedPassing { .. }
             | DesktopJobEvent::RunFailedForGood { .. }
-            | DesktopJobEvent::RetryDue,
+            | DesktopJobEvent::RetryDue
+            | DesktopJobEvent::ModelInstalled,
         ) => Err(invalid()),
     }
 }

@@ -8,11 +8,12 @@ use std::time::Duration;
 use clap::Parser;
 use jiff::Timestamp;
 use lifefs_desktop_jobs::{
-    ClaimedJob, DesktopJobError, DesktopJobEvent, DesktopJobQueue, JobFailure, SpeechEngines,
-    run_call_media,
+    ClaimedJob, DesktopJobError, DesktopJobEvent, DesktopJobQueue, JobFailure, LocalModel,
+    deepgram_proxy, is_local_model_installed, load_local_model, run_call_media,
 };
 use lifefs_outbox::Outbox;
-use lifefs_stt::FailureClass;
+use lifefs_stt::{DeepgramProxy, FailureClass};
+use lifefs_stt_local::Parakeet;
 
 /// How long the host waits before it looks at an empty queue again.
 const IDLE_POLL: Duration = Duration::from_secs(2);
@@ -52,24 +53,44 @@ fn main() -> ExitCode {
 fn host(arguments: &Arguments) -> Result<(), DesktopJobError> {
     let queue = DesktopJobQueue::open(&arguments.queue)?;
     let outbox = Outbox::open(&arguments.outbox)?;
-    let engines = SpeechEngines::load(
-        &arguments.models,
-        &arguments.server,
-        &arguments.device_token_file,
-    )?;
+    let deepgram = deepgram_proxy(&arguments.server, &arguments.device_token_file)?;
+    let mut local_model = LocalModel::NotInstalled;
     queue.requeue_interrupted()?;
     loop {
         let Some(job) = queue.claim_due(Timestamp::now())? else {
+            if is_local_model_installed(&arguments.models) {
+                queue.requeue_waiting_for_model()?;
+            }
             std::thread::sleep(IDLE_POLL);
             continue;
         };
-        let event = run_event(&job, &engines, &outbox);
+        if let LocalModel::NotInstalled = local_model {
+            match load_local_model(&arguments.models) {
+                Ok(loaded) => local_model = loaded,
+                Err(error) => {
+                    tracing::warn!(exception.message = %error, "the speech model did not load");
+                    queue.apply(job.job_id, failure_event(&error))?;
+                    continue;
+                }
+            }
+        }
+        let event = match &local_model {
+            LocalModel::NotInstalled => DesktopJobEvent::RunFailedForGood {
+                failure: JobFailure::ModelNotInstalled,
+            },
+            LocalModel::Loaded(parakeet) => run_event(&job, parakeet, &deepgram, &outbox),
+        };
         queue.apply(job.job_id, event)?;
     }
 }
 
-fn run_event(job: &ClaimedJob, engines: &SpeechEngines, outbox: &Outbox) -> DesktopJobEvent {
-    match run_call_media(job, engines, outbox) {
+fn run_event(
+    job: &ClaimedJob,
+    parakeet: &Parakeet,
+    deepgram: &DeepgramProxy,
+    outbox: &Outbox,
+) -> DesktopJobEvent {
+    match run_call_media(job, parakeet, deepgram, outbox) {
         Ok(_window_count) => {
             tracing::info!("call media job done");
             DesktopJobEvent::RunSucceeded

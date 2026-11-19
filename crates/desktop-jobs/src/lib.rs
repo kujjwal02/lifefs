@@ -12,7 +12,7 @@ mod replies;
 mod stems;
 mod transcribe;
 
-pub use engines::SpeechEngines;
+pub use engines::{LocalModel, deepgram_proxy, is_local_model_installed, load_local_model};
 pub use error::DesktopJobError;
 pub use job::{DesktopJob, DesktopJobEvent, InvalidJobStep, JobFailure, step};
 pub use queue::{ClaimedJob, DesktopJobQueue};

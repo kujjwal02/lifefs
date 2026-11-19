@@ -9,9 +9,9 @@ use std::path::Path;
 use jiff::Timestamp;
 use lifefs_core::{CallAudioLine, SourceKind, SttProvider, TimedWord};
 use lifefs_outbox::{Outbox, PendingUpload};
-use lifefs_stt::{ReplyCacheKey, SpeechToText, StemVoices, Utterance};
+use lifefs_stt::{DeepgramProxy, ReplyCacheKey, SpeechToText, StemVoices, Utterance};
+use lifefs_stt_local::Parakeet;
 
-use crate::engines::SpeechEngines;
 use crate::error::DesktopJobError;
 use crate::queue::ClaimedJob;
 use crate::replies::{save_reply, saved_reply};
@@ -28,12 +28,13 @@ const MIN_REQUEST_S: f64 = 0.5;
 /// whether the job is tried again.
 pub fn run_call_media(
     job: &ClaimedJob,
-    engines: &SpeechEngines,
+    parakeet: &Parakeet,
+    deepgram: &DeepgramProxy,
     outbox: &Outbox,
 ) -> Result<usize, DesktopJobError> {
     let windows = call_windows(&job.folder)?;
     for window in &windows {
-        let line = window_line(job, engines, window)?;
+        let line = window_line(job, parakeet, deepgram, window)?;
         enqueue_line(outbox, &line, window.window_started_at)?;
     }
     // The line's id holds `at`, so a resumed run must compute the same time: the wall time of
@@ -55,7 +56,8 @@ pub fn run_call_media(
 
 fn window_line(
     job: &ClaimedJob,
-    engines: &SpeechEngines,
+    parakeet: &Parakeet,
+    deepgram: &DeepgramProxy,
     window: &StemWindow,
 ) -> Result<CallAudioLine, DesktopJobError> {
     let samples = lifefs_stt::ogg_opus::read_stem_samples(
@@ -64,10 +66,10 @@ fn window_line(
         window.sample_count,
     )?;
     let voices = voices_of(window.stem);
-    let parakeet_words = heard_words(&engines.parakeet, &job.folder, &samples, voices)?;
+    let parakeet_words = heard_words(parakeet, &job.folder, &samples, voices)?;
     let (provider, words) = if parakeet_words.is_empty() && voiced_seconds(&samples) >= MIN_REQUEST_S
     {
-        let deepgram_words = heard_words(&engines.deepgram, &job.folder, &samples, voices)?;
+        let deepgram_words = heard_words(deepgram, &job.folder, &samples, voices)?;
         (SttProvider::Deepgram, deepgram_words)
     } else {
         (SttProvider::Parakeet, parakeet_words)
