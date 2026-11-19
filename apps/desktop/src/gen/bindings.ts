@@ -19,6 +19,7 @@ export const commands = {
 	openSettings: (pane: SettingsPane, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_settings", { pane }, options),
 	openInspector: (options?: InvokeOptions) => __TAURI_INVOKE<void>("open_inspector", undefined, options),
 	openMain: (target: MainTarget, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_main", { target }, options),
+	takePendingMainView: (options?: InvokeOptions) => __TAURI_INVOKE<MainTarget | null>("take_pending_main_view", undefined, options),
 	hideTray: (options?: InvokeOptions) => __TAURI_INVOKE<void>("hide_tray", undefined, options),
 	quit: (options?: InvokeOptions) => __TAURI_INVOKE<void>("quit", undefined, options),
 	/**  Opens a note in the default markdown app. Only an existing `.md` file at an absolute path. */

@@ -6,9 +6,8 @@ import {
   IconSearch,
   IconUsers,
 } from "@tabler/icons-react";
-import { isTauri } from "@tauri-apps/api/core";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
-import { commands as appCommands, events, type MainTarget } from "../gen/bindings";
+import { commands as appCommands } from "../gen/bindings";
 import { AskPanel } from "./ask/ask-panel";
 import { LibraryProvider } from "./client/provider";
 import { CommandPalette } from "./command-palette";
@@ -22,42 +21,13 @@ import {
 import { CallScreen, MeetingScreen } from "./meeting/meeting-screen";
 import { MeetingsScreen } from "./meetings/meetings-screen";
 import { PeopleScreen } from "./people/people-screen";
+import { useShownView } from "./shown-view";
 import { TodayScreen } from "./today/today-screen";
 import { type MainView, type Navigation, NavigationContext } from "./view";
 
 /** The side panel and the palette: at most one overlay state each, never two flags that disagree. */
 type AskPanelState = "closed" | "open";
 type PaletteState = "closed" | "open";
-
-function viewOf(target: MainTarget): MainView {
-  switch (target.view) {
-    case "today":
-    case "meetings":
-    case "people":
-      return { view: target.view };
-    case "meeting":
-      return { view: "meeting", meetingId: target.meeting_id, atMs: target.at_ms };
-    case "call":
-      return { view: "call", folderName: target.folder_name, atMs: target.at_ms };
-  }
-}
-
-/** Follows the app's requests to show a view while the window is already open. */
-function useShownView(initial: MainView): [MainView, (view: MainView) => void] {
-  const [view, setView] = useState(initial);
-  useEffect(() => {
-    if (!isTauri()) return undefined;
-    const stop = events.showMainView.listen(({ payload }) => {
-      setView(viewOf(payload.target));
-    });
-    return () => {
-      void stop.then((unlisten) => {
-        unlisten();
-      });
-    };
-  }, []);
-  return [view, setView];
-}
 
 const sections = [
   { view: "today", title: "Today", commandKey: "1", icon: <IconCalendarEvent size={16} aria-hidden /> },
