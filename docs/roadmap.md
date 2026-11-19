@@ -135,7 +135,9 @@ replaces them.
 | Call and host metrics | mc F27 | 1 |
 
 Switch-over: S5 (the 9-step switch in a quiet hour, with a rollback per step). It runs once lifefs
-covers Zoom and Teams. mc and lifefs never run at the same time.
+covers Zoom and Teams. mc and lifefs never run at the same time. Until then the installed dev
+app (`just install-dev`) captures nothing: at the switch it registers the native host and the
+`slack-huddle` source is resumed.
 
 Done when: Teams, Zoom, Meet and a huddle each give one lifefs note; a `kill -9` of the helper
 leaves stems that play; mc is stopped and lifefs records every call.

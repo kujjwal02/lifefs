@@ -15,6 +15,10 @@ are the tools for both. Each lands in the phase named, before the features that 
 - Dev builds use their own bundle id, data folder, native host name and URL scheme, listed in
   `config/app-ids.toml`. A dev build and an installed build run side by side without sharing data.
   Dev ids never reuse the old prototype's `app.lifefs.*.dev` or `lifefs-dev`.
+- `just install-dev` builds the dev desktop app from the current checkout, installs it as
+  `~/Applications/lifefs dev.app` and starts it. Run it after each merge to the integration branch.
+  It does not write the native messaging manifest, and the `slack-huddle` source stays paused on
+  the live server, so it captures no real calls until the switch-over.
 - `just logs [service]` follows the dev JSON-lines logs in readable form, times in IST.
 
 ### Real data to test on (phase 1)

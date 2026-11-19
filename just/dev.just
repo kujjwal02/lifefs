@@ -58,3 +58,39 @@ review branch base="main":
     just check
     GIT_EXTERNAL_DIFF="difft --color=always" git diff --ext-diff {{ base }}...{{ branch }}
     bun scripts/check-file-size.ts --near
+
+# Install the dev desktop app as ~/Applications/lifefs dev.app and start it.
+install-dev:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    # Signing with the trusted "lifefs Dev" certificate keeps the Accessibility grant across
+    # rebuilds. LIFEFS_DEV_SIGNING_IDENTITY names another certificate.
+    identity="${LIFEFS_DEV_SIGNING_IDENTITY:-}"
+    if [ -z "$identity" ]; then
+      # -v lists trusted certificates only. An untrusted copy with the same name makes the name
+      # ambiguous, and codesign then falls back to an ad hoc signature, so sign by hash.
+      identity="$(security find-identity -v -p codesigning | awk '/"lifefs Dev"/ {print $2; exit}')"
+    fi
+    if [ -z "$identity" ]; then
+      echo "No trusted \"lifefs Dev\" code signing certificate. Create one in Keychain Access or set LIFEFS_DEV_SIGNING_IDENTITY." >&2
+      exit 1
+    fi
+    bun install --frozen-lockfile >/dev/null
+    target="${CARGO_TARGET_DIR:-$PWD/target}"
+    (cd apps/desktop && APPLE_SIGNING_IDENTITY="$identity" \
+      cargo tauri build --debug --bundles app --config src-tauri/tauri.dev.conf.json)
+    built="$target/debug/bundle/macos/lifefs dev.app"
+    installed="$HOME/Applications/lifefs dev.app"
+    codesign --verify --strict "$built"
+    osascript -e 'tell application id "app.lifefs.dev.desktop" to quit' 2>/dev/null || true
+    # Quit is asynchronous; replacing the bundle under a running app leaves it on the old code.
+    for _ in $(seq 20); do pgrep -f "$installed/Contents/MacOS" >/dev/null || break; sleep 0.5; done
+    if pgrep -f "$installed/Contents/MacOS" >/dev/null; then
+      echo "lifefs dev did not quit within 10 s; quit it and run again." >&2
+      exit 1
+    fi
+    mkdir -p "$HOME/Applications"
+    rm -rf "$installed"
+    ditto "$built" "$installed"
+    open -g "$installed"
+    echo "Installed and started $installed"
