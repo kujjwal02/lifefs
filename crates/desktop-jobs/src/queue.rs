@@ -132,10 +132,11 @@ impl DesktopJobQueue {
     }
 
     /// Takes the oldest job that is due at `now` and marks it running. `None` when none is due.
+    /// A due row whose call key does not parse is failed and passed over.
     ///
     /// # Errors
     ///
-    /// Returns the database error, `UnreadableState` or `UnreadableCallKey`.
+    /// Returns the database error.
     pub fn claim_due(&self, now: Timestamp) -> Result<Option<ClaimedJob>, DesktopJobError> {
         let mut connection = self.lock();
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -151,20 +152,25 @@ impl DesktopJobQueue {
                 | DesktopJob::Done
                 | DesktopJob::Failed { .. } => continue,
             };
+            // Parsed before the row is marked running: a row that can never run must not be
+            // claimed again by every later pass.
+            let Ok(call_key) = CallKey::parse(&row.call_key) else {
+                tracing::warn!(job_id = row.job_id, "a job row holds an unreadable call key");
+                let failed = step(&row.state, DesktopJobEvent::RowUnreadable)?;
+                write_state(&transaction, row.job_id, &failed)?;
+                continue;
+            };
             let next = step(&row.state, event)?;
             write_state(&transaction, row.job_id, &next)?;
             transaction.commit()?;
-            let call_key =
-                CallKey::parse(&row.call_key).map_err(|_| DesktopJobError::UnreadableCallKey {
-                    job_id: row.job_id,
-                    raw: row.call_key.clone(),
-                })?;
             return Ok(Some(ClaimedJob {
                 job_id: row.job_id,
                 call_key,
                 folder: PathBuf::from(row.folder),
             }));
         }
+        // Keeps the rows failed above.
+        transaction.commit()?;
         Ok(None)
     }
 
@@ -234,6 +240,9 @@ struct JobRow {
     state: DesktopJob,
 }
 
+/// Every row whose state this build can read. A row whose state it cannot read has no state to
+/// step from, so it is written as `Failed { Local }` here and left out: one bad row must not
+/// stop every claim.
 fn read_rows(connection: &Connection) -> Result<Vec<JobRow>, DesktopJobError> {
     let mut statement =
         connection.prepare("SELECT id, call_key, folder, state FROM call_media_jobs ORDER BY id")?;
@@ -247,17 +256,28 @@ fn read_rows(connection: &Connection) -> Result<Vec<JobRow>, DesktopJobError> {
             ))
         })?
         .collect::<Result<Vec<_>, _>>()?;
-    raw_rows
-        .into_iter()
-        .map(|(job_id, call_key, folder, state_text)| {
-            Ok(JobRow {
+    let mut rows = Vec::with_capacity(raw_rows.len());
+    for (job_id, call_key, folder, state_text) in raw_rows {
+        match parse_state(job_id, &state_text) {
+            Ok(state) => rows.push(JobRow {
                 job_id,
                 call_key,
                 folder,
-                state: parse_state(job_id, &state_text)?,
-            })
-        })
-        .collect()
+                state,
+            }),
+            Err(_) => {
+                tracing::warn!(job_id, "a job row holds an unreadable state");
+                write_state(
+                    connection,
+                    job_id,
+                    &DesktopJob::Failed {
+                        failure: JobFailure::Local,
+                    },
+                )?;
+            }
+        }
+    }
+    Ok(rows)
 }
 
 fn parse_state(job_id: i64, text: &str) -> Result<DesktopJob, DesktopJobError> {

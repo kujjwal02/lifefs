@@ -68,6 +68,8 @@ pub enum DesktopJobEvent {
     RetryDue,
     /// The speech model is now complete on disk.
     ModelInstalled,
+    /// The job's row holds a call key that is not a call key, so no run can start.
+    RowUnreadable,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -148,6 +150,12 @@ pub fn step(current: &DesktopJob, event: DesktopJobEvent) -> Result<DesktopJob, 
             interrupted_runs: 0,
         }),
         (
+            DesktopJob::Queued { .. } | DesktopJob::WaitingRetry { .. },
+            DesktopJobEvent::RowUnreadable,
+        ) => Ok(DesktopJob::Failed {
+            failure: JobFailure::Local,
+        }),
+        (
             DesktopJob::Queued { .. }
             | DesktopJob::Running { .. }
             | DesktopJob::WaitingRetry { .. }
@@ -159,7 +167,8 @@ pub fn step(current: &DesktopJob, event: DesktopJobEvent) -> Result<DesktopJob, 
             | DesktopJobEvent::RunFailedPassing { .. }
             | DesktopJobEvent::RunFailedForGood { .. }
             | DesktopJobEvent::RetryDue
-            | DesktopJobEvent::ModelInstalled,
+            | DesktopJobEvent::ModelInstalled
+            | DesktopJobEvent::RowUnreadable,
         ) => Err(invalid()),
     }
 }
