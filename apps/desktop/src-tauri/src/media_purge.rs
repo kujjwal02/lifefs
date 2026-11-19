@@ -48,8 +48,8 @@ const HASH_BUFFER_BYTES: usize = 64 * 1024;
 #[serde(tag = "local_files", rename_all = "snake_case")]
 enum LocalFiles {
     OnDisk,
-    DeleteDue { marked_at: Timestamp },
-    Deleted { deleted_at: Timestamp },
+    DeleteDue,
+    Deleted,
 }
 
 /// One entry of `GET /media/purge-due`: the server's `CallMediaView`.
@@ -124,8 +124,8 @@ const fn is_deleted_role(role: MediaRole) -> bool {
 fn record_refusal(record: &PurgeDueRecord) -> Option<Kept> {
     let marked = step(&CallMedia::Archived, &CallMediaEvent::PurgeDue);
     let is_due = match record.local_files {
-        LocalFiles::DeleteDue { .. } => true,
-        LocalFiles::OnDisk | LocalFiles::Deleted { .. } => false,
+        LocalFiles::DeleteDue => true,
+        LocalFiles::OnDisk | LocalFiles::Deleted => false,
     };
     if marked != Ok(record.state) || !is_due {
         return Some(Kept::NotMarked);

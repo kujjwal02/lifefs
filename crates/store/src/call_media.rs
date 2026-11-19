@@ -20,9 +20,6 @@ use time::OffsetDateTime;
 
 use crate::{Error, ObservationWrite, Result, Store, call_audio, calls, clock};
 
-const RECORD_COLUMNS: &str = "call_id, call_key, media_at, state, manifest, drive_folder_id, \
-                              finalized_at, archived_at, purge_marked_at, purged_at";
-
 /// Whether the call's media files are on the Mac.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LocalFiles {
@@ -171,9 +168,10 @@ async fn archive_in(
     Ok(MediaLineChange::Moved(next))
 }
 
-/// Records that the desktop deleted the files. The state moved to `Purged` when the purge job
-/// marked the record; a `media_purged` line for a record in any other state means files went
-/// without the server's mark, so it is refused and the caller logs it.
+/// Records that the desktop deleted the files. The usual record is already `Purged`: the purge
+/// job marked it, and the line sets `purged_at`. A record still `Archived` means the files went
+/// without the job's mark; `step` takes `PurgeDue` from `Archived`, so the record follows the
+/// disk. From any other state `step` refuses, the record stays, and the caller logs it.
 async fn confirm_purge_in(
     connection: &mut PgConnection,
     key: &CallKey,
@@ -182,26 +180,28 @@ async fn confirm_purge_in(
     let Some((call, current)) = record_of_line(connection, key, at).await? else {
         return Ok(MediaLineChange::NoRecord);
     };
-    match current {
-        CallMedia::Purged => {}
+    let next = match current {
+        CallMedia::Purged => current,
         CallMedia::Stems
         | CallMedia::Finalizing
         | CallMedia::Finalized
         | CallMedia::Archived
-        | CallMedia::FinalizeFailed => {
-            return Ok(MediaLineChange::Refused(CallMediaError {
-                current,
-                event: CallMediaEvent::PurgeDue,
-            }));
-        }
-    }
+        | CallMedia::FinalizeFailed => match step(&current, &CallMediaEvent::PurgeDue) {
+            Ok(next) => next,
+            Err(refusal) => return Ok(MediaLineChange::Refused(refusal)),
+        },
+    };
     sqlx::query(
-        "UPDATE call_media SET purged_at = now() WHERE call_id = $1 AND purged_at IS NULL",
+        "UPDATE call_media
+         SET state = $2, purge_marked_at = coalesce(purge_marked_at, now()),
+             purged_at = coalesce(purged_at, now())
+         WHERE call_id = $1",
     )
     .bind(call.as_uuid())
+    .bind(<&'static str>::from(next))
     .execute(connection)
     .await?;
-    Ok(MediaLineChange::Moved(current))
+    Ok(MediaLineChange::Moved(next))
 }
 
 /// The record a `media_archived` or `media_purged` line belongs to: the newest record of the
@@ -283,8 +283,11 @@ impl Store {
         if !is_known {
             return Err(Error::CallNotFound(call));
         }
-        let query = format!("SELECT {RECORD_COLUMNS} FROM call_media WHERE call_id = $1");
-        let row = sqlx::query(&query)
+        let row = sqlx::query(
+            "SELECT call_id, call_key, media_at, state, manifest, drive_folder_id, finalized_at,
+                    archived_at, purge_marked_at, purged_at
+             FROM call_media WHERE call_id = $1",
+        )
             .bind(call.as_uuid())
             .fetch_optional(&self.pool)
             .await?;
@@ -345,11 +348,11 @@ impl Store {
     /// # Errors
     /// [`Error::StoredVariant`] or [`Error::Database`].
     pub async fn media_purge_due(&self) -> Result<Vec<CallMediaRecord>> {
-        let query = format!(
-            "SELECT {RECORD_COLUMNS} FROM call_media
-             WHERE state = $1 AND purged_at IS NULL ORDER BY media_at"
-        );
-        let rows = sqlx::query(&query)
+        let rows = sqlx::query(
+            "SELECT call_id, call_key, media_at, state, manifest, drive_folder_id, finalized_at,
+                    archived_at, purge_marked_at, purged_at
+             FROM call_media WHERE state = $1 AND purged_at IS NULL ORDER BY media_at",
+        )
             .bind(<&'static str>::from(CallMedia::Purged))
             .fetch_all(&self.pool)
             .await?;
