@@ -11,9 +11,9 @@
 //! sweep, and `step` refuses idle ends for the idle timeout after that. The store classifies a
 //! dropped connection and a restarting or recovering Postgres as unreachable; any other failed
 //! sweep stops the clock too, because a sweep that could not run is evidence lines could not be
-//! stored either. The store narrows this clock per call by the call's source connection, so a
-//! user's Pause of the source stops the call's idle clock too, and its Resume restarts it. An outage shorter than one sweep interval can go unseen; it costs at most one interval
-//! of quiet time, far under the idle timeout.
+//! stored either. A user's Pause of a source does not stop the clock: a paused tab or huddle keeps
+//! its heartbeat (decision 54). An outage shorter than one sweep interval can go unseen; it costs
+//! at most one interval of quiet time, far under the idle timeout.
 
 use std::sync::Arc;
 use std::time::Duration;

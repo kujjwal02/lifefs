@@ -133,11 +133,10 @@ impl Store {
     }
 
     /// Ends every open call whose newest line is older than the idle timeout (`CallLimits::idle_timeout`), both by the line's
-    /// own time and by the time the server received it, while the call's [`LineIntake`] has
-    /// been open that long too. The intake is the server's, from `intake`
-    /// ([`IntakeOpen::ThisSweep`] opens it at this sweep's own time), narrowed by the call's
-    /// source connection read in the same transaction: a paused source shuts it, and its
-    /// Resume opens it again. Times are on the database clock.
+    /// own time and by the time the server received it, while the server's [`LineIntake`] has
+    /// been open that long too ([`IntakeOpen::ThisSweep`] opens it at this sweep's own time). A
+    /// source pause does not stop the clock: a paused call's heartbeats keep arriving
+    /// (decision 54). Times are on the database clock.
     ///
     /// # Errors
     /// [`Error::Database`] or a stored-value error.
@@ -149,7 +148,7 @@ impl Store {
         let mut transaction = self.pool.begin().await?;
         lock(&mut transaction).await?;
         let at = clock::now(&mut transaction).await?;
-        let server = LineIntake::OpenSince {
+        let server_intake = LineIntake::OpenSince {
             since: match intake {
                 IntakeOpen::ThisSweep => at,
                 IntakeOpen::Since(since) => since,
@@ -160,7 +159,7 @@ impl Store {
             let event = CallEvent::IdleChecked {
                 at,
                 last_received_at: open.last_received_at,
-                intake: open.intake(server),
+                intake: server_intake,
             };
             let current = open.row.call()?;
             let moved = row::apply(
@@ -173,8 +172,8 @@ impl Store {
                 self.call_limits,
             )
             .await?;
-            // A refusal is a call heard lately, or an intake that is shut or opened lately (a
-            // paused source, a recovery); the call stays as it is.
+            // A refusal is a call heard lately, or an intake opened lately (a recovery); the call
+            // stays as it is.
             if let Ok(Call::Ended { .. }) = moved {
                 ended_count += 1;
             }

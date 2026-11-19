@@ -31,7 +31,8 @@ pub use table::{CALL_TRANSITIONS, CallTransitionRule};
 /// [`idle_timeout`](Self::idle_timeout) old ends with [`CallEndReason::Idle`]: the browser quit
 /// or crashed without a `call_ended`. A live Meet tab sends a heartbeat every minute, so a silent
 /// meeting stays open. The server must also have been able to store the call's lines for this
-/// long: quiet time starts when its [`LineIntake`] opened.
+/// long: quiet time starts when its [`LineIntake`] opened. A paused tab keeps its heartbeat, so a
+/// pause of any length keeps the call open, and a browser that dies in a pause ends it idle.
 ///
 /// A call that ended [`rejoin_window`](Self::rejoin_window) ago or less opens again on a rejoin
 /// or a late line and keeps its id. The window is twice the idle limit, so a rejoin stays
@@ -77,7 +78,8 @@ pub enum Call {
     Detected { last_heard_at: Timestamp },
     /// A caption or roster line arrived.
     Recording { last_heard_at: Timestamp },
-    /// The user paused it from the extension popup. Lines that still arrive are not expected.
+    /// The user stopped it from the extension popup or the huddle reader. Its heartbeats keep it
+    /// open; no content arrives until the resume.
     Paused { last_heard_at: Timestamp },
     /// It ended. A rejoin within [`CallLimits::rejoin_window`] of `ended_at` opens it again.
     Ended {
@@ -227,9 +229,9 @@ pub enum CallEvent {
     },
     /// The shell's periodic check of every open call. `last_received_at` is when the server
     /// last received a line for the call, on its own clock: a backlog upload carries old line
-    /// times, and must not read as a quiet call. `intake` says whether the call's lines could
-    /// reach the store, through the server and through the call's source, and since when:
-    /// lines that waited out an outage or a source pause are not quiet time either.
+    /// times, and must not read as a quiet call. `intake` says whether the server could store
+    /// lines, and since when: lines that waited out an outage are not quiet time either. A
+    /// source pause is not an outage: the paused call's heartbeats keep arriving.
     IdleChecked {
         at: Timestamp,
         last_received_at: Timestamp,

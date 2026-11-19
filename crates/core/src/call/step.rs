@@ -24,12 +24,12 @@ pub enum CallRejection {
     NotInTable,
     #[error("the call was heard or received a line less than the idle limit ago")]
     NotIdleYet,
-    /// The call's lines cannot reach the store now: the server could not sweep, or the user
-    /// paused the call's source. Its lines wait in the extension, the host or the outbox.
+    /// The call's lines cannot reach the store now: the server could not sweep. Its lines wait
+    /// in the extension, the host or the outbox.
     #[error("the call's lines cannot reach the store now")]
     IntakeInterrupted,
     /// The call's lines could reach the store for less than the idle limit, after the server's
-    /// start, a store outage or a source resume. Lines held meanwhile may still be on their way.
+    /// start or a store outage. Lines held meanwhile may still be on their way.
     #[error("the call's lines could reach the store for less than the idle limit")]
     IntakeRecentlyOpened,
     #[error("the call ended longer ago than the rejoin window")]

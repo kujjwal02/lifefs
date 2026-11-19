@@ -54,7 +54,7 @@ one of four states:
 |---|---|
 | `Detected` | A source reported the call open. No caption or roster line has arrived yet |
 | `Recording` | A caption or roster line arrived |
-| `Paused` | The user paused it from the extension popup |
+| `Paused` | The user stopped it from the extension popup or the huddle reader. Heartbeats keep it open |
 | `Ended` | It ended. The state carries the end time and a `CallEndReason` |
 
 `call::step` takes the stored state and one `CallEvent`, and returns the next state. Like the job
@@ -62,15 +62,15 @@ one of four states:
 
 - A caption or roster line moves `Detected` to `Recording`. Chat, health and heartbeat lines
   only keep the call from going idle.
-- An idle check ends a call with reason `idle` when its newest line is 5 minutes old
-  (`IDLE_CALL_END`) both by the line's own time and by the time the server received it, and the
-  call's `LineIntake` has been open that long too. The intake is open only while both paths for
-  the call's lines are: the server's (its sweeps run, after its start or a store outage) and the
-  call's source (`LineIntake::of_source`: only a `Healthy` connection delivers, so a paused
-  source shuts it and its Resume opens it again). The check carries the times and the intake,
-  so `step` stays pure and names the refusal: `NotIdleYet`, `IntakeInterrupted` or
+- An idle check ends a call with reason `idle` when its newest line is `CallLimits::idle_timeout`
+  old (5 minutes by default) both by the line's own time and by the time the server received it,
+  and the server's `LineIntake` has been open that long too: its sweeps run, after its start or a
+  store outage. A source pause does not shut the intake. A pause stops content, not the call's
+  life (decision 54), so a paused call's heartbeats keep it open. The check carries the times and
+  the intake, so `step` stays pure and names the refusal: `NotIdleYet`, `IntakeInterrupted` or
   `IntakeRecentlyOpened`.
-- A rejoin within 10 minutes of the end (`REJOIN_WINDOW`) opens the call again with the same id.
+- A rejoin within `CallLimits::rejoin_window` of the end (twice the idle timeout) opens the call
+  again with the same id.
   A late line of the call's own session rejoins the same way. A later rejoin is refused, and the
   server starts a new call. A rejoin after Stop on the tray is refused too: the user ended that
   call on purpose, so the next join starts a new call.
