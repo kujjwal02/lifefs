@@ -42,6 +42,7 @@ pub fn read_records_with(executable: PathBuf) {
 
 /// The reader only while it is still the file this process started from: an update that replaced
 /// it may hold a version without the reader argument, which would start a whole app instead.
+#[cfg(target_os = "macos")]
 fn reader() -> Option<&'static std::path::Path> {
     let (executable, identity) = READER.get()?;
     (file_identity(executable) == Some(*identity)).then_some(executable.as_path())
