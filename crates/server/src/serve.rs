@@ -81,7 +81,9 @@ pub async fn serve(
     deploy(store.as_ref(), &pipeline_version).await?;
     let app = AppState {
         store: store.clone(),
+        jobs: store.clone(),
         calls: store.clone(),
+        settings: settings.clone(),
         pipeline_version: pipeline_version.clone(),
         started_at: Timestamp::now(),
     };

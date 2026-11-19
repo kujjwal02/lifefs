@@ -48,6 +48,22 @@ When a note is written or its summary fails, the app posts a macOS notification.
 the popover with that note's row marked. Clicks route only from the signed app bundle; a
 `cargo tauri dev` run shows the notification without click routing.
 
+## Dev inspector
+
+The inspector opens from the popover footer, an Option-click on the icon or ⌥⌘I. It reads the
+server API only: calls and their transitions, jobs with state, tries and failure kind, and a live
+stream. The stream polls every 2 s, because the server has no push channel and a transition list
+is fetched again only when its row changes.
+
+| Button | What it does |
+|---|---|
+| Retry job | Sends `POST /jobs/{job_id}/retry`, the same `ManualRetry` event as `lifefs retry`. Only a failed job takes it |
+| Copy journey | Puts `lifefs debug journey` text for the call on the clipboard |
+| Dump bundle | Writes `state.json` (ids, states, transitions, error kinds) and `desktop.log` to `bundles/<UTC time>/` in the data folder, then opens it |
+
+A notification for a failed job opens the inspector on that job. Extraction failures keep the
+summary alert, which opens the popover. The bundle holds no titles and no caption text.
+
 ## Updates
 
 A release build checks for an update every hour and downloads it. It installs at quit, or from

@@ -111,6 +111,87 @@ impl SourceConnectionView {
     }
 }
 
+/// The tray's one-word state of a source, the worst of its connections.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ConnectionName {
+    NeedsAuth,
+    Degraded,
+    Paused,
+    Healthy,
+}
+
+impl ConnectionName {
+    fn of(status: ConnectionStatus) -> Self {
+        match status {
+            ConnectionStatus::NeedsAuth { .. } => Self::NeedsAuth,
+            ConnectionStatus::Degraded { .. } => Self::Degraded,
+            ConnectionStatus::Paused { .. } => Self::Paused,
+            ConnectionStatus::Healthy { .. } => Self::Healthy,
+        }
+    }
+
+    /// Higher is worse, so one broken account shows for its source.
+    const fn severity(self) -> u8 {
+        match self {
+            Self::NeedsAuth => 3,
+            Self::Degraded => 2,
+            Self::Paused => 1,
+            Self::Healthy => 0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct SourceHealthView {
+    #[schema(schema_with = source_kind_schema)]
+    pub source: SourceKind,
+    pub connection: ConnectionName,
+    /// The newest finished pull across the source's accounts.
+    pub last_synced_at: Option<Timestamp>,
+}
+
+fn source_health(connections: &[(ConnectionKey, StoredConnection)]) -> Vec<SourceHealthView> {
+    let mut sources: Vec<SourceHealthView> = Vec::new();
+    for (key, stored) in connections {
+        let connection = ConnectionName::of(ConnectionStatus::from(stored.state));
+        match sources.iter_mut().find(|view| view.source == key.kind) {
+            Some(view) => {
+                if connection.severity() > view.connection.severity() {
+                    view.connection = connection;
+                }
+                view.last_synced_at = view.last_synced_at.max(stored.last_success_at);
+            }
+            None => sources.push(SourceHealthView {
+                source: key.kind,
+                connection,
+                last_synced_at: stored.last_success_at,
+            }),
+        }
+    }
+    sources
+}
+
+/// One row per source kind for the tray's Sources list.
+#[utoipa::path(
+    get,
+    path = "/sources/health",
+    tag = "sources",
+    security(("bearer" = [])),
+    responses(
+        (status = 200, description = "By source", body = Vec<SourceHealthView>),
+        (status = 401, description = "No token, or an unknown one", body = ApiError),
+        (status = 403, description = "The token's scopes do not open this route", body = ApiError),
+        (status = 503, description = "The database cannot be reached", body = ApiError),
+    )
+)]
+pub async fn sources_health(
+    State(app): State<AppState>,
+) -> Result<Json<Vec<SourceHealthView>>, ApiError> {
+    let connections = app.calls.source_connections().await.map_err(call_failure)?;
+    Ok(Json(source_health(&connections)))
+}
+
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Path)]
 pub struct SourcePath {

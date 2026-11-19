@@ -96,7 +96,7 @@ fn on_icon_event(app: &AppHandle, event: &TrayIconEvent) {
     } = event
     {
         if is_option_held() {
-            windows::open_inspector(app);
+            windows::open_inspector(app, None);
         } else {
             windows::toggle_tray(app);
         }
@@ -121,7 +121,7 @@ fn on_menu_event(app: &AppHandle, event: MenuEvent) {
             tauri::async_runtime::spawn(async move { toggle_pause(&app).await });
         }
         item::SETTINGS => windows::open_settings(app, SettingsPane::General),
-        item::INSPECTOR => windows::open_inspector(app),
+        item::INSPECTOR => windows::open_inspector(app, None),
         item::INSTALL_UPDATE => updater::install_from_menu(app),
         item::QUIT => app.exit(0),
         _ => {}

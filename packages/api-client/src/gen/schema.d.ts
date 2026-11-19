@@ -4,6 +4,23 @@
  */
 
 export interface paths {
+    "/agents/health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Runs one tiny model call through the summary runner. It takes a few seconds. */
+        get: operations["agents_health"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/calls/live": {
         parameters: {
             query?: never;
@@ -75,6 +92,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/debug/journey/{subject}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A call's meetings, its observations per source and each job with its transitions. */
+        get: operations["journey"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -84,6 +118,57 @@ export interface paths {
         };
         /** Health of the server and its database. Any valid token opens it. */
         get: operations["health"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Jobs with their state, attempts and failure kind, the most recently changed first. */
+        get: operations["list_jobs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/jobs/{job_id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Moves a failed job to queued through the same `ManualRetry` event as `lifefs retry`. */
+        post: operations["retry_job"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/jobs/{job_id}/transitions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every transition of one job, oldest first. */
+        get: operations["job_transitions"];
         put?: never;
         post?: never;
         delete?: never;
@@ -126,6 +211,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/settings/notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The notes folder and file name pattern. */
+        get: operations["get_notes"];
+        /** Points new notes at another folder. Notes already written stay where they are. */
+        put: operations["put_notes"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/sources": {
         parameters: {
             query?: never;
@@ -135,6 +238,23 @@ export interface paths {
         };
         /** Every source connection, by source kind and account. */
         get: operations["source_connections"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sources/health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One row per source kind for the tray's Sources list. */
+        get: operations["sources_health"];
         put?: never;
         post?: never;
         delete?: never;
@@ -168,6 +288,14 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        AgentHealthView: {
+            /** Format: date-time */
+            checked_at: string;
+            runner: string;
+            status: components["schemas"]["AgentStatus"];
+        };
+        /** @enum {string} */
+        AgentStatus: "ready" | "signed_out" | "missing" | "failing";
         /** @description Why a request failed. Messages are short, hold no secrets and no observation content. */
         ApiError: {
             code: components["schemas"]["ErrorCode"];
@@ -243,6 +371,11 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
         };
+        /**
+         * @description The tray's one-word state of a source, the worst of its connections.
+         * @enum {string}
+         */
+        ConnectionName: "needs_auth" | "degraded" | "paused" | "healthy";
         /** @description Core's `SourceConnection`, tagged by `state`. `since` is when the state began. */
         ConnectionStatus: {
             problem: components["schemas"]["AuthProblemView"];
@@ -286,11 +419,94 @@ export interface components {
             /** @description The server's crate version. */
             version: string;
         };
+        JobRetryView: {
+            job: components["schemas"]["JobView"];
+            /** @enum {string} */
+            was: "queued" | "leased" | "waiting_retry" | "succeeded" | "failed" | "cancelled";
+        };
+        JobTransitionView: {
+            /** Format: date-time */
+            at: string;
+            /** @enum {string} */
+            cause: "lease_taken" | "lease_renewed" | "lease_expired" | "step_succeeded" | "step_failed" | "retry_due" | "input_revised" | "pipeline_deployed" | "user_acted" | "manual_retry" | "cancel_requested";
+            /** @enum {string} */
+            from: "queued" | "leased" | "waiting_retry" | "succeeded" | "failed" | "cancelled";
+            /** @enum {string} */
+            to: "queued" | "leased" | "waiting_retry" | "succeeded" | "failed" | "cancelled";
+        };
+        JobView: {
+            /**
+             * Format: int32
+             * @description Runs started and failed so far: every retry counter added up.
+             */
+            attempts: number;
+            /**
+             * Format: date-time
+             * @description When a waiting job runs again, UTC.
+             */
+            due_at?: string | null;
+            /** @enum {string} */
+            failure_kind?: "transient" | "needs_user" | "needs_code_fix";
+            /** Format: int64 */
+            id: number;
+            /** Format: int64 */
+            input_revision: number;
+            /** @enum {string} */
+            kind: "transcribe" | "match_calendar" | "extract" | "render_note";
+            /** Format: uuid */
+            meeting_id: string;
+            /** @enum {string} */
+            state: "queued" | "leased" | "waiting_retry" | "succeeded" | "failed" | "cancelled";
+            /** Format: date-time */
+            updated_at: string;
+        };
+        JourneyJobView: {
+            job: components["schemas"]["JobView"];
+            transitions: components["schemas"]["JobTransitionView"][];
+        };
+        JourneyMeetingView: {
+            /** Format: uuid */
+            id: string;
+            /** Format: int64 */
+            input_revision: number;
+            /** Format: date-time */
+            started_at: string;
+        };
+        JourneySourceView: {
+            /** Format: date-time */
+            first_observed_at: string;
+            /** Format: date-time */
+            first_received_at: string;
+            /** Format: date-time */
+            last_observed_at: string;
+            /** Format: date-time */
+            last_received_at: string;
+            /** Format: int64 */
+            line_count: number;
+            /** @enum {string} */
+            source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy";
+        };
+        JourneyView: {
+            call_id: string;
+            jobs: components["schemas"]["JourneyJobView"][];
+            meetings: components["schemas"]["JourneyMeetingView"][];
+            observed: components["schemas"]["JourneySourceView"][];
+        };
         /**
          * @description How far a call's note got: open, or one of the tray's five note states.
          * @enum {string}
          */
         NoteState: "call_open" | "writing_note" | "note_ready" | "too_short" | "summary_failed" | "note_failed";
+        NotesFolderChange: {
+            /** @description An absolute path on the server. */
+            folder: string;
+        };
+        NotesSettingsView: {
+            /** @description The file name pattern. */
+            file_name: string;
+            /** @description The absolute folder notes go into; the default when none is set. */
+            folder: string;
+        };
         ObservationReceipt: {
             /** Format: uuid */
             observation_id: string;
@@ -319,11 +535,19 @@ export interface components {
         RecentCallView: {
             call: components["schemas"]["CallView"];
             /**
+             * Format: int64
+             * @description The job the tray's Retry sends to `POST /jobs/{id}/retry`, when the note state is
+             *     `summary_failed` or `note_failed`.
+             */
+            failed_job_id?: number | null;
+            /**
              * Format: uuid
              * @description The meeting made when the call first ended.
              */
             meeting_id?: string | null;
             note: components["schemas"]["NoteState"];
+            /** @description The note file, when one exists. */
+            note_path?: string | null;
         };
         SearchHitView: {
             /** @description Matches in `snippet` as `[start, end)` Unicode scalar offsets. */
@@ -374,6 +598,16 @@ export interface components {
             source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy";
             status: components["schemas"]["ConnectionStatus"];
         };
+        SourceHealthView: {
+            connection: components["schemas"]["ConnectionName"];
+            /**
+             * Format: date-time
+             * @description The newest finished pull across the source's accounts.
+             */
+            last_synced_at?: string | null;
+            /** @enum {string} */
+            source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy";
+        };
         /** @enum {string} */
         WriteOutcome: "inserted" | "unchanged" | "conflict";
     };
@@ -385,6 +619,53 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    agents_health: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The runner's state */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentHealthView"];
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token has no read scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description llm.model is not a known model */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     live_calls: {
         parameters: {
             query?: never;
@@ -634,6 +915,74 @@ export interface operations {
             };
         };
     };
+    journey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A meeting id (uuid) or a call id. */
+                subject: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The journey */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JourneyView"];
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token has no read scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The meeting id is unknown */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The subject is empty or has control characters */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The database cannot be reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     health: {
         parameters: {
             query?: never;
@@ -654,6 +1003,199 @@ export interface operations {
             };
             /** @description No token, or an unknown one */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The database cannot be reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    list_jobs: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Only jobs in this state: `queued`, `leased`, `waiting_retry`, `succeeded`, `failed` or
+                 *     `cancelled`.
+                 */
+                state?: string;
+                /** @description Only jobs of this step: `transcribe`, `match_calendar`, `extract` or `render_note`. */
+                kind?: string;
+                /** @description Most jobs, 1 to 1000. Default 200. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Jobs */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobView"][];
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token has no read scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description A parameter is invalid */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The database cannot be reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    retry_job: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The job's number. */
+                job_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The job after the retry */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobRetryView"];
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token has no device scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No job has this id */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The job has not failed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The database cannot be reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    job_transitions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The job's number. */
+                job_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Transitions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobTransitionView"][];
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token has no read scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No job has this id */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -815,6 +1357,104 @@ export interface operations {
             };
         };
     };
+    get_notes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The notes settings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotesSettingsView"];
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token has no read scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    put_notes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotesFolderChange"];
+            };
+        };
+        responses: {
+            /** @description The notes settings after the change */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotesSettingsView"];
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token has no device scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The settings changed while saving */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The folder is not an absolute path */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     source_connections: {
         parameters: {
             query?: never;
@@ -831,6 +1471,53 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SourceConnectionView"][];
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token's scopes do not open this route */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The database cannot be reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    sources_health: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description By source */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceHealthView"][];
                 };
             };
             /** @description No token, or an unknown one */

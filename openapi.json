@@ -10,6 +10,60 @@
     "version": "0.0.0"
   },
   "paths": {
+    "/agents/health": {
+      "get": {
+        "tags": ["settings"],
+        "summary": "Runs one tiny model call through the summary runner. It takes a few seconds.",
+        "operationId": "agents_health",
+        "responses": {
+          "200": {
+            "description": "The runner's state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentHealthView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token has no read scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "llm.model is not a known model",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/calls/live": {
       "get": {
         "tags": ["calls"],
@@ -330,6 +384,91 @@
         ]
       }
     },
+    "/debug/journey/{subject}": {
+      "get": {
+        "tags": ["debug"],
+        "summary": "A call's meetings, its observations per source and each job with its transitions.",
+        "operationId": "journey",
+        "parameters": [
+          {
+            "name": "subject",
+            "in": "path",
+            "description": "A meeting id (uuid) or a call id.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The journey",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JourneyView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token has no read scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The meeting id is unknown",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The subject is empty or has control characters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/health": {
       "get": {
         "tags": ["health"],
@@ -348,6 +487,269 @@
           },
           "401": {
             "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/jobs": {
+      "get": {
+        "tags": ["jobs"],
+        "summary": "Jobs with their state, attempts and failure kind, the most recently changed first.",
+        "operationId": "list_jobs",
+        "parameters": [
+          {
+            "name": "state",
+            "in": "query",
+            "description": "Only jobs in this state: `queued`, `leased`, `waiting_retry`, `succeeded`, `failed` or\n`cancelled`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "description": "Only jobs of this step: `transcribe`, `match_calendar`, `extract` or `render_note`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Most jobs, 1 to 1000. Default 200.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Jobs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/JobView"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token has no read scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A parameter is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/jobs/{job_id}/retry": {
+      "post": {
+        "tags": ["jobs"],
+        "summary": "Moves a failed job to queued through the same `ManualRetry` event as `lifefs retry`.",
+        "operationId": "retry_job",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "description": "The job's number.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The job after the retry",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobRetryView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token has no device scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No job has this id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The job has not failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/jobs/{job_id}/transitions": {
+      "get": {
+        "tags": ["jobs"],
+        "summary": "Every transition of one job, oldest first.",
+        "operationId": "job_transitions",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "description": "The job's number.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Transitions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/JobTransitionView"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token has no read scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No job has this id",
             "content": {
               "application/json": {
                 "schema": {
@@ -574,6 +976,122 @@
         ]
       }
     },
+    "/settings/notes": {
+      "get": {
+        "tags": ["settings"],
+        "summary": "The notes folder and file name pattern.",
+        "operationId": "get_notes",
+        "responses": {
+          "200": {
+            "description": "The notes settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotesSettingsView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token has no read scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": ["settings"],
+        "summary": "Points new notes at another folder. Notes already written stay where they are.",
+        "operationId": "put_notes",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotesFolderChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The notes settings after the change",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotesSettingsView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token has no device scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The settings changed while saving",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The folder is not an absolute path",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/sources": {
       "get": {
         "tags": ["sources"],
@@ -588,6 +1106,63 @@
                   "type": "array",
                   "items": {
                     "$ref": "#/components/schemas/SourceConnectionView"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token's scopes do not open this route",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/sources/health": {
+      "get": {
+        "tags": ["sources"],
+        "summary": "One row per source kind for the tray's Sources list.",
+        "operationId": "sources_health",
+        "responses": {
+          "200": {
+            "description": "By source",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SourceHealthView"
                   }
                 }
               }
@@ -795,6 +1370,26 @@
   },
   "components": {
     "schemas": {
+      "AgentHealthView": {
+        "type": "object",
+        "required": ["runner", "status", "checked_at"],
+        "properties": {
+          "checked_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "runner": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/AgentStatus"
+          }
+        }
+      },
+      "AgentStatus": {
+        "type": "string",
+        "enum": ["ready", "signed_out", "missing", "failing"]
+      },
       "ApiError": {
         "type": "object",
         "description": "Why a request failed. Messages are short, hold no secrets and no observation content.",
@@ -975,6 +1570,11 @@
           }
         }
       },
+      "ConnectionName": {
+        "type": "string",
+        "description": "The tray's one-word state of a source, the worst of its connections.",
+        "enum": ["needs_auth", "degraded", "paused", "healthy"]
+      },
       "ConnectionStatus": {
         "oneOf": [
           {
@@ -1085,6 +1685,204 @@
           }
         }
       },
+      "JobRetryView": {
+        "type": "object",
+        "required": ["job", "was"],
+        "properties": {
+          "job": {
+            "$ref": "#/components/schemas/JobView"
+          },
+          "was": {
+            "type": "string",
+            "enum": ["queued", "leased", "waiting_retry", "succeeded", "failed", "cancelled"]
+          }
+        }
+      },
+      "JobTransitionView": {
+        "type": "object",
+        "required": ["at", "from", "to", "cause"],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "cause": {
+            "type": "string",
+            "enum": [
+              "lease_taken",
+              "lease_renewed",
+              "lease_expired",
+              "step_succeeded",
+              "step_failed",
+              "retry_due",
+              "input_revised",
+              "pipeline_deployed",
+              "user_acted",
+              "manual_retry",
+              "cancel_requested"
+            ]
+          },
+          "from": {
+            "type": "string",
+            "enum": ["queued", "leased", "waiting_retry", "succeeded", "failed", "cancelled"]
+          },
+          "to": {
+            "type": "string",
+            "enum": ["queued", "leased", "waiting_retry", "succeeded", "failed", "cancelled"]
+          }
+        }
+      },
+      "JobView": {
+        "type": "object",
+        "required": [
+          "id",
+          "meeting_id",
+          "kind",
+          "state",
+          "attempts",
+          "input_revision",
+          "updated_at"
+        ],
+        "properties": {
+          "attempts": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Runs started and failed so far: every retry counter added up.",
+            "minimum": 0
+          },
+          "due_at": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "When a waiting job runs again, UTC."
+          },
+          "failure_kind": {
+            "type": "string",
+            "enum": ["transient", "needs_user", "needs_code_fix"]
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "input_revision": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["transcribe", "match_calendar", "extract", "render_note"]
+          },
+          "meeting_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "type": "string",
+            "enum": ["queued", "leased", "waiting_retry", "succeeded", "failed", "cancelled"]
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "JourneyJobView": {
+        "type": "object",
+        "required": ["job", "transitions"],
+        "properties": {
+          "job": {
+            "$ref": "#/components/schemas/JobView"
+          },
+          "transitions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/JobTransitionView"
+            }
+          }
+        }
+      },
+      "JourneyMeetingView": {
+        "type": "object",
+        "required": ["id", "started_at", "input_revision"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "input_revision": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "JourneySourceView": {
+        "type": "object",
+        "required": [
+          "source",
+          "line_count",
+          "first_observed_at",
+          "last_observed_at",
+          "first_received_at",
+          "last_received_at"
+        ],
+        "properties": {
+          "first_observed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "first_received_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_observed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_received_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "line_count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "source": {
+            "type": "string",
+            "enum": ["meet", "slack-huddle", "google-calendar", "mc-legacy"]
+          }
+        }
+      },
+      "JourneyView": {
+        "type": "object",
+        "required": ["call_id", "meetings", "observed", "jobs"],
+        "properties": {
+          "call_id": {
+            "type": "string"
+          },
+          "jobs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/JourneyJobView"
+            }
+          },
+          "meetings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/JourneyMeetingView"
+            }
+          },
+          "observed": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/JourneySourceView"
+            }
+          }
+        }
+      },
       "NoteState": {
         "type": "string",
         "description": "How far a call's note got: open, or one of the tray's five note states.",
@@ -1096,6 +1894,31 @@
           "summary_failed",
           "note_failed"
         ]
+      },
+      "NotesFolderChange": {
+        "type": "object",
+        "required": ["folder"],
+        "properties": {
+          "folder": {
+            "type": "string",
+            "description": "An absolute path on the server."
+          }
+        },
+        "additionalProperties": false
+      },
+      "NotesSettingsView": {
+        "type": "object",
+        "required": ["folder", "file_name"],
+        "properties": {
+          "file_name": {
+            "type": "string",
+            "description": "The file name pattern."
+          },
+          "folder": {
+            "type": "string",
+            "description": "The absolute folder notes go into; the default when none is set."
+          }
+        }
       },
       "ObservationReceipt": {
         "type": "object",
@@ -1143,6 +1966,11 @@
           "call": {
             "$ref": "#/components/schemas/CallView"
           },
+          "failed_job_id": {
+            "type": ["integer", "null"],
+            "format": "int64",
+            "description": "The job the tray's Retry sends to `POST /jobs/{id}/retry`, when the note state is\n`summary_failed` or `note_failed`."
+          },
           "meeting_id": {
             "type": ["string", "null"],
             "format": "uuid",
@@ -1150,6 +1978,10 @@
           },
           "note": {
             "$ref": "#/components/schemas/NoteState"
+          },
+          "note_path": {
+            "type": ["string", "null"],
+            "description": "The note file, when one exists."
           }
         }
       },
@@ -1276,6 +2108,24 @@
           },
           "status": {
             "$ref": "#/components/schemas/ConnectionStatus"
+          }
+        }
+      },
+      "SourceHealthView": {
+        "type": "object",
+        "required": ["source", "connection"],
+        "properties": {
+          "connection": {
+            "$ref": "#/components/schemas/ConnectionName"
+          },
+          "last_synced_at": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "The newest finished pull across the source's accounts."
+          },
+          "source": {
+            "type": "string",
+            "enum": ["meet", "slack-huddle", "google-calendar", "mc-legacy"]
           }
         }
       },

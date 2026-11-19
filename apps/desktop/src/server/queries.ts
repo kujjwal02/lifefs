@@ -14,7 +14,7 @@ import { relayStopToTab } from "./stop-relay";
 
 export const ServerApiContext = createContext<ServerApi | null>(null);
 
-function useServerApi(): ServerApi {
+export function useServerApi(): ServerApi {
   const api = useContext(ServerApiContext);
   if (api === null) throw new Error("ServerApiContext: wrap the window in its provider");
   return api;
@@ -107,7 +107,8 @@ export function useRetryJob() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (jobId: string) => api.retryJob({ jobId }),
-    onSettled: () => refresh(client, keys.recentNotes),
+    // The inspector's job and event queries start with "jobs".
+    onSettled: () => Promise.all([refresh(client, keys.recentNotes), refresh(client, ["jobs"])]),
   });
 }
 

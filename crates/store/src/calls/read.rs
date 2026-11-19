@@ -26,6 +26,10 @@ pub struct RecentCall {
     /// `None` until the call first ends.
     pub meeting: Option<MeetingId>,
     pub note: NoteProgress,
+    /// The note file, once one was written.
+    pub note_path: Option<String>,
+    /// The newest failed job of the meeting, for a failed note state.
+    pub failed_job_id: Option<i64>,
 }
 
 struct RecordRow {
@@ -139,6 +143,8 @@ pub(super) async fn recent(
 pub(super) fn with_notes(
     calls: Vec<(CallRecord, Option<MeetingId>)>,
     notes: &[(MeetingId, NoteState, Option<Timestamp>)],
+    files: &[(MeetingId, String)],
+    failed_jobs: &[(MeetingId, i64)],
 ) -> Vec<RecentCall> {
     calls
         .into_iter()
@@ -154,10 +160,33 @@ pub(super) fn with_notes(
                 Some(state) if !is_open => NoteProgress::Note(state),
                 Some(_) | None => NoteProgress::CallOpen,
             };
+            let of_meeting = |meeting: Option<MeetingId>| meeting.filter(|_| !is_open);
+            let note_path = of_meeting(meeting).and_then(|meeting| {
+                files
+                    .iter()
+                    .find(|(filed, _)| *filed == meeting)
+                    .map(|(_, path)| path.clone())
+            });
+            let failed_job_id = match note {
+                NoteProgress::Note(NoteState::SummaryFailed | NoteState::NoteFailed) => {
+                    of_meeting(meeting).and_then(|meeting| {
+                        failed_jobs
+                            .iter()
+                            .find(|(failed, _)| *failed == meeting)
+                            .map(|(_, job)| *job)
+                    })
+                }
+                NoteProgress::CallOpen
+                | NoteProgress::Note(
+                    NoteState::NoteReady | NoteState::WritingNote | NoteState::TooShort,
+                ) => None,
+            };
             RecentCall {
                 record,
                 meeting,
                 note,
+                note_path,
+                failed_job_id,
             }
         })
         .collect()
