@@ -16,6 +16,7 @@ use tokio::process::Command;
 use url::Url;
 
 use crate::narrate::say;
+use crate::run_name::{self, RUN_PREFIX};
 use crate::wait;
 
 /// Overrides the admin URL of the shared Postgres.
@@ -29,7 +30,7 @@ const START_LIMIT: Duration = Duration::from_secs(120);
 const DOCKER_LIMIT: Duration = Duration::from_secs(60);
 /// A run database older than this belongs to a run that was killed before it could drop it.
 const ABANDONED_AFTER_S: i64 = 6 * 3600;
-const RUN_PREFIX: &str = "lifefs_run_";
+
 const TEMPLATE_PREFIX: &str = "lifefs_tmpl_";
 
 pub struct SharedPostgres {
@@ -80,18 +81,13 @@ impl SharedPostgres {
         })
     }
 
-    /// Creates `lifefs_run_<worktree>_<unix s>_<pid>` from this worktree's migrated template.
+    /// Creates a run database (see [`run_name`]) from this worktree's migrated template.
     ///
     /// # Errors
     /// A migration failed, or Postgres refused a statement.
     pub async fn fresh_database(&self) -> anyhow::Result<RunDatabase> {
         let template = self.migrated_template().await?;
-        let name = format!(
-            "{RUN_PREFIX}{}_{}_{}",
-            self.worktree,
-            Timestamp::now().as_second(),
-            std::process::id()
-        );
+        let name = run_name::fresh(&self.worktree);
         self.database_statement(format!(
             "CREATE DATABASE \"{name}\" TEMPLATE \"{template}\""
         ))
@@ -126,10 +122,7 @@ impl SharedPostgres {
         let now_s = Timestamp::now().as_second();
         let mut dropped = 0;
         for name in names {
-            let created_s = name
-                .strip_prefix(&prefix)
-                .and_then(|rest| rest.split('_').next())
-                .and_then(|seconds| seconds.parse::<i64>().ok());
+            let created_s = run_name::created_s(&name, &self.worktree);
             if created_s.is_some_and(|created_s| now_s - created_s > ABANDONED_AFTER_S) {
                 self.drop_named(&name).await?;
                 dropped += 1;
@@ -159,12 +152,13 @@ impl SharedPostgres {
             let key = if let Some(rest) = name.strip_prefix(TEMPLATE_PREFIX) {
                 Some(rest)
             } else {
-                // `<key>_<unix s>_<pid>`: the key has underscores, so cut from the right.
-                name.strip_prefix(RUN_PREFIX)
-                    .and_then(|rest| rest.rsplitn(3, '_').nth(2))
+                run_name::key_of(&name)
             };
             let is_departed = key.is_some_and(|key| !live_keys.iter().any(|live| live == key));
-            if is_departed && !is_run_of_live_process(&name) && self.drop_if_unused(&name).await? {
+            if is_departed
+                && !run_name::is_of_live_process(&name)
+                && self.drop_if_unused(&name).await?
+            {
                 dropped += 1;
             }
         }
@@ -282,25 +276,6 @@ fn is_in_use(error: &anyhow::Error) -> bool {
     code.and_then(|error| error.as_database_error())
         .and_then(sqlx::error::DatabaseError::code)
         .is_some_and(|code| code == "55006")
-}
-
-/// Whether `name` is a run database (`<prefix><key>_<unix s>_<pid>`) whose process still runs on
-/// this machine. The Postgres container and every kit run share one machine, so the pid means the
-/// same process to both. A process owned by another user answers "not permitted", which also
-/// means it lives.
-fn is_run_of_live_process(name: &str) -> bool {
-    let Some(pid) = name
-        .strip_prefix(RUN_PREFIX)
-        .and_then(|rest| rest.rsplit('_').next())
-        .and_then(|pid| pid.parse::<i32>().ok())
-        .and_then(rustix::process::Pid::from_raw)
-    else {
-        return false;
-    };
-    !matches!(
-        rustix::process::test_kill_process(pid),
-        Err(rustix::io::Errno::SRCH)
-    )
 }
 
 /// A database-name key for one worktree folder: its name, cut to fit Postgres's 63-byte

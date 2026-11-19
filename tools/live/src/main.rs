@@ -14,6 +14,7 @@ mod link;
 mod live;
 mod narrate;
 mod postgres;
+mod run_name;
 mod scenarios;
 mod server;
 mod wait;
