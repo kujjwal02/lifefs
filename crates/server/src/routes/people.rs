@@ -35,6 +35,8 @@ pub struct PersonView {
     pub id: Uuid,
     pub display_name: String,
     pub voice: VoiceView,
+    /// Calls in which a speaker is confirmed or auto-labelled as this person.
+    pub meeting_count: u32,
 }
 
 impl From<&Person> for PersonView {
@@ -42,6 +44,7 @@ impl From<&Person> for PersonView {
         Self {
             id: person.id.0,
             display_name: person.display_name.clone(),
+            meeting_count: person.meeting_count,
             voice: match person.voice {
                 VoiceEnrollment::NotEnrolled => VoiceView::NotEnrolled,
                 VoiceEnrollment::Enrolled { samples } => VoiceView::Enrolled { samples },
@@ -231,6 +234,24 @@ async fn call_of(app: &AppState, meeting_id: Uuid) -> Result<Uuid, ApiError> {
         .ok_or_else(|| ApiError::new(ErrorCode::NotFound, "No meeting with a call has this id."))
 }
 
+/// The merged transcript prints speaker names, so a changed speaker queues the meeting's
+/// transcribe step again. The speaker change is already stored when this fails; the same
+/// request sent again queues the step.
+async fn rerun_transcript(app: &AppState, call_id: Uuid) -> Result<(), ApiError> {
+    lifefs_store::call_audio::rerun_transcript_of_call(
+        &app.speaker_store,
+        CallId::from_uuid(call_id),
+    )
+    .await
+    .map(|_rerun| ())
+    .map_err(|_| {
+        ApiError::new(
+            ErrorCode::Unavailable,
+            "The speaker is saved, but the transcript could not be queued. Send the request again.",
+        )
+    })
+}
+
 async fn speaker_views(app: &AppState, call_id: Uuid) -> Result<Vec<SpeakerView>, ApiError> {
     let speakers = list_speakers(app.speaker_store.pool(), call_id)
         .await
@@ -348,6 +369,7 @@ pub async fn assign_meeting_speaker(
     )
     .await
     .map_err(speakers_failure)?;
+    rerun_transcript(&app, call_id).await?;
     Ok(Json(speaker_views(&app, call_id).await?))
 }
 
@@ -390,6 +412,7 @@ pub async fn merge_meeting_speakers(
     )
     .await
     .map_err(speakers_failure)?;
+    rerun_transcript(&app, call_id).await?;
     Ok(Json(speaker_views(&app, call_id).await?))
 }
 

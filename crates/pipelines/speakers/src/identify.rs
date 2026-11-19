@@ -38,7 +38,12 @@ pub enum Identification {
 /// Decides from the nearest people, one entry per person in any order.
 #[must_use]
 pub fn decide(matches: &[VoiceMatch]) -> Identification {
-    let mut ranked: Vec<&VoiceMatch> = matches.iter().collect();
+    // A NaN similarity (a stored vector with no direction) passes every `<` test below, so it
+    // is no candidate at all.
+    let mut ranked: Vec<&VoiceMatch> = matches
+        .iter()
+        .filter(|voice_match| voice_match.similarity.is_finite())
+        .collect();
     ranked.sort_by(|a, b| b.similarity.total_cmp(&a.similarity));
     let Some(best) = ranked.first() else {
         return Identification::NoMatch;
@@ -77,6 +82,7 @@ pub async fn identify_call(
         let best_similarity = matches
             .iter()
             .map(|voice_match| voice_match.similarity)
+            .filter(|similarity| similarity.is_finite())
             .fold(-1.0, f32::max);
         candidates.push((best_similarity, voice.speaker, decide(&matches)));
     }

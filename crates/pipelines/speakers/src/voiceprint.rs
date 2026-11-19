@@ -118,6 +118,9 @@ pub async fn nearest(
 
 /// The vector as pgvector's text form. The length is checked here so a wrong vector fails with
 /// its length, not with a database error that could quote the numbers.
+/// Below this length a vector has no usable direction.
+const MIN_VECTOR_NORM: f64 = f64::EPSILON;
+
 fn vector_text(voice: &VoiceEmbedding) -> Result<String, SpeakersError> {
     if voice.vector.len() != VOICE_EMBEDDING_DIMS {
         return Err(SpeakersError::WrongVectorLength {
@@ -128,6 +131,19 @@ fn vector_text(voice: &VoiceEmbedding) -> Result<String, SpeakersError> {
         return Err(SpeakersError::Invalid {
             field: "voice.vector",
             reason: "every number must be finite",
+        });
+    }
+    // Cosine distance to a vector with no direction is NaN. Same rule as mrec `voice.rs`.
+    let norm = voice
+        .vector
+        .iter()
+        .map(|number| f64::from(*number).powi(2))
+        .sum::<f64>()
+        .sqrt();
+    if norm <= MIN_VECTOR_NORM {
+        return Err(SpeakersError::Invalid {
+            field: "voice.vector",
+            reason: "must not be a zero vector",
         });
     }
     let numbers: Vec<String> = voice.vector.iter().map(f32::to_string).collect();
