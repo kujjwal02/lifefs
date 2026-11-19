@@ -1,5 +1,5 @@
 import { Button, Kbd, Tooltip } from "@lifefs/ui";
-import { IconFolder, IconListDetails, IconSettings } from "@tabler/icons-react";
+import { IconFolder, IconLayoutSidebar, IconListDetails, IconSettings } from "@tabler/icons-react";
 import { useMutation } from "@tanstack/react-query";
 import { isTauri } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
@@ -62,6 +62,15 @@ function TrayFooter() {
   });
   return (
     <footer className="flex flex-col gap-1.5 px-3 py-2.5">
+      <Button
+        variant="ghost"
+        size="sm"
+        className="bg-tint"
+        onClick={() => void commands.openMain({ view: "today" })}
+      >
+        <IconLayoutSidebar aria-hidden />
+        Open lifefs
+      </Button>
       <div className="grid grid-cols-3 gap-2">
         <Button
           variant="ghost"
