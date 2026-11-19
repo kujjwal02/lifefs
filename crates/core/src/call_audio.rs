@@ -154,9 +154,12 @@ impl CallAudioLine {
         }
     }
 
-    /// The observation's `external_id`: `<call_key>:<kind>:<stem or ->:<n>`. `n` is the window
-    /// number of a transcript window and the `at` time in UTC milliseconds of every other line,
-    /// so a line written twice has one id and two captures of one call have two.
+    /// The observation's `external_id`: `<call_key>:<kind>:<stem or ->:<n>`. `n` is a time in
+    /// UTC milliseconds: `window_started_at` of a transcript window and `at` of every other
+    /// line. A Meet code names every call of a recurring meeting, so a window number would give
+    /// two calls one id. A line written twice has one id only when its time is the same both
+    /// times: the writer of `TranscriptsComplete` sets `at` to the end of the capture's last
+    /// sample, never to the time of writing.
     #[must_use]
     pub fn external_id(&self) -> String {
         match self {
@@ -169,12 +172,14 @@ impl CallAudioLine {
             Self::TranscriptWindow {
                 call_key,
                 stem,
-                window,
+                window_started_at,
                 ..
-            } => format!("{call_key}:transcript_window:{stem}:{window}"),
-            Self::TranscriptsComplete { call_key, .. } => {
-                // One per call: a job that runs again after a kill must not write a second.
-                format!("{call_key}:transcripts_complete:-:0")
+            } => format!(
+                "{call_key}:transcript_window:{stem}:{}",
+                window_started_at.as_millisecond()
+            ),
+            Self::TranscriptsComplete { call_key, at } => {
+                format!("{call_key}:transcripts_complete:-:{}", at.as_millisecond())
             }
         }
     }
