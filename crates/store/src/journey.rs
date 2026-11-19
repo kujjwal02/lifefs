@@ -9,7 +9,7 @@ use uuid::Uuid;
 use crate::jobs::{JobSummary, JobTransition, select_jobs, summary};
 use crate::{Error, Result, Store, clock};
 
-/// What to trace: a meeting, or a call by its stream key (the log stem).
+/// What to trace: a meeting or a call, by uuid, or a call by its stream key (the log stem).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum JourneySubject {
     Meeting(MeetingId),
@@ -80,7 +80,20 @@ impl Store {
     /// Returns [`Error::MeetingNotFound`] for an unknown meeting, or a stored-value error.
     pub async fn journey(&self, subject: &JourneySubject) -> Result<Journey> {
         let stream_key = match subject {
-            JourneySubject::Meeting(id) => self.meeting(*id).await?.stream_key,
+            JourneySubject::Meeting(id) => match self.meeting(*id).await {
+                Ok(meeting) => meeting.stream_key,
+                // A call id is a uuid too, and a meeting's `stream_key` holds it.
+                Err(Error::MeetingNotFound(_)) => {
+                    let call = lifefs_core::CallId::from_uuid(id.as_uuid());
+                    match self.call_transitions(call).await {
+                        Ok(_) => {}
+                        Err(Error::CallNotFound(_)) => return Err(Error::MeetingNotFound(*id)),
+                        Err(other) => return Err(other),
+                    }
+                    id.as_uuid().to_string()
+                }
+                Err(other) => return Err(other),
+            },
             JourneySubject::Call(stream_key) => stream_key.clone(),
         };
         let meetings = sqlx::query_as!(
