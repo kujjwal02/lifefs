@@ -98,6 +98,7 @@ impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
         }
         if let Some(huddle) = &mut self.huddle {
             huddle.read_captions(settings.is_recording_stopped);
+            huddle.tracker.beat(Moment::now());
         }
         self.send_lines();
         if self

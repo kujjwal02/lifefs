@@ -93,6 +93,7 @@ fn huddle_intake(observation: &NewObservation) -> CallIntake {
         | HuddleLine::CaptionsTabPressed { .. } => CallLine::Heard(CallSignal::Health),
         HuddleLine::RecordingStopped { .. } => CallLine::PauseRequested,
         HuddleLine::RecordingResumed { .. } => CallLine::ResumeRequested,
+        HuddleLine::Heartbeat { .. } => CallLine::Heard(CallSignal::Heartbeat),
         HuddleLine::Ended { .. } => CallLine::SourceEnded(SourceEndReason::WindowClosed),
     };
     CallIntake {

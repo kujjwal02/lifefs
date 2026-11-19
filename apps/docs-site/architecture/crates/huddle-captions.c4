@@ -19,7 +19,7 @@ model {
       }
       caption-tracker = module 'Caption tracker' {
         technology 'Rust'
-        description 'Turns what the watcher saw into lines: rows that grew, overlay lines once final, tiles, health. It does no IO and takes the time as an argument.'
+        description 'Turns what the watcher saw into lines: rows that grew, overlay lines once final, tiles, health, and a heartbeat every 60 s while recording. It does no IO and takes the time as an argument.'
         summary 'Rows to lines'
       }
       line-emitter = module 'Line emitter' {

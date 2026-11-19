@@ -78,6 +78,7 @@ pub(crate) fn collect(lines: &[HuddleLine]) -> Collected {
             | HuddleLine::CaptionsTabPressed { .. }
             | HuddleLine::RecordingStopped { .. }
             | HuddleLine::RecordingResumed { .. }
+            | HuddleLine::Heartbeat { .. }
             | HuddleLine::Ended { .. } => {}
         }
     }

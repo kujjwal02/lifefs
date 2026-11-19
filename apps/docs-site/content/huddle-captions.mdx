@@ -22,6 +22,12 @@ When captions are on but the panel is hidden, the watcher presses Slack's Captio
 start, again after 10 s, then every 2 minutes. After the panel has shown once, it waits for the
 panel to stay hidden for 2 minutes, so a person who picked the Thread tab keeps it.
 
+While a huddle is open, the reader sends a `heartbeat` line every 60 s. The server ends a call
+after 5 min with no line, and a huddle where nobody speaks sends no captions. The heartbeat goes on
+while the user has closed the huddle window and the huddle runs in the sidebar. It stops while the
+user has recording stopped, and when the user pauses the `slack-huddle` source, since a pause ends
+the huddle.
+
 ## The huddle lifecycle
 
 One enum, `HuddlePhase`, tracks the window. `step` is pure: it takes the phase and a discovery
@@ -41,8 +47,8 @@ follows one huddle.
 
 The reader keeps no state in statics. After each batch the outbox accepts, it reports
 `Notice::StateAdvanced(ReaderState)`: the huddle id, the channel, the last seq, a hash of the last
-line's content and the time it was last seen. The app stores that value and passes it to `spawn`
-after a restart.
+line Slack can show again (never a heartbeat) and the time it was last seen. The app stores that
+value and passes it to `spawn` after a restart.
 
 On a restart the reader waits up to 60 s for a huddle window in the same channel. When it finds one
 it keeps the huddle id, continues at `last_seq + 1`, sends no new `started` line and skips the lines
