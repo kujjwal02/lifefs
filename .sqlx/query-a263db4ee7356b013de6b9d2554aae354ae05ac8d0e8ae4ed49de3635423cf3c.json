@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT observations.id, observations.source_kind, observations.raw\n               FROM meeting_inputs\n               CROSS JOIN LATERAL unnest(meeting_inputs.observation_ids) AS input(id)\n               JOIN observations ON observations.id = input.id\n               WHERE meeting_inputs.meeting_id = $1 AND meeting_inputs.input_revision = $2\n               ORDER BY observations.observed_at, length(observations.external_id),\n                        observations.external_id",
+  "query": "SELECT observations.id, observations.source_kind, observations.raw\n           FROM meeting_inputs\n           CROSS JOIN LATERAL unnest(meeting_inputs.observation_ids) AS input(id)\n           JOIN observations ON observations.id = input.id\n           WHERE meeting_inputs.meeting_id = $1 AND meeting_inputs.input_revision = $2\n           ORDER BY observations.observed_at, length(observations.external_id),\n                    observations.external_id",
   "describe": {
     "columns": [
       {
@@ -49,5 +49,5 @@
       false
     ]
   },
-  "hash": "06c02f9ae2162923d70808feb86083d8343019ade51056e5c0bba93e921b264d"
+  "hash": "a263db4ee7356b013de6b9d2554aae354ae05ac8d0e8ae4ed49de3635423cf3c"
 }
