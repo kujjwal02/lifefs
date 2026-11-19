@@ -1,0 +1,23 @@
+model {
+  extend lifefs {
+    capture-audio = module 'capture-audio' {
+      #crate
+      technology 'Rust, Core Audio'
+      description 'Opens the two stems of a call: the microphone, and the remote audio the system plays. Each real-time callback takes channel 0 and pushes it, with the host time of the buffer, into a lock-free ring. The caller drains the ring through a StemReader on an ordinary thread.'
+      summary 'Mic and remote audio into rings'
+      metadata { cargo 'lifefs-capture-audio' }
+    }
+  }
+
+  lifefs.check -> lifefs.capture-audio 'clippy, cargo deny' { #runtime }
+  lifefs.capture-audio -> lifefs.stem-timing 'stem, host time stamps, ring losses'
+}
+
+views {
+  view capture-audio of lifefs.capture-audio {
+    title 'capture-audio'
+    description 'The audio sources of a call and the types they stamp buffers with.'
+    include *, lifefs.stem-timing, lifefs.capture
+    autoLayout LeftRight
+  }
+}

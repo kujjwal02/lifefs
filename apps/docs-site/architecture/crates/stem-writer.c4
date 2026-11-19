@@ -1,0 +1,24 @@
+model {
+  extend lifefs {
+    stem-writer = module 'stem-writer' {
+      #crate
+      technology 'Rust, WAV'
+      description 'Writes the stems of a call as numbered segments in the call folder: NNN-mic.wav and NNN-remote.wav, 16 kHz mono 16-bit, with the manifest audio.json. Each buffer lands at its host time, so the stems line up with each other and with UTC. repair_folder recovers the segments a dead writer left open. It knows nothing about the audio sources: the helper hands it stamps and samples.'
+      summary 'WAV segments and audio.json'
+      metadata { cargo 'lifefs-stem-writer' }
+    }
+  }
+
+  lifefs.check -> lifefs.stem-writer 'clippy, cargo deny' { #runtime }
+  lifefs.stem-writer -> lifefs.stem-timing 'stem, host time stamps, clock reading'
+  lifefs.stem-writer -> lifefs.core 'Platform in the manifest'
+}
+
+views {
+  view stem-writer of lifefs.stem-writer {
+    title 'stem-writer'
+    description 'The segment writer and the crates that write or read a call folder through it.'
+    include *, lifefs.stem-timing, lifefs.capture, lifefs.capture-supervisor, lifefs.desktop-jobs
+    autoLayout LeftRight
+  }
+}

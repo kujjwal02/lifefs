@@ -3,7 +3,7 @@ model {
     desktop = module 'desktop' {
       #crate #package
       technology 'Tauri 2, React, TanStack Query'
-      description 'The menu bar app. A tray popover shows the live call, source health and the last five notes; Settings holds the per-Mac switches and the notes folder. The Rust side owns the tray, windows, notifications, the updater, the login item, the native messaging manifest, the Slack huddle reader and the outbox drainer. The webviews read the server over HTTP and hold no state of their own.'
+      description 'The menu bar app. A tray popover shows the live call, source health and the last five notes; Settings holds the per-Mac switches and the notes folder. The Rust side owns the tray, windows, notifications, the updater, the login item, the native messaging manifest, the Slack huddle reader, the capture driver, the job host keeper and the outbox drainer. The webviews read the server over HTTP and hold no state of their own.'
       summary 'Menu bar app and Settings'
       metadata {
         cargo 'lifefs-desktop'
@@ -40,9 +40,29 @@ model {
         description 'Runs the huddle-captions reader. While the slack-huddle source is paused or the huddle stopped, it sends start, end and heartbeat lines but no caption or tile line. Lines go into the outbox. The reader cursor is stored as the source reader state on the server and passed back at start, so a restart resumes the same huddle; an ended huddle stores a closed cursor.'
         summary 'Slack huddle captions'
       }
+      capture-driver = module 'Capture driver' {
+        technology 'Rust, tokio'
+        description 'Twice a second it reads what each live Meet call and huddle wants (record, hold, ended) and sends the capture supervisor the one order that gets there. It reads Meet calls from the lines the native host writes to the outbox, through the Meet parser. Every pause path ends in Supervisor::pause. When a call ends, it enqueues the call folder as a desktop job.'
+        summary 'Call wishes to supervisor orders'
+      }
+      job-host = module 'Job host keeper' {
+        technology 'Rust, tokio'
+        description 'Spawns lifefs-jobs, starts it again when it exits and kills it when the app quits. A notification names a job that failed, and its click opens the inspector on the job.'
+        summary 'Keeps lifefs-jobs running'
+      }
     }
   }
 
+  lifefs.desktop -> lifefs.capture-supervisor 'orders start, pause, resume and end per call'
+  lifefs.desktop -> lifefs.desktop-jobs 'enqueues a finished call folder'
+  lifefs.desktop -> lifefs.permissions 'permission rows and requests in Settings'
+  lifefs.desktop -> lifefs.stt-local 'speech model state and Install in Settings'
+  lifefs.desktop -> lifefs.meet.meet-parser 'reads the Meet lines in the outbox to find live calls'
+  lifefs.desktop.capture-driver -> lifefs.capture-supervisor 'start, pause, resume, end' { #runtime }
+  lifefs.desktop.capture-driver -> lifefs.outbox 'tails Meet lines and stop requests' { #runtime }
+  lifefs.desktop.capture-driver -> lifefs.desktop.huddle-reader 'reads the live huddle from' { #runtime }
+  lifefs.desktop.capture-driver -> lifefs.desktop-jobs 'enqueues the call folder at the end' { #runtime }
+  lifefs.desktop.job-host -> lifefs.desktop-jobs 'spawns lifefs-jobs' { #runtime }
   lifefs.desktop -> lifefs.settings 'reads appearance and notes settings'
   lifefs.desktop -> lifefs.core 'source kinds'
   lifefs.desktop -> lifefs.desktop-macos 'notifications, activation, modifier keys'

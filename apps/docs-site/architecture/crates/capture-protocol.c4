@@ -1,0 +1,25 @@
+model {
+  extend lifefs {
+    capture-protocol = module 'capture-protocol' {
+      #crate
+      technology 'Rust, JSON lines'
+      description 'The JSON lines the app and the lifefs-capture record process exchange: commands on the stdin of the helper, reports on its stdout. Each line is one object with a seq and a type. Every kind is a closed enum, so a line is validated once, when it is read. Both sides build from this crate, so they cannot drift.'
+      summary 'Helper commands and reports'
+      metadata { cargo 'lifefs-capture-protocol' }
+    }
+  }
+
+  lifefs.check -> lifefs.capture-protocol 'clippy, cargo deny' { #runtime }
+  lifefs.capture-protocol -> lifefs.core 'Platform of the call'
+  lifefs.capture-protocol -> lifefs.stem-timing 'stem, permissions and mic choice in reports'
+  lifefs.capture-protocol -> lifefs.stem-writer 'segment events and gap causes in reports'
+}
+
+views {
+  view capture-protocol of lifefs.capture-protocol {
+    title 'capture-protocol'
+    description 'The line protocol and the two sides that speak it.'
+    include *, lifefs.capture, lifefs.capture-supervisor
+    autoLayout LeftRight
+  }
+}

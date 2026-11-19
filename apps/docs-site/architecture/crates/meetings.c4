@@ -12,6 +12,11 @@ model {
         description 'transcribe parses the input observations with the Meet or huddle parser and stores the transcript with its sha256. match_calendar matches stored Google Calendar events. extract calls lifefs-extraction with the runner from settings. render_note plans the note, stores the pending hash, confirms the lease, then commits.'
         summary 'One step per job kind'
       }
+      window-merge = module 'Window merge' {
+        technology 'Rust, whatlang'
+        description 'merged_transcript: a pure function from the caption transcript and the call-audio lines of the call to one transcript. It checks the captions of the call and of each 5-minute window (empty, too few, failed, sparse, other language) and takes speech words for the windows that fail. Caption lines stay outside those windows. A remote speech line takes the caption speaker with the most overlap, and an echo of the remote audio in the mic stem is dropped. With no speech lines, or when every window passes, it returns the caption transcript unchanged.'
+        summary 'Captions and speech to one transcript'
+      }
       chain = module 'Chain' {
         technology 'Rust'
         description 'Queues the next job on success or after a failed extraction. A later extraction success after a partial note opens a new revision, so the note is rendered again. repair_chains queues the next step of chains a crash broke.'
@@ -28,6 +33,7 @@ model {
     }
   }
 
+  lifefs.meetings.steps -> lifefs.meetings.window-merge 'transcribe merges the call-audio lines' { #runtime }
   lifefs.meetings -> lifefs.meet.meet-parser 'parses Meet observations'
   lifefs.meetings -> lifefs.slack-huddle.huddle-parser 'parses huddle observations'
   lifefs.meetings -> lifefs.core 'Transcript, JobKind, StepFailure'
