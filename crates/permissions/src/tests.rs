@@ -81,6 +81,10 @@ fn maps_states_fail_closed() {
     ] {
         assert_eq!(access_state(code), state);
     }
+}
+
+#[test]
+fn a_public_check_answers_only_without_a_record() {
     // A readable record is final, and the public check is not even asked: for an app macOS never
     // asked, the Accessibility check records a refusal.
     for recorded in [
@@ -214,7 +218,10 @@ async fn statuses_never_request_and_audio_is_unknown_until_probe() {
             .collect::<Vec<_>>(),
         Permission::ALL
     );
-    assert_eq!(states[1].state, PermissionState::Unknown);
+    assert_eq!(
+        states.get(1).map(|value| value.state),
+        Some(PermissionState::Unknown)
+    );
     assert!(!root.path().join("permissions-asked").exists());
     assert!(
         fake.calls

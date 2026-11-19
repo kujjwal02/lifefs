@@ -4,13 +4,17 @@
 //! explicit system-audio request.
 
 mod capture_probe;
+mod login_item;
 #[cfg(target_os = "macos")]
 #[allow(unsafe_code)]
 mod mac;
 mod marker;
+mod native_backend;
 pub mod status;
 
 pub use crate::capture_probe::{CaptureProbe, summary_state};
+pub use crate::login_item::{LoginItemStatus, login_item_status, set_login_item};
+pub use crate::native_backend::{NativeBackend, settings_url};
 pub use crate::status::{Permission, PermissionState, PermissionStatus};
 use async_trait::async_trait;
 use std::{
@@ -31,7 +35,8 @@ static READER: OnceLock<(PathBuf, (u64, u64))> = OnceLock::new();
 /// which macOS attributes to the app. Without this call, this process answers.
 pub fn read_records_with(executable: PathBuf) {
     if let Some(identity) = file_identity(&executable) {
-        let _ = READER.set((executable, identity));
+        // A second call keeps the first reader: the answers must come from one executable.
+        let _first_stays = READER.set((executable, identity));
     }
 }
 
@@ -138,17 +143,26 @@ pub struct Permissions {
 impl Permissions {
     /// Construct without touching disk or requesting permissions. The engine must pass
     /// an absolute path in its already-created private 0700 state root.
+    ///
+    /// # Errors
+    /// [`Error::Marker`] when `marker` is not an absolute path to a file name without `..`.
     pub fn new(marker: PathBuf, audio: Arc<dyn SystemAudioProbe>) -> Result<Self, Error> {
         Self::with_backend(marker, audio, Arc::new(NativeBackend))
     }
 
     /// The app's constructor: system audio is requested through `capture_helper probe`, where
     /// `capture_helper` is the path of the `lifefs-capture` binary.
+    ///
+    /// # Errors
+    /// [`Error::Marker`] when `marker` is not an absolute path to a file name without `..`.
     pub fn with_capture_helper(marker: PathBuf, capture_helper: PathBuf) -> Result<Self, Error> {
         Self::new(marker, Arc::new(CaptureProbe::new(capture_helper)))
     }
 
     /// Inject a native boundary; construction never invokes it.
+    ///
+    /// # Errors
+    /// [`Error::Marker`] when `marker` is not an absolute path to a file name without `..`.
     pub fn with_backend(
         marker: PathBuf,
         audio: Arc<dyn SystemAudioProbe>,
@@ -172,6 +186,10 @@ impl Permissions {
 
     /// Read one permission without any side effects or prompt. System audio comes from macOS's
     /// privacy database when that can be read, otherwise from the audio probe's last answer.
+    ///
+    /// # Errors
+    /// The backend's error for any permission but system audio, and the audio probe's error
+    /// when the system-audio record cannot be read.
     pub async fn status(&self, permission: Permission) -> Result<PermissionState, Error> {
         if permission != Permission::SystemAudio {
             return self.backend.status(permission).await;
@@ -185,6 +203,9 @@ impl Permissions {
     /// Snapshot every permission in protocol order, never requesting access. A permission that
     /// cannot be read here (notifications outside the signed app bundle) is `Unknown`, so one
     /// unreadable row does not hide the other six.
+    ///
+    /// # Errors
+    /// None today: an unreadable permission is reported as `Unknown`.
     pub async fn statuses(&self) -> Result<Vec<PermissionStatus>, Error> {
         let mut result = Vec::with_capacity(Permission::ALL.len());
         for permission in Permission::ALL {
@@ -202,6 +223,11 @@ impl Permissions {
     /// Explicit user action only. Native request first; a repeat, still-ungranted ask
     /// then opens its Settings pane. Persist after invoking the API even on failure.
     /// A marker failure prevents opening the pane; it never bypasses the native API.
+    ///
+    /// # Errors
+    /// [`Error::Marker`] when the request record cannot be read or saved, [`Error::Worker`] when
+    /// the blocking worker stops, [`Error::OpenSettings`] when the Settings pane does not open,
+    /// and otherwise the error of the native request.
     pub async fn request(&self, permission: Permission) -> Result<PermissionState, Error> {
         let _guard = self.requests.lock().await;
         let path = self.marker.clone();
@@ -222,86 +248,6 @@ impl Permissions {
             self.backend.open_settings(permission).await?;
         }
         result
-    }
-}
-
-/// Native backend. Its status methods are safe to poll; request methods may prompt.
-pub struct NativeBackend;
-
-#[async_trait]
-impl PermissionBackend for NativeBackend {
-    async fn status(&self, permission: Permission) -> Result<PermissionState, Error> {
-        #[cfg(target_os = "macos")]
-        {
-            tokio::task::spawn_blocking(move || mac::status(permission))
-                .await
-                .map_err(|_| Error::Worker)?
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            let _ = permission;
-            Err(Error::Unsupported)
-        }
-    }
-    async fn request(&self, permission: Permission) -> Result<PermissionState, Error> {
-        #[cfg(target_os = "macos")]
-        {
-            tokio::task::spawn_blocking(move || mac::request(permission))
-                .await
-                .map_err(|_| Error::Worker)?
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            let _ = permission;
-            Err(Error::Unsupported)
-        }
-    }
-    async fn open_settings(&self, permission: Permission) -> Result<(), Error> {
-        let mut child = tokio::process::Command::new("/usr/bin/open")
-            .arg(settings_url(permission))
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .kill_on_drop(true)
-            .spawn()
-            .map_err(|_| Error::OpenSettings)?;
-        let result = tokio::time::timeout(std::time::Duration::from_secs(10), child.wait())
-            .await
-            .map_err(|_| Error::OpenSettings)?
-            .map_err(|_| Error::OpenSettings)?;
-        if result.success() {
-            Ok(())
-        } else {
-            Err(Error::OpenSettings)
-        }
-    }
-}
-
-/// Fixed allowlisted pane URLs; never interpolate caller input.
-#[must_use]
-pub const fn settings_url(permission: Permission) -> &'static str {
-    match permission {
-        Permission::Microphone => {
-            "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone"
-        }
-        Permission::SystemAudio => {
-            "x-apple.systempreferences:com.apple.preference.security?Privacy_AudioCapture"
-        }
-        Permission::ScreenRecording => {
-            "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
-        }
-        Permission::Accessibility => {
-            "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
-        }
-        Permission::InputMonitoring => {
-            "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent"
-        }
-        Permission::Calendar => {
-            "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars"
-        }
-        Permission::Notifications => {
-            "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=app.lifefs.desktop"
-        }
     }
 }
 
@@ -350,48 +296,6 @@ pub fn recorded_or(recorded: PermissionState, public: impl FnOnce() -> bool) -> 
         PermissionState::Granted
     } else {
         recorded
-    }
-}
-
-/// `SMAppService` status (local implementation detail, not a new RPC type).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LoginItemStatus {
-    /// Not registered.
-    NotRegistered,
-    /// Runs at login.
-    Enabled,
-    /// The user must approve it in Login Items.
-    RequiresApproval,
-    /// Service is not present.
-    NotFound,
-}
-
-/// Read login service status from the signed app bundle; never registers it.
-pub async fn login_item_status() -> Result<LoginItemStatus, Error> {
-    #[cfg(target_os = "macos")]
-    {
-        tokio::task::spawn_blocking(mac::login_status)
-            .await
-            .map_err(|_| Error::Worker)?
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        Err(Error::Unsupported)
-    }
-}
-
-/// Explicitly apply `GeneralSettings.launch_at_login`. Only call in the signed app.
-pub async fn set_login_item(enabled: bool) -> Result<LoginItemStatus, Error> {
-    #[cfg(target_os = "macos")]
-    {
-        tokio::task::spawn_blocking(move || mac::set_login(enabled))
-            .await
-            .map_err(|_| Error::Worker)?
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = enabled;
-        Err(Error::Unsupported)
     }
 }
 

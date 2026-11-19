@@ -127,8 +127,9 @@ fn read_child(executable: &Path) -> Option<[PermissionState; 4]> {
             Ok(Some(status)) => break status.success(),
             Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(5)),
             _ => {
-                let _ = child.kill();
-                let _ = child.wait();
+                // The reader is abandoned either way; a failed kill or reap changes nothing here.
+                let _already_exited = child.kill();
+                let _unreaped = child.wait();
                 return None;
             }
         }
@@ -169,7 +170,9 @@ pub(super) fn status(permission: Permission) -> Result<PermissionState, Error> {
                     PermissionState::Unknown => {
                         access_state(i64::from(IOHIDCheckAccess(LISTEN_EVENT)))
                     }
-                    state => state,
+                    state @ (PermissionState::Granted
+                    | PermissionState::Denied
+                    | PermissionState::NotDetermined) => state,
                 },
                 Permission::Calendar => {
                     let _store = EKEventStore::new();
@@ -185,76 +188,97 @@ pub(super) fn status(permission: Permission) -> Result<PermissionState, Error> {
 
 pub(super) fn request(permission: Permission) -> Result<PermissionState, Error> {
     autoreleasepool(|_| {
-        // SAFETY: explicit user action only. Correctly typed completion blocks are
-        // copied by the APIs; captures own only channel senders and outlive timeouts.
-        // Calendar uses a fresh event store in this pool on a blocking thread.
-        unsafe {
-            match permission {
-                Permission::Microphone => {
-                    let (sender, receiver) = mpsc::sync_channel(1);
-                    let block = RcBlock::new(move |granted: Bool| {
-                        let _ = sender.try_send(granted.as_bool());
-                    });
-                    AVCaptureDevice::requestAccessForMediaType_completionHandler(
-                        AVMediaTypeAudio.ok_or(Error::Native)?,
-                        &block,
-                    );
-                    receiver
-                        .recv_timeout(CALLBACK_TIMEOUT)
-                        .map_err(|_| Error::Native)?;
-                }
-                Permission::Calendar => {
-                    let (sender, receiver) = mpsc::sync_channel(1);
-                    let block = RcBlock::new(move |_: Bool, error: *mut NSError| {
-                        let _ = sender.try_send(error.is_null());
-                    });
-                    let store = EKEventStore::new();
-                    store.requestFullAccessToEventsWithCompletion(RcBlock::as_ptr(&block));
-                    if !receiver
-                        .recv_timeout(CALLBACK_TIMEOUT)
-                        .map_err(|_| Error::Native)?
-                    {
-                        return Err(Error::Native);
-                    }
-                }
-                Permission::ScreenRecording => {
-                    CGRequestScreenCaptureAccess();
-                }
-                Permission::InputMonitoring => {
-                    CGRequestListenEventAccess();
-                }
-                Permission::Accessibility => {
+        match permission {
+            Permission::Microphone => request_microphone()?,
+            Permission::Calendar => request_calendar()?,
+            Permission::ScreenRecording => {
+                CGRequestScreenCaptureAccess();
+            }
+            Permission::InputMonitoring => {
+                CGRequestListenEventAccess();
+            }
+            Permission::Accessibility => {
+                // SAFETY: explicit user action only; the options dictionary outlives the call.
+                unsafe {
                     let options = CFDictionary::<CFType, CFType>::from_slices(
                         &[kAXTrustedCheckOptionPrompt.as_ref()],
                         &[CFBoolean::new(true).as_ref()],
                     );
                     AXIsProcessTrustedWithOptions(Some(options.as_opaque()));
                 }
-                Permission::Notifications => {
-                    require_bundle()?;
-                    let (sender, receiver) = mpsc::sync_channel(1);
-                    let block = RcBlock::new(move |_: Bool, error: *mut NSError| {
-                        let _ = sender.try_send(error.is_null());
-                    });
-                    UNUserNotificationCenter::currentNotificationCenter()
-                        .requestAuthorizationWithOptions_completionHandler(
-                            UNAuthorizationOptions::Alert
-                                | UNAuthorizationOptions::Sound
-                                | UNAuthorizationOptions::Badge,
-                            &block,
-                        );
-                    if !receiver
-                        .recv_timeout(CALLBACK_TIMEOUT)
-                        .map_err(|_| Error::Native)?
-                    {
-                        return Err(Error::Native);
-                    }
-                }
-                Permission::SystemAudio => return Ok(PermissionState::Unknown),
             }
-            status(permission)
+            Permission::Notifications => request_notifications()?,
+            Permission::SystemAudio => return Ok(PermissionState::Unknown),
         }
+        status(permission)
     })
+}
+
+fn request_microphone() -> Result<(), Error> {
+    let (sender, receiver) = mpsc::sync_channel(1);
+    let block = RcBlock::new(move |granted: Bool| {
+        // A send fails only after the wait below timed out, when nobody reads the answer.
+        let _timed_out = sender.try_send(granted.as_bool());
+    });
+    // SAFETY: explicit user action only. The correctly typed completion block is copied by
+    // the API; its capture owns only a channel sender and outlives the timeout.
+    unsafe {
+        AVCaptureDevice::requestAccessForMediaType_completionHandler(
+            AVMediaTypeAudio.ok_or(Error::Native)?,
+            &block,
+        );
+    }
+    receiver
+        .recv_timeout(CALLBACK_TIMEOUT)
+        .map_err(|_| Error::Native)?;
+    Ok(())
+}
+
+fn request_calendar() -> Result<(), Error> {
+    let (sender, receiver) = mpsc::sync_channel(1);
+    let block = RcBlock::new(move |_: Bool, error: *mut NSError| {
+        // A send fails only after the wait below timed out, when nobody reads the answer.
+        let _timed_out = sender.try_send(error.is_null());
+    });
+    // SAFETY: explicit user action only. The correctly typed completion block is copied by
+    // the API; its capture owns only a channel sender and outlives the timeout. A fresh
+    // event store is used in the caller's pool on a blocking thread.
+    unsafe {
+        let store = EKEventStore::new();
+        store.requestFullAccessToEventsWithCompletion(RcBlock::as_ptr(&block));
+    }
+    if receiver
+        .recv_timeout(CALLBACK_TIMEOUT)
+        .map_err(|_| Error::Native)?
+    {
+        Ok(())
+    } else {
+        Err(Error::Native)
+    }
+}
+
+fn request_notifications() -> Result<(), Error> {
+    require_bundle()?;
+    let (sender, receiver) = mpsc::sync_channel(1);
+    let block = RcBlock::new(move |_: Bool, error: *mut NSError| {
+        // A send fails only after the wait below timed out, when nobody reads the answer.
+        let _timed_out = sender.try_send(error.is_null());
+    });
+    UNUserNotificationCenter::currentNotificationCenter()
+        .requestAuthorizationWithOptions_completionHandler(
+            UNAuthorizationOptions::Alert
+                | UNAuthorizationOptions::Sound
+                | UNAuthorizationOptions::Badge,
+            &block,
+        );
+    if receiver
+        .recv_timeout(CALLBACK_TIMEOUT)
+        .map_err(|_| Error::Native)?
+    {
+        Ok(())
+    } else {
+        Err(Error::Native)
+    }
 }
 
 fn notifications_status() -> Result<PermissionState, Error> {
@@ -265,7 +289,8 @@ fn notifications_status() -> Result<PermissionState, Error> {
         // SAFETY: callback guarantees a valid settings object for its duration;
         // copy only the scalar state, never transfer the Objective-C object.
         let state = unsafe { notification_state(settings.as_ref().authorizationStatus().0) };
-        let _ = sender.try_send(state);
+        // A send fails only after the wait below timed out, when nobody reads the answer.
+        let _timed_out = sender.try_send(state);
     });
     UNUserNotificationCenter::currentNotificationCenter()
         .getNotificationSettingsWithCompletionHandler(&block);
