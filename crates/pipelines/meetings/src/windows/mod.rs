@@ -10,6 +10,8 @@ mod checks;
 mod plan;
 mod timeline;
 
+pub(crate) use timeline::UNNAMED_SPEAKER;
+
 use std::collections::BTreeMap;
 
 use lifefs_core::{CallAudioLine, Stem, TimedWord, Transcript};

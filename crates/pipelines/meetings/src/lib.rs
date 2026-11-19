@@ -14,6 +14,7 @@ mod note_model;
 mod render;
 mod reprocess;
 mod short_call;
+mod speaker_labels;
 mod transcribe;
 mod windows;
 

@@ -6,6 +6,7 @@
 use axum::Json;
 use axum::extract::rejection::{JsonRejection, PathRejection};
 use axum::extract::{Path, State};
+use lifefs_core::{CallId, MeetingId};
 use lifefs_speakers::SpeakersError;
 use lifefs_speakers::assign::{RememberVoice, assign_speaker, forget_voice};
 use lifefs_speakers::merge::merge_speakers;
@@ -149,14 +150,14 @@ pub struct VoiceForgotten {
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Path)]
 pub struct MeetingPath {
-    /// The call's id.
+    /// The meeting's id.
     pub id: Uuid,
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Path)]
 pub struct MeetingSpeakerPath {
-    /// The call's id.
+    /// The meeting's id.
     pub id: Uuid,
     /// The speaker's number within the call, 0 to 255.
     pub speaker: u8,
@@ -216,6 +217,18 @@ fn speakers_failure(error: SpeakersError) -> ApiError {
             )
         }
     }
+}
+
+/// The call a meeting was made from. Speakers belong to the call; the routes name the meeting.
+async fn call_of(app: &AppState, meeting_id: Uuid) -> Result<Uuid, ApiError> {
+    let call = lifefs_store::call_audio::call_of_meeting(
+        &app.speaker_store,
+        MeetingId::from_uuid(meeting_id),
+    )
+    .await
+    .map_err(|_| ApiError::new(ErrorCode::Unavailable, "The database call failed."))?;
+    call.map(CallId::as_uuid)
+        .ok_or_else(|| ApiError::new(ErrorCode::NotFound, "No meeting with a call has this id."))
 }
 
 async fn speaker_views(app: &AppState, call_id: Uuid) -> Result<Vec<SpeakerView>, ApiError> {
@@ -291,7 +304,8 @@ pub async fn meeting_speakers(
     path: Result<Path<MeetingPath>, PathRejection>,
 ) -> Result<Json<Vec<SpeakerView>>, ApiError> {
     let meeting = bad_path(path, "id must be a UUID.")?;
-    Ok(Json(speaker_views(&app, meeting.id).await?))
+    let call_id = call_of(&app, meeting.id).await?;
+    Ok(Json(speaker_views(&app, call_id).await?))
 }
 
 /// The owner says a speaker is a person. With `remember_voice: remember` the speaker's voice
@@ -320,20 +334,21 @@ pub async fn assign_meeting_speaker(
 ) -> Result<Json<Vec<SpeakerView>>, ApiError> {
     let target = bad_path(path, "id must be a UUID and speaker a number from 0 to 255.")?;
     let assign = bad_body(body)?;
+    let call_id = call_of(&app, target.id).await?;
     let remember = match assign.remember_voice {
         RememberVoiceChoice::Remember => RememberVoice::Remember,
         RememberVoiceChoice::DoNotRemember => RememberVoice::DoNotRemember,
     };
     assign_speaker(
         app.speaker_store.pool(),
-        target.id,
+        call_id,
         target.speaker,
         PersonId(assign.person_id),
         remember,
     )
     .await
     .map_err(speakers_failure)?;
-    Ok(Json(speaker_views(&app, target.id).await?))
+    Ok(Json(speaker_views(&app, call_id).await?))
 }
 
 /// Merges speaker `from` into speaker `into`: the separation split one person in two.
@@ -366,15 +381,16 @@ pub async fn merge_meeting_speakers(
             "from and into must be two different speakers.",
         ));
     }
+    let call_id = call_of(&app, meeting.id).await?;
     merge_speakers(
         app.speaker_store.pool(),
-        meeting.id,
+        call_id,
         merge.from,
         merge.into,
     )
     .await
     .map_err(speakers_failure)?;
-    Ok(Json(speaker_views(&app, meeting.id).await?))
+    Ok(Json(speaker_views(&app, call_id).await?))
 }
 
 /// Deletes every stored voice of a person. The person and their confirmed speakers stay.
