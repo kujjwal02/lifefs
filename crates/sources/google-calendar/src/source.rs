@@ -9,7 +9,7 @@ use lifefs_source_sdk::{
 use oauth2::RefreshToken;
 use serde::{Deserialize, Serialize};
 
-use crate::api::{EventsRequest, events_page};
+use crate::api::{EVENTS_URL, EventsRequest, events_page};
 use crate::event::{ApiEvent, StoredBody};
 use crate::oauth::OAuthClient;
 
@@ -36,6 +36,7 @@ pub struct GoogleCalendar {
     client: OAuthClient,
     account: String,
     refresh_token: RefreshToken,
+    events_url: String,
 }
 
 impl GoogleCalendar {
@@ -45,7 +46,15 @@ impl GoogleCalendar {
             client,
             account,
             refresh_token: RefreshToken::new(refresh_token),
+            events_url: EVENTS_URL.to_owned(),
         }
+    }
+
+    /// Reads events from `events_url`, for live runs against a local fake of the Calendar API.
+    #[must_use]
+    pub fn with_events_url(mut self, events_url: String) -> Self {
+        self.events_url = events_url;
+        self
     }
 
     fn observation(&self, event: serde_json::Value) -> Result<SourceObservation, SourceError> {
@@ -93,7 +102,8 @@ impl Source for GoogleCalendar {
                 time_max,
                 page_token: page_token.as_deref(),
             };
-            let page = events_page(&self.client.http, &access_token, &request).await?;
+            let page =
+                events_page(&self.client.http, &self.events_url, &access_token, &request).await?;
             for event in page.items {
                 sink.push(self.observation(event)?);
             }

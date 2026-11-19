@@ -55,8 +55,15 @@ reports, and a fault cannot clear `NeedsAuth`, only a sign-in can.
 ## The runner
 
 `pull_once` loads the connection, skips it when it needs a sign-in or is paused, and pulls. It
-writes what the sink holds, even after a failed pull, then stores the next state. The cursor
-advances only on success. The server scheduler and `lifefs sources pull` call the same function.
+writes what the sink holds, even after a failed pull, then records the outcome. The cursor
+advances only on success.
+
+A pull never writes a state it read earlier. It hands the store a `PullRecord`: the event, the
+cursor change and the pull times. The store locks the row (`SELECT ... FOR UPDATE`), steps the
+state it finds, and writes in the same transaction. A pause or sign-in that lands during a pull
+holds, and the cursor still advances. Sign-in, pause and resume use the same locked step.
+
+The server scheduler and `lifefs sources pull` call the same function.
 
 `source_connections` keeps one row per kind and account: the state as JSON, the cursor, and the
 times of the last attempt and the last success. `lifefs sources` lists them with times in IST.
