@@ -59,6 +59,8 @@ export class CallTracker {
   #liveUtterances = new Set<string>();
   readonly #cutUtterances = new Set<string>();
   #isSelfRemoved = false;
+  // The person pressed Leave in this call. The call controls vanish for other reasons too.
+  #isLeavePressed = false;
   #selfName = "";
   #rosterSource: RosterSource = "dom";
   #channelRoster: readonly RosterParticipant[] = [];
@@ -99,6 +101,10 @@ export class CallTracker {
 
   noteSelfRemoved(): void {
     this.#isSelfRemoved = true;
+  }
+
+  noteLeavePressed(): void {
+    if (this.call.kind === "in_call") this.#isLeavePressed = true;
   }
 
   setRecording(recording: Recording): void {
@@ -215,7 +221,7 @@ export class CallTracker {
     const leave = this.call.leaveButton;
     const sinceMs = leave.kind === "missing" ? leave.sinceMs : nowMs;
     this.call = { ...this.call, leaveButton: { kind: "missing", sinceMs } };
-    if (nowMs - sinceMs >= LEAVE_GRACE_MS) this.#end(this.#isSelfRemoved ? "kicked" : "left");
+    if (nowMs - sinceMs >= LEAVE_GRACE_MS) this.#end(this.#endReason());
   }
 
   #begin(nowMs: number): void {
@@ -235,11 +241,19 @@ export class CallTracker {
     postToPage({ t: "listen" });
   }
 
-  #end(reason: "left" | "kicked"): void {
+  // Decision 55: `left` is final, so it needs the press. Controls that vanish with no press (a
+  // lost connection page, a meeting Meet ended) are a drop, which may rejoin.
+  #endReason(): "left" | "kicked" | "page_unload" {
+    if (this.#isSelfRemoved) return "kicked";
+    return this.#isLeavePressed ? "left" : "page_unload";
+  }
+
+  #end(reason: "left" | "kicked" | "page_unload"): void {
     this.session?.end(reason);
     this.call = { kind: "idle" };
     this.follow({ kind: "call_ended" });
     this.#isSelfRemoved = false;
+    this.#isLeavePressed = false;
   }
 
   #sendRoster(participants: readonly RosterParticipant[]): void {

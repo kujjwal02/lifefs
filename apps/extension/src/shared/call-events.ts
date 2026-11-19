@@ -15,8 +15,9 @@ export type LineSource = ReadSource;
 export type CaptionSource = HealthSource;
 
 /**
- * Why a call ended, from the ones this extension sends. The content script sends left and
- * kicked; the worker sends tab_closed, page_unload and stopped (a stopped call resumed after the
+ * Why a call ended, from the ones this extension sends. The content script sends left, kicked
+ * and page_unload (the call controls vanished with no Leave press); the worker sends tab_closed,
+ * page_unload and stopped (a stopped call resumed after the
  * resume window). idle and app_restarted are meeting-capture's; lifefs never sends them.
  */
 export type CallEndReason = Exclude<EndReason, "idle" | "app_restarted">;
