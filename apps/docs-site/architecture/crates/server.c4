@@ -34,7 +34,7 @@ model {
       }
       call-sweeper = module 'Idle call sweeper' {
         technology 'tokio'
-        description 'Every calls.idle_sweep_interval_ms (default 30 s) sends an idle check, with the receive time of the newest line, to each open call; core::call::step ends those whose newest line is 5 min old by its own time and by its receive time. A server restart ends no call.'
+        description 'Every calls.idle_sweep_interval_ms (default 30 s) sends an idle check, with the receive time of the newest line, to each open call; core::call::step ends those whose newest line is calls.idle_timeout_ms (default 5 min) old by its own time and by its receive time. A server restart ends no call.'
         summary 'Idle end'
       }
       call-port = module 'CallStore' {

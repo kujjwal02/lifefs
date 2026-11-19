@@ -1,7 +1,7 @@
 //! The call book: each Meet or huddle observation finds or opens its call, and `core::call::step`
 //! moves it, in the transaction that stores the observation. A call that ends gets a meeting, the
 //! frozen set of its line ids, and a queued `Transcribe` job. A server restart ends no call; the
-//! idle sweep ends calls that got no line for `IDLE_CALL_END` while the server could store lines.
+//! idle sweep ends calls that got no line for the idle timeout while the server could store lines.
 //!
 //! Every write takes one transaction-level advisory lock, so two lines of one new session cannot
 //! open two calls. Call traffic is a few lines a second, so one lock costs nothing.
@@ -98,6 +98,7 @@ impl Store {
                 intake,
                 observation,
                 version,
+                limits: self.call_limits,
             };
             book::route(&mut transaction, &arrival).await?;
         }
@@ -123,6 +124,7 @@ impl Store {
             &CallEvent::UserStopped { at },
             None,
             version,
+            self.call_limits,
         )
         .await??;
         let record = read::record(&mut transaction, id).await?;
@@ -130,7 +132,7 @@ impl Store {
         Ok(record)
     }
 
-    /// Ends every open call whose newest line is older than `IDLE_CALL_END`, both by the line's
+    /// Ends every open call whose newest line is older than the idle timeout (`CallLimits::idle_timeout`), both by the line's
     /// own time and by the time the server received it, while the call's [`LineIntake`] has
     /// been open that long too. The intake is the server's, from `intake`
     /// ([`IntakeOpen::ThisSweep`] opens it at this sweep's own time), narrowed by the call's
@@ -161,8 +163,16 @@ impl Store {
                 intake: open.intake(server),
             };
             let current = open.row.call()?;
-            let moved =
-                row::apply(&mut transaction, &open.row, &current, &event, None, version).await?;
+            let moved = row::apply(
+                &mut transaction,
+                &open.row,
+                &current,
+                &event,
+                None,
+                version,
+                self.call_limits,
+            )
+            .await?;
             // A refusal is a call heard lately, or an intake that is shut or opened lately (a
             // paused source, a recovery); the call stays as it is.
             if let Ok(Call::Ended { .. }) = moved {

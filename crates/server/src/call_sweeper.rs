@@ -1,4 +1,4 @@
-//! Ends calls that got no line for `IDLE_CALL_END` (5 min): the browser quit, the Mac slept, or
+//! Ends calls that got no line for the idle timeout (`[calls] idle_timeout_ms`, default 5 min): the browser quit, the Mac slept, or
 //! the desktop app died without a `call_ended`. A live Meet tab sends a heartbeat each minute, so
 //! a silent meeting stays open. `core::call::step` refuses the idle check while the newest line's
 //! own time or its receive time is recent, so a backlog upload of old lines does not end the call
@@ -8,12 +8,12 @@
 //! while the server was down or could not reach Postgres is not the call's quiet time: the
 //! extension, the host and the outbox hold lines meanwhile and upload them on recovery. The
 //! intake opens at the first sweep that succeeds after the server's start or after a failed
-//! sweep, and `step` refuses idle ends for `IDLE_CALL_END` after that. The store classifies a
+//! sweep, and `step` refuses idle ends for the idle timeout after that. The store classifies a
 //! dropped connection and a restarting or recovering Postgres as unreachable; any other failed
 //! sweep stops the clock too, because a sweep that could not run is evidence lines could not be
 //! stored either. The store narrows this clock per call by the call's source connection, so a
 //! user's Pause of the source stops the call's idle clock too, and its Resume restarts it. An outage shorter than one sweep interval can go unseen; it costs at most one interval
-//! of quiet time, far under the 5 min limit.
+//! of quiet time, far under the idle timeout.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -46,7 +46,7 @@ impl ServerIntake {
     /// The intake after a sweep. A sweep that failed, for any reason, is a period in which the
     /// server could not run its own idle check, so it cannot vouch that lines could be stored
     /// either: the clock stops, and the next sweep that succeeds opens it again. The cost of a
-    /// failure that was not an outage is at most `IDLE_CALL_END` of later idle ends.
+    /// failure that was not an outage is at most one idle timeout of later idle ends.
     const fn after(self, sweep: &Result<IdleSweep, CallStoreError>) -> Self {
         Self(match (self.0, sweep) {
             (LineIntake::Interrupted, Ok(done)) => LineIntake::OpenSince {
@@ -105,7 +105,7 @@ fn log_intake_opened() {
     tracing::info!(
         lifecycle.name = "call_intake",
         lifecycle.to = "open",
-        "the store answered; idle ends wait 5 min from now"
+        "the store answered; idle ends wait the idle timeout from now"
     );
 }
 

@@ -71,8 +71,12 @@ stores the observation. The upload answers only after both commit.
   sends its next line to one call (`call_sessions`), and each line belongs to one call
   (`call_lines`).
 - A new Meet session joins the open call with the same Meet code. When that call ended within
-  10 min, the session rejoins it and the call keeps its id. After a tray Stop, or after 10 min,
-  the session opens a new call.
+  twice the idle timeout (10 min by default), the session rejoins it and the call keeps its id.
+  After a tray Stop, or after that window, the session opens a new call. When that call is still
+  open but its newest line is older than the idle timeout, the new session ends it `idle` and
+  opens a new call: a Meet Pause holds the idle clock, so a meeting that ended during the pause
+  leaves its call open, and the next meeting with the same code must not join it. A session
+  that already has a call keeps it.
 - A late line, one that arrives after its call ended. Core's `LineClass` sorts line kinds:
   speech (caption, roster, chat), a session start, a resume, and every other line, a signal.
   Only speech, a session start or a resume reopens an ended call.
@@ -83,8 +87,8 @@ stores the observation. The upload answers only after both commit.
     reopens the call or queues a revision.
   - After a Stop (`user_stopped`), only a resume opens a new call. Speech joins the stopped
     call's record and no note uses it, because the tab had not yet heard about the Stop.
-  - Otherwise it rejoins the call within 10 min of the end, or opens a new call and moves the
-    session there.
+  - Otherwise it rejoins the call within the rejoin window of the end, or opens a new call and moves
+    the session there.
 - A session whose first stored line is not its `call_started` gets a call keyed by the
   session, with no title, and keeps it. The desktop outbox uploads a session's lines in order,
   so this happens only when the `call_started` never reached the server. Known limit: such a
@@ -95,33 +99,37 @@ stores the observation. The upload answers only after both commit.
   skew between the Mac and that host moves this edge by the skew. With Postgres on the Mac it is
   near 0.
 - Two tabs on one meeting share a call. One tab's `call_ended` ends the call only when no other
-  session of the call is attached and sent a line in the last 5 min.
-- A Meet `call_ended` with reason `stopped` (popup Stop, not resumed within 5 min) ends the call
-  `user_stopped`, as the tray's Stop does, unless another session still holds the call.
-  `recording_stopped` and `recording_resumed` pause and resume it.
-- A call ends `idle` when its newest line is 5 min old both by the line's own time and by the
-  time the server received it. The Meet tab and the huddle reader each send a `heartbeat` line
-  each minute, so a silent call stays open, and a backlog of old lines uploaded at once does not
-  end the call again.
-  The sweeper runs every `calls.idle_sweep_interval_ms` (default 30000) in the server config.
+  session of the call is attached and sent a line within the idle timeout.
+- A Meet `call_ended` with reason `stopped` (popup Stop, not resumed within the extension's 5 min
+  resume window) ends the call `user_stopped`, as the tray's Stop does, unless another session still
+  holds the call. `recording_stopped` and `recording_resumed` pause and resume it.
+- A call ends `idle` when its newest line is `calls.idle_timeout_ms` old (default 300000, 5 min)
+  both by the line's own time and by the time the server received it. The Meet tab and the huddle
+  reader each send a `heartbeat` line each minute, so a silent call stays open, and a backlog of old
+  lines uploaded at once does not end the call again. The sweeper runs every
+  `calls.idle_sweep_interval_ms` (default 30000) in the server config. The rejoin window is twice
+  the idle timeout. The heartbeat is one per minute, so an idle timeout under about 2 min ends a
+  call whose tab is alive; use a short value only to test.
 - A server restart keeps open calls; they end by idle or Stop. Quiet time counts only while the
   server can store lines. The idle sweeper keeps an intake clock: the intake opens at the first
-  sweep that succeeds after the server's start or after a failed sweep, and
-  `core::call::step` refuses an idle end (`intake_recently_opened`) until it has been open
-  5 min. A Postgres stop, restart or crash recovery, a dropped database tunnel or a server
-  restart thus ends no call, and the extension, the host and the desktop outbox upload their
-  held lines first. The store classifies a sqlx error once, as `Error::Unreachable` (no
-  connection, or SQLSTATE class 08, 57P01 to 57P03, 57P05 or 53300) or `Error::Database`, so
-  every route answers 503 for the first and 500 for the second.
-- A source Pause shuts a call's intake too. The sweep reads each open call's
-  `source_connections` states in its transaction and narrows the server's intake by them, so
-  while the user has paused Meet or the huddle reader, `step` refuses the call's idle end
-  (`intake_interrupted`), and after Resume it waits 5 min from the resume time. A pause of any
-  length keeps one call, and the lines held during it join that call. A meeting that ends during
-  the pause sends no `call_ended`, so its call ends `idle` 5 min after Resume. The pause and
-  resume times come from the server's clock, the sweep's from the database's.
-  The outbox retries at least once a minute, so a backlog starts within that grace. An outage
-  shorter than one sweep interval can go unseen; it costs at most one interval of quiet time.
+  sweep that succeeds after the server's start or after a failed sweep, and `core::call::step`
+  refuses an idle end (`intake_recently_opened`) until it has been open for the idle timeout. A
+  Postgres stop, restart or crash recovery, a dropped database tunnel or a server restart thus ends
+  no call, and the extension, the host and the desktop outbox upload their held lines first. The
+  store classifies a sqlx error once, as `Error::Unreachable` (no connection, or SQLSTATE class 08,
+  57P01 to 57P03, 57P05 or 53300) or `Error::Database`, so every route answers 503 for the first and
+  500 for the second.
+- A source Pause shuts a call's intake too. The sweep reads each open call's `source_connections`
+  states in its transaction and narrows the server's intake by them, so while the user has paused
+  Meet or the huddle reader, `step` refuses the call's idle end (`intake_interrupted`), and after
+  Resume it waits the idle timeout from the resume time. A pause of any length keeps one call, and
+  the lines held during it join that call. A meeting that ends during the pause stores its
+  `call_ended` in the host, and the outbox holds it until Resume, so the call ends then. A call
+  whose end never arrives ends `idle` one idle timeout after Resume, or earlier when a new
+  session opens the same meeting after the idle timeout. The pause and resume times
+  come from the server's clock, the sweep's from the database's. The outbox retries at least once a
+  minute, so a backlog starts within that grace at the default timeout. An outage shorter than one
+  sweep interval can go unseen; it costs at most one interval of quiet time.
 - A call that ends gets a meeting keyed by the call id and submits the observation ids of its
   lines as the meeting's input (`Store::submit_input`), which queues `transcribe`. A rejoined
   call that ends again with more lines opens the next input revision; the old jobs end
@@ -176,6 +184,13 @@ serves plain HTTP, so tokens and observation content must not cross a network. A
 another machine opens an SSH tunnel, such as `ssh -N -L 7420:127.0.0.1:7420 <host>`, and talks to
 its own end. The server refuses any other address at start, and the error names `listen_addr`
 and decision 44.
+
+`[calls]` is optional. `idle_sweep_interval_ms` (default 30000, 1000 to 300000) sets how often the
+sweeper runs. `idle_timeout_ms` (default 300000, up to 3600000) sets how long a call is quiet,
+with its intake open, before it ends `idle`. It must be greater than `idle_sweep_interval_ms`,
+and the error names both fields. The server hands it to `core::call::step` as `CallLimits`; the
+rejoin window is twice this value. A drill that must finish in minutes sets 30000 with a 2000
+sweep.
 
 ## The TypeScript client
 

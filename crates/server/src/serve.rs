@@ -59,7 +59,9 @@ pub async fn open_store(config: &ServerConfig) -> Result<Store, ServeError> {
         log_sink,
         panic_dump_dir,
     })?;
-    let store = Store::connect(config.database_url.as_str()).await?;
+    let store = Store::connect(config.database_url.as_str())
+        .await?
+        .with_call_limits(config.calls.limits());
     store.migrate().await?;
     Ok(store)
 }
