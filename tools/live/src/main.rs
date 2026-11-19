@@ -2,6 +2,7 @@
 //! into one target folder, then runs it from the repo root.
 //!
 //! - `batch <step>...`: every listed scenario against one shared server and database.
+//! - `sweep`: drop the databases of deleted worktrees.
 //! - `run <scenario>`: one scenario, for debugging a step.
 //! - `drive <driver>`: one driver against `DATABASE_URL`.
 
@@ -40,6 +41,8 @@ enum Command {
         #[arg(required = true)]
         steps: Vec<String>,
     },
+    /// Drop the template and run databases of worktrees that no longer exist.
+    Sweep,
     /// Run one scenario.
     Run {
         #[command(subcommand)]
@@ -56,6 +59,7 @@ enum Command {
 async fn main() -> anyhow::Result<()> {
     match Cli::parse().command {
         Command::Batch { steps } => kit::run_batch(&kit::parse_steps(&steps)?).await,
+        Command::Sweep => kit::sweep_departed_worktrees().await,
         Command::Run { scenario } => kit::run_batch(&[scenario]).await,
         Command::Drive { driver } => {
             let database_url = std::env::var("DATABASE_URL").context("DATABASE_URL is not set")?;

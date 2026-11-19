@@ -9,6 +9,7 @@ use std::time::Duration;
 use anyhow::{Context as _, bail};
 use jiff::Timestamp;
 use lifefs_store::Store;
+use sha2::{Digest as _, Sha256};
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use tokio::process::Command;
@@ -39,6 +40,7 @@ pub struct SharedPostgres {
 }
 
 /// A database that belongs to one run. `url` reaches it directly, not through the link.
+#[derive(Clone)]
 pub struct RunDatabase {
     pub name: String,
     pub url: String,
@@ -129,6 +131,37 @@ impl SharedPostgres {
                 .and_then(|rest| rest.split('_').next())
                 .and_then(|seconds| seconds.parse::<i64>().ok());
             if created_s.is_some_and(|created_s| now_s - created_s > ABANDONED_AFTER_S) {
+                self.drop_named(&name).await?;
+                dropped += 1;
+            }
+        }
+        Ok(dropped)
+    }
+
+    /// Drops the templates and run databases of worktrees whose key is not in `live_keys`: a
+    /// deleted worktree leaves them behind, and no later run of any other worktree sweeps them.
+    /// Returns how many it dropped.
+    ///
+    /// # Errors
+    /// Postgres refused the listing or a drop.
+    pub async fn sweep_departed(&self, live_keys: &[String]) -> anyhow::Result<usize> {
+        let names: Vec<String> = sqlx::query_scalar(
+            "SELECT datname::text FROM pg_database WHERE starts_with(datname, $1) OR starts_with(datname, $2)",
+        )
+        .bind(RUN_PREFIX)
+        .bind(TEMPLATE_PREFIX)
+        .fetch_all(&self.admin)
+        .await?;
+        let mut dropped = 0;
+        for name in names {
+            let key = if let Some(rest) = name.strip_prefix(TEMPLATE_PREFIX) {
+                Some(rest)
+            } else {
+                // `<key>_<unix s>_<pid>`: the key has underscores, so cut from the right.
+                name.strip_prefix(RUN_PREFIX)
+                    .and_then(|rest| rest.rsplitn(3, '_').nth(2))
+            };
+            if key.is_some_and(|key| !live_keys.iter().any(|live| live == key)) {
                 self.drop_named(&name).await?;
                 dropped += 1;
             }
@@ -228,10 +261,18 @@ impl SharedPostgres {
     }
 }
 
-/// Keeps a worktree name inside Postgres's 63-byte identifier limit with room for the suffixes.
+/// A database-name key for one worktree folder: its name, cut to fit Postgres's 63-byte
+/// identifier limit, then 8 hex digits of a hash of the full path. Two worktrees whose names
+/// share a long prefix must not share a template, because each run remakes the template when
+/// the branch's migrations differ.
 #[must_use]
-pub fn worktree_key(folder_name: &str) -> String {
-    folder_name
+pub fn worktree_key(repo: &Path) -> String {
+    const NAME_CHARS: usize = 15;
+    let folder_name = repo
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("lifefs");
+    let readable: String = folder_name
         .to_ascii_lowercase()
         .chars()
         .map(|letter| {
@@ -241,8 +282,13 @@ pub fn worktree_key(folder_name: &str) -> String {
                 '_'
             }
         })
-        .take(24)
-        .collect()
+        .take(NAME_CHARS)
+        .collect();
+    let digest = Sha256::digest(repo.as_os_str().as_encoded_bytes());
+    let path_hash = digest
+        .first_chunk::<4>()
+        .map_or(0, |bytes| u32::from_be_bytes(*bytes));
+    format!("{readable}_{path_hash:08x}")
 }
 
 async fn connect(url: &Url) -> Result<PgPool, sqlx::Error> {

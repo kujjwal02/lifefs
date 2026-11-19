@@ -29,13 +29,7 @@ struct Kit {
 /// The setup failed, a step failed, or a signal stopped the batch.
 pub async fn run_batch(steps: &[Scenario]) -> anyhow::Result<()> {
     start_clock();
-    let repo = std::env::current_dir()?;
-    if !repo.join("compose.yaml").exists() {
-        bail!(
-            "run lifefs-live from the repo root: {} has no compose.yaml",
-            repo.display()
-        );
-    }
+    let repo = repo_root()?;
     let bin_dir = std::env::current_exe()?
         .parent()
         .context("the kit binary has no folder")?
@@ -48,10 +42,6 @@ pub async fn run_batch(steps: &[Scenario]) -> anyhow::Result<()> {
             );
         }
     }
-    let folder_name = repo
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or("lifefs");
     let batch_dir = repo
         .join(".scratch/live")
         .join(Timestamp::now().strftime("%Y%m%dT%H%M%SZ").to_string());
@@ -60,7 +50,7 @@ pub async fn run_batch(steps: &[Scenario]) -> anyhow::Result<()> {
         steps.len(),
         batch_dir.display()
     ));
-    let postgres = SharedPostgres::reach(&repo, &worktree_key(folder_name)).await?;
+    let postgres = SharedPostgres::reach(&repo, &worktree_key(&repo)).await?;
     let swept = postgres.sweep_abandoned().await?;
     say(format!(
         "shared Postgres answers; dropped {swept} abandoned run databases"
@@ -87,6 +77,52 @@ pub async fn run_batch(steps: &[Scenario]) -> anyhow::Result<()> {
         Err(error) => say(format!("batch FAILED: {error:#}")),
     }
     outcome
+}
+
+/// Drops the databases of worktrees that no longer exist. A worktree counts as present when git
+/// lists it or when it is a folder beside this one: the VM's copies are plain folders under one
+/// parent, with no git worktree list.
+///
+/// # Errors
+/// The repo root is wrong, git or Postgres failed.
+pub async fn sweep_departed_worktrees() -> anyhow::Result<()> {
+    start_clock();
+    let repo = repo_root()?;
+    let listed = tokio::process::Command::new("git")
+        .args(["worktree", "list", "--porcelain"])
+        .output()
+        .await
+        .context("running git worktree list")?;
+    anyhow::ensure!(listed.status.success(), "git worktree list failed");
+    let mut present: Vec<PathBuf> = String::from_utf8_lossy(&listed.stdout)
+        .lines()
+        .filter_map(|line| line.strip_prefix("worktree "))
+        .map(PathBuf::from)
+        .collect();
+    if let Some(parent) = repo.parent() {
+        for entry in std::fs::read_dir(parent)? {
+            present.push(entry?.path());
+        }
+    }
+    let live_keys: Vec<String> = present.iter().map(|path| worktree_key(path)).collect();
+    let postgres = SharedPostgres::reach(&repo, &worktree_key(&repo)).await?;
+    let dropped = postgres.sweep_departed(&live_keys).await?;
+    postgres.close().await;
+    say(format!(
+        "dropped {dropped} databases of worktrees that no longer exist"
+    ));
+    Ok(())
+}
+
+fn repo_root() -> anyhow::Result<PathBuf> {
+    let repo = std::env::current_dir()?;
+    if !repo.join("compose.yaml").exists() {
+        bail!(
+            "run lifefs-live from the repo root: {} has no compose.yaml",
+            repo.display()
+        );
+    }
+    Ok(repo)
 }
 
 impl Kit {
@@ -153,15 +189,15 @@ impl Kit {
             database.name,
             made.elapsed().as_millis()
         ));
-        let opened = Live::open(
+        // Recorded before `Live::open` runs, so a signal or an error inside it still drops it.
+        self.databases.lock().await.push(database.clone());
+        Live::open(
             run_dir,
             self.bin_dir.clone(),
             &database,
             self.postgres.host_port()?,
         )
-        .await;
-        self.databases.lock().await.push(database);
-        opened
+        .await
     }
 }
 

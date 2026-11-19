@@ -15,6 +15,8 @@ clap = { workspace = true }
 jiff = { workspace = true }
 lifefs-core = { path = "../../crates/core" }
 lifefs-meetings = { path = "../../crates/pipelines/meetings" }
+lifefs-native-host = { path = "../../crates/native-host" }
+lifefs-outbox = { path = "../../crates/outbox" }
 lifefs-server = { path = "../../crates/server" }
 lifefs-settings = { path = "../../crates/settings" }
 lifefs-source-google-calendar = { path = "../../crates/sources/google-calendar" }
@@ -23,6 +25,7 @@ lifefs-store = { path = "../../crates/store" }
 reqwest = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+sha2 = { workspace = true }
 sqlx = { workspace = true }
 tokio = { workspace = true }
 tokio-util = { workspace = true }
