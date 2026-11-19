@@ -103,10 +103,12 @@ export function useSetSourcePaused() {
   const api = useServerApi();
   const client = useQueryClient();
   return useMutation({
+    // In the app the switch goes through its own pause log first, so the Meet tab and the huddle
+    // reader stop before the server hears, and a pause holds with the server down.
     mutationFn: (change: { readonly source: SourceKind; readonly isPaused: boolean }) =>
-      api.setSourcePaused(change),
-    // The app polls the switches every 10 s; this makes the Meet tab and the huddle reader stop now.
-    onSuccess: () => (isTauri() ? commands.refreshSourceSwitches() : undefined),
+      isTauri()
+        ? commands.setSourceSwitch(change.source, change.isPaused)
+        : api.setSourcePaused(change),
     onSettled: () => refresh(client, keys.sourcesHealth),
   });
 }

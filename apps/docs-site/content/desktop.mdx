@@ -30,8 +30,8 @@ colours to the menu bar. The live icon is not, so the dot stays red: its lines a
 menu bar and white on a dark one. The menu bar's shade follows the wallpaper as well as the light or
 dark setting, so the app reads it from the status item's own button: `desktop-macos` observes the
 button's `effectiveAppearance` and the app swaps the file on each change.
-The Rust side polls the server every 10 s for this, for the pause item's label, and for notes to
-announce.
+The Rust side polls the server every 10 s for this and for notes to announce. The pause item's
+label comes from the switch log on the Mac.
 
 ## Settings
 
@@ -102,12 +102,19 @@ checks again every 60 s, and at once after Reconnect.
 
 Pause stops content, not the call's life (decision 54): no caption, chat or roster line is
 recorded, and the call's start, end and heartbeats still reach the server, so it keeps the call
-open and ends it at its real end. The tray's Pause posts `POST /sources/{source}/pause` to the
-server, then calls `refresh_source_switches`, so the app reads `GET /sources` at once; it also
-reads it every 10 s for a change made elsewhere. The app writes the paused list into the outbox
-file. While `meet` is paused, the native host refuses Meet content and tells each tab to pause.
-The drainer uploads every row it has, a paused source's too: lines captured before the pause
-upload as normal.
+open and ends it at its real end. The Mac owns a pause made on the Mac, and the server owns a
+resume. `SourceSwitches` keeps a switch log in the outbox file, one row per pause or resume with
+its time. "Pause all sources" and the settings switch append the pause there first, so the native
+host and the huddle reader stop at once, with or without the server, then post
+`POST /sources/{source}/pause` with that time. A pause the server did not get stays owed and goes
+out on each 10 s poll. A resume posts first and resumes the Mac only when the server agreed, so
+an outage keeps capture paused. The poll also adopts a switch made elsewhere. "Pause all" covers
+every source the user can switch, whether or not the server lists it. The label reads "Resume all
+sources (paused here; server not told yet)" while a pause is owed, and "(resume failed: server
+unreachable)" after a failed resume; the settings switch shows the same as its error. If the log
+cannot be read, every source counts as paused. The gates judge a line by when it was captured: a
+line captured before the pause uploads as normal, and one captured during it is refused even if
+it arrives after the resume. The drainer uploads every row it has.
 
 `requeue_rejected_uploads` sends every rejected row again, for use from Settings or the inspector
 after a server fix. `outbox_status` returns the drainer's state and the pending and rejected

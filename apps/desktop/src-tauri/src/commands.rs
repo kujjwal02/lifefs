@@ -18,7 +18,6 @@ use tauri_plugin_opener::OpenerExt as _;
 use crate::device_token::{DeviceToken, TokenFile};
 use crate::huddle::HuddleControl;
 use crate::outbox_drain::{Drain, DrainControl, on_outbox};
-use crate::source_switches::SourceSwitches;
 use crate::state::{DesktopState, apply_appearance};
 use crate::windows::{self, SettingsPane};
 
@@ -385,16 +384,4 @@ pub async fn requeue_rejected_uploads(app: AppHandle) -> Result<u32, CommandErro
         .ok_or_else(|| CommandError::new("The refused rows could not be queued again."))?;
     shared.drain.wake();
     Ok(u32::try_from(requeued).unwrap_or(u32::MAX))
-}
-
-/// The tray paused or resumed a source on the server: read the switches now, not at the next
-/// poll, so the host and the reader stop at once.
-#[tauri::command]
-#[specta::specta]
-pub async fn refresh_source_switches(app: AppHandle) {
-    let Some(switches) = app.try_state::<Arc<SourceSwitches>>() else {
-        return;
-    };
-    let server = app.state::<DesktopState>().server();
-    switches.refresh(&server).await;
 }

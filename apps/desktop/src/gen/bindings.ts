@@ -48,10 +48,14 @@ export const commands = {
 	/**  Sends every refused row again, for example after a server fix. Returns how many went back. */
 	requeueRejectedUploads: (options?: InvokeOptions) => __TAURI_INVOKE<number>("requeue_rejected_uploads", undefined, options),
 	/**
-	 *  The tray paused or resumed a source on the server: read the switches now, not at the next
-	 *  poll, so the host and the reader stop at once.
+	 *  The settings pane's switch for one source. It goes through the same switch log as the tray,
+	 *  so a pause stops the native host and the huddle reader before any server I/O.
+	 * 
+	 *  # Errors
+	 * 
+	 *  A `CommandError` that says which part of the switch did not happen.
 	 */
-	refreshSourceSwitches: (options?: InvokeOptions) => __TAURI_INVOKE<void>("refresh_source_switches", undefined, options),
+	setSourceSwitch: (source: string, isPaused: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_source_switch", { source, isPaused }, options),
 };
 
 /** Events */

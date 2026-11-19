@@ -17,7 +17,9 @@ use lifefs_outbox::RowFault;
 use crate::device_token::{DeviceToken, TokenFile};
 
 mod recent_calls;
+mod source_switch;
 use recent_calls::{RECENT_CALL_WINDOW, RecentCallReply};
+pub use source_switch::SourceSwitchOutcome;
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 const DEFAULT_BASE_URL: &str = "http://127.0.0.1:7420";
@@ -149,6 +151,8 @@ struct ErrorReply {
 enum ReplyCode {
     /// The path, query or body does not parse or fails validation (HTTP 422).
     InvalidParams,
+    /// The thing the path names does not exist (HTTP 404).
+    NotFound,
     #[serde(other)]
     Other,
 }
@@ -290,22 +294,6 @@ impl ServerClient {
         response.json().await.map_err(ServerError::Reply)
     }
 
-    /// Pauses or resumes one source.
-    ///
-    /// # Errors
-    ///
-    /// `ServerError` when the server cannot answer.
-    pub async fn set_source_paused(
-        &self,
-        source: SourceKind,
-        is_paused: bool,
-    ) -> Result<(), ServerError> {
-        let verb = if is_paused { "pause" } else { "resume" };
-        let path = format!("/sources/{}/{verb}", source.as_str());
-        Self::send(self.request(reqwest::Method::POST, &path)?).await?;
-        Ok(())
-    }
-
     /// `PUT /observations/{source}/{external_id}`. The body is sent byte for byte.
     ///
     /// # Errors
@@ -351,7 +339,7 @@ impl ServerClient {
             StatusCode::UNPROCESSABLE_ENTITY => {
                 match response.json::<ErrorReply>().await.map(|reply| reply.code) {
                     Ok(ReplyCode::InvalidParams) => Ok(UploadOutcome::Refused(RowFault::Invalid)),
-                    Ok(ReplyCode::Other) | Err(_) => {
+                    Ok(ReplyCode::NotFound | ReplyCode::Other) | Err(_) => {
                         Err(status_error(StatusCode::UNPROCESSABLE_ENTITY))
                     }
                 }

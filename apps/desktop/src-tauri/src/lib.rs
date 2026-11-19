@@ -13,6 +13,7 @@ mod log;
 mod native_manifest;
 mod notifications;
 pub mod outbox_drain;
+mod pause_menu;
 mod server;
 mod server_watch;
 mod source_switches;
@@ -83,7 +84,7 @@ fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             commands::request_huddle_stop,
             commands::outbox_status,
             commands::requeue_rejected_uploads,
-            commands::refresh_source_switches,
+            pause_menu::set_source_switch,
         ])
         .events(collect_events![
             state::AppearanceChanged,
