@@ -147,6 +147,9 @@ whatlang = "0.18"
 whisper-rs = { version = "0.16", features = ["metal"] }
 zstd = "0.14"
 
+capture-protocol = { package = "lifefs-capture-protocol", path = "crates/capture-protocol" }
+stem-timing = { package = "lifefs-stem-timing", path = "crates/stem-timing" }
+stem-writer = { package = "lifefs-stem-writer", path = "crates/stem-writer" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
