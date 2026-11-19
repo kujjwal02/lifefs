@@ -15,6 +15,7 @@ mod render;
 mod reprocess;
 mod short_call;
 mod transcribe;
+mod windows;
 
 use std::future::Future;
 use std::path::PathBuf;

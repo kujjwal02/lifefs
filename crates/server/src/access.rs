@@ -34,6 +34,7 @@ pub enum ApiRoute {
     AgentsHealth,
     PauseSource,
     ResumeSource,
+    SttDeepgram,
 }
 
 /// The desktop's tray and inspector read with its device token; agents read too.
@@ -66,7 +67,11 @@ impl ApiRoute {
             | Self::GetNotesSettings
             | Self::AgentsHealth => "GET",
             Self::PutObservation | Self::PutReaderState | Self::PutNotesSettings => "PUT",
-            Self::RetryJob | Self::StopCall | Self::PauseSource | Self::ResumeSource => "POST",
+            Self::RetryJob
+            | Self::StopCall
+            | Self::PauseSource
+            | Self::ResumeSource
+            | Self::SttDeepgram => "POST",
         }
     }
 
@@ -93,6 +98,7 @@ impl ApiRoute {
             Self::AgentsHealth => "/agents/health",
             Self::PauseSource => "/sources/{source}/pause",
             Self::ResumeSource => "/sources/{source}/resume",
+            Self::SttDeepgram => "/stt/deepgram",
         }
     }
 
@@ -109,6 +115,8 @@ impl ApiRoute {
             | Self::PutNotesSettings
             | Self::PauseSource
             | Self::ResumeSource
+            // The server's Deepgram key pays for it: the owner's device only.
+            | Self::SttDeepgram
             // Server log lines: the owner's device and admin, never an agent.
             | Self::DebugBundle => &[TokenScope::Device],
             Self::Search => &[TokenScope::AgentRead],

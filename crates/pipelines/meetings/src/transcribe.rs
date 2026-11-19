@@ -1,5 +1,6 @@
 //! Transcribe: parse the input's observations into a `Transcript` and store it with its
-//! short-call verdict. Captions only in phase 2; speech-to-text joins in phase 3.
+//! short-call verdict. The captions are merged with the call's speech-to-text lines, window by
+//! window; a call with no speech lines stores its captions as they are.
 
 use lifefs_core::{
     ClosedSet as _, InputRevision, MeetingId, PipelineVersion, SourceKind, Transcript,
@@ -9,6 +10,7 @@ use sha2::{Digest as _, Sha256};
 
 use crate::fault::StepFault;
 use crate::short_call;
+use crate::windows;
 
 pub(crate) async fn run(
     store: &Store,
@@ -38,7 +40,12 @@ pub(crate) async fn run(
         .iter()
         .map(|observation| observation.raw.as_slice())
         .collect();
-    let (transcript, unreadable_bodies) = parse(source_kind, &bodies)?;
+    let (captions, unreadable_bodies) = parse(source_kind, &bodies)?;
+    let speech_lines = store
+        .call_audio_lines(meeting)
+        .await
+        .map_err(|error| StepFault::store(&error))?;
+    let (transcript, _counts) = windows::merged_transcript(&captions, &speech_lines);
     let verdict = short_call::judge(&transcript);
     let transcript_json = serde_json::to_value(&transcript)
         .map_err(|error| StepFault::needs_code_fix(format!("transcript json: {error}")))?;
@@ -88,9 +95,11 @@ fn parse(source_kind: SourceKind, bodies: &[&[u8]]) -> Result<(Transcript, usize
             .map(|transcript| (transcript, 0))
             .map_err(|error| StepFault::needs_code_fix(error.to_string())),
         // A meeting belongs to the source that opened its call, never to call audio.
-        SourceKind::GoogleCalendar | SourceKind::McLegacy | SourceKind::CallAudio => Err(
-            StepFault::needs_code_fix(format!("source kind {source_kind} has no transcript parser")),
-        ),
+        SourceKind::GoogleCalendar | SourceKind::McLegacy | SourceKind::CallAudio => {
+            Err(StepFault::needs_code_fix(format!(
+                "source kind {source_kind} has no transcript parser"
+            )))
+        }
     }
 }
 

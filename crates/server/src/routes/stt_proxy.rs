@@ -1,0 +1,188 @@
+//! `POST /stt/deepgram`: sends one Ogg Opus file to Deepgram's prerecorded API with the server's
+//! key, so the key never leaves the server. Nothing is stored and nothing is logged: the audio,
+//! the transcript, the key and the query values pass through memory only.
+
+use std::sync::LazyLock;
+use std::time::Duration;
+
+use axum::body::Bytes;
+use axum::extract::{RawQuery, State};
+use axum::http::header::CONTENT_TYPE;
+use axum::http::{HeaderMap, HeaderValue, StatusCode};
+use axum::response::{IntoResponse as _, Response};
+use lifefs_settings::SecretSlot;
+
+use crate::api_error::{ApiError, ErrorCode};
+use crate::app::AppState;
+
+const LISTEN_URL: &str = "https://api.deepgram.com/v1/listen";
+
+const AUDIO_CONTENT_TYPE: &str = "audio/ogg";
+
+/// 5 minutes of 24 kbps Opus is under 1 MiB; the rest is room for Ogg framing and longer clips.
+pub const MAX_BODY_BYTES: usize = 8 * 1024 * 1024;
+
+/// Deepgram answers a 5 minute file in seconds; this bounds a stalled connection.
+const UPSTREAM_TIMEOUT_S: u64 = 120;
+
+/// The query keys the desktop's Deepgram client sends. Another key is refused, so a device token
+/// cannot turn on a Deepgram feature that stores or forwards the audio.
+const ALLOWED_QUERY_KEYS: &[&str] = &[
+    "model",
+    "language",
+    "smart_format",
+    "utterances",
+    "mip_opt_out",
+    "diarize_model",
+];
+
+/// The name the secrets store holds the Deepgram key under (`SecretKind::as_str`).
+const KEY_SECRET_NAME: &str = "transcription_api_key";
+
+// One client for the process, so requests share its connection pool and TLS sessions.
+static DEEPGRAM_CLIENT: LazyLock<reqwest::Client> = LazyLock::new(reqwest::Client::new);
+
+/// Transcribe one Ogg Opus file with Deepgram. Device tokens open it.
+#[utoipa::path(
+    post,
+    path = "/stt/deepgram",
+    tag = "stt",
+    security(("bearer" = [])),
+    params(
+        ("model" = Option<String>, Query, description = "Deepgram model"),
+        ("language" = Option<String>, Query, description = "Deepgram language"),
+        ("smart_format" = Option<String>, Query, description = "Deepgram smart_format"),
+        ("utterances" = Option<String>, Query, description = "Deepgram utterances"),
+        ("mip_opt_out" = Option<String>, Query, description = "Deepgram mip_opt_out"),
+        ("diarize_model" = Option<String>, Query, description = "Deepgram diarize_model"),
+    ),
+    request_body(content = Vec<u8>, description = "One Ogg Opus file, at most 8 MiB", content_type = "audio/ogg"),
+    responses(
+        (status = 200, description = "Deepgram's reply, unchanged. Another Deepgram status passes through with its JSON body", content_type = "application/json"),
+        (status = 401, description = "No token, or an unknown one", body = ApiError),
+        (status = 403, description = "The token has no device scope", body = ApiError),
+        (status = 409, description = "The transcription_api_key secret is not set", body = ApiError),
+        (status = 422, description = "The content type or a query key is not allowed", body = ApiError),
+        (status = 503, description = "Deepgram cannot be reached", body = ApiError),
+        (status = 504, description = "Deepgram did not answer in time", body = ApiError),
+    )
+)]
+pub async fn deepgram_listen(
+    State(app): State<AppState>,
+    RawQuery(raw_query): RawQuery,
+    headers: HeaderMap,
+    audio: Bytes,
+) -> Result<Response, ApiError> {
+    check_content_type(&headers)?;
+    let raw_query = raw_query.unwrap_or_default();
+    check_query_keys(&raw_query)?;
+    let authorization = deepgram_authorization(&app).await?;
+
+    let upstream = DEEPGRAM_CLIENT
+        // The query goes on as the client sent it: Deepgram's reply is keyed by these bytes.
+        .post(format!("{LISTEN_URL}?{raw_query}"))
+        .timeout(Duration::from_secs(UPSTREAM_TIMEOUT_S))
+        .header(reqwest::header::AUTHORIZATION, authorization)
+        .header(reqwest::header::CONTENT_TYPE, AUDIO_CONTENT_TYPE)
+        .body(audio)
+        .send()
+        .await
+        .map_err(|error| upstream_failure(&error))?;
+    let upstream_status = upstream.status().as_u16();
+    let reply_json = upstream
+        .bytes()
+        .await
+        .map_err(|error| upstream_failure(&error))?;
+
+    let status = StatusCode::from_u16(upstream_status).map_err(|_invalid| {
+        ApiError::new(
+            ErrorCode::Unavailable,
+            "Deepgram replied with an invalid status.",
+        )
+    })?;
+    Ok((
+        status,
+        [(CONTENT_TYPE, HeaderValue::from_static("application/json"))],
+        reply_json,
+    )
+        .into_response())
+}
+
+fn check_content_type(headers: &HeaderMap) -> Result<(), ApiError> {
+    let is_ogg = headers
+        .get(CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        // A parameter such as `; codecs=opus` does not change the media type.
+        .and_then(|value| value.split(';').next())
+        .is_some_and(|media_type| media_type.trim().eq_ignore_ascii_case(AUDIO_CONTENT_TYPE));
+    if is_ogg {
+        Ok(())
+    } else {
+        Err(ApiError::new(
+            ErrorCode::InvalidParams,
+            format!("Content-Type must be {AUDIO_CONTENT_TYPE}."),
+        ))
+    }
+}
+
+/// The error names the valid keys and never the key or value that was sent.
+fn check_query_keys(raw_query: &str) -> Result<(), ApiError> {
+    let is_allowed = url::form_urlencoded::parse(raw_query.as_bytes())
+        .all(|(key, _value)| ALLOWED_QUERY_KEYS.contains(&&*key));
+    if is_allowed {
+        Ok(())
+    } else {
+        Err(ApiError::new(
+            ErrorCode::InvalidParams,
+            format!(
+                "The query has a key that is not allowed; valid options: {}.",
+                ALLOWED_QUERY_KEYS.join(", ")
+            ),
+        ))
+    }
+}
+
+/// The `Authorization` value for Deepgram, marked sensitive.
+async fn deepgram_authorization(app: &AppState) -> Result<reqwest::header::HeaderValue, ApiError> {
+    let key = app
+        .settings
+        .secret(&SecretSlot::TranscriptionApiKey)
+        .await
+        .map_err(|_error| {
+            ApiError::new(
+                ErrorCode::Internal,
+                format!("The {KEY_SECRET_NAME} secret could not be read."),
+            )
+        })?
+        .ok_or_else(|| {
+            ApiError::new(
+                ErrorCode::Conflict,
+                format!("The {KEY_SECRET_NAME} secret is not set, so Deepgram cannot be called."),
+            )
+        })?;
+    let mut authorization = reqwest::header::HeaderValue::from_str(&format!(
+        "Token {}",
+        key.expose()
+    ))
+    .map_err(|_invalid| {
+        ApiError::new(
+            ErrorCode::Conflict,
+            format!("The {KEY_SECRET_NAME} secret has a character an HTTP header cannot carry."),
+        )
+    })?;
+    // Kept out of reqwest's debug output and any HTTP/2 header table.
+    authorization.set_sensitive(true);
+    Ok(authorization)
+}
+
+/// The message never carries the reqwest error text: it can hold the URL and its query values.
+fn upstream_failure(error: &reqwest::Error) -> ApiError {
+    if error.is_timeout() {
+        ApiError::new(
+            ErrorCode::Timeout,
+            format!("Deepgram did not answer in {UPSTREAM_TIMEOUT_S} s."),
+        )
+    } else {
+        ApiError::new(ErrorCode::Unavailable, "Deepgram cannot be reached.")
+    }
+}
