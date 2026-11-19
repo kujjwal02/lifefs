@@ -25,8 +25,9 @@
 //!   `Conflict`; neither queues anything, so a desktop job that resumes after a kill reruns no
 //!   transcript.
 //!
-//! A new `diarization` line queues `transcribe` by the same rule as `transcripts_complete`: it
-//! arrives later, and the merged transcript needs its speaker turns.
+//! A new `diarization` line queues nothing in its own write. The intake writes the call's
+//! speaker rows after the line is stored and then calls [`rerun_transcript_of_call`], so the
+//! merged transcript reads the speaker names. An assign or a merge calls it too.
 //!
 //! A meeting's input revision lists Meet or huddle observations only. Audio lines are read by
 //! call at transcribe time, so the parsers of the call sources never see them.
@@ -92,16 +93,16 @@ pub async fn put_line(
     let observation = put_in(&mut transaction, new).await?;
     let media = apply_line_in(&mut transaction, observation, line).await?;
     let rerun = match (observation, line) {
-        // The diarization arrives after `transcripts_complete`, so the transcript merged
-        // without speaker turns must be merged again to carry them.
+        (ObservationWrite::Inserted(_), CallAudioLine::TranscriptsComplete { call_key, .. }) => {
+            rerun_transcript(&mut transaction, call_key, said_at(line)).await?
+        }
+        // A diarization line queues nothing here: the rerun must read the speaker rows, which
+        // the intake writes after this commit. The intake then calls
+        // [`rerun_transcript_of_call`].
         (
             ObservationWrite::Inserted(_),
-            CallAudioLine::TranscriptsComplete { call_key, .. }
-            | CallAudioLine::Diarization { call_key, .. },
-        ) => rerun_transcript(&mut transaction, call_key, said_at(line)).await?,
-        (
-            ObservationWrite::Inserted(_),
-            CallAudioLine::CaptureStarted { .. }
+            CallAudioLine::Diarization { .. }
+            | CallAudioLine::CaptureStarted { .. }
             | CallAudioLine::CaptureEnded { .. }
             | CallAudioLine::TranscriptWindow { .. }
             | CallAudioLine::MediaFinalized { .. }
@@ -333,6 +334,27 @@ async fn rerun_transcript(
     let Some(call) = owning_call(&calls_of_key, capture_ended_at) else {
         return Ok(TranscriptRerun::NoCall);
     };
+    rerun_transcript_in(connection, call).await
+}
+
+/// Queues `transcribe` again for the meeting of `call`, after its speaker rows changed: a
+/// diarization line was matched, or the owner assigned or merged a speaker. The merged
+/// transcript prints speaker names, so it must be merged again to carry the change.
+///
+/// # Errors
+/// [`Error::Corrupt`] when the new revision queued no job, or [`Error::Database`].
+pub async fn rerun_transcript_of_call(store: &Store, call: CallId) -> Result<TranscriptRerun> {
+    let mut transaction = store.pool.begin().await?;
+    calls::lock(&mut transaction).await?;
+    let rerun = rerun_transcript_in(&mut transaction, call).await?;
+    transaction.commit().await?;
+    Ok(rerun)
+}
+
+async fn rerun_transcript_in(
+    connection: &mut PgConnection,
+    call: CallId,
+) -> Result<TranscriptRerun> {
     let input = sqlx::query(
         "SELECT m.id, i.observation_ids FROM calls c
          JOIN meetings m ON m.source_id = c.source_kind AND m.stream_key = c.id::text

@@ -10,7 +10,10 @@ use std::collections::BTreeMap;
 use sqlx::{PgPool, Postgres, Row, Transaction};
 use uuid::Uuid;
 
+use lifefs_core::speaker::{SpeakerIdentityError, SpeakerIdentityEvent, speaker_identity_step};
+
 use crate::SpeakersError;
+use crate::speakers::locked_identity;
 
 /// Alias speaker to the speaker that replaced it, for one call.
 pub async fn canonical_speakers(
@@ -35,8 +38,8 @@ pub async fn merge_speakers(
     into: u8,
 ) -> Result<(), SpeakersError> {
     let mut transaction = pool.begin().await?;
-    lock_speaker(&mut transaction, call_id, from).await?;
-    lock_speaker(&mut transaction, call_id, into).await?;
+    locked_identity(&mut transaction, call_id, from).await?;
+    locked_identity(&mut transaction, call_id, into).await?;
     let rows = sqlx::query(
         "select alias_speaker, canonical_speaker from speaker_aliases where call_id = $1 for update",
     )
@@ -57,7 +60,7 @@ pub async fn merge_speakers(
         .execute(&mut *transaction)
         .await?;
     }
-    carry_owner_decision(&mut transaction, call_id, from, into).await?;
+    carry_identity(&mut transaction, call_id, from, into).await?;
     sqlx::query("delete from speakers where call_id = $1 and speaker = $2")
         .bind(call_id)
         .bind(i16::from(from))
@@ -111,44 +114,35 @@ fn speaker_number(stored: i16) -> Result<u8, SpeakersError> {
         .map_err(|_| SpeakersError::Stored("speaker number outside 0 to 255".to_owned()))
 }
 
-/// Locks the speaker's row so two merges of one call cannot interleave.
-async fn lock_speaker(
-    transaction: &mut Transaction<'_, Postgres>,
-    call_id: Uuid,
-    speaker: u8,
-) -> Result<(), SpeakersError> {
-    let row = sqlx::query("select 1 from speakers where call_id = $1 and speaker = $2 for update")
-        .bind(call_id)
-        .bind(i16::from(speaker))
-        .fetch_optional(&mut **transaction)
-        .await?;
-    match row {
-        Some(_) => Ok(()),
-        None => Err(SpeakersError::UnknownSpeaker { call_id, speaker }),
-    }
-}
-
-/// The owner's confirmation of `from` must survive the merge, but never replace a decision the
+/// Carries the merged speaker's identity to the kept one where [`speaker_identity_step`] says
+/// so: the owner's confirmation of `from` survives the merge, but never replaces a decision the
 /// owner made on `into`.
-async fn carry_owner_decision(
+async fn carry_identity(
     transaction: &mut Transaction<'_, Postgres>,
     call_id: Uuid,
     from: u8,
     into: u8,
 ) -> Result<(), SpeakersError> {
+    let merged = locked_identity(transaction, call_id, from).await?;
+    let kept = locked_identity(transaction, call_id, into).await?;
+    let next = match speaker_identity_step(kept, SpeakerIdentityEvent::Merged { merged }) {
+        Ok(next) if next != kept => next,
+        Ok(_) | Err(SpeakerIdentityError::OwnerDecided { .. }) => return Ok(()),
+    };
+    // The step moves the kept speaker only to the merged speaker's identity, so the person
+    // columns come from the merged row.
     sqlx::query(
         "update speakers kept \
-         set identity = merged.identity, person_id = merged.person_id, \
+         set identity = $4, person_id = merged.person_id, \
              suggested_name = merged.suggested_name, updated_at = now() \
          from speakers merged \
          where kept.call_id = $1 and kept.speaker = $3 \
-           and merged.call_id = $1 and merged.speaker = $2 \
-           and merged.identity = 'confirmed' \
-           and kept.identity not in ('confirmed', 'marked_unknown')",
+           and merged.call_id = $1 and merged.speaker = $2",
     )
     .bind(call_id)
     .bind(i16::from(from))
     .bind(i16::from(into))
+    .bind(<&'static str>::from(next))
     .execute(&mut **transaction)
     .await?;
     Ok(())

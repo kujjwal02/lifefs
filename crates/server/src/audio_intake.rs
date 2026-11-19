@@ -4,7 +4,8 @@
 //! (`lifefs_store::call_audio` has the rule and the lifecycle of a line). Audio opens no call
 //! and moves none.
 
-use lifefs_core::{CallAudioLine, ClosedSet};
+use lifefs_core::{CallAudioLine, CallId, ClosedSet};
+use lifefs_speakers::intake::DiarizationIntake;
 use lifefs_store::call_audio::TranscriptRerun;
 
 use crate::api_error::{ApiError, ErrorCode};
@@ -28,15 +29,53 @@ pub async fn put_call_audio(
         .put_call_audio(observation, &line)
         .await
         .map_err(call_failure)?;
-    log_rerun(observation, write.rerun);
-    write_speakers(app, &line).await?;
+    let speakers = write_speakers(app, &line).await?;
+    let rerun = rerun_after_speakers(app, write.observation, write.rerun, speakers).await?;
+    log_rerun(observation, rerun);
     crate::media::log_line_change(write.media);
     Ok(write.observation)
 }
 
 /// A diarization line gives its call its speaker rows and voice matches. It runs on a repeated
 /// upload too, so a failure here is healed by the desktop's retry of the same line.
-async fn write_speakers(app: &AppState, line: &CallAudioLine) -> Result<(), ApiError> {
+/// The rerun of a new diarization line is queued here, after the call's speaker rows and voice
+/// matches are written, so the transcribe step reads them. A repeated line queues nothing.
+async fn rerun_after_speakers(
+    app: &AppState,
+    observation: ObservationWrite,
+    line_rerun: TranscriptRerun,
+    speakers: Option<DiarizationIntake>,
+) -> Result<TranscriptRerun, ApiError> {
+    let call_id = match (observation, speakers) {
+        (ObservationWrite::Inserted(_), Some(DiarizationIntake::SpeakersWritten { call_id })) => {
+            call_id
+        }
+        (ObservationWrite::Inserted(_), Some(DiarizationIntake::NoCall)) => {
+            return Ok(TranscriptRerun::NoCall);
+        }
+        (ObservationWrite::Inserted(_), None)
+        | (ObservationWrite::Unchanged(_) | ObservationWrite::Conflict(_), Some(_) | None) => {
+            return Ok(line_rerun);
+        }
+    };
+    lifefs_store::call_audio::rerun_transcript_of_call(
+        &app.speaker_store,
+        CallId::from_uuid(call_id),
+    )
+    .await
+    .map_err(|_| {
+        ApiError::new(
+            ErrorCode::Unavailable,
+            "the meeting's transcribe step could not be queued; send the line again.",
+        )
+    })
+}
+
+/// `None` for a line that is no diarization.
+async fn write_speakers(
+    app: &AppState,
+    line: &CallAudioLine,
+) -> Result<Option<DiarizationIntake>, ApiError> {
     match line {
         CallAudioLine::Diarization {
             call_key,
@@ -51,7 +90,7 @@ async fn write_speakers(app: &AppState, line: &CallAudioLine) -> Result<(), ApiE
             voices,
         )
         .await
-        .map(|_| ())
+        .map(Some)
         .map_err(|_| {
             ApiError::new(
                 ErrorCode::Unavailable,
@@ -64,7 +103,7 @@ async fn write_speakers(app: &AppState, line: &CallAudioLine) -> Result<(), ApiE
         | CallAudioLine::TranscriptsComplete { .. }
         | CallAudioLine::MediaFinalized { .. }
         | CallAudioLine::MediaArchived { .. }
-        | CallAudioLine::MediaPurged { .. } => Ok(()),
+        | CallAudioLine::MediaPurged { .. } => Ok(None),
     }
 }
 

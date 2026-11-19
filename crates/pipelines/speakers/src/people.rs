@@ -23,6 +23,8 @@ pub struct Person {
     pub id: PersonId,
     pub display_name: String,
     pub voice: VoiceEnrollment,
+    /// Calls in which a speaker is confirmed or auto-labelled as this person.
+    pub meeting_count: u32,
 }
 
 /// The name as stored: trimmed, 1 to 100 characters, no control characters. Same rule as mrec
@@ -75,6 +77,7 @@ pub async fn create_person(pool: &PgPool, display_name: &str) -> Result<Person, 
         id: PersonId(id),
         display_name: name.to_owned(),
         voice: VoiceEnrollment::NotEnrolled,
+        meeting_count: 0,
     })
 }
 
@@ -84,7 +87,9 @@ pub async fn create_person(pool: &PgPool, display_name: &str) -> Result<Person, 
 /// [`SpeakersError::Database`] when the read fails.
 pub async fn list_people(pool: &PgPool) -> Result<Vec<Person>, SpeakersError> {
     let rows = sqlx::query(
-        "select p.id, p.display_name, count(v.id) as voiceprint_count \
+        "select p.id, p.display_name, count(v.id) as voiceprint_count, \
+         (select count(distinct s.call_id) from speakers s where s.person_id = p.id \
+          and s.identity in ('confirmed', 'auto_labelled')) as meeting_count \
          from people p left join voiceprints v on v.person_id = p.id \
          group by p.id, p.display_name \
          order by lower(p.display_name), p.id",
@@ -97,6 +102,10 @@ pub async fn list_people(pool: &PgPool) -> Result<Vec<Person>, SpeakersError> {
                 id: PersonId(row.try_get("id")?),
                 display_name: row.try_get("display_name")?,
                 voice: enrollment(row.try_get("voiceprint_count")?)?,
+                meeting_count: u32::try_from(row.try_get::<i64, _>("meeting_count")?)
+                    .map_err(|_out_of_range| {
+                        SpeakersError::Stored("meeting count out of range".into())
+                    })?,
             })
         })
         .collect()
