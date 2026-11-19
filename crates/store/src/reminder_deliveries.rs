@@ -65,7 +65,13 @@ impl Store {
     ) -> Result<ReminderClaim> {
         let mut transaction = self.pool.begin().await?;
         let now = clock::now(&mut *transaction).await?;
-        let claim = match locked(&mut *transaction, occurrence_key, stage).await? {
+        let row = locked(&mut *transaction, occurrence_key, stage).await?;
+        let closes_at = row
+            .as_ref()
+            .map_or(stage_closes_at, |row| row.stage_closes_at);
+        let claim = match row {
+            // A claim that arrives after the band (the Mac slept) shows no late banner.
+            _ if now >= closes_at => ReminderClaim::AlreadyHeld,
             None => insert_first(&mut *transaction, occurrence_key, stage, stage_closes_at).await?,
             Some(row) => match step(&row.progress, &ReminderDeliveryEvent::Reclaimed { at: now }) {
                 Ok(next) => {
@@ -145,14 +151,15 @@ impl Store {
             .collect()
     }
 
-    /// Every call that has not ended.
+    /// Every call that is recording or paused. A detected call records nothing yet, so it
+    /// never suppresses a reminder.
     ///
     /// # Errors
     /// [`Error::Database`].
     pub async fn open_calls(&self) -> Result<Vec<OpenCall>> {
         let rows = sqlx::query(
             "SELECT meeting_key, (state = 'paused') AS is_paused FROM calls
-             WHERE state <> 'ended'",
+             WHERE state IN ('recording', 'paused')",
         )
         .fetch_all(&self.pool)
         .await?;
