@@ -54,7 +54,9 @@ impl ReminderStore for Store {
             .iter()
             .map(|call| live_recording(call, &events))
             .collect();
-        let occurrences: Vec<CalendarOccurrence> = events.iter().filter_map(occurrence).collect();
+        let mut occurrences: Vec<CalendarOccurrence> =
+            events.iter().filter_map(occurrence).collect();
+        occurrences.sort_by(|a, b| (a.starts_at, &a.event_id).cmp(&(b.starts_at, &b.event_id)));
         let reminders = due(now, &occurrences, &recordings, &deliveries);
         tracing::debug!(
             reminder.due_count = reminders.len(),
