@@ -155,10 +155,11 @@ impl DeepgramProxy {
             )?;
         // Kept out of reqwest's debug output and any HTTP/2 header table.
         authorization.set_sensitive(true);
+        let mut listen_url = self.listen_url.clone();
+        listen_url.query_pairs_mut().extend_pairs(query);
         let response = self
             .client
-            .post(self.listen_url.clone())
-            .query(query)
+            .post(listen_url)
             .timeout(limit)
             .header(reqwest::header::AUTHORIZATION, authorization)
             .header(reqwest::header::CONTENT_TYPE, "audio/ogg")
