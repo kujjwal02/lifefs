@@ -229,8 +229,24 @@ fn media_routes() -> OpenApiRouter<AppState> {
         )
 }
 
+fn backup_routes() -> OpenApiRouter<AppState> {
+    let guarded = |route: ApiRoute| middleware::from_fn_with_state(route, guard);
+    OpenApiRouter::new()
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(crate::routes::backups::create_backup))
+                .route_layer(guarded(ApiRoute::CreateBackup)),
+        )
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(crate::routes::backups::verify_backup))
+                .route_layer(guarded(ApiRoute::VerifyBackup)),
+        )
+}
+
 fn api_routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::with_openapi(ApiDoc::openapi())
+        .merge(backup_routes())
         .merge(media_routes())
         .merge(intake_routes())
         .merge(job_routes())

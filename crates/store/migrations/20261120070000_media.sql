@@ -24,3 +24,16 @@ CREATE TABLE call_media (
 
 CREATE INDEX call_media_by_key ON call_media (call_key, media_at DESC);
 CREATE INDEX call_media_by_state ON call_media (state, media_at);
+
+-- One row per backup run. `state` is the backup crate's BackupRun.
+CREATE TABLE backup_runs (
+  id uuid PRIMARY KEY,
+  state text NOT NULL CHECK (state IN ('running', 'created', 'verifying', 'verified', 'failed')),
+  file_path text,
+  bytes bigint CHECK (bytes >= 0),
+  sha256 text,
+  started_at timestamptz NOT NULL DEFAULT now(),
+  created_at timestamptz,
+  verified_at timestamptz,
+  failure text
+);

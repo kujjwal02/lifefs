@@ -31,6 +31,7 @@ lifefs-stt-local = { path = "../../../crates/stt-local" }
 lifefs-settings = { path = "../../../crates/settings", features = ["specta"] }
 reqwest = { workspace = true }
 serde = { workspace = true }
+sha2 = { workspace = true }
 serde_json = { workspace = true, features = ["raw_value"] }
 specta = { version = "=2.0.0-rc.28", features = ["derive"] }
 specta-typescript = "0.0.15"

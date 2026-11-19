@@ -124,7 +124,7 @@ pub async fn call_media(
 
 /// The records marked due for purge whose delete the desktop has not reported, oldest first.
 /// Each is in state `purged` with a verified Drive copy. Empty while `media.purge_enabled` is
-/// off, unless a mark from before the switch went off is still open.
+/// off, also for a record marked before the switch went off: off means no file is deleted.
 #[utoipa::path(
     get,
     path = "/media/purge-due",
@@ -140,6 +140,13 @@ pub async fn call_media(
 pub async fn media_purge_due(
     State(app): State<AppState>,
 ) -> Result<Json<Vec<CallMediaView>>, ApiError> {
+    let settings = app.settings.settings().await.map_err(|_unreadable| {
+        // Unreadable settings count as off; the desktop asks again later.
+        ApiError::new(ErrorCode::Unavailable, "The settings cannot be read.")
+    })?;
+    if !settings.media.purge_enabled {
+        return Ok(Json(Vec::new()));
+    }
     let records = app.media.media_purge_due().await.map_err(call_failure)?;
     Ok(Json(records.into_iter().map(CallMediaView::from).collect()))
 }
