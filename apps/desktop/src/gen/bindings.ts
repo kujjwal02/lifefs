@@ -115,7 +115,7 @@ export type OutboxStatus = {
 export type PauseCause = 
 /**  The device token file is missing or empty. */
 "no_token" | 
-/**  Group or others can read the device token file. */
+/**  Group or others can read the device token file, or another user owns it. */
 "token_file_exposed" | 
 /**  The server answered 401 or 403. */
 "token_refused" | 
@@ -125,11 +125,14 @@ export type PauseCause =
  */
 "not_lifefs";
 
-/**  How the webview reaches the server. */
+/**
+ *  How the webview reaches the server. The token is a `DeviceToken`, so `Debug` prints it as
+ *  `<set>` and only serializing it for the webview writes the text.
+ */
 export type ServerConnection = { status: "ready"; base_url: string; token: string } | 
 /**  No device token file yet. */
 { status: "no_token"; base_url: string } | 
-/**  The token file is readable by group or others, so the app refuses it. */
+/**  Group or others can read the token file, or another user owns it, so the app refuses it. */
 { status: "token_file_exposed"; base_url: string; path: string };
 
 export type SettingsPane = "general" | "sources";

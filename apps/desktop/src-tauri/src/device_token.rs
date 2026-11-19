@@ -1,5 +1,5 @@
 //! The device token, read from an owner-only file (decision 52). It prints as `<set>`, so no log
-//! or debug output can show it.
+//! or debug output can show it. It serializes as its text, for the webview's server client.
 
 use std::fmt;
 use std::fs::File;
@@ -11,6 +11,13 @@ const TOKEN_FILE: &str = ".config/lifefs/device.token";
 
 #[derive(Clone)]
 pub struct DeviceToken(String);
+
+/// Writes the token text. Only `ServerConnection::Ready`, the webview's copy, serializes it.
+impl serde::Serialize for DeviceToken {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.0)
+    }
+}
 
 impl fmt::Debug for DeviceToken {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {

@@ -15,7 +15,7 @@ use tauri_plugin_autostart::ManagerExt as _;
 use tauri_plugin_dialog::DialogExt as _;
 use tauri_plugin_opener::OpenerExt as _;
 
-use crate::device_token::TokenFile;
+use crate::device_token::{DeviceToken, TokenFile};
 use crate::huddle::HuddleControl;
 use crate::outbox_drain::{Drain, DrainControl, on_outbox};
 use crate::source_switches::SourceSwitches;
@@ -36,23 +36,20 @@ impl CommandError {
     }
 }
 
-/// How the webview reaches the server.
-#[derive(Debug, Serialize, Deserialize, specta::Type)]
+/// How the webview reaches the server. The token is a `DeviceToken`, so `Debug` prints it as
+/// `<set>` and only serializing it for the webview writes the text.
+#[derive(Debug, Serialize, specta::Type)]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum ServerConnection {
     Ready {
         base_url: String,
-        token: String,
+        #[specta(type = String)]
+        token: DeviceToken,
     },
     /// No device token file yet.
-    NoToken {
-        base_url: String,
-    },
+    NoToken { base_url: String },
     /// Group or others can read the token file, or another user owns it, so the app refuses it.
-    TokenFileExposed {
-        base_url: String,
-        path: String,
-    },
+    TokenFileExposed { base_url: String, path: String },
 }
 
 #[tauri::command]
@@ -66,7 +63,7 @@ fn connection_of(server: &crate::server::ServerClient) -> ServerConnection {
     match server.token_file() {
         TokenFile::Present(token) => ServerConnection::Ready {
             base_url,
-            token: token.reveal().to_owned(),
+            token: token.clone(),
         },
         TokenFile::Missing => ServerConnection::NoToken { base_url },
         TokenFile::Exposed { path } => ServerConnection::TokenFileExposed {
