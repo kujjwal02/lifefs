@@ -173,6 +173,10 @@ fn kill(child: &mut Child) {
     if let Err(error) = child.kill() {
         tracing::debug!(exception.message = %error, "the helper was gone before the kill");
     }
+    wait_for_killed(child);
+}
+
+fn wait_for_killed(child: &mut Child) {
     if let Err(error) = child.wait() {
         tracing::warn!(exception.message = %error, "could not wait for the killed helper");
     }

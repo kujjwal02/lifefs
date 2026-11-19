@@ -153,16 +153,24 @@ fn run_event(
         }
         Ok(_) | Err(_) => first_run,
     };
+    finished_event(last_run)
+}
+
+fn finished_event(last_run: Result<usize, DesktopJobError>) -> DesktopJobEvent {
     match last_run {
         Ok(_window_count) => {
             tracing::info!("call media job done");
             DesktopJobEvent::RunSucceeded
         }
         Err(error) => {
-            tracing::warn!(exception.message = %error, "call media job failed");
+            log_failed_run(&error);
             failure_event(&error)
         }
     }
+}
+
+fn log_failed_run(error: &DesktopJobError) {
+    tracing::warn!(exception.message = %error, "call media job failed");
 }
 
 /// Whether the job is tried again after `error`.

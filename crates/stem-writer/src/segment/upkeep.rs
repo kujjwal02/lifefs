@@ -52,11 +52,7 @@ impl Segment {
             "stem.stopped"
         );
         if let Some(track) = self.track_slot(stem).as_mut() {
-            track.stop(reason.clone());
-            // Best effort: keep what the file already holds playable.
-            if let Err(sync_error) = track.sync() {
-                tracing::warn!(capture.stem = %stem, exception.message = %sync_error, "stem.sync_failed");
-            }
+            stop_track(track, stem, reason.clone());
         }
         self.events.push(SegmentEvent::StemStopped { stem, reason });
     }
@@ -111,5 +107,13 @@ impl Segment {
             Stem::Mic => &mut self.mic,
             Stem::Remote => &mut self.remote,
         }
+    }
+}
+
+fn stop_track(track: &mut StemTrack, stem: Stem, reason: String) {
+    track.stop(reason);
+    // Best effort: keep what the file already holds playable.
+    if let Err(sync_error) = track.sync() {
+        tracing::warn!(capture.stem = %stem, exception.message = %sync_error, "stem.sync_failed");
     }
 }

@@ -6,7 +6,7 @@ use std::time::Instant;
 
 use jiff::Timestamp;
 
-use super::ax::{Element, SlackProcess};
+use super::ax::{AxFailure, Element, SlackProcess};
 use super::tree::{self, Node};
 use crate::emitter::Emitter;
 use crate::lifecycle::{self, DiscoveryEvent, HuddlePhase};
@@ -205,41 +205,62 @@ impl Huddle {
             return;
         };
         let moment = Moment::now();
-        if let Some((list, level)) = self.list.clone() {
-            match list.children() {
-                Ok(rows) => {
-                    self.busy_reads = 0;
-                    self.tracker.flush_overlay();
-                    let row_ids: Vec<Option<String>> = rows.iter().map(Element::dom_id).collect();
-                    self.tracker.saw_rows(
-                        &row_ids,
-                        |index| {
-                            rows.get(index).map_or(RowSight::Unreadable, |row| {
-                                tree::row_sight(&profile, row, level)
-                            })
-                        },
-                        moment.seen_at,
-                    );
-                    return;
-                }
-                Err(failure) if failure.is_busy() => {
-                    self.busy_reads = self.busy_reads.saturating_add(1);
-                    tracing::debug!(
-                        huddle.busy_reads = self.busy_reads,
-                        "Slack did not answer a caption list read in time"
-                    );
-                    return;
-                }
-                Err(failure) => {
-                    if !failure.is_gone() {
-                        tracing::debug!(ax.error = failure.0, "caption list read failed");
-                    }
-                    self.list = None;
-                    self.busy_reads = 0;
-                    self.tracker.list_lost(moment.instant);
-                }
+        match self.read_list(&profile, moment) {
+            ListRead::Kept => {}
+            ListRead::Missing => self.read_overlay(&profile, moment),
+        }
+    }
+
+    /// Reads the rows of the cached caption list. A list that fails for good is dropped.
+    fn read_list(&mut self, profile: &LayoutProfile, moment: Moment) -> ListRead {
+        let Some((list, level)) = self.list.clone() else {
+            return ListRead::Missing;
+        };
+        match list.children() {
+            Ok(rows) => {
+                self.busy_reads = 0;
+                self.tracker.flush_overlay();
+                let row_ids: Vec<Option<String>> = rows.iter().map(Element::dom_id).collect();
+                self.tracker.saw_rows(
+                    &row_ids,
+                    |index| {
+                        rows.get(index).map_or(RowSight::Unreadable, |row| {
+                            tree::row_sight(profile, row, level)
+                        })
+                    },
+                    moment.seen_at,
+                );
+                ListRead::Kept
+            }
+            Err(failure) if failure.is_busy() => {
+                self.list_was_busy();
+                ListRead::Kept
+            }
+            Err(failure) => {
+                self.drop_list(failure, moment);
+                ListRead::Missing
             }
         }
+    }
+
+    fn list_was_busy(&mut self) {
+        self.busy_reads = self.busy_reads.saturating_add(1);
+        tracing::debug!(
+            huddle.busy_reads = self.busy_reads,
+            "Slack did not answer a caption list read in time"
+        );
+    }
+
+    fn drop_list(&mut self, failure: AxFailure, moment: Moment) {
+        if !failure.is_gone() {
+            tracing::debug!(ax.error = failure.0, "caption list read failed");
+        }
+        self.list = None;
+        self.busy_reads = 0;
+        self.tracker.list_lost(moment.instant);
+    }
+
+    fn read_overlay(&mut self, profile: &LayoutProfile, moment: Moment) {
         let lines = if let Some(Ok(elements)) = self.overlay.as_ref().map(Element::children) {
             elements
                 .iter()
@@ -252,6 +273,14 @@ impl Huddle {
         };
         self.tracker.saw_overlay(&lines, moment.seen_at);
     }
+}
+
+/// What a read of the cached caption list left.
+enum ListRead {
+    /// The list is still cached: it answered, or Slack was busy.
+    Kept,
+    /// No list is cached, so the overlay is read.
+    Missing,
 }
 
 /// The participant tiles by Slack user id.

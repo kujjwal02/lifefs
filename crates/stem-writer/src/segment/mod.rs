@@ -71,6 +71,18 @@ pub struct SegmentReport {
     pub events: Vec<SegmentEvent>,
 }
 
+/// A failed repair leaves the old segment as it was. The number check in `Segment::start` still
+/// keeps its files from being written again, so the call records on.
+fn repair_earlier_segments(folder: &Path) {
+    if let Err(error) = repair::repair_locked(folder) {
+        tracing::warn!(
+            file.directory = %folder.display(),
+            exception.message = %error,
+            "repair.failed"
+        );
+    }
+}
+
 impl Segment {
     /// Starts segment `number` of the call folder. The number must be above every segment in
     /// `audio.json` and every `NNN-*.wav` in the folder: a finished segment is never reopened.
@@ -89,15 +101,7 @@ impl Segment {
         mut read_clock: ClockReader,
     ) -> Result<Self, StemWriterError> {
         let lock = lock_folder(folder)?;
-        // A failed repair leaves the old segment as it was. The number check below still keeps
-        // its files from being written again, so the call records on.
-        if let Err(error) = repair::repair_locked(folder) {
-            tracing::warn!(
-                file.directory = %folder.display(),
-                exception.message = %error,
-                "repair.failed"
-            );
-        }
+        repair_earlier_segments(folder);
         let mut manifest = AudioManifest::load_or_new(folder)?;
         let highest = highest_segment_number(folder, &manifest)?;
         if number <= highest {

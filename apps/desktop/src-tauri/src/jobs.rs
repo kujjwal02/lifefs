@@ -114,6 +114,8 @@ struct HostArguments {
     models: PathBuf,
     server: String,
     device_token_file: PathBuf,
+    logs: PathBuf,
+    crash_dumps: PathBuf,
 }
 
 /// Starts the keeper thread. With no binary or no token file path, transcription on this Mac is
@@ -163,6 +165,8 @@ fn host_arguments(app: &AppHandle) -> Option<HostArguments> {
         models: dirs.speech_models(),
         server: state.server().base_url().to_string(),
         device_token_file,
+        logs: dirs.logs(),
+        crash_dumps: dirs.crash_dumps(),
     })
 }
 
@@ -227,6 +231,10 @@ fn spawn(arguments: &HostArguments) -> std::io::Result<Child> {
         .arg(&arguments.server)
         .arg("--device-token-file")
         .arg(&arguments.device_token_file)
+        .arg("--log-dir")
+        .arg(&arguments.logs)
+        .arg("--debug-dir")
+        .arg(&arguments.crash_dumps)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
