@@ -67,11 +67,16 @@ export function useNotesSettings() {
   });
 }
 
+const CHECKING_POLL_MS = 3_000;
+
 export function useAgentHealth() {
   const api = useServerApi();
   return useQuery({
     queryKey: keys.agentHealth,
     queryFn: ({ signal }) => api.agentHealth(null, signal),
+    // The server checks in the background; ask again until its first result lands.
+    refetchInterval: (query) =>
+      query.state.data?.status === "checking" ? CHECKING_POLL_MS : false,
   });
 }
 

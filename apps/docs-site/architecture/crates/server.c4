@@ -14,7 +14,7 @@ model {
       }
       routes = module 'Routes' {
         technology 'axum, utoipa'
-        description 'GET /health, PUT /observations/{source}/{external_id} (201 inserted, 200 unchanged, 409 conflict), GET /search, GET /calls/live, GET /calls/recent, GET /calls/{call_id}/transitions, POST /calls/{call_id}/stop, GET /sources, GET /sources/health, GET /settings/notes, PUT /settings/notes, GET /agents/health and GET or PUT /sources/{source}/reader-state. Each validates its input once and calls the store.'
+        description 'GET /health, PUT /observations/{source}/{external_id} (201 inserted, 200 unchanged, 409 conflict), GET /search, GET /calls/live, GET /calls/recent, GET /calls/{call_id}/transitions, POST /calls/{call_id}/stop, GET /sources, GET /sources/health, POST /sources/{source}/pause and /resume, GET /settings/notes, PUT /settings/notes, GET /agents/health and GET or PUT /sources/{source}/reader-state. Each validates its input once and calls the store.'
         summary 'health, observations, calls, sources, settings, search'
       }
       worker = module 'Job worker' {
@@ -61,7 +61,7 @@ model {
   lifefs.server -> lifefs.source-google-calendar 'calendar pull in the sweep'
   lifefs.server -> lifefs.source-sdk 'pull_once, stored connections for the Sources rows'
   lifefs.server -> lifefs.settings 'secrets key, settings for each step and pull'
-  lifefs.server -> lifefs.agents 'GET /agents/health runs one check call'
+  lifefs.server -> lifefs.agents 'GET /agents/health runs one check call in the background, at most every 5 min'
   lifefs.check -> lifefs.server 'clippy, openapi.json up to date' { #runtime }
   lifefs.server.guard -> lifefs.server.routes 'passes authorized requests' { #runtime }
   lifefs.server.guard -> lifefs.server.store-port 'looks tokens up by hash' { #runtime }

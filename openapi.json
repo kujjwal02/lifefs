@@ -13,7 +13,7 @@
     "/agents/health": {
       "get": {
         "tags": ["settings"],
-        "summary": "Runs one tiny model call through the summary runner. It takes a few seconds.",
+        "summary": "The summary runner's last check, at most 5 minutes old. The check is one tiny model call; it\nruns in the background, and the first answer after a start or a model change is `checking`.",
         "operationId": "agents_health",
         "responses": {
           "200": {
@@ -1206,6 +1206,84 @@
         ]
       }
     },
+    "/sources/{source}/pause": {
+      "post": {
+        "tags": ["sources"],
+        "summary": "Pause every connection of a source. Pausing a paused source changes nothing.",
+        "operationId": "pause_source",
+        "parameters": [
+          {
+            "name": "source",
+            "in": "path",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": ["meet", "slack-huddle", "google-calendar", "mc-legacy"]
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Paused"
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token's scopes do not open this route",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The source has no connection to pause",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Not a source kind",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/sources/{source}/reader-state": {
       "get": {
         "tags": ["sources"],
@@ -1366,6 +1444,84 @@
           }
         ]
       }
+    },
+    "/sources/{source}/resume": {
+      "post": {
+        "tags": ["sources"],
+        "summary": "Resume every connection of a source. Resuming a source that is not paused changes nothing.",
+        "operationId": "resume_source",
+        "parameters": [
+          {
+            "name": "source",
+            "in": "path",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": ["meet", "slack-huddle", "google-calendar", "mc-legacy"]
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Resumed"
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token's scopes do not open this route",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The source has no connection to resume",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Not a source kind",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -1388,7 +1544,7 @@
       },
       "AgentStatus": {
         "type": "string",
-        "enum": ["ready", "signed_out", "missing", "failing"]
+        "enum": ["ready", "signed_out", "missing", "failing", "checking"]
       },
       "ApiError": {
         "type": "object",

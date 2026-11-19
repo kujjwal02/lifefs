@@ -26,6 +26,8 @@ function agentBadge(status: AgentHealth["status"]): {
       return { tone: "danger", word: "Not installed" };
     case "failing":
       return { tone: "danger", word: "Not working" };
+    case "checking":
+      return { tone: "neutral", word: "Checking" };
   }
 }
 

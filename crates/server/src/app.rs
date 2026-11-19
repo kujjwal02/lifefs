@@ -13,11 +13,14 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use crate::access::ApiRoute;
+use crate::agent_health::AgentHealthCache;
 use crate::api_error::{ApiError, ErrorCode};
 use crate::call_port::CallStore;
 use crate::guard::guard;
 use crate::job_port::JobControl;
-use crate::routes::{calls, health, jobs, journey, observations, search, settings, sources};
+use crate::routes::{
+    calls, health, jobs, journey, observations, search, settings, source_switch, sources,
+};
 use crate::store_port::ServerStore;
 
 /// What every handler shares.
@@ -30,6 +33,7 @@ pub struct AppState {
     /// Recorded on the meeting a call's end creates.
     pub pipeline_version: PipelineVersion,
     pub started_at: Timestamp,
+    pub agent_health: Arc<AgentHealthCache>,
 }
 
 /// The `OpenAPI` name of the bearer scheme every route lists.
@@ -158,6 +162,16 @@ fn source_routes() -> OpenApiRouter<AppState> {
             OpenApiRouter::new()
                 .routes(routes!(sources::get_reader_state))
                 .route_layer(guarded(ApiRoute::GetReaderState)),
+        )
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(source_switch::pause_source))
+                .route_layer(guarded(ApiRoute::PauseSource)),
+        )
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(source_switch::resume_source))
+                .route_layer(guarded(ApiRoute::ResumeSource)),
         )
 }
 
