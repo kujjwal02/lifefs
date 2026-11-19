@@ -78,6 +78,39 @@ function useMeetingCommands(meetingId: string, showTab: (tab: MeetingTab) => voi
   useCommands(commands);
 }
 
+function HeaderActions({
+  onExport,
+  onDelete,
+}: {
+  readonly onExport: () => void;
+  readonly onDelete: () => void;
+}) {
+  const navigation = useNavigation();
+  return (
+    <div className="flex items-start gap-2">
+      <Button
+        size="sm"
+        variant="ghost"
+        onClick={() => {
+          navigation.show({ view: "meetings" });
+        }}
+      >
+        <IconArrowLeft aria-hidden />
+        Meetings
+      </Button>
+      <div className="flex-1" />
+      <Button size="sm" variant="ghost" className="bg-tint" onClick={onExport}>
+        <IconFileExport aria-hidden />
+        Export note
+      </Button>
+      <Button size="sm" variant="ghost" className="bg-tint" onClick={onDelete}>
+        <IconTrash aria-hidden />
+        Delete
+      </Button>
+    </div>
+  );
+}
+
 function Header({
   meeting,
   onExport,
@@ -92,34 +125,12 @@ function Header({
   const [isConfirming, setIsConfirming] = useState(false);
   return (
     <header className="flex flex-col gap-1">
-      <div className="flex items-start gap-2">
-        <Button
-          size="sm"
-          variant="ghost"
-          onClick={() => {
-            navigation.show({ view: "meetings" });
-          }}
-        >
-          <IconArrowLeft aria-hidden />
-          Meetings
-        </Button>
-        <div className="flex-1" />
-        <Button size="sm" variant="ghost" className="bg-tint" onClick={onExport}>
-          <IconFileExport aria-hidden />
-          Export note
-        </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          className="bg-tint"
-          onClick={() => {
-            setIsConfirming(true);
-          }}
-        >
-          <IconTrash aria-hidden />
-          Delete
-        </Button>
-      </div>
+      <HeaderActions
+        onExport={onExport}
+        onDelete={() => {
+          setIsConfirming(true);
+        }}
+      />
       <h1 className="text-heading font-semibold tracking-[-0.01em]">{meeting.title}</h1>
       <p className="text-caption text-muted">
         {istStamp(meeting.started_at)}

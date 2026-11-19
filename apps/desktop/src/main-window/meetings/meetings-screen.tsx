@@ -157,16 +157,7 @@ function DeleteConfirm({
   }
 }
 
-/** Every meeting, newest first, grouped by IST day, with search and delete. */
-export function MeetingsScreen(): ReactNode {
-  const [searchText, setSearchText] = useState("");
-  const [deletePrompt, setDeletePrompt] = useState<DeletePrompt>({ step: "closed" });
-  const searchInput = useRef<HTMLInputElement>(null);
-  const query = useSettledText(searchText.trim(), SEARCH_DEBOUNCE_MS);
-  const meetings = useMeetings(query);
-  const deleteMeeting = useDeleteMeeting();
-  const navigation = useNavigation();
-
+function useSearchCommand(searchInput: RefObject<HTMLInputElement | null>) {
   const screenCommands = useMemo<readonly AppCommand[]>(
     () => [
       {
@@ -181,9 +172,49 @@ export function MeetingsScreen(): ReactNode {
         },
       },
     ],
-    [],
+    [searchInput],
   );
   useCommands(screenCommands);
+}
+
+/** What the list says when it is empty: nothing recorded yet, or nothing matches the search. */
+function emptyMeetings(query: string, onClearSearch: () => void) {
+  if (query === "") {
+    return {
+      title: "No meetings yet",
+      children: "A meeting appears here a few minutes after its call ends.",
+    };
+  }
+  return {
+    title: "No meeting matches",
+    children: "Try fewer words, or clear the search to see every meeting.",
+    action: (
+      <Button variant="ghost" onClick={onClearSearch}>
+        Clear search
+      </Button>
+    ),
+  };
+}
+
+function LoadMore({ isLoading, onLoad }: { readonly isLoading: boolean; readonly onLoad: () => void }) {
+  return (
+    <Button variant="ghost" className="self-start" disabled={isLoading} onClick={onLoad}>
+      {isLoading ? "Loading…" : "Load more"}
+    </Button>
+  );
+}
+
+/** Every meeting, newest first, grouped by IST day, with search and delete. */
+export function MeetingsScreen(): ReactNode {
+  const [searchText, setSearchText] = useState("");
+  const [deletePrompt, setDeletePrompt] = useState<DeletePrompt>({ step: "closed" });
+  const searchInput = useRef<HTMLInputElement>(null);
+  const query = useSettledText(searchText.trim(), SEARCH_DEBOUNCE_MS);
+  const meetings = useMeetings(query);
+  const deleteMeeting = useDeleteMeeting();
+  const navigation = useNavigation();
+
+  useSearchCommand(searchInput);
 
   const listState = meetingListState(
     meetings,
@@ -204,27 +235,9 @@ export function MeetingsScreen(): ReactNode {
         <AsyncView
           state={listState}
           loadingLabel="Loading meetings"
-          empty={
-            query === ""
-              ? {
-                  title: "No meetings yet",
-                  children: "A meeting appears here a few minutes after its call ends.",
-                }
-              : {
-                  title: "No meeting matches",
-                  children: "Try fewer words, or clear the search to see every meeting.",
-                  action: (
-                    <Button
-                      variant="ghost"
-                      onClick={() => {
-                        setSearchText("");
-                      }}
-                    >
-                      Clear search
-                    </Button>
-                  ),
-                }
-          }
+          empty={emptyMeetings(query, () => {
+            setSearchText("");
+          })}
         >
           {(shownMeetings) => (
             <MeetingDays
@@ -239,16 +252,12 @@ export function MeetingsScreen(): ReactNode {
           )}
         </AsyncView>
         {meetings.hasNextPage ? (
-          <Button
-            variant="ghost"
-            className="self-start"
-            disabled={meetings.isFetchingNextPage}
-            onClick={() => {
+          <LoadMore
+            isLoading={meetings.isFetchingNextPage}
+            onLoad={() => {
               void meetings.fetchNextPage();
             }}
-          >
-            {meetings.isFetchingNextPage ? "Loading…" : "Load more"}
-          </Button>
+          />
         ) : null}
       </div>
       <DeleteConfirm

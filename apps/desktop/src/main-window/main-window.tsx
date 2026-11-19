@@ -213,7 +213,8 @@ function useCommandKeys(): void {
   }, [commands]);
 }
 
-function Shell({ initialView }: { readonly initialView: MainView }) {
+/** The shell's state: the shown view, the Ask panel, the palette, and the commands over them. */
+function useShell(initialView: MainView) {
   const [view, setView] = useShownView(initialView);
   const [askPanel, setAskPanel] = useState<AskPanelState>("closed");
   const [palette, setPalette] = useState<PaletteState>("closed");
@@ -236,6 +237,11 @@ function Shell({ initialView }: { readonly initialView: MainView }) {
   );
   useCommands(registered);
   useCommandKeys();
+  return { view, navigation, askPanel, setAskPanel, palette, setPalette };
+}
+
+function Shell({ initialView }: { readonly initialView: MainView }) {
+  const { view, navigation, askPanel, setAskPanel, palette, setPalette } = useShell(initialView);
   return (
     <NavigationContext value={navigation}>
       <div

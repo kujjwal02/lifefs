@@ -10,28 +10,32 @@ type NoteEditing =
   | { readonly mode: "reading" }
   | { readonly mode: "editing"; readonly draft: string; readonly fromRevision: number };
 
+function NoteReading({ note, onEdit }: { readonly note: Note; readonly onEdit: () => void }) {
+  return (
+    <div className="flex flex-col gap-3 pb-6">
+      <div>
+        <Button size="sm" variant="ghost" className="bg-tint" onClick={onEdit}>
+          Edit note
+        </Button>
+      </div>
+      <article className="max-w-[72ch] cursor-text whitespace-pre-wrap select-text">
+        {note.markdown}
+      </article>
+    </div>
+  );
+}
+
 function NoteBody({ meetingId, note }: { readonly meetingId: string; readonly note: Note }) {
   const [editing, setEditing] = useState<NoteEditing>({ mode: "reading" });
   const edit = useEditNote(meetingId);
   if (editing.mode === "reading") {
     return (
-      <div className="flex flex-col gap-3 pb-6">
-        <div>
-          <Button
-            size="sm"
-            variant="ghost"
-            className="bg-tint"
-            onClick={() => {
-              setEditing({ mode: "editing", draft: note.markdown, fromRevision: note.revision });
-            }}
-          >
-            Edit note
-          </Button>
-        </div>
-        <article className="max-w-[72ch] cursor-text whitespace-pre-wrap select-text">
-          {note.markdown}
-        </article>
-      </div>
+      <NoteReading
+        note={note}
+        onEdit={() => {
+          setEditing({ mode: "editing", draft: note.markdown, fromRevision: note.revision });
+        }}
+      />
     );
   }
   const save = () => {

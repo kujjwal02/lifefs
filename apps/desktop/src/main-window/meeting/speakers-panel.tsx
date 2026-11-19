@@ -82,6 +82,21 @@ function MergeControl({
   );
 }
 
+function SpeakerHeading({ speaker }: { readonly speaker: MeetingSpeaker }) {
+  const badge = identityBadge(speaker.identity);
+  return (
+    <div className="flex items-center gap-2">
+      <span className="font-semibold">{speakerTitle(speaker)}</span>
+      <Badge tone={badge.tone}>{badge.word}</Badge>
+      {speaker.spoken_ms === null ? null : (
+        <span className="font-mono text-caption text-muted">
+          {clockOf(speaker.spoken_ms)} spoken
+        </span>
+      )}
+    </div>
+  );
+}
+
 function SpeakerRow({
   meetingId,
   speaker,
@@ -98,19 +113,10 @@ function SpeakerRow({
   const [voice, setVoice] = useState<VoiceMemory>("skip");
   const assign = useAssignSpeaker(meetingId);
   const merge = useMergeSpeakers(meetingId);
-  const badge = identityBadge(speaker.identity);
   const failure = assign.isError ? assign.error : merge.isError ? merge.error : null;
   return (
     <li className="flex flex-col gap-2 border-b border-line py-3">
-      <div className="flex items-center gap-2">
-        <span className="font-semibold">{speakerTitle(speaker)}</span>
-        <Badge tone={badge.tone}>{badge.word}</Badge>
-        {speaker.spoken_ms === null ? null : (
-          <span className="font-mono text-caption text-muted">
-            {clockOf(speaker.spoken_ms)} spoken
-          </span>
-        )}
-      </div>
+      <SpeakerHeading speaker={speaker} />
       <div className="flex flex-wrap items-center gap-2">
         <Select
           aria-label={`Person for ${speakerTitle(speaker)}`}
