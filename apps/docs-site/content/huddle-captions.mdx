@@ -9,10 +9,14 @@ Slack desktop app. It uses the macOS accessibility API, so it runs on macOS only
 ## What it does
 
 Every 0.5 s the watcher reads the huddle window's caption list. Walking the window costs one
-call per node, so it walks every 2 s and reads the cached list in between. A new or grown row
-becomes a line. Slack rewrites the newest overlay line while a person talks, so the reader sends
-an overlay line only once a newer line shows below it. Each line is one observation of source kind
-`slack-huddle`, with `external_id` `<huddle id>:<seq>` and the huddle id as its stream key.
+call per node, so it walks every 2 s and reads the cached list in between. Each walk finds the
+list again and replaces the cached one when it differs, since Slack can replace the list node
+while the old node keeps answering with rows that no longer change. Slack can also miss the 0.5 s
+read timeout. After 20 such reads in a row (10 s), health turns `degraded`, so the tray shows that
+lines may be missed. A new or grown row becomes a line. Slack rewrites the newest overlay line
+while a person talks, so the reader sends an overlay line only once a newer line shows below it.
+Each line is one observation of source kind `slack-huddle`, with `external_id`
+`<huddle id>:<seq>` and the huddle id as its stream key.
 
 The reader takes a layout profile, a TOML file that names the classes and roles Slack's window
 uses. Profiles are built in. A file in the override folder replaces a built-in one of the same id,
@@ -72,19 +76,23 @@ follows one huddle.
 
 The reader keeps no state in statics. After each batch the outbox accepts, it reports
 `Notice::StateAdvanced(ReaderState)`: the huddle id, `channel_key` (an HMAC-SHA256 of the channel
-under a random secret that stays on the Mac, so the cursor holds no name and no hash to test names
-against), the last seq, a hash of the last line Slack can show again (a row, overlay, tile or
-tile gone) and the
-time it was last seen. The app stores that value and passes it to `spawn` after a restart.
+under a random secret that stays on the Mac, so the cursor holds no name), the last seq and the
+time it was last seen. The app stores that value on the server and passes it to `spawn` after a
+restart. The cursor only names the huddle to continue: the app stores it every 2 s at most, so it
+can lag the outbox.
 
-On a restart the reader waits up to 60 s for a huddle window in the same channel. When it finds one
-it keeps the huddle id, continues at `last_seq + 1`, sends no new `started` line and skips the lines
-Slack shows again up to the stored hash. Lines the new run makes itself, such as its `titled`,
-health and press lines, are never skipped, since a `health` line can hash the same as one from the
-earlier run. A row that grew while the app was down does not
-match the hash, so the reader sends the rows again. The upload is at least once, and the parser
-takes the last text of a row. When no window shows in 60 s, or another channel's huddle starts, the
-reader sends an `ended` line for the old huddle at its last-seen time.
+On a restart the reader waits for a huddle window in the same channel until Slack lists its
+windows without one. When it finds one it keeps the huddle id and reads the outbox through
+`LineOutbox::stored_lines`, which holds every line it handed over, sent or not. It continues after
+the outbox's highest seq, so it never reuses a seq the outbox holds (the outbox would drop the new
+line on the key conflict). It sends no new `started` line, and it skips each line Slack shows again
+whose hash the outbox holds. The hash covers a row's id and text, an overlay line's speaker and
+text, or a tile, and never read flags such as `backlog`. A row that grew while the app was down
+hashes differently and goes out with its new text; the parser takes the last text of a row. Lines
+the new run makes itself, such as `titled`, health and press lines, have no hash and are never
+skipped. When Slack lists its windows without the huddle, or another channel's huddle starts, the
+reader sends an `ended` line for the old huddle at its last-seen time, also after the outbox's
+highest seq.
 
 ## The outbox port
 

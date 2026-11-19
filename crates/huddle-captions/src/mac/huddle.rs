@@ -34,8 +34,15 @@ pub(super) struct Huddle {
     /// `HuddleTracker::caption_changes` when the app last heard of captions.
     pub(super) reported_caption_changes: u64,
     list: Option<(Element, ListMatch)>,
+    /// Reads of the cached list in a row that Slack did not answer in time.
+    busy_reads: u32,
     overlay: Option<Element>,
 }
+
+/// A busy read is Slack missing the 0.5 s messaging timeout. A renderer pause (a GC, a layout
+/// pass) lasts under a few seconds, so 20 busy reads in a row, 10 s at the 500 ms poll and the
+/// same span as health's warning settle, mean the list stopped answering and lines are missed.
+const BUSY_READS_DEGRADED: u32 = 20;
 
 impl Huddle {
     /// Starts a huddle, or continues the one `resumed` names.
@@ -80,6 +87,7 @@ impl Huddle {
             last_seen_at: moment.seen_at,
             reported_caption_changes: 0,
             list: None,
+            busy_reads: 0,
             overlay: None,
         }
     }
@@ -111,12 +119,7 @@ impl Huddle {
 
         self.tracker
             .saw_tiles(read_tiles(&profile, nodes), moment.seen_at);
-        if self.list.is_none() {
-            self.list = tree::find_list(&profile, nodes, self.tracker.tile_names());
-            if self.list.is_some() {
-                self.tracker.list_found();
-            }
-        }
+        self.refind_list(&profile, nodes);
         self.overlay = nodes
             .iter()
             .find(|node| node.has_class(&profile.overlay.class))
@@ -126,9 +129,31 @@ impl Huddle {
         }
         let sight = WindowSight {
             list: self.list.as_ref().map(|(_, level)| *level),
+            is_list_answering: self.busy_reads < BUSY_READS_DEGRADED,
             has_overlay: self.overlay.is_some(),
         };
         self.tracker.saw_window(sight, moment)
+    }
+
+    /// Finds the caption list in this walk and reads that one from now on. Slack can replace the
+    /// list node, and the old node may keep answering with rows that no longer change, so a list
+    /// cached for the whole huddle can go silent while it still reads as healthy. A walk without
+    /// a list keeps the cached one: the next read of it tells a hidden panel by its error.
+    fn refind_list(&mut self, profile: &LayoutProfile, nodes: &[Node]) {
+        let Some((found, level)) = tree::find_list(profile, nodes, self.tracker.tile_names())
+        else {
+            return;
+        };
+        let matches_cache = self.list.as_ref().map(|(cached, _)| *cached == found);
+        tracing::debug!(
+            huddle.list_matches_cache = matches_cache.unwrap_or(false),
+            "walked the huddle window for the caption list"
+        );
+        if matches_cache != Some(true) {
+            self.busy_reads = 0;
+            self.tracker.list_found();
+        }
+        self.list = Some((found, level));
     }
 
     fn press_captions_tab(&mut self, profile: &LayoutProfile, nodes: &[Node], moment: Moment) {
@@ -183,6 +208,7 @@ impl Huddle {
         if let Some((list, level)) = self.list.clone() {
             match list.children() {
                 Ok(rows) => {
+                    self.busy_reads = 0;
                     self.tracker.flush_overlay();
                     let row_ids: Vec<Option<String>> = rows.iter().map(Element::dom_id).collect();
                     self.tracker.saw_rows(
@@ -196,12 +222,20 @@ impl Huddle {
                     );
                     return;
                 }
-                Err(failure) if failure.is_busy() => return,
+                Err(failure) if failure.is_busy() => {
+                    self.busy_reads = self.busy_reads.saturating_add(1);
+                    tracing::debug!(
+                        huddle.busy_reads = self.busy_reads,
+                        "Slack did not answer a caption list read in time"
+                    );
+                    return;
+                }
                 Err(failure) => {
                     if !failure.is_gone() {
                         tracing::debug!(ax.error = failure.0, "caption list read failed");
                     }
                     self.list = None;
+                    self.busy_reads = 0;
                     self.tracker.list_lost(moment.instant);
                 }
             }

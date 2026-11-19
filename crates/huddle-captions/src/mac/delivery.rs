@@ -7,7 +7,8 @@ use super::watcher::{PendingResume, Watcher};
 use crate::Notice;
 use crate::emitter::Emitter;
 use crate::line::{HuddleEndCause, HuddleLine};
-use crate::outbox::LineOutbox;
+use crate::outbox::{LineOutbox, StoredHuddle};
+use crate::state::ReaderState;
 
 impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
     /// The earlier run's huddle, when this window is its channel. A window for another channel
@@ -15,11 +16,25 @@ impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
     pub(super) fn take_resume(&mut self, channel: &str) -> Option<Emitter> {
         let pending = self.resume.take()?;
         if pending.state.channel_key == self.channel_keys.key_of(channel) {
-            return Some(Emitter::resumed(pending.state));
+            return Some(self.continue_huddle(pending.state));
         }
         self.resume = Some(pending);
         self.discard_resume();
         None
+    }
+
+    /// An emitter for the huddle the cursor `state` names, numbering after the outbox's highest
+    /// seq. An unreadable outbox leaves the cursor's seq: the enqueue that follows fails the same
+    /// way, and the reader keeps its lines until the outbox reads again.
+    fn continue_huddle(&self, state: ReaderState) -> Emitter {
+        let stored = self
+            .outbox
+            .stored_lines(&state.huddle_id)
+            .unwrap_or_else(|error| {
+                tracing::warn!(exception.message = %error, "could not read the huddle's stored lines");
+                StoredHuddle::default()
+            });
+        Emitter::resumed(state, &stored)
     }
 
     /// The waiting huddle did not show again in a window list Slack gave. Sends its `ended`
@@ -29,7 +44,7 @@ impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
             return;
         };
         let ended_at = pending.state.last_seen_at;
-        let mut emitter = Emitter::new(pending.state);
+        let mut emitter = self.continue_huddle(pending.state);
         emitter.push(vec![HuddleLine::Ended {
             seen_at: ended_at,
             cause: HuddleEndCause::Lost,

@@ -93,6 +93,10 @@ impl Judge {
                 HuddleHealth::Degraded,
                 "Only the caption overlay is visible, so lines may be missed. Open the Captions tab in the huddle",
             )),
+            (Some(_), _) if !sight.is_list_answering => Some(HealthChange::new(
+                HuddleHealth::Degraded,
+                "Slack stopped answering reads of the caption panel, so lines may be missed",
+            )),
             (Some(ListMatch::Structure), _) => Some(HealthChange::new(
                 HuddleHealth::Degraded,
                 format!(

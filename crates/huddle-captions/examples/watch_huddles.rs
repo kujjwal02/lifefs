@@ -12,8 +12,9 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
 use lifefs_huddle_captions::{
-    CHANNEL_SECRET_LEN, Capture, ChannelKeys, Enqueued, LineOutbox, Notice, OutboxRefused,
-    PendingUpload, ReaderState, WatchPaths, WatchSettings,
+    CHANNEL_SECRET_LEN, Capture, ChannelKeys, Enqueued, HuddleId, LineOutbox, Notice,
+    OutboxRefused, OutboxUnreadable, PendingUpload, ReaderState, StoredHuddle, WatchPaths,
+    WatchSettings,
 };
 
 struct PrintOutbox;
@@ -25,6 +26,11 @@ impl LineOutbox for PrintOutbox {
         })?;
         println!("LINE {} {body}", upload.external_id);
         Ok(Enqueued::Stored)
+    }
+
+    // The example prints its lines and keeps none, so a resume continues from the state file.
+    fn stored_lines(&self, _huddle_id: &HuddleId) -> Result<StoredHuddle, OutboxUnreadable> {
+        Ok(StoredHuddle::default())
     }
 }
 

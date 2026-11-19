@@ -1,11 +1,11 @@
 //! Numbers a huddle's lines and hands them to the outbox, one at a time, in order.
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 
 use lifefs_core::SourceKind;
 
 use crate::line::HuddleLine;
-use crate::outbox::{Enqueued, LineOutbox, OutboxRefused, PendingUpload};
+use crate::outbox::{Enqueued, LineOutbox, OutboxRefused, PendingUpload, StoredHuddle};
 use crate::state::{HuddleId, ReaderState, line_hash};
 
 pub(crate) struct Emitter {
@@ -15,8 +15,9 @@ pub(crate) struct Emitter {
     /// began in between. It goes out first once the app stops withholding it, so the huddle
     /// keeps its real title.
     held_title: Option<HuddleLine>,
-    /// Set after a restart: lines up to the one with this hash went out in the earlier run.
-    resume_after_hash: Option<String>,
+    /// Set after a restart: the hashes of the lines Slack shows again that the outbox already
+    /// holds. Kept until a batch with captions passes, since Slack rebuilds the window in steps.
+    resume_sent: Option<HashSet<String>>,
 }
 
 impl Emitter {
@@ -25,20 +26,21 @@ impl Emitter {
             state,
             waiting: VecDeque::new(),
             held_title: None,
-            resume_after_hash: None,
+            resume_sent: None,
         }
     }
 
-    /// Continues the huddle in `state`. Slack still shows the lines read before the restart, and
-    /// the first batches of them are not sent again.
-    pub(crate) fn resumed(state: ReaderState) -> Self {
-        let resume_after_hash =
-            (!state.last_line_hash.is_empty()).then(|| state.last_line_hash.clone());
+    /// Continues the huddle the cursor `state` names, after what the outbox already holds of it.
+    /// Slack still shows the lines read before the restart, and those the outbox holds are not
+    /// sent again.
+    pub(crate) fn resumed(mut state: ReaderState, stored: &StoredHuddle) -> Self {
+        state.last_seq = stored.last_seq(&state);
+        let sent = stored.sent_hashes();
         Self {
             state,
             waiting: VecDeque::new(),
             held_title: None,
-            resume_after_hash,
+            resume_sent: (!sent.is_empty()).then_some(sent),
         }
     }
 
@@ -55,20 +57,21 @@ impl Emitter {
     }
 
     pub(crate) fn push(&mut self, lines: Vec<HuddleLine>) {
-        let lines = match self.resume_after_hash.take() {
-            Some(hash) => match drop_through_hash(lines, &hash) {
-                ResumeOutcome::Matched(rest) => rest,
-                ResumeOutcome::Unmatched {
-                    lines,
-                    has_captions,
-                } => {
-                    // The rows may come in a later batch, so keep looking until captions pass.
-                    if !has_captions {
-                        self.resume_after_hash = Some(hash);
-                    }
-                    lines
+        let lines = match self.resume_sent.take() {
+            Some(sent) => {
+                let has_captions = lines.iter().any(|line| {
+                    matches!(line, HuddleLine::Row { .. } | HuddleLine::Overlay { .. })
+                });
+                // The rows may come in a later batch, so keep looking until captions pass.
+                let rest = lines
+                    .into_iter()
+                    .filter(|line| line_hash(line).is_none_or(|hash| !sent.contains(&hash)))
+                    .collect();
+                if !has_captions {
+                    self.resume_sent = Some(sent);
                 }
-            },
+                rest
+            }
             None => lines,
         };
         self.waiting.extend(lines);
@@ -105,10 +108,6 @@ impl Emitter {
                 }
             }
             self.state.last_seq = seq;
-            // Only a line Slack shows again can mark where a resumed run picks up.
-            if is_shown_again(&line) {
-                self.state.last_line_hash = line_hash(&line);
-            }
             self.state.last_seen_at = self.state.last_seen_at.max(observed_at);
             has_moved = true;
         }
@@ -144,60 +143,5 @@ impl Emitter {
             | HuddleLine::Heartbeat { .. }
             | HuddleLine::Ended { .. } => {}
         }
-    }
-}
-
-enum ResumeOutcome {
-    Matched(Vec<HuddleLine>),
-    Unmatched {
-        lines: Vec<HuddleLine>,
-        has_captions: bool,
-    },
-}
-
-/// Drops the lines Slack shows again through the last one that hashes to `hash`. The lines this
-/// run made itself (its `titled`, health, presses) were never sent and keep their order: a
-/// `health` line can hash the same as one from the earlier run, so matching it would drop the
-/// run's own `titled` before it.
-fn drop_through_hash(lines: Vec<HuddleLine>, hash: &str) -> ResumeOutcome {
-    let matched = lines
-        .iter()
-        .rposition(|line| is_shown_again(line) && line_hash(line) == hash);
-    if let Some(index) = matched {
-        let rest = lines
-            .into_iter()
-            .enumerate()
-            .filter(|(position, line)| *position > index || !is_shown_again(line))
-            .map(|(_, line)| line)
-            .collect();
-        return ResumeOutcome::Matched(rest);
-    }
-    let has_captions = lines
-        .iter()
-        .any(|line| matches!(line, HuddleLine::Row { .. } | HuddleLine::Overlay { .. }));
-    ResumeOutcome::Unmatched {
-        lines,
-        has_captions,
-    }
-}
-
-/// Whether Slack shows this line again after a restart, so a resumed run reads it a second time.
-/// Every other line is made by the run that sends it.
-fn is_shown_again(line: &HuddleLine) -> bool {
-    match line {
-        HuddleLine::Row { .. }
-        | HuddleLine::Overlay { .. }
-        | HuddleLine::Tile { .. }
-        | HuddleLine::TileGone { .. } => true,
-        HuddleLine::Started { .. }
-        | HuddleLine::Titled { .. }
-        | HuddleLine::Health { .. }
-        | HuddleLine::Language { .. }
-        | HuddleLine::LayoutProfile { .. }
-        | HuddleLine::CaptionsTabPressed { .. }
-        | HuddleLine::RecordingStopped { .. }
-        | HuddleLine::RecordingResumed { .. }
-        | HuddleLine::Heartbeat { .. }
-        | HuddleLine::Ended { .. } => false,
     }
 }
