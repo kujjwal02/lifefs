@@ -70,6 +70,59 @@ pub async fn run(live: &Live) -> anyhow::Result<()> {
         "gate: the server holds the pre-pause caption and the call start, and no other content",
         stored == ["call_started 1", "caption 1", "heartbeat 2"],
     );
+    paused_start_has_no_title(live, &outbox, &data_dir, &session).await?;
+    Ok(())
+}
+
+/// A call that starts while paused is stored with no title, and its `titled` is refused until
+/// capture records (decision 54). It checks that no title value is stored (the host writes
+/// `null`), not what the title was, so it never reaches the scenario's output.
+async fn paused_start_has_no_title(
+    live: &Live,
+    outbox: &Arc<Outbox>,
+    data_dir: &Path,
+    first_session: &str,
+) -> anyhow::Result<()> {
+    let session = format!("{first_session}-late");
+    let replies = through_host(
+        outbox,
+        data_dir,
+        &session,
+        1,
+        &[
+            json!({"kind": "call_started", "at": now(), "platform": "meet", "meeting_code": "codelate", "title": "Late gate"}),
+            json!({"kind": "titled", "at": now(), "title": "Late gate"}),
+        ],
+    )
+    .await?;
+    say(format!("gate: a start while paused {}", summary(&replies)));
+    live.check(
+        "gate: a start while paused is stored, its titled is refused as paused",
+        matches!(
+            replies.as_slice(),
+            [start, titled]
+                if start.kind == "ack"
+                    && titled.kind == "rejected"
+                    && titled.reason == "paused"
+        ),
+    );
+    upload(live, outbox).await?;
+    let stored = live
+        .rows(
+            "SELECT coalesce(body->'payload'->'event', body->'event')->>'kind', \
+                    (coalesce(body->'payload'->'event', body->'event')->>'title' IS NOT NULL)::text \
+             FROM observations WHERE stream_key = $1 ORDER BY 1",
+            &[&session],
+        )
+        .await?;
+    say(format!(
+        "gate: stored for the start while paused (kind carries-a-title) {}",
+        stored.join(", ")
+    ));
+    live.check(
+        "gate: the stored call start carries no title and no titled line is stored",
+        stored == ["call_started false"],
+    );
     Ok(())
 }
 

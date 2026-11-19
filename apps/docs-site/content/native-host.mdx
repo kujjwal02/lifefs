@@ -60,13 +60,13 @@ title of a call can name people. Every line with no content is stored:
 While paused, the host stores the line rebuilt from the fields its parser knows, not the tab's raw
 body, so a field a newer extension adds to one of these kinds is dropped and cannot carry content.
 The same projection drops `call_started.title`, so a call that starts while paused is stored with
-its Meet code and no title. The tab sends the title as `titled` when capture records.
-The server then keeps the paused call open on its heartbeats, and a meeting that ends during the
-pause ends at its real time. `WhilePaused` in `event.rs` is the one place that says which kinds
-pass. The host sends `call_status` `paused` once to each held session, and after Resume `recording`
-to each session it paused. A sent state waits for the worker's `call_status_applied`. If a session
-that confirmed `paused` still sends content (the user resumed it in the popup), the host tells it
-`paused` again.
+its Meet code and no title. The tab sends the title as `titled` at each entry to capturing until
+the host acks one. The server then keeps the paused call open on its heartbeats, and a meeting
+that ends during the pause ends at its real time. `WhilePaused` in `event.rs` is the one place
+that says which kinds pass. The host sends `call_status` `paused` once to each held session, and
+after Resume `recording` to each session it paused. A sent state waits for the worker's
+`call_status_applied`. If a session that confirmed `paused` still sends content (the user resumed
+it in the popup), the host tells it `paused` again.
 
 An event becomes one observation of source `meet`, with `external_id` `<session_id>:<seq>` and
 `stream_key` `<session_id>`. Its body is `{seq, received_at, event}`. The host decodes the body with

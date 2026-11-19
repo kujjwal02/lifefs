@@ -64,13 +64,16 @@ function forgetStored(): void {
 export class TabSession {
   readonly #session: StoredSession;
   readonly pageStartedMs: number;
+  /** Whether this page continued a stored session; a new one just sent its call_started. */
+  readonly isResumed: boolean;
   readonly #port: WorkerPort;
   readonly #captionKeys = new Set<string>();
   readonly #chatIds = new Set<string>();
   people = 0;
 
-  private constructor(session: StoredSession, port: WorkerPort) {
+  private constructor(session: StoredSession, port: WorkerPort, isResumed: boolean) {
     this.#session = session;
+    this.isResumed = isResumed;
     this.pageStartedMs = Date.now();
     this.#port = port;
   }
@@ -82,7 +85,7 @@ export class TabSession {
     if (stored?.meeting_code === code && nowMs - stored.last_seen_ms < RESUME_WINDOW_MS) {
       // The kept outbox goes out again with its numbers, so the next event follows the highest.
       const next_n = Math.max(stored.next_n, port.highestKept(stored.session_id) + 1);
-      const resumed = new TabSession({ ...stored, next_n }, port);
+      const resumed = new TabSession({ ...stored, next_n }, port, true);
       resumed.store(nowMs);
       port.post({ type: "resume", session_id: stored.session_id });
       return resumed;
@@ -98,7 +101,7 @@ export class TabSession {
       caption_lines: 0,
       chat_lines: 0,
     };
-    const started = new TabSession(session, port);
+    const started = new TabSession(session, port, false);
     started.send(callStarted(nowMs, code, title));
     return started;
   }

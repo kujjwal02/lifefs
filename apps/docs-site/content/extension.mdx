@@ -39,14 +39,22 @@ While the tab is in the call, it sends a `heartbeat` event each minute, also whi
 stopped it or paused Meet. The server ends a call that got no line for the idle timeout, so the
 heartbeat keeps a silent, stopped or paused meeting open.
 
-When capture records again after a pause, the tab sends the meeting's title as a `titled` event.
-The host stores a paused call's start with no title, since a calendar title can name people. The
-server sets the call's title and the transcript's title from it.
+The host stores a paused call's start with no title, since a calendar title can name people, and
+it cannot tell the tab. So each session owes its title: the worker's book holds `owed` or
+`delivered` per session, and the tab sends the meeting's title as a `titled` event when the call
+starts and at every entry to capturing (a resume after a pause or a Stop, a reloaded page) while
+it reads `owed`. The worker marks it `delivered` when the app acks a `titled` event. A `titled`
+the paused host refuses leaves it owed. The server sets the call's title and the transcript's
+title from it.
 
-The tab ends a call `left` only after it saw a click on Meet's Leave button and the call controls
-then stayed gone for 3 s. Controls that vanish with no click (a lost-connection page, a meeting
-Meet ended) end it `page_unload`, a drop that rejoins (decision 55). A removed participant ends it
-`kicked`. The worker ends a call `tab_closed` when the person closes a tab that still showed it.
+The tab ends a call `left` only after it saw a click on Meet's Leave button, the call controls
+vanished within 5 s of that click, and they stayed gone for 3 s. A click that did not leave (a
+cancelled "End call for everyone" dialog) is forgotten after 5 s. Controls that vanish with no
+recent click (a lost-connection page, a meeting Meet ended) end it `page_unload`, a drop that
+rejoins (decision 55). A removed participant ends it `kicked`. The worker ends a call `tab_closed`
+when the person closes a tab that still showed it. Chrome documents no order between the tab's
+port closing and `tabs.onRemoved`, so a removal within 2 s of the port closing counts as the same
+close. A removal of a tab whose page went away longer ago (a crash, a reload) ends `page_unload`.
 
 The worker never drops an event silently. An event numbered past the next one records a
 `seq_gap` fault, which shows in the debug report. An event for a session the worker already
