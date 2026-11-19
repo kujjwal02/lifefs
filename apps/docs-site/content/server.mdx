@@ -123,8 +123,10 @@ stores the observation. The upload answers only after both commit.
   states in its transaction and narrows the server's intake by them, so while the user has paused
   Meet or the huddle reader, `step` refuses the call's idle end (`intake_interrupted`), and after
   Resume it waits the idle timeout from the resume time. A pause of any length keeps one call, and
-  the lines held during it join that call. A meeting that ends during the pause sends no
-  `call_ended`, so its call ends `idle` one idle timeout after Resume. The pause and resume times
+  the lines held during it join that call. A meeting that ends during the pause stores its
+  `call_ended` in the host, and the outbox holds it until Resume, so the call ends then. A call
+  whose end never arrives ends `idle` one idle timeout after Resume, or earlier when a new
+  session opens the same meeting after the idle timeout. The pause and resume times
   come from the server's clock, the sweep's from the database's. The outbox retries at least once a
   minute, so a backlog starts within that grace at the default timeout. An outage shorter than one
   sweep interval can go unseen; it costs at most one interval of quiet time.
