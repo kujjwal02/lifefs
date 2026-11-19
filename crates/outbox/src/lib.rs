@@ -6,6 +6,7 @@
 mod entry;
 mod error;
 mod retry;
+mod row_state;
 mod schema;
 mod source_switches;
 mod stop_requests;
