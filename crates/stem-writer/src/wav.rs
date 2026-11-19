@@ -188,10 +188,8 @@ pub(crate) fn wav_header(data_bytes: u32) -> [u8; HEADER_BYTES as usize] {
         b"data",
         &data_bytes.to_le_bytes(),
     ];
-    let mut offset = 0;
-    for field in fields {
-        header[offset..offset + field.len()].copy_from_slice(field);
-        offset += field.len();
+    for (slot, byte) in header.iter_mut().zip(fields.into_iter().flatten()) {
+        *slot = *byte;
     }
     header
 }
