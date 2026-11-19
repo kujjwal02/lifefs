@@ -16,6 +16,7 @@ members that use it. `just check-arch` writes this page from `cargo metadata` an
 | `chacha20poly1305` | 0.11.0 | Apache-2.0 OR MIT | `lifefs-settings` |
 | `clap` | 4.6.8 | MIT OR Apache-2.0 | `lifefs-cli`, `lifefs-extraction`, `lifefs-meetings`, `lifefs-server`, `lifefs-settings` |
 | `directories` | 6.0.0 | MIT OR Apache-2.0 | `lifefs-cli`, `lifefs-desktop`, `lifefs-import-mc`, `lifefs-meetings`, `lifefs-native-host` |
+| `dispatch2` | 0.3.1 | Zlib OR Apache-2.0 OR MIT | `lifefs-desktop-macos` |
 | `futures` | 0.3.34 | MIT OR Apache-2.0 | `lifefs-agents` |
 | `getrandom` | 0.3.4 | MIT OR Apache-2.0 | `lifefs-store` |
 | `hkdf` | 0.13.0 | MIT OR Apache-2.0 | `lifefs-settings` |
@@ -32,6 +33,7 @@ members that use it. `just check-arch` writes this page from `cargo metadata` an
 | `open` | 5.4.5 | MIT | `lifefs-cli` |
 | `reqwest` | 0.13.5 | MIT OR Apache-2.0 | `lifefs-desktop` |
 | `rusqlite` | 0.42.0 | MIT | `lifefs-import-mc`, `lifefs-outbox` |
+| `rustix` | 1.1.6 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | `lifefs-desktop` |
 | `schemars` | 1.2.3 | MIT | `lifefs-agents`, `lifefs-core`, `lifefs-extraction`, `lifefs-settings` |
 | `serde` | 1.0.229 | MIT OR Apache-2.0 | `lifefs-agents`, `lifefs-core`, `lifefs-desktop`, `lifefs-extraction`, `lifefs-huddle-captions`, `lifefs-import-mc`, `lifefs-native-host`, `lifefs-projector`, `lifefs-server`, `lifefs-settings`, `lifefs-source-google-calendar`, `lifefs-source-meet`, `lifefs-source-sdk`, `lifefs-source-slack-huddle`, `lifefs-telemetry` |
 | `serde_json` | 1.0.154 | MIT OR Apache-2.0 | `lifefs-agents`, `lifefs-cli`, `lifefs-desktop`, `lifefs-extraction`, `lifefs-huddle-captions`, `lifefs-import-mc`, `lifefs-meetings`, `lifefs-native-host`, `lifefs-outbox`, `lifefs-projector`, `lifefs-server`, `lifefs-settings`, `lifefs-source-google-calendar`, `lifefs-source-meet`, `lifefs-source-sdk`, `lifefs-source-slack-huddle`, `lifefs-store`, `lifefs-store-import-mc`, `lifefs-telemetry` |
