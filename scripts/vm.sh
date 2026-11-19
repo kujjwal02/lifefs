@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run a command for one worktree on afk-agents: scripts/vm.sh <worktree-dir> <command...>
 # Syncs the worktree to ~/lifefs-wt/<name> and runs the command there, with its own
-# CARGO_TARGET_DIR and database lifefs_<name>. The VM copy keeps its own git index, so
+# target directory and database lifefs_<name>. The VM copy keeps its own git index, so
 # scripts that list tracked files work. Files the VM generates (lockfiles, .sqlx, openapi.json)
 # come back to the worktree.
 set -euo pipefail
@@ -10,8 +10,11 @@ name=$(basename "$wt" | tr -c 'a-z0-9\n' '_')
 # Local-only ignores (.git/info/exclude) must not reach the VM, where its fresh index would track them.
 excludes="$(cd "$wt" && cd "$(git rev-parse --git-common-dir)" && pwd)/info/exclude"
 ssh afk-agents "mkdir -p ~/lifefs-wt ~/lifefs-wt-target"
+# The VM target dir comes from a VM-only .cargo/config.toml, never from CARGO_TARGET_DIR: sccache hashes
+# every CARGO_* variable, so the variable made each worktree's cache keys differ and no dependency hit.
+[ ! -e "$wt/.cargo" ] || { echo "vm.sh: $wt/.cargo collides with the VM-only .cargo/config.toml; set the target dir another way here" >&2; exit 1; }
 rsync -az --delete --exclude-from="$excludes" --exclude target/ --exclude node_modules/ --exclude .git \
-  --exclude .scratch/ "$wt"/ "afk-agents:lifefs-wt/$name/"
+  --exclude .scratch/ --exclude /.cargo/ "$wt"/ "afk-agents:lifefs-wt/$name/"
 db="lifefs_$name"
 ssh afk-agents "docker exec lifefs-dev-postgres-1 psql -U lifefs -d lifefs -tAc \"select 1 from pg_database where datname='$db'\" | grep -q 1 \
   || docker exec lifefs-dev-postgres-1 createdb -U lifefs $db"
@@ -19,11 +22,13 @@ cmd=$(printf '%q ' "$@")
 # Compile-time query checks use the committed .sqlx cache, as CI will. Pass SQLX_OFFLINE=false to check live.
 offline="${SQLX_OFFLINE:-true}"
 # sccache, when installed, shares compiled dependencies across worktrees.
-ssh afk-agents "cd ~/lifefs-wt/$name && { [ -d .git ] || { rm -f .git; git init -q; }; } && git add -A \
+ssh afk-agents "cd ~/lifefs-wt/$name && { [ -d .git ] || { rm -f .git; git init -q; }; } \
+  && mkdir -p .cargo && printf '[build]\\ntarget-dir = \"%s\"\\n' \"\$HOME/lifefs-wt-target/$name\" > .cargo/config.toml \
+  && { grep -qx /.cargo/config.toml .git/info/exclude || echo /.cargo/config.toml >> .git/info/exclude; } && git add -A \
   && export PATH=\$HOME/.cargo/bin:\$HOME/.bun/bin:\$HOME/.local/bin:\$PATH \
   && { command -v sccache >/dev/null && export RUSTC_WRAPPER=sccache || true; } \
   && { [ -d node_modules ] || bun install --frozen-lockfile >/dev/null; } \
-  && export SQLX_OFFLINE=$offline CARGO_TARGET_DIR=~/lifefs-wt-target/$name \
+  && export SQLX_OFFLINE=$offline \
   DATABASE_URL=postgres://lifefs@127.0.0.1:54329/$db && $cmd" || status=$?
 rsync -az -m --include='*/' --include='Cargo.lock' --include='tools/oracle/Cargo.lock' --include='.sqlx/***' \
   --include='openapi.json' --exclude='target/' --exclude='node_modules/' --exclude='*' \

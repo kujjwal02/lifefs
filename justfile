@@ -12,8 +12,18 @@ import 'just/vm.just'
 default:
     @just --list
 
-# Every static check. The gate for a change until the hardening phase.
-check: check-rust check-oracle check-openapi check-extension-types check-ts check-files check-arch
+gen_dir := ".scratch/check-gen"
+
+# Every static check, groups in parallel. The gate for a change until the hardening phase.
+check:
+    #!/usr/bin/env bash
+    # Each group runs its own steps in order. The generated-file diffs run last: the TS group
+    # rewrites packages/api-client/src/gen while it runs.
+    set -uo pipefail
+    status=0
+    scripts/run-parallel.sh check-rust check-oracle gen-openapi gen-extension-types check-files check-web || status=1
+    scripts/run-parallel.sh diff-openapi diff-extension-types || status=1
+    exit "$status"
 
 # The oracle workspace holds unrefactored mc code, so only its own package is linted.
 check-oracle:
@@ -32,9 +42,23 @@ openapi:
     bun x --bun biome format --write openapi.json
     bun run --filter '@lifefs/api-client' generate
 
+# Generate openapi.json and the TypeScript client into {{ gen_dir }}, leaving tracked files alone.
+gen-openapi:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    out="{{ gen_dir }}/openapi"
+    rm -rf "$out" && mkdir -p "$out"
+    cargo run --quiet --locked -p lifefs-server -- write-openapi "$out/raw.json"
+    bun x --bun biome format --stdin-file-path=openapi.json <"$out/raw.json" >"$out/openapi.json"
+    rm "$out/raw.json"
+    cd packages/api-client && bun x --bun openapi-typescript "../../$out/openapi.json" -o "../../$out/schema.d.ts"
+
 # Fails when openapi.json or the generated client differs from what the server's routes produce.
-check-openapi: openapi
-    git diff --exit-code -- openapi.json packages/api-client/src/gen
+diff-openapi:
+    diff -u openapi.json {{ gen_dir }}/openapi/openapi.json
+    diff -u packages/api-client/src/gen/schema.d.ts {{ gen_dir }}/openapi/schema.d.ts
+
+check-openapi: gen-openapi diff-openapi
 
 # Write the extension's wire types from the Rust host messages and Meet call events.
 extension-types:
@@ -42,12 +66,34 @@ extension-types:
     cargo run --quiet --locked -p lifefs-native-host --example export_types -- apps/extension/src/gen
     cargo run --quiet --locked -p lifefs-source-meet --example export_types -- apps/extension/src/gen
 
-# Fails when apps/extension/src/gen differs from what the Rust types produce.
-check-extension-types: extension-types
-    git diff --exit-code -- apps/extension/src/gen
-    test -z "$(git ls-files --others --exclude-standard apps/extension/src/gen)"
+# Generate the extension's wire types into {{ gen_dir }}, leaving tracked files alone.
+gen-extension-types:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    out="{{ gen_dir }}/extension"
+    rm -rf "$out" && mkdir -p "$out"
+    cargo run --quiet --locked -p lifefs-native-host --example export_types -- "$out"
+    cargo run --quiet --locked -p lifefs-source-meet --example export_types -- "$out"
 
-# Package typecheck runs first: it generates the types that ESLint reads.
+# Fails when apps/extension/src/gen differs from what the Rust types produce, extra or missing files included.
+diff-extension-types:
+    diff -ru apps/extension/src/gen {{ gen_dir }}/extension
+
+check-extension-types: gen-extension-types diff-extension-types
+
+# Formatting, then types (the package typecheck generates the types ESLint reads), then the rest at once.
+check-web:
+    bun x --bun biome format .
+    bun run --filter '*' typecheck
+    scripts/run-parallel.sh check-tsc-root check-eslint check-arch
+
+check-tsc-root:
+    bun x --bun tsc -p tsconfig.json
+
+check-eslint:
+    bun x --bun eslint . --max-warnings 0
+
+# The same steps as check-web, in order, for a failure that needs one step's output alone.
 check-ts:
     bun x --bun biome format .
     bun run --filter '*' typecheck
