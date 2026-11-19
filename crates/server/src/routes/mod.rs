@@ -11,6 +11,7 @@ pub mod search;
 pub mod settings;
 pub mod source_switch;
 pub mod sources;
+pub mod stt_proxy;
 
 use lifefs_core::{ClosedSet, SourceKind};
 use utoipa::openapi::schema::{ObjectBuilder, Type};

@@ -283,14 +283,15 @@ impl SourceSwitches {
     }
 }
 
-/// Every source the user can pause. The mc import is a one-off load, not a running source.
+/// Every source the user can pause. The mc import is a one-off load, not a running source. Call
+/// audio has no switch of its own: capture follows the pause of the source that opened the call.
 pub fn switchable() -> impl Iterator<Item = SourceKind> {
     SourceKind::VARIANTS
         .iter()
         .copied()
         .filter(|source| match source {
             SourceKind::Meet | SourceKind::SlackHuddle | SourceKind::GoogleCalendar => true,
-            SourceKind::McLegacy => false,
+            SourceKind::McLegacy | SourceKind::CallAudio => false,
         })
 }
 

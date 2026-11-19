@@ -229,7 +229,7 @@ impl Store {
     }
 }
 
-async fn lock(connection: &mut PgConnection) -> Result<()> {
+pub(crate) async fn lock(connection: &mut PgConnection) -> Result<()> {
     sqlx::query!("SELECT pg_advisory_xact_lock($1)", CALL_BOOK_LOCK)
         .execute(connection)
         .await?;

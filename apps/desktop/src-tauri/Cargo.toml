@@ -19,10 +19,15 @@ anyhow = { workspace = true }
 directories = { workspace = true }
 getrandom = { workspace = true }
 jiff = { workspace = true }
+lifefs-capture-supervisor = { path = "../../../crates/capture-supervisor" }
 lifefs-core = { path = "../../../crates/core" }
+lifefs-desktop-jobs = { path = "../../../crates/desktop-jobs" }
 lifefs-huddle-captions = { path = "../../../crates/huddle-captions" }
 lifefs-native-host = { path = "../../../crates/native-host" }
 lifefs-outbox = { path = "../../../crates/outbox" }
+lifefs-permissions = { path = "../../../crates/permissions" }
+lifefs-source-meet = { path = "../../../crates/sources/meet" }
+lifefs-stt-local = { path = "../../../crates/stt-local" }
 lifefs-settings = { path = "../../../crates/settings", features = ["specta"] }
 reqwest = { workspace = true }
 serde = { workspace = true }

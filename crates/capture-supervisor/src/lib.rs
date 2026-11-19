@@ -1,0 +1,288 @@
+//! Owns the capture helper process of each call. The app says when a call starts, pauses,
+//! resumes and ends; this crate spawns `lifefs-capture record`, speaks its JSON lines, restarts
+//! it after a failure, and records each segment in the `capture_segments` table.
+//!
+//! Privacy rule: no sample reaches disk while a call is paused. `pause` returns, with `Ok` or
+//! with an error, only when the helper process has exited or was killed, and only `resume`
+//! starts a new one.
+
+mod error;
+mod helper;
+mod helper_slot;
+mod lifecycle;
+mod lines;
+mod liveness;
+mod reports;
+mod requests;
+mod restart_backoff;
+mod run;
+mod segments;
+mod silence;
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Sender, channel, sync_channel};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+
+use jiff::Timestamp;
+use lifefs_core::CallKey;
+use lifefs_outbox::Outbox;
+use tokio::sync::broadcast;
+
+pub use error::CaptureError;
+pub use helper::HelperLogFolders;
+pub use lifecycle::{CaptureEvent, CaptureProcess, step};
+
+use helper_slot::SharedHelperSlot;
+use run::{CallRun, Input, PAUSE_LIMIT, Request, STOP_LIMIT, Shared, StartedLine};
+
+/// Reports a slow receiver has not read yet. Older ones are dropped.
+const REPORT_BACKLOG: usize = 64;
+/// A request waits this much longer than the helper's close limit for its answer.
+const ANSWER_MARGIN: Duration = Duration::from_secs(5);
+/// A pause waits only this much longer than `PAUSE_LIMIT`, then kills the helper itself.
+const PAUSE_ANSWER_MARGIN: Duration = Duration::from_secs(1);
+
+/// What the supervisor keeps of one call's thread.
+struct CallHandle {
+    inputs: Sender<Input>,
+    helper_slot: SharedHelperSlot,
+}
+
+/// What the app hears about a capture.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CaptureReport {
+    /// The first sample of the call reached its folder.
+    Started { call_key: CallKey, folder: PathBuf },
+    /// The call ended and the helper is gone. The outbox has `capture_started` and the folder
+    /// is ready for the transcript job.
+    Stopped { call_key: CallKey, folder: PathBuf },
+    /// The call ended and the helper is gone, but the outbox has no `capture_started` line: no
+    /// sample arrived, or the outbox refused the line. No `capture_ended` was written. Queue
+    /// no transcript job for this call.
+    StoppedEmpty { call_key: CallKey },
+    /// The helper failed too often. The capture waits for `stop`.
+    Failed { call_key: CallKey },
+    /// Both stems were silent for five minutes. The capture goes on.
+    BothStemsSilent { call_key: CallKey },
+}
+
+/// The captures of every call in progress. Share it by reference or in an `Arc`.
+pub struct Supervisor {
+    shared: Arc<Shared>,
+    media_root: PathBuf,
+    calls: Mutex<HashMap<CallKey, CallHandle>>,
+}
+
+impl Supervisor {
+    /// `helper_log_folders` are the app's log and debug folders; each helper gets them as
+    /// `--log-dir` and `--debug-dir`, so its log is one of the telemetry files.
+    ///
+    /// # Errors
+    ///
+    /// Returns `HelperMissing` when `helper` is not a file, `CreateFolder` when `media_root` or
+    /// the folder of `segments_db` cannot be made, and `Segments` when the database fails.
+    pub fn new(
+        helper: &Path,
+        helper_log_folders: HelperLogFolders,
+        outbox: Outbox,
+        segments_db: &Path,
+        media_root: &Path,
+    ) -> Result<Self, CaptureError> {
+        if !helper.is_file() {
+            return Err(CaptureError::HelperMissing(helper.to_owned()));
+        }
+        let state_folder = segments_db
+            .parent()
+            .filter(|folder| !folder.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        for folder in [state_folder, media_root] {
+            std::fs::create_dir_all(folder).map_err(|source| CaptureError::CreateFolder {
+                folder: folder.to_owned(),
+                source,
+            })?;
+        }
+        let (reports, _) = broadcast::channel(REPORT_BACKLOG);
+        Ok(Self {
+            shared: Arc::new(Shared {
+                helper: helper.to_owned(),
+                helper_log_folders,
+                stderr_log: state_folder.join(helper::STDERR_FILE_NAME),
+                outbox,
+                segments: segments::SegmentStore::open(segments_db)?,
+                reports,
+            }),
+            media_root: media_root.to_owned(),
+            calls: Mutex::new(HashMap::new()),
+        })
+    }
+
+    fn calls(&self) -> MutexGuard<'_, HashMap<CallKey, CallHandle>> {
+        self.calls.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Starts the capture of a call and returns its folder,
+    /// `<media_root>/<call_key>-<UTC start as YYYYMMDDTHHMMSSZ>/`. The helper starts on its own
+    /// thread; `CaptureReport::Started` follows the first sample.
+    ///
+    /// # Errors
+    ///
+    /// Returns `AlreadyCapturing` when the call key has a capture, `CreateFolder`, or
+    /// `SpawnThread`.
+    pub fn start(&self, call_key: CallKey) -> Result<PathBuf, CaptureError> {
+        let mut calls = self.calls();
+        if calls.contains_key(&call_key) {
+            return Err(CaptureError::AlreadyCapturing);
+        }
+        let started_at = Timestamp::now().strftime("%Y%m%dT%H%M%SZ");
+        let folder = self.media_root.join(format!("{call_key}-{started_at}"));
+        std::fs::create_dir_all(&folder).map_err(|source| CaptureError::CreateFolder {
+            folder: folder.clone(),
+            source,
+        })?;
+        let (inputs_in, inputs) = channel();
+        let now = Instant::now();
+        let helper_slot = SharedHelperSlot::new();
+        let call_run = CallRun {
+            shared: Arc::clone(&self.shared),
+            call_key: call_key.clone(),
+            folder: folder.clone(),
+            inputs,
+            inputs_from_helper: inputs_in.clone(),
+            state: CaptureProcess::Idle,
+            helper: None,
+            helper_slot: helper_slot.clone(),
+            generation: 0,
+            liveness: liveness::Liveness::new(0),
+            backoff: restart_backoff::RestartBackoff::default(),
+            silence: silence::Silence::new(),
+            deadline: now,
+            thread_started_at: now,
+            started_line: StartedLine::Owed,
+        };
+        std::thread::Builder::new()
+            .name("capture-call".to_owned())
+            .spawn(move || call_run.run())
+            .map_err(CaptureError::SpawnThread)?;
+        calls.insert(
+            call_key,
+            CallHandle {
+                inputs: inputs_in,
+                helper_slot,
+            },
+        );
+        Ok(folder)
+    }
+
+    /// Stops the helper so nothing is written, and returns when it is gone. The helper gets
+    /// `Stop` and 2 s to exit, then it is killed. A paused call stays paused.
+    ///
+    /// # Errors
+    ///
+    /// Returns `NotCapturing`, `InvalidTransition` for a failed capture, or `NoAnswer`. With
+    /// `NoAnswer` the call thread was busy for 3 s: the helper was killed from this thread
+    /// and none starts before a `resume`. The call counts as paused.
+    pub fn pause(&self, call_key: &CallKey) -> Result<(), CaptureError> {
+        let outcome = self.ask(call_key, Request::Pause, PAUSE_LIMIT + PAUSE_ANSWER_MARGIN);
+        match outcome {
+            Err(CaptureError::NoAnswer) => {
+                let helper_slot = self
+                    .calls()
+                    .get(call_key)
+                    .map(|call| call.helper_slot.clone());
+                // The pause request stays in the thread's queue: the thread repairs the
+                // folder, ends the segment rows and moves to `Paused` when it is free.
+                if let Some(helper_slot) = helper_slot {
+                    helper_slot.kill_and_bar();
+                    tracing::warn!("capture helper killed: its call thread did not take a pause");
+                }
+            }
+            Ok(())
+            | Err(
+                CaptureError::InvalidTransition { .. }
+                | CaptureError::AlreadyCapturing
+                | CaptureError::NotCapturing
+                | CaptureError::HelperMissing(_)
+                | CaptureError::CreateFolder { .. }
+                | CaptureError::SpawnThread(_)
+                | CaptureError::Segments(_),
+            ) => {}
+        }
+        outcome
+    }
+
+    /// Starts a helper on the folder's next segment.
+    ///
+    /// # Errors
+    ///
+    /// Returns `NotCapturing`, `InvalidTransition` when the call is not paused, or `NoAnswer`.
+    pub fn resume(&self, call_key: &CallKey) -> Result<(), CaptureError> {
+        self.ask(call_key, Request::Resume, STOP_LIMIT + ANSWER_MARGIN)
+    }
+
+    /// Ends the capture: closes the helper within 12 s, writes `capture_ended` to the outbox
+    /// and sends `CaptureReport::Stopped`. A capture with no `capture_started` line writes
+    /// nothing and sends `CaptureReport::StoppedEmpty`.
+    ///
+    /// # Errors
+    ///
+    /// Returns `NotCapturing` or `NoAnswer`.
+    pub fn stop(&self, call_key: &CallKey) -> Result<(), CaptureError> {
+        let outcome = self.ask(call_key, Request::Stop, STOP_LIMIT + ANSWER_MARGIN);
+        match outcome {
+            // The thread ended, or is gone: the key is free for the next call.
+            Ok(()) | Err(CaptureError::NoAnswer) => {
+                self.calls().remove(call_key);
+            }
+            Err(
+                CaptureError::InvalidTransition { .. }
+                | CaptureError::AlreadyCapturing
+                | CaptureError::NotCapturing
+                | CaptureError::HelperMissing(_)
+                | CaptureError::CreateFolder { .. }
+                | CaptureError::SpawnThread(_)
+                | CaptureError::Segments(_),
+            ) => {}
+        }
+        outcome
+    }
+
+    /// Every report from now on.
+    #[must_use]
+    pub fn reports(&self) -> broadcast::Receiver<CaptureReport> {
+        self.shared.reports.subscribe()
+    }
+
+    fn ask(
+        &self,
+        call_key: &CallKey,
+        request: Request,
+        answer_limit: Duration,
+    ) -> Result<(), CaptureError> {
+        let inputs = self
+            .calls()
+            .get(call_key)
+            .map(|call| call.inputs.clone())
+            .ok_or(CaptureError::NotCapturing)?;
+        let (answer, answered) = sync_channel(1);
+        inputs
+            .send(Input::Request { request, answer })
+            .map_err(|_| CaptureError::NoAnswer)?;
+        answered
+            .recv_timeout(answer_limit)
+            .map_err(|_| CaptureError::NoAnswer)?
+    }
+}
+
+impl Drop for Supervisor {
+    /// Ends every capture, so no helper outlives the app's supervisor.
+    fn drop(&mut self) {
+        let call_keys: Vec<CallKey> = self.calls().keys().cloned().collect();
+        for call_key in call_keys {
+            if let Err(error) = self.stop(&call_key) {
+                tracing::warn!(exception.message = %error, "a capture did not stop at shutdown");
+            }
+        }
+    }
+}

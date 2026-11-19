@@ -1,0 +1,32 @@
+[package]
+name = "lifefs-desktop-jobs"
+description = "The desktop job queue and its host: speech-to-text of a finished call's stems, written to the outbox"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "lifefs-jobs"
+path = "src/main.rs"
+
+[dependencies]
+clap = { workspace = true }
+jiff = { workspace = true }
+lifefs-core = { path = "../core" }
+lifefs-outbox = { path = "../outbox" }
+lifefs-stt = { path = "../stt" }
+lifefs-stt-local = { path = "../stt-local" }
+rusqlite = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+stem-timing = { workspace = true }
+stem-writer = { workspace = true }
+telemetry = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+url = { workspace = true }
+
+[lints]
+workspace = true

@@ -1,14 +1,23 @@
 import { cn } from "@lifefs/ui";
-import { IconAdjustmentsHorizontal, IconPlugConnected } from "@tabler/icons-react";
+import {
+  IconAdjustmentsHorizontal,
+  IconMicrophone,
+  IconPlugConnected,
+  IconShieldCheck,
+} from "@tabler/icons-react";
 import { isTauri } from "@tauri-apps/api/core";
 import { type ReactNode, useEffect, useState } from "react";
 import { events, type SettingsPane } from "../gen/bindings";
 import { GeneralPane } from "./general-pane";
+import { PermissionsPane } from "./permissions-pane";
 import { SourcesPane } from "./sources-pane";
+import { SpeechModelPane } from "./speech-model-pane";
 
 const panes = [
   { pane: "general", title: "General", icon: <IconAdjustmentsHorizontal size={16} aria-hidden /> },
   { pane: "sources", title: "Sources", icon: <IconPlugConnected size={16} aria-hidden /> },
+  { pane: "permissions", title: "Permissions", icon: <IconShieldCheck size={16} aria-hidden /> },
+  { pane: "speech", title: "Speech model", icon: <IconMicrophone size={16} aria-hidden /> },
 ] as const satisfies readonly { pane: SettingsPane; title: string; icon: ReactNode }[];
 
 /** Follows the tray's requests to show a pane while the window is already open. */
@@ -26,7 +35,7 @@ function usePane(initial: SettingsPane): [SettingsPane, (pane: SettingsPane) => 
     };
   }, []);
   useEffect(() => {
-    // ⌘1 and ⌘2 pick a pane, as in macOS's own Settings windows.
+    // ⌘1 to ⌘4 pick a pane, as in macOS's own Settings windows.
     const onKey = (event: KeyboardEvent) => {
       const picked = event.metaKey ? panes[Number(event.key) - 1] : undefined;
       if (picked !== undefined) setPane(picked.pane);
@@ -45,6 +54,10 @@ function PaneView({ pane }: { readonly pane: SettingsPane }) {
       return <GeneralPane />;
     case "sources":
       return <SourcesPane />;
+    case "permissions":
+      return <PermissionsPane />;
+    case "speech":
+      return <SpeechModelPane />;
   }
 }
 

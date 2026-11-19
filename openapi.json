@@ -842,7 +842,7 @@
             "required": false,
             "schema": {
               "type": "string",
-              "enum": ["meet", "slack-huddle", "google-calendar", "mc-legacy"]
+              "enum": ["meet", "slack-huddle", "google-calendar", "mc-legacy", "call-audio"]
             }
           },
           {
@@ -1272,7 +1272,7 @@
             "required": false,
             "schema": {
               "type": "string",
-              "enum": ["meet", "slack-huddle", "google-calendar", "mc-legacy"]
+              "enum": ["meet", "slack-huddle", "google-calendar", "mc-legacy", "call-audio"]
             }
           }
         ],
@@ -1366,7 +1366,7 @@
             "required": false,
             "schema": {
               "type": "string",
-              "enum": ["meet", "slack-huddle", "google-calendar", "mc-legacy"]
+              "enum": ["meet", "slack-huddle", "google-calendar", "mc-legacy", "call-audio"]
             }
           }
         ],
@@ -1449,7 +1449,7 @@
             "required": false,
             "schema": {
               "type": "string",
-              "enum": ["meet", "slack-huddle", "google-calendar", "mc-legacy"]
+              "enum": ["meet", "slack-huddle", "google-calendar", "mc-legacy", "call-audio"]
             }
           }
         ],
@@ -1527,7 +1527,7 @@
             "required": false,
             "schema": {
               "type": "string",
-              "enum": ["meet", "slack-huddle", "google-calendar", "mc-legacy"]
+              "enum": ["meet", "slack-huddle", "google-calendar", "mc-legacy", "call-audio"]
             }
           }
         ],
@@ -1577,6 +1577,158 @@
           },
           "503": {
             "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/stt/deepgram": {
+      "post": {
+        "tags": ["stt"],
+        "summary": "Transcribe one Ogg Opus file with Deepgram. Device tokens open it.",
+        "operationId": "deepgram_listen",
+        "parameters": [
+          {
+            "name": "model",
+            "in": "query",
+            "description": "Deepgram model",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "language",
+            "in": "query",
+            "description": "Deepgram language",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "smart_format",
+            "in": "query",
+            "description": "Deepgram smart_format",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "utterances",
+            "in": "query",
+            "description": "Deepgram utterances",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "mip_opt_out",
+            "in": "query",
+            "description": "Deepgram mip_opt_out",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "diarize_model",
+            "in": "query",
+            "description": "Deepgram diarize_model",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "One Ogg Opus file, at most 8 MiB",
+          "content": {
+            "audio/ogg": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Deepgram's reply, unchanged. Another Deepgram status passes through with its JSON body",
+            "content": {
+              "application/json": {}
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token has no device scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The transcription_api_key secret is not set",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The content type or a query key is not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Deepgram cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Deepgram did not answer in time",
             "content": {
               "application/json": {
                 "schema": {
@@ -1667,7 +1819,7 @@
           },
           "source": {
             "type": "string",
-            "enum": ["meet", "slack-huddle", "google-calendar", "mc-legacy"]
+            "enum": ["meet", "slack-huddle", "google-calendar", "mc-legacy", "call-audio"]
           },
           "started_at": {
             "type": "string",
@@ -1710,7 +1862,7 @@
         "properties": {
           "source": {
             "type": "string",
-            "enum": ["meet", "slack-huddle", "google-calendar", "mc-legacy"]
+            "enum": ["meet", "slack-huddle", "google-calendar", "mc-legacy", "call-audio"]
           },
           "status": {
             "$ref": "#/components/schemas/ConnectionStatus"
@@ -1868,7 +2020,7 @@
           },
           "source": {
             "type": "string",
-            "enum": ["meet", "slack-huddle", "google-calendar", "mc-legacy"]
+            "enum": ["meet", "slack-huddle", "google-calendar", "mc-legacy", "call-audio"]
           },
           "started_at": {
             "type": "string",
@@ -2202,7 +2354,7 @@
           },
           "source": {
             "type": "string",
-            "enum": ["meet", "slack-huddle", "google-calendar", "mc-legacy"]
+            "enum": ["meet", "slack-huddle", "google-calendar", "mc-legacy", "call-audio"]
           }
         }
       },
@@ -2425,7 +2577,7 @@
               },
               "source": {
                 "type": "string",
-                "enum": ["meet", "slack-huddle", "google-calendar", "mc-legacy"]
+                "enum": ["meet", "slack-huddle", "google-calendar", "mc-legacy", "call-audio"]
               },
               "stream_key": {
                 "type": "string"
@@ -2538,7 +2690,7 @@
           },
           "source": {
             "type": "string",
-            "enum": ["meet", "slack-huddle", "google-calendar", "mc-legacy"]
+            "enum": ["meet", "slack-huddle", "google-calendar", "mc-legacy", "call-audio"]
           },
           "status": {
             "$ref": "#/components/schemas/ConnectionStatus"
@@ -2559,7 +2711,7 @@
           },
           "source": {
             "type": "string",
-            "enum": ["meet", "slack-huddle", "google-calendar", "mc-legacy"]
+            "enum": ["meet", "slack-huddle", "google-calendar", "mc-legacy", "call-audio"]
           }
         }
       },

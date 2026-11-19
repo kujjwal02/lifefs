@@ -1,0 +1,23 @@
+model {
+  extend lifefs {
+    stt-local = module 'stt-local' {
+      #crate
+      technology 'Rust, Parakeet, Silero VAD'
+      description 'Speech-to-text on this Mac, in process. It holds a pinned model catalogue and an installer that verifies each download before it publishes it. ModelInstall is one enum with a pure step. Parakeet with Silero VAD implements SpeechToText, and its reply carries the speech time the VAD found. Loading a model downloads nothing.'
+      summary 'Parakeet, VAD and the model installer'
+      metadata { cargo 'lifefs-stt-local' }
+    }
+  }
+
+  lifefs.check -> lifefs.stt-local 'clippy, cargo deny' { #runtime }
+  lifefs.stt-local -> lifefs.stt 'implements SpeechToText'
+}
+
+views {
+  view stt-local of lifefs.stt-local {
+    title 'stt-local'
+    description 'The local speech engine and the crates that load or install it.'
+    include *, lifefs.stt, lifefs.desktop-jobs, lifefs.desktop
+    autoLayout LeftRight
+  }
+}

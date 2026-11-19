@@ -1,0 +1,23 @@
+model {
+  extend lifefs {
+    permissions = module 'permissions' {
+      #crate
+      technology 'Rust, objc2'
+      description 'Reads the state of seven macOS permissions with no prompt: microphone, system audio, screen recording, accessibility, input monitoring, calendar and notifications. A request runs only on an explicit user action. The system audio request runs the capture helper, whose path the app supplies. It also registers and removes the login item of the bundled app.'
+      summary 'macOS permissions and login item'
+      metadata { cargo 'lifefs-permissions' }
+    }
+  }
+
+  lifefs.check -> lifefs.permissions 'clippy, cargo deny' { #runtime }
+  lifefs.permissions -> lifefs.capture 'runs the helper for a system audio request' { #runtime }
+}
+
+views {
+  view permissions of lifefs.permissions {
+    title 'permissions'
+    description 'The permission reader, the app that shows its rows and the helper a system audio request runs.'
+    include *, lifefs.desktop, lifefs.capture
+    autoLayout LeftRight
+  }
+}

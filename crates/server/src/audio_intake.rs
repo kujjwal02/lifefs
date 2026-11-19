@@ -1,0 +1,104 @@
+//! The intake of `call-audio` observations: what the desktop reports about a call's recording.
+//! The body must be a [`CallAudioLine`] whose call key and id match the upload's `stream_key`
+//! and `external_id`. The store keeps the line and decides which call it belongs to
+//! (`lifefs_store::call_audio` has the rule and the lifecycle of a line). Audio opens no call
+//! and moves none.
+
+use lifefs_core::{CallAudioLine, ClosedSet};
+use lifefs_store::call_audio::TranscriptRerun;
+
+use crate::api_error::{ApiError, ErrorCode};
+use crate::app::AppState;
+use crate::call_port::call_failure;
+use crate::store_port::{NewObservation, ObservationWrite};
+
+/// Checks the body and stores the line. A new `transcripts_complete` line queues its meeting's
+/// transcribe step again.
+///
+/// # Errors
+/// `InvalidParams` when the body is no call audio line or disagrees with the upload's keys, and
+/// the store's failures as [`call_failure`] maps them.
+pub async fn put_call_audio(
+    app: &AppState,
+    observation: &NewObservation,
+) -> Result<ObservationWrite, ApiError> {
+    let line = checked_line(observation)?;
+    let write = app
+        .calls
+        .put_call_audio(observation, &line)
+        .await
+        .map_err(call_failure)?;
+    log_rerun(observation, write.rerun);
+    Ok(write.observation)
+}
+
+/// The body as a line. The error names the field and never quotes the body, which holds words.
+fn checked_line(observation: &NewObservation) -> Result<CallAudioLine, ApiError> {
+    let line: CallAudioLine = serde_path_to_error::deserialize(
+        &mut serde_json::Deserializer::from_slice(&observation.raw),
+    )
+    .map_err(|error| {
+        ApiError::new(
+            ErrorCode::InvalidParams,
+            format!(
+                "body field `payload.{}` is not a call audio line. `payload.type` is one of \
+                 capture_started, capture_ended, transcript_window, transcripts_complete.",
+                error.path()
+            ),
+        )
+    })?;
+    if line.call_key().as_str() != observation.stream_key {
+        return Err(ApiError::new(
+            ErrorCode::InvalidParams,
+            "body field `stream_key` must equal `payload.call_key`.",
+        ));
+    }
+    if line.external_id() != observation.external_id {
+        return Err(ApiError::new(
+            ErrorCode::InvalidParams,
+            "path field `external_id` must be `<call_key>:<type>:<stem or ->:<n>`, as the \
+             line's kind, stem and window give it.",
+        ));
+    }
+    Ok(line)
+}
+
+fn log_rerun(observation: &NewObservation, rerun: TranscriptRerun) {
+    let source = observation.source_kind.as_str();
+    match rerun {
+        TranscriptRerun::NotDue => {}
+        TranscriptRerun::Queued => log_complete_and_queued(source),
+        TranscriptRerun::Held => log_complete_for_held_meeting(source),
+        TranscriptRerun::CallOpen => log_complete_in_open_call(source),
+        TranscriptRerun::NoCall => log_complete_without_call(source),
+    }
+}
+
+fn log_complete_and_queued(source: &str) {
+    tracing::info!(
+        source.kind = source,
+        "speech transcripts are complete; queued the meeting's transcribe step again"
+    );
+}
+
+fn log_complete_for_held_meeting(source: &str) {
+    tracing::info!(
+        source.kind = source,
+        "speech transcripts are complete; the meeting is held, so nothing is queued"
+    );
+}
+
+fn log_complete_in_open_call(source: &str) {
+    tracing::info!(
+        source.kind = source,
+        "speech transcripts are complete before the call ended; its first transcribe reads them"
+    );
+}
+
+fn log_complete_without_call(source: &str) {
+    tracing::warn!(
+        source.kind = source,
+        error.kind = "call_audio_without_call",
+        "speech transcripts are complete for a call key with no call; the lines wait for it"
+    );
+}

@@ -347,6 +347,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/stt/deepgram": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Transcribe one Ogg Opus file with Deepgram. Device tokens open it. */
+        post: operations["deepgram_listen"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -382,7 +399,7 @@ export interface components {
             /** Format: int64 */
             observation_count: number;
             /** @enum {string} */
-            source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy";
+            source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy" | "call-audio";
             /** Format: date-time */
             started_at: string;
             status: components["schemas"]["CallStatus"];
@@ -397,7 +414,7 @@ export interface components {
         /** @description One source connection's state. The account is left out: it is an email. */
         BundledSourceView: {
             /** @enum {string} */
-            source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy";
+            source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy" | "call-audio";
             status: components["schemas"]["ConnectionStatus"];
         };
         /** @description Where a call is: core's `Call`, tagged by `state`. */
@@ -457,7 +474,7 @@ export interface components {
              */
             session_ids: string[];
             /** @enum {string} */
-            source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy";
+            source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy" | "call-audio";
             /** Format: date-time */
             started_at: string;
             status: components["schemas"]["CallStatus"];
@@ -589,7 +606,7 @@ export interface components {
             /** Format: int64 */
             line_count: number;
             /** @enum {string} */
-            source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy";
+            source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy" | "call-audio";
         };
         JourneyView: {
             call_id: string;
@@ -695,7 +712,7 @@ export interface components {
             /** Format: date-time */
             observed_at: string;
             /** @enum {string} */
-            source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy";
+            source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy" | "call-audio";
             stream_key: string;
         } | {
             /** @enum {string} */
@@ -740,7 +757,7 @@ export interface components {
              */
             last_success_at?: string | null;
             /** @enum {string} */
-            source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy";
+            source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy" | "call-audio";
             status: components["schemas"]["ConnectionStatus"];
         };
         SourceHealthView: {
@@ -751,7 +768,7 @@ export interface components {
              */
             last_synced_at?: string | null;
             /** @enum {string} */
-            source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy";
+            source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy" | "call-audio";
         };
         /** @enum {string} */
         WriteOutcome: "inserted" | "unchanged" | "conflict" | "withheld_paused";
@@ -1411,7 +1428,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy";
+                source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy" | "call-audio";
                 /** @description The source's own id for it, unique within the source. */
                 external_id: string;
             };
@@ -1746,7 +1763,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy";
+                source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy" | "call-audio";
             };
             cookie?: never;
         };
@@ -1815,7 +1832,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy";
+                source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy" | "call-audio";
             };
             cookie?: never;
         };
@@ -1882,7 +1899,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy";
+                source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy" | "call-audio";
             };
             cookie?: never;
         };
@@ -1942,7 +1959,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy";
+                source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy" | "call-audio";
             };
             cookie?: never;
         };
@@ -1993,6 +2010,98 @@ export interface operations {
             };
             /** @description The database cannot be reached */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    deepgram_listen: {
+        parameters: {
+            query?: {
+                /** @description Deepgram model */
+                model?: string;
+                /** @description Deepgram language */
+                language?: string;
+                /** @description Deepgram smart_format */
+                smart_format?: string;
+                /** @description Deepgram utterances */
+                utterances?: string;
+                /** @description Deepgram mip_opt_out */
+                mip_opt_out?: string;
+                /** @description Deepgram diarize_model */
+                diarize_model?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description One Ogg Opus file, at most 8 MiB */
+        requestBody: {
+            content: {
+                "audio/ogg": number[];
+            };
+        };
+        responses: {
+            /** @description Deepgram's reply, unchanged. Another Deepgram status passes through with its JSON body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token has no device scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The transcription_api_key secret is not set */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The content type or a query key is not allowed */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Deepgram cannot be reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Deepgram did not answer in time */
+            504: {
                 headers: {
                     [name: string]: unknown;
                 };

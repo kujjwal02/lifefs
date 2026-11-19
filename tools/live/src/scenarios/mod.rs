@@ -1,6 +1,7 @@
 //! The scenarios a handoff can list as live-test steps. Each declares what it needs from the kit;
 //! the kit sets that up, runs it, and prints its evidence.
 
+mod call_audio;
 mod chrome_browser;
 mod idle_drill;
 mod late_title;
@@ -17,6 +18,10 @@ use crate::server::Timers;
 
 #[derive(Debug, Clone, clap::Subcommand)]
 pub enum Scenario {
+    /// Phase 3 server path: call-audio lines posted by a device join the call of their key and
+    /// time, `transcripts_complete` reruns the transcript step, speech fills the window with no
+    /// captions, a second upload changes nothing, and the next day's call takes no speech.
+    CallAudio,
     /// Postgres outage, then decision 54 on a 30 s idle timeout: a paused call stays open on
     /// heartbeats, a meeting that ends in a pause ends at once, a second tab joins, and a same-code
     /// meeting opens a new call after a deliberate end but rejoins a dropped one.
@@ -60,6 +65,7 @@ impl Scenario {
     #[must_use]
     pub fn name(&self) -> &'static str {
         match self {
+            Self::CallAudio => "call-audio",
             Self::IdleDrill => "idle-drill",
             Self::LateTitle => "late-title",
             Self::MeetChrome => "meet-chrome",
@@ -73,6 +79,7 @@ impl Scenario {
     #[must_use]
     pub fn needs(&self) -> Needs {
         match self {
+            Self::CallAudio => Needs::SharedServer(call_audio::TIMERS),
             Self::IdleDrill => Needs::SharedServer(idle_drill::TIMERS),
             Self::LateTitle => Needs::SharedServer(late_title::TIMERS),
             Self::MeetChrome => Needs::SharedServer(meet_chrome::TIMERS),
@@ -87,6 +94,7 @@ impl Scenario {
     /// The scenario's own error. Failed checks are recorded on `live` instead.
     pub async fn run(&self, live: &Live) -> anyhow::Result<()> {
         match self {
+            Self::CallAudio => call_audio::run(live).await,
             Self::IdleDrill => idle_drill::run(live).await,
             Self::LateTitle => late_title::run(live).await,
             Self::MeetChrome => meet_chrome::run(live).await,

@@ -8,9 +8,10 @@ docs. Everything was read only. `MC` below means
 lifefs never connects to meeting-capture, and the two apps never run at the same time. Phase 2
 builds no tool that reads mc's data, logs or settings. lifefs runs alone for a proof week on real
 calls, with mc used only for Zoom and Teams while lifefs is quit. Old transcripts and notes are
-copied by hand later. The cutover follows the proof, once lifefs covers Zoom and Teams in phase 3.
-Stages S2 (shadow render), S3 (shadow run on live logs) and S4 (side-by-side capture) do not
-exist. The stage numbers S0, S1, S5 and S6 stay.
+copied by hand later. The cutover follows the proof. Phase 3 records audio for Meet calls and
+huddles only, so mc stays in use for Zoom and Teams until lifefs detects those calls. Stages S2
+(shadow render), S3 (shadow run on live logs) and S4 (side-by-side capture) do not exist. The stage
+numbers S0, S1, S5 and S6 stay.
 
 ## 1. Live state inventory
 
@@ -205,9 +206,9 @@ extensions in one profile.
 
 ### Stage 5: switch (quiet hour, no event in the next 2 h on either calendar)
 
-Needs: phase 3, so that lifefs covers Zoom, Teams, Meet and huddles. Sign off any video or Drive
-archive gap with the user first: calls in that window keep no video, or local media grows by about
-230 MB per hour.
+Needs: phase 3, which covers Meet and huddles, and mic-holder detection for Zoom and Teams
+(`docs/tech-debt.md`). Sign off any video or Drive archive gap with the user first: calls in that
+window keep no video, or local media grows by about 230 MB per hour.
 
 | # | Step | Check | Rollback |
 |---|---|---|---|

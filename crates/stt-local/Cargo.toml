@@ -1,0 +1,28 @@
+[package]
+name = "lifefs-stt-local"
+description = "Speech-to-text on this Mac: a pinned model catalogue, a verified installer, and Parakeet with Silero VAD"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+bzip2.workspace = true
+futures.workspace = true
+lifefs-stt = { path = "../stt" }
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+sherpa-onnx.workspace = true
+tar.workspace = true
+tempfile.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+# File locks and free-space checks, as mrec pins it.
+fs2 = "0.4"
+
+[lints]
+workspace = true

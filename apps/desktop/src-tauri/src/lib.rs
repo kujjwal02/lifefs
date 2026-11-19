@@ -4,19 +4,27 @@
 
 pub mod app_dirs;
 mod bundle;
+mod capture;
 mod commands;
 mod device_token;
 pub mod host_mode;
 mod huddle;
 mod job_watch;
+mod jobs;
 mod log;
+// macOS alone hands the app a URL of a registered scheme (`RunEvent::Opened`).
+#[cfg(target_os = "macos")]
+mod media_links;
 mod native_manifest;
 mod notifications;
 pub mod outbox_drain;
 mod pause_menu;
+mod permission_rows;
 mod server;
 mod server_watch;
+mod sibling_binary;
 mod source_switches;
+mod speech_model;
 mod state;
 mod tray;
 mod updater;
@@ -85,6 +93,10 @@ fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             commands::outbox_status,
             commands::requeue_rejected_uploads,
             pause_menu::set_source_switch,
+            permission_rows::permission_rows,
+            permission_rows::request_permission,
+            speech_model::speech_model,
+            speech_model::install_speech_model,
         ])
         .events(collect_events![
             state::AppearanceChanged,
@@ -146,6 +158,7 @@ pub fn run() -> anyhow::Result<()> {
         .manage(DesktopState::new(dirs, settings, server))
         .manage(windows::PopoverState::default())
         .manage(updater::Updates::default())
+        .manage(speech_model::SpeechInstall::default())
         .invoke_handler(bindings.invoke_handler())
         .on_window_event(windows::on_window_event)
         .setup(move |app| {
@@ -157,16 +170,24 @@ pub fn run() -> anyhow::Result<()> {
         })
         .build(tauri::generate_context!())
         .context("build the Tauri app")?;
-    app.run(|app, event| {
+    app.run(|app, event| match event {
         // Closing the last window must not quit a menu bar app; only Quit does.
-        if let RunEvent::ExitRequested {
+        RunEvent::ExitRequested {
             code: None, api, ..
-        } = &event
-        {
-            api.prevent_exit();
-        } else if let RunEvent::Exit = event {
+        } => api.prevent_exit(),
+        #[cfg(target_os = "macos")]
+        RunEvent::Opened { urls } => media_links::open_all(app, &urls),
+        RunEvent::Exit => {
+            // A helper or a job host must not outlive the app.
+            if let Some(driver) = app.try_state::<Arc<capture::CaptureDriver>>() {
+                driver.stop_all();
+            }
+            if let Some(job_host) = app.try_state::<jobs::JobHostProcess>() {
+                job_host.close();
+            }
             updater::install_at_quit(app);
         }
+        _ => {}
     });
     Ok(())
 }
@@ -234,7 +255,8 @@ fn start_drainer(app: &tauri::AppHandle) {
             .follow(|| reader_app.state::<DesktopState>().server())
             .await;
     });
-    huddle::start(app, Arc::clone(&outbox), switches);
+    let huddle = huddle::start(app, Arc::clone(&outbox), Arc::clone(&switches));
+    capture::start(app, &dirs, Arc::clone(&outbox), switches, huddle);
     let drainer = app.clone();
     tauri::async_runtime::spawn(outbox_drain::run(outbox, drain, move || {
         drainer.state::<DesktopState>().server()
@@ -297,6 +319,8 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     route_notification_clicks(&handle);
     tauri::async_runtime::spawn(server_watch::run(handle.clone()));
     start_drainer(&handle);
+    jobs::start(&handle);
+    permission_rows::start(&handle);
     updater::start(&handle);
     Ok(())
 }

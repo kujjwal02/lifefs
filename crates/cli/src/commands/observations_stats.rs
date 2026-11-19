@@ -30,11 +30,13 @@ fn parse_call_source(text: &str) -> Result<SourceKind, UnknownVariant> {
     let source: SourceKind = text.parse()?;
     match source {
         SourceKind::Meet | SourceKind::SlackHuddle => Ok(source),
-        SourceKind::GoogleCalendar | SourceKind::McLegacy => Err(UnknownVariant {
-            field: "source",
-            found: text.to_owned(),
-            expected: vec!["meet", "slack-huddle"],
-        }),
+        SourceKind::GoogleCalendar | SourceKind::McLegacy | SourceKind::CallAudio => {
+            Err(UnknownVariant {
+                field: "source",
+                found: text.to_owned(),
+                expected: vec!["meet", "slack-huddle"],
+            })
+        }
     }
 }
 

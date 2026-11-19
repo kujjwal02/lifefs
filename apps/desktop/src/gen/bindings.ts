@@ -56,6 +56,12 @@ export const commands = {
 	 *  A `CommandError` that says which part of the switch did not happen.
 	 */
 	setSourceSwitch: (source: string, isPaused: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_source_switch", { source, isPaused }, options),
+	permissionRows: (options?: InvokeOptions) => __TAURI_INVOKE<PermissionRow[]>("permission_rows", undefined, options),
+	/**  Asks macOS for one permission and returns every row as macOS now reports it. */
+	requestPermission: (permission: PermissionKind, options?: InvokeOptions) => __TAURI_INVOKE<PermissionRow[]>("request_permission", { permission }, options),
+	speechModel: (options?: InvokeOptions) => __TAURI_INVOKE<SpeechModel>("speech_model", undefined, options),
+	/**  Starts the install and returns at once. `speech_model` reports its progress. */
+	installSpeechModel: (options?: InvokeOptions) => __TAURI_INVOKE<null>("install_speech_model", undefined, options),
 };
 
 /** Events */
@@ -139,6 +145,15 @@ export type PauseCause =
  */
 "not_lifefs";
 
+export type PermissionAnswer = "granted" | "denied" | "not_determined" | "unknown";
+
+export type PermissionKind = "microphone" | "system_audio" | "screen_recording" | "accessibility" | "input_monitoring" | "calendar" | "notifications";
+
+export type PermissionRow = {
+	permission: PermissionKind,
+	answer: PermissionAnswer,
+};
+
 /**  The rows the server refused for one fault. */
 export type RefusedUpload = {
 	fault: UploadFault,
@@ -157,7 +172,7 @@ export type ServerConnection = { status: "ready"; base_url: string; token: strin
 /**  Group or others can read the token file, or another user owns it, so the app refuses it. */
 { status: "token_file_exposed"; base_url: string; path: string };
 
-export type SettingsPane = "general" | "sources";
+export type SettingsPane = "general" | "sources" | "permissions" | "speech";
 
 /**  Asks an open inspector to select a job. */
 export type ShowInspectorJob = {
@@ -169,6 +184,14 @@ export type ShowInspectorJob = {
 export type ShowSettingsPane = {
 	pane: SettingsPane,
 };
+
+export type SpeechModel = {
+	name: string,
+	size_megabytes: number,
+	install: SpeechModelInstall,
+};
+
+export type SpeechModelInstall = { state: "not_installed" } | { state: "installing"; downloaded_megabytes: number; total_megabytes: number } | { state: "installed" } | { state: "failed"; message: string };
 
 /**  One session whose oldest row failed on a working server and is being retried. */
 export type StuckUpload = {

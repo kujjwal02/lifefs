@@ -1,13 +1,15 @@
 //! [`CallStore`] over the Postgres store.
 
 use jiff::Timestamp;
-use lifefs_core::{PipelineVersion, SourceConnectionEvent, SourceKind, VariantArray as _};
+use lifefs_core::{
+    CallAudioLine, PipelineVersion, SourceConnectionEvent, SourceKind, VariantArray as _,
+};
 use lifefs_source_sdk::SourceRepository as _;
 use lifefs_store::Error;
 
 use crate::call_port::{
-    CallId, CallIntake, CallRecord, CallStore, CallStoreError, CallTransitionRecord, ConnectionKey,
-    IdleSweep, IntakeOpen, RecentCall, StoredConnection,
+    AudioLineWrite, CallId, CallIntake, CallRecord, CallStore, CallStoreError,
+    CallTransitionRecord, ConnectionKey, IdleSweep, IntakeOpen, RecentCall, StoredConnection,
 };
 use crate::postgres_store::PostgresStore;
 use crate::store_port::{NewObservation, ObservationWrite};
@@ -47,6 +49,16 @@ impl CallStore for PostgresStore {
     ) -> Result<ObservationWrite, CallStoreError> {
         self.0
             .put_call_observation(observation, intake, version)
+            .await
+            .map_err(CallStoreError::from)
+    }
+
+    async fn put_call_audio(
+        &self,
+        observation: &NewObservation,
+        line: &CallAudioLine,
+    ) -> Result<AudioLineWrite, CallStoreError> {
+        lifefs_store::call_audio::put_line(&self.0, observation, line)
             .await
             .map_err(CallStoreError::from)
     }
@@ -179,10 +191,11 @@ impl CallStore for PostgresStore {
     }
 }
 
-/// Sources whose reader runs in the desktop app rather than on the server.
+/// Sources whose reader runs in the desktop app rather than on the server. Call audio has no
+/// switch of its own: capture follows the pause of the source that opened the call.
 const fn is_desktop_source(source: SourceKind) -> bool {
     match source {
         SourceKind::Meet | SourceKind::SlackHuddle => true,
-        SourceKind::GoogleCalendar | SourceKind::McLegacy => false,
+        SourceKind::GoogleCalendar | SourceKind::McLegacy | SourceKind::CallAudio => false,
     }
 }
