@@ -9,6 +9,7 @@ use lifefs_core::{CallAudioLine, Stem};
 use crate::CaptureReport;
 use crate::helper::HelperOutput;
 use crate::lifecycle::{CaptureEvent, CaptureProcess};
+use crate::liveness::Liveness;
 use crate::run::{CallRun, Failure, StartedLine};
 use crate::segments::SegmentEnd;
 
@@ -132,10 +133,16 @@ impl CallRun {
         {
             tracing::warn!(exception.message = %error, "segment row was not opened");
         }
+        let is_first_sample = self.state == CaptureProcess::Spawning;
         if self.apply(CaptureEvent::SamplesFlowing).is_err() {
             return;
         }
-        self.backoff.note_recording();
+        if is_first_sample {
+            // The hang limit counts from the first sample, not from the start command: the
+            // first buffer may come up to `SPAWN_LIMIT` after it.
+            self.liveness = Liveness::new(segment);
+            self.backoff.note_recording(Instant::now());
+        }
         match self.started_line {
             StartedLine::Written => {}
             StartedLine::Owed => {
