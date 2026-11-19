@@ -16,8 +16,9 @@
 //!   call is open, rejoins it within `REJOIN_WINDOW` after its end, and opens a new call when
 //!   `step` refuses the rejoin.
 //! - An unlinked session whose first stored line is not `Opened` opens a call keyed by the
-//!   session itself, since the line carries no meeting key. The session's `Opened` line, when it
-//!   arrives, fills in the call's meeting key and title.
+//!   session itself, since the line carries no meeting key. It stays that titleless call: the
+//!   outbox uploads a session's lines in order, so this happens only when the `Opened` line
+//!   never reached the server.
 //! - A session's end ends its call only when no other session of the call is attached and heard
 //!   of lately: two tabs on one meeting share a call.
 
@@ -52,7 +53,6 @@ pub(super) async fn route(connection: &mut PgConnection, arrival: &Arrival<'_>) 
         .await?;
         return step_line(connection, arrival, &joined, current).await;
     };
-    let linked = name_placeholder(connection, arrival, linked).await?;
     match linked.call()? {
         Call::Ended { reason, ended_at } => {
             late_line(connection, arrival, &linked, reason, ended_at).await
@@ -61,24 +61,6 @@ pub(super) async fn route(connection: &mut PgConnection, arrival: &Arrival<'_>) 
             step_line(connection, arrival, &linked, open).await
         }
     }
-}
-
-/// A session whose first line came before its `call_started` has a call keyed by the session
-/// itself, with no title. The `call_started` names the meeting: fill the key and title in place,
-/// so the call can rejoin by Meet code later instead of staying a titleless call of its own.
-async fn name_placeholder(
-    connection: &mut PgConnection,
-    arrival: &Arrival<'_>,
-    linked: CallRow,
-) -> Result<CallRow> {
-    let CallLine::Opened { meeting_key, title } = &arrival.intake.line else {
-        return Ok(linked);
-    };
-    let is_placeholder = linked.meeting_key == arrival.new.stream_key;
-    if !is_placeholder || *meeting_key == linked.meeting_key {
-        return Ok(linked);
-    }
-    row::name(connection, &linked, meeting_key, title.as_deref()).await
 }
 
 /// Adds the line to `call_row` and sends its events. A refused event, such as a resume on a call

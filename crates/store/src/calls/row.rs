@@ -143,25 +143,6 @@ pub(crate) async fn insert(
     .await?)
 }
 
-/// Gives a call keyed by its session the meeting key and title its `call_started` brought.
-pub(crate) async fn name(
-    connection: &mut PgConnection,
-    call: &CallRow,
-    meeting_key: &str,
-    title: Option<&str>,
-) -> Result<CallRow> {
-    Ok(sqlx::query_as!(
-        CallRow,
-        "UPDATE calls SET meeting_key = $2, title = $3 WHERE id = $1
-         RETURNING id, source_kind, meeting_key, title, call, started_at",
-        call.id,
-        meeting_key,
-        title,
-    )
-    .fetch_one(connection)
-    .await?)
-}
-
 pub(crate) async fn link_session(
     connection: &mut PgConnection,
     source: SourceKind,

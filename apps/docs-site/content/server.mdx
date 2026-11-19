@@ -83,8 +83,10 @@ stores the observation. The upload answers only after both commit.
   - otherwise a caption, chat, roster or resume line opens a new call and moves the session
     there. A pause, end, health or heartbeat line stays with the ended call: it holds no
     speech.
-- A session whose first line came before its `call_started` gets a call keyed by the session.
-  The `call_started` fills in the Meet code and title.
+- A session whose first stored line is not its `call_started` gets a call keyed by the
+  session, with no title, and keeps it. The desktop outbox uploads a session's lines in order,
+  so this happens only when the `call_started` never reached the server. Known limit: such a
+  call never rejoins by Meet code, and its note has no title.
 - Two tabs on one meeting share a call. One tab's `call_ended` ends the call only when no other
   session of the call is attached and sent a line in the last 5 min.
 - A Meet `call_ended` with reason `stopped` (popup Stop, not resumed within 5 min) ends the call
