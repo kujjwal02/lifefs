@@ -1,6 +1,6 @@
 // The real server, reached through the Tauri HTTP plugin so the loopback call needs no CORS. The
 // base URL and device token come from the Rust side, asked once per call, so a token reread
-// from the Keychain by Reconnect applies at once.
+// from the token file by Reconnect applies at once.
 import type { ApiError } from "@lifefs/api-client";
 import { fetch as tauriFetch } from "@tauri-apps/plugin-http";
 import type { z } from "zod";
@@ -54,7 +54,13 @@ async function send(
   if (connection.status === "no_token") {
     throw new ServerFailure(
       "no_token",
-      "This Mac has no device token yet. Add one, then reconnect.",
+      "This Mac has no device token file yet. Write one to ~/.config/lifefs/device.token, then reconnect.",
+    );
+  }
+  if (connection.status === "token_file_exposed") {
+    throw new ServerFailure(
+      "token_file_exposed",
+      `The device token file is readable by other users. Run: chmod 600 ${connection.path}`,
     );
   }
   const headers: Record<string, string> = { Authorization: `Bearer ${connection.token}` };

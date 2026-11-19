@@ -69,7 +69,13 @@ export type ServerApi = {
 };
 
 /** Why a call failed, in words the user can act on. */
-export type FailureKind = "no_token" | "unreachable" | "refused" | "not_built" | "bad_reply";
+export type FailureKind =
+  | "no_token"
+  | "token_file_exposed"
+  | "unreachable"
+  | "refused"
+  | "not_built"
+  | "bad_reply";
 
 export class ServerFailure extends Error {
   override readonly name = "ServerFailure";

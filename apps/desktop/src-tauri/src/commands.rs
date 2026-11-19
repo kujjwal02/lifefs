@@ -15,6 +15,7 @@ use tauri_plugin_autostart::ManagerExt as _;
 use tauri_plugin_dialog::DialogExt as _;
 use tauri_plugin_opener::OpenerExt as _;
 
+use crate::device_token::TokenFile;
 use crate::huddle::HuddleControl;
 use crate::outbox_drain::{Drain, DrainControl, on_outbox};
 use crate::source_switches::SourceSwitches;
@@ -43,9 +44,14 @@ pub enum ServerConnection {
         base_url: String,
         token: String,
     },
-    /// No device token in the Keychain yet.
+    /// No device token file yet.
     NoToken {
         base_url: String,
+    },
+    /// The token file is readable by group or others, so the app refuses it.
+    TokenFileExposed {
+        base_url: String,
+        path: String,
     },
 }
 
@@ -57,16 +63,20 @@ pub fn server_connection(state: State<'_, DesktopState>) -> ServerConnection {
 
 fn connection_of(server: &crate::server::ServerClient) -> ServerConnection {
     let base_url = server.base_url().as_str().trim_end_matches('/').to_owned();
-    match server.token() {
-        Some(token) => ServerConnection::Ready {
+    match server.token_file() {
+        TokenFile::Present(token) => ServerConnection::Ready {
             base_url,
             token: token.reveal().to_owned(),
         },
-        None => ServerConnection::NoToken { base_url },
+        TokenFile::Missing => ServerConnection::NoToken { base_url },
+        TokenFile::Exposed { path } => ServerConnection::TokenFileExposed {
+            base_url,
+            path: path.display().to_string(),
+        },
     }
 }
 
-/// Reads the Keychain again after the user added the token, and wakes a paused drainer.
+/// Reads the token file again after the user added the token, and wakes a paused drainer.
 #[tauri::command]
 #[specta::specta]
 pub fn reconnect_server(

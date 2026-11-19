@@ -79,7 +79,7 @@ impl DesktopState {
             .clone()
     }
 
-    /// Reads the token again, after the user added it to the Keychain.
+    /// Reads the token again, after the user added it to the token file.
     ///
     /// # Errors
     ///

@@ -9,7 +9,7 @@ import * as __TAURI_EVENT from "@tauri-apps/api/event";
 /** Commands */
 export const commands = {
 	serverConnection: (options?: InvokeOptions) => __TAURI_INVOKE<ServerConnection>("server_connection", undefined, options),
-	/**  Reads the Keychain again after the user added the token, and wakes a paused drainer. */
+	/**  Reads the token file again after the user added the token, and wakes a paused drainer. */
 	reconnectServer: (options?: InvokeOptions) => __TAURI_INVOKE<ServerConnection>("reconnect_server", undefined, options),
 	desktopPreferences: (options?: InvokeOptions) => __TAURI_INVOKE<DesktopPreferences>("desktop_preferences", undefined, options),
 	setAppearance: (appearance: Appearance, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_appearance", { appearance }, options),
@@ -111,8 +111,10 @@ export type OutboxStatus = {
 
 /**  Why the drainer stopped sending. Each needs the user, so rows wait `Pending` meanwhile. */
 export type PauseCause = 
-/**  The Keychain holds no device token. */
+/**  The device token file is missing or empty. */
 "no_token" | 
+/**  Group or others can read the device token file. */
+"token_file_exposed" | 
 /**  The server answered 401 or 403. */
 "token_refused" | 
 /**
@@ -123,8 +125,10 @@ export type PauseCause =
 
 /**  How the webview reaches the server. */
 export type ServerConnection = { status: "ready"; base_url: string; token: string } | 
-/**  No device token in the Keychain yet. */
-{ status: "no_token"; base_url: string };
+/**  No device token file yet. */
+{ status: "no_token"; base_url: string } | 
+/**  The token file is readable by group or others, so the app refuses it. */
+{ status: "token_file_exposed"; base_url: string; path: string };
 
 export type SettingsPane = "general" | "sources";
 

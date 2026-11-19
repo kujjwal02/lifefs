@@ -30,7 +30,7 @@ repo-relative (GitHub style). Feature status and traps come from its `docs/03-ro
 | D4 | Detectors have no crate in `docs/architecture.md` | Add `crates/detectors` (depends on `telemetry` only) and one LikeC4 element |
 | D5 | Drive archive needs local files | Runs in desktop, not server |
 | D6 | Calendar match: live `events.list` per meeting vs stored events | Store events as observations from `sources/google-calendar`; match reads the store. Removes the network call from the pipeline step |
-| D7 | Secrets: today in `settings.toml` (owner-only) | Server secret table for OAuth refresh tokens and API keys; desktop keeps only its device token in Keychain |
+| D7 | Secrets: today in `settings.toml` (owner-only) | Server secret table for OAuth refresh tokens and API keys; desktop keeps only its device token, in an owner-only file until hardening (decision 52) |
 
 ## Feature specs
 
