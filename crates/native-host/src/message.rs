@@ -122,8 +122,9 @@ pub enum HostMessage {
     },
 }
 
-/// The Meet switch in the desktop. `paused` holds every Meet session while the user has paused
-/// the Meet source; `recording` ends that hold.
+/// The Meet switch in the desktop. `paused` stops the content of every Meet session while the
+/// user has paused the Meet source: the tab sends no caption, chat or roster line, and keeps its
+/// heartbeat. `recording` ends the pause.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export)]
