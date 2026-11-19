@@ -1,17 +1,33 @@
 //! The tray's Pause and Resume on a source. The server stores the switch on the source's
-//! connections; the desktop reads it from `GET /sources` and stops its reader and its uploads for
-//! that source meanwhile.
+//! connections and in its switch log, which intake reads to withhold content captured in a pause.
+//! The desktop pauses its own gates first and may tell the server late, so a pause carries the
+//! time the user made it.
 
-use axum::extract::rejection::PathRejection;
+use axum::Json;
+use axum::extract::rejection::{JsonRejection, PathRejection};
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use jiff::Timestamp;
+use jiff::{SignedDuration, Timestamp};
 use lifefs_core::SourceConnectionEvent;
+use serde::Deserialize;
+use utoipa::ToSchema;
 
 use super::sources::{SourcePath, source_of};
 use crate::api_error::{ApiError, ErrorCode};
 use crate::app::AppState;
 use crate::call_port::call_failure;
+
+// The Mac and the server clocks may differ by this much; a pause further ahead is a wrong clock.
+const MAX_CLOCK_AHEAD: SignedDuration = SignedDuration::from_mins(5);
+
+/// When the user paused. A desktop that could not reach the server tells it later, with the
+/// time of the click.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PauseRequest {
+    /// UTC. Absent means now.
+    pub at: Option<Timestamp>,
+}
 
 /// Pause every connection of a source. Pausing a paused source changes nothing.
 #[utoipa::path(
@@ -20,23 +36,32 @@ use crate::call_port::call_failure;
     tag = "sources",
     security(("bearer" = [])),
     params(SourcePath),
+    request_body(content = Option<PauseRequest>, content_type = "application/json"),
     responses(
         (status = 204, description = "Paused"),
         (status = 401, description = "No token, or an unknown one", body = ApiError),
         (status = 403, description = "The token's scopes do not open this route", body = ApiError),
         (status = 404, description = "The source has no connection to pause", body = ApiError),
-        (status = 422, description = "Not a source kind", body = ApiError),
+        (status = 422, description = "Not a source kind, or `at` is not a time or is ahead of the server's clock", body = ApiError),
         (status = 503, description = "The database cannot be reached", body = ApiError),
     )
 )]
 pub async fn pause_source(
     State(app): State<AppState>,
     path: Result<Path<SourcePath>, PathRejection>,
+    request: Result<Option<Json<PauseRequest>>, JsonRejection>,
 ) -> Result<StatusCode, ApiError> {
-    let event = SourceConnectionEvent::PauseRequested {
-        at: Timestamp::now(),
-    };
-    switch(&app, path, &event).await
+    let request = request
+        .map_err(|rejection| ApiError::new(ErrorCode::InvalidParams, rejection.body_text()))?;
+    let now = Timestamp::now();
+    let at = request.and_then(|Json(request)| request.at).unwrap_or(now);
+    if at.duration_since(now) > MAX_CLOCK_AHEAD {
+        return Err(ApiError::new(
+            ErrorCode::InvalidParams,
+            "body field `at` is more than 5 minutes ahead of the server's clock",
+        ));
+    }
+    switch(&app, path, &SourceConnectionEvent::PauseRequested { at }).await
 }
 
 /// Resume every connection of a source. Resuming a source that is not paused changes nothing.

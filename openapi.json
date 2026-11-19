@@ -867,7 +867,7 @@
         },
         "responses": {
           "200": {
-            "description": "The same bytes are already stored",
+            "description": "The same bytes are already stored, or a paused source's content was withheld",
             "content": {
               "application/json": {
                 "schema": {
@@ -1276,6 +1276,22 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/PauseRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
         "responses": {
           "204": {
             "description": "Paused"
@@ -1311,7 +1327,7 @@
             }
           },
           "422": {
-            "description": "Not a source kind",
+            "description": "Not a source kind, or `at` is not a time or is ahead of the server's clock",
             "content": {
               "application/json": {
                 "schema": {
@@ -2248,11 +2264,12 @@
       },
       "ObservationReceipt": {
         "type": "object",
-        "required": ["observation_id", "outcome"],
+        "required": ["outcome"],
         "properties": {
           "observation_id": {
-            "type": "string",
-            "format": "uuid"
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "`null` when the line was withheld."
           },
           "outcome": {
             "$ref": "#/components/schemas/WriteOutcome"
@@ -2276,6 +2293,18 @@
           "stream_key": {
             "type": "string",
             "description": "Groups observations of one stream, such as a call's log stem."
+          }
+        },
+        "additionalProperties": false
+      },
+      "PauseRequest": {
+        "type": "object",
+        "description": "When the user paused. A desktop that could not reach the server tells it later, with the\ntime of the click.",
+        "properties": {
+          "at": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "UTC. Absent means now."
           }
         },
         "additionalProperties": false
@@ -2527,7 +2556,7 @@
       },
       "WriteOutcome": {
         "type": "string",
-        "enum": ["inserted", "unchanged", "conflict"]
+        "enum": ["inserted", "unchanged", "conflict", "withheld_paused"]
       }
     },
     "securitySchemes": {

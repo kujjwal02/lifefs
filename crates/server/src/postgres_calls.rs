@@ -1,6 +1,7 @@
 //! [`CallStore`] over the Postgres store.
 
-use lifefs_core::{PipelineVersion, SourceConnectionEvent, SourceKind};
+use jiff::Timestamp;
+use lifefs_core::{PipelineVersion, SourceConnectionEvent, SourceKind, VariantArray as _};
 use lifefs_source_sdk::SourceRepository as _;
 use lifefs_store::Error;
 
@@ -96,7 +97,24 @@ impl CallStore for PostgresStore {
     async fn source_connections(
         &self,
     ) -> Result<Vec<(ConnectionKey, StoredConnection)>, CallStoreError> {
-        self.0.connections().await.map_err(CallStoreError::from)
+        let mut connections = self.0.connections().await.map_err(CallStoreError::from)?;
+        // A desktop source gets a stored row only from a pause or a reader cursor, so Meet had
+        // none and "Pause all" and the settings pane skipped it. Every desktop source is listed,
+        // healthy since the epoch (never switched), so a desktop never reads it as a resume
+        // newer than its own pause. `switch_source` creates the row on its first switch.
+        let never_switched = Timestamp::UNIX_EPOCH;
+        for source in SourceKind::VARIANTS.iter().copied() {
+            if is_desktop_source(source) && !connections.iter().any(|(key, _)| key.kind == source) {
+                connections.push((
+                    ConnectionKey {
+                        kind: source,
+                        account: String::new(),
+                    },
+                    StoredConnection::new(never_switched),
+                ));
+            }
+        }
+        Ok(connections)
     }
 
     async fn put_reader_state(
@@ -147,6 +165,17 @@ impl CallStore for PostgresStore {
                 .map_err(CallStoreError::from)?;
         }
         Ok(keys.len())
+    }
+
+    async fn was_source_paused_at(
+        &self,
+        source: SourceKind,
+        at: Timestamp,
+    ) -> Result<bool, CallStoreError> {
+        self.0
+            .was_source_paused_at(source, at)
+            .await
+            .map_err(CallStoreError::from)
     }
 }
 

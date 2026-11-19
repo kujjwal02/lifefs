@@ -611,8 +611,11 @@ export interface components {
             folder: string;
         };
         ObservationReceipt: {
-            /** Format: uuid */
-            observation_id: string;
+            /**
+             * Format: uuid
+             * @description `null` when the line was withheld.
+             */
+            observation_id?: string | null;
             outcome: components["schemas"]["WriteOutcome"];
         };
         /**
@@ -629,6 +632,17 @@ export interface components {
             payload: Record<string, never>;
             /** @description Groups observations of one stream, such as a call's log stem. */
             stream_key: string;
+        };
+        /**
+         * @description When the user paused. A desktop that could not reach the server tells it later, with the
+         *     time of the click.
+         */
+        PauseRequest: {
+            /**
+             * Format: date-time
+             * @description UTC. Absent means now.
+             */
+            at?: string | null;
         };
         /**
          * @description A pull failure that clears by itself.
@@ -738,7 +752,7 @@ export interface components {
             source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy";
         };
         /** @enum {string} */
-        WriteOutcome: "inserted" | "unchanged" | "conflict";
+        WriteOutcome: "inserted" | "unchanged" | "conflict" | "withheld_paused";
     };
     responses: never;
     parameters: never;
@@ -1407,7 +1421,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The same bytes are already stored */
+            /** @description The same bytes are already stored, or a paused source's content was withheld */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1734,7 +1748,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PauseRequest"] | null;
+            };
+        };
         responses: {
             /** @description Paused */
             204: {
@@ -1770,7 +1788,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description Not a source kind */
+            /** @description Not a source kind, or `at` is not a time or is ahead of the server's clock */
             422: {
                 headers: {
                     [name: string]: unknown;
