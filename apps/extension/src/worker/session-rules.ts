@@ -176,7 +176,10 @@ function desktopPaused(outcome: Outcome, sessionId: string) {
   const session = outcome.book.sessions[sessionId];
   if (session === undefined || session.phase === "ended") return;
   if (session.recording.kind !== "capturing") return;
-  outcome.book = withSession(outcome.book, sessionId, { ...session, recording: { kind: "paused" } });
+  outcome.book = withSession(outcome.book, sessionId, {
+    ...session,
+    recording: { kind: "paused" },
+  });
   if (session.phase === "attached") {
     const tabId = session.tabId;
     outcome.effects.push({ kind: "recording_changed", tabId, sessionId, capture: "paused" });

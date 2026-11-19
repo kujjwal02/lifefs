@@ -48,9 +48,9 @@ function StuckNotice({ stuck }: { readonly stuck: readonly StuckUpload[] }) {
         Uploads retrying
       </h2>
       <p className="text-muted">
-        The server fails on a line from {stuckCalls(stuck.length)}. {waitingLines(lines)} The
-        oldest has waited {elapsed(oldest, Date.now())}, since {istClock(oldest)}. lifefs keeps
-        retrying; other calls still upload.
+        The server fails on a line from {stuckCalls(stuck.length)}. {waitingLines(lines)} The oldest
+        has waited {elapsed(oldest, Date.now())}, since {istClock(oldest)}. lifefs keeps retrying;
+        other calls still upload.
       </p>
     </section>
   );
