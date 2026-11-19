@@ -23,7 +23,7 @@ model {
   extend lifefs.store {
     meeting-pipeline = module 'Meeting pipeline tables' {
       technology 'SQL'
-      description 'meeting_inputs: the observation ids of each input revision, the job input intake submits. meeting_transcripts and meeting_calendar_matches: derived per revision, rebuildable from observations. note_projections: the note path and the hashes lifefs wrote. note_writes: append-only note writes with status and bytes. The view meeting_note_states gives the tray state of each meeting.'
+      description 'meeting_inputs: the observation ids of each input revision, the job input intake submits. meeting_transcripts and meeting_calendar_matches: derived per revision, rebuildable from observations. note_projections: the note path and the hashes lifefs wrote. note_writes: append-only note writes with status and bytes. The view meeting_note_states gives the tray state of each meeting; the view meeting_holds names a meeting a cancel holds.'
       summary 'Inputs, transcripts, matches, notes'
     }
   }

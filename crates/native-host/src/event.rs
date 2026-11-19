@@ -1,53 +1,74 @@
 use jiff::Timestamp;
 use lifefs_core::SourceKind;
 use lifefs_outbox::PendingUpload;
-use lifefs_source_meet::{CallEvent, ParseError, read_lines};
+use lifefs_source_meet::{CallEvent, read_lines};
 
 const MAX_SESSION_ID_CHARS: usize = 128;
 
-/// An event that can never become an observation.
+/// An event that can never become an observation: its session id cannot form the
+/// observation's external id.
 #[derive(Debug, thiserror::Error)]
-pub enum InvalidEvent {
-    #[error("session_id {0}")]
-    SessionId(&'static str),
-    #[error("the event is not a Meet call event: {0}")]
-    Shape(ParseError),
+#[error("session_id {0}")]
+pub struct InvalidEvent(&'static str);
+
+/// What the host's Meet parser read in an event.
+pub enum EventReading {
+    Read(CallEvent),
+    /// The parser could not read it, as for a known kind whose fields a newer extension
+    /// changed. The host still stores it: the server's parser classifies each body, and a body
+    /// it cannot read moves no call but stays as an observation.
+    Unreadable,
 }
 
-/// One event from the tab, decoded as the Meet call event the server will parse, with the
-/// observation that stores it.
+/// What a paused Meet does with an event.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WhilePaused {
+    /// `call_started`: it carries no speech and gives the call its title and Meet code.
+    Stored,
+    /// A caption, chat or roster line: the meeting's content, which a pause must not record.
+    /// A tab that sends one after it confirmed the pause was resumed in its popup.
+    RefusedSpeech,
+    /// Any other line waits for Resume too, but says nothing about the tab's own state.
+    RefusedSignal,
+}
+
+/// One event from the tab, as the host's Meet parser reads it, with the observation that
+/// stores it.
 pub struct DecodedEvent {
-    pub event: CallEvent,
+    pub reading: EventReading,
     pub upload: PendingUpload,
 }
 
 impl DecodedEvent {
-    /// Whether the event may be stored while the user has paused Meet. Only `call_started`
-    /// passes: it carries no speech and gives the call its title and Meet code. Every other
-    /// kind, including a kind a newer extension adds, waits for Resume.
-    pub fn passes_pause(&self) -> bool {
-        match self.event {
-            CallEvent::CallStarted { .. } => true,
-            CallEvent::Caption { .. }
-            | CallEvent::Chat { .. }
-            | CallEvent::Roster { .. }
-            | CallEvent::Health { .. }
+    /// What a pause of Meet does with the event. An event the parser cannot read may carry
+    /// speech, so it waits for Resume.
+    pub const fn while_paused(&self) -> WhilePaused {
+        let EventReading::Read(event) = &self.reading else {
+            return WhilePaused::RefusedSignal;
+        };
+        match event {
+            CallEvent::CallStarted { .. } => WhilePaused::Stored,
+            CallEvent::Caption { .. } | CallEvent::Chat { .. } | CallEvent::Roster { .. } => {
+                WhilePaused::RefusedSpeech
+            }
+            CallEvent::Health { .. }
             | CallEvent::Heartbeat { .. }
             | CallEvent::RecordingStopped { .. }
             | CallEvent::RecordingResumed { .. }
             | CallEvent::CallEnded { .. }
-            | CallEvent::Unknown => false,
+            | CallEvent::Unknown => WhilePaused::RefusedSignal,
         }
     }
 }
 
 /// Decodes one event. Its body is mc's log line, which the Meet parser reads: `seq`,
-/// `received_at` and the event. The host reads it with the same parser, so an event the server
-/// could not parse is refused here, before the tab drops its copy.
+/// `received_at` and the event. The host reads it with the same parser, for its pause rule
+/// and the line's time. A body the parser cannot read is stored as it came: the host must not
+/// drop a line a newer extension wrote.
 ///
 /// # Errors
 ///
-/// Returns `InvalidEvent` for a session id or event that cannot be stored.
+/// Returns `InvalidEvent` for a session id that cannot name an observation.
 pub fn decode_event(
     session_id: &str,
     seq: u64,
@@ -56,37 +77,38 @@ pub fn decode_event(
 ) -> Result<DecodedEvent, InvalidEvent> {
     check_session_id(session_id)?;
     let body = format!(r#"{{"seq":{seq},"received_at":"{received_at}","event":{event}}}"#);
-    let line = read_lines(&[body.as_bytes()])
-        .map_err(InvalidEvent::Shape)?
-        .into_iter()
-        .next()
-        .ok_or(InvalidEvent::Shape(ParseError::NoEvents))?;
+    let reading = match read_lines(&[body.as_bytes()]).map(|lines| lines.into_iter().next()) {
+        Ok(Some(line)) => EventReading::Read(line.event),
+        Ok(None) | Err(_) => EventReading::Unreadable,
+    };
+    let observed_at = match &reading {
+        EventReading::Read(event) => event.at().unwrap_or(received_at),
+        EventReading::Unreadable => received_at,
+    };
     Ok(DecodedEvent {
         upload: PendingUpload {
             source: SourceKind::Meet,
             external_id: format!("{session_id}:{seq}"),
             stream_key: session_id.to_owned(),
-            observed_at: line.event.at().unwrap_or(received_at),
+            observed_at,
             body,
         },
-        event: line.event,
+        reading,
     })
 }
 
 fn check_session_id(session_id: &str) -> Result<(), InvalidEvent> {
     if session_id.is_empty() {
-        return Err(InvalidEvent::SessionId("is empty"));
+        return Err(InvalidEvent("is empty"));
     }
     if session_id.chars().count() > MAX_SESSION_ID_CHARS {
-        return Err(InvalidEvent::SessionId("is over 128 characters"));
+        return Err(InvalidEvent("is over 128 characters"));
     }
     if session_id
         .chars()
         .any(|c| c == ':' || c.is_control() || c.is_whitespace())
     {
-        return Err(InvalidEvent::SessionId(
-            "has a colon, space or control character",
-        ));
+        return Err(InvalidEvent("has a colon, space or control character"));
     }
     Ok(())
 }

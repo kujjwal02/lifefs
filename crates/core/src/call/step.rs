@@ -4,7 +4,8 @@ use jiff::Timestamp;
 
 use super::table::is_legal;
 use super::{
-    CallEndReason, CallEvent, CallEventKind, CallSignal, CallState, IDLE_CALL_END, REJOIN_WINDOW,
+    CallEndReason, CallEvent, CallEventKind, CallSignal, CallState, IDLE_CALL_END, LineIntake,
+    REJOIN_WINDOW,
 };
 use crate::Call;
 
@@ -24,9 +25,13 @@ pub enum CallRejection {
     NotInTable,
     #[error("the call was heard or received a line less than the idle limit ago")]
     NotIdleYet,
-    /// The server could store lines for less than the idle limit, after its start or a store
-    /// outage. Lines held in an outbox during the outage may still be on their way.
-    #[error("the server could store lines for less than the idle limit")]
+    /// The call's lines cannot reach the store now: the server could not sweep, or the user
+    /// paused the call's source. Its lines wait in the extension, the host or the outbox.
+    #[error("the call's lines cannot reach the store now")]
+    IntakeInterrupted,
+    /// The call's lines could reach the store for less than the idle limit, after the server's
+    /// start, a store outage or a source resume. Lines held meanwhile may still be on their way.
+    #[error("the call's lines could reach the store for less than the idle limit")]
     IntakeRecentlyOpened,
     #[error("the call ended longer ago than the rejoin window")]
     RejoinWindowClosed,
@@ -40,8 +45,9 @@ pub enum CallRejection {
 ///
 /// # Errors
 /// Returns [`CallTransitionError`] when the move is missing from
-/// [`CALL_TRANSITIONS`](super::CALL_TRANSITIONS), an idle check comes before
-/// [`IDLE_CALL_END`] has passed since the newest line or since the server's intake opened, or a
+/// [`CALL_TRANSITIONS`](super::CALL_TRANSITIONS), an idle check comes while the call's
+/// [`LineIntake`] is interrupted or before [`IDLE_CALL_END`] has passed since the newest line or
+/// since the intake opened, or a
 /// rejoin comes after [`REJOIN_WINDOW`] or after a `user_stopped` end.
 pub fn step(current: &Call, event: &CallEvent) -> Result<Call, CallTransitionError> {
     let refuse = |reason| CallTransitionError {
@@ -77,11 +83,15 @@ fn propose(current: &Call, event: &CallEvent) -> Result<Call, CallRejection> {
         CallEvent::IdleChecked {
             at,
             last_received_at,
-            intake_open_since,
+            intake,
         } => {
             let last_heard_at = open_last_heard(current)?;
-            if at.duration_since(*intake_open_since) < IDLE_CALL_END {
-                return Err(CallRejection::IntakeRecentlyOpened);
+            match intake {
+                LineIntake::Interrupted => return Err(CallRejection::IntakeInterrupted),
+                LineIntake::OpenSince { since } if at.duration_since(*since) < IDLE_CALL_END => {
+                    return Err(CallRejection::IntakeRecentlyOpened);
+                }
+                LineIntake::OpenSince { .. } => {}
             }
             let is_heard_recently = at.duration_since(last_heard_at) < IDLE_CALL_END;
             let is_received_recently = at.duration_since(*last_received_at) < IDLE_CALL_END;

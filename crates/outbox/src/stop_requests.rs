@@ -19,6 +19,16 @@ pub struct StopRequest {
     request_ids: Vec<i64>,
 }
 
+impl StopRequest {
+    /// The id the host sends with the stop and the extension echoes: the newest request's. A
+    /// later Stop of the same session gets a higher id, so the extension can tell a repeat of
+    /// a stop it applied from a new one.
+    #[must_use]
+    pub fn request_id(&self) -> i64 {
+        self.request_ids.iter().copied().max().unwrap_or_default()
+    }
+}
+
 impl Outbox {
     /// Records that the user stopped `session_id` in the desktop app. Commits before it returns.
     ///

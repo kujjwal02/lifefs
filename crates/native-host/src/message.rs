@@ -33,10 +33,17 @@ pub enum ExtensionMessage {
     },
     GetAppearance,
     /// The worker applied a `call_status` to its session and stored the result, or found the
-    /// session already ended. The host keeps a stop request until this arrives.
+    /// session already ended.
     CallStatusApplied {
         session_id: String,
         state: CallStatusState,
+    },
+    /// The worker stored a `stop_session`, or had already applied that request, or found the
+    /// session ended. The host keeps the stop request until this arrives.
+    StopApplied {
+        session_id: String,
+        #[ts(type = "number")]
+        request_id: i64,
     },
 }
 
@@ -44,12 +51,13 @@ impl ExtensionMessage {
     /// The `type` values this enum decodes. Any other type comes from a newer extension or is for
     /// the app, so the host skips it. ts-rs cannot read `#[serde(other)]`, so a catch-all
     /// variant is not possible here.
-    pub const TYPES: [&'static str; 5] = [
+    pub const TYPES: [&'static str; 6] = [
         "ping",
         "hello",
         "event",
         "get_appearance",
         "call_status_applied",
+        "stop_applied",
     ];
 }
 
@@ -91,21 +99,27 @@ pub enum HostMessage {
     Appearance {
         appearance: Appearance,
     },
-    /// The user changed the call from the desktop. The extension maps `stopped` to its Stop for
-    /// that session.
+    /// The user paused or resumed the Meet source in the desktop.
     CallStatus {
         session_id: String,
         state: CallStatusState,
     },
+    /// The user pressed Stop on the call in the desktop. The extension applies its Stop for
+    /// that session once per `request_id` and answers `stop_applied` each time, so a stop sent
+    /// again by a new host after a closed port never stops a session the user resumed since.
+    StopSession {
+        session_id: String,
+        #[ts(type = "number")]
+        request_id: i64,
+    },
 }
 
-/// What the desktop says about a session's capture. `paused` holds every Meet session while the
-/// user has paused the Meet source; `recording` ends that hold.
+/// The Meet switch in the desktop. `paused` holds every Meet session while the user has paused
+/// the Meet source; `recording` ends that hold.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export)]
 pub enum CallStatusState {
-    Stopped,
     Paused,
     Recording,
 }

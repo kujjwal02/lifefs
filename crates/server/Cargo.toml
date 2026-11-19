@@ -24,7 +24,6 @@ lifefs-store = { path = "../store" }
 serde = { workspace = true }
 serde_json = { workspace = true, features = ["raw_value"] }
 serde_path_to_error = { workspace = true }
-sqlx = { workspace = true }
 telemetry = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
@@ -38,6 +37,7 @@ utoipa-axum = { workspace = true }
 
 [dev-dependencies]
 anyhow = { workspace = true }
+sqlx = { workspace = true }
 
 [lints]
 workspace = true

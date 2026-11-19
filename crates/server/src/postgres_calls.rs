@@ -8,28 +8,31 @@ use crate::call_port::{
     CallId, CallIntake, CallRecord, CallStore, CallStoreError, CallTransitionRecord, ConnectionKey,
     IdleSweep, IntakeOpen, RecentCall, StoredConnection,
 };
-use crate::postgres_store::{PostgresStore, is_unreachable};
+use crate::postgres_store::PostgresStore;
 use crate::store_port::{NewObservation, ObservationWrite};
 
-fn classify(error: Error) -> CallStoreError {
-    match error {
-        Error::CallNotFound(_) => CallStoreError::CallNotFound,
-        Error::CallTransition(_) => CallStoreError::TransitionRefused,
-        Error::Invalid { .. } => CallStoreError::Invalid,
-        Error::Database(database) if is_unreachable(&database) => CallStoreError::Unreachable,
-        Error::Database(_)
-        | Error::Migrate(_)
-        | Error::LeaseLost
-        | Error::Transition(_)
-        | Error::JobNotFound(_)
-        | Error::MeetingNotFound(_)
-        | Error::StoredVariant(_)
-        | Error::StoredPipelineVersion(_)
-        | Error::Corrupt { .. }
-        | Error::Json(_)
-        | Error::TimeRange { .. }
-        | Error::ImportedSecretConflict { .. }
-        | Error::Settings(_) => CallStoreError::Internal,
+/// The server's view of a store failure. The store decided reachability once, at its edge.
+impl From<Error> for CallStoreError {
+    fn from(error: Error) -> Self {
+        match error {
+            Error::CallNotFound(_) => CallStoreError::CallNotFound,
+            Error::CallTransition(_) => CallStoreError::TransitionRefused,
+            Error::Invalid { .. } => CallStoreError::Invalid,
+            Error::Unreachable(_) => CallStoreError::Unreachable,
+            Error::Database(_)
+            | Error::Migrate(_)
+            | Error::LeaseLost
+            | Error::Transition(_)
+            | Error::JobNotFound(_)
+            | Error::MeetingNotFound(_)
+            | Error::StoredVariant(_)
+            | Error::StoredPipelineVersion(_)
+            | Error::Corrupt { .. }
+            | Error::Json(_)
+            | Error::TimeRange { .. }
+            | Error::ImportedSecretConflict { .. }
+            | Error::Settings(_) => CallStoreError::Internal,
+        }
     }
 }
 
@@ -44,7 +47,7 @@ impl CallStore for PostgresStore {
         self.0
             .put_call_observation(observation, intake, version)
             .await
-            .map_err(classify)
+            .map_err(CallStoreError::from)
     }
 
     async fn stop_call(
@@ -52,7 +55,10 @@ impl CallStore for PostgresStore {
         id: CallId,
         version: &PipelineVersion,
     ) -> Result<CallRecord, CallStoreError> {
-        self.0.stop_call(id, version).await.map_err(classify)
+        self.0
+            .stop_call(id, version)
+            .await
+            .map_err(CallStoreError::from)
     }
 
     async fn end_idle_calls(
@@ -63,28 +69,34 @@ impl CallStore for PostgresStore {
         self.0
             .end_idle_calls(version, intake)
             .await
-            .map_err(classify)
+            .map_err(CallStoreError::from)
     }
 
     async fn live_calls(&self) -> Result<Vec<CallRecord>, CallStoreError> {
-        self.0.live_calls().await.map_err(classify)
+        self.0.live_calls().await.map_err(CallStoreError::from)
     }
 
     async fn recent_calls(&self, limit: u32) -> Result<Vec<RecentCall>, CallStoreError> {
-        self.0.recent_calls(limit).await.map_err(classify)
+        self.0
+            .recent_calls(limit)
+            .await
+            .map_err(CallStoreError::from)
     }
 
     async fn call_transitions(
         &self,
         id: CallId,
     ) -> Result<Vec<CallTransitionRecord>, CallStoreError> {
-        self.0.call_transitions(id).await.map_err(classify)
+        self.0
+            .call_transitions(id)
+            .await
+            .map_err(CallStoreError::from)
     }
 
     async fn source_connections(
         &self,
     ) -> Result<Vec<(ConnectionKey, StoredConnection)>, CallStoreError> {
-        self.0.connections().await.map_err(classify)
+        self.0.connections().await.map_err(CallStoreError::from)
     }
 
     async fn put_reader_state(
@@ -95,14 +107,17 @@ impl CallStore for PostgresStore {
         self.0
             .put_reader_state(source, reader_state)
             .await
-            .map_err(classify)
+            .map_err(CallStoreError::from)
     }
 
     async fn reader_state(
         &self,
         source: SourceKind,
     ) -> Result<Option<serde_json::Value>, CallStoreError> {
-        self.0.reader_state(source).await.map_err(classify)
+        self.0
+            .reader_state(source)
+            .await
+            .map_err(CallStoreError::from)
     }
 
     async fn switch_source(
@@ -114,7 +129,7 @@ impl CallStore for PostgresStore {
             .0
             .connections()
             .await
-            .map_err(classify)?
+            .map_err(CallStoreError::from)?
             .into_iter()
             .map(|(key, _)| key)
             .filter(|key| key.kind == source)
@@ -129,7 +144,7 @@ impl CallStore for PostgresStore {
         for key in &keys {
             lifefs_source_sdk::record(&self.0, key, event)
                 .await
-                .map_err(classify)?;
+                .map_err(CallStoreError::from)?;
         }
         Ok(keys.len())
     }

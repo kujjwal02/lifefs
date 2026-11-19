@@ -4,8 +4,8 @@
 
 use jiff::Timestamp;
 use lifefs_core::{
-    Call, CallEvent, CallId, CallTransitionError, ClosedSet, ObservationId, PipelineVersion,
-    SourceKind, call::step,
+    Call, CallEvent, CallId, CallTransitionError, ClosedSet, LineIntake, ObservationId,
+    PipelineVersion, SourceConnection, SourceKind, call::step,
 };
 use sqlx::PgConnection;
 use time::OffsetDateTime;
@@ -81,19 +81,36 @@ pub(crate) async fn latest_for_key(
     .await?)
 }
 
-/// An open call and when the server last received a line for it.
+/// An open call, when the server last received a line for it, and the connection states of
+/// its source.
 pub(crate) struct OpenCall {
     pub row: CallRow,
     pub last_received_at: Timestamp,
+    pub source_connections: Vec<SourceConnection>,
 }
 
-/// Every open call, with the receive time of its newest line on the database clock.
+impl OpenCall {
+    /// The call's [`LineIntake`]: the server's, narrowed by every connection of its source. A
+    /// source with no stored connection was never paused, so only the server's path counts.
+    pub fn intake(&self, server: LineIntake) -> LineIntake {
+        self.source_connections
+            .iter()
+            .map(LineIntake::of_source)
+            .fold(server, LineIntake::and)
+    }
+}
+
+/// Every open call, with the receive time of its newest line on the database clock and its
+/// source's connection states, read in the caller's transaction.
 pub(crate) async fn open(connection: &mut PgConnection) -> Result<Vec<OpenCall>> {
     let rows = sqlx::query!(
         r#"SELECT c.id, c.source_kind, c.meeting_key, c.title, c.call, c.started_at,
                   coalesce((SELECT max(o.received_at) FROM call_lines l
                             JOIN observations o ON o.id = l.observation_id
-                            WHERE l.call_id = c.id), c.updated_at) AS "last_received_at!"
+                            WHERE l.call_id = c.id), c.updated_at) AS "last_received_at!",
+                  coalesce((SELECT jsonb_agg(s.state) FROM source_connections s
+                            WHERE s.source_kind = c.source_kind), '[]'::jsonb)
+                    AS "source_connections!"
            FROM calls c WHERE c.state <> 'ended'
            ORDER BY c.started_at, c.id FOR UPDATE OF c"#,
     )
@@ -103,6 +120,7 @@ pub(crate) async fn open(connection: &mut PgConnection) -> Result<Vec<OpenCall>>
         .map(|found| {
             Ok(OpenCall {
                 last_received_at: clock::from_db(found.last_received_at, "last_received_at")?,
+                source_connections: serde_json::from_value(found.source_connections)?,
                 row: CallRow {
                     id: found.id,
                     source_kind: found.source_kind,

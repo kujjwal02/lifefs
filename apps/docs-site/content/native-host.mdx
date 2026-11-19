@@ -22,25 +22,30 @@ A frame of a known type whose fields do not decode is skipped; an `event` that s
 | `event` with `seq` and `session_id` | `ack` after the outbox commit, or `rejected` when the event can never be stored |
 | `get_appearance` | `appearance`: `system`, `light` or `dark`. `system` when the setting is missing |
 | `call_status_applied` with `session_id` and `state` | none. The worker stored that `call_status` |
+| `stop_applied` with `session_id` and `request_id` | none. The worker stored that stop, or had applied it before |
 | any other type | none |
 
 After `hello`, the host checks the outbox every second for stop requests of the sessions it holds
-(those in `hello` and in events) and sends `call_status` `stopped` for each, once per host. The
-request stays in the outbox until the worker answers `call_status_applied` `stopped`, so a host that
-starts after a closed port sends it again. It also reads the paused sources the desktop wrote. While
-`meet` is paused, it answers every event except `call_started` `rejected` with reason `paused` and
-stores nothing, and sends `call_status` `paused` once to each held session. After Resume it sends
-`call_status` `recording` to each session it paused. A sent state waits for the worker's
-`call_status_applied`. If a session that confirmed `paused` still sends speech (the user resumed it
-in the popup), the host tells it `paused` again.
+(those in `hello` and in events) and sends `stop_session` with the request's id for each, once per
+host. The request stays in the outbox until the worker answers `stop_applied` with that id, so a
+host that starts after a closed port sends it again. The worker applies each id once and confirms a
+repeat without acting, so a repeat never stops a session the user resumed in the popup since. It
+also reads the paused sources the desktop wrote. While `meet` is paused, it answers every event
+except `call_started` `rejected` with reason `paused` and stores nothing, and sends `call_status`
+`paused` once to each held session. After Resume it sends `call_status` `recording` to each session
+it paused. A sent state waits for the worker's `call_status_applied`. If a session that confirmed
+`paused` still sends speech, a caption, chat or roster line (the user resumed it in the popup), the
+host tells it `paused` again. Its heartbeats and other signal lines are refused but tell it nothing.
 
 An event becomes one observation of source `meet`, with `external_id` `<session_id>:<seq>` and
 `stream_key` `<session_id>`. Its body is `{seq, received_at, event}`. The host decodes the body with
 the Meet parser (`lifefs-source-meet`), the same one the server runs, and decides the pause from the
-decoded kind. An event the parser refuses is answered `rejected`. An unknown kind from a newer
-extension is stored, so `seq` has no gaps. If the outbox cannot commit, the host stops without an
-ack. The extension reconnects and resends every event it holds unacked, and the outbox drops
-repeats.
+decoded kind. An unknown kind from a newer extension, and an event the parser cannot read (a newer
+extension changed a known kind's fields), are stored as they came, so `seq` has no gaps; the
+server's parser classifies each body, and one it cannot read moves no call. While `meet` is paused,
+both wait for Resume. Only a session id that cannot name an observation is `rejected`. If the outbox
+cannot commit, the host stops without an ack. The extension reconnects and resends every event it
+holds unacked, and the outbox drops repeats.
 
 ## Logs
 

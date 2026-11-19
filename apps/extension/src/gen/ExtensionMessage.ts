@@ -13,4 +13,4 @@ sessions: Array<string> | undefined, } | { "type": "event", seq: bigint, session
  * An object with a `kind` such as `caption`, `chat` or `roster`. serde cannot hold a raw
  * value inside a tagged enum, so the host stores it re-encoded, keys sorted.
  */
-event: unknown, } | { "type": "get_appearance" } | { "type": "call_status_applied", session_id: string, state: CallStatusState, };
+event: unknown, } | { "type": "get_appearance" } | { "type": "call_status_applied", session_id: string, state: CallStatusState, } | { "type": "stop_applied", session_id: string, request_id: number, };

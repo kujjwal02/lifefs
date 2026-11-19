@@ -21,6 +21,7 @@ const BOOK_KEY = "sessions";
 const recordingSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("capturing") }),
   z.object({ kind: z.literal("stopped"), stoppedAtMs: z.number() }),
+  z.object({ kind: z.literal("paused") }),
 ]);
 
 const sessionSchema = z.discriminatedUnion("phase", [
@@ -29,6 +30,8 @@ const sessionSchema = z.discriminatedUnion("phase", [
     tabId: z.number(),
     lastSeq: z.number(),
     recording: recordingSchema,
+    // A book stored before stop request ids has none applied.
+    stopRequestId: z.number().default(0),
   }),
   z.object({
     phase: z.literal("away"),
@@ -39,11 +42,18 @@ const sessionSchema = z.discriminatedUnion("phase", [
     awayAtMs: z.number(),
     lastSeq: z.number(),
     recording: recordingSchema,
+    // A book stored before stop request ids has none applied.
+    stopRequestId: z.number().default(0),
   }),
   z.object({ phase: z.literal("ended"), lastSeq: z.number(), endedAtMs: z.number() }),
 ]);
 
 const bookSchema = z.object({ sessions: z.record(z.string(), sessionSchema) });
+
+// Compile-time check, both ways: every book the worker writes parses back, so a state added to
+// the book's types cannot be missing here and invalidate the stored book.
+export const bookParses = (book: SessionBook): z.infer<typeof bookSchema> => book;
+export const parsedBookFits = (book: z.infer<typeof bookSchema>): SessionBook => book;
 
 export const queuedEventSchema = z.object({
   type: z.literal("event"),
