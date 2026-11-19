@@ -4,13 +4,7 @@ import type { AppMessage } from "../shared/native-messages";
 import { APPEARANCE_KEY, DEBUG_MODE_KEY } from "../shared/worker-state";
 import { noteError } from "./error-log";
 import { apply } from "./session-runner";
-import {
-  forgetSentPagesAway,
-  refreshLooks,
-  sendPagesAway,
-  serially,
-  type WorkerContext,
-} from "./worker-context";
+import { refreshLooks, serially, type WorkerContext } from "./worker-context";
 import { readBook, readLocalValue, removeAcked, unacked } from "./worker-storage";
 
 const SETTINGS_KEY = "settings";
@@ -18,17 +12,6 @@ const RELOADED_FOR_KEY = "reloaded_for";
 
 // The folder version to reload for once no call is open.
 let pendingReloadFor: string | undefined;
-
-// The app forgets stops and away pages when it restarts; the book still holds them.
-async function resendBookState(context: WorkerContext): Promise<void> {
-  const book = await readBook();
-  for (const [sessionId, session] of Object.entries(book.sessions)) {
-    if (session.phase !== "ended" && session.recording.kind === "stopped") {
-      context.native.send({ type: "stop_recording", session_id: sessionId });
-    }
-  }
-  sendPagesAway(context, book);
-}
 
 async function resendUnacked(context: WorkerContext): Promise<void> {
   for (const message of await unacked()) context.native.send(message);
@@ -80,9 +63,7 @@ function onWelcome(context: WorkerContext, message: Extract<AppMessage, { type: 
   console.info("lifefs-meet: app", message.app_version);
   if (message.settings) void chrome.storage.local.set({ [SETTINGS_KEY]: message.settings });
   serially(() => noteFolderVersion(message.folder_version));
-  forgetSentPagesAway();
   serially(() => resendUnacked(context));
-  serially(() => resendBookState(context));
   context.native.send({ type: "get_appearance" });
   // A restarted app has no health for the calls; each tab resends its own.
   context.tabs.tellAll({ type: "app_connected" });

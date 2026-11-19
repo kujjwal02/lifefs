@@ -2,7 +2,7 @@
 //! [`crate::store_port::ServerStore`], so the job worker's port stays as it is.
 
 pub use lifefs_core::CallId;
-use lifefs_core::{PipelineVersion, SourceKind};
+use lifefs_core::{PipelineVersion, SourceConnectionEvent, SourceKind};
 pub use lifefs_source_sdk::{ConnectionKey, StoredConnection};
 pub use lifefs_store::{
     CallIntake, CallRecord, CallTransitionRecord, NoteProgress, NoteState as StoredNoteState,
@@ -115,4 +115,12 @@ pub trait CallStore: Send + Sync + 'static {
         &self,
         source: SourceKind,
     ) -> Result<Option<serde_json::Value>, CallStoreError>;
+
+    /// Applies a pause or resume to every connection of `source`. A desktop source with no row
+    /// yet gets one. Returns how many connections it touched; 0 means the source has none.
+    async fn switch_source(
+        &self,
+        source: SourceKind,
+        event: &SourceConnectionEvent,
+    ) -> Result<usize, CallStoreError>;
 }

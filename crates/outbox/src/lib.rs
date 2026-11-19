@@ -5,12 +5,14 @@
 
 mod entry;
 mod error;
+mod retry;
 mod schema;
 mod stop_requests;
 mod store;
 
 pub use entry::{InvalidTransition, OutboxEntry, OutboxEvent, RejectReason};
 pub use error::OutboxError;
+pub use stop_requests::StopRequest;
 pub use store::{ClaimedUpload, Outbox, PendingUpload};
 
 /// A row's id. Rows keep their order: a lower id was enqueued first.

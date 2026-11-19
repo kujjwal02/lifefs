@@ -44,8 +44,10 @@ without a matching scope gets 403.
 | `GET /sources/health` | 200 with one row per source: its worst connection state, for the tray |
 | `GET /settings/notes` | 200 with the absolute notes folder and the file name pattern |
 | `PUT /settings/notes` | 200 after storing `{ folder }`. 422 when the folder is not absolute. Notes already written stay put |
-| `GET /agents/health` | 200 with the summary runner's state (`ready`, `signed_out`, `missing`, `failing`). Runs one model call |
+| `GET /agents/health` | 200 with the summary runner's last check (`ready`, `signed_out`, `missing`, `failing`), at most 5 min old. The check is one model call that runs in the background, one at a time; until the first one ends, the state is `checking` |
 | `GET /sources` | 200 with each source connection's state |
+| `POST /sources/{source}/pause` | 204 after every connection of the source moves to `paused`. A desktop source (`meet`, `slack-huddle`) with no connection gets one. 404 when the source has none |
+| `POST /sources/{source}/resume` | 204 after every paused connection of the source moves to `healthy`. 404 as for pause |
 | `PUT /sources/{source}/reader-state` | 204. Stores the JSON object a desktop reader resumes from (`meet`, `slack-huddle`) |
 | `GET /sources/{source}/reader-state` | 200 with the stored object, 404 when none is stored |
 

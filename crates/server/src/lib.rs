@@ -4,6 +4,7 @@
 //! [`store_port::ServerStore`] and [`call_port::CallStore`].
 
 pub mod access;
+pub mod agent_health;
 pub mod api_error;
 pub mod app;
 pub mod bearer;

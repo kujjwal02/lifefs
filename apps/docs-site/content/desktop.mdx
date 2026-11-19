@@ -12,14 +12,15 @@ A click on the menu bar icon opens the popover under it. It has three sections a
 
 | Section | Shows |
 |---|---|
-| Now | The live call, how long it has run, its lines and a Stop button. Stop ends the server's call, then writes a stop request for the call's session into the outbox; the native host tells the Meet tab to stop |
+| Now | The live call, how long it has run, its lines and a Stop button. Stop ends the server's call. For Meet it then writes a stop request for the call's session into the outbox, and the native host tells the Meet tab to stop. For a huddle the app's reader stops sending that huddle's lines |
 | Sources | Each source with its health: Healthy, Degraded, Sign in needed or Paused |
 | Last notes | The last five meetings: Note ready, Writing note, Too short for a note, Summary failed with Retry, or Note failed · Retry when a step before the note failed |
 | Footer | Notes opens the notes folder, Inspector the dev inspector, Settings the Settings window |
 
 The popover holds no state of its own. Every row is a server reply, read again every 5 s while
 the popover is open. When the server cannot answer, one notice replaces the sections and says
-how to recover.
+how to recover. When the drainer has paused uploads, an Uploads paused notice above Now names the
+cause and how many lines wait on the Mac; Try again rereads the Keychain and wakes the drainer.
 
 A right-click opens the menu: Pause all sources, Settings…, Inspector, Install update when one
 is ready, and Quit. An Option-click or ⌥⌘I opens the inspector. ⌘, opens Settings.
@@ -71,17 +72,56 @@ the menu. While a call is live it refuses to install and says why in a notificat
 
 ## Uploads
 
-The outbox drainer sends claimed rows to `PUT /observations/{source}/{external_id}`. A stored or
-unchanged row is marked sent. A conflict, an invalid row or any other final 4xx (such as 400, 404 or
-413) is marked rejected with the reason, so one bad row never blocks the queue. A 408 or 429 is
-retried. A transport failure releases the unsent rows and backs off from 1 s, doubling to 60 s. A
-refused token waits 60 s for a new one.
+The outbox drainer sends due rows, oldest first, to `PUT /observations/{source}/{external_id}`.
+A stored or unchanged row is marked sent. The answer decides the rest:
+
+| Answer | Meaning | What happens |
+|---|---|---|
+| 400, 409, 413, 422 | The row is malformed | The row is marked rejected with the reason |
+| 401, 403, no token | The device token is wrong | The drainer pauses; every row stays pending |
+| 404 or another 4xx | The address is not a lifefs server, or an older one | The drainer pauses; every row stays pending |
+| 5xx, 408, 429, no answer | Not known yet | The drainer asks `GET /health` |
+
+When `GET /health` fails too, the server is down: the unsent rows go back with no failure counted
+and the drainer backs off from 1 s, doubling to 60 s. When the server is healthy, the failure is
+the row's own: the row waits 1 s, doubling per failure to at most 5 min, and the rows behind it
+drain meanwhile. A paused drainer checks again every 60 s, and at once after Reconnect.
+
+The tray's Pause posts `POST /sources/{source}/pause` to the server. The app reads `GET /sources`
+every 10 s; while a source is paused, the drainer leaves its rows pending and sends them after
+Resume.
+
+`requeue_rejected_uploads` sends every rejected row again, for use from Settings or the inspector
+after a server fix. `outbox_status` returns the drainer's state and the pending and rejected
+counts.
+
+The server address comes from `LIFEFS_SERVER_URL`. It must be `https`, or `http` to `127.0.0.1`,
+`::1` or `localhost`, because the device token goes in every request.
+
+## Slack huddles
+
+The app runs the `huddle-captions` reader. While the user has paused the `slack-huddle` source, it
+reads no captions. It needs the Accessibility permission; macOS asks once. Each
+caption line goes into the outbox, and the drainer sends it like a Meet line.
+
+After each batch the outbox takes, the app stores the reader's cursor (huddle id, channel, last
+seq, last line hash) with `PUT /sources/slack-huddle/reader-state`, at most every 2 s. At start it
+reads the cursor back and the reader resumes the same huddle when Slack shows the same channel
+within 60 s. When a huddle ends, the cursor is stored as closed, so the next start does not send
+its end again. Five seconds after start with no huddle open, the log says `no huddle window`.
+
+## Windows and commands
+
+Each window gets only the commands its capability file grants (`src-tauri/capabilities/`). Only
+Settings can change preferences, the notes folder or the login item. A new command is
+added to `COMMANDS` in `src-tauri/build.rs` and granted to the windows that call it.
 
 ## Data folder
 
 The app and host mode share one folder: `~/Library/Application Support/app.lifefs.desktop`
 (`app.lifefs.dev.desktop` for a debug build, or `LIFEFS_DATA_DIR`). It holds `settings.json` and
-`outbox.sqlite`. The host writes rows and the drainer sends them.
+`outbox.sqlite`. The host and the huddle reader write rows and the drainer sends them. Logs go to
+`logs/`: `desktop-<date>.jsonl` for the app and `native-host-<date>.jsonl` for host mode.
 
 ## Launch modes
 
@@ -117,3 +157,11 @@ The data dir and the notes folder stay. Delete them by hand to remove every note
   build at a local endpoint for testing.
 - Debug builds do not install the native messaging manifest.
 - The notes folder is a path on the Mac. A server on another machine cannot write there.
+- When the server cannot be reached at start, the huddle reader starts without its cursor, and a
+  huddle open before the restart gets a new id.
+- A huddle line the outbox refused after the huddle ended is lost if the app quits before the
+  outbox takes it.
+- Pause holds Meet uploads but the extension still captures; the lines go up after Resume. A
+  Pause takes up to 10 s to reach the app.
+- Debug builds read the device token from the file `LIFEFS_DEV_TOKEN_FILE` names, when set,
+  because each unsigned build asks the Keychain for access again.

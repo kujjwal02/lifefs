@@ -7,6 +7,7 @@ mod bundle;
 mod commands;
 mod device_token;
 pub mod host_mode;
+mod huddle;
 mod job_watch;
 mod log;
 mod native_manifest;
@@ -14,9 +15,11 @@ mod notifications;
 pub mod outbox_drain;
 mod server;
 mod server_watch;
+mod source_switches;
 mod state;
 mod tray;
 mod updater;
+mod upload_policy;
 mod windows;
 
 use std::path::{Path, PathBuf};
@@ -77,6 +80,9 @@ fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             commands::choose_notes_folder,
             bundle::write_debug_bundle,
             commands::request_tab_stop,
+            commands::request_huddle_stop,
+            commands::outbox_status,
+            commands::requeue_rejected_uploads,
         ])
         .events(collect_events![
             state::AppearanceChanged,
@@ -193,7 +199,8 @@ fn install_manifest() {
     }
 }
 
-/// The host writes the same `outbox.sqlite`; SQLite's WAL lets both open it at once.
+/// The host writes the same `outbox.sqlite`; SQLite's WAL lets both open it at once. The huddle
+/// reader runs in this process and writes the same outbox.
 fn start_drainer(app: &tauri::AppHandle) {
     let Ok(dirs) = app_dirs::AppDirs::locate() else {
         log::error(
@@ -210,10 +217,23 @@ fn start_drainer(app: &tauri::AppHandle) {
         return;
     };
     let outbox = Arc::new(outbox);
-    // The tray's Stop writes stop requests into the same file.
-    app.manage(commands::SharedOutbox(Arc::clone(&outbox)));
+    let drain = Arc::new(outbox_drain::DrainControl::default());
+    // The tray's Stop writes stop requests into the same file, and reads the drainer's state.
+    app.manage(commands::SharedOutbox {
+        outbox: Arc::clone(&outbox),
+        drain: Arc::clone(&drain),
+    });
+    let switches = Arc::new(source_switches::SourceSwitches::default());
+    let reader_app = app.clone();
+    let followed = Arc::clone(&switches);
+    tauri::async_runtime::spawn(async move {
+        followed
+            .follow(|| reader_app.state::<DesktopState>().server())
+            .await;
+    });
+    huddle::start(app, Arc::clone(&outbox), Arc::clone(&switches));
     let drainer = app.clone();
-    tauri::async_runtime::spawn(outbox_drain::run(outbox, move || {
+    tauri::async_runtime::spawn(outbox_drain::run(outbox, drain, switches, move || {
         drainer.state::<DesktopState>().server()
     }));
 }

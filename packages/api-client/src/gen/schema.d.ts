@@ -11,7 +11,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Runs one tiny model call through the summary runner. It takes a few seconds. */
+        /**
+         * The summary runner's last check, at most 5 minutes old. The check is one tiny model call; it
+         *     runs in the background, and the first answer after a start or a model change is `checking`.
+         */
         get: operations["agents_health"];
         put?: never;
         post?: never;
@@ -263,6 +266,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/sources/{source}/pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Pause every connection of a source. Pausing a paused source changes nothing. */
+        post: operations["pause_source"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/sources/{source}/reader-state": {
         parameters: {
             query?: never;
@@ -284,6 +304,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/sources/{source}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Resume every connection of a source. Resuming a source that is not paused changes nothing. */
+        post: operations["resume_source"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -295,7 +332,7 @@ export interface components {
             status: components["schemas"]["AgentStatus"];
         };
         /** @enum {string} */
-        AgentStatus: "ready" | "signed_out" | "missing" | "failing";
+        AgentStatus: "ready" | "signed_out" | "missing" | "failing" | "checking";
         /** @description Why a request failed. Messages are short, hold no secrets and no observation content. */
         ApiError: {
             code: components["schemas"]["ErrorCode"];
@@ -1549,6 +1586,71 @@ export interface operations {
             };
         };
     };
+    pause_source: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Paused */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token's scopes do not open this route */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The source has no connection to pause */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not a source kind */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The database cannot be reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     get_reader_state: {
         parameters: {
             query?: never;
@@ -1657,6 +1759,71 @@ export interface operations {
                 };
             };
             /** @description The source keeps no reader state, or the body is not a JSON object */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The database cannot be reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    resume_source: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Resumed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token's scopes do not open this route */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The source has no connection to resume */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not a source kind */
             422: {
                 headers: {
                     [name: string]: unknown;

@@ -27,10 +27,13 @@ pub enum OutboxEvent {
     Delivered,
     /// The server refused the upload for good.
     Refused { reason: RejectReason },
-    /// The upload failed in transit, so the drainer gives the row back.
+    /// The upload did not finish, so the drainer gives the row back: at once when the server was
+    /// down, later when only this row failed.
     TransportFailed,
     /// The app started and no drainer holds the row any more.
     Restarted,
+    /// The user asked to send a refused row again, for example after a server fix.
+    Requeued,
 }
 
 /// An event that the row's state does not accept.
@@ -67,19 +70,28 @@ impl OutboxEntry {
             (Self::Pending, OutboxEvent::Claimed) => Ok(Self::Sending),
             (Self::Sending, OutboxEvent::Delivered) => Ok(Self::Sent),
             (Self::Sending, OutboxEvent::Refused { reason }) => Ok(Self::Rejected { reason }),
-            (Self::Sending, OutboxEvent::TransportFailed | OutboxEvent::Restarted) => {
-                Ok(Self::Pending)
-            }
+            (Self::Sending, OutboxEvent::TransportFailed | OutboxEvent::Restarted)
+            | (Self::Rejected { .. }, OutboxEvent::Requeued) => Ok(Self::Pending),
             (
                 Self::Pending,
                 event @ (OutboxEvent::Delivered
                 | OutboxEvent::Refused { .. }
                 | OutboxEvent::TransportFailed
-                | OutboxEvent::Restarted),
+                | OutboxEvent::Restarted
+                | OutboxEvent::Requeued),
             )
-            | (Self::Sending, event @ OutboxEvent::Claimed)
+            | (Self::Sending, event @ (OutboxEvent::Claimed | OutboxEvent::Requeued))
             | (
-                Self::Sent | Self::Rejected { .. },
+                Self::Sent,
+                event @ (OutboxEvent::Claimed
+                | OutboxEvent::Delivered
+                | OutboxEvent::Refused { .. }
+                | OutboxEvent::TransportFailed
+                | OutboxEvent::Restarted
+                | OutboxEvent::Requeued),
+            )
+            | (
+                Self::Rejected { .. },
                 event @ (OutboxEvent::Claimed
                 | OutboxEvent::Delivered
                 | OutboxEvent::Refused { .. }
@@ -98,6 +110,7 @@ impl OutboxEvent {
             Self::Refused { .. } => "refused",
             Self::TransportFailed => "transport_failed",
             Self::Restarted => "restarted",
+            Self::Requeued => "requeued",
         }
     }
 }

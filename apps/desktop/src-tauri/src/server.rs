@@ -131,15 +131,16 @@ pub enum UploadOutcome {
     Refused(Refusal),
 }
 
+/// Why the server refused a row for good: the row is malformed, and the same bytes will always
+/// get the same answer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Refusal {
-    /// Other bytes are stored under the key.
+    /// 409: other bytes are stored under the key.
     Conflict,
-    /// The key or body is invalid.
+    /// 400 or 422: the key or body is invalid.
     Invalid,
-    /// Another 4xx the same bytes will always get, such as 400, 404 or 413. Sending the row
-    /// again would block every row behind it.
-    Unaccepted,
+    /// 413: the body is over the server's limit.
+    TooLarge,
 }
 
 impl Refusal {
@@ -148,7 +149,7 @@ impl Refusal {
         match self {
             Self::Conflict => "conflict",
             Self::Invalid => "invalid",
-            Self::Unaccepted => "unaccepted",
+            Self::TooLarge => "too_large",
         }
     }
 }
@@ -177,6 +178,7 @@ impl ServerClient {
         let text = std::env::var(SERVER_URL_VARIABLE).unwrap_or_else(|_| DEFAULT_BASE_URL.into());
         let base_url = Url::parse(&text)
             .map_err(|error| anyhow::anyhow!("{SERVER_URL_VARIABLE} is not a URL: {error}"))?;
+        check_transport(&base_url)?;
         let http = reqwest::Client::builder()
             .timeout(REQUEST_TIMEOUT)
             .build()?;
@@ -197,7 +199,7 @@ impl ServerClient {
         self.token.as_ref()
     }
 
-    fn request(
+    pub(crate) fn request(
         &self,
         method: reqwest::Method,
         path: &str,
@@ -210,15 +212,24 @@ impl ServerClient {
         Ok(self.http.request(method, url).bearer_auth(token.reveal()))
     }
 
-    async fn send(request: reqwest::RequestBuilder) -> Result<reqwest::Response, ServerError> {
+    pub(crate) async fn send(
+        request: reqwest::RequestBuilder,
+    ) -> Result<reqwest::Response, ServerError> {
         let response = request.send().await.map_err(ServerError::Transport)?;
         match response.status() {
             status if status.is_success() => Ok(response),
-            status @ (StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN) => {
-                Err(ServerError::Refused(status))
-            }
-            status => Err(ServerError::Status(status)),
+            status => Err(status_error(status)),
         }
+    }
+
+    /// `GET /health`: `Ok` when the server is lifefs, knows the token and reaches its database.
+    ///
+    /// # Errors
+    ///
+    /// `ServerError` when the server cannot answer.
+    pub async fn health(&self) -> Result<(), ServerError> {
+        Self::send(self.request(reqwest::Method::GET, "/health")?).await?;
+        Ok(())
     }
 
     /// # Errors
@@ -292,8 +303,9 @@ impl ServerClient {
     ///
     /// # Errors
     ///
-    /// `ServerError` for a transport failure, a refused token or a server fault: the row goes
-    /// back to `Pending`.
+    /// `ServerError` for every answer that is not about the row's own bytes: a transport
+    /// failure, a refused token, a missing route or a server fault. The drainer decides what each
+    /// means for the row.
     pub async fn put_observation(
         &self,
         upload: &lifefs_outbox::PendingUpload,
@@ -326,16 +338,38 @@ impl ServerClient {
         match response.status() {
             StatusCode::OK | StatusCode::CREATED => Ok(UploadOutcome::Stored),
             StatusCode::CONFLICT => Ok(UploadOutcome::Refused(Refusal::Conflict)),
-            StatusCode::UNPROCESSABLE_ENTITY => Ok(UploadOutcome::Refused(Refusal::Invalid)),
-            status @ (StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN) => {
-                Err(ServerError::Refused(status))
+            StatusCode::BAD_REQUEST | StatusCode::UNPROCESSABLE_ENTITY => {
+                Ok(UploadOutcome::Refused(Refusal::Invalid))
             }
-            // A timeout or rate limit passes; any other 4xx is final for these bytes.
-            status @ (StatusCode::REQUEST_TIMEOUT | StatusCode::TOO_MANY_REQUESTS) => {
-                Err(ServerError::Status(status))
-            }
-            status if status.is_client_error() => Ok(UploadOutcome::Refused(Refusal::Unaccepted)),
-            status => Err(ServerError::Status(status)),
+            StatusCode::PAYLOAD_TOO_LARGE => Ok(UploadOutcome::Refused(Refusal::TooLarge)),
+            status => Err(status_error(status)),
         }
+    }
+}
+
+fn status_error(status: StatusCode) -> ServerError {
+    match status {
+        StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => ServerError::Refused(status),
+        status => ServerError::Status(status),
+    }
+}
+
+/// The bearer token must not cross a network in clear text, so plain `http` is for this Mac only.
+fn check_transport(base_url: &Url) -> anyhow::Result<()> {
+    let is_loopback = match base_url.host() {
+        Some(url::Host::Domain(domain)) => domain == "localhost",
+        Some(url::Host::Ipv4(address)) => address.is_loopback(),
+        Some(url::Host::Ipv6(address)) => address.is_loopback(),
+        None => false,
+    };
+    match base_url.scheme() {
+        "https" => Ok(()),
+        "http" if is_loopback => Ok(()),
+        "http" => anyhow::bail!(
+            "{SERVER_URL_VARIABLE} must use https for a host other than this Mac (127.0.0.1, ::1 or localhost); the device token would cross the network in clear text"
+        ),
+        other => anyhow::bail!(
+            "{SERVER_URL_VARIABLE} has scheme {other:?}; valid options: https, or http to 127.0.0.1, ::1 or localhost"
+        ),
     }
 }

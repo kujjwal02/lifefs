@@ -31,6 +31,8 @@ pub enum ApiRoute {
     GetNotesSettings,
     PutNotesSettings,
     AgentsHealth,
+    PauseSource,
+    ResumeSource,
 }
 
 /// The desktop's tray and inspector read with its device token; agents read too.
@@ -62,7 +64,7 @@ impl ApiRoute {
             | Self::GetNotesSettings
             | Self::AgentsHealth => "GET",
             Self::PutObservation | Self::PutReaderState | Self::PutNotesSettings => "PUT",
-            Self::RetryJob | Self::StopCall => "POST",
+            Self::RetryJob | Self::StopCall | Self::PauseSource | Self::ResumeSource => "POST",
         }
     }
 
@@ -86,6 +88,8 @@ impl ApiRoute {
             Self::PutReaderState | Self::GetReaderState => "/sources/{source}/reader-state",
             Self::GetNotesSettings | Self::PutNotesSettings => "/settings/notes",
             Self::AgentsHealth => "/agents/health",
+            Self::PauseSource => "/sources/{source}/pause",
+            Self::ResumeSource => "/sources/{source}/resume",
         }
     }
 
@@ -99,7 +103,9 @@ impl ApiRoute {
             | Self::StopCall
             | Self::PutReaderState
             | Self::GetReaderState
-            | Self::PutNotesSettings => &[TokenScope::Device],
+            | Self::PutNotesSettings
+            | Self::PauseSource
+            | Self::ResumeSource => &[TokenScope::Device],
             Self::Search => &[TokenScope::AgentRead],
             Self::ListJobs
             | Self::JobTransitions

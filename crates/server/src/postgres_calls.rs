@@ -1,6 +1,6 @@
 //! [`CallStore`] over the Postgres store.
 
-use lifefs_core::{PipelineVersion, SourceKind};
+use lifefs_core::{PipelineVersion, SourceConnectionEvent, SourceKind};
 use lifefs_source_sdk::SourceRepository as _;
 use lifefs_store::Error;
 
@@ -107,5 +107,42 @@ impl CallStore for PostgresStore {
         source: SourceKind,
     ) -> Result<Option<serde_json::Value>, CallStoreError> {
         self.0.reader_state(source).await.map_err(classify)
+    }
+
+    async fn switch_source(
+        &self,
+        source: SourceKind,
+        event: &SourceConnectionEvent,
+    ) -> Result<usize, CallStoreError> {
+        let mut keys: Vec<ConnectionKey> = self
+            .0
+            .connections()
+            .await
+            .map_err(classify)?
+            .into_iter()
+            .map(|(key, _)| key)
+            .filter(|key| key.kind == source)
+            .collect();
+        if keys.is_empty() && is_desktop_source(source) {
+            // Desktop sources keep one connection with an empty account, as the reader state does.
+            keys.push(ConnectionKey {
+                kind: source,
+                account: String::new(),
+            });
+        }
+        for key in &keys {
+            lifefs_source_sdk::record(&self.0, key, event)
+                .await
+                .map_err(classify)?;
+        }
+        Ok(keys.len())
+    }
+}
+
+/// Sources whose reader runs in the desktop app rather than on the server.
+const fn is_desktop_source(source: SourceKind) -> bool {
+    match source {
+        SourceKind::Meet | SourceKind::SlackHuddle => true,
+        SourceKind::GoogleCalendar | SourceKind::McLegacy => false,
     }
 }

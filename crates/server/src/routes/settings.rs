@@ -7,7 +7,7 @@ use axum::Json;
 use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
 use jiff::Timestamp;
-use lifefs_agents::{ClaudeCode, ClaudeModel, Failure, HealthOutcome, check};
+use lifefs_agents::{ClaudeModel, Failure, HealthOutcome};
 use lifefs_meetings::notes_folder;
 use lifefs_settings::{NoteFileName, Settings, SettingsCommand, SettingsError};
 use serde::{Deserialize, Serialize};
@@ -138,6 +138,8 @@ pub enum AgentStatus {
     Missing,
     /// The runner started but the check failed for another reason.
     Failing,
+    /// The first check since the server started, or since the model changed, is running.
+    Checking,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -147,7 +149,7 @@ pub struct AgentHealthView {
     pub checked_at: Timestamp,
 }
 
-fn agent_status(outcome: HealthOutcome) -> AgentStatus {
+pub(crate) fn agent_status(outcome: HealthOutcome) -> AgentStatus {
     match outcome {
         HealthOutcome::Ready => AgentStatus::Ready,
         HealthOutcome::Failing(Failure::NotInstalled) => AgentStatus::Missing,
@@ -165,7 +167,8 @@ fn agent_status(outcome: HealthOutcome) -> AgentStatus {
     }
 }
 
-/// Runs one tiny model call through the summary runner. It takes a few seconds.
+/// The summary runner's last check, at most 5 minutes old. The check is one tiny model call; it
+/// runs in the background, and the first answer after a start or a model change is `checking`.
 #[utoipa::path(
     get,
     path = "/agents/health",
@@ -190,10 +193,5 @@ pub async fn agents_health(State(app): State<AppState>) -> Result<Json<AgentHeal
             ApiError::new(ErrorCode::InvalidParams, format!("llm.model: {error}"))
         })?,
     };
-    let health = check(&ClaudeCode::new(model)).await;
-    Ok(Json(AgentHealthView {
-        runner: health.runner.as_str().to_owned(),
-        status: agent_status(health.outcome),
-        checked_at: health.checked_at,
-    }))
+    Ok(Json(app.agent_health.current(model)))
 }

@@ -67,12 +67,7 @@ export type Effect =
     }
   | { readonly kind: "set_discardable"; readonly tabId: number; readonly isDiscardable: boolean }
   | { readonly kind: "set_pending_alarm"; readonly whenMs: number }
-  | { readonly kind: "clear_pending_alarm" }
-  | {
-      readonly kind: "tell_app";
-      readonly type: "stop_recording" | "resume_recording";
-      readonly sessionId: string;
-    };
+  | { readonly kind: "clear_pending_alarm" };
 
 /** A decision in progress. `start` is the book the step began with. */
 export interface Outcome {

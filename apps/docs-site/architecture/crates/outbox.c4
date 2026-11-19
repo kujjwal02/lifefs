@@ -9,12 +9,12 @@ model {
 
       outbox-entry = module 'Outbox entry' {
         technology 'Rust'
-        description 'OutboxEntry and OutboxEvent with a pure step. Sending returns to Pending on a transport failure or a restart.'
+        description 'OutboxEntry and OutboxEvent with a pure step. Sending returns to Pending on a failed upload or a restart; Rejected returns to Pending when the user requeues it.'
         summary 'Row lifecycle'
       }
       outbox-store = module 'Outbox store' {
         technology 'rusqlite'
-        description 'WAL file with synchronous FULL. Every write takes the lock at BEGIN, because the host and the drainer are different processes. A repeat of source and external id stores nothing.'
+        description 'WAL file with synchronous FULL. Every write takes the lock at BEGIN, because the host and the drainer are different processes. A repeat of source and external id stores nothing. A row that failed on its own waits until its due time while later rows are claimed. Stop requests stay until the host that holds the session has written them to the extension.'
         summary 'Commit before return'
       }
     }

@@ -10,7 +10,7 @@ import {
 import { createContext, useContext } from "react";
 import { failureMessage, type ServerApi } from "./api";
 import type { LiveCall, SourceKind } from "./schema";
-import { relayStopToTab } from "./stop-relay";
+import { relayStop } from "./stop-relay";
 
 export const ServerApiContext = createContext<ServerApi | null>(null);
 
@@ -67,11 +67,16 @@ export function useNotesSettings() {
   });
 }
 
+const CHECKING_POLL_MS = 3_000;
+
 export function useAgentHealth() {
   const api = useServerApi();
   return useQuery({
     queryKey: keys.agentHealth,
     queryFn: ({ signal }) => api.agentHealth(null, signal),
+    // The server checks in the background; ask again until its first result lands.
+    refetchInterval: (query) =>
+      query.state.data?.status === "checking" ? CHECKING_POLL_MS : false,
   });
 }
 
@@ -85,7 +90,7 @@ export function useStopCall() {
   return useMutation({
     mutationFn: async (call: LiveCall) => {
       await api.stopCall({ callId: call.id });
-      await relayStopToTab(call);
+      await relayStop(call);
     },
     onSettled: () =>
       Promise.all([refresh(client, keys.liveCalls), refresh(client, keys.recentNotes)]),

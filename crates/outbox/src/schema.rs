@@ -1,11 +1,11 @@
 //! Migrations, tracked in `PRAGMA user_version`. One step per entry. `rusqlite_migration` is not a
-//! workspace dependency and one table does not justify adding it.
+//! workspace dependency and two tables do not justify adding it.
 
 use rusqlite::Connection;
 
 use crate::OutboxError;
 
-const MIGRATIONS: [&str; 2] = [
+const MIGRATIONS: [&str; 3] = [
     "
 CREATE TABLE outbox (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -29,6 +29,13 @@ CREATE TABLE stop_requests (
     session_id   TEXT NOT NULL,
     requested_at TEXT NOT NULL
 );
+",
+    // `attempts` counted claims. A row now counts only the uploads that failed, and waits until
+    // `due_at_ms` (Unix milliseconds) before the drainer takes it again.
+    "
+ALTER TABLE outbox RENAME COLUMN attempts TO failed_attempts;
+UPDATE outbox SET failed_attempts = 0;
+ALTER TABLE outbox ADD COLUMN due_at_ms INTEGER NOT NULL DEFAULT 0;
 ",
 ];
 

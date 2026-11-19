@@ -10,6 +10,8 @@ argument before Tauri starts and calls `run()`.
 
 A frame is a 32-bit length in the machine's byte order, then UTF-8 JSON. The host refuses a frame
 over 8 MiB from the extension and sends none over 1 MiB. A frame that is not JSON ends the port.
+A frame of a known type whose fields do not decode is skipped; an `event` that still names its
+`session_id` and `seq` is answered `rejected`, so it never blocks the frames behind it.
 
 ## Messages
 
@@ -21,10 +23,18 @@ over 8 MiB from the extension and sends none over 1 MiB. A frame that is not JSO
 | `get_appearance` | `appearance`: `system`, `light` or `dark`. `system` when the setting is missing |
 | any other type | none |
 
+After `hello`, the host checks the outbox every second for stop requests of the sessions it holds
+(those in `hello` and in events) and sends `call_status` `stopped` for each.
+
 An event becomes one observation of source `meet`, with `external_id` `<session_id>:<seq>` and
 `stream_key` `<session_id>`. Its body is `{seq, received_at, event}`. Every event kind is stored,
 so `seq` has no gaps. If the outbox cannot commit, the host stops without an ack. The extension
 reconnects and resends every event it holds unacked, and the outbox drops repeats.
+
+## Logs
+
+Host mode logs to the app's `logs/` folder as `native-host-<date>.jsonl`. Stdout carries frames,
+so nothing else writes to it.
 
 ## Run it without Chrome
 

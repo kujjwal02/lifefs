@@ -153,10 +153,7 @@ function stopSession(outcome: Outcome, sessionId: string, nowMs: number) {
     ...session,
     recording: { kind: "stopped", stoppedAtMs: nowMs },
   });
-  outcome.effects.push(
-    { kind: "recording_changed", tabId, sessionId, isStopped: true },
-    { kind: "tell_app", type: "stop_recording", sessionId },
-  );
+  outcome.effects.push({ kind: "recording_changed", tabId, sessionId, isStopped: true });
 }
 
 // Resume within the window continues the session. Later, the stopped session ends and the tab
@@ -175,10 +172,7 @@ function onResumeRecording(outcome: Outcome, tabId: number, nowMs: number) {
     ...session,
     recording: { kind: "capturing" },
   });
-  outcome.effects.push(
-    { kind: "recording_changed", tabId, sessionId, isStopped: false },
-    { kind: "tell_app", type: "resume_recording", sessionId },
-  );
+  outcome.effects.push({ kind: "recording_changed", tabId, sessionId, isStopped: false });
 }
 
 function apply(outcome: Outcome, input: SessionInput, nowMs: number): void {

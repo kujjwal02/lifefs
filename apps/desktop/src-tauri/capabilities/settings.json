@@ -1,0 +1,20 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "settings",
+  "description": "The Settings window: hears app events and calls the commands its panes need. HTTP to the server is granted at start for its one origin (see lib.rs).",
+  "windows": ["settings"],
+  "permissions": [
+    "core:event:default",
+    "allow-server-connection",
+    "allow-reconnect-server",
+    "allow-desktop-preferences",
+    "allow-set-appearance",
+    "allow-set-notify-note-ready",
+    "allow-set-open-at-login",
+    "allow-open-settings",
+    "allow-open-notes-folder",
+    "allow-choose-notes-folder",
+    "allow-outbox-status",
+    "allow-requeue-rejected-uploads"
+  ]
+}

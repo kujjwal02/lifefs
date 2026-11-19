@@ -68,7 +68,7 @@ export type NotesSettings = z.infer<typeof notesSettings>;
 /** The runner that writes summaries, as `AgentRunner` reports it. */
 export const agentHealth = z.strictObject({
   runner: z.string().min(1),
-  status: z.enum(["ready", "signed_out", "missing", "failing"]),
+  status: z.enum(["ready", "signed_out", "missing", "failing", "checking"]),
   checked_at: timestamp,
 });
 export type AgentHealth = z.infer<typeof agentHealth>;

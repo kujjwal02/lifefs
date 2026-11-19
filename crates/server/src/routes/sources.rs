@@ -199,7 +199,9 @@ pub struct SourcePath {
     pub source: String,
 }
 
-fn source_of(path: Result<Path<SourcePath>, PathRejection>) -> Result<SourceKind, ApiError> {
+pub(super) fn source_of(
+    path: Result<Path<SourcePath>, PathRejection>,
+) -> Result<SourceKind, ApiError> {
     let Path(path) =
         path.map_err(|rejection| ApiError::new(ErrorCode::InvalidParams, rejection.body_text()))?;
     parse_source(&path.source)

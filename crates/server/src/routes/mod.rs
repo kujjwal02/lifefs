@@ -8,6 +8,7 @@ pub mod journey;
 pub mod observations;
 pub mod search;
 pub mod settings;
+pub mod source_switch;
 pub mod sources;
 
 use lifefs_core::{ClosedSet, SourceKind};
