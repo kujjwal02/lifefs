@@ -136,7 +136,7 @@ fn extraction_fault(action: &str, error: &StoredExtractionError) -> StepFault {
     }
 }
 
-fn claude_code(settings: &Settings) -> Result<ClaudeCode, StepFault> {
+pub(crate) fn claude_code(settings: &Settings) -> Result<ClaudeCode, StepFault> {
     let model = match settings.llm.model.as_deref() {
         None => ClaudeModel::default(),
         Some(name) => name

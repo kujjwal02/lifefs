@@ -1,13 +1,16 @@
 //! Transcribe: parse the input's observations into a `Transcript` and store it with its
 //! short-call verdict. The captions are merged with the call's speech-to-text lines, window by
-//! window; a call with no speech lines stores its captions as they are.
+//! window; a call with no speech lines stores its captions as they are. Mic lines that repeat
+//! remote speech are then muted by the echo step.
 
 use lifefs_core::{
     ClosedSet as _, InputRevision, MeetingId, PipelineVersion, SourceKind, Transcript,
 };
+use lifefs_settings::Settings;
 use lifefs_store::{NewTranscript, Store, TranscriptVerdict};
 use sha2::{Digest as _, Sha256};
 
+use crate::echo;
 use crate::fault::StepFault;
 use crate::short_call;
 use crate::windows;
@@ -17,6 +20,7 @@ pub(crate) async fn run(
     pipeline_version: &PipelineVersion,
     meeting: MeetingId,
     revision: InputRevision,
+    settings: &Settings,
 ) -> Result<TranscriptVerdict, StepFault> {
     let observations = store
         .input_observations(meeting, revision)
@@ -45,7 +49,8 @@ pub(crate) async fn run(
         .call_audio_lines(meeting)
         .await
         .map_err(|error| StepFault::store(&error))?;
-    let (transcript, _counts) = windows::merged_transcript(&captions, &speech_lines);
+    let merged = windows::merged_transcript(&captions, &speech_lines);
+    let transcript = echo::reconciled(merged, settings).await;
     let verdict = short_call::judge(&transcript);
     let transcript_json = serde_json::to_value(&transcript)
         .map_err(|error| StepFault::needs_code_fix(format!("transcript json: {error}")))?;

@@ -8,6 +8,7 @@
 //! the projector.
 
 mod calendar;
+mod echo;
 mod extract;
 mod fault;
 mod note_model;
@@ -122,8 +123,14 @@ impl MeetingPipeline {
         }
         match kind {
             JobKind::Transcribe => {
-                let verdict =
-                    transcribe::run(&self.store, &self.pipeline_version, meeting, revision).await?;
+                let verdict = transcribe::run(
+                    &self.store,
+                    &self.pipeline_version,
+                    meeting,
+                    revision,
+                    &step_settings.settings,
+                )
+                .await?;
                 match verdict {
                     TranscriptVerdict::TooShort => return Ok(StepOutcome::TooShort),
                     TranscriptVerdict::Kept => {}

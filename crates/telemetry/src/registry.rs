@@ -204,6 +204,7 @@ static FIELDS: &[FieldSpec] = &[
     field("telemetry.dropped.unknown_fields", FieldClass::Count, "Unknown keys dropped since start"),
     field("thread.name", FieldClass::Code, "Thread name of a panic"),
     field("trace.id", FieldClass::Id, "Trace id from an inbound W3C traceparent header"),
+    field("transcript.muted_echo_lines", FieldClass::Count, "Mic lines the echo step muted as repeats of remote speech"),
     field("transcript.segments", FieldClass::Count, "Segments in a parsed transcript"),
     field("transcript.unreadable_bodies", FieldClass::Count, "Stored bodies the parser skipped as unreadable"),
     field("update.version", FieldClass::Version, "App version an update check downloaded or installed"),
