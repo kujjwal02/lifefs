@@ -1,5 +1,6 @@
 //! What an upload failure means for the row and the drainer. The answers that are about the row's
-//! own bytes (400, 409, 413, 422) are `Refusal`s in `server`; everything else lands here.
+//! own bytes (409, 413, and 422 with the server's `invalid_params` body) are `RowFault`s from
+//! `server`; everything else lands here.
 
 use std::time::Duration;
 

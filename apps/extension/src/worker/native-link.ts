@@ -16,6 +16,8 @@ export type LinkEvent<Port> =
   /** connectNative threw. */
   | { readonly kind: "open_failed" }
   | { readonly kind: "welcomed"; readonly appVersion: string }
+  /** The host speaks another protocol version than the extension. */
+  | { readonly kind: "protocol_mismatch"; readonly hostProtocol: number }
   /** The port closed, or the host said the app did not start. */
   | { readonly kind: "lost" }
   | { readonly kind: "retry_due" }
@@ -26,6 +28,7 @@ export type LinkEffect =
   | { readonly kind: "schedule_retry"; readonly delayMs: number }
   | { readonly kind: "note_reachable"; readonly appVersion: string }
   | { readonly kind: "note_not_reachable" }
+  | { readonly kind: "note_protocol_mismatch"; readonly hostProtocol: number }
   | { readonly kind: "disconnect" }
   /** Close the port just opened: the link already has one. */
   | { readonly kind: "disconnect_opened" };
@@ -65,6 +68,12 @@ export function stepLink<Port>(
         link: { kind: "welcomed", port: link.port, appVersion: event.appVersion },
         effects: [{ kind: "note_reachable", appVersion: event.appVersion }],
       };
+    case "protocol_mismatch":
+      // Retries wait the backoff, so an app update is found without a restart of Chrome.
+      if (link.kind !== "connecting") return { link, effects: [] };
+      return retryAfter(link, [
+        { kind: "note_protocol_mismatch", hostProtocol: event.hostProtocol },
+      ]);
     case "lost": {
       if (link.kind === "closed" || link.kind === "retry_wait") return { link, effects: [] };
       // A port closed before welcome means the host or the app is missing.

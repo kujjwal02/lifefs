@@ -7,7 +7,7 @@ use jiff::Timestamp;
 use lifefs_core::SourceKind;
 use rusqlite::{Connection, OptionalExtension as _, Row, Transaction, TransactionBehavior, params};
 
-use crate::entry::{OutboxEntry, OutboxEvent, RejectReason};
+use crate::entry::{OutboxEntry, OutboxEvent, RowFault};
 use crate::{OutboxError, OutboxId, schema};
 
 // The host and the drainer wait on each other's commits for a few milliseconds at most.
@@ -177,13 +177,14 @@ impl Outbox {
         })
     }
 
-    /// Marks a row the server refused for good.
+    /// Marks a row the server refused for good. The row keeps its place in the file but no longer
+    /// holds the rows behind it: `claim_batch` only reads `Pending` rows.
     ///
     /// # Errors
     ///
     /// As `mark_sent`.
-    pub fn mark_rejected(&self, id: OutboxId, reason: RejectReason) -> Result<(), OutboxError> {
-        self.write(|transaction| set_state(transaction, id, OutboxEvent::Refused { reason }))
+    pub fn mark_rejected(&self, id: OutboxId, fault: RowFault) -> Result<(), OutboxError> {
+        self.write(|transaction| set_state(transaction, id, OutboxEvent::Refused { fault }))
     }
 
     /// Gives rows back, due at once and with no failure counted: the server was down or refused
@@ -315,7 +316,7 @@ pub(crate) fn set_state(
     let (state, reason) = stored.ok_or(OutboxError::UnknownId(id))?;
     let next = read_entry(id, &state, reason)?.step(event)?;
     let next_reason = match &next {
-        OutboxEntry::Rejected { reason } => Some(reason.0.as_str()),
+        OutboxEntry::Rejected { fault } => Some(fault.name()),
         OutboxEntry::Pending | OutboxEntry::Sending | OutboxEntry::Sent => None,
     };
     transaction.execute(
@@ -334,9 +335,13 @@ fn read_entry(
         ("pending", None) => Ok(OutboxEntry::Pending),
         ("sending", None) => Ok(OutboxEntry::Sending),
         ("sent", None) => Ok(OutboxEntry::Sent),
-        ("rejected", Some(reason)) => Ok(OutboxEntry::Rejected {
-            reason: RejectReason(reason),
-        }),
+        ("rejected", Some(name)) => RowFault::parse(&name)
+            .map(|fault| OutboxEntry::Rejected { fault })
+            .map_err(|reason| OutboxError::CorruptRow {
+                id,
+                field: "reject_reason",
+                reason,
+            }),
         _ => Err(OutboxError::CorruptRow {
             id,
             field: "state",

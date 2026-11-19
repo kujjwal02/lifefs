@@ -12,6 +12,7 @@ export const errorKindSchema = z.enum([
   "native_connect_failed",
   "native_port_closed",
   "app_unavailable",
+  "native_protocol_mismatch",
   "event_rejected",
   "session_book_invalid",
   "storage_write_failed",

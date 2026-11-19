@@ -1,9 +1,15 @@
 import { Button } from "@lifefs/ui";
-import { IconCloudOff, IconCloudUpload, IconRefresh } from "@tabler/icons-react";
+import { IconAlertTriangle, IconCloudOff, IconCloudUpload, IconRefresh } from "@tabler/icons-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { isTauri } from "@tauri-apps/api/core";
 import { elapsed, istClock } from "../format";
-import { commands, type PauseCause, type StuckUpload } from "../gen/bindings";
+import {
+  commands,
+  type PauseCause,
+  type RefusedUpload,
+  type StuckUpload,
+  type UploadFault,
+} from "../gen/bindings";
 
 /** How often the popover rereads the drainer. */
 const REFRESH_MS = 5_000;
@@ -66,6 +72,60 @@ function StuckNotice({
   );
 }
 
+function faultReason(fault: UploadFault): string {
+  switch (fault) {
+    case "invalid":
+      return "the server called them invalid";
+    case "conflict":
+      return "the server holds different text under the same id";
+    case "too_large":
+      return "they are over the server's size limit";
+  }
+}
+
+function refusedLines(count: number): string {
+  return count === 1 ? "1 line" : `${String(count)} lines`;
+}
+
+/**
+ * Lines the server refused for good. They never hold the lines behind them, so the call's other
+ * lines upload; these stay on this Mac until the user sends them again.
+ */
+function RefusedNotice({ refused }: { readonly refused: readonly RefusedUpload[] }) {
+  const client = useQueryClient();
+  const total = refused.reduce((sum, group) => sum + group.rows, 0);
+  if (total === 0) return null;
+  const sendAgain = async () => {
+    await commands.requeueRejectedUploads().catch(() => null);
+    await client.invalidateQueries({ queryKey: OUTBOX_STATUS_KEY });
+  };
+  return (
+    <section
+      role="status"
+      aria-label="Uploads refused"
+      className="flex flex-col items-start gap-1.5 border-b border-line px-3 pt-3 pb-2.5"
+    >
+      <h2 className="flex items-center gap-1.5 font-semibold">
+        <IconAlertTriangle size={16} aria-hidden className="text-muted" />
+        {refusedLines(total)} refused
+      </h2>
+      <ul className="text-muted">
+        {refused.map((group) => (
+          <li key={group.fault}>
+            {refusedLines(group.rows)}: {faultReason(group.fault)}. Oldest since{" "}
+            {istClock(group.since)}.
+          </li>
+        ))}
+      </ul>
+      <p className="text-muted">They stay on this Mac. The lines behind them still upload.</p>
+      <Button size="sm" variant="ghost" className="bg-tint" onClick={() => void sendAgain()}>
+        <IconRefresh aria-hidden />
+        Send again
+      </Button>
+    </section>
+  );
+}
+
 /**
  * Shows when the drainer paused on a setup fault, or when calls wait behind a line the server
  * keeps failing on. Lines stay on this Mac until they upload.
@@ -79,30 +139,39 @@ export function UploadsNotice() {
     enabled: isTauri(),
   });
   const drain = status.data?.drain;
+  const refusedNotice = <RefusedNotice refused={status.data?.refused ?? []} />;
   if (drain?.state !== "paused")
-    return <StuckNotice stuck={status.data?.stuck ?? []} readAtMs={status.dataUpdatedAt} />;
+    return (
+      <>
+        <StuckNotice stuck={status.data?.stuck ?? []} readAtMs={status.dataUpdatedAt} />
+        {refusedNotice}
+      </>
+    );
   const retry = async () => {
     // Rereads the token file and wakes the drainer at once.
     await commands.reconnectServer().catch(() => null);
     await client.invalidateQueries({ queryKey: OUTBOX_STATUS_KEY });
   };
   return (
-    <section
-      role="alert"
-      aria-label="Uploads paused"
-      className="flex flex-col items-start gap-1.5 border-b border-line px-3 pt-3 pb-2.5"
-    >
-      <h2 className="flex items-center gap-1.5 font-semibold">
-        <IconCloudOff size={16} aria-hidden className="text-muted" />
-        Uploads paused
-      </h2>
-      <p className="text-muted">
-        {pauseReason(drain.cause)} {waitingLines(status.data?.pending ?? 0)}
-      </p>
-      <Button size="sm" variant="ghost" className="bg-tint" onClick={() => void retry()}>
-        <IconRefresh aria-hidden />
-        Try again
-      </Button>
-    </section>
+    <>
+      <section
+        role="alert"
+        aria-label="Uploads paused"
+        className="flex flex-col items-start gap-1.5 border-b border-line px-3 pt-3 pb-2.5"
+      >
+        <h2 className="flex items-center gap-1.5 font-semibold">
+          <IconCloudOff size={16} aria-hidden className="text-muted" />
+          Uploads paused
+        </h2>
+        <p className="text-muted">
+          {pauseReason(drain.cause)} {waitingLines(status.data?.pending ?? 0)}
+        </p>
+        <Button size="sm" variant="ghost" className="bg-tint" onClick={() => void retry()}>
+          <IconRefresh aria-hidden />
+          Try again
+        </Button>
+      </section>
+      {refusedNotice}
+    </>
   );
 }

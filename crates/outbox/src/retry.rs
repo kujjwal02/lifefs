@@ -1,12 +1,13 @@
 //! Rows that go back to `Pending`: one row the server failed on, which holds the rest of its
-//! session, and refused rows the user sends again. The outbox alone keeps a session's rows in
+//! session, and refused rows the user sends again. A refused row (`RowFault`) never holds its
+//! session: it is `Rejected`, and the rows behind it drain. The outbox alone keeps a session's rows in
 //! order: `claim_batch` skips rows behind a waiting row, and `defer` takes back the rows of the
 //! same session that were claimed behind it.
 
 use jiff::Timestamp;
 use rusqlite::params;
 
-use crate::entry::OutboxEvent;
+use crate::entry::{OutboxEvent, RowFault};
 use crate::store::{ids_in_state, set_state};
 use crate::{Outbox, OutboxError, OutboxId};
 
@@ -18,6 +19,15 @@ pub struct StuckSession {
     pub waiting_rows: u64,
     /// When the oldest waiting row was enqueued.
     pub waiting_since: Timestamp,
+}
+
+/// The rows the server refused for good with one fault, for the tray.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RefusedRows {
+    pub fault: RowFault,
+    pub rows: u64,
+    /// When the oldest of them was enqueued.
+    pub since: Timestamp,
 }
 
 impl Outbox {
@@ -112,6 +122,49 @@ impl Outbox {
                 .into_iter()
                 .map(|(_, _, session)| session)
                 .collect())
+        })
+    }
+
+    /// The refused rows by fault, the fault with the oldest row first. They stay until the user
+    /// sends them again.
+    ///
+    /// # Errors
+    ///
+    /// Returns the database error, or `CorruptRow` for a row it cannot read.
+    pub fn refused_rows(&self) -> Result<Vec<RefusedRows>, OutboxError> {
+        self.write(|transaction| {
+            let mut statement = transaction.prepare(
+                "SELECT MIN(id), reject_reason, COUNT(*), MIN(enqueued_at) FROM outbox
+                 WHERE state = 'rejected' GROUP BY reject_reason ORDER BY MIN(id)",
+            )?;
+            let groups = statement
+                .query_map([], |row| {
+                    Ok((
+                        row.get::<_, i64>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, i64>(2)?,
+                        row.get::<_, String>(3)?,
+                    ))
+                })?
+                .collect::<Result<Vec<_>, _>>()?;
+            groups
+                .into_iter()
+                .map(|(oldest_id, fault, rows, enqueued_at)| {
+                    let corrupt = |field, reason: String| OutboxError::CorruptRow {
+                        id: OutboxId::from_row(oldest_id),
+                        field,
+                        reason,
+                    };
+                    Ok(RefusedRows {
+                        fault: RowFault::parse(&fault)
+                            .map_err(|reason| corrupt("reject_reason", reason))?,
+                        rows: u64::try_from(rows).unwrap_or(0),
+                        since: enqueued_at
+                            .parse::<Timestamp>()
+                            .map_err(|error| corrupt("enqueued_at", error.to_string()))?,
+                    })
+                })
+                .collect()
         })
     }
 
