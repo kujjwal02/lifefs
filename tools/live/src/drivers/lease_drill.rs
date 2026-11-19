@@ -21,7 +21,7 @@ use lifefs_core::{
 use lifefs_server::postgres_store::PostgresStore;
 use lifefs_server::store_port::{
     ActiveToken, JobLease, NewObservation, ObservationWrite, SearchHit, SearchQuery, ServerStore,
-    StoreError,
+    StoreError, UnreadableProbe,
 };
 use lifefs_server::worker::{StepError, StepHandler, StepHandlers, Worker};
 use lifefs_store::{ControlEvent, JobFilter, NewMeeting, Recorded, SecretHash, Store};
@@ -259,8 +259,12 @@ impl ServerStore for DrillStore {
         self.inner.succeed(lease).await
     }
 
-    async fn deploy(&self, version: &PipelineVersion) -> Result<u64, StoreError> {
-        self.inner.deploy(version).await
+    async fn deploy(
+        &self,
+        version: &PipelineVersion,
+        unreadable_now: &UnreadableProbe,
+    ) -> Result<u64, StoreError> {
+        self.inner.deploy(version, unreadable_now).await
     }
 
     async fn expire_leases(&self, version: &PipelineVersion) -> Result<u64, StoreError> {

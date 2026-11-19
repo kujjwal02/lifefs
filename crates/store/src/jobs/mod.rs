@@ -15,6 +15,7 @@ use lifefs_core::{
 };
 use sqlx::PgConnection;
 
+use crate::meeting_pipeline::UnreadableProbe;
 use crate::{Error, Recorded, Result, Store, clock};
 use row::{ErrorNote, JobRow, apply};
 
@@ -154,11 +155,16 @@ impl Store {
 
     /// The server started with `version`: every `NeedsCodeFix` job from another version is
     /// queued again, and so is the transcribe step of every meeting whose transcript skipped
-    /// unreadable bodies under another version (decision 18). Returns how many of both.
+    /// unreadable bodies under another version, when `unreadable_now` counts fewer unreadable
+    /// bodies than the transcript stored (decision 18). Returns how many of both.
     ///
     /// # Errors
     /// Returns [`Error::Database`] when a write fails.
-    pub async fn deploy(&self, version: &PipelineVersion) -> Result<u64> {
+    pub async fn deploy(
+        &self,
+        version: &PipelineVersion,
+        unreadable_now: &UnreadableProbe,
+    ) -> Result<u64> {
         let mut transaction = self.pool.begin().await?;
         let now = clock::now(&mut transaction).await?;
         let rows = select_jobs!(
@@ -175,7 +181,8 @@ impl Store {
         for row in &rows {
             apply(&mut transaction, row, &event, now, ErrorNote::Keep).await?;
         }
-        let resubmitted = Self::resubmit_unreadable(&mut transaction, version).await?;
+        let resubmitted =
+            Self::resubmit_unreadable(&mut transaction, version, unreadable_now).await?;
         transaction.commit().await?;
         Ok(u64::try_from(rows.len()).unwrap_or(u64::MAX) + resubmitted)
     }

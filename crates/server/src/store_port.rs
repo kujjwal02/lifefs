@@ -8,6 +8,7 @@ use lifefs_core::{DeviceId, Job, JobKind, PipelineVersion, StepFailure, TokenId,
 use lifefs_store::SecretHash;
 pub use lifefs_store::{
     JobLease, NewObservation, ObservationWrite, SearchHit, SearchQuery, SearchTarget,
+    UnreadableProbe,
 };
 
 /// Why a store call failed. The server maps it to an [`crate::api_error::ErrorCode`] and logs
@@ -77,9 +78,13 @@ pub trait ServerStore: Send + Sync + 'static {
 
     async fn succeed(&self, lease: &JobLease) -> Result<(), StoreError>;
 
-    /// Queues again every `NeedsCodeFix` job that failed on another pipeline version. Returns
-    /// how many.
-    async fn deploy(&self, version: &PipelineVersion) -> Result<u64, StoreError>;
+    /// Queues again every `NeedsCodeFix` job that failed on another pipeline version, and every
+    /// transcript whose unreadable bodies `unreadable_now` counts fewer of. Returns how many.
+    async fn deploy(
+        &self,
+        version: &PipelineVersion,
+        unreadable_now: &UnreadableProbe,
+    ) -> Result<u64, StoreError>;
 
     /// Steps every lease that ran out, so job lists show the truth. Returns how many.
     async fn expire_leases(&self, version: &PipelineVersion) -> Result<u64, StoreError>;

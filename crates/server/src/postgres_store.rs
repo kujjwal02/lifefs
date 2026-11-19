@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use lifefs_core::{Job, JobKind, JobTransitionError, PipelineVersion, Rejection, StepFailure};
-use lifefs_store::{Error, SecretHash, Store};
+use lifefs_store::{Error, SecretHash, Store, UnreadableProbe};
 
 use crate::store_port::{
     ActiveToken, JobLease, NewObservation, ObservationWrite, SearchHit, SearchQuery, ServerStore,
@@ -90,8 +90,15 @@ impl ServerStore for PostgresStore {
         self.0.succeed(lease).await.map_err(StoreError::from)
     }
 
-    async fn deploy(&self, version: &PipelineVersion) -> Result<u64, StoreError> {
-        self.0.deploy(version).await.map_err(StoreError::from)
+    async fn deploy(
+        &self,
+        version: &PipelineVersion,
+        unreadable_now: &UnreadableProbe,
+    ) -> Result<u64, StoreError> {
+        self.0
+            .deploy(version, unreadable_now)
+            .await
+            .map_err(StoreError::from)
     }
 
     async fn expire_leases(&self, version: &PipelineVersion) -> Result<u64, StoreError> {

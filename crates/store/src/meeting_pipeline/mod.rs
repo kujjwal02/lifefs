@@ -28,6 +28,7 @@ pub use guard::MeetingHold;
 pub use notes::{NewNoteWrite, NoteState, NoteStatus, NoteWriteOutcome, StoredNoteProjection};
 pub use records::{
     CalendarMatchRecord, NewTranscript, NoMatchReason, StoredTranscript, TranscriptVerdict,
+    UnreadableProbe,
 };
 
 /// Whether a submission of the set the meeting already has opens a new revision.
