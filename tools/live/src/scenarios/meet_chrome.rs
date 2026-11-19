@@ -142,7 +142,10 @@ async fn crash(live: &Live, browser: &mut Browser, session: &str) -> anyhow::Res
     })
     .await
     .is_ok();
-    live.check("e5 rejoin after crash: the call records again", records_again);
+    live.check(
+        "e5 rejoin after crash: the call records again",
+        records_again,
+    );
     browser.act(&DriverCommand::Leave { tab: "a4" }).await?;
     wait_end(live, &next, END_LIMIT).await
 }
