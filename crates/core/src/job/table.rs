@@ -26,13 +26,17 @@ pub const JOB_TRANSITIONS: &[JobTransitionRule] = &[
     rule(S::Leased, E::StepFailed, S::WaitingRetry),
     rule(S::Leased, E::StepFailed, S::Failed),
     rule(S::WaitingRetry, E::RetryDue, S::Queued),
-    // A newer input supersedes any work on the older one, a running lease included. `Cancelled`
-    // has no move here: a person stopped the job, and a new capture must not restart it.
+    // A newer input supersedes any work on the older one, a running lease included. A cancelled
+    // job starts over too, so a call that gets a new input revision after a cancel is not left
+    // showing "writing note" with no job behind it.
     rule(S::Queued, E::InputRevised, S::Queued),
     rule(S::Leased, E::InputRevised, S::Queued),
     rule(S::WaitingRetry, E::InputRevised, S::Queued),
     rule(S::Succeeded, E::InputRevised, S::Queued),
     rule(S::Failed, E::InputRevised, S::Queued),
+    rule(S::Cancelled, E::InputRevised, S::Queued),
+    // A person retries a job they cancelled, from the inspector, the CLI or the tray.
+    rule(S::Cancelled, E::ManualRetry, S::Queued),
     rule(S::Failed, E::ManualRetry, S::Queued),
     rule(S::Failed, E::UserActed, S::Queued),
     rule(S::Failed, E::PipelineDeployed, S::Queued),

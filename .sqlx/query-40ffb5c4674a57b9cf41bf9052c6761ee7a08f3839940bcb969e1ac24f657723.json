@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT observation_id FROM call_lines WHERE call_id = $1",
+  "query": "SELECT observation_id FROM call_lines WHERE call_id = $1 AND is_input",
   "describe": {
     "columns": [
       {
@@ -24,5 +24,5 @@
       false
     ]
   },
-  "hash": "f8b3bda134795999bce5c8887d96199abfb351b7b70588abbecc12eba1e9074f"
+  "hash": "40ffb5c4674a57b9cf41bf9052c6761ee7a08f3839940bcb969e1ac24f657723"
 }

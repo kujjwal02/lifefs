@@ -135,12 +135,17 @@ impl Store {
     }
 
     /// Ends every open call whose newest line is older than `IDLE_CALL_END`, both by the line's
-    /// own time and by the time the server received it, on the database clock. Returns how many
-    /// ended.
+    /// own time and by the time the server received it, on the database clock. A line received
+    /// before `server_started_at` counts as received then, so a restart never ends a call whose
+    /// lines waited in an outbox. Returns how many ended.
     ///
     /// # Errors
     /// [`Error::Database`] or a stored-value error.
-    pub async fn end_idle_calls(&self, version: &PipelineVersion) -> Result<u64> {
+    pub async fn end_idle_calls(
+        &self,
+        version: &PipelineVersion,
+        server_started_at: Timestamp,
+    ) -> Result<u64> {
         let mut transaction = self.pool.begin().await?;
         lock(&mut transaction).await?;
         let at = clock::now(&mut transaction).await?;
@@ -148,7 +153,7 @@ impl Store {
         for open in row::open(&mut transaction).await? {
             let event = CallEvent::IdleChecked {
                 at,
-                last_received_at: open.last_received_at,
+                last_received_at: open.last_received_at.max(server_started_at),
             };
             let current = open.row.call()?;
             let moved =
@@ -187,7 +192,7 @@ impl Store {
         Ok(read::with_notes(calls, &notes, &files, &failed_jobs))
     }
 
-    /// The note file and the newest failed job of each of `meetings`, for the tray's rows.
+    /// The note file and the newest failed or cancelled job of each of `meetings`, for the tray's rows.
     async fn note_files_and_failed_jobs(
         &self,
         meetings: &[lifefs_core::MeetingId],
@@ -212,7 +217,7 @@ impl Store {
         .collect();
         let failed = sqlx::query!(
             r#"SELECT DISTINCT ON (meeting_id) meeting_id, id
-               FROM jobs WHERE meeting_id = ANY($1) AND state = 'failed'
+               FROM jobs WHERE meeting_id = ANY($1) AND state IN ('failed', 'cancelled')
                ORDER BY meeting_id, updated_at DESC, id DESC"#,
             &ids,
         )

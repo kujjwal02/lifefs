@@ -122,6 +122,7 @@ pub async fn put_notes(
         .execute(SettingsCommand::Save(Box::new(settings)))
         .await
         .map_err(|error| settings_failure(&error))?;
+    app.agent_health.reset();
     let saved = app
         .settings
         .settings()

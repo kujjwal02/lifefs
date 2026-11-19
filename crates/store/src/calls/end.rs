@@ -22,7 +22,7 @@ pub(super) async fn queue_first_job(
     let meeting = upsert_meeting(connection, call, version).await?;
     // One statement for the whole set.
     let observations = sqlx::query_scalar!(
-        "SELECT observation_id FROM call_lines WHERE call_id = $1",
+        "SELECT observation_id FROM call_lines WHERE call_id = $1 AND is_input",
         call.id,
     )
     .fetch_all(&mut *connection)

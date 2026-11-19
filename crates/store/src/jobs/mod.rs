@@ -151,8 +151,7 @@ impl Store {
     }
 
     /// A newer capture of the meeting: every job of it starts over on `revision`. A worker on
-    /// the old revision loses its lease. Cancelled jobs are skipped: a person stopped them, and
-    /// `Cancelled` is final, so it has no `InputRevised` move.
+    /// the old revision loses its lease. A cancelled job starts over as well.
     ///
     /// # Errors
     /// Returns [`Error::Transition`] when `revision` is not newer than a job's.
@@ -160,7 +159,7 @@ impl Store {
         let mut transaction = self.pool.begin().await?;
         let now = clock::now(&mut transaction).await?;
         let rows = select_jobs!(
-            "WHERE meeting_id = $1 AND state <> 'cancelled' ORDER BY id FOR UPDATE",
+            "WHERE meeting_id = $1 ORDER BY id FOR UPDATE",
             meeting.as_uuid()
         )
         .fetch_all(&mut *transaction)

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, meeting_id, kind, state, input_revision, lease_token, leased_at,\n                    lease_expires_at, wait_kind, run_after, failure_kind, failure_pipeline_version,\n                    transient_tries, network_tries, resource_held_tries, out_of_run_time_tries,\n                    lease_expiries, last_error, updated_at\n             FROM jobs WHERE meeting_id = $1 AND state <> 'cancelled' ORDER BY id FOR UPDATE",
+  "query": "SELECT id, meeting_id, kind, state, input_revision, lease_token, leased_at,\n                    lease_expires_at, wait_kind, run_after, failure_kind, failure_pipeline_version,\n                    transient_tries, network_tries, resource_held_tries, out_of_run_time_tries,\n                    lease_expiries, last_error, updated_at\n             FROM jobs WHERE meeting_id = $1 ORDER BY id FOR UPDATE",
   "describe": {
     "columns": [
       {
@@ -240,5 +240,5 @@
       false
     ]
   },
-  "hash": "47fd1e52b3b6509b36e485dcb5ce8594e1f8fa6427c3c070a67aee700a709f1b"
+  "hash": "cecd7e01638e144ec1daf164c4720fae006165a0ede278a9d15d087840531508"
 }

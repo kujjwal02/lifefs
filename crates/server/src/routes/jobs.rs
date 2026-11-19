@@ -231,7 +231,7 @@ pub async fn job_transitions(
     Ok(Json(transitions.iter().map(transition_view).collect()))
 }
 
-/// Moves a failed job to queued through the same `ManualRetry` event as `lifefs retry`.
+/// Moves a failed or cancelled job to queued through the same `ManualRetry` event as `lifefs retry`.
 #[utoipa::path(
     post,
     path = "/jobs/{job_id}/retry",
@@ -243,7 +243,7 @@ pub async fn job_transitions(
         (status = 401, description = "No token, or an unknown one", body = ApiError),
         (status = 403, description = "The token has no device scope", body = ApiError),
         (status = 404, description = "No job has this id", body = ApiError),
-        (status = 409, description = "The job has not failed", body = ApiError),
+        (status = 409, description = "The job has neither failed nor been cancelled", body = ApiError),
         (status = 503, description = "The database cannot be reached", body = ApiError),
     )
 )]

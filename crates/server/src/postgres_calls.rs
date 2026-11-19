@@ -55,8 +55,15 @@ impl CallStore for PostgresStore {
         self.0.stop_call(id, version).await.map_err(classify)
     }
 
-    async fn end_idle_calls(&self, version: &PipelineVersion) -> Result<u64, CallStoreError> {
-        self.0.end_idle_calls(version).await.map_err(classify)
+    async fn end_idle_calls(
+        &self,
+        version: &PipelineVersion,
+        server_started_at: jiff::Timestamp,
+    ) -> Result<u64, CallStoreError> {
+        self.0
+            .end_idle_calls(version, server_started_at)
+            .await
+            .map_err(classify)
     }
 
     async fn live_calls(&self) -> Result<Vec<CallRecord>, CallStoreError> {

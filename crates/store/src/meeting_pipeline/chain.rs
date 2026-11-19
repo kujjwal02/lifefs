@@ -149,9 +149,6 @@ pub(super) async fn queue_on(
     };
     let progress = row.progress()?;
     if progress.input_revision < revision {
-        if progress.state.kind() == JobState::Cancelled {
-            return Ok(Queue::Cancelled);
-        }
         let now = clock::now(&mut *connection).await?;
         let event = JobEvent::InputRevised { revision };
         apply(&mut *connection, &row, &event, now, ErrorNote::Clear).await?;
