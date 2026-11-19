@@ -8,6 +8,7 @@
 mod error;
 mod helper;
 mod lifecycle;
+mod lines;
 mod liveness;
 mod reports;
 mod restart_backoff;
