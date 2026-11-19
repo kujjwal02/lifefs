@@ -67,6 +67,16 @@ await bundle({
   minify: true,
   naming: "popup.js",
 });
+// The offscreen document that records the Meet tab; its page loads the script as a module.
+await bundle({
+  entrypoints: [join(root, "src/tab-video/offscreen.ts")],
+  outdir: join(outdir, "tab-video"),
+  target: "browser",
+  minify: true,
+  format: "esm",
+  naming: "offscreen.js",
+});
+await cp(join(root, "src/tab-video/offscreen.html"), join(outdir, "tab-video/offscreen.html"));
 await Bun.write(join(outdir, "popup/popup.css"), await popupCss());
 await cp(join(root, "src/popup/popup.html"), join(outdir, "popup/popup.html"));
 await cp(join(root, "icons"), join(outdir, "icons"), { recursive: true });

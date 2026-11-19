@@ -3082,6 +3082,7 @@ dependencies = [
  "lifefs-core",
  "lifefs-stem-writer",
  "lifefs-telemetry",
+ "lifefs-video-capture",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -3095,6 +3096,7 @@ dependencies = [
  "lifefs-core",
  "lifefs-stem-timing",
  "lifefs-stem-writer",
+ "lifefs-video-capture",
  "serde",
  "serde_json",
  "tracing",
@@ -3109,7 +3111,9 @@ dependencies = [
  "lifefs-core",
  "lifefs-outbox",
  "lifefs-stem-writer",
+ "lifefs-video-capture",
  "rusqlite",
+ "serde",
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
@@ -3351,11 +3355,13 @@ dependencies = [
 name = "lifefs-native-host"
 version = "0.0.0"
 dependencies = [
+ "base64 0.22.1",
  "directories",
  "jiff",
  "lifefs-core",
  "lifefs-outbox",
  "lifefs-source-meet",
+ "lifefs-video-capture",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -3631,6 +3637,21 @@ dependencies = [
  "thiserror 2.0.21",
  "tracing",
  "tracing-subscriber",
+]
+
+[[package]]
+name = "lifefs-video-capture"
+version = "0.0.0"
+dependencies = [
+ "cidre",
+ "jiff",
+ "lifefs-core",
+ "lifefs-stem-timing",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
 ]
 
 [[package]]

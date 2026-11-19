@@ -13,6 +13,7 @@ mod gate;
 pub mod message;
 mod serve;
 mod settings;
+mod video;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
