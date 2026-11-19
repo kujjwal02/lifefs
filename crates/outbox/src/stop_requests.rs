@@ -95,7 +95,7 @@ impl Outbox {
     ///
     /// Returns the database error, or `CorruptStopRequest` for a time this build cannot read.
     pub fn stop_requested_at(&self, session_id: &str) -> Result<Option<Timestamp>, OutboxError> {
-        self.write(|transaction| {
+        self.read(|transaction| {
             let mut statement = transaction
                 .prepare("SELECT requested_at FROM stop_requests WHERE session_id = ?1")?;
             let texts = statement
