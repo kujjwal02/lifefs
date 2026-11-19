@@ -408,3 +408,16 @@ are not published.
 | Note corrections | Check `meeting_deletions` inside `correct_note` and the revision reads, under the advisory lock | MCP `edit_note` calls the store directly and can edit a deleted meeting's note | Review media-library-video B1 |
 | Meeting library | Add `AND invited.name IS NOT NULL` to the `invited_names` array | A JSON `null` element fails the `Vec<String>` decode and the whole page returns an error | Review media-library-video B3 |
 | Meeting library | Run the page query and the count query in one transaction, or use `count(*) OVER ()` | `total_count` can differ from the page by one under a write | Review media-library-video B6 |
+| Video capture | Request Screen Recording permission at first use and show a denial in the tray | A denied permission gives an audio-only call with no sign | Review video V2 |
+| Video capture | Restart video after a fatal video error and tell the user | Video stays off until the next audio segment | Review video V6 |
+| Video capture | Send `Stop` once on pause and stop | The helper logs a false ERROR on every pause and stop | Review video V9 |
+| Video capture | Fix findings V3 to V5, V7, V8 and V10 to V16 | See `.scratch/2026-11-19-phase4/reviews/video.md` | Review video |
+| Video capture | Review the extension `tab-video`, `crates/native-host` video code, the mac stream, encoder, muxer and window files, and the finalize alignment | No review has read them; tab video stop on call end and the native-host protocol version are untraced | Review video, not read |
+| Backups | Fix findings B1 to B12 | See `.scratch/2026-11-19-phase4/reviews/backup-library.md` | Review backup-library |
+| Backups | Confirm a backup of a database with the `vector` extension restores, and how the server finds `pg_dump` on `PATH` | Unchecked | Review backup-library B4, B6 |
+| Meeting library | Seed note revision 1 in MCP `get_note` and `edit_note` | A meeting whose note was never opened reads "not found" through MCP | Review backup-library L1 |
+| Meeting library | Leave a deleted meeting's observation lines out of `/search` | `/search` returns lines of a deleted meeting | Review backup-library L2 |
+| Meeting library | Fix findings L3 to L10 | See `.scratch/2026-11-19-phase4/reviews/backup-library.md` | Review backup-library |
+| Meeting library | Review the CLI meeting commands, `routes/search.rs`, the projector's folder scan and the main window's use of write routes | No review has read them | Review backup-library, not read |
+| Migrations | Run `create extension if not exists vector` in `lifefs_live` as the Postgres superuser before the first phase 4 migration, if the live role is not a superuser | `vector` is an untrusted extension; the live role's rights are unchecked | Handoff migrate |
+| Migrations | Run each phase 4 query with real binds | 76 queries passed `PREPARE` against the migrated schema; Rust bind and decode types are unchecked | Handoff migrate |
