@@ -24,6 +24,8 @@ pub enum DesktopJobError {
     InvalidStep(#[from] InvalidJobStep),
     #[error("could not read the call's stems: {0}")]
     Stems(#[from] stem_writer::StemWriterError),
+    #[error("the call folder {folder} holds no stem audio")]
+    NoAudio { folder: PathBuf },
     #[error("could not read {path}: {source}")]
     ReadFile {
         path: PathBuf,

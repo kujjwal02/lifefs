@@ -36,12 +36,20 @@ pub fn run_call_media(
         let line = window_line(job, engines, window)?;
         enqueue_line(outbox, &line, window.window_started_at)?;
     }
-    let now = Timestamp::now();
+    // The line's id holds `at`, so a resumed run must compute the same time: the wall time of
+    // the capture's last sample, never the time of the run.
+    let capture_ended_at = windows
+        .iter()
+        .map(StemWindow::ended_at)
+        .max()
+        .ok_or_else(|| DesktopJobError::NoAudio {
+            folder: job.folder.clone(),
+        })?;
     let complete = CallAudioLine::TranscriptsComplete {
         call_key: job.call_key.clone(),
-        at: now,
+        at: capture_ended_at,
     };
-    enqueue_line(outbox, &complete, now)?;
+    enqueue_line(outbox, &complete, capture_ended_at)?;
     Ok(windows.len())
 }
 

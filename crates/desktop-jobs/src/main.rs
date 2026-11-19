@@ -105,6 +105,7 @@ fn failure_event(error: &DesktopJobError) -> DesktopJobEvent {
         | DesktopJobError::UnreadableCallKey { .. }
         | DesktopJobError::InvalidStep(_)
         | DesktopJobError::Stems(_)
+        | DesktopJobError::NoAudio { .. }
         | DesktopJobError::ReadFile { .. }
         | DesktopJobError::WriteFile { .. }
         | DesktopJobError::LoadModel { .. }
