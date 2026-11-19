@@ -200,7 +200,7 @@ impl HuddleTracker {
 
     pub(crate) fn set_capture(&mut self, capture: Capture, seen_at: Timestamp) {
         if self.buffer.set_capture(capture, seen_at) {
-            self.book.cut_live_overlay();
+            self.book.cut_at_capture_change();
         }
         self.send_withheld_title(seen_at);
     }

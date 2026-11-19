@@ -1,6 +1,6 @@
 //! Caption list rows, overlay lines, tiles and the caption language, each logged once it changes.
 
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 use crate::line::HuddleLine;
 use jiff::Timestamp;
@@ -23,6 +23,21 @@ pub(super) struct Book {
     overlay_live_edits: u64,
     tiles: BTreeMap<String, Tile>,
     language: Option<String>,
+    /// Rows known at a stop or resume. Their text may hold words from both sides of the change,
+    /// so they are never logged again, however they grow.
+    cut_rows: HashSet<String>,
+    rows_since_change: SinceChange,
+    overlay_since_change: SinceChange,
+}
+
+/// Whether a caption view was read in place since the last stop or resume. A view first read
+/// after a change may show lines said before it, during a pause, that the book never saw; they
+/// cannot be told apart from new ones, so that first read only marks them seen.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+enum SinceChange {
+    #[default]
+    ReadInPlace,
+    Changed,
 }
 
 #[derive(Debug)]
@@ -99,6 +114,9 @@ impl Book {
             Some(ListFind::First) => true,
             Some(ListFind::Again) | None => false,
         };
+        // A list found anew after a stop or resume may have been hidden through a pause.
+        let is_seen_only = is_list_new && self.rows_since_change == SinceChange::Changed;
+        self.rows_since_change = SinceChange::ReadInPlace;
         let live_from = row_ids.len().saturating_sub(LIVE_ROWS);
         for (index, id) in row_ids.iter().enumerate() {
             let Some(id) = id else {
@@ -127,6 +145,13 @@ impl Book {
             if previous.is_some() {
                 self.row_edits += 1;
             }
+            if is_seen_only {
+                self.cut_rows.insert(id.clone());
+            }
+            if self.cut_rows.contains(id) {
+                self.row_captions.insert(id.clone(), caption);
+                continue;
+            }
             log.append(HuddleLine::Row {
                 seen_at,
                 row: id.clone(),
@@ -148,8 +173,14 @@ impl Book {
         seen_at: Timestamp,
     ) {
         let Some((newest, finals)) = lines.split_last() else {
+            self.overlay_since_change = SinceChange::ReadInPlace;
             return self.flush_overlay(log);
         };
+        if self.overlay_since_change == SinceChange::Changed {
+            self.overlay_since_change = SinceChange::ReadInPlace;
+            self.see_overlay_unlogged(lines, seen_at);
+            return;
+        }
         let live = self.overlay_live.take();
         // The live line's speaker got a new final line, so the live line was finished.
         let mut is_live_finished = false;
@@ -204,11 +235,33 @@ impl Book {
         }
     }
 
-    /// Marks the newest overlay line as cut by a stop or resume, so it is never logged.
-    pub(super) fn cut_live_overlay(&mut self) {
+    /// A stop or resume: every line the book knows may hold words from both sides of it, so
+    /// none is logged again, and the next first read of each view only marks lines seen.
+    pub(super) fn cut_at_capture_change(&mut self) {
         if let Some(live) = &mut self.overlay_live {
             live.is_cut = true;
         }
+        self.cut_rows.extend(self.row_captions.keys().cloned());
+        self.rows_since_change = SinceChange::Changed;
+        self.overlay_since_change = SinceChange::Changed;
+    }
+
+    /// Remembers every overlay line on screen as seen, logging none, and keeps the newest as a
+    /// cut live line.
+    fn see_overlay_unlogged(&mut self, lines: &[Caption], seen_at: Timestamp) {
+        let Some((newest, finals)) = lines.split_last() else {
+            return;
+        };
+        for line in finals {
+            if !self.overlay_logged.contains(line) {
+                self.remember_overlay(line.clone());
+            }
+        }
+        self.overlay_live = Some(LiveOverlay {
+            caption: newest.clone(),
+            first_seen_at: seen_at,
+            is_cut: true,
+        });
     }
 
     pub(super) fn trace_ended(&self) {
@@ -240,10 +293,14 @@ impl Book {
             });
             self.overlay_lines += 1;
         }
+        self.remember_overlay(caption);
+        true
+    }
+
+    fn remember_overlay(&mut self, caption: Caption) {
         self.overlay_logged.push_back(caption);
         if self.overlay_logged.len() > OVERLAY_MEMORY {
             self.overlay_logged.pop_front();
         }
-        true
     }
 }
