@@ -57,7 +57,7 @@ members that use it. `just check-arch` writes this page from `cargo metadata` an
 | `tauri-plugin-single-instance` | 2.5.5 | Apache-2.0 OR MIT | `lifefs-desktop` |
 | `tauri-plugin-updater` | 2.14.1 | Apache-2.0 OR MIT | `lifefs-desktop` |
 | `tauri-specta` | 2.0.0-rc.29 | MIT | `lifefs-desktop` |
-| `tempfile` | 3.27.0 | MIT OR Apache-2.0 | `lifefs-agents`, `lifefs-projector`, `lifefs-settings` |
+| `tempfile` | 3.27.0 | MIT OR Apache-2.0 | `lifefs-agents`, `lifefs-desktop`, `lifefs-projector`, `lifefs-settings` |
 | `thiserror` | 2.0.21 | MIT OR Apache-2.0 | `lifefs-agents`, `lifefs-cli`, `lifefs-core`, `lifefs-desktop`, `lifefs-extraction`, `lifefs-huddle-captions`, `lifefs-import-mc`, `lifefs-meetings`, `lifefs-native-host`, `lifefs-outbox`, `lifefs-projector`, `lifefs-server`, `lifefs-settings`, `lifefs-source-google-calendar`, `lifefs-source-meet`, `lifefs-source-sdk`, `lifefs-source-slack-huddle`, `lifefs-store`, `lifefs-store-import-mc`, `lifefs-telemetry` |
 | `time` | 0.3.55 | MIT OR Apache-2.0 | `lifefs-store`, `lifefs-store-import-mc` |
 | `tokio` | 1.54.1 | MIT | `lifefs-agents`, `lifefs-cli`, `lifefs-desktop`, `lifefs-desktop-macos`, `lifefs-extraction`, `lifefs-import-mc`, `lifefs-live`, `lifefs-meetings`, `lifefs-server`, `lifefs-settings`, `lifefs-source-google-calendar`, `lifefs-store`, `lifefs-store-import-mc` |
