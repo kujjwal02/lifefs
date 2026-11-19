@@ -19,7 +19,7 @@ model {
       }
       runner = module 'Pull runner' {
         technology 'Rust'
-        description 'pull_once loads the state and cursor, skips a connection that needs sign-in or is paused, pulls, writes what the sink holds even after a failure, and stores the next state. The cursor advances only on success.'
+        description 'pull_once loads the state and cursor, skips a connection that needs sign-in or is paused, pulls, writes what the sink holds even after a failure, and records the outcome as an event the store steps over the locked row, so a pause during the pull holds. The cursor advances only on success.'
         summary 'Load, pull, write, step'
       }
     }

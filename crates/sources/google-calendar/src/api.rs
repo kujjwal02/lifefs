@@ -8,7 +8,9 @@ use oauth2::reqwest::{self, StatusCode};
 use serde::Deserialize;
 use url::Url;
 
-const EVENTS_URL: &str = "https://www.googleapis.com/calendar/v3/calendars/primary/events";
+/// Where the events list is read, unless a live run points the source at a local fake.
+pub(crate) const EVENTS_URL: &str =
+    "https://www.googleapis.com/calendar/v3/calendars/primary/events";
 const PAGE_SIZE: &str = "250";
 
 /// The window and page one request asks for.
@@ -47,10 +49,11 @@ struct ApiErrorDetail {
 /// cancelled ones included so a cancellation is stored as a new version.
 pub(crate) async fn events_page(
     http: &reqwest::Client,
+    events_url: &str,
     access_token: &AccessToken,
     request: &EventsRequest<'_>,
 ) -> Result<EventsPage, SourceError> {
-    let mut url = Url::parse(EVENTS_URL).map_err(|error| unreadable(error.to_string()))?;
+    let mut url = Url::parse(events_url).map_err(|error| unreadable(error.to_string()))?;
     {
         let mut query = url.query_pairs_mut();
         query
