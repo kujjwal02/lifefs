@@ -8,11 +8,11 @@ use std::time::Duration;
 
 use jiff::Timestamp;
 use lifefs_core::SourceKind;
-use lifefs_outbox::{ClaimedUpload, Outbox, OutboxError, OutboxId, RejectReason};
+use lifefs_outbox::{ClaimedUpload, Outbox, OutboxError, OutboxId, RowFault};
 use serde::Serialize;
 
 use crate::log;
-use crate::server::{Refusal, ServerClient, UploadOutcome};
+use crate::server::{ServerClient, UploadOutcome};
 use crate::source_switches::SourceSwitches;
 use crate::upload_policy::{RowFailure, row_failure, row_retry_delay, server_check};
 
@@ -232,8 +232,8 @@ async fn upload(
                 sent.push(row.id);
                 continue;
             }
-            Ok(UploadOutcome::Refused(refusal)) => {
-                reject(outbox, row, refusal).await;
+            Ok(UploadOutcome::Refused(fault)) => {
+                reject(outbox, row, fault).await;
                 continue;
             }
             Err(error) => {
@@ -281,16 +281,15 @@ async fn mark_sent(outbox: &Arc<Outbox>, sent: Vec<OutboxId>) {
     }
 }
 
-async fn reject(outbox: &Arc<Outbox>, row: &ClaimedUpload, refusal: Refusal) {
+async fn reject(outbox: &Arc<Outbox>, row: &ClaimedUpload, fault: RowFault) {
     tracing::warn!(
         observation.id = row.id.as_row(),
         source.kind = row.upload.source.to_string(),
-        error.kind = refusal.code(),
+        error.kind = fault.name(),
         "the server refused an outbox row for good"
     );
     let id = row.id;
-    let reason = RejectReason(refusal.code().to_owned());
-    if on_outbox(outbox, move |outbox| outbox.mark_rejected(id, reason))
+    if on_outbox(outbox, move |outbox| outbox.mark_rejected(id, fault))
         .await
         .is_none()
     {

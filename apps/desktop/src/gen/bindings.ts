@@ -105,8 +105,11 @@ export type OutboxStatus = {
 	drain: Drain,
 	/**  Rows waiting for the drainer, deferred rows included. */
 	pending: number,
-	/**  Rows the server refused for good. `requeue_rejected_uploads` sends them again. */
-	rejected: number,
+	/**
+	 *  Rows the server refused for good, by fault. They stay on this Mac and never hold the rows
+	 *  behind them. `requeue_rejected_uploads` sends them again.
+	 */
+	refused: RefusedUpload[],
 	/**  Sessions held behind a row the server keeps failing on, oldest first. */
 	stuck: StuckUpload[],
 };
@@ -124,6 +127,14 @@ export type PauseCause =
  *  server, a wrong `LIFEFS_SERVER_URL`, or another program on the port.
  */
 "not_lifefs";
+
+/**  The rows the server refused for one fault. */
+export type RefusedUpload = {
+	fault: UploadFault,
+	rows: number,
+	/**  UTC, RFC 3339: when the oldest of them was enqueued. */
+	since: string,
+};
 
 /**
  *  How the webview reaches the server. The token is a `DeviceToken`, so `Debug` prints it as
@@ -154,6 +165,9 @@ export type StuckUpload = {
 	/**  UTC, RFC 3339: when its oldest waiting row was enqueued. */
 	waiting_since: string,
 };
+
+/**  Why the server refuses a row for good, in the tray's words. */
+export type UploadFault = "invalid" | "conflict" | "too_large";
 
 /* Tauri Specta runtime */
 type EventEmit<T> = [T] extends [null] ? () => Promise<void> : (payload: T) => Promise<void>;

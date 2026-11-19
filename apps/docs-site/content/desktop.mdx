@@ -85,16 +85,19 @@ A stored or unchanged row is marked sent. The answer decides the rest:
 
 | Answer | Meaning | What happens |
 |---|---|---|
-| 400, 409, 413, 422 | The row is malformed | The row is marked rejected with the reason |
+| 422 with the server's `invalid_params` body, 409, 413 | The row is refused for good | The row is marked rejected with its fault: `invalid`, `conflict` or `too_large` |
 | 401, 403, no token | The device token is wrong | The drainer pauses; every row stays pending |
-| 404 or another 4xx | The address is not a lifefs server, or an older one | The drainer pauses; every row stays pending |
+| 404, 400 or another 4xx, 422 without that body | The address is not a lifefs server, or an older one | The drainer pauses; every row stays pending |
 | 5xx, 408, 429, no answer | Not known yet | The drainer asks `GET /health` |
 
 When `GET /health` fails too, the server is down: the unsent rows go back with no failure counted
 and the drainer backs off from 1 s, doubling to 60 s. When the server is healthy, the failure is the
 row's own: the row waits 1 s, doubling per failure to at most 5 min, with the rest of its session
 behind it, while other sessions drain. The outbox keeps that order. The popover shows "Uploads
-retrying" with the stuck calls, their waiting lines and the oldest line's age. A paused drainer
+retrying" with the stuck calls, their waiting lines and the oldest line's age. A rejected row is not
+in that count: it leaves its session's order at once, so the lines behind it upload and the call
+ends on its own clock. The popover lists the rejected lines by fault with a count, and "Send
+again" queues them. The row stays in the outbox file. A paused drainer
 checks again every 60 s, and at once after Reconnect.
 
 Pause means nothing is recorded. The tray's Pause posts `POST /sources/{source}/pause` to the
@@ -174,8 +177,13 @@ The data dir and the notes folder stay. Delete them by hand to remove every note
 - The notes folder is a path on the Mac. A server on another machine cannot write there.
 - When the server cannot be reached at start, the huddle reader starts without its cursor, and a
   huddle open before the restart gets a new id.
+- A row the server fails on with a 5xx that its body does not call invalid keeps its session
+  waiting with no retry cap. The server's 5xx body never says the row is the cause, so the outbox
+  cannot tell it from an outage. The call ends `idle`, and lines after the rejoin window open a
+  second call. The popover shows the stuck call.
 - A huddle line the outbox refused after the huddle ended is lost if the app quits before the
   outbox takes it.
-- A Meet call that ends while Meet is paused sends no `call_ended`. The paused source stops the
-  call's idle clock, so the server ends it `idle` 5 min after Resume.
+- A Meet call that ends while Meet is paused keeps its `call_ended` in the outbox. The drainer holds
+  every row of a paused source, so the end reaches the server at Resume and the call ends then,
+  not at the time the meeting ended.
 - The device token sits in a file until the hardening phase moves it to the Keychain.

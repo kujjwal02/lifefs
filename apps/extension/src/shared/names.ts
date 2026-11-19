@@ -4,8 +4,11 @@
 
 /** The native messaging host the desktop app registers. */
 export const HOST_NAME = "app.lifefs.host";
-/** The native protocol version sent in `hello`. */
-export const PROTOCOL_VERSION = 1;
+/**
+ * The native protocol version sent in `hello`. It must equal `PROTOCOL_VERSION` in
+ * `crates/native-host/src/message.rs`: the worker refuses a host on another version.
+ */
+export const PROTOCOL_VERSION = 2;
 
 export const TAB_PORT_NAME = "lifefs-meet-tab";
 export const POPUP_PORT_NAME = "lifefs-meet-popup";

@@ -5,4 +5,4 @@ import type { CallStatusState } from "./CallStatusState";
 /**
  * A frame to the extension.
  */
-export type HostMessage = { "type": "pong" } | { "type": "welcome", protocol: number, app_version: string, open_sessions: Array<string>, } | { "type": "ack", session_id: string, seq: number, } | { "type": "rejected", session_id: string, seq: number, reason: string, } | { "type": "appearance", appearance: Appearance, } | { "type": "call_status", session_id: string, state: CallStatusState, } | { "type": "stop_session", session_id: string, request_id: number, };
+export type HostMessage = { "type": "pong" } | { "type": "welcome", protocol: number, app_version: string, open_sessions: Array<string>, } | { "type": "ack", session_id: string, seq: number, } | { "type": "rejected", session_id: string, seq: number, reason: string, } | { "type": "appearance", appearance: Appearance, } | { "type": "call_status", session_id: string, state: CallStatusState, } | { "type": "protocol_mismatch", host_protocol: number, app_version: string, } | { "type": "stop_session", session_id: string, request_id: number, };
