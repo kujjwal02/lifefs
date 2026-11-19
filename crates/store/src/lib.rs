@@ -10,6 +10,7 @@
 mod access;
 pub mod call_audio;
 mod calls;
+mod chats;
 mod clock;
 mod debug_bundle;
 mod error;
@@ -38,6 +39,7 @@ pub use access::{
 pub use calls::{
     CallIntake, CallRecord, CallTransitionRecord, IdleSweep, IntakeOpen, NoteProgress, RecentCall,
 };
+pub use chats::{ChatStep, ChatStepKind, ChatTurnChange};
 pub use debug_bundle::{BundledCall, BundledJob, DebugSnapshot};
 pub use error::{Error, Result};
 pub use extractions::{ExtractionBody, ExtractionRecord, NewExtraction};
