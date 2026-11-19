@@ -48,9 +48,10 @@ host that starts after a closed port sends it again. The worker applies each id 
 repeat without acting, so a repeat never stops a session the user resumed in the popup since. It
 also reads the paused sources the desktop wrote. A pause stops the meeting's content, not the
 call's life (decision 54). While `meet` is paused, the host answers a caption, chat or roster
-line `rejected` with reason `paused` and stores nothing. Every line with no content is stored as
-usual: `call_started`, `call_ended`, `heartbeat`, `health`, `recording_stopped` and
-`recording_resumed`. The server then keeps the paused call open on its heartbeats, and a meeting
+line `rejected` with reason `paused` and stores nothing. Every line with no content is stored:
+`call_started`, `call_ended`, `heartbeat`, `health`, `recording_stopped` and `recording_resumed`.
+While paused, the host stores the line rebuilt from the fields its parser knows, not the tab's raw
+body, so a field a newer extension adds to one of these kinds is dropped and cannot carry content. The server then keeps the paused call open on its heartbeats, and a meeting
 that ends during the pause ends at its real time. `WhilePaused` in `event.rs` is the one place
 that says which kinds pass. The host sends `call_status` `paused` once to each held session, and
 after Resume `recording` to each session it paused. A sent state waits for the worker's
