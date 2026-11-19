@@ -11,6 +11,10 @@ use crate::state::{HuddleId, ReaderState, line_hash};
 pub(crate) struct Emitter {
     state: ReaderState,
     waiting: VecDeque<HuddleLine>,
+    /// A `titled` line the app held back after the tracker counted it as sent, because a pause
+    /// began in between. It goes out first once the app stops withholding it, so the huddle
+    /// keeps its real title.
+    held_title: Option<HuddleLine>,
     /// Set after a restart: lines up to the one with this hash went out in the earlier run.
     resume_after_hash: Option<String>,
 }
@@ -20,6 +24,7 @@ impl Emitter {
         Self {
             state,
             waiting: VecDeque::new(),
+            held_title: None,
             resume_after_hash: None,
         }
     }
@@ -32,6 +37,7 @@ impl Emitter {
         Self {
             state,
             waiting: VecDeque::new(),
+            held_title: None,
             resume_after_hash,
         }
     }
@@ -69,10 +75,27 @@ impl Emitter {
     }
 
     /// Sends every waiting line. Stops at the first refusal and keeps that line for the next
-    /// call. Returns whether the state moved.
+    /// call. Returns whether the state moved. A line the app withholds is dropped before it
+    /// gets a seq, so the numbers stay gapless.
     pub(crate) fn flush(&mut self, outbox: &impl LineOutbox) -> Result<bool, OutboxRefused> {
         let mut has_moved = false;
+        if self
+            .held_title
+            .as_ref()
+            .is_some_and(|title| !outbox.is_withheld(title))
+            && let Some(title) = self.held_title.take()
+        {
+            self.waiting.push_front(title);
+        }
         while let Some(line) = self.waiting.front() {
+            if outbox.is_withheld(line) {
+                if let Some(dropped) = self.waiting.pop_front()
+                    && matches!(dropped, HuddleLine::Titled { .. })
+                {
+                    self.held_title = Some(dropped);
+                }
+                continue;
+            }
             let seq = self.state.last_seq + 1;
             let observed_at = line.seen_at();
             let body = serde_json::to_value(line).map_err(|error| OutboxRefused {

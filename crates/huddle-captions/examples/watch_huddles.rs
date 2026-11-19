@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
+use lifefs_huddle_captions::line::HuddleLine;
 use lifefs_huddle_captions::{
     CHANNEL_SECRET_LEN, Capture, ChannelKeys, LineOutbox, Notice, OutboxRefused, PendingUpload,
     ReaderState, WatchPaths, WatchSettings,
@@ -19,6 +20,10 @@ use lifefs_huddle_captions::{
 struct PrintOutbox;
 
 impl LineOutbox for PrintOutbox {
+    fn is_withheld(&self, _line: &HuddleLine) -> bool {
+        false
+    }
+
     fn enqueue(&self, upload: PendingUpload) -> Result<(), OutboxRefused> {
         println!("LINE {} {}", upload.external_id, upload.body);
         Ok(())

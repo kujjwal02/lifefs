@@ -3,6 +3,8 @@
 use jiff::Timestamp;
 use lifefs_core::SourceKind;
 
+use crate::line::HuddleLine;
+
 /// What `POST /observations` takes for one huddle line.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PendingUpload {
@@ -24,6 +26,11 @@ pub struct OutboxRefused {
 }
 
 pub trait LineOutbox {
+    /// Whether the app keeps `line` on this Mac now, such as a content line while the source is
+    /// paused (decision 54). The reader asks before it gives the line a seq, so a held line
+    /// leaves no gap in the huddle's numbers.
+    fn is_withheld(&self, line: &HuddleLine) -> bool;
+
     /// Commits the line before it returns, so the reader advances its seq only after `Ok`.
     ///
     /// # Errors
