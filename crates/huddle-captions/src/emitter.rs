@@ -106,8 +106,8 @@ impl Emitter {
             }
             self.state.last_seq = seq;
             // Only a line Slack shows again can mark where a resumed run picks up.
-            if is_shown_again(&line) {
-                self.state.last_line_hash = line_hash(&line);
+            if let Some(hash) = line_hash(&line) {
+                self.state.last_line_hash = hash;
             }
             self.state.last_seen_at = self.state.last_seen_at.max(observed_at);
             has_moved = true;
@@ -162,12 +162,12 @@ enum ResumeOutcome {
 fn drop_through_hash(lines: Vec<HuddleLine>, hash: &str) -> ResumeOutcome {
     let matched = lines
         .iter()
-        .rposition(|line| is_shown_again(line) && line_hash(line) == hash);
+        .rposition(|line| line_hash(line).as_deref() == Some(hash));
     if let Some(index) = matched {
         let rest = lines
             .into_iter()
             .enumerate()
-            .filter(|(position, line)| *position > index || !is_shown_again(line))
+            .filter(|(position, line)| *position > index || line_hash(line).is_none())
             .map(|(_, line)| line)
             .collect();
         return ResumeOutcome::Matched(rest);
@@ -178,26 +178,5 @@ fn drop_through_hash(lines: Vec<HuddleLine>, hash: &str) -> ResumeOutcome {
     ResumeOutcome::Unmatched {
         lines,
         has_captions,
-    }
-}
-
-/// Whether Slack shows this line again after a restart, so a resumed run reads it a second time.
-/// Every other line is made by the run that sends it.
-fn is_shown_again(line: &HuddleLine) -> bool {
-    match line {
-        HuddleLine::Row { .. }
-        | HuddleLine::Overlay { .. }
-        | HuddleLine::Tile { .. }
-        | HuddleLine::TileGone { .. } => true,
-        HuddleLine::Started { .. }
-        | HuddleLine::Titled { .. }
-        | HuddleLine::Health { .. }
-        | HuddleLine::Language { .. }
-        | HuddleLine::LayoutProfile { .. }
-        | HuddleLine::CaptionsTabPressed { .. }
-        | HuddleLine::RecordingStopped { .. }
-        | HuddleLine::RecordingResumed { .. }
-        | HuddleLine::Heartbeat { .. }
-        | HuddleLine::Ended { .. } => false,
     }
 }

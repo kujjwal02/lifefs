@@ -65,20 +65,42 @@ impl ReaderState {
     }
 }
 
-/// The hash of a line's content, without `seen_at`: the same row text read again hashes the same.
+/// The hash of a line Slack shows again after a restart, so a resumed run can tell it was sent:
+/// a row's id and text, an overlay line's speaker and text, a tile. Read flags such as `backlog`
+/// and `seen_at` are left out, because a resumed run reads the same row with other flags. `None`
+/// for a line the run makes itself, which Slack never shows again.
 #[must_use]
-pub fn line_hash(line: &HuddleLine) -> String {
-    let mut content = serde_json::to_value(line).unwrap_or(serde_json::Value::Null);
-    if let Some(fields) = content.as_object_mut() {
-        fields.remove("seen_at");
-    }
-    let digest = Sha256::digest(content.to_string().as_bytes());
+pub fn line_hash(line: &HuddleLine) -> Option<String> {
+    let identity = match line {
+        HuddleLine::Row { row, text, .. } => serde_json::json!(["row", row, text]),
+        HuddleLine::Overlay { speaker, text, .. } => serde_json::json!(["overlay", speaker, text]),
+        HuddleLine::Tile {
+            slack_user_id,
+            name,
+            is_self,
+            ..
+        } => serde_json::json!(["tile", slack_user_id, name, is_self]),
+        HuddleLine::TileGone { slack_user_id, .. } => {
+            serde_json::json!(["tile_gone", slack_user_id])
+        }
+        HuddleLine::Started { .. }
+        | HuddleLine::Titled { .. }
+        | HuddleLine::Health { .. }
+        | HuddleLine::Language { .. }
+        | HuddleLine::LayoutProfile { .. }
+        | HuddleLine::CaptionsTabPressed { .. }
+        | HuddleLine::RecordingStopped { .. }
+        | HuddleLine::RecordingResumed { .. }
+        | HuddleLine::Heartbeat { .. }
+        | HuddleLine::Ended { .. } => return None,
+    };
+    let digest = Sha256::digest(identity.to_string().as_bytes());
     let prefix = digest
         .as_slice()
         .first_chunk::<8>()
         .copied()
         .unwrap_or_default();
-    format!("{:016x}", u64::from_be_bytes(prefix))
+    Some(format!("{:016x}", u64::from_be_bytes(prefix)))
 }
 
 /// The secret that keys `channel_key`: random bytes made once per install and kept on the Mac.
