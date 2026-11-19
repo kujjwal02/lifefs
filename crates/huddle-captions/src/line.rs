@@ -129,8 +129,8 @@ pub enum HuddleLine {
 
 impl HuddleLine {
     /// Whether the line carries the huddle's content: caption text, a participant's name or a title
-    /// that names people. A
-    /// stop or a pause sends no such line; every other line still goes out.
+    /// that names people, including a `started` line that still has its names. A stop or a pause
+    /// sends no such line; every other line still goes out.
     #[must_use]
     pub const fn is_content(&self) -> bool {
         match self {
@@ -139,8 +139,17 @@ impl HuddleLine {
             | HuddleLine::Tile { .. }
             | HuddleLine::TileGone { .. }
             | HuddleLine::Titled { .. } => true,
-            HuddleLine::Started { .. }
-            | HuddleLine::Health { .. }
+            HuddleLine::Started {
+                window_title,
+                channel,
+                workspace,
+                ..
+            } => {
+                window_title.is_some()
+                    || matches!(channel, Channel::Named(_))
+                    || workspace.is_some()
+            }
+            HuddleLine::Health { .. }
             | HuddleLine::Language { .. }
             | HuddleLine::LayoutProfile { .. }
             | HuddleLine::CaptionsTabPressed { .. }
@@ -148,6 +157,56 @@ impl HuddleLine {
             | HuddleLine::RecordingResumed { .. }
             | HuddleLine::Heartbeat { .. }
             | HuddleLine::Ended { .. } => false,
+        }
+    }
+
+    /// Splits a `started` line that carries names into the same line without them and the
+    /// `titled` line that holds them for the resume. Another line comes back as it is.
+    #[must_use]
+    pub fn split_names(self) -> (Self, Option<Self>) {
+        match self {
+            HuddleLine::Started {
+                schema,
+                seen_at,
+                slack_version,
+                layout_profile,
+                window_title,
+                channel,
+                workspace,
+            } => {
+                let titled = match (window_title, &channel) {
+                    (Some(window_title), Channel::Named(channel)) => Some(HuddleLine::Titled {
+                        seen_at,
+                        window_title,
+                        channel: channel.clone(),
+                        workspace,
+                    }),
+                    _ => None,
+                };
+                let bare = HuddleLine::Started {
+                    schema,
+                    seen_at,
+                    slack_version,
+                    layout_profile,
+                    window_title: None,
+                    channel: Channel::Withheld,
+                    workspace: None,
+                };
+                (bare, titled)
+            }
+            other @ (HuddleLine::Health { .. }
+            | HuddleLine::Titled { .. }
+            | HuddleLine::Tile { .. }
+            | HuddleLine::TileGone { .. }
+            | HuddleLine::Language { .. }
+            | HuddleLine::Row { .. }
+            | HuddleLine::Overlay { .. }
+            | HuddleLine::LayoutProfile { .. }
+            | HuddleLine::CaptionsTabPressed { .. }
+            | HuddleLine::RecordingStopped { .. }
+            | HuddleLine::RecordingResumed { .. }
+            | HuddleLine::Heartbeat { .. }
+            | HuddleLine::Ended { .. }) => (other, None),
         }
     }
 
