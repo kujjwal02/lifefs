@@ -41,6 +41,12 @@ export function meetingTitle(code: string): string {
   return fromDocument;
 }
 
+/** The meeting's title as the page shows it now, else the one read when the call began: Meet can
+ * set its title after the call controls show. */
+export function liveTitle(session: StoredSession): string {
+  return meetingTitle(session.meeting_code) || session.title;
+}
+
 function readStored(): StoredSession | undefined {
   try {
     const parsed = storedSessionSchema.safeParse(

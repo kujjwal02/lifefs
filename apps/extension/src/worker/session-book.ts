@@ -18,7 +18,7 @@ export type Recording =
  * Whether the app holds this session's title. The host drops the title of a call that starts
  * while Meet is paused, so every session owes it until the app acks a `titled` event.
  */
-export type TitleDelivery = "owed" | "delivered";
+export type TitleDelivery = "owed" | "refused" | "delivered";
 
 /** The tab of a session whose page went away. "lost" after a browser restart or crash. */
 export type AwayTab =

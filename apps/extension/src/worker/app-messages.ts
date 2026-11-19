@@ -1,7 +1,7 @@
 // What the worker does with each message from the desktop app.
 import { z } from "zod";
 import type { ExtensionMessage } from "../gen/ExtensionMessage";
-import type { AppMessage } from "../shared/native-messages";
+import { type AppMessage, type RejectionCause, rejectionCause } from "../shared/native-messages";
 import { APPEARANCE_KEY, DEBUG_MODE_KEY } from "../shared/worker-state";
 import { noteError } from "./error-log";
 import { apply } from "./session-runner";
@@ -18,17 +18,28 @@ async function resendUnacked(context: WorkerContext): Promise<void> {
   for (const message of await unacked()) context.native.send(message);
 }
 
+/** The host's answer to one event. */
+type Verdict = "acked" | RejectionCause;
+
+// A title refused as invalid would be refused again, so only a pause refusal asks for a resend.
+function titleVerdictOf(verdict: Verdict): "acked" | "refused" | undefined {
+  switch (verdict) {
+    case "acked":
+      return "acked";
+    case "paused":
+      return "refused";
+    case "invalid":
+      return undefined;
+  }
+}
+
 // seq counts one session's events, so an ack names the event by (session_id, seq).
-async function onAck(
-  context: WorkerContext,
-  sessionId: string,
-  seq: number,
-  verdict: "acked" | "rejected",
-) {
+async function onAck(context: WorkerContext, sessionId: string, seq: number, verdict: Verdict) {
   const acked = await removeAcked(sessionId, seq);
   await context.native.noteAck();
-  if (verdict === "acked" && acked?.event.kind === "titled") {
-    await apply(context, { kind: "title_delivered", sessionId });
+  const titleVerdict = titleVerdictOf(verdict);
+  if (acked?.event.kind === "titled" && titleVerdict !== undefined) {
+    await apply(context, { kind: "title_delivered", sessionId, verdict: titleVerdict });
   }
   // Only a call_ended ack can make the worker idle, so only it pays for the full check.
   if (acked?.event.kind !== "call_ended") return;
@@ -93,7 +104,9 @@ export function onAppMessage(context: WorkerContext, message: AppMessage): void 
         seq: message.seq,
         session_id: message.session_id,
       });
-      serially(() => onAck(context, message.session_id, message.seq, "rejected"));
+      serially(() =>
+        onAck(context, message.session_id, message.seq, rejectionCause(message.reason)),
+      );
       return;
     case "settings":
       void chrome.storage.local.set({ [SETTINGS_KEY]: message.settings });
