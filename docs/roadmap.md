@@ -163,6 +163,10 @@ this week" with cited lines.
 Write the tests deferred from phases 0 to 4, using the test notes in both port specs and the
 plan in [engineering-standards.md](engineering-standards.md). Add the telemetry canary check.
 
+| Work | From | Slots |
+|---|---|---|
+| Batch upload API: the outbox drainer sends many lines per request and the server stores them in one transaction, so a server far from its database or a long backlog drains in seconds | phase 2 live test (one line per request took 1.8 s over a 200 ms database link) | 2 |
+
 ### Later ports
 
 | Work | From |
@@ -195,7 +199,8 @@ Not ported: the Wispr Flow provider (mc F17, against Wispr's terms) and mrec's p
 
 ## Development machines
 
-- Mac (M2, 8 cores, 16 GB): desktop app, capture, extension, Swift and Tauri work.
-- `afk-agents` (Ubuntu 26.04, x86_64, 8 cores, 22 GB, docker, cargo, bun): Postgres, the server,
+- Mac (M2, 8 cores, 16 GB): desktop app, capture, extension, Swift and Tauri work, and the live
+  server with its Postgres (`brew services` `postgresql@17`, database `lifefs_live`).
+- `afk-agents` (Ubuntu 26.04, x86_64, 8 cores, 22 GB, docker, cargo, bun): test Postgres, the server,
   parsers, pipelines, the React UI, telemetry backend. Rsync source in; never rsync `target/`.
   It cannot build the macOS capture crates.

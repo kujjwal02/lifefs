@@ -200,3 +200,20 @@ Use the `codebase-design` skill vocabulary: module, interface, depth, adapter, l
 - Special cases are findings: an `if` for one value, a parameter for one caller, a swallowed
   error, a sleep. Each one points at a requirement the module does not model yet.
 - `just arch-check` prints the crate import graph. Review reads it for new edges.
+
+## 18. Fix the cause, not the symptom
+
+A fix may take more code now. It must leave the modules as deep and separate as before.
+
+- Fix the bug in the module that owns the cause, through that module's interface. A change in a
+  caller that hides the cause is a hack.
+- These are High: a retry, sleep, timeout or limit raised with no stated cause; an `if` for one
+  value or one caller; a flag that skips a check; a copy of logic in a second module; a debug-only
+  path the real path then relies on; a test seam that widens a public interface.
+- The commit message of a bug fix states the root cause: what broke, why, and why the fix sits in
+  that module.
+- When the proper fix is larger, do the larger fix. When it must wait, record a decision or a
+  roadmap item and leave the failure visible. Never cover it.
+- A fix does not widen an interface for one caller, add a link between modules or move logic out
+  of the module that owns it. When the right fix needs a new interface, design it first with the
+  `codebase-design` skill.

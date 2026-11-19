@@ -1,6 +1,6 @@
 ---
 name: lifefs-review
-description: Review a lifefs change against the project review guidelines (explicit state, module boundaries, append-only data, strong types, file size, architecture model, design). Use when asked to review a diff, branch, PR or commit in lifefs, before merging, or after finishing a feature.
+description: Review a lifefs change against the project review guidelines (explicit state, module boundaries, root-cause fixes over hacks, append-only data, strong types, file size, architecture model, design). Use when asked to review a diff, branch, PR or commit in lifefs, before merging, or after finishing a feature.
 ---
 
 # lifefs review
@@ -22,7 +22,9 @@ description: Review a lifefs change against the project review guidelines (expli
 6. Check the per-feature rule: model elements, a flow view, a concept page.
 7. For module design, load the `codebase-design` skill and apply the deletion test to every new
    module and trait in the diff.
-8. Check `docs/production-readiness.md` for the feature: first run, settings instead of hard-coded
+8. For a bug fix, check section 18: find the root cause in the commit message, then confirm the
+   fix sits in the module that owns it. Treat any quick fix or hack as High, even when it works.
+9. Check `docs/production-readiness.md` for the feature: first run, settings instead of hard-coded
    values, scopes, export, uninstall, user-facing errors.
 
 ## What to hunt first
@@ -40,6 +42,9 @@ description: Review a lifefs change against the project review guidelines (expli
   fails cleanly", recommend deleting it and adding a known limit.
 - Rare edge cases that fail without a clear error, or lose or corrupt data. These are never
   acceptable as known limits.
+- Quick fixes (section 18): a retry, sleep, raised limit or timeout with no stated cause, a
+  special case for one value or caller, a copy of logic, a debug-only path, a fix in the caller
+  instead of the module that owns the cause. Name the module that should change and how.
 - Hand-written code for a job a maintained library does, with no stated reason (section 16).
   Search crates.io or npm before accepting it, and name the library in the finding.
 - Shallow modules, pass-throughs and new cross-links between modules at the same level

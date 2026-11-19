@@ -34,7 +34,9 @@ Rust server with Postgres, Tauri desktop app with tray, Chrome extension, iOS la
   concept page in the change that builds it. Plans stay in `docs/` and are not published.
 - No automated tests until the hardening phase. `just check`, live runs and review are the gate.
 - Every feature's handoff lists live-test steps and the evidence to expect.
-- Run the `lifefs-review` skill before calling a feature done.
+- Run the `lifefs-review` skill before calling a feature done, and again after its bug fixes.
+- Fix the root cause in the module that owns it. No quick fixes or hacks, even when a hack is
+  faster.
 - UI work uses the impeccable skill. Run `/impeccable audit` on changed screens.
 - Stored times are UTC. Times shown to the user are IST.
 - No secrets, tokens, client data or call media in commits.
@@ -51,8 +53,9 @@ Rust server with Postgres, Tauri desktop app with tray, Chrome extension, iOS la
 
 ## Machines
 
-- Mac: desktop app, capture, extension.
-- `ssh afk-agents` (Ubuntu, x86_64, 8 cores, 22 GB, docker): Postgres, the server on Linux,
+- Mac: desktop app, capture, extension, and the live server with its Postgres
+  (`postgresql@17` from Homebrew, database `lifefs_live` on 127.0.0.1:5432).
+- `ssh afk-agents` (Ubuntu, x86_64, 8 cores, 22 GB, docker): test Postgres, the server on Linux,
   integration runs, long builds. It cannot build macOS capture crates.
   `just sync-remote` copies the source to `~/lifefs-sync` on the VM. `~/lifefs` there is the old
   prototype repo; leave it untouched.
