@@ -21,7 +21,7 @@ use std::path::PathBuf;
 
 use lifefs_core::{InputRevision, JobKind, JobState, MeetingId, PipelineVersion};
 use lifefs_settings::Settings;
-use lifefs_store::{Store, TranscriptVerdict, WhenDone};
+use lifefs_store::{Advance, Store, TranscriptVerdict, WhenDone};
 
 pub use extract::ExtractionUse;
 pub use fault::StepFault;
@@ -135,20 +135,8 @@ impl MeetingPipeline {
                     .await?;
             }
             JobKind::Extract => {
-                let extracted =
-                    extract::run(&self.store, meeting, revision, &step_settings.settings).await;
-                match extracted {
-                    // A newer summary must reach a note that an earlier failure already wrote.
-                    Ok(_extraction_use) => {
-                        self.advance(meeting, JobKind::RenderNote, revision, WhenDone::Rerun)
-                            .await?;
-                    }
-                    Err(fault) => {
-                        self.advance(meeting, JobKind::RenderNote, revision, WhenDone::Leave)
-                            .await?;
-                        return Err(fault);
-                    }
-                }
+                self.run_extract(meeting, revision, &step_settings.settings)
+                    .await?;
             }
             JobKind::RenderNote => {
                 render::run(
@@ -163,6 +151,33 @@ impl MeetingPipeline {
             }
         }
         Ok(StepOutcome::Done)
+    }
+
+    async fn run_extract(
+        &self,
+        meeting: MeetingId,
+        revision: InputRevision,
+        settings: &Settings,
+    ) -> Result<(), StepFault> {
+        match extract::run(&self.store, meeting, revision, settings).await {
+            // A newer summary must reach a note that an earlier failure already wrote.
+            Ok(_extraction_use) => {
+                self.advance(meeting, JobKind::RenderNote, revision, WhenDone::Rerun)
+                    .await
+            }
+            Err(fault) => {
+                // The extraction fault picks the retry schedule, so a store fault here is
+                // only logged: `repair_chains` queues the render later.
+                if self
+                    .advance(meeting, JobKind::RenderNote, revision, WhenDone::Leave)
+                    .await
+                    .is_err()
+                {
+                    tracing::warn!(error.kind = "store_failed", "partial render not queued");
+                }
+                Err(fault)
+            }
+        }
     }
 
     /// Queues the next step of every chain a crash broke between a step's success and the next
@@ -191,10 +206,14 @@ impl MeetingPipeline {
         let mut moved = 0;
         for (step, states, next) in links {
             for (meeting, revision) in self.store.broken_chains(step, states, next, limit).await? {
-                self.store
+                let advance = self
+                    .store
                     .advance(meeting, next, revision, WhenDone::Leave)
                     .await?;
-                moved += 1;
+                // A cancelled or superseded chain did not move; counting it would hide real ones.
+                if advance == Advance::Queued {
+                    moved += 1;
+                }
             }
         }
         Ok(moved)

@@ -29,6 +29,9 @@ pub enum ReprocessError {
          reprocess again"
     )]
     JobsPending(u64),
+    /// A call ended while the model ran, so the notes belong to an older input revision.
+    #[error("the meeting's input changed during reprocess; run reprocess again")]
+    InputChanged,
     #[error(transparent)]
     Store(#[from] lifefs_store::Error),
     #[error("{0}")]
@@ -49,7 +52,8 @@ impl MeetingPipeline {
     /// partial note, as the job would (decision 18).
     ///
     /// # Errors
-    /// [`ReprocessError::JobsPending`] while a job of the meeting may run, and
+    /// [`ReprocessError::JobsPending`] while a job of the meeting may run,
+    /// [`ReprocessError::InputChanged`] when a call ended during the model run, and
     /// [`ReprocessError::Step`] when the transcript is missing or the render fails.
     pub async fn reprocess(
         &self,
@@ -63,6 +67,16 @@ impl MeetingPipeline {
         let revision = self.store.current_revision(meeting).await?;
         let extraction =
             extract::run(&self.store, meeting, revision, &step_settings.settings).await;
+        // The row lock keeps a call end from queueing a worker render while this one writes. The
+        // model call above runs outside it, so a long extraction never blocks intake.
+        let mut hold = self.store.hold_meeting(meeting).await?;
+        let pending_count = hold.pending_job_count(meeting).await?;
+        if pending_count > 0 {
+            return Err(ReprocessError::JobsPending(pending_count));
+        }
+        if hold.revision() != revision {
+            return Err(ReprocessError::InputChanged);
+        }
         let report = render::run(
             &self.store,
             &self.pipeline_version,
@@ -72,7 +86,9 @@ impl MeetingPipeline {
             &NoJobLease,
         )
         .await
-        .map_err(ReprocessError::Step)?;
+        .map_err(ReprocessError::Step);
+        hold.release().await?;
+        let report = report?;
         Ok(ReprocessReport {
             revision,
             extraction,

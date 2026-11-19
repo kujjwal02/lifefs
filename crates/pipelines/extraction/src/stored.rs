@@ -78,9 +78,33 @@ pub async fn latest(
     store: &Store,
     meeting: MeetingId,
 ) -> Result<Option<StoredExtraction>, StoredExtractionError> {
-    let Some(record) = store.latest_extraction(meeting).await? else {
-        return Ok(None);
-    };
+    store
+        .latest_extraction(meeting)
+        .await?
+        .map(stored_extraction)
+        .transpose()
+}
+
+/// The newest complete extraction of `meeting` made from a transcript with `transcript_sha256`.
+/// A failed or empty run after it does not hide it.
+///
+/// # Errors
+/// As [`latest`].
+pub async fn latest_complete(
+    store: &Store,
+    meeting: MeetingId,
+    transcript_sha256: &[u8],
+) -> Result<Option<StoredExtraction>, StoredExtractionError> {
+    store
+        .latest_complete_extraction(meeting, transcript_sha256)
+        .await?
+        .map(stored_extraction)
+        .transpose()
+}
+
+fn stored_extraction(
+    record: lifefs_store::ExtractionRecord,
+) -> Result<StoredExtraction, StoredExtractionError> {
     let outcome = match record.body {
         ExtractionBody::Complete(document) => StoredOutcome::Complete(
             serde_json::from_value(document)
@@ -89,7 +113,7 @@ pub async fn latest(
         ExtractionBody::Partial { failure_code } => StoredOutcome::Partial { failure_code },
         ExtractionBody::Empty => StoredOutcome::Empty,
     };
-    Ok(Some(StoredExtraction {
+    Ok(StoredExtraction {
         id: record.id,
         input_revision: record.input_revision,
         prompt_version: record.prompt_version,
@@ -98,5 +122,5 @@ pub async fn latest(
         repair_turns: record.repair_turns,
         recorded_at: record.recorded_at,
         outcome,
-    }))
+    })
 }

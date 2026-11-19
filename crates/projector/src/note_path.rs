@@ -1,5 +1,6 @@
 //! Chooses a new meeting's note path: `YYYY/MM/yyyy-mm-dd-hhmm-<title>.md` under the notes folder.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use jiff::Zoned;
@@ -14,12 +15,14 @@ const MAX_SLUG_CHARS: usize = 60;
 
 /// The first path with no file, in order: the plain name, then the same with the meeting id, which
 /// is unique to the meeting. A path is skipped when a file is there, so a note lifefs does not own
-/// is never overwritten.
+/// is never overwritten. A path in `held_paths` is skipped too: another meeting's stored note
+/// owns it, whether or not its file still exists.
 pub(crate) fn choose(
     notes_folder: &Path,
     meeting_id: MeetingId,
     started_at: &Zoned,
     title: &str,
+    held_paths: &BTreeSet<PathBuf>,
 ) -> Result<PathBuf, ProjectorError> {
     let month_folder = notes_folder
         .join(started_at.strftime("%Y").to_string())
@@ -32,7 +35,7 @@ pub(crate) fn choose(
     ];
     for file_name in &file_names {
         let note_path = month_folder.join(file_name);
-        if !note_path.exists() {
+        if !note_path.exists() && !held_paths.contains(&note_path) {
             return Ok(note_path);
         }
     }

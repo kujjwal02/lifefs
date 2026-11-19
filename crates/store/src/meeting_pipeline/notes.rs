@@ -130,6 +130,25 @@ impl Store {
         .transpose()
     }
 
+    /// The note paths under `folder` that meetings other than `meeting` hold.
+    ///
+    /// # Errors
+    /// [`Error::Database`].
+    pub async fn note_paths_held_by_others(
+        &self,
+        meeting: MeetingId,
+        folder: &str,
+    ) -> Result<Vec<String>> {
+        Ok(sqlx::query_scalar!(
+            "SELECT note_path FROM note_projections
+             WHERE meeting_id <> $1 AND starts_with(note_path, $2)",
+            meeting.as_uuid(),
+            folder,
+        )
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
     /// Records the hash of a note about to be written, before the write, so a crash between
     /// the write and [`Store::record_note_write`] still leaves the note recognised as lifefs's.
     ///

@@ -6,6 +6,7 @@
 //! The store still does not know the step order (decision 33): the caller names the next step.
 
 mod chain;
+mod guard;
 mod notes;
 mod records;
 
@@ -19,6 +20,7 @@ use crate::{Error, Result, Store};
 pub(crate) use chain::submit_input_in;
 use chain::{Queue, lock_meeting, queue_on, submit};
 
+pub use guard::MeetingHold;
 pub use notes::{NewNoteWrite, NoteState, NoteStatus, NoteWriteOutcome, StoredNoteProjection};
 pub use records::{
     CalendarMatchRecord, NewTranscript, NoMatchReason, StoredTranscript, TranscriptVerdict,
@@ -203,7 +205,8 @@ impl Store {
 
     /// Meetings whose `step` job ended in one of `step_states` on the current revision while
     /// `next` is missing or on an older revision: a chain a crash broke between the two writes.
-    /// A too-short transcript has no next step and is skipped. At most `limit`.
+    /// A too-short transcript has no next step and a cancelled next job stays cancelled; both are
+    /// skipped. At most `limit`.
     ///
     /// # Errors
     /// [`Error::Database`].
@@ -222,7 +225,9 @@ impl Store {
                 AND done.kind = $1 AND done.state = ANY($2)
                 AND done.input_revision = meetings.input_revision
                LEFT JOIN jobs AS next ON next.meeting_id = meetings.id AND next.kind = $3
-               WHERE (next.id IS NULL OR next.input_revision < meetings.input_revision)
+               WHERE (next.id IS NULL
+                      OR (next.input_revision < meetings.input_revision
+                          AND next.state <> 'cancelled'))
                  AND NOT EXISTS (
                    SELECT 1 FROM meeting_transcripts AS transcript
                    WHERE transcript.meeting_id = meetings.id

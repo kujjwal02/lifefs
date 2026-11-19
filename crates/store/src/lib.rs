@@ -38,9 +38,9 @@ pub use extractions::{ExtractionBody, ExtractionRecord, NewExtraction};
 pub use jobs::{ControlEvent, JobChange, JobFilter, JobLease, JobSummary, JobTransition};
 pub use journey::{JobJourney, Journey, JourneySubject, MeetingRecord, SourceObservations};
 pub use meeting_pipeline::{
-    Advance, CalendarMatchRecord, InputObservation, NewNoteWrite, NewTranscript, NoMatchReason,
-    NoteState, NoteStatus, NoteWriteOutcome, Resubmit, StoredNoteProjection, StoredTranscript,
-    Submission, TranscriptVerdict, WhenDone,
+    Advance, CalendarMatchRecord, InputObservation, MeetingHold, NewNoteWrite, NewTranscript,
+    NoMatchReason, NoteState, NoteStatus, NoteWriteOutcome, Resubmit, StoredNoteProjection,
+    StoredTranscript, Submission, TranscriptVerdict, WhenDone,
 };
 pub use meetings::NewMeeting;
 pub use observations::{NewObservation, ObservationWrite};

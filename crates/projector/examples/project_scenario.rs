@@ -247,6 +247,7 @@ fn write(scenario: &Path, folder: &Path, state_path: &Path, policy: EditPolicy) 
         note_path: state.note_path.clone(),
         known_note_sha256s: state.known_note_sha256s.clone(),
         section_sha256s: state.section_sha256s.clone(),
+        paths_held_by_other_notes: std::collections::BTreeSet::new(),
     };
     let projection = project_note(
         folder,
