@@ -24,7 +24,7 @@ use std::path::PathBuf;
 
 pub use line::HuddleHealth;
 pub use outbox::{LineOutbox, OutboxRefused, PendingUpload};
-pub use state::{HuddleId, ReaderState};
+pub use state::{HuddleId, ReaderState, channel_key};
 
 /// Read before each huddle step, so a settings change applies without a restart.
 #[derive(Debug, Clone)]
@@ -112,7 +112,6 @@ pub enum Notice {
     /// is sent or waiting for the outbox.
     HuddleEnded {
         huddle_id: HuddleId,
-        channel: String,
     },
     /// The outbox refused a line. The reader keeps it and tries again. Reported once until the
     /// outbox takes a line.

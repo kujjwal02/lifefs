@@ -70,7 +70,7 @@ pub fn parse<B: AsRef<[u8]>>(bodies: &[B]) -> Result<Transcript, ParseError> {
         schema,
         seen_at: started_at,
         slack_version,
-        mut layout_profile,
+        layout_profile,
         channel,
         workspace,
         ..
@@ -94,10 +94,10 @@ pub fn parse<B: AsRef<[u8]>>(bodies: &[B]) -> Result<Transcript, ParseError> {
         worst_health,
         language,
         later_layout_profile,
+        later_channel,
     } = collect(&lines);
-    if let Some(later) = later_layout_profile {
-        layout_profile = later;
-    }
+    let channel = later_channel.unwrap_or(channel);
+    let layout_profile = later_layout_profile.unwrap_or(layout_profile);
     let rows = merge_overlays(rows, overlays);
     let segments = segments(rows, started_at, ended_at);
 
@@ -136,10 +136,15 @@ pub fn is_dm(channel: &str) -> bool {
     channel.contains(char::is_whitespace)
 }
 
+/// The call's title when the huddle never recorded, so no line named its channel.
+pub const UNNAMED_HUDDLE_TITLE: &str = "Slack huddle";
+
 /// "Huddle in #team-review" for a channel, "Huddle with <names>" for a DM.
 #[must_use]
 fn huddle_title(channel: &str) -> String {
-    if is_dm(channel) {
+    if channel.is_empty() {
+        UNNAMED_HUDDLE_TITLE.to_owned()
+    } else if is_dm(channel) {
         format!("Huddle with {channel}")
     } else {
         format!("Huddle in #{channel}")

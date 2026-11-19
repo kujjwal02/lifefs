@@ -14,7 +14,7 @@ impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
     /// means the earlier huddle is over.
     pub(super) fn take_resume(&mut self, channel: &str) -> Option<Emitter> {
         let pending = self.resume.take()?;
-        if pending.state.channel == channel {
+        if pending.state.channel_key == crate::state::channel_key(channel) {
             return Some(Emitter::resumed(pending.state));
         }
         self.resume = Some(pending);
@@ -28,10 +28,9 @@ impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
             return;
         };
         let ended_at = pending.state.last_seen_at;
-        let channel = pending.state.channel.clone();
         let mut emitter = Emitter::new(pending.state);
         emitter.push(vec![HuddleLine::Ended { seen_at: ended_at }]);
-        self.finish_emitter(emitter, channel);
+        self.finish_emitter(emitter);
     }
 
     pub(super) fn send_lines(&mut self) {
@@ -90,16 +89,15 @@ impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
         let Huddle {
             tracker,
             mut emitter,
-            channel,
             ..
         } = huddle;
         emitter.push(tracker.end(ended_at));
-        self.finish_emitter(emitter, channel);
+        self.finish_emitter(emitter);
     }
 
     /// Sends an ended huddle's last lines, keeps them for retry when the outbox refuses, and
     /// tells the app the huddle is over.
-    fn finish_emitter(&mut self, mut emitter: Emitter, channel: String) {
+    fn finish_emitter(&mut self, mut emitter: Emitter) {
         Self::flush(
             &mut emitter,
             &self.outbox,
@@ -110,6 +108,6 @@ impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
         if emitter.has_waiting() {
             self.draining.push(emitter);
         }
-        (self.notify)(Notice::HuddleEnded { huddle_id, channel });
+        (self.notify)(Notice::HuddleEnded { huddle_id });
     }
 }

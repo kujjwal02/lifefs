@@ -11,7 +11,10 @@ pub const SCHEMA: u32 = 1;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "event", rename_all = "snake_case")]
 pub enum HuddleLine {
-    /// The first line. `channel` is a channel name, or the other people's names in a DM.
+    /// The first line. `channel` is a channel name, or the other people's names in a DM. Both
+    /// it and `window_title` are empty when the huddle starts while capture is stopped or
+    /// paused, since a title that names people is content (decision 54); `titled` follows at
+    /// the resume.
     Started {
         schema: u32,
         seen_at: Timestamp,
@@ -25,6 +28,13 @@ pub enum HuddleLine {
         seen_at: Timestamp,
         state: HuddleHealth,
         reason: String,
+    },
+    /// The huddle's real title, sent when capture is recording for the first time in a huddle
+    /// whose `started` line carried none.
+    Titled {
+        seen_at: Timestamp,
+        window_title: String,
+        channel: String,
     },
     /// A participant tile appeared.
     Tile {
@@ -89,7 +99,8 @@ pub enum HuddleLine {
 }
 
 impl HuddleLine {
-    /// Whether the line carries the huddle's content: caption text or a participant's name. A
+    /// Whether the line carries the huddle's content: caption text, a participant's name or a title
+    /// that names people. A
     /// stop or a pause sends no such line; every other line still goes out.
     #[must_use]
     pub const fn is_content(&self) -> bool {
@@ -97,7 +108,8 @@ impl HuddleLine {
             HuddleLine::Row { .. }
             | HuddleLine::Overlay { .. }
             | HuddleLine::Tile { .. }
-            | HuddleLine::TileGone { .. } => true,
+            | HuddleLine::TileGone { .. }
+            | HuddleLine::Titled { .. } => true,
             HuddleLine::Started { .. }
             | HuddleLine::Health { .. }
             | HuddleLine::Language { .. }
@@ -115,6 +127,7 @@ impl HuddleLine {
         match self {
             HuddleLine::Started { seen_at, .. }
             | HuddleLine::Health { seen_at, .. }
+            | HuddleLine::Titled { seen_at, .. }
             | HuddleLine::Tile { seen_at, .. }
             | HuddleLine::TileGone { seen_at, .. }
             | HuddleLine::Language { seen_at, .. }
