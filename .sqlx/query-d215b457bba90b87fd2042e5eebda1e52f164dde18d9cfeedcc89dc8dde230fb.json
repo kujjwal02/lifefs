@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT note_path, known_note_sha256s, section_sha256s FROM note_projections\n             WHERE meeting_id = $1",
+  "query": "SELECT note_path, note_path_title_source, known_note_sha256s, section_sha256s\n             FROM note_projections WHERE meeting_id = $1",
   "describe": {
     "columns": [
       {
@@ -16,6 +16,17 @@
       },
       {
         "ordinal": 1,
+        "name": "note_path_title_source",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "note_projections",
+            "name": "note_path_title_source"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
         "name": "known_note_sha256s",
         "type_info": "TextArray",
         "origin": {
@@ -26,7 +37,7 @@
         }
       },
       {
-        "ordinal": 2,
+        "ordinal": 3,
         "name": "section_sha256s",
         "type_info": "Jsonb",
         "origin": {
@@ -45,8 +56,9 @@
     "nullable": [
       false,
       false,
+      false,
       false
     ]
   },
-  "hash": "1275c06e5c39be0af71c13d4aa19497c7bbf626cb4d33508a45a5d534e4f6189"
+  "hash": "d215b457bba90b87fd2042e5eebda1e52f164dde18d9cfeedcc89dc8dde230fb"
 }
