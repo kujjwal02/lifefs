@@ -87,9 +87,10 @@ fn parse(source_kind: SourceKind, bodies: &[&[u8]]) -> Result<(Transcript, usize
         SourceKind::SlackHuddle => lifefs_source_slack_huddle::parse(bodies)
             .map(|transcript| (transcript, 0))
             .map_err(|error| StepFault::needs_code_fix(error.to_string())),
-        SourceKind::GoogleCalendar | SourceKind::McLegacy => Err(StepFault::needs_code_fix(
-            format!("source kind {source_kind} has no transcript parser"),
-        )),
+        // A meeting belongs to the source that opened its call, never to call audio.
+        SourceKind::GoogleCalendar | SourceKind::McLegacy | SourceKind::CallAudio => Err(
+            StepFault::needs_code_fix(format!("source kind {source_kind} has no transcript parser")),
+        ),
     }
 }
 
