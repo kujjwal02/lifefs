@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use jiff::Timestamp;
-use lifefs_capture_supervisor::{CaptureReport, Supervisor};
+use lifefs_capture_supervisor::{CaptureReport, HelperLogFolders, Supervisor};
 use lifefs_core::CallKey;
 use lifefs_desktop_jobs::DesktopJobQueue;
 use lifefs_outbox::Outbox;
@@ -101,6 +101,10 @@ fn driver(
     };
     let supervisor = match Supervisor::new(
         &helper,
+        HelperLogFolders {
+            log: dirs.logs(),
+            debug: dirs.crash_dumps(),
+        },
         supervisor_outbox,
         &dirs.capture_segments(),
         &dirs.call_media(),

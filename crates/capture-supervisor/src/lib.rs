@@ -28,6 +28,7 @@ use lifefs_outbox::Outbox;
 use tokio::sync::broadcast;
 
 pub use error::CaptureError;
+pub use helper::HelperLogFolders;
 pub use lifecycle::{CaptureEvent, CaptureProcess, step};
 
 use run::{CallRun, Input, Request, STOP_LIMIT, Shared, StartedLine};
@@ -63,12 +64,16 @@ pub struct Supervisor {
 }
 
 impl Supervisor {
+    /// `helper_log_folders` are the app's log and debug folders; each helper gets them as
+    /// `--log-dir` and `--debug-dir`, so its log is one of the telemetry files.
+    ///
     /// # Errors
     ///
     /// Returns `HelperMissing` when `helper` is not a file, `CreateFolder` when `media_root` or
     /// the folder of `segments_db` cannot be made, and `Segments` when the database fails.
     pub fn new(
         helper: &Path,
+        helper_log_folders: HelperLogFolders,
         outbox: Outbox,
         segments_db: &Path,
         media_root: &Path,
@@ -90,6 +95,7 @@ impl Supervisor {
         Ok(Self {
             shared: Arc::new(Shared {
                 helper: helper.to_owned(),
+                helper_log_folders,
                 stderr_log: state_folder.join(helper::STDERR_FILE_NAME),
                 outbox,
                 segments: segments::SegmentStore::open(segments_db)?,

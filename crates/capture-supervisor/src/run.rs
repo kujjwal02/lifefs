@@ -12,7 +12,7 @@ use lifefs_core::{CallAudioLine, CallKey};
 use lifefs_outbox::Outbox;
 use tokio::sync::broadcast;
 
-use crate::helper::{Helper, HelperExit, HelperOutput};
+use crate::helper::{Helper, HelperExit, HelperLogFolders, HelperOutput};
 use crate::lifecycle::{CaptureEvent, CaptureProcess, step};
 use crate::liveness::Liveness;
 use crate::restart_backoff::{Restart, RestartBackoff};
@@ -30,6 +30,7 @@ const TICK: Duration = Duration::from_secs(1);
 /// What every call thread shares.
 pub(crate) struct Shared {
     pub(crate) helper: PathBuf,
+    pub(crate) helper_log_folders: HelperLogFolders,
     pub(crate) stderr_log: PathBuf,
     pub(crate) outbox: Outbox,
     pub(crate) segments: SegmentStore,
@@ -173,6 +174,7 @@ impl CallRun {
         let inputs = self.inputs_from_helper.clone();
         let spawned = Helper::spawn(
             &self.shared.helper,
+            &self.shared.helper_log_folders,
             &self.shared.stderr_log,
             move |output| {
                 // The call thread is gone when the call ended.

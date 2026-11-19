@@ -3,7 +3,7 @@
 
 use std::fs::{File, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -11,11 +11,21 @@ use capture_protocol::AudioCommand;
 
 /// The helper's subcommand that serves commands on stdin.
 const SUBCOMMAND: &str = "record";
-/// The helper's stderr goes to this file beside the segments database.
+/// The helper's stderr goes to this file beside the segments database. The helper logs to its
+/// log folder, so this file has only a panic message or the log of a folder that did not open.
 pub(crate) const STDERR_FILE_NAME: &str = "lifefs-capture-stderr.log";
 /// Above this size the stderr file starts again.
 const STDERR_LIMIT_BYTES: u64 = 4 * 1024 * 1024;
 const EXIT_POLL: Duration = Duration::from_millis(50);
+
+/// Where the helper writes its log and its panic dumps: the app's telemetry folders.
+#[derive(Debug, Clone)]
+pub struct HelperLogFolders {
+    /// The helper writes `capture-<UTC date>.jsonl` here.
+    pub log: PathBuf,
+    /// A helper panic dumps its flight recorder into a new folder here.
+    pub debug: PathBuf,
+}
 
 /// What the stdout thread hands over.
 #[derive(Debug)]
@@ -45,10 +55,16 @@ impl Helper {
     /// end.
     pub(crate) fn spawn(
         helper: &Path,
+        log_folders: &HelperLogFolders,
         stderr_log: &Path,
         on_output: impl Fn(HelperOutput) + Send + 'static,
     ) -> std::io::Result<Self> {
+        // Both flags are global, so they come before the subcommand.
         let mut child = Command::new(helper)
+            .arg("--log-dir")
+            .arg(&log_folders.log)
+            .arg("--debug-dir")
+            .arg(&log_folders.debug)
             .arg(SUBCOMMAND)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
