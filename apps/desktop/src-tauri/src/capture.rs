@@ -66,7 +66,8 @@ pub fn start(
         return;
     };
     let driver = Arc::new(driver);
-    // The supervisor drops itself with the app state, which stops every call.
+    // Tauri exits the process after `RunEvent::Exit` and never drops managed state, so the
+    // exit arm fetches the driver from here and calls `stop_all`.
     app.manage(Arc::clone(&driver));
     // Subscribed before the first start, so no report is missed.
     let reports = driver.supervisor.reports();
