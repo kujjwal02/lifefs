@@ -62,7 +62,8 @@ impl HuddleControl {
         };
         WatchSettings {
             read_captions: true,
-            auto_start_captions: true,
+            // A pause or a Stop touches nothing in Slack, so the reader presses no tab then.
+            auto_start_captions: capture == Capture::Recording,
             capture,
         }
     }
