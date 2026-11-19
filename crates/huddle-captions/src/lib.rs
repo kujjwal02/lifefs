@@ -3,8 +3,9 @@
 //! `spawn` starts nothing.
 //!
 //! The caller stores the `ReaderState` the reader reports and passes it to `spawn` after a
-//! restart. The reader then continues the same huddle with the next seq and skips the lines
-//! Slack still shows that the outbox already took.
+//! restart, which names the huddle to continue. The reader reads the outbox for the huddle's
+//! highest seq and the lines it already holds, continues after that seq and skips the lines Slack
+//! still shows that the outbox already took.
 
 #[cfg(target_os = "macos")]
 mod emitter;
@@ -23,7 +24,9 @@ mod tracker;
 use std::path::PathBuf;
 
 pub use line::{HuddleEndCause, HuddleHealth};
-pub use outbox::{Enqueued, LineOutbox, OutboxRefused, PendingUpload};
+pub use outbox::{
+    Enqueued, LineOutbox, OutboxRefused, OutboxUnreadable, PendingUpload, StoredHuddle,
+};
 pub use state::{BadChannelSecret, CHANNEL_SECRET_LEN, ChannelKeys, HuddleId, ReaderState};
 
 /// Read before each huddle step, so a settings change applies without a restart.

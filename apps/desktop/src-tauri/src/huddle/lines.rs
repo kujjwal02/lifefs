@@ -4,7 +4,10 @@
 use std::sync::Arc;
 
 use lifefs_core::SourceKind;
-use lifefs_huddle_captions::{Enqueued, LineOutbox, OutboxRefused, PendingUpload};
+use lifefs_huddle_captions::line::HuddleLine;
+use lifefs_huddle_captions::{
+    Enqueued, HuddleId, LineOutbox, OutboxRefused, OutboxUnreadable, PendingUpload, StoredHuddle,
+};
 use lifefs_outbox::Outbox;
 
 use crate::source_switches::SourceSwitches;
@@ -50,5 +53,31 @@ impl LineOutbox for OutboxLines {
             .map_err(|error| OutboxRefused {
                 reason: error.to_string(),
             })
+    }
+
+    /// Every row of the huddle's stream, sent or not. A seq counts even when its body does not
+    /// read back as a line, so a resume never reuses it.
+    fn stored_lines(&self, huddle_id: &HuddleId) -> Result<StoredHuddle, OutboxUnreadable> {
+        let rows = self
+            .outbox
+            .stream_rows(SourceKind::SlackHuddle, huddle_id.as_str())
+            .map_err(|error| OutboxUnreadable {
+                reason: error.to_string(),
+            })?;
+        let seq_prefix = format!("{}:", huddle_id.as_str());
+        let mut stored = StoredHuddle::default();
+        for row in rows {
+            if let Some(seq) = row
+                .external_id
+                .strip_prefix(&seq_prefix)
+                .and_then(|seq| seq.parse::<u64>().ok())
+            {
+                stored.highest_seq = stored.highest_seq.max(seq);
+            }
+            if let Ok(line) = serde_json::from_str::<HuddleLine>(&row.body) {
+                stored.lines.push(line);
+            }
+        }
+        Ok(stored)
     }
 }

@@ -42,11 +42,10 @@ pub struct ReaderState {
     /// names the same channel. It holds no name, since the cursor goes to the server while
     /// capture may be paused (decision 54).
     pub channel_key: String,
-    /// The seq of the last line the outbox accepted. The first line of a huddle has seq 1.
+    /// The seq of the last line the outbox accepted when the cursor was stored. The first line of
+    /// a huddle has seq 1. A resume continues after the outbox's own highest seq, since the
+    /// cursor is stored a few seconds behind the outbox.
     pub last_seq: u64,
-    /// Hash of the last line Slack can show again, without its time; a heartbeat never counts.
-    /// Lines at or before it are not sent again.
-    pub last_line_hash: String,
     /// When the reader last saw the huddle, so a stale state is not resumed.
     pub last_seen_at: Timestamp,
 }
@@ -59,7 +58,6 @@ impl ReaderState {
             huddle_id,
             channel_key,
             last_seq: 0,
-            last_line_hash: String::new(),
             last_seen_at: seen_at,
         }
     }

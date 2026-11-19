@@ -1,9 +1,12 @@
 //! The port to the outbox. The desktop app implements `LineOutbox` over `lifefs-outbox` at merge.
 
+use std::collections::HashSet;
+
 use jiff::Timestamp;
 use lifefs_core::SourceKind;
 
 use crate::line::HuddleLine;
+use crate::state::{HuddleId, ReaderState, line_hash};
 
 /// What `POST /observations` takes for one huddle line.
 #[derive(Debug, Clone, PartialEq)]
@@ -33,6 +36,38 @@ pub enum Enqueued {
     Withheld,
 }
 
+/// What the outbox already holds of one huddle. The outbox is the record of what the reader
+/// handed over; the cursor on the server is stored a few seconds behind it.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct StoredHuddle {
+    /// The highest seq stored, 0 when none.
+    pub highest_seq: u64,
+    /// The stored lines that read back, oldest first.
+    pub lines: Vec<HuddleLine>,
+}
+
+impl StoredHuddle {
+    /// The seq a resumed huddle continues after. The cursor counts only when the outbox holds
+    /// fewer lines than it names, such as after the outbox file was replaced.
+    #[must_use]
+    pub fn last_seq(&self, cursor: &ReaderState) -> u64 {
+        self.highest_seq.max(cursor.last_seq)
+    }
+
+    /// The hashes of the stored lines Slack shows again, so a resumed run does not send them twice.
+    #[must_use]
+    pub fn sent_hashes(&self) -> HashSet<String> {
+        self.lines.iter().filter_map(line_hash).collect()
+    }
+}
+
+/// The outbox could not be read.
+#[derive(Debug, thiserror::Error)]
+#[error("the outbox could not be read: {reason}")]
+pub struct OutboxUnreadable {
+    pub reason: String,
+}
+
 pub trait LineOutbox {
     /// Commits the line before it returns, so the reader advances its seq only after `Stored`.
     /// The app reads its pause switch once, here, so one line gets one decision and a withheld
@@ -42,4 +77,11 @@ pub trait LineOutbox {
     ///
     /// Returns `OutboxRefused` when the line is not stored and was not withheld.
     fn enqueue(&self, upload: PendingUpload) -> Result<Enqueued, OutboxRefused>;
+
+    /// What the outbox holds of `huddle_id`, read when a huddle resumes.
+    ///
+    /// # Errors
+    ///
+    /// Returns `OutboxUnreadable` when the outbox cannot be read.
+    fn stored_lines(&self, huddle_id: &HuddleId) -> Result<StoredHuddle, OutboxUnreadable>;
 }

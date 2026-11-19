@@ -16,7 +16,7 @@ pub use error::OutboxError;
 pub use retry::{RefusedRows, StuckSession};
 pub use source_switches::{ServerSync, SourceSwitch, SwitchLog, SwitchedTo};
 pub use stop_requests::StopRequest;
-pub use store::{ClaimedUpload, Outbox, PendingUpload};
+pub use store::{ClaimedUpload, Outbox, PendingUpload, StoredRow};
 
 /// A row's id. Rows keep their order: a lower id was enqueued first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
