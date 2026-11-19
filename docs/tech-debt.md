@@ -156,3 +156,9 @@ are not published.
 | Window merge | Carry the window's audio length in `TranscriptWindow` | A span ends at the last speech word; later captions in the window stay, even where speech-to-text heard silence | Phase 3 speech review |
 | Window merge | Shift the caption-only path to the capture start | A call that keeps all captions starts at the first caption event | Phase 3 speech review |
 | Window merge | Break speech lines on a speaker change | Two remote speakers with no 0.8 s pause share a line and a name | Phase 3 speech review |
+| Live run | Install the speech models and run `lifefs-jobs` on a recorded call folder | The installer downloaded 333 of 488 MB and stopped; Parakeet, the Deepgram fallback and the job host's outbox lines have never run | Phase 3 live run |
+| Live run | Run the dev app on a real Meet call and a huddle: capture start, pause, resume, kill of the helper, job queue | Only the helper's `record-segment` and the server's `call-audio` kit scenario have run | Phase 3 live run |
+| Tooling | Add a command that installs the speech models without the Settings pane | Only the Settings pane calls the installer | Phase 3 live run |
+| Tooling | Start the server, the desktop app and the extension from `just dev`, and write the dev native host manifest | `just dev` starts Postgres only | Phase 3 live run |
+| Licences | Confirm the `bzip2-1.0.6` entry in `deny.toml` | The integrator added it for `libbz2-rs-sys`, which the sherpa-onnx build script pulls in | Phase 3 checks |
+| Telemetry | Decide whether `device.uid` stays a local-only log key | A USB device UID can hold a product name; the key is registered as local text | Phase 3 checks |
