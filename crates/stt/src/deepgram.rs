@@ -193,17 +193,23 @@ impl DeepgramProxy {
         let provider = self.label();
         // Only Deepgram's own error fields, which the server passes through: the job store keeps
         // this text. A refusal by the server itself has no such fields and reads as its status.
-        let detail = serde_json::from_str::<ErrorReply>(body).map_or_else(
-            |_| format!("HTTP {}", status.as_u16()),
-            |reply| {
-                format!(
-                    "HTTP {} {}: {}",
-                    status.as_u16(),
-                    reply.err_code.unwrap_or_default(),
-                    reply.err_msg.unwrap_or_default()
-                )
-            },
-        );
+        let status_only = format!("HTTP {}", status.as_u16());
+        let detail = match serde_json::from_str::<ErrorReply>(body) {
+            Ok(ErrorReply {
+                err_code: Some(err_code),
+                err_msg,
+            }) => format!("{status_only} {err_code}: {}", err_msg.unwrap_or_default()),
+            Ok(ErrorReply {
+                err_code: None,
+                err_msg: Some(err_msg),
+            }) => format!("{status_only}: {err_msg}"),
+            // The server's own error JSON parses with both fields absent.
+            Ok(ErrorReply {
+                err_code: None,
+                err_msg: None,
+            })
+            | Err(_) => status_only,
+        };
         match status.as_u16() {
             code @ (401 | 403) => SttError::KeyRefused {
                 provider,
