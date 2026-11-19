@@ -54,7 +54,11 @@ function SpeakerRow({
       <div className="flex items-center gap-2">
         <span className="font-semibold">{speakerTitle(speaker)}</span>
         <Badge tone={badge.tone}>{badge.word}</Badge>
-        <span className="font-mono text-caption text-muted">{clockOf(speaker.spoken_ms)} spoken</span>
+        {speaker.spoken_ms === null ? null : (
+          <span className="font-mono text-caption text-muted">
+            {clockOf(speaker.spoken_ms)} spoken
+          </span>
+        )}
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <Select

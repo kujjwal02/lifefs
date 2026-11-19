@@ -76,7 +76,8 @@ export const person = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
   voice: voiceEnrollment,
-  meeting_count: z.int().nonnegative(),
+  /** Null until the people route counts a person's meetings. */
+  meeting_count: z.int().nonnegative().nullable(),
 });
 export type Person = z.infer<typeof person>;
 
@@ -96,7 +97,8 @@ export const meetingSpeaker = z.object({
   /** The assigned or suggested person; null while unassigned or marked unknown. */
   person_id: z.string().nullable(),
   name: z.string().nullable(),
-  spoken_ms: z.int().nonnegative(),
+  /** Null until the speakers route reports talk time. */
+  spoken_ms: z.int().nonnegative().nullable(),
 });
 export type MeetingSpeaker = z.infer<typeof meetingSpeaker>;
 
@@ -138,7 +140,11 @@ export const chatEvent = z.discriminatedUnion("event", [
   z.object({ event: z.literal("tool_start"), tool: z.string() }),
   z.object({ event: z.literal("tool_end"), tool: z.string() }),
   z.object({ event: z.literal("message_end") }),
-  z.object({ event: z.literal("error"), message: z.string() }),
+  // The server answers a failed encode with an empty object, so the message may be absent.
+  z.object({
+    event: z.literal("error"),
+    message: z.string().default("The answer stopped. Ask again."),
+  }),
 ]);
 export type ChatEvent = z.infer<typeof chatEvent>;
 

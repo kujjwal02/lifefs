@@ -6,7 +6,9 @@ import type { Person } from "../client/schema";
 
 type ForgetPrompt = "closed" | "asking";
 
-function meetingCountLabel(meetingCount: number): string {
+function meetingCountLabel(meetingCount: number | null): string {
+  // The people route does not count meetings yet; the row then shows the name alone.
+  if (meetingCount === null) return "";
   return meetingCount === 1 ? "1 meeting" : `${String(meetingCount)} meetings`;
 }
 

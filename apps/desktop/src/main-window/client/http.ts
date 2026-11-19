@@ -1,62 +1,86 @@
 // The library, people and ask routes over HTTP, through the same token and fetch as the tray.
 import { act, parse, read, request, send } from "../../server/http";
 import type { LibraryApi, LibraryClient, SendTurn } from "./api";
+import { chat, type ChatEvent, chatEvent } from "./schema";
 import {
-  callMedia,
-  chat,
-  type ChatEvent,
-  chatEvent,
-  exportedNote,
-  meetingDetail,
-  meetingPage,
-  meetingSpeakers,
-  note,
-  people,
-  person,
-  transcriptPage,
-} from "./schema";
+  callMediaOf,
+  callMediaView,
+  exportedNoteOf,
+  exportView,
+  meetingDetailOf,
+  meetingDetailView,
+  meetingListView,
+  meetingPageOf,
+  noteOf,
+  noteView,
+  peopleView,
+  personOf,
+  personView,
+  speakersOf,
+  speakersView,
+  transcriptPageOf,
+  transcriptPageView,
+} from "./wire";
 
 const segment = encodeURIComponent;
 
+/** Rows per page of the meetings list and lines per page of a transcript. */
+const PAGE_MEETINGS = 50;
+const PAGE_LINES = 500;
+
 function httpLibraryApi(): LibraryApi {
+  const meetingPath = (meetingId: string) => `/meetings/${segment(meetingId)}`;
   return {
-    meetings: ({ page, query }, signal) =>
-      read(`/meetings?page=${String(page)}&query=${segment(query)}`, meetingPage, signal),
-    meeting: ({ meetingId }, signal) => read(`/meetings/${segment(meetingId)}`, meetingDetail, signal),
-    meetingForCall: ({ folderName }, signal) =>
-      read(`/meetings/by-call-folder/${segment(folderName)}`, meetingDetail, signal),
-    transcript: ({ meetingId, afterSeq }, signal) =>
-      read(
-        `/meetings/${segment(meetingId)}/transcript${afterSeq === null ? "" : `?after_seq=${String(afterSeq)}`}`,
-        transcriptPage,
-        signal,
+    meetings: async ({ page, query }, signal) => {
+      const offset = (page - 1) * PAGE_MEETINGS;
+      const search = query === "" ? "" : `&q=${segment(query)}`;
+      const path = `/meetings?limit=${String(PAGE_MEETINGS)}&offset=${String(offset)}${search}`;
+      return meetingPageOf(await read(path, meetingListView, signal), page, PAGE_MEETINGS);
+    },
+    meeting: async ({ meetingId }, signal) =>
+      meetingDetailOf(await read(meetingPath(meetingId), meetingDetailView, signal)),
+    meetingForCall: async ({ folderName }, signal) =>
+      meetingDetailOf(
+        await read(`/meetings/by-call-folder/${segment(folderName)}`, meetingDetailView, signal),
       ),
-    deleteMeeting: ({ meetingId }) => act("DELETE", `/meetings/${segment(meetingId)}`),
-    note: ({ meetingId }, signal) => read(`/meetings/${segment(meetingId)}/note`, note, signal),
+    transcript: async ({ meetingId, afterSeq }, signal) => {
+      const offset = afterSeq === null ? 0 : afterSeq + 1;
+      const path = `${meetingPath(meetingId)}/transcript?offset=${String(offset)}&limit=${String(PAGE_LINES)}`;
+      return transcriptPageOf(await read(path, transcriptPageView, signal));
+    },
+    deleteMeeting: ({ meetingId }) => act("DELETE", meetingPath(meetingId)),
+    note: async ({ meetingId }, signal) =>
+      noteOf(await read(`${meetingPath(meetingId)}/note`, noteView, signal)),
     editNote: async ({ meetingId, expectedRevision, oldText, newText }) =>
-      parse(
-        note,
-        await send("POST", `/meetings/${segment(meetingId)}/note/edits`, {
-          expected_revision: expectedRevision,
-          old_text: oldText,
-          new_text: newText,
-        }),
+      noteOf(
+        parse(
+          noteView,
+          await send("POST", `${meetingPath(meetingId)}/note/edits`, {
+            expected_revision: expectedRevision,
+            old_text: oldText,
+            new_text: newText,
+          }),
+        ),
       ),
     exportNote: async ({ meetingId }) =>
-      parse(exportedNote, await send("POST", `/meetings/${segment(meetingId)}/export`, undefined)),
-    callMedia: ({ callId }, signal) => read(`/calls/${segment(callId)}/media`, callMedia, signal),
-    people: (_params, signal) => read("/people", people, signal),
-    createPerson: async ({ name }) => parse(person, await send("POST", "/people", { name })),
+      exportedNoteOf(
+        parse(exportView, await send("POST", `${meetingPath(meetingId)}/export`, undefined)),
+      ),
+    callMedia: async ({ callId }, signal) =>
+      callMediaOf(await read(`/calls/${segment(callId)}/media`, callMediaView, signal)),
+    people: async (_params, signal) => (await read("/people", peopleView, signal)).map(personOf),
+    createPerson: async ({ name }) =>
+      personOf(parse(personView, await send("POST", "/people", { display_name: name }))),
     forgetVoice: ({ personId }) => act("DELETE", `/people/${segment(personId)}/voice`),
-    meetingSpeakers: ({ meetingId }, signal) =>
-      read(`/meetings/${segment(meetingId)}/speakers`, meetingSpeakers, signal),
+    meetingSpeakers: async ({ meetingId }, signal) =>
+      speakersOf(await read(`${meetingPath(meetingId)}/speakers`, speakersView, signal)),
     assignSpeaker: ({ meetingId, speaker, personId, voice }) =>
-      act("POST", `/meetings/${segment(meetingId)}/speakers/${String(speaker)}/assign`, {
+      act("POST", `${meetingPath(meetingId)}/speakers/${String(speaker)}/assign`, {
         person_id: personId,
-        remember_voice: voice === "remember",
+        remember_voice: voice === "remember" ? "remember" : "do_not_remember",
       }),
     mergeSpeakers: ({ meetingId, fromSpeaker, intoSpeaker }) =>
-      act("POST", `/meetings/${segment(meetingId)}/speakers/merge`, {
+      act("POST", `${meetingPath(meetingId)}/speakers/merge`, {
         from: fromSpeaker,
         into: intoSpeaker,
       }),
@@ -81,7 +105,7 @@ function chatEventFrom(block: string): ChatEvent | null {
 }
 
 const sendTurn: SendTurn = async ({ chatId, text }, onEvent, signal) => {
-  const response = await request("POST", `/chats/${segment(chatId)}/turns`, { text }, signal);
+  const response = await request("POST", `/chats/${segment(chatId)}/turns`, { question: text }, signal);
   const reader = response.body?.pipeThrough(new TextDecoderStream()).getReader();
   if (reader === undefined) return;
   let pending = "";
