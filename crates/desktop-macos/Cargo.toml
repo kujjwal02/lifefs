@@ -14,8 +14,13 @@ objc2-app-kit = { workspace = true, features = ["NSApplication", "NSEvent", "NSR
 objc2-foundation = { workspace = true, features = [
   "NSBundle",
   "NSDictionary",
+  "NSDistributedNotificationCenter",
   "NSError",
+  "NSNotification",
+  "NSOperation",
   "NSString",
+  "NSUserDefaults",
+  "block2",
 ] }
 objc2-user-notifications = { workspace = true, features = [
   "UNNotification",

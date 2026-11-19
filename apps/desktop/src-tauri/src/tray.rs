@@ -15,7 +15,49 @@ use crate::windows::{self, SettingsPane};
 
 const TRAY_ID: &str = "lifefs";
 const IDLE_ICON: &[u8] = include_bytes!("../icons/tray-idle.png");
-const LIVE_ICON: &[u8] = include_bytes!("../icons/tray-live.png");
+// The live icon is not a template, so macOS keeps the dot red and does not recolour the lines.
+// The lines carry the menu bar's text colour in the PNG, one file for each menu bar shade.
+const LIVE_ON_LIGHT_ICON: &[u8] = include_bytes!("../icons/tray-live-on-light.png");
+const LIVE_ON_DARK_ICON: &[u8] = include_bytes!("../icons/tray-live-on-dark.png");
+// The theme notification can arrive before the preference it announces is readable.
+#[cfg(target_os = "macos")]
+const APPEARANCE_SETTLE_MS: u64 = 200;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CallIndicator {
+    Idle,
+    Live,
+}
+
+/// The picture in the menu bar. `Idle` is a template image; the live ones are not.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MenuBarIcon {
+    Idle,
+    LiveOnLight,
+    LiveOnDark,
+}
+
+impl MenuBarIcon {
+    fn pick(call: CallIndicator, is_menu_bar_dark: bool) -> Self {
+        match (call, is_menu_bar_dark) {
+            (CallIndicator::Idle, _) => Self::Idle,
+            (CallIndicator::Live, false) => Self::LiveOnLight,
+            (CallIndicator::Live, true) => Self::LiveOnDark,
+        }
+    }
+
+    fn png(self) -> &'static [u8] {
+        match self {
+            Self::Idle => IDLE_ICON,
+            Self::LiveOnLight => LIVE_ON_LIGHT_ICON,
+            Self::LiveOnDark => LIVE_ON_DARK_ICON,
+        }
+    }
+
+    fn is_template(self) -> bool {
+        self == Self::Idle
+    }
+}
 
 /// What the pause item does when picked. It follows the sources' stored state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,6 +72,9 @@ pub struct TrayMenu {
     pause: MenuItem<Wry>,
     install_update: MenuItem<Wry>,
     pause_action: Mutex<PauseAction>,
+    call: Mutex<CallIndicator>,
+    #[cfg(target_os = "macos")]
+    _appearance_watch: lifefs_desktop_macos::AppearanceWatch,
 }
 
 mod item {
@@ -83,8 +128,33 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
         pause,
         install_update,
         pause_action: Mutex::new(PauseAction::PauseAll),
+        call: Mutex::new(CallIndicator::Idle),
+        #[cfg(target_os = "macos")]
+        _appearance_watch: watch_appearance(app),
     });
     Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn watch_appearance(app: &AppHandle) -> lifefs_desktop_macos::AppearanceWatch {
+    let app = app.clone();
+    lifefs_desktop_macos::AppearanceWatch::start(move || {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(APPEARANCE_SETTLE_MS)).await;
+            refresh_icon(&app);
+        });
+    })
+}
+
+#[cfg(target_os = "macos")]
+fn is_menu_bar_dark() -> bool {
+    lifefs_desktop_macos::is_system_dark()
+}
+
+#[cfg(not(target_os = "macos"))]
+fn is_menu_bar_dark() -> bool {
+    false
 }
 
 fn on_icon_event(app: &AppHandle, event: &TrayIconEvent) {
@@ -176,15 +246,29 @@ pub fn show_pause_label(app: &AppHandle, is_all_paused: bool) {
     }
 }
 
-/// Shows the record glyph while a call is live.
+/// Shows the record dot while a call is live.
 pub fn show_recording(app: &AppHandle, is_live: bool) {
     let Some(menu) = app.try_state::<TrayMenu>() else {
         return;
     };
-    let bytes = if is_live { LIVE_ICON } else { IDLE_ICON };
-    let changed = Image::from_bytes(bytes)
-        .and_then(|icon| menu.icon.set_icon(Some(icon)))
-        .and_then(|()| menu.icon.set_icon_as_template(true));
+    *menu.call.lock().unwrap_or_else(PoisonError::into_inner) = if is_live {
+        CallIndicator::Live
+    } else {
+        CallIndicator::Idle
+    };
+    refresh_icon(app);
+}
+
+/// Draws the icon for the current call and menu bar shade.
+fn refresh_icon(app: &AppHandle) {
+    let Some(menu) = app.try_state::<TrayMenu>() else {
+        return;
+    };
+    let call = *menu.call.lock().unwrap_or_else(PoisonError::into_inner);
+    let icon = MenuBarIcon::pick(call, is_menu_bar_dark());
+    let changed = Image::from_bytes(icon.png())
+        .and_then(|image| menu.icon.set_icon(Some(image)))
+        .and_then(|()| menu.icon.set_icon_as_template(icon.is_template()));
     if changed.is_err() {
         tracing::debug!(
             error.kind = "tray.icon_update_failed",

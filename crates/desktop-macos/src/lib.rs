@@ -7,9 +7,13 @@
 #[cfg(target_os = "macos")]
 mod app_kit;
 #[cfg(target_os = "macos")]
+mod appearance;
+#[cfg(target_os = "macos")]
 mod notifications;
 
 #[cfg(target_os = "macos")]
 pub use app_kit::{activate_app, is_option_held};
+#[cfg(target_os = "macos")]
+pub use appearance::{AppearanceWatch, is_system_dark};
 #[cfg(target_os = "macos")]
 pub use notifications::{Alert, NotificationCenter, SubmitError};
