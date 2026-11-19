@@ -65,6 +65,40 @@ impl MeetSession {
         self.send(live, event).await
     }
 
+    /// `call_started` said at `at`, for a call whose lines carry their own past times.
+    pub async fn start_at(&mut self, live: &Live, at: Timestamp) -> anyhow::Result<()> {
+        let event = json!({"kind": "call_started", "at": at.to_string(), "platform": "meet",
+                           "meeting_code": self.code, "title": "Drill call"});
+        self.send(live, event).await
+    }
+
+    /// One caption line of `text`, said at `at`.
+    pub async fn caption_at(
+        &mut self,
+        live: &Live,
+        at: Timestamp,
+        text: &str,
+    ) -> anyhow::Result<()> {
+        let event = json!({"kind": "caption", "at": at.to_string(), "device_id": "d1",
+                           "utterance_id": (self.seq + 1).to_string(), "version": 1,
+                           "speaker": "Tester", "text": text, "source": "dom"});
+        self.send(live, event).await
+    }
+
+    pub async fn heartbeat_at(&mut self, live: &Live, at: Timestamp) -> anyhow::Result<()> {
+        self.send(live, json!({"kind": "heartbeat", "at": at.to_string()}))
+            .await
+    }
+
+    /// `call_ended` said at `at`.
+    pub async fn end_at(&mut self, live: &Live, at: Timestamp, reason: &str) -> anyhow::Result<()> {
+        self.send(
+            live,
+            json!({"kind": "call_ended", "at": at.to_string(), "reason": reason}),
+        )
+        .await
+    }
+
     pub async fn heartbeat(&mut self, live: &Live) -> anyhow::Result<()> {
         self.send(live, json!({"kind": "heartbeat", "at": now()}))
             .await
