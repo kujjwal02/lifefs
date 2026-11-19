@@ -11,11 +11,11 @@ use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{DefinedClass as _, MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
-    NSAppearanceCustomization as _, NSAppearanceNameAqua, NSAppearanceNameDarkAqua,
+    NSAppearanceCustomization as _, NSAppearanceNameVibrantDark, NSAppearanceNameVibrantLight,
     NSStatusBarButton, NSStatusItem,
 };
 use objc2_foundation::{
-    NSArray, NSDictionary, NSKeyValueChangeKey, NSKeyValueObservingOptions, NSObject,
+    NSDictionary, NSKeyValueChangeKey, NSKeyValueObservingOptions, NSObject,
     NSObjectNSKeyValueObserverRegistration as _, NSString,
 };
 
@@ -56,7 +56,9 @@ define_class!(
             else {
                 return;
             };
-            let shade = shade_of(button);
+            let Some(shade) = shade_of(button) else {
+                return;
+            };
             // No panic may unwind into Objective-C.
             if catch_unwind(AssertUnwindSafe(|| (self.ivars().on_change)(shade))).is_err() {
                 tracing::error!(
@@ -68,16 +70,21 @@ define_class!(
     }
 );
 
-fn shade_of(button: &NSStatusBarButton) -> MenuBarShade {
+/// The shade, or `None` while the button draws in a plain window appearance. Until the status
+/// item is placed, `AppKit` alternates the button between the window's own `Aqua` or `DarkAqua`
+/// and the menu bar's `Vibrant` appearance, and the vibrant one still reads light while the
+/// window is dark. Only the vibrant names are the menu bar's, so only they are a shade.
+fn shade_of(button: &NSStatusBarButton) -> Option<MenuBarShade> {
     // SAFETY: The names are AppKit constants, valid for the process's life.
-    let (aqua, dark_aqua) = unsafe { (NSAppearanceNameAqua, NSAppearanceNameDarkAqua) };
-    let names = NSArray::from_slice(&[aqua, dark_aqua]);
-    match button
-        .effectiveAppearance()
-        .bestMatchFromAppearancesWithNames(&names)
-    {
-        Some(name) if name.isEqualToString(dark_aqua) => MenuBarShade::Dark,
-        Some(_) | None => MenuBarShade::Light,
+    let (vibrant_light, vibrant_dark) =
+        unsafe { (NSAppearanceNameVibrantLight, NSAppearanceNameVibrantDark) };
+    let name = button.effectiveAppearance().name();
+    if name.isEqualToString(vibrant_dark) {
+        Some(MenuBarShade::Dark)
+    } else if name.isEqualToString(vibrant_light) {
+        Some(MenuBarShade::Light)
+    } else {
+        None
     }
 }
 

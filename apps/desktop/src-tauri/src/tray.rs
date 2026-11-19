@@ -148,7 +148,7 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
         .on_tray_icon_event(|icon, event| on_icon_event(icon.app_handle(), &event))
         .on_menu_event(on_menu_event)
         .build(app)?;
-    // Light until the watch reports, which it does once before `watch_shade` returns.
+    // Light until the watch reports a vibrant appearance, which can be after `watch_shade` returns.
     let shade = Arc::new(Mutex::new(MenuBarShade::Light));
     app.manage(TrayMenu {
         #[cfg(target_os = "macos")]
@@ -184,8 +184,8 @@ fn watch_shade(
                 &mut *shade.lock().unwrap_or_else(PoisonError::into_inner),
                 next,
             );
-            // AppKit reports the button's appearance several times while it places the item, so
-            // only a change is logged and drawn.
+            // The watch repeats the shade it already reported, so only a change is logged and
+            // drawn.
             if previous != next {
                 tracing::info!(
                     lifecycle.name = "menu_bar_shade",
