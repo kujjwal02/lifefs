@@ -15,7 +15,11 @@ impl CallRun {
         let observed_at = match line {
             CallAudioLine::CaptureStarted { at, .. }
             | CallAudioLine::CaptureEnded { at, .. }
-            | CallAudioLine::TranscriptsComplete { at, .. } => *at,
+            | CallAudioLine::TranscriptsComplete { at, .. }
+            | CallAudioLine::MediaFinalized { at, .. }
+            | CallAudioLine::Diarization { at, .. }
+            | CallAudioLine::MediaArchived { at, .. }
+            | CallAudioLine::MediaPurged { at, .. } => *at,
             CallAudioLine::TranscriptWindow {
                 window_started_at, ..
             } => *window_started_at,
