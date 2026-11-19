@@ -21,10 +21,13 @@ A frame of a known type whose fields do not decode is skipped; an `event` that s
 | `hello` | `welcome` |
 | `event` with `seq` and `session_id` | `ack` after the outbox commit, or `rejected` when the event can never be stored |
 | `get_appearance` | `appearance`: `system`, `light` or `dark`. `system` when the setting is missing |
+| `call_status_applied` with `session_id` and `state` | none. The worker stored that `call_status` |
 | any other type | none |
 
 After `hello`, the host checks the outbox every second for stop requests of the sessions it holds
-(those in `hello` and in events) and sends `call_status` `stopped` for each. It also reads the
+(those in `hello` and in events) and sends `call_status` `stopped` for each, once per host. The
+request stays in the outbox until the worker answers `call_status_applied` `stopped`, so a host
+that starts after a closed port sends it again. It also reads the
 paused sources the desktop wrote. While `meet` is paused, it answers every event except
 `call_started` `rejected` with reason `paused` and stores nothing, and sends `call_status` `paused` once to each held session.
 After Resume it sends `call_status` `recording` to each session it paused.

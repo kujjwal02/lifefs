@@ -63,6 +63,11 @@ Stop marks the session stopped and tells the tab, which drops captions and chat 
 Resume within 5 min continues the same session. A later Resume ends the stopped session with
 `call_ended` reason `stopped`, and the tab starts a new one.
 
+The desktop's Stop arrives as `call_status` `stopped`. It also stops a session whose page is away
+(a reload): the session keeps the stop, and the tab hears it when it resumes. After the worker
+stores the change, it answers `call_status_applied` with the same state. The host keeps the stop
+request until that answer, so a port that closes first gets the stop again from the next host.
+
 When the user pauses the Meet source in the desktop app, the host sends `call_status` `paused`.
 The session is paused with no time limit: the tab drops captions and chat, and the popup shows
 "Meet paused in lifefs" with no Stop button. `call_status` `recording` resumes it. Neither

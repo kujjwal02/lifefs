@@ -32,13 +32,25 @@ pub enum ExtensionMessage {
         event: serde_json::Value,
     },
     GetAppearance,
+    /// The worker applied a `call_status` to its session and stored the result, or found the
+    /// session already ended. The host keeps a stop request until this arrives.
+    CallStatusApplied {
+        session_id: String,
+        state: CallStatusState,
+    },
 }
 
 impl ExtensionMessage {
     /// The `type` values this enum decodes. Any other type comes from a newer extension or is for
     /// the app, so the host skips it. ts-rs cannot read `#[serde(other)]`, so a catch-all
     /// variant is not possible here.
-    pub const TYPES: [&'static str; 4] = ["ping", "hello", "event", "get_appearance"];
+    pub const TYPES: [&'static str; 5] = [
+        "ping",
+        "hello",
+        "event",
+        "get_appearance",
+        "call_status_applied",
+    ];
 }
 
 /// The desktop theme setting.
@@ -89,7 +101,7 @@ pub enum HostMessage {
 
 /// What the desktop says about a session's capture. `paused` holds every Meet session while the
 /// user has paused the Meet source; `recording` ends that hold.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export)]
 pub enum CallStatusState {

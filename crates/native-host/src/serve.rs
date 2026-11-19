@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use jiff::Timestamp;
 use lifefs_core::SourceKind;
-use lifefs_outbox::{Outbox, OutboxError};
+use lifefs_outbox::{Outbox, OutboxError, StopRequest};
 
 use crate::event::decode_event;
 use crate::frames::{FrameFlow, read_frame, write_frame};
@@ -46,6 +46,11 @@ struct Port {
     /// What each held session was last told: `true` for `paused`, `false` for `recording`. A
     /// session the host never told has no entry, so the first poll after `hello` tells it.
     told_paused: HashMap<String, bool>,
+    /// The stop request this host last sent for each session, kept until the worker confirms it
+    /// with `call_status_applied`. A request that is not here, or differs (the user pressed Stop
+    /// again), is sent at the next relay. A new host starts empty, so it sends every request the
+    /// worker never confirmed.
+    stops_in_flight: HashMap<String, StopRequest>,
     /// When the stop and pause relays last ran. `None` runs them at the next turn.
     last_relay: Option<Instant>,
 }
@@ -62,7 +67,8 @@ impl Port {
 /// event is acked only after `enqueue` returned `Ok`. A frame that is not JSON ends the port: the
 /// extension never writes one. A known frame that does not decode is skipped, and an event is
 /// answered `rejected`, so it cannot block the frames behind it. Once the extension has said
-/// hello, the host also sends a `call_status` for each stop request of a session it holds, and
+/// hello, the host also sends a `call_status` for each stop request of a session it holds (kept
+/// until the worker confirms it), and
 /// `paused` or `recording` for each held session after hello and on each change, checked on a
 /// 1 s timer. While Meet is paused, an event whose decoded kind does not pass a pause is
 /// answered `rejected` with reason `paused` and not stored.
@@ -95,6 +101,7 @@ pub fn serve<R: Read + Send + 'static, W: Write>(
         is_welcomed: false,
         held_sessions: Vec::new(),
         told_paused: HashMap::new(),
+        stops_in_flight: HashMap::new(),
         last_relay: None,
     };
     loop {
@@ -114,27 +121,50 @@ pub fn serve<R: Read + Send + 'static, W: Write>(
             Err(RecvTimeoutError::Disconnected) => return Ok(()),
         }
         if port.is_welcomed && port.last_relay.is_none_or(|at| at.elapsed() >= STOP_POLL) {
-            relay_stops(to_extension, outbox, &port.held_sessions)?;
+            relay_stops(to_extension, outbox, &mut port)?;
             relay_pause(to_extension, outbox, &mut port)?;
             port.last_relay = Some(Instant::now());
         }
     }
 }
 
-/// A request is removed only after its frame is written, so a failed write keeps it for the next
-/// host.
+/// Sends each stop request of a held session once per host. The request stays in the outbox
+/// until the worker confirms it applied the stop, so a frame lost with the port, or a worker that
+/// ended before it stored the stop, gets the stop again from the next host.
 fn relay_stops<W: Write>(
     to_extension: &mut W,
     outbox: &Outbox,
-    held_sessions: &[String],
+    port: &mut Port,
 ) -> Result<(), HostError> {
-    for request in outbox.stop_requests_for(held_sessions)? {
+    for request in outbox.stop_requests_for(&port.held_sessions)? {
+        if port.stops_in_flight.get(&request.session_id) == Some(&request) {
+            continue;
+        }
         let status = HostMessage::CallStatus {
             session_id: request.session_id.clone(),
             state: CallStatusState::Stopped,
         };
         send(to_extension, &status)?;
-        outbox.forget_stop_request(&request)?;
+        port.stops_in_flight
+            .insert(request.session_id.clone(), request);
+    }
+    Ok(())
+}
+
+/// The worker stored the status it was sent. A confirmed stop is done: its requests go.
+fn confirm_status(
+    outbox: &Outbox,
+    port: &mut Port,
+    session_id: &str,
+    state: CallStatusState,
+) -> Result<(), HostError> {
+    match state {
+        CallStatusState::Stopped => {
+            if let Some(request) = port.stops_in_flight.remove(session_id) {
+                outbox.forget_stop_request(&request)?;
+            }
+        }
+        CallStatusState::Paused | CallStatusState::Recording => {}
     }
     Ok(())
 }
@@ -208,6 +238,10 @@ fn answer(
         ExtensionMessage::GetAppearance => HostMessage::Appearance {
             appearance: read_appearance(data_dir),
         },
+        ExtensionMessage::CallStatusApplied { session_id, state } => {
+            confirm_status(outbox, port, &session_id, state)?;
+            return Ok(None);
+        }
         ExtensionMessage::Event {
             seq,
             session_id,

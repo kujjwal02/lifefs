@@ -1,5 +1,6 @@
 // What the worker does with each message from the desktop app.
 import { z } from "zod";
+import type { ExtensionMessage } from "../gen/ExtensionMessage";
 import type { AppMessage } from "../shared/native-messages";
 import { APPEARANCE_KEY, DEBUG_MODE_KEY } from "../shared/worker-state";
 import { noteError } from "./error-log";
@@ -106,6 +107,14 @@ export function onAppMessage(context: WorkerContext, message: AppMessage): void 
           kind: callStatusInput(message.state),
           sessionId: message.session_id,
         });
+        // Only after the book is stored: the host keeps a stop until this arrives, and the next
+        // host sends it again when the port closes first.
+        const applied: ExtensionMessage = {
+          type: "call_status_applied",
+          session_id: message.session_id,
+          state: message.state,
+        };
+        context.native.send(applied);
       });
       return;
     case "app_unavailable":
