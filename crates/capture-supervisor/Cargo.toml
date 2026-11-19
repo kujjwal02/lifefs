@@ -1,0 +1,23 @@
+[package]
+name = "lifefs-capture-supervisor"
+description = "Owns the capture helper process of a call: spawn, pause, resume, restart, stop"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+capture-protocol = { workspace = true }
+jiff = { workspace = true }
+lifefs-core = { path = "../core" }
+lifefs-outbox = { path = "../outbox" }
+rusqlite = { workspace = true }
+serde_json = { workspace = true }
+stem-writer = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+
+[lints]
+workspace = true
