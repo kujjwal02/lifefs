@@ -26,7 +26,7 @@ pub use call::{
     EndPrecision, LineClass, LineIntake, SourceEndReason, latest_session_end,
 };
 pub use call_audio::{
-    CallAudioLine, CallKey, CallKeyError, Stem, SttProvider, TRANSCRIPT_WINDOW_MS, TimedWord,
+    CallAudioLine, CallFolderName, CallFolderNameError, CallKey, CallKeyError, Stem, SttProvider, TRANSCRIPT_WINDOW_MS, TimedWord,
 };
 pub use call_media::{
     CALL_MEDIA_TRANSITIONS, CallMedia, CallMediaError, CallMediaEvent, MediaFile, MediaManifest,

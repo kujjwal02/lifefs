@@ -70,6 +70,9 @@ pub struct MeetingSummary {
     /// Names the call app showed, then calendar invitees it did not show.
     pub attendee_names: Vec<String>,
     pub media: MeetingMedia,
+    /// The name of the call's folder on the Mac. `None` for an imported meeting, and for a call
+    /// whose finalize line did not carry it.
+    pub call_folder: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -209,6 +212,28 @@ impl Store {
         }))
     }
 
+    /// The meeting of the call whose folder on the Mac has this name: the newest one when a
+    /// folder name repeats. `None` when no finalized call carries the name.
+    ///
+    /// # Errors
+    /// [`crate::Error::Database`].
+    pub async fn meeting_of_call_folder(
+        &self,
+        folder: &lifefs_core::CallFolderName,
+    ) -> Result<Option<MeetingId>> {
+        let meeting: Option<Uuid> = sqlx::query_scalar(
+            "SELECT m.id FROM call_media cm
+             JOIN meetings m ON m.stream_key = cm.call_id::text
+             WHERE cm.call_folder = $1
+               AND NOT EXISTS (SELECT 1 FROM meeting_deletions d WHERE d.meeting_id = m.id)
+             ORDER BY cm.media_at DESC LIMIT 1",
+        )
+        .bind(folder.as_str())
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(meeting.map(MeetingId::from_uuid))
+    }
+
     /// Lines `offset..offset + limit` of the meeting's current transcript. `None` when the
     /// meeting is unknown or deleted; an empty page when it has no transcript yet.
     ///
@@ -333,6 +358,7 @@ fn summary(row: &PgRow) -> Result<MeetingSummary> {
         attendee_names,
         // `add_media` fills it in one query for the page.
         media: MeetingMedia::Untracked,
+        call_folder: None,
     })
 }
 
@@ -352,7 +378,7 @@ async fn add_media(connection: &mut PgConnection, meetings: &mut [MeetingSummary
     if !has_table {
         return Ok(());
     }
-    let rows = sqlx::query("SELECT call_id, state FROM call_media WHERE call_id = ANY($1)")
+    let rows = sqlx::query("SELECT call_id, state, call_folder FROM call_media WHERE call_id = ANY($1)")
         .bind(&calls)
         .fetch_all(&mut *connection)
         .await?;
@@ -360,12 +386,14 @@ async fn add_media(connection: &mut PgConnection, meetings: &mut [MeetingSummary
     for row in rows {
         let call: Uuid = row.try_get("call_id")?;
         let state: String = row.try_get("state")?;
-        states.insert(call, state.parse::<CallMedia>()?);
+        let call_folder: Option<String> = row.try_get("call_folder")?;
+        states.insert(call, (state.parse::<CallMedia>()?, call_folder));
     }
     for meeting in meetings {
-        let state = meeting.call.and_then(|call| states.get(&call.as_uuid()));
-        if let Some(state) = state {
+        let record = meeting.call.and_then(|call| states.get(&call.as_uuid()));
+        if let Some((state, call_folder)) = record {
             meeting.media = MeetingMedia::Tracked(*state);
+            meeting.call_folder.clone_from(call_folder);
         }
     }
     Ok(())

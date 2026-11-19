@@ -78,6 +78,55 @@ impl<'de> Deserialize<'de> for CallKey {
     }
 }
 
+/// The name of a call's folder on the Mac, such as `abc-defg-hij-20261119T101500Z`: one path
+/// component, never a path. Media links and the player join it to the media folder.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, JsonSchema)]
+#[serde(transparent)]
+pub struct CallFolderName(String);
+
+const MAX_CALL_FOLDER_NAME_LEN: usize = 255;
+
+/// A call folder name that is not one path component.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error(
+    "call_folder {found:?} is not valid: use one folder name of 1 to \
+     {MAX_CALL_FOLDER_NAME_LEN} bytes with no '/', no '\\', no control character, and not '.' or '..'"
+)]
+pub struct CallFolderNameError {
+    pub found: String,
+}
+
+impl CallFolderName {
+    /// # Errors
+    /// Returns [`CallFolderNameError`] for an empty or over-long name, `.` or `..`, or a name
+    /// with a path separator or a control character.
+    pub fn parse(raw: &str) -> Result<Self, CallFolderNameError> {
+        let is_one_component = !raw.is_empty()
+            && raw.len() <= MAX_CALL_FOLDER_NAME_LEN
+            && raw != "."
+            && raw != ".."
+            && !raw.chars().any(|character| matches!(character, '/' | '\\') || character.is_control());
+        if !is_one_component {
+            return Err(CallFolderNameError {
+                found: raw.to_owned(),
+            });
+        }
+        Ok(Self(raw.to_owned()))
+    }
+
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl<'de> Deserialize<'de> for CallFolderName {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        Self::parse(&text).map_err(serde::de::Error::custom)
+    }
+}
+
 /// One audio side of a call.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -147,6 +196,9 @@ pub enum CallAudioLine {
         call_key: CallKey,
         at: Timestamp,
         manifest: MediaManifest,
+        /// Absent on a line written before the desktop sent the folder name.
+        #[serde(default)]
+        call_folder: Option<CallFolderName>,
     },
     /// Who spoke when, and one voice vector per speaker.
     Diarization {
