@@ -4,8 +4,6 @@
 use std::fmt;
 use std::path::PathBuf;
 
-/// Overrides the token file path in every build.
-const TOKEN_FILE_VARIABLE: &str = "LIFEFS_DEVICE_TOKEN_FILE";
 /// Relative to the home folder.
 const DEFAULT_TOKEN_FILE: &str = ".config/lifefs/device.token";
 
@@ -67,9 +65,6 @@ impl DeviceToken {
 }
 
 fn token_path() -> Option<PathBuf> {
-    if let Some(path) = std::env::var_os(TOKEN_FILE_VARIABLE) {
-        return Some(PathBuf::from(path));
-    }
     Some(
         directories::BaseDirs::new()?
             .home_dir()

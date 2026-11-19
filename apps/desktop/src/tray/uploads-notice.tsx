@@ -14,7 +14,7 @@ function pauseReason(cause: PauseCause): string {
     case "no_token":
       return "This Mac has no device token file at ~/.config/lifefs/device.token.";
     case "token_file_exposed":
-      return "The device token file is readable by other users. Run chmod 600 on ~/.config/lifefs/device.token, or on the file LIFEFS_DEVICE_TOKEN_FILE names.";
+      return "The device token file is readable by other users. Run chmod 600 on ~/.config/lifefs/device.token.";
     case "token_refused":
       return "The server refused this Mac's device token.";
     case "not_lifefs":
