@@ -82,7 +82,7 @@ fn init_logging(
             Err(telemetry::InitError::LogFile(error)) => {
                 let file_level = telemetry::init(config(telemetry::LogSink::Stderr, debug_dir))?;
                 tracing::warn!(
-                    file.directory = %dir.display(),
+                    file.path = %dir.display(),
                     exception.message = %error,
                     "could not open the log folder; logging to stderr"
                 );
