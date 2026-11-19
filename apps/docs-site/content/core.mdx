@@ -72,8 +72,12 @@ one of four states:
 - A rejoin within `CallLimits::rejoin_window` of the end (twice the idle timeout) opens the call
   again with the same id.
   A late line of the call's own session rejoins the same way. A later rejoin is refused, and the
-  server starts a new call. A rejoin after Stop on the tray is refused too: the user ended that
-  call on purpose, so the next join starts a new call.
+  server starts a new call.
+- Only a drop rejoins (decision 55). `CallEndReason::end_kind` sorts every reason once, in an
+  exhaustive match, into `EndKind::Drop` (`tab_closed`, `page_unload`, `idle`: the tab, the
+  browser or the desktop went away) or `EndKind::Deliberate` (`left`, `kicked`, `window_closed`,
+  `user_stopped`). `step` refuses a rejoin after a deliberate end with `EndedDeliberately`, and
+  the next join starts a new call. The call book reads `end_kind` and names no reason.
 - Stop on the tray ends the call with `user_stopped`. A server restart ends no call.
 - The source reports the other ends: `left`, `tab_closed`, `kicked`, `page_unload` and
   `window_closed`. The source end reasons are a separate enum, so a source cannot claim an

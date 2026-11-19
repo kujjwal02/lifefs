@@ -7,13 +7,13 @@
 //!     revision. An idle end has no "before": a backlog upload carries old times by nature.
 //!   - A `Signal` line (heartbeat, health, pause, Stop, end, unknown) joins the call's record
 //!     only, after any end reason.
-//!   - After a `user_stopped` end, only a resume opens a new call. Speech joins the stopped
-//!     call's record: the tab had not yet heard about the Stop.
-//!   - Otherwise the line rejoins the call when `step` allows it (within the rejoin window), or
+//!   - After a deliberate end (decision 55), only a resume opens a new call. Speech joins the
+//!     ended call's record: the tab had not yet heard about the end.
+//!   - After a drop, the line rejoins the call when `step` allows it (within the rejoin window), or
 //!     opens a new call and moves the session there. So no stored speech is left outside a call.
 //! - An unlinked session's `Opened` line joins the newest call with its meeting key while that
-//!   call is open, such as a second tab on a meeting, paused or not. Otherwise it rejoins an
-//!   ended call within the rejoin window, and opens a new call when `step` refuses the rejoin.
+//!   call is open, such as a second tab on a meeting, paused or not. Otherwise it rejoins a call
+//!   that ended in a drop, within the rejoin window, and opens a new call when `step` refuses the rejoin.
 //! - An unlinked session whose first stored line is not `Opened` opens a call keyed by the
 //!   session itself, since the line carries no meeting key. It stays that titleless call: the
 //!   outbox uploads a session's lines in order, so this happens only when the `Opened` line
@@ -23,8 +23,8 @@
 
 use jiff::Timestamp;
 use lifefs_core::{
-    Call, CallEndReason, CallEvent, CallLimits, CallLine, CallSignal, LineClass, ObservationId,
-    PipelineVersion,
+    Call, CallEndReason, CallEvent, CallLimits, CallLine, CallSignal, EndKind, LineClass,
+    ObservationId, PipelineVersion,
 };
 use sqlx::PgConnection;
 
@@ -113,15 +113,15 @@ async fn late_line(
             LineClass::SessionStart | LineClass::Resume | LineClass::Signal => Ok(()),
         };
     }
-    match (class, reason) {
-        // Says nothing about the meeting going on, so it never reopens a call.
-        (LineClass::Signal, _) => return add_line(connection, arrival, ended, UseInNote::No).await,
-        // The tab keeps capturing until it hears about the Stop, so lines said after it are not
-        // part of a meeting the user stopped. Only a resume starts a new call.
-        (LineClass::Speech | LineClass::SessionStart, CallEndReason::UserStopped) => {
-            return add_line(connection, arrival, ended, UseInNote::No).await;
-        }
-        (LineClass::Speech | LineClass::SessionStart | LineClass::Resume, _) => {}
+    // Says nothing about the meeting going on, so it never reopens a call.
+    if class == LineClass::Signal {
+        return add_line(connection, arrival, ended, UseInNote::No).await;
+    }
+    // The tab keeps capturing until it hears about a Stop, and a deliberate end is final, so lines
+    // said after one are not part of the call. Only a resume, or a new session, starts a new call.
+    let is_content_line = matches!(class, LineClass::Speech | LineClass::SessionStart);
+    if is_content_line && reason.end_kind() == EndKind::Deliberate {
+        return add_line(connection, arrival, ended, UseInNote::No).await;
     }
     let current = Call::Ended { reason, ended_at };
     let rejoin = CallEvent::Rejoined { at: intake.at };

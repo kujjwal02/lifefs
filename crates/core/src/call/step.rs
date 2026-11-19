@@ -4,7 +4,7 @@ use jiff::Timestamp;
 
 use super::table::is_legal;
 use super::{
-    CallEndReason, CallEvent, CallEventKind, CallLimits, CallSignal, CallState, LineIntake,
+    CallEndReason, CallEvent, CallEventKind, CallLimits, CallSignal, CallState, EndKind, LineIntake,
 };
 use crate::Call;
 
@@ -34,9 +34,9 @@ pub enum CallRejection {
     IntakeRecentlyOpened,
     #[error("the call ended longer ago than the rejoin window")]
     RejoinWindowClosed,
-    /// The user stopped the call on purpose, so the next join starts a new call.
-    #[error("the user stopped the call, so a rejoin starts a new call")]
-    StoppedByUser,
+    /// The call ended on purpose, so the next join starts a new call.
+    #[error("the call ended on purpose, so a rejoin starts a new call")]
+    EndedDeliberately,
 }
 
 /// Applies `event` to `current` and returns the state to write. The caller writes it and one
@@ -47,7 +47,7 @@ pub enum CallRejection {
 /// [`CALL_TRANSITIONS`](super::CALL_TRANSITIONS), an idle check comes while the call's
 /// [`LineIntake`] is interrupted or before [`CallLimits::idle_timeout`] has passed since the newest line or
 /// since the intake opened, or a
-/// rejoin comes after [`CallLimits::rejoin_window`] or after a `user_stopped` end.
+/// rejoin comes after [`CallLimits::rejoin_window`] or after a deliberate end.
 pub fn step(
     current: &Call,
     event: &CallEvent,
@@ -110,8 +110,9 @@ fn propose(current: &Call, event: &CallEvent, limits: CallLimits) -> Result<Call
             let Call::Ended { reason, ended_at } = current else {
                 return Err(CallRejection::NotInTable);
             };
-            if *reason == CallEndReason::UserStopped {
-                return Err(CallRejection::StoppedByUser);
+            match reason.end_kind() {
+                EndKind::Drop => {}
+                EndKind::Deliberate => return Err(CallRejection::EndedDeliberately),
             }
             if at.duration_since(*ended_at) > limits.rejoin_window() {
                 return Err(CallRejection::RejoinWindowClosed);
