@@ -182,13 +182,18 @@ impl Permissions {
         }
     }
 
-    /// Snapshot every permission in protocol order, never requesting access.
+    /// Snapshot every permission in protocol order, never requesting access. A permission that
+    /// cannot be read here (notifications outside the signed app bundle) is `Unknown`, so one
+    /// unreadable row does not hide the other six.
     pub async fn statuses(&self) -> Result<Vec<PermissionStatus>, Error> {
         let mut result = Vec::with_capacity(Permission::ALL.len());
         for permission in Permission::ALL {
             result.push(PermissionStatus {
                 permission,
-                state: self.status(permission).await?,
+                state: self
+                    .status(permission)
+                    .await
+                    .unwrap_or(PermissionState::Unknown),
             });
         }
         Ok(result)
