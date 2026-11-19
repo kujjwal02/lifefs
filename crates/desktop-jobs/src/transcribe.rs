@@ -29,7 +29,7 @@ use crate::queue::ClaimedJob;
 use crate::replies::{save_reply, saved_reply};
 use crate::stems::{StemWindow, call_windows};
 
-/// Runs the job to its end and returns how many window lines the call has.
+/// Runs the speech-to-text step to its end and returns how many window lines the call has.
 ///
 /// # Errors
 ///
@@ -204,7 +204,7 @@ fn line_stem(stem: stem_timing::Stem) -> lifefs_core::Stem {
 
 /// Puts the line in the outbox. The outbox keeps one row per `(source, external_id)`, so a line
 /// a killed run already wrote stays as it is.
-fn enqueue_line(
+pub(crate) fn enqueue_line(
     outbox: &Outbox,
     line: &CallAudioLine,
     observed_at: Timestamp,

@@ -9,7 +9,7 @@ use clap::Parser;
 use jiff::Timestamp;
 use lifefs_desktop_jobs::{
     ClaimedJob, DesktopJobError, DesktopJobEvent, DesktopJobQueue, JobFailure, LocalModel,
-    deepgram_proxy, is_local_model_installed, load_local_model, run_call_media,
+    MediaArchive, deepgram_proxy, is_local_model_installed, load_local_model, run_call_job,
 };
 use lifefs_outbox::Outbox;
 use lifefs_stt::{DeepgramProxy, FailureClass, SttError};
@@ -138,7 +138,10 @@ fn run_event(
     outbox: &Outbox,
     arguments: &Arguments,
 ) -> DesktopJobEvent {
-    let first_run = run_call_media(job, parakeet, deepgram, outbox);
+    // No Drive sign-in reaches this process yet, so the archive step is off.
+    let archive = MediaArchive::Off;
+    let models = arguments.models.as_path();
+    let first_run = run_call_job(job, parakeet, deepgram, outbox, models, &archive);
     let last_run = match first_run {
         // The device was paired again while the host ran: the token file holds a new token.
         // Saved replies answer the windows the first run did.
@@ -146,7 +149,7 @@ fn run_event(
             match deepgram_proxy(&arguments.server, &arguments.device_token_file) {
                 Ok(proxy_with_fresh_token) => {
                     *deepgram = proxy_with_fresh_token;
-                    run_call_media(job, parakeet, deepgram, outbox)
+                    run_call_job(job, parakeet, deepgram, outbox, models, &archive)
                 }
                 Err(error) => Err(error),
             }
@@ -156,9 +159,9 @@ fn run_event(
     finished_event(last_run)
 }
 
-fn finished_event(last_run: Result<usize, DesktopJobError>) -> DesktopJobEvent {
+fn finished_event(last_run: Result<(), DesktopJobError>) -> DesktopJobEvent {
     match last_run {
-        Ok(_window_count) => {
+        Ok(()) => {
             tracing::info!("call media job done");
             DesktopJobEvent::RunSucceeded
         }
@@ -196,6 +199,8 @@ fn failure_event(error: &DesktopJobError) -> DesktopJobEvent {
         },
         // Another process held the database lock longer than the busy timeout.
         DesktopJobError::Queue(_) | DesktopJobError::Outbox(_) => passing,
+        // Drive is a network service, and the upload starts where the last run stopped.
+        DesktopJobError::Archive(_) => passing,
         DesktopJobError::CreateFolder { .. }
         | DesktopJobError::UnreadableState { .. }
         | DesktopJobError::FolderNotUtf8 { .. }
@@ -205,6 +210,10 @@ fn failure_event(error: &DesktopJobError) -> DesktopJobEvent {
         | DesktopJobError::ReadFile { .. }
         | DesktopJobError::WriteFile { .. }
         | DesktopJobError::LoadModel { .. }
+        | DesktopJobError::Finalize(_)
+        | DesktopJobError::Diarize(_)
+        | DesktopJobError::TooManySpeakers { .. }
+        | DesktopJobError::ArchiveRuntime(_)
         | DesktopJobError::LineJson(_)
         | DesktopJobError::ServerUrl { .. } => local,
     }

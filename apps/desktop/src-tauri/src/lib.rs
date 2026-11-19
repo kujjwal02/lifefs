@@ -97,6 +97,8 @@ fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             permission_rows::request_permission,
             speech_model::speech_model,
             speech_model::install_speech_model,
+            jobs::list_call_jobs,
+            jobs::requeue_call_job,
         ])
         .events(collect_events![
             state::AppearanceChanged,
