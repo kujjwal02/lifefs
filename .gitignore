@@ -11,3 +11,4 @@ apps/docs-site/build/
 .env.*
 .claude/settings.local.json
 .impeccable/config.local.json
+.vscode/
