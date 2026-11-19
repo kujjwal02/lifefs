@@ -145,9 +145,6 @@ fn open_stem(
 ///
 /// Returns `SttError::Encode` when the encoder refuses a frame.
 pub fn encode(samples: &[i16]) -> Result<EncodedAudio, SttError> {
-    let encode_error = |detail: &str| SttError::Encode {
-        detail: detail.to_owned(),
-    };
     let mut encoder = opus_rs::OpusEncoder::new(
         i32::try_from(STEM_RATE_HZ).map_err(|_| encode_error("rate out of range"))?,
         1,
@@ -162,7 +159,6 @@ pub fn encode(samples: &[i16]) -> Result<EncodedAudio, SttError> {
         .ok_or_else(|| encode_error("lookahead past the OpusHead field"))?;
 
     let mut writer = ogg::PacketWriter::new(Vec::new());
-    let write_error = |error: std::io::Error| encode_error(&error.to_string());
     writer
         .write_packet(
             opus_head(pre_skip),
@@ -170,7 +166,7 @@ pub fn encode(samples: &[i16]) -> Result<EncodedAudio, SttError> {
             ogg::PacketWriteEndInfo::EndPage,
             0,
         )
-        .map_err(write_error)?;
+        .map_err(|error| write_error(&error))?;
     writer
         .write_packet(
             opus_tags(),
@@ -178,8 +174,32 @@ pub fn encode(samples: &[i16]) -> Result<EncodedAudio, SttError> {
             ogg::PacketWriteEndInfo::EndPage,
             0,
         )
-        .map_err(write_error)?;
+        .map_err(|error| write_error(&error))?;
+    write_audio_packets(&mut encoder, &mut writer, samples, lookahead, pre_skip)?;
+    let bytes = writer.into_inner();
+    let sha256 = hex_sha256(&bytes);
+    Ok(EncodedAudio { bytes, sha256 })
+}
 
+fn encode_error(detail: &str) -> SttError {
+    SttError::Encode {
+        detail: detail.to_owned(),
+    }
+}
+
+fn write_error(error: &std::io::Error) -> SttError {
+    encode_error(&error.to_string())
+}
+
+/// Encodes `samples` in 20 ms frames and writes one packet per frame, the last one ending the
+/// stream.
+fn write_audio_packets(
+    encoder: &mut opus_rs::OpusEncoder,
+    writer: &mut ogg::PacketWriter<'_, Vec<u8>>,
+    samples: &[i16],
+    lookahead: usize,
+    pre_skip: u16,
+) -> Result<(), SttError> {
     // The decoder drops `pre_skip` samples first, so the input is padded by the lookahead at
     // the end too, or its last words would be cut.
     let padded_len = samples.len() + lookahead;
@@ -194,7 +214,13 @@ pub fn encode(samples: &[i16]) -> Result<EncodedAudio, SttError> {
         frame.fill(0);
         if start < samples.len() {
             let end = (start + FRAME_SAMPLES).min(samples.len());
-            frame[..end - start].copy_from_slice(&samples[start..end]);
+            let input = samples
+                .get(start..end)
+                .ok_or_else(|| encode_error("frame past the end of the input"))?;
+            frame
+                .get_mut(..input.len())
+                .ok_or_else(|| encode_error("input longer than one frame"))?
+                .copy_from_slice(input);
         }
         let packet_len = encoder
             .encode_i16(&frame, FRAME_SAMPLES, &mut packet)
@@ -212,18 +238,15 @@ pub fn encode(samples: &[i16]) -> Result<EncodedAudio, SttError> {
         } else {
             ogg::PacketWriteEndInfo::NormalPacket
         };
+        let packet_bytes = packet
+            .get(..packet_len)
+            .ok_or_else(|| encode_error("packet longer than its buffer"))?
+            .to_vec();
         writer
-            .write_packet(
-                packet[..packet_len].to_vec(),
-                STREAM_SERIAL,
-                end_info,
-                granule,
-            )
-            .map_err(write_error)?;
+            .write_packet(packet_bytes, STREAM_SERIAL, end_info, granule)
+            .map_err(|error| write_error(&error))?;
     }
-    let bytes = writer.into_inner();
-    let sha256 = hex_sha256(&bytes);
-    Ok(EncodedAudio { bytes, sha256 })
+    Ok(())
 }
 
 /// RFC 7845 section 5.1, for one channel at 16 kHz.
@@ -254,7 +277,7 @@ pub(crate) fn hex_sha256(bytes: &[u8]) -> String {
         .iter()
         .fold(String::with_capacity(64), |mut hex, byte| {
             use std::fmt::Write as _;
-            let _ = write!(hex, "{byte:02x}");
+            let _infallible = write!(hex, "{byte:02x}");
             hex
         })
 }

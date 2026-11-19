@@ -187,7 +187,7 @@ impl DesktopJobQueue {
             // claimed again by every later pass.
             let Ok(call_key) = CallKey::parse(&row.call_key) else {
                 tracing::warn!(
-                    job_id = row.job_id,
+                    job.id = row.job_id,
                     "a job row holds an unreadable call key"
                 );
                 let failed = step(&row.state, DesktopJobEvent::RowUnreadable)?;
@@ -296,23 +296,22 @@ fn read_rows(connection: &Connection) -> Result<Vec<JobRow>, DesktopJobError> {
         .collect::<Result<Vec<_>, _>>()?;
     let mut rows = Vec::with_capacity(raw_rows.len());
     for (job_id, call_key, folder, state_text) in raw_rows {
-        match parse_state(job_id, &state_text) {
-            Ok(state) => rows.push(JobRow {
+        if let Ok(state) = parse_state(job_id, &state_text) {
+            rows.push(JobRow {
                 job_id,
                 call_key,
                 folder,
                 state,
-            }),
-            Err(_) => {
-                tracing::warn!(job_id, "a job row holds an unreadable state");
-                write_state(
-                    connection,
-                    job_id,
-                    &DesktopJob::Failed {
-                        failure: JobFailure::Local,
-                    },
-                )?;
-            }
+            });
+        } else {
+            tracing::warn!(job.id = job_id, "a job row holds an unreadable state");
+            write_state(
+                connection,
+                job_id,
+                &DesktopJob::Failed {
+                    failure: JobFailure::Local,
+                },
+            )?;
         }
     }
     Ok(rows)

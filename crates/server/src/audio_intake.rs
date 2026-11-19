@@ -67,22 +67,38 @@ fn log_rerun(observation: &NewObservation, rerun: TranscriptRerun) {
     let source = observation.source_kind.as_str();
     match rerun {
         TranscriptRerun::NotDue => {}
-        TranscriptRerun::Queued => tracing::info!(
-            source.kind = source,
-            "speech transcripts are complete; queued the meeting's transcribe step again"
-        ),
-        TranscriptRerun::Held => tracing::info!(
-            source.kind = source,
-            "speech transcripts are complete; the meeting is held, so nothing is queued"
-        ),
-        TranscriptRerun::CallOpen => tracing::info!(
-            source.kind = source,
-            "speech transcripts are complete before the call ended; its first transcribe reads them"
-        ),
-        TranscriptRerun::NoCall => tracing::warn!(
-            source.kind = source,
-            error.kind = "call_audio_without_call",
-            "speech transcripts are complete for a call key with no call; the lines wait for it"
-        ),
+        TranscriptRerun::Queued => log_complete_and_queued(source),
+        TranscriptRerun::Held => log_complete_for_held_meeting(source),
+        TranscriptRerun::CallOpen => log_complete_in_open_call(source),
+        TranscriptRerun::NoCall => log_complete_without_call(source),
     }
+}
+
+fn log_complete_and_queued(source: &str) {
+    tracing::info!(
+        source.kind = source,
+        "speech transcripts are complete; queued the meeting's transcribe step again"
+    );
+}
+
+fn log_complete_for_held_meeting(source: &str) {
+    tracing::info!(
+        source.kind = source,
+        "speech transcripts are complete; the meeting is held, so nothing is queued"
+    );
+}
+
+fn log_complete_in_open_call(source: &str) {
+    tracing::info!(
+        source.kind = source,
+        "speech transcripts are complete before the call ended; its first transcribe reads them"
+    );
+}
+
+fn log_complete_without_call(source: &str) {
+    tracing::warn!(
+        source.kind = source,
+        error.kind = "call_audio_without_call",
+        "speech transcripts are complete for a call key with no call; the lines wait for it"
+    );
 }

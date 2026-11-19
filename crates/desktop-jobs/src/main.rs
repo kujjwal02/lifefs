@@ -36,10 +36,22 @@ struct Arguments {
     /// A file that holds the device token.
     #[arg(long)]
     device_token_file: PathBuf,
+    /// Write the log to `<dir>/jobs-<UTC date>.jsonl` instead of stderr. The app passes its
+    /// log folder.
+    #[arg(long)]
+    log_dir: Option<PathBuf>,
+    /// A panic dumps the flight recorder into a new folder here. The app passes its debug
+    /// folder.
+    #[arg(long)]
+    debug_dir: Option<PathBuf>,
 }
 
 fn main() -> ExitCode {
     let arguments = Arguments::parse();
+    if let Err(error) = init_logging(arguments.log_dir.clone(), arguments.debug_dir.clone()) {
+        eprintln!("lifefs-jobs: {error}");
+        return ExitCode::FAILURE;
+    }
     match host(&arguments) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
@@ -48,6 +60,39 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+// The app passes both folders. Run by hand, the host logs to stderr. A log folder that will
+// not open also falls back to stderr: a call's transcript must not fail over its log.
+fn init_logging(
+    log_dir: Option<PathBuf>,
+    debug_dir: Option<PathBuf>,
+) -> Result<(), telemetry::InitError> {
+    let config = |log_sink, panic_dump_dir| telemetry::TelemetryConfig {
+        service: telemetry::Service::Jobs,
+        service_version: env!("CARGO_PKG_VERSION"),
+        log_sink,
+        panic_dump_dir,
+    };
+    let _file_level = match log_dir {
+        Some(dir) => match telemetry::init(config(
+            telemetry::LogSink::DailyFiles { dir: dir.clone() },
+            debug_dir.clone(),
+        )) {
+            Err(telemetry::InitError::LogFile(error)) => {
+                let file_level = telemetry::init(config(telemetry::LogSink::Stderr, debug_dir))?;
+                tracing::warn!(
+                    file.path = %dir.display(),
+                    exception.message = %error,
+                    "could not open the log folder; logging to stderr"
+                );
+                file_level
+            }
+            opened => opened?,
+        },
+        None => telemetry::init(config(telemetry::LogSink::Stderr, debug_dir))?,
+    };
+    Ok(())
 }
 
 fn host(arguments: &Arguments) -> Result<(), DesktopJobError> {

@@ -184,7 +184,7 @@ static FIELDS: &[FieldSpec] = &[
     field("segment.number", FieldClass::Count, "Number of a call audio segment, from 1"),
     field("segment.previous_number", FieldClass::Count, "Segment number before a rotation"),
     field("service.instance.id", FieldClass::Id, "Process instance id, set at start"),
-    field("service.name", FieldClass::Code, "Service that wrote the line: desktop, server, cli or native-host"),
+    field("service.name", FieldClass::Code, "Service that wrote the line: desktop, server, cli, native-host, capture or jobs"),
     field("service.version", FieldClass::Version, "Version of the running binary"),
     field("slack.layout_profile", FieldClass::Code, "Layout profile id that matched the huddle window"),
     field("slack.version", FieldClass::Version, "Slack app version"),

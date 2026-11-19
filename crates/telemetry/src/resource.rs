@@ -18,6 +18,8 @@ pub enum Service {
     NativeHost,
     /// `lifefs-capture`, the audio helper the desktop app spawns.
     CaptureHelper,
+    /// `lifefs-jobs`, the desktop job host the desktop app spawns.
+    Jobs,
 }
 
 /// A service name that names no service.
@@ -30,12 +32,13 @@ pub struct ServiceError {
 }
 
 impl Service {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Desktop,
         Self::Server,
         Self::Cli,
         Self::NativeHost,
         Self::CaptureHelper,
+        Self::Jobs,
     ];
 
     #[must_use]
@@ -46,6 +49,7 @@ impl Service {
             Self::Cli => "cli",
             Self::NativeHost => "native-host",
             Self::CaptureHelper => "capture",
+            Self::Jobs => "jobs",
         }
     }
 

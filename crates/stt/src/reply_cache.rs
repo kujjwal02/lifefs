@@ -48,7 +48,7 @@ pub fn samples_sha256(samples: &[i16]) -> String {
         .iter()
         .fold(String::with_capacity(64), |mut hex, byte| {
             use std::fmt::Write as _;
-            let _ = write!(hex, "{byte:02x}");
+            let _infallible = write!(hex, "{byte:02x}");
             hex
         })
 }

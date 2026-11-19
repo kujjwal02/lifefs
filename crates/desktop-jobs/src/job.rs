@@ -101,74 +101,69 @@ pub struct InvalidJobStep {
 ///
 /// Returns `InvalidJobStep` when `event` cannot happen in `current`.
 pub fn step(current: &DesktopJob, event: DesktopJobEvent) -> Result<DesktopJob, InvalidJobStep> {
-    let invalid = || InvalidJobStep {
+    let next = match current {
+        DesktopJob::Queued { interrupted_runs } => after_queued(*interrupted_runs, event),
+        DesktopJob::Running {
+            attempt,
+            interrupted_runs,
+        } => after_running(*attempt, *interrupted_runs, event),
+        DesktopJob::WaitingRetry {
+            attempt,
+            interrupted_runs,
+            ..
+        } => after_waiting_retry(*attempt, *interrupted_runs, event),
+        DesktopJob::Done => after_done(event),
+        DesktopJob::Failed { failure } => after_failed(*failure, event),
+    };
+    next.ok_or_else(|| InvalidJobStep {
         from: current.clone(),
         event,
-    };
-    match (current, event) {
-        (DesktopJob::Queued { interrupted_runs }, DesktopJobEvent::Claimed) => {
-            Ok(DesktopJob::Running {
-                attempt: 1,
-                interrupted_runs: *interrupted_runs,
-            })
-        }
-        (
-            DesktopJob::WaitingRetry {
-                attempt,
-                interrupted_runs,
-                ..
-            },
-            DesktopJobEvent::RetryDue,
-        ) => Ok(DesktopJob::Running {
-            attempt: attempt.saturating_add(1),
-            interrupted_runs: *interrupted_runs,
+    })
+}
+
+fn after_queued(interrupted_runs: u32, event: DesktopJobEvent) -> Option<DesktopJob> {
+    match event {
+        DesktopJobEvent::Claimed => Some(DesktopJob::Running {
+            attempt: 1,
+            interrupted_runs,
         }),
-        (
-            DesktopJob::Running {
-                interrupted_runs, ..
-            },
-            DesktopJobEvent::HostRestarted,
-        ) => {
+        DesktopJobEvent::RowUnreadable => Some(DesktopJob::Failed {
+            failure: JobFailure::Local,
+        }),
+        DesktopJobEvent::HostRestarted
+        | DesktopJobEvent::RunSucceeded
+        | DesktopJobEvent::RunFailedPassing { .. }
+        | DesktopJobEvent::RunFailedAwaitingServerKey { .. }
+        | DesktopJobEvent::RunFailedForGood { .. }
+        | DesktopJobEvent::RequeueRequested
+        | DesktopJobEvent::RetryDue
+        | DesktopJobEvent::ModelInstalled => None,
+    }
+}
+
+fn after_running(
+    attempt: u32,
+    interrupted_runs: u32,
+    event: DesktopJobEvent,
+) -> Option<DesktopJob> {
+    match event {
+        DesktopJobEvent::HostRestarted => {
             let interrupted_runs = interrupted_runs.saturating_add(1);
             if interrupted_runs >= MAX_INTERRUPTED_RUNS {
-                Ok(DesktopJob::Failed {
+                Some(DesktopJob::Failed {
                     failure: JobFailure::Local,
                 })
             } else {
-                Ok(DesktopJob::Queued { interrupted_runs })
+                Some(DesktopJob::Queued { interrupted_runs })
             }
         }
-        (DesktopJob::Running { .. }, DesktopJobEvent::RunSucceeded) => Ok(DesktopJob::Done),
-        (DesktopJob::Running { attempt, .. }, DesktopJobEvent::RunFailedPassing { .. })
-            if *attempt >= MAX_ATTEMPTS =>
-        {
-            Ok(DesktopJob::Failed {
-                failure: JobFailure::RetriesSpent,
-            })
-        }
-        (
-            DesktopJob::Running {
-                interrupted_runs, ..
-            },
-            DesktopJobEvent::RunFailedAwaitingServerKey { at },
-        ) => Ok(DesktopJob::WaitingRetry {
-            // The wait for the owner has no limit, so it counts no attempt.
-            attempt: 0,
-            interrupted_runs: *interrupted_runs,
-            due_at: at
-                .checked_add(jiff::SignedDuration::from_secs(MAX_RETRY_WAIT_S))
-                .unwrap_or(at),
-        }),
-        (DesktopJob::Failed { .. }, DesktopJobEvent::RequeueRequested) => Ok(DesktopJob::Queued {
-            interrupted_runs: 0,
-        }),
-        (
-            DesktopJob::Running {
-                attempt,
-                interrupted_runs,
-            },
-            DesktopJobEvent::RunFailedPassing { at },
-        ) => {
+        DesktopJobEvent::RunSucceeded => Some(DesktopJob::Done),
+        DesktopJobEvent::RunFailedPassing { at } => {
+            if attempt >= MAX_ATTEMPTS {
+                return Some(DesktopJob::Failed {
+                    failure: JobFailure::RetriesSpent,
+                });
+            }
             let doublings = attempt.saturating_sub(1).min(16);
             let wait_s = FIRST_RETRY_WAIT_S
                 .saturating_mul(1_i64 << doublings)
@@ -176,45 +171,85 @@ pub fn step(current: &DesktopJob, event: DesktopJobEvent) -> Result<DesktopJob, 
             let due_at = at
                 .checked_add(jiff::SignedDuration::from_secs(wait_s))
                 .unwrap_or(at);
-            Ok(DesktopJob::WaitingRetry {
-                attempt: *attempt,
-                interrupted_runs: *interrupted_runs,
+            Some(DesktopJob::WaitingRetry {
+                attempt,
+                interrupted_runs,
                 due_at,
             })
         }
-        (DesktopJob::Running { .. }, DesktopJobEvent::RunFailedForGood { failure }) => {
-            Ok(DesktopJob::Failed { failure })
-        }
-        (
-            DesktopJob::Failed {
-                failure: JobFailure::ModelNotInstalled,
-            },
-            DesktopJobEvent::ModelInstalled,
-        ) => Ok(DesktopJob::Queued {
-            interrupted_runs: 0,
+        DesktopJobEvent::RunFailedAwaitingServerKey { at } => Some(DesktopJob::WaitingRetry {
+            // The wait for the owner has no limit, so it counts no attempt.
+            attempt: 0,
+            interrupted_runs,
+            due_at: at
+                .checked_add(jiff::SignedDuration::from_secs(MAX_RETRY_WAIT_S))
+                .unwrap_or(at),
         }),
-        (
-            DesktopJob::Queued { .. } | DesktopJob::WaitingRetry { .. },
-            DesktopJobEvent::RowUnreadable,
-        ) => Ok(DesktopJob::Failed {
+        DesktopJobEvent::RunFailedForGood { failure } => Some(DesktopJob::Failed { failure }),
+        DesktopJobEvent::Claimed
+        | DesktopJobEvent::RequeueRequested
+        | DesktopJobEvent::RetryDue
+        | DesktopJobEvent::ModelInstalled
+        | DesktopJobEvent::RowUnreadable => None,
+    }
+}
+
+fn after_waiting_retry(
+    attempt: u32,
+    interrupted_runs: u32,
+    event: DesktopJobEvent,
+) -> Option<DesktopJob> {
+    match event {
+        DesktopJobEvent::RetryDue => Some(DesktopJob::Running {
+            attempt: attempt.saturating_add(1),
+            interrupted_runs,
+        }),
+        DesktopJobEvent::RowUnreadable => Some(DesktopJob::Failed {
             failure: JobFailure::Local,
         }),
-        (
-            DesktopJob::Queued { .. }
-            | DesktopJob::Running { .. }
-            | DesktopJob::WaitingRetry { .. }
-            | DesktopJob::Done
-            | DesktopJob::Failed { .. },
-            DesktopJobEvent::Claimed
-            | DesktopJobEvent::HostRestarted
-            | DesktopJobEvent::RunSucceeded
-            | DesktopJobEvent::RunFailedPassing { .. }
-            | DesktopJobEvent::RunFailedAwaitingServerKey { .. }
-            | DesktopJobEvent::RunFailedForGood { .. }
-            | DesktopJobEvent::RequeueRequested
-            | DesktopJobEvent::RetryDue
-            | DesktopJobEvent::ModelInstalled
-            | DesktopJobEvent::RowUnreadable,
-        ) => Err(invalid()),
+        DesktopJobEvent::Claimed
+        | DesktopJobEvent::HostRestarted
+        | DesktopJobEvent::RunSucceeded
+        | DesktopJobEvent::RunFailedPassing { .. }
+        | DesktopJobEvent::RunFailedAwaitingServerKey { .. }
+        | DesktopJobEvent::RunFailedForGood { .. }
+        | DesktopJobEvent::RequeueRequested
+        | DesktopJobEvent::ModelInstalled => None,
+    }
+}
+
+fn after_done(event: DesktopJobEvent) -> Option<DesktopJob> {
+    match event {
+        DesktopJobEvent::Claimed
+        | DesktopJobEvent::HostRestarted
+        | DesktopJobEvent::RunSucceeded
+        | DesktopJobEvent::RunFailedPassing { .. }
+        | DesktopJobEvent::RunFailedAwaitingServerKey { .. }
+        | DesktopJobEvent::RunFailedForGood { .. }
+        | DesktopJobEvent::RequeueRequested
+        | DesktopJobEvent::RetryDue
+        | DesktopJobEvent::ModelInstalled
+        | DesktopJobEvent::RowUnreadable => None,
+    }
+}
+
+fn after_failed(failure: JobFailure, event: DesktopJobEvent) -> Option<DesktopJob> {
+    let queued_again = DesktopJob::Queued {
+        interrupted_runs: 0,
+    };
+    match event {
+        DesktopJobEvent::RequeueRequested => Some(queued_again),
+        DesktopJobEvent::ModelInstalled => match failure {
+            JobFailure::ModelNotInstalled => Some(queued_again),
+            JobFailure::Refused | JobFailure::Local | JobFailure::RetriesSpent => None,
+        },
+        DesktopJobEvent::Claimed
+        | DesktopJobEvent::HostRestarted
+        | DesktopJobEvent::RunSucceeded
+        | DesktopJobEvent::RunFailedPassing { .. }
+        | DesktopJobEvent::RunFailedAwaitingServerKey { .. }
+        | DesktopJobEvent::RunFailedForGood { .. }
+        | DesktopJobEvent::RetryDue
+        | DesktopJobEvent::RowUnreadable => None,
     }
 }

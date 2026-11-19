@@ -13,6 +13,7 @@
 //! - 409, the server holds no Deepgram key: the job waits 600 s per run, with no limit;
 //! - 401: the host reads the device token file again and runs the job once more; a second 401,
 //!   and 400, 402 and 403, fail the job as `Refused`.
+//!
 //! The user requeues a failed job with `DesktopJobQueue::requeue_failed`.
 
 use std::path::Path;
