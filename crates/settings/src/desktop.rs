@@ -39,6 +39,8 @@ pub struct DesktopSettings {
     pub appearance: Appearance,
     /// A notification fires when a note is written. Clicking it opens the tray on the note.
     pub notify_note_ready: bool,
+    /// A notification fires when a calendar event starts and no recording of it runs.
+    pub remind_calendar_events: bool,
 }
 
 impl Default for DesktopSettings {
@@ -46,6 +48,7 @@ impl Default for DesktopSettings {
         Self {
             appearance: Appearance::System,
             notify_note_ready: true,
+            remind_calendar_events: false,
         }
     }
 }

@@ -19,7 +19,7 @@ use crate::device_token::{DeviceToken, TokenFile};
 use crate::huddle::HuddleControl;
 use crate::outbox_drain::{Drain, DrainControl, on_outbox};
 use crate::state::{DesktopState, apply_appearance};
-use crate::windows::{self, SettingsPane};
+use crate::windows::{self, MainTarget, SettingsPane};
 
 /// A failed command, with a message for the user.
 #[derive(Debug, Serialize, specta::Type)]
@@ -154,6 +154,12 @@ pub fn set_open_at_login(app: AppHandle, is_on: bool) -> Result<bool, CommandErr
 #[specta::specta]
 pub fn open_settings(app: AppHandle, pane: SettingsPane) {
     windows::open_settings(&app, pane);
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn open_main(app: AppHandle, target: MainTarget) {
+    windows::open_main(&app, target);
 }
 
 #[tauri::command]

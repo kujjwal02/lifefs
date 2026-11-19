@@ -9,6 +9,7 @@
     "allow-reconnect-server",
     "allow-open-settings",
     "allow-open-inspector",
+    "allow-open-main",
     "allow-hide-tray",
     "allow-quit",
     "allow-open-note",

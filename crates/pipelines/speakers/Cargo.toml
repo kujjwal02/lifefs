@@ -11,10 +11,12 @@ license.workspace = true
 jiff = { workspace = true }
 lifefs-agents = { path = "../../agents" }
 lifefs-core = { path = "../../core" }
+schemars = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sqlx = { workspace = true }
 thiserror = { workspace = true }
+tokio = { workspace = true }
 tracing = { workspace = true }
 uuid = { workspace = true }
 

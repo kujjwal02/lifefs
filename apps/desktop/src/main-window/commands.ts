@@ -1,0 +1,79 @@
+// The one command registry of the main window. The Cmd+K palette lists it and the key handler
+// runs it, so a screen adds an action in one place.
+import { createContext, useContext, useEffect, useSyncExternalStore } from "react";
+
+export type CommandGroup = "go" | "meeting" | "ask" | "people" | "app";
+
+export interface AppCommand {
+  /** Stable and unique, for example `meeting.export`. */
+  readonly id: string;
+  readonly title: string;
+  readonly group: CommandGroup;
+  /** Extra words the palette matches. */
+  readonly keywords: readonly string[];
+  /** One key pressed with Cmd, for example `k` or `1`. `null` for palette only. */
+  readonly commandKey: string | null;
+  readonly run: () => void;
+}
+
+export interface CommandRegistry {
+  readonly add: (commands: readonly AppCommand[]) => () => void;
+  readonly list: () => readonly AppCommand[];
+  readonly subscribe: (onChange: () => void) => () => void;
+}
+
+export function createCommandRegistry(): CommandRegistry {
+  let commands: readonly AppCommand[] = [];
+  const listeners = new Set<() => void>();
+  const publish = (next: readonly AppCommand[]) => {
+    commands = next;
+    for (const listener of listeners) listener();
+  };
+  return {
+    add: (added) => {
+      const addedIds = new Set(added.map((command) => command.id));
+      publish([...commands.filter((command) => !addedIds.has(command.id)), ...added]);
+      return () => {
+        publish(commands.filter((command) => !added.includes(command)));
+      };
+    },
+    list: () => commands,
+    subscribe: (onChange) => {
+      listeners.add(onChange);
+      return () => {
+        listeners.delete(onChange);
+      };
+    },
+  };
+}
+
+export const CommandRegistryContext = createContext<CommandRegistry | null>(null);
+
+function useRegistry(): CommandRegistry {
+  const registry = useContext(CommandRegistryContext);
+  if (registry === null) throw new Error("CommandRegistryContext: render inside the main window");
+  return registry;
+}
+
+/**
+ * Registers a screen's commands while it is mounted. Pass a memoised array (`useMemo`): a new
+ * array each render registers again each render.
+ */
+export function useCommands(commands: readonly AppCommand[]): void {
+  const registry = useRegistry();
+  useEffect(() => registry.add(commands), [registry, commands]);
+}
+
+export function useCommandList(): readonly AppCommand[] {
+  const registry = useRegistry();
+  return useSyncExternalStore(registry.subscribe, registry.list);
+}
+
+/** Commands whose title or keywords hold every word of the query. */
+export function matchCommands(commands: readonly AppCommand[], query: string): AppCommand[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  return commands.filter((command) => {
+    const text = [command.title, ...command.keywords].join(" ").toLowerCase();
+    return words.every((word) => text.includes(word));
+  });
+}

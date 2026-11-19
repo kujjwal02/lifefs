@@ -94,15 +94,7 @@ pub enum FinalizeError {
 /// `Busy` when another run holds the folder, `Recording` while a capture writes it, `NoMedia`
 /// when nothing can be placed. Any other error is a failed run, kept in the finalize record.
 pub fn finalize_folder(folder: &Path) -> Result<MediaManifest, FinalizeError> {
-    let lock = FolderLock::take_within(folder, LOCK_FILE_NAME, LOCK_WAIT).map_err(|source| {
-        FinalizeError::Io {
-            path: folder.join(LOCK_FILE_NAME),
-            source,
-        }
-    })?;
-    let Some(_lock) = lock else {
-        return Err(FinalizeError::Busy);
-    };
+    let _lock = take_folder(folder)?;
     match finalize_locked(folder) {
         Ok(manifest) => Ok(manifest),
         Err(FinalizeError::Recording) => Err(FinalizeError::Recording),
@@ -120,6 +112,34 @@ pub fn finalize_folder(folder: &Path) -> Result<MediaManifest, FinalizeError> {
             Err(error)
         }
     }
+}
+
+/// Repairs what a dead writer left open and writes nothing else. A caller that reads the stems
+/// before `finalize_folder` calls this first: the repair rewrites `audio.json`, `video.json` and
+/// the WAV headers, so a stem's length is stable only after it. A repaired folder is left as it
+/// is by a second call.
+///
+/// # Errors
+///
+/// `Busy` when a finalize run holds the folder, `Recording` while a capture writes it, or the
+/// repair's own error.
+pub fn repair_call_folder(folder: &Path) -> Result<(), FinalizeError> {
+    let _lock = take_folder(folder)?;
+    if repair(folder)? {
+        Ok(())
+    } else {
+        Err(FinalizeError::Recording)
+    }
+}
+
+/// The folder's finalize lock, waited for up to `LOCK_WAIT`.
+fn take_folder(folder: &Path) -> Result<FolderLock, FinalizeError> {
+    FolderLock::take_within(folder, LOCK_FILE_NAME, LOCK_WAIT)
+        .map_err(|source| FinalizeError::Io {
+            path: folder.join(LOCK_FILE_NAME),
+            source,
+        })?
+        .ok_or(FinalizeError::Busy)
 }
 
 /// The run under the folder lock. The caller records an error as a failed run.

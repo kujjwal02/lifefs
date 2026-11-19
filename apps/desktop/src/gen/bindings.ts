@@ -18,6 +18,7 @@ export const commands = {
 	setOpenAtLogin: (isOn: boolean, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("set_open_at_login", { isOn }, options),
 	openSettings: (pane: SettingsPane, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_settings", { pane }, options),
 	openInspector: (options?: InvokeOptions) => __TAURI_INVOKE<void>("open_inspector", undefined, options),
+	openMain: (target: MainTarget, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_main", { target }, options),
 	hideTray: (options?: InvokeOptions) => __TAURI_INVOKE<void>("hide_tray", undefined, options),
 	quit: (options?: InvokeOptions) => __TAURI_INVOKE<void>("quit", undefined, options),
 	/**  Opens a note in the default markdown app. Only an existing `.md` file at an absolute path. */
@@ -69,6 +70,7 @@ export const events = {
 	appearanceChanged: makeEvent<AppearanceChanged, AppearanceChanged>("appearance-changed"),
 	focusNote: makeEvent<FocusNote, FocusNote>("focus-note"),
 	showInspectorJob: makeEvent<ShowInspectorJob, ShowInspectorJob>("show-inspector-job"),
+	showMainView: makeEvent<ShowMainView, ShowMainView>("show-main-view"),
 	showSettingsPane: makeEvent<ShowSettingsPane, ShowSettingsPane>("show-settings-pane"),
 };
 
@@ -171,6 +173,18 @@ export type ServerConnection = { status: "ready"; base_url: string; token: strin
 { status: "no_token"; base_url: string } | 
 /**  Group or others can read the token file, or another user owns it, so the app refuses it. */
 { status: "token_file_exposed"; base_url: string; path: string };
+
+/**
+ * What the main window shows. A media link names a call folder; the page finds its meeting.
+ */
+export type MainTarget = { view: "today" } | { view: "meetings" } | { view: "people" } | { view: "meeting"; meeting_id: string; at_ms: number } | { view: "call"; folder_name: string; at_ms: number };
+
+/**
+ * Asks an open main window to show a view.
+ */
+export type ShowMainView = {
+	target: MainTarget,
+};
 
 export type SettingsPane = "general" | "sources" | "permissions" | "speech";
 

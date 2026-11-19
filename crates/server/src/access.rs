@@ -36,6 +36,19 @@ pub enum ApiRoute {
     ResumeSource,
     SttDeepgram,
     DriveToken,
+    DueReminders,
+    ClaimReminder,
+    ReminderOutcome,
+    Mcp,
+    CreateChat,
+    StartChatTurn,
+    StopChatTurn,
+    ListPeople,
+    CreatePerson,
+    MeetingSpeakers,
+    AssignSpeaker,
+    MergeSpeakers,
+    ForgetVoice,
 }
 
 /// The desktop's tray and inspector read with its device token; agents read too.
@@ -66,14 +79,22 @@ impl ApiRoute {
             | Self::SourceConnections
             | Self::GetReaderState
             | Self::GetNotesSettings
+            | Self::DueReminders
             | Self::AgentsHealth => "GET",
             Self::PutObservation | Self::PutReaderState | Self::PutNotesSettings => "PUT",
             Self::RetryJob
             | Self::StopCall
             | Self::PauseSource
             | Self::ResumeSource
+            | Self::ClaimReminder
+            | Self::ReminderOutcome
             | Self::SttDeepgram
             | Self::DriveToken => "POST",
+            Self::Mcp | Self::CreateChat | Self::StartChatTurn => "POST",
+            Self::StopChatTurn => "DELETE",
+            Self::ListPeople | Self::MeetingSpeakers => "GET",
+            Self::CreatePerson | Self::AssignSpeaker | Self::MergeSpeakers => "POST",
+            Self::ForgetVoice => "DELETE",
         }
     }
 
@@ -102,6 +123,18 @@ impl ApiRoute {
             Self::ResumeSource => "/sources/{source}/resume",
             Self::SttDeepgram => "/stt/deepgram",
             Self::DriveToken => "/google/drive/token",
+            Self::DueReminders => "/reminders/due",
+            Self::ClaimReminder => "/reminders/claim",
+            Self::ReminderOutcome => "/reminders/outcome",
+            Self::Mcp => "/mcp",
+            Self::CreateChat => "/chats",
+            Self::StartChatTurn => "/chats/{chat_id}/turns",
+            Self::StopChatTurn => "/chats/{chat_id}/turns/current",
+            Self::ListPeople | Self::CreatePerson => "/people",
+            Self::MeetingSpeakers => "/meetings/{id}/speakers",
+            Self::AssignSpeaker => "/meetings/{id}/speakers/{speaker}/assign",
+            Self::MergeSpeakers => "/meetings/{id}/speakers/merge",
+            Self::ForgetVoice => "/people/{id}/voice",
         }
     }
 
@@ -118,6 +151,10 @@ impl ApiRoute {
             | Self::PutNotesSettings
             | Self::PauseSource
             | Self::ResumeSource
+            // Reminder text holds event titles, and a claim decides what the Mac shows.
+            | Self::DueReminders
+            | Self::ClaimReminder
+            | Self::ReminderOutcome
             // The server's Deepgram key pays for it: the owner's device only.
             | Self::SttDeepgram
             // A Google token that writes to the owner's Drive: the owner's device only.
@@ -135,6 +172,18 @@ impl ApiRoute {
             | Self::SourceConnections
             | Self::GetNotesSettings
             | Self::AgentsHealth => DEVICE_OR_READER,
+            // `/mcp` opens for any agent token; each tool then checks its own scope in
+            // `crate::mcp::tool::MeetingTool::permits`. A chat reads meetings, as an agent does.
+            Self::Mcp | Self::CreateChat | Self::StartChatTurn | Self::StopChatTurn => {
+                &[TokenScope::AgentRead]
+            }
+            // People, speaker names and stored voices: the owner's admin token only.
+            Self::ListPeople
+            | Self::CreatePerson
+            | Self::MeetingSpeakers
+            | Self::AssignSpeaker
+            | Self::MergeSpeakers
+            | Self::ForgetVoice => &[TokenScope::Admin],
         }
     }
 

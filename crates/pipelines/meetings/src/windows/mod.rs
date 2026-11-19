@@ -10,6 +10,8 @@ mod checks;
 mod plan;
 mod timeline;
 
+pub(crate) use timeline::UNNAMED_SPEAKER;
+
 use std::collections::BTreeMap;
 
 use lifefs_core::{CallAudioLine, Stem, TimedWord, Transcript};
@@ -67,13 +69,32 @@ pub(crate) struct MergeCounts {
     pub unnamed_lines: usize,
 }
 
+/// Where a line of the merged transcript came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LineOrigin {
+    /// The call app's captions.
+    Caption,
+    /// Speech-to-text of the user's mic stem.
+    MicSpeech,
+    /// Speech-to-text of the remote stem.
+    RemoteSpeech,
+}
+
+/// The merged transcript, with the origin of each of its segments in the same order.
+#[derive(Debug, Clone)]
+pub(crate) struct Merged {
+    pub transcript: Transcript,
+    pub counts: MergeCounts,
+    pub origins: Vec<LineOrigin>,
+}
+
 /// The caption transcript with the windows that fail the caption checks replaced by the speech
 /// in `lines`. With no speech lines, or when every window keeps its captions, the reply is
 /// `captions` unchanged.
 pub(crate) fn merged_transcript(
     captions: &Transcript,
     lines: &[CallAudioLine],
-) -> (Transcript, MergeCounts) {
+) -> Merged {
     let windows = speech_windows(captions, lines);
     let call_flag = checks::first_failed(captions);
     let plans = plan::plan(captions, &windows, call_flag);
@@ -102,7 +123,11 @@ pub(crate) fn merged_transcript(
             echo_words: 0,
             unnamed_lines: 0,
         };
-        return (captions.clone(), counts);
+        return Merged {
+            transcript: captions.clone(),
+            counts,
+            origins: vec![LineOrigin::Caption; captions.segments.len()],
+        };
     }
     timeline::merged(captions, &speech_spans, speech_lines)
 }
