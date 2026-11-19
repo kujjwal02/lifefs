@@ -152,31 +152,9 @@ impl Store {
         self.apply_to(job, &event).await
     }
 
-    /// A newer capture of the meeting: every job of it starts over on `revision`. A worker on
-    /// the old revision loses its lease. A cancelled job starts over as well: this skips the
-    /// meeting pipeline's hold, so only tools that mean to override a cancel call it.
-    ///
-    /// # Errors
-    /// Returns [`Error::Transition`] when `revision` is not newer than a job's.
-    pub async fn revise_input(&self, meeting: MeetingId, revision: InputRevision) -> Result<u64> {
-        let mut transaction = self.pool.begin().await?;
-        let now = clock::now(&mut transaction).await?;
-        let rows = select_jobs!(
-            "WHERE meeting_id = $1 ORDER BY id FOR UPDATE",
-            meeting.as_uuid()
-        )
-        .fetch_all(&mut *transaction)
-        .await?;
-        let event = JobEvent::InputRevised { revision };
-        for row in &rows {
-            apply(&mut transaction, row, &event, now, ErrorNote::Clear).await?;
-        }
-        transaction.commit().await?;
-        Ok(u64::try_from(rows.len()).unwrap_or(u64::MAX))
-    }
-
     /// The server started with `version`: every `NeedsCodeFix` job from another version is
-    /// queued again (decision 18). Returns how many.
+    /// queued again, and so is the transcribe step of every meeting whose transcript skipped
+    /// unreadable bodies under another version (decision 18). Returns how many of both.
     ///
     /// # Errors
     /// Returns [`Error::Database`] when a write fails.
@@ -197,8 +175,9 @@ impl Store {
         for row in &rows {
             apply(&mut transaction, row, &event, now, ErrorNote::Keep).await?;
         }
+        let resubmitted = Self::resubmit_unreadable(&mut transaction, version).await?;
         transaction.commit().await?;
-        Ok(u64::try_from(rows.len()).unwrap_or(u64::MAX))
+        Ok(u64::try_from(rows.len()).unwrap_or(u64::MAX) + resubmitted)
     }
 
     /// One job.
