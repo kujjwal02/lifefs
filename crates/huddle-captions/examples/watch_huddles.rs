@@ -11,22 +11,20 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
-use lifefs_huddle_captions::line::HuddleLine;
 use lifefs_huddle_captions::{
-    CHANNEL_SECRET_LEN, Capture, ChannelKeys, LineOutbox, Notice, OutboxRefused, PendingUpload,
-    ReaderState, WatchPaths, WatchSettings,
+    CHANNEL_SECRET_LEN, Capture, ChannelKeys, Enqueued, LineOutbox, Notice, OutboxRefused,
+    PendingUpload, ReaderState, WatchPaths, WatchSettings,
 };
 
 struct PrintOutbox;
 
 impl LineOutbox for PrintOutbox {
-    fn is_withheld(&self, _line: &HuddleLine) -> bool {
-        false
-    }
-
-    fn enqueue(&self, upload: PendingUpload) -> Result<(), OutboxRefused> {
-        println!("LINE {} {}", upload.external_id, upload.body);
-        Ok(())
+    fn enqueue(&self, upload: PendingUpload) -> Result<Enqueued, OutboxRefused> {
+        let body = serde_json::to_string(&upload.body).map_err(|error| OutboxRefused {
+            reason: error.to_string(),
+        })?;
+        println!("LINE {} {body}", upload.external_id);
+        Ok(Enqueued::Stored)
     }
 }
 

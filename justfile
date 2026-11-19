@@ -124,5 +124,10 @@ hooks:
 # `just live batch "<step>"...`, `just live run <scenario>`, `just live --help`.
 [positional-arguments]
 live *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
     cargo build --quiet --locked -p lifefs-server -p lifefs-cli -p lifefs-live
-    "$(cargo metadata --quiet --format-version 1 --no-deps | jq -r .target_directory)/debug/lifefs-live" "$@"
+    target_dir=$(cargo metadata --quiet --format-version 1 --no-deps | jq -r .target_directory)
+    kit="$target_dir/debug/lifefs-live"
+    [ -x "$kit" ] || { echo "just live: no kit binary at '$kit' (cargo metadata or jq failed, or CARGO_BUILD_TARGET moved the output)" >&2; exit 1; }
+    exec "$kit" "$@"

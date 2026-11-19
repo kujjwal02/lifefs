@@ -23,7 +23,7 @@ mod tracker;
 use std::path::PathBuf;
 
 pub use line::HuddleHealth;
-pub use outbox::{LineOutbox, OutboxRefused, PendingUpload};
+pub use outbox::{Enqueued, LineOutbox, OutboxRefused, PendingUpload};
 pub use state::{BadChannelSecret, CHANNEL_SECRET_LEN, ChannelKeys, HuddleId, ReaderState};
 
 /// Read before each huddle step, so a settings change applies without a restart.

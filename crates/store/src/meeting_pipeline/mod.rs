@@ -138,34 +138,15 @@ impl Store {
         meeting: MeetingId,
         revision: InputRevision,
     ) -> Result<Vec<InputObservation>> {
-        let rows = sqlx::query!(
-            r#"SELECT observations.id, observations.source_kind, observations.raw
-               FROM meeting_inputs
-               CROSS JOIN LATERAL unnest(meeting_inputs.observation_ids) AS input(id)
-               JOIN observations ON observations.id = input.id
-               WHERE meeting_inputs.meeting_id = $1 AND meeting_inputs.input_revision = $2
-               ORDER BY observations.observed_at, length(observations.external_id),
-                        observations.external_id"#,
-            meeting.as_uuid(),
-            revision.as_i64(),
-        )
-        .fetch_all(&self.pool)
-        .await?;
-        if rows.is_empty() {
+        let mut connection = self.pool.acquire().await?;
+        let observations = input_observations_in(&mut connection, meeting, revision).await?;
+        if observations.is_empty() {
             return Err(Error::Invalid {
                 field: "input_revision",
                 reason: "the meeting has no input at this revision",
             });
         }
-        rows.into_iter()
-            .map(|row| {
-                Ok(InputObservation {
-                    id: ObservationId::from_uuid(row.id),
-                    source_kind: row.source_kind.parse()?,
-                    raw: row.raw,
-                })
-            })
-            .collect()
+        Ok(observations)
     }
 
     /// Queues `next` on `revision` after a step succeeded. A job on an older revision starts
@@ -304,4 +285,36 @@ impl Store {
             })
             .collect())
     }
+}
+
+/// The one query for a revision's observations in parser order, shared by the transcribe step
+/// and the deploy probe so the two never read bodies in different orders. Empty when the
+/// revision has no input.
+pub(crate) async fn input_observations_in(
+    connection: &mut sqlx::PgConnection,
+    meeting: MeetingId,
+    revision: InputRevision,
+) -> Result<Vec<InputObservation>> {
+    let rows = sqlx::query!(
+        r#"SELECT observations.id, observations.source_kind, observations.raw
+           FROM meeting_inputs
+           CROSS JOIN LATERAL unnest(meeting_inputs.observation_ids) AS input(id)
+           JOIN observations ON observations.id = input.id
+           WHERE meeting_inputs.meeting_id = $1 AND meeting_inputs.input_revision = $2
+           ORDER BY observations.observed_at, length(observations.external_id),
+                    observations.external_id"#,
+        meeting.as_uuid(),
+        revision.as_i64(),
+    )
+    .fetch_all(connection)
+    .await?;
+    rows.into_iter()
+        .map(|row| {
+            Ok(InputObservation {
+                id: ObservationId::from_uuid(row.id),
+                source_kind: row.source_kind.parse()?,
+                raw: row.raw,
+            })
+        })
+        .collect()
 }

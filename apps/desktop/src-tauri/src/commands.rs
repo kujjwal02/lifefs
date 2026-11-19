@@ -285,6 +285,16 @@ pub struct OutboxStatus {
     pub refused: Vec<RefusedUpload>,
     /// Sessions held behind a row the server keeps failing on, oldest first.
     pub stuck: Vec<StuckUpload>,
+    pub huddle_key: HuddleKey,
+}
+
+/// Whether the huddle reader can use its channel secret file. `Unreadable` means huddle capture
+/// is off until the user fixes the file at `path` and restarts lifefs.
+#[derive(Debug, Serialize, specta::Type)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum HuddleKey {
+    Usable,
+    Unreadable { path: String },
 }
 
 /// Why the server refuses a row for good, in the tray's words.
@@ -338,7 +348,11 @@ pub async fn outbox_status(app: AppHandle) -> Result<OutboxStatus, CommandError>
     })
     .await
     .ok_or_else(|| CommandError::new("The outbox could not be read."))?;
+    let huddle_key = app
+        .try_state::<Arc<HuddleControl>>()
+        .map_or(HuddleKey::Usable, |control| control.key_status());
     Ok(OutboxStatus {
+        huddle_key,
         drain: shared.drain.drain(),
         pending: u32::try_from(pending).unwrap_or(u32::MAX),
         refused: refused

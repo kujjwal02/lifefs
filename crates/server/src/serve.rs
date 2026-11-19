@@ -170,25 +170,11 @@ fn spawn_sweepers(
 /// an older version failed with `NeedsCodeFix` (decision 18).
 async fn deploy(store: &dyn ServerStore, version: &PipelineVersion) -> Result<(), ServeError> {
     let requeued_count = store
-        .deploy(version, &unreadable_meet_bodies)
+        .deploy(version, &lifefs_meetings::unreadable_count)
         .await
         .map_err(ServeError::Deploy)?;
     log_deployed(requeued_count);
     Ok(())
-}
-
-/// How many of a meeting's stored Meet bodies this build's parser cannot read. A parse that
-/// fails as a whole reads none better than before, so it counts as the worst case.
-fn unreadable_meet_bodies(bodies: &[&[u8]]) -> u32 {
-    let count = match lifefs_source_meet::parse(bodies) {
-        Ok(parsed) => parsed.unreadable_bodies,
-        Err(lifefs_source_meet::ParseError::AllBodiesUnreadable { count }) => count,
-        Err(
-            lifefs_source_meet::ParseError::NoEvents
-            | lifefs_source_meet::ParseError::InvalidBody { .. },
-        ) => return u32::MAX,
-    };
-    u32::try_from(count).unwrap_or(u32::MAX)
 }
 
 fn log_deployed(requeued_count: u64) {

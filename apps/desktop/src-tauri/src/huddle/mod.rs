@@ -18,6 +18,7 @@ use tauri::{AppHandle, Manager as _};
 use tokio::sync::{mpsc, watch};
 
 use crate::DesktopState;
+use crate::commands::HuddleKey;
 use crate::server::ServerClient;
 use crate::source_switches::SourceSwitches;
 use cursor::HuddleCursor;
@@ -50,6 +51,18 @@ impl HuddleControl {
                 session_id,
             }))
             .ok();
+    }
+
+    /// Whether capture is off because the channel secret file cannot be used.
+    pub fn key_status(&self) -> HuddleKey {
+        match &*self.view.lock().unwrap_or_else(PoisonError::into_inner) {
+            ReaderView::KeyUnreadable { path } => HuddleKey::Unreadable { path: path.clone() },
+            ReaderView::Starting
+            | ReaderView::PermissionMissing
+            | ReaderView::NoHuddle
+            | ReaderView::Recording { .. }
+            | ReaderView::Stopped { .. } => HuddleKey::Usable,
+        }
     }
 
     fn settings(&self) -> WatchSettings {
@@ -116,6 +129,10 @@ pub fn start(app: &AppHandle, outbox: Arc<Outbox>, switches: Arc<SourceSwitches>
                     "huddle.channel_secret_unavailable",
                     "the huddle reader does not start without its channel secret",
                 );
+                // The tray shows this, so the user knows capture is off and what to fix.
+                control.apply(ReaderEvent::KeyUnreadable {
+                    path: channel_secret::secret_path(&data_dir).display().to_string(),
+                });
                 return;
             }
         };

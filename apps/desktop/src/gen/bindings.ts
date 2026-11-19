@@ -100,6 +100,12 @@ export type FocusNote = {
 	meeting_id: string,
 };
 
+/**
+ *  Whether the huddle reader can use its channel secret file. `Unreadable` means huddle capture
+ *  is off until the user fixes the file at `path` and restarts lifefs.
+ */
+export type HuddleKey = { state: "usable" } | { state: "unreadable"; path: string };
+
 /**  The drainer's state and the rows it holds, for the tray and the inspector. */
 export type OutboxStatus = {
 	drain: Drain,
@@ -112,6 +118,7 @@ export type OutboxStatus = {
 	refused: RefusedUpload[],
 	/**  Sessions held behind a row the server keeps failing on, oldest first. */
 	stuck: StuckUpload[],
+	huddle_key: HuddleKey,
 };
 
 /**  Why the drainer stopped sending. Each needs the user, so rows wait `Pending` meanwhile. */

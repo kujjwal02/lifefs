@@ -178,7 +178,8 @@ At start, after migrations, the server runs the deploy check: every job that fai
 `needs_code_fix` on another pipeline version is queued again (decision 18). So is the transcribe
 step of every meeting whose stored transcript skipped unreadable bodies under another version,
 but only when the new build's parser reads at least one of those bodies. A body no parser reads
-adds no revision at a deploy or a rollback.
+adds no revision at a deploy or a rollback, and the deploy records the version it probed
+(`probed_pipeline_version`), so a later start of the same version skips that transcript.
 The start log has a `pipeline version deployed` line with both counts added in `job.count`. A
 lease sweeper then steps expired leases every 60 s, half of the 2 min lease. `lease_next` catches
 an expired lease only when a worker asks for that job kind, so without the sweep `lifefs jobs`

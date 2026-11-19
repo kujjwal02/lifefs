@@ -66,6 +66,17 @@ pub(crate) async fn run(
     Ok(verdict)
 }
 
+/// How many of a meeting's stored bodies this build's parser for `source_kind` skips as
+/// unreadable. A parse that fails as a whole reads none better than before, so it counts as the
+/// worst case. The deploy probe calls this, so one function owns which parser reads a source.
+#[must_use]
+pub fn unreadable_count(source_kind: SourceKind, bodies: &[&[u8]]) -> u32 {
+    match parse(source_kind, bodies) {
+        Ok((_, unreadable_bodies)) => u32::try_from(unreadable_bodies).unwrap_or(u32::MAX),
+        Err(_) => u32::MAX,
+    }
+}
+
 // A parse error names the body position and field, never content; it still stays out of logs
 // because the reason can quote a value.
 fn parse(source_kind: SourceKind, bodies: &[&[u8]]) -> Result<(Transcript, usize), StepFault> {
