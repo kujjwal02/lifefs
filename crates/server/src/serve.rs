@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use jiff::Timestamp;
-use lifefs_core::{LEASE_RENEW_INTERVAL, PipelineVersion, SWEEP_INTERVAL, SourceKind};
+use lifefs_core::{LEASE_RENEW_INTERVAL, PipelineVersion, SWEEP_INTERVAL};
 use lifefs_meetings::MeetingPipeline;
 use lifefs_settings::{SecretKey, SettingsService};
 use lifefs_store::Store;
@@ -15,7 +15,6 @@ use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
 use crate::app::{AppState, router};
-use crate::call_port::{CallStore, CallStoreError};
 use crate::call_sweeper::CallSweeper;
 use crate::config::{LogsConfig, ServerConfig};
 use crate::lease_sweeper::{LEASE_SWEEP_INTERVAL, LeaseSweeper};
@@ -37,8 +36,6 @@ pub enum ServeError {
     Serve(std::io::Error),
     #[error("the pipeline deploy check failed: {0}")]
     Deploy(StoreError),
-    #[error("open Meet calls could not be ended at start: {0}")]
-    EndCalls(CallStoreError),
     #[error("the crate version is not a pipeline version: {0}")]
     PipelineVersion(#[from] lifefs_core::InvalidPipelineVersion),
 }
@@ -67,7 +64,7 @@ pub async fn open_store(config: &ServerConfig) -> Result<Store, ServeError> {
     Ok(store)
 }
 
-/// Runs the deploy check and ends open Meet calls, then serves until SIGINT or SIGTERM with the
+/// Runs the deploy check, then serves until SIGINT or SIGTERM with the
 /// job worker, the lease sweeper, the idle call sweeper and the pipeline sweep beside it.
 ///
 /// # Errors
@@ -82,7 +79,6 @@ pub async fn serve(
     let store = Arc::new(PostgresStore(store));
     let pipeline_version = PipelineVersion::parse(env!("CARGO_PKG_VERSION"))?;
     deploy(store.as_ref(), &pipeline_version).await?;
-    end_meet_calls(store.as_ref(), &pipeline_version).await?;
     let app = AppState {
         store: store.clone(),
         calls: store.clone(),
@@ -170,29 +166,6 @@ async fn deploy(store: &dyn ServerStore, version: &PipelineVersion) -> Result<()
     let requeued_count = store.deploy(version).await.map_err(ServeError::Deploy)?;
     log_deployed(requeued_count);
     Ok(())
-}
-
-/// A Meet session cannot carry on across a server restart: its open calls end with
-/// `app_restarted` and queue their jobs. A line that still arrives for one rejoins it. Huddle
-/// calls stay open, since the huddle reader resumes from its stored state.
-async fn end_meet_calls(
-    calls: &dyn CallStore,
-    version: &PipelineVersion,
-) -> Result<(), ServeError> {
-    let ended = calls
-        .end_calls_at_restart(SourceKind::Meet, version)
-        .await
-        .map_err(ServeError::EndCalls)?;
-    log_calls_ended_at_start(ended);
-    Ok(())
-}
-
-fn log_calls_ended_at_start(count: u64) {
-    tracing::info!(
-        call.count = count,
-        source.kind = "meet",
-        "open Meet calls ended with app_restarted"
-    );
 }
 
 fn log_deployed(requeued_count: u64) {

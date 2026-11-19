@@ -85,12 +85,6 @@ pub trait CallStore: Send + Sync + 'static {
 
     async fn end_idle_calls(&self, version: &PipelineVersion) -> Result<u64, CallStoreError>;
 
-    async fn end_calls_at_restart(
-        &self,
-        source: SourceKind,
-        version: &PipelineVersion,
-    ) -> Result<u64, CallStoreError>;
-
     async fn live_calls(&self) -> Result<Vec<CallRecord>, CallStoreError>;
 
     async fn recent_calls(&self, limit: u32) -> Result<Vec<RecentCall>, CallStoreError>;
