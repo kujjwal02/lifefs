@@ -8,7 +8,7 @@ use jiff::Timestamp;
 use lifefs_core::SourceKind;
 use lifefs_outbox::{Outbox, OutboxError, StopRequest};
 
-use crate::event::decode_event;
+use crate::event::{EventReading, decode_event};
 use crate::frames::{FrameFlow, read_frame, write_frame};
 use crate::message::{CallStatusState, ExtensionMessage, HostMessage, PROTOCOL_VERSION};
 use crate::settings::read_appearance;
@@ -97,7 +97,8 @@ impl Port {
 /// until the worker confirms it), and
 /// `paused` or `recording` for each held session after hello and on each change, checked on a
 /// 1 s timer. While Meet is paused, an event whose decoded kind does not pass a pause is
-/// answered `rejected` with reason `paused` and not stored.
+/// answered `rejected` with reason `paused` and not stored. An event the Meet parser cannot read
+/// is stored as it came, so a newer extension loses no line.
 ///
 /// A thread reads the port, so a stop request goes out while the extension is silent. It ends
 /// with the process, which is the host's whole life.
@@ -281,34 +282,49 @@ fn answer(
             seq,
             session_id,
             event,
-        } => match decode_event(&session_id, seq, &event, Timestamp::now()) {
-            Ok(decoded) => {
-                port.hold(&session_id);
-                if !decoded.passes_pause() && outbox.is_source_paused(SourceKind::Meet)? {
-                    // Nothing else is recorded while paused. A tab that confirmed the pause and
-                    // still sends speech was resumed in its popup, so the next relay tells it again.
-                    if port.switch_notices.get(&session_id)
-                        == Some(&SwitchNotice::Confirmed(CallStatusState::Paused))
-                    {
-                        port.switch_notices.remove(&session_id);
-                    }
-                    HostMessage::Rejected {
-                        session_id,
-                        seq,
-                        reason: "paused".to_owned(),
-                    }
-                } else {
-                    outbox.enqueue(decoded.upload)?;
-                    HostMessage::Ack { session_id, seq }
-                }
-            }
-            Err(error) => HostMessage::Rejected {
+        } => take_event(outbox, port, session_id, seq, &event)?,
+    }))
+}
+
+/// Stores one event from the tab, or refuses it: a session id that cannot name an observation,
+/// or a kind a pause of Meet holds back.
+fn take_event(
+    outbox: &Outbox,
+    port: &mut Port,
+    session_id: String,
+    seq: u64,
+    event: &serde_json::Value,
+) -> Result<HostMessage, HostError> {
+    let decoded = match decode_event(&session_id, seq, event, Timestamp::now()) {
+        Ok(decoded) => decoded,
+        Err(error) => {
+            return Ok(HostMessage::Rejected {
                 session_id,
                 seq,
                 reason: error.to_string(),
-            },
-        },
-    }))
+            });
+        }
+    };
+    port.hold(&session_id);
+    if !decoded.passes_pause() && outbox.is_source_paused(SourceKind::Meet)? {
+        // Nothing else is recorded while paused. A tab that confirmed the pause and still sends
+        // speech was resumed in its popup, so the next relay tells it again.
+        if port.switch_notices.get(&session_id)
+            == Some(&SwitchNotice::Confirmed(CallStatusState::Paused))
+        {
+            port.switch_notices.remove(&session_id);
+        }
+        return Ok(HostMessage::Rejected {
+            session_id,
+            seq,
+            reason: "paused".to_owned(),
+        });
+    }
+    if matches!(decoded.reading, EventReading::Unreadable) {
+        log_unreadable();
+    }
+    outbox.enqueue(decoded.upload)?;
+    Ok(HostMessage::Ack { session_id, seq })
 }
 
 /// A known frame type whose fields do not decode. An event that names its session and seq is
@@ -328,4 +344,11 @@ fn undecodable(frame: &[u8], kind: &str) -> Option<HostMessage> {
         seq: fields.get("seq")?.as_u64()?,
         reason: "the event frame does not match the native messaging protocol".to_owned(),
     })
+}
+
+fn log_unreadable() {
+    tracing::warn!(
+        error.kind = "native_host.event_unreadable",
+        "stored a Meet event the host's parser cannot read; the server classifies it"
+    );
 }
