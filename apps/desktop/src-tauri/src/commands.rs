@@ -26,7 +26,7 @@ pub struct CommandError {
 }
 
 impl CommandError {
-    fn new(message: impl Into<String>) -> Self {
+    pub(crate) fn new(message: impl Into<String>) -> Self {
         Self {
             message: message.into(),
         }
@@ -145,7 +145,7 @@ pub fn open_settings(app: AppHandle, pane: SettingsPane) {
 #[tauri::command]
 #[specta::specta]
 pub fn open_inspector(app: AppHandle) {
-    windows::open_inspector(&app);
+    windows::open_inspector(&app, None);
 }
 
 #[tauri::command]

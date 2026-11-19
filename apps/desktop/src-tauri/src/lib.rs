@@ -3,9 +3,11 @@
 //! tray holds no state of its own: every row is read from the server.
 
 pub mod app_dirs;
+mod bundle;
 mod commands;
 mod device_token;
 pub mod host_mode;
+mod job_watch;
 mod log;
 mod native_manifest;
 mod notifications;
@@ -73,12 +75,14 @@ fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             commands::open_note,
             commands::open_notes_folder,
             commands::choose_notes_folder,
+            bundle::write_debug_bundle,
             commands::request_tab_stop,
         ])
         .events(collect_events![
             state::AppearanceChanged,
             windows::ShowSettingsPane,
             windows::FocusNote,
+            windows::ShowInspectorJob,
         ])
 }
 
@@ -214,14 +218,14 @@ fn start_drainer(app: &tauri::AppHandle) {
     }));
 }
 
-/// Lets the tray and Settings fetch from the configured server's origin only. The address comes
+/// Lets the tray, Settings and the inspector fetch from the configured server's origin only. The address comes
 /// from the environment at start, so a static capability file cannot name it.
 fn allow_server_http(app: &tauri::AppHandle, base_url: &url::Url) -> tauri::Result<()> {
     let server_urls =
         serde_json::json!({ "url": format!("{}/*", base_url.origin().ascii_serialization()) });
     app.add_capability(
         tauri::ipc::CapabilityBuilder::new("server-http")
-            .windows(["tray", "settings"])
+            .windows(["tray", "settings", "inspector"])
             .permission_scoped(
                 "http:default",
                 vec![server_urls],
@@ -235,11 +239,12 @@ fn route_notification_clicks(app: &tauri::AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         loop {
-            let meeting_id = notifications::next_click(&mut clicks).await;
-            if meeting_id == notifications::UPDATE_ALERT_ID {
-                windows::show_tray(&app);
-            } else {
-                windows::show_note(&app, meeting_id);
+            match notifications::next_click(&mut clicks).await {
+                notifications::Click::Update => windows::show_tray(&app),
+                notifications::Click::Note { meeting_id } => windows::show_note(&app, meeting_id),
+                notifications::Click::Job { job_id } => {
+                    windows::open_inspector(&app, Some(job_id));
+                }
             }
         }
     });

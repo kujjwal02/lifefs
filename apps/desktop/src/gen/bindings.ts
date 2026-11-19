@@ -30,6 +30,11 @@ export const commands = {
 	/**  Asks for a new notes folder. `None` when the user cancels. */
 	chooseNotesFolder: (current: string | null, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("choose_notes_folder", { current }, options),
 	/**
+	 *  Writes `state.json` and `desktop.log` into a new folder under `bundles/` in the data folder,
+	 *  opens it in Finder and returns its path. `state_json` is the inspector's own snapshot.
+	 */
+	writeDebugBundle: (stateJson: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("write_debug_bundle", { stateJson }, options),
+	/**
 	 *  Asks the Meet tab capturing `session_id` to stop: the native host reads the request from the
 	 *  outbox and tells the extension. The server has already ended the call.
 	 */
@@ -40,6 +45,7 @@ export const commands = {
 export const events = {
 	appearanceChanged: makeEvent<AppearanceChanged, AppearanceChanged>("appearance-changed"),
 	focusNote: makeEvent<FocusNote, FocusNote>("focus-note"),
+	showInspectorJob: makeEvent<ShowInspectorJob, ShowInspectorJob>("show-inspector-job"),
 	showSettingsPane: makeEvent<ShowSettingsPane, ShowSettingsPane>("show-settings-pane"),
 };
 
@@ -75,6 +81,12 @@ export type ServerConnection = { status: "ready"; base_url: string; token: strin
 { status: "no_token"; base_url: string };
 
 export type SettingsPane = "general" | "sources";
+
+/**  Asks an open inspector to select a job. */
+export type ShowInspectorJob = {
+	/**  The job number as text: TypeScript numbers lose the top of a 64-bit id. */
+	job_id: string,
+};
 
 /**  Asks an open Settings window to show a pane. */
 export type ShowSettingsPane = {

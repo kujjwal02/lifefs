@@ -44,6 +44,13 @@ pub struct FocusNote {
     pub meeting_id: String,
 }
 
+/// Asks an open inspector to select a job.
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type, tauri_specta::Event)]
+pub struct ShowInspectorJob {
+    /// The job number as text: TypeScript numbers lose the top of a 64-bit id.
+    pub job_id: String,
+}
+
 /// The popover's visibility, kept so the closing click is not read as an opening one.
 #[derive(Debug, Clone, Copy)]
 pub enum Popover {
@@ -226,17 +233,31 @@ pub fn open_settings(app: &AppHandle, pane: SettingsPane) {
     open_regular(app, built);
 }
 
-/// Opens the dev inspector. Its screens arrive with the inspector's own change.
-pub fn open_inspector(app: &AppHandle) {
+/// Opens the dev inspector, on a job when a failed-job notification was clicked. An open window
+/// is told to select the job instead.
+pub fn open_inspector(app: &AppHandle, job_id: Option<i64>) {
     hide_tray(app);
     if let Some(window) = app.get_webview_window(INSPECTOR) {
+        if let Some(job_id) = job_id
+            && (ShowInspectorJob {
+                job_id: job_id.to_string(),
+            })
+            .emit_to(app, INSPECTOR)
+            .is_err()
+        {
+            tracing::debug!(
+                error.kind = "window.event_failed",
+                "could not tell the inspector which job to show"
+            );
+        }
         focus(app, &window);
         return;
     }
-    let built = WebviewWindowBuilder::new(app, INSPECTOR, page(INSPECTOR, ""))
+    let job_query = job_id.map_or_else(String::new, |job_id| format!("&job={job_id}"));
+    let built = WebviewWindowBuilder::new(app, INSPECTOR, page(INSPECTOR, &job_query))
         .title("Dev inspector")
-        .inner_size(1040.0, 680.0)
-        .min_inner_size(760.0, 480.0)
+        .inner_size(1120.0, 720.0)
+        .min_inner_size(820.0, 520.0)
         .center()
         .build();
     open_regular(app, built);

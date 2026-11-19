@@ -5,7 +5,7 @@ import type { SettingsPane } from "../gen/bindings";
 export type Route =
   | { readonly window: "tray" }
   | { readonly window: "settings"; readonly pane: SettingsPane }
-  | { readonly window: "inspector" };
+  | { readonly window: "inspector"; readonly jobId: string | null };
 
 const settingsPanes: readonly SettingsPane[] = ["general", "sources"];
 const windows: readonly Route["window"][] = ["tray", "settings", "inspector"];
@@ -33,7 +33,7 @@ export function routeFrom(query: string): Route {
     case "settings":
       return { window: "settings", pane: paneFrom(params) };
     case "inspector":
-      return { window: "inspector" };
+      return { window: "inspector", jobId: params.get("job") };
   }
 }
 
