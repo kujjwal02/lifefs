@@ -15,6 +15,8 @@ mod devices;
 mod probe;
 #[cfg(target_os = "macos")]
 mod record;
+#[cfg(target_os = "macos")]
+mod video;
 
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -92,6 +94,9 @@ enum Command {
         #[arg(long, value_enum, default_value_t = MicChoice::AvoidBluetooth)]
         mic: MicChoice,
     },
+    /// Serve the app's video: JSON line commands on stdin (`start` with a window hint, `stop`),
+    /// reports on stdout. Records one window through ScreenCaptureKit. Exits when stdin closes.
+    Video,
     /// Print every Core Audio device this process can see, and the mic the rule would record,
     /// as one JSON object. Opens no device. Private aggregates of other processes are not listed.
     Devices {
@@ -172,6 +177,14 @@ fn main() -> anyhow::Result<()> {
                 anyhow::bail!("await-device-change watches Core Audio on macOS only")
             }
         }
+        Command::Video => {
+            #[cfg(target_os = "macos")]
+            return video::serve();
+            #[cfg(not(target_os = "macos"))]
+            {
+                anyhow::bail!("video records through ScreenCaptureKit, which only macOS has")
+            }
+        }
         Command::Repair { folder } => repair(&folder),
         Command::Devices { json: _, mic } => {
             #[cfg(target_os = "macos")]
@@ -211,7 +224,8 @@ fn record_fixed_length(
 
 fn repair(folder: &Path) -> anyhow::Result<()> {
     let audio = stem_writer::repair_folder(folder)?;
-    let outcome = serde_json::json!({ "audio": audio });
+    let video = video_capture::repair_folder(folder)?;
+    let outcome = serde_json::json!({ "audio": audio, "video": video });
     print_json_line(&outcome)
 }
 
