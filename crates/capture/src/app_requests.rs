@@ -1,6 +1,6 @@
 //! What the helper does at the app's `dump_recorder` and `set_debug`.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 use std::thread::JoinHandle;
 
@@ -28,32 +28,38 @@ static RECORDER_DUMPS: Mutex<Vec<JoinHandle<()>>> = Mutex::new(Vec::new());
 pub(crate) fn spawn_recorder_dump(path: PathBuf) {
     let spawned = std::thread::Builder::new()
         .name("recorder-dump".to_owned())
-        .spawn(
-            move || match telemetry::dump_recorder(&path, DumpReason::DebugReport) {
-                Ok(line_count) => tracing::info!(
-                    file.path = %path.display(),
-                    recorder.line_count = line_count,
-                    "recorder.dumped"
-                ),
-                Err(error) => tracing::warn!(
-                    file.path = %path.display(),
-                    exception.message = %error,
-                    "recorder.dump_failed"
-                ),
-            },
-        );
+        .spawn(move || dump_recorder_to(&path));
     match spawned {
-        Ok(dump) => {
-            let mut dumps = RECORDER_DUMPS
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner);
-            dumps.retain(|running| !running.is_finished());
-            dumps.push(dump);
-        }
+        Ok(dump) => keep_running_dump(dump),
         Err(error) => {
             tracing::warn!(exception.message = %error, "recorder.dump_thread_failed");
         }
     }
+}
+
+/// Writes the dump and logs how it went. The app hears nothing either way.
+fn dump_recorder_to(path: &Path) {
+    match telemetry::dump_recorder(path, DumpReason::DebugReport) {
+        Ok(line_count) => tracing::info!(
+            file.path = %path.display(),
+            recorder.line_count = line_count,
+            "recorder.dumped"
+        ),
+        Err(error) => tracing::warn!(
+            file.path = %path.display(),
+            exception.message = %error,
+            "recorder.dump_failed"
+        ),
+    }
+}
+
+/// Holds the dump thread for the join at exit, and forgets the ones that ended.
+fn keep_running_dump(dump: JoinHandle<()>) {
+    let mut dumps = RECORDER_DUMPS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    dumps.retain(|running| !running.is_finished());
+    dumps.push(dump);
 }
 
 /// Waits for the running dumps. The process ends after this, and a dump cut off there loses its

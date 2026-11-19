@@ -239,16 +239,40 @@ impl ProbeStem {
 
 pub(crate) fn probe(length: Duration, out: &Path, mic: MicChoice) -> anyhow::Result<()> {
     std::fs::create_dir_all(out).with_context(|| format!("create {}", out.display()))?;
+    let (mut source, mut mic_stem, mut remote_stem) = open_stems(out, mic)?;
+
+    let started = Instant::now();
+    drain_for(length, started, &source, &mut mic_stem, &mut remote_stem)?;
+
+    source.stop_callbacks();
+    let first_stamp_offset_ms = first_stamp_offset_ms(&mic_stem, remote_stem.as_ref());
+    let summary = ProbeSummary {
+        kind: LineKind::Summary,
+        elapsed_s: started.elapsed().as_secs_f64(),
+        aggregate_uid: source.remote().map(capture::RemoteSource::aggregate_uid),
+        first_stamp_offset_ms,
+        mic: mic_stem.finish()?,
+        remote: remote_stem.map(ProbeStem::finish).transpose()?,
+    };
+    drop(source);
+    crate::print_json_line(&summary)
+}
+
+/// Opens the devices and starts each stem's file. The mic drains into its file while the tap
+/// opens, so the wait drops no samples.
+fn open_stems(
+    out: &Path,
+    mic: MicChoice,
+) -> anyhow::Result<(CallAudioSource, ProbeStem, Option<ProbeStem>)> {
     let rule = mic.rule();
 
     let mut mic_file = StemFile::new(out.join("mic-native.wav"));
     let mut drain_outcome = Ok(());
-    let (mut source, readers) =
-        CallAudioSource::open(MicRequest::call_start(rule), |mic_reader| {
-            if drain_outcome.is_ok() {
-                drain_outcome = mic_file.drain(mic_reader);
-            }
-        })?;
+    let (source, readers) = CallAudioSource::open(MicRequest::call_start(rule), |mic_reader| {
+        if drain_outcome.is_ok() {
+            drain_outcome = mic_file.drain(mic_reader);
+        }
+    })?;
     drain_outcome?;
     let mut mic_stem = ProbeStem::new(readers.mic?, mic_file);
     tracing::info!(device.open_ms = mic_stem.open_ms, "mic.opened");
@@ -266,32 +290,29 @@ pub(crate) fn probe(length: Duration, out: &Path, mic: MicChoice) -> anyhow::Res
         stem.drain()?;
         stem.mark_started();
     }
+    Ok((source, mic_stem, remote_stem))
+}
 
-    let started = Instant::now();
+/// Drains the stems for `length` and prints one status line per second.
+fn drain_for(
+    length: Duration,
+    started: Instant,
+    source: &CallAudioSource,
+    mic_stem: &mut ProbeStem,
+    remote_stem: &mut Option<ProbeStem>,
+) -> anyhow::Result<()> {
     let mut next_status = started + Duration::from_secs(1);
     while started.elapsed() < length {
         std::thread::sleep(Duration::from_millis(100));
-        for stem in std::iter::once(&mut mic_stem).chain(remote_stem.as_mut()) {
+        for stem in std::iter::once(&mut *mic_stem).chain(remote_stem.as_mut()) {
             stem.drain()?;
         }
         if Instant::now() >= next_status {
             next_status += Duration::from_secs(1);
-            print_status(started, &source, &mut mic_stem, remote_stem.as_mut())?;
+            print_status(started, source, mic_stem, remote_stem.as_mut())?;
         }
     }
-
-    source.stop_callbacks();
-    let first_stamp_offset_ms = first_stamp_offset_ms(&mic_stem, remote_stem.as_ref());
-    let summary = ProbeSummary {
-        kind: LineKind::Summary,
-        elapsed_s: started.elapsed().as_secs_f64(),
-        aggregate_uid: source.remote().map(capture::RemoteSource::aggregate_uid),
-        first_stamp_offset_ms,
-        mic: mic_stem.finish()?,
-        remote: remote_stem.map(ProbeStem::finish).transpose()?,
-    };
-    drop(source);
-    crate::print_json_line(&summary)
+    Ok(())
 }
 
 fn print_status(
