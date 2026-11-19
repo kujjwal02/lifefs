@@ -30,6 +30,7 @@ function populatedCalls(): LiveCall[] {
       started_at: minutesAgo(23),
       updated_at: minutesAgo(0),
       session_id: "huddle-design-review",
+      session_ids: ["huddle-design-review"],
       observation_count: 412,
     },
   ];

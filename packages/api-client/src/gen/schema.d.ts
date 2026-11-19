@@ -428,7 +428,7 @@ export interface components {
             /** Format: date-time */
             at: string;
             /** @enum {string} */
-            cause: "heard" | "pause_requested" | "resume_requested" | "source_ended" | "idle_checked" | "user_stopped" | "rejoined";
+            cause: "heard" | "pause_requested" | "resume_requested" | "source_ended" | "idle_checked" | "user_stopped" | "rejoined" | "session_started_after_silence";
             /** @description Core's `CallEvent` as stored. Holds times and closed codes, no content. */
             event: Record<string, never>;
             /** @enum {string} */
@@ -449,11 +449,13 @@ export interface components {
              * @description Observations stored for the call across its sessions.
              */
             observation_count: number;
-            /**
-             * @description The session linked to the call last: the Meet tab session or the huddle id. The tray
-             *     relays a Stop to this session.
-             */
+            /** @description The session linked to the call last: the Meet tab session or the huddle id. */
             session_id: string;
+            /**
+             * @description Every session still attached to the call. The tray relays a Stop to each, since two tabs
+             *     on one meeting share a call.
+             */
+            session_ids: string[];
             /** @enum {string} */
             source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy";
             /** Format: date-time */

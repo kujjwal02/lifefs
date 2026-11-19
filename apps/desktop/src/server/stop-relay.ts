@@ -5,13 +5,13 @@ import type { LiveCall } from "./schema";
 export async function relayStop(call: LiveCall): Promise<void> {
   switch (call.source) {
     case "meet":
-      // The native host reads the request from the outbox and tells the extension to stop the
-      // tab's session, so lines after Stop are not captured.
-      await commands.requestTabStop(call.session_id);
+      // The native host reads each request from the outbox and tells the extension to stop that
+      // tab's session, so no tab of the call captures lines after Stop.
+      for (const sessionId of call.session_ids) await commands.requestTabStop(sessionId);
       return;
     case "slack-huddle":
       // The huddle reader runs in the app; it keeps reading but sends nothing more of this huddle.
-      await commands.requestHuddleStop(call.session_id);
+      for (const sessionId of call.session_ids) await commands.requestHuddleStop(sessionId);
       return;
     case "google-calendar":
     case "mc-legacy":

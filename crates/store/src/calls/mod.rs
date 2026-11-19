@@ -61,8 +61,11 @@ pub struct CallRecord {
     pub started_at: Timestamp,
     pub updated_at: Timestamp,
     /// The stream key of the session that sent the call's newest line: the Meet tab session or
-    /// the huddle id. A stop for the call goes to this session.
+    /// the huddle id.
     pub session_id: String,
+    /// Every session still attached to the call, oldest link first. A stop for the call goes to
+    /// each: two tabs on one meeting share a call.
+    pub session_ids: Vec<String>,
     /// The call's lines, from every session that sent it one.
     pub observation_count: u64,
 }

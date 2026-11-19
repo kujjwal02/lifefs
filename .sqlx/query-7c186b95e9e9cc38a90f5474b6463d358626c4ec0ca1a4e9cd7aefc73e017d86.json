@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT c.id, c.source_kind, c.title, c.call, c.started_at, c.updated_at,\n                      (SELECT o.stream_key FROM call_lines l\n                       JOIN observations o ON o.id = l.observation_id\n                       WHERE l.call_id = c.id ORDER BY l.id DESC LIMIT 1) AS \"session_id!\",\n                      (SELECT count(*) FROM call_lines l WHERE l.call_id = c.id)\n                        AS \"observation_count!\",\n                      m.id AS \"meeting_id?\", notes.note_state AS \"note_state?\",\n                      projection.note_path AS \"note_path?\", stopped.id AS \"stopped_job_id?\"\n               FROM calls c\n               LEFT JOIN meetings m\n                 ON m.source_id IN ('meet', 'slack-huddle') AND m.stream_key = c.id::text\n               LEFT JOIN meeting_note_states notes ON notes.meeting_id = m.id\n               LEFT JOIN note_projections projection ON projection.meeting_id = m.id\n               LEFT JOIN LATERAL (\n                 SELECT j.id FROM jobs j\n                 WHERE j.meeting_id = m.id AND j.state IN ('failed', 'cancelled')\n                 ORDER BY j.input_revision DESC, j.updated_at DESC, j.id DESC LIMIT 1\n               ) AS stopped ON true WHERE c.state <> 'ended'\n            OR c.id IN (SELECT id FROM calls ORDER BY started_at DESC, id DESC LIMIT $1)\n         ORDER BY c.started_at DESC, c.id DESC",
+  "query": "SELECT c.id, c.source_kind, c.title, c.call, c.started_at, c.updated_at,\n                      (SELECT o.stream_key FROM call_lines l\n                       JOIN observations o ON o.id = l.observation_id\n                       WHERE l.call_id = c.id ORDER BY l.id DESC LIMIT 1) AS \"session_id!\",\n                      ARRAY(SELECT s.stream_key FROM call_sessions s\n                            WHERE s.call_id = c.id AND s.state = 'attached'\n                            ORDER BY s.linked_at, s.stream_key) AS \"session_ids!\",\n                      (SELECT count(*) FROM call_lines l WHERE l.call_id = c.id)\n                        AS \"observation_count!\",\n                      m.id AS \"meeting_id?\", notes.note_state AS \"note_state?\",\n                      projection.note_path AS \"note_path?\", stopped.id AS \"stopped_job_id?\"\n               FROM calls c\n               LEFT JOIN meetings m\n                 ON m.source_id IN ('meet', 'slack-huddle') AND m.stream_key = c.id::text\n               LEFT JOIN meeting_note_states notes ON notes.meeting_id = m.id\n               LEFT JOIN note_projections projection ON projection.meeting_id = m.id\n               LEFT JOIN LATERAL (\n                 SELECT j.id FROM jobs j\n                 WHERE j.meeting_id = m.id AND j.state IN ('failed', 'cancelled')\n                 ORDER BY j.input_revision DESC, j.updated_at DESC, j.id DESC LIMIT 1\n               ) AS stopped ON true WHERE c.state <> 'ended'\n            OR c.id IN (SELECT id FROM calls ORDER BY started_at DESC, id DESC LIMIT $1)\n         ORDER BY c.started_at DESC, c.id DESC",
   "describe": {
     "columns": [
       {
@@ -77,12 +77,18 @@
       },
       {
         "ordinal": 7,
+        "name": "session_ids!",
+        "type_info": "TextArray",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
         "name": "observation_count!",
         "type_info": "Int8",
         "origin": "Expression"
       },
       {
-        "ordinal": 8,
+        "ordinal": 9,
         "name": "meeting_id?",
         "type_info": "Uuid",
         "origin": {
@@ -93,7 +99,7 @@
         }
       },
       {
-        "ordinal": 9,
+        "ordinal": 10,
         "name": "note_state?",
         "type_info": "Text",
         "origin": {
@@ -104,7 +110,7 @@
         }
       },
       {
-        "ordinal": 10,
+        "ordinal": 11,
         "name": "note_path?",
         "type_info": "Text",
         "origin": {
@@ -115,7 +121,7 @@
         }
       },
       {
-        "ordinal": 11,
+        "ordinal": 12,
         "name": "stopped_job_id?",
         "type_info": "Int8",
         "origin": {
@@ -140,11 +146,12 @@
       false,
       null,
       null,
+      null,
       false,
       true,
       false,
       false
     ]
   },
-  "hash": "ea6851db5ff109a590e3c37643b94dcf28cfcdfdbdaae63167092a8b9d6a821e"
+  "hash": "7c186b95e9e9cc38a90f5474b6463d358626c4ec0ca1a4e9cd7aefc73e017d86"
 }

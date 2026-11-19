@@ -39,6 +39,7 @@ struct RecordRow {
     started_at: OffsetDateTime,
     updated_at: OffsetDateTime,
     session_id: String,
+    session_ids: Vec<String>,
     observation_count: i64,
 }
 
@@ -52,6 +53,7 @@ impl RecordRow {
             started_at: clock::from_db(self.started_at, "started_at")?,
             updated_at: clock::from_db(self.updated_at, "updated_at")?,
             session_id: self.session_id,
+            session_ids: self.session_ids,
             observation_count: u64::try_from(self.observation_count).map_err(|_| {
                 Error::Corrupt {
                     field: "observation_count",
@@ -70,6 +72,9 @@ macro_rules! select_records {
                       (SELECT o.stream_key FROM call_lines l
                        JOIN observations o ON o.id = l.observation_id
                        WHERE l.call_id = c.id ORDER BY l.id DESC LIMIT 1) AS "session_id!",
+                      ARRAY(SELECT s.stream_key FROM call_sessions s
+                            WHERE s.call_id = c.id AND s.state = 'attached'
+                            ORDER BY s.linked_at, s.stream_key) AS "session_ids!",
                       (SELECT count(*) FROM call_lines l WHERE l.call_id = c.id)
                         AS "observation_count!"
                FROM calls c "# + $tail
@@ -104,6 +109,7 @@ struct RecentRow {
     started_at: OffsetDateTime,
     updated_at: OffsetDateTime,
     session_id: String,
+    session_ids: Vec<String>,
     observation_count: i64,
     meeting_id: Option<Uuid>,
     note_state: Option<String>,
@@ -122,6 +128,9 @@ macro_rules! select_recent {
                       (SELECT o.stream_key FROM call_lines l
                        JOIN observations o ON o.id = l.observation_id
                        WHERE l.call_id = c.id ORDER BY l.id DESC LIMIT 1) AS "session_id!",
+                      ARRAY(SELECT s.stream_key FROM call_sessions s
+                            WHERE s.call_id = c.id AND s.state = 'attached'
+                            ORDER BY s.linked_at, s.stream_key) AS "session_ids!",
                       (SELECT count(*) FROM call_lines l WHERE l.call_id = c.id)
                         AS "observation_count!",
                       m.id AS "meeting_id?", notes.note_state AS "note_state?",
@@ -198,6 +207,7 @@ fn recent_call(row: RecentRow) -> Result<RecentCall> {
         started_at: row.started_at,
         updated_at: row.updated_at,
         session_id: row.session_id,
+        session_ids: row.session_ids,
         observation_count: row.observation_count,
     }
     .record()?;
