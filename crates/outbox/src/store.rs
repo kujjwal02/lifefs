@@ -280,6 +280,18 @@ impl Outbox {
         transaction.commit()?;
         Ok(value)
     }
+
+    // DEFERRED takes no lock at BEGIN and a SELECT takes only the WAL read lock, so a poll never
+    // waits for a writer in another process and never makes one wait. The transaction gives the
+    // statements of one read the same snapshot. It rolls back on drop: there is nothing to commit.
+    pub(crate) fn read<T>(
+        &self,
+        body: impl FnOnce(&Transaction<'_>) -> Result<T, OutboxError>,
+    ) -> Result<T, OutboxError> {
+        let mut connection = self.lock();
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Deferred)?;
+        body(&transaction)
+    }
 }
 
 fn prepare_file(connection: &mut Connection) -> Result<(), OutboxError> {

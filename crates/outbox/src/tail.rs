@@ -17,11 +17,23 @@ pub enum TailFrom {
 }
 
 /// One row of a tail read, in any upload state.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct TailRow {
     pub id: OutboxId,
     pub stream_key: String,
     pub body: String,
+}
+
+// The body is content (caption and chat text), which must never reach a log line.
+impl std::fmt::Debug for TailRow {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("TailRow")
+            .field("id", &self.id)
+            .field("stream_key", &self.stream_key)
+            .field("body_bytes", &self.body.len())
+            .finish()
+    }
 }
 
 impl Outbox {
@@ -39,7 +51,7 @@ impl Outbox {
     ) -> Result<Vec<TailRow>, OutboxError> {
         let source: &'static str = source.into();
         let limit = i64::try_from(max).unwrap_or(i64::MAX);
-        self.write(|transaction| {
+        self.read(|transaction| {
             let read = |row: &rusqlite::Row<'_>| {
                 Ok(TailRow {
                     id: OutboxId::from_row(row.get(0)?),
