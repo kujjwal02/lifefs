@@ -1,7 +1,7 @@
 //! The app log line for each helper report. The app and the inject check both log reports
 //! through here, so a detector reads the same lines from either.
 
-use crate::{AudioReport, DeviceChangeCause, Stem};
+use crate::{AudioReport, DeviceChangeCause, PermissionService, PermissionState, Stem};
 
 /// Logs one audio helper report for the call. Heartbeats stay DEBUG with no `event.name`:
 /// detectors read the level rows instead.
@@ -9,27 +9,12 @@ pub fn log_audio_report(call_id: &str, report: &AudioReport) {
     match report {
         AudioReport::Recording { .. } => log_recording(call_id, report),
         AudioReport::Gap { .. } => log_gap(call_id, report),
-        AudioReport::Heartbeat { segment, .. } => tracing::debug!(
-            call.id = call_id,
-            segment.number = segment,
-            "audio heartbeat"
-        ),
+        AudioReport::Heartbeat { segment, .. } => log_heartbeat(call_id, *segment),
         AudioReport::Rotated {
             from_segment,
             to_segment,
-        } => tracing::info!(
-            event.name = "capture.audio.rotated",
-            call.id = call_id,
-            segment.number = to_segment,
-            segment.previous_number = from_segment,
-            "audio segment rotated"
-        ),
-        AudioReport::Stopped { segment } => tracing::info!(
-            event.name = "capture.audio.segment_closed",
-            call.id = call_id,
-            segment.number = segment,
-            "audio segment closed"
-        ),
+        } => log_rotated(call_id, *from_segment, *to_segment),
+        AudioReport::Stopped { segment } => log_segment_closed(call_id, *segment),
         AudioReport::DeviceChanged { .. } => log_device_changed(call_id, report),
         AudioReport::StreamLost {
             segment,
@@ -42,26 +27,65 @@ pub fn log_audio_report(call_id: &str, report: &AudioReport) {
             message,
             ..
         } => log_mic_unavailable(call_id, *segment, *cause, message),
-        AudioReport::Permission { service, state } => tracing::info!(
-            event.name = "capture.audio.permission",
-            call.id = call_id,
-            permission.service = %service,
-            permission.state = %state,
-            "permission checked"
-        ),
-        AudioReport::SystemSleep { segment } => tracing::info!(
-            event.name = "capture.audio.sleep",
-            call.id = call_id,
-            segment.number = segment,
-            "the Mac is going to sleep"
-        ),
-        AudioReport::SystemWake => tracing::info!(
-            event.name = "capture.audio.wake",
-            call.id = call_id,
-            "the Mac woke"
-        ),
+        AudioReport::Permission { service, state } => log_permission(call_id, *service, *state),
+        AudioReport::SystemSleep { segment } => log_system_sleep(call_id, *segment),
+        AudioReport::SystemWake => log_system_wake(call_id),
         AudioReport::Error { .. } => log_helper_error(call_id, report),
     }
+}
+
+fn log_heartbeat(call_id: &str, segment: u32) {
+    tracing::debug!(
+        call.id = call_id,
+        segment.number = segment,
+        "audio heartbeat"
+    );
+}
+
+fn log_rotated(call_id: &str, from_segment: u32, to_segment: u32) {
+    tracing::info!(
+        event.name = "capture.audio.rotated",
+        call.id = call_id,
+        segment.number = to_segment,
+        segment.previous_number = from_segment,
+        "audio segment rotated"
+    );
+}
+
+fn log_segment_closed(call_id: &str, segment: u32) {
+    tracing::info!(
+        event.name = "capture.audio.segment_closed",
+        call.id = call_id,
+        segment.number = segment,
+        "audio segment closed"
+    );
+}
+
+fn log_permission(call_id: &str, service: PermissionService, state: PermissionState) {
+    tracing::info!(
+        event.name = "capture.audio.permission",
+        call.id = call_id,
+        permission.service = %service,
+        permission.state = %state,
+        "permission checked"
+    );
+}
+
+fn log_system_sleep(call_id: &str, segment: Option<u32>) {
+    tracing::info!(
+        event.name = "capture.audio.sleep",
+        call.id = call_id,
+        segment.number = segment,
+        "the Mac is going to sleep"
+    );
+}
+
+fn log_system_wake(call_id: &str) {
+    tracing::info!(
+        event.name = "capture.audio.wake",
+        call.id = call_id,
+        "the Mac woke"
+    );
 }
 
 fn log_helper_error(call_id: &str, report: &AudioReport) {
