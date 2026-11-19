@@ -66,17 +66,7 @@ pub(super) fn merged(
     speech_spans: &[CallSpan],
     mut lines: Vec<SpeechLine>,
 ) -> (Transcript, MergeCounts) {
-    let my_label = captions
-        .my_speaker
-        .clone()
-        .or_else(|| {
-            captions
-                .attendees
-                .iter()
-                .find(|attendee| attendee.is_self)
-                .map(|attendee| attendee.name.clone())
-        })
-        .unwrap_or_else(|| "Me".to_owned());
+    let my_label = my_label(captions);
     let kept: Vec<Segment> = captions
         .segments
         .iter()
@@ -140,6 +130,21 @@ pub(super) fn merged(
     (transcript, counts)
 }
 
+/// The name the user's own lines carry: the captions' own, else the attendee marked as the user.
+fn my_label(captions: &Transcript) -> String {
+    captions
+        .my_speaker
+        .clone()
+        .or_else(|| {
+            captions
+                .attendees
+                .iter()
+                .find(|attendee| attendee.is_self)
+                .map(|attendee| attendee.name.clone())
+        })
+        .unwrap_or_else(|| "Me".to_owned())
+}
+
 /// The parts of a caption line outside the windows that take speech. A line has no word times,
 /// so its words are spread evenly over it, and each goes by its middle: a line across a window
 /// edge keeps the words on the captions' side, with its times clipped.
@@ -182,7 +187,13 @@ fn outside_speech(segment: &Segment, speech_spans: &[CallSpan]) -> Vec<Segment> 
                     start_s: word_start_s(first),
                     end_s: word_start_s(index),
                     speaker: segment.speaker.clone(),
-                    text: words[first..index].join(" "),
+                    text: words
+                        .iter()
+                        .skip(first)
+                        .take(index - first)
+                        .copied()
+                        .collect::<Vec<_>>()
+                        .join(" "),
                 });
                 run_start = None;
             }
@@ -274,8 +285,9 @@ fn drop_echo(lines: &mut Vec<SpeechLine>) -> usize {
         let centre = centre_s(word);
         let text = normalised(&word.text);
         let first = remote.partition_point(|(other_s, _)| *other_s < centre - MAX_ECHO_OFFSET_S);
-        remote[first..]
+        remote
             .iter()
+            .skip(first)
             .take_while(|(other_s, _)| *other_s <= centre + MAX_ECHO_OFFSET_S)
             .any(|(_, other)| *other == text)
     };
@@ -283,12 +295,19 @@ fn drop_echo(lines: &mut Vec<SpeechLine>) -> usize {
     for line in lines.iter_mut().filter(|line| line.stem == Stem::Local) {
         let words = &line.words;
         let heard: Vec<bool> = words.iter().map(is_heard).collect();
+        // A word at either end of the line has no neighbour on that side.
+        let is_heard_at = |index: Option<usize>| {
+            index
+                .and_then(|index| heard.get(index))
+                .copied()
+                .unwrap_or(false)
+        };
         let is_echo: Vec<bool> = (0..words.len())
             .map(|index| {
-                heard[index]
+                is_heard_at(Some(index))
                     && (words.len() == 1
-                        || (index > 0 && heard[index - 1])
-                        || heard.get(index + 1).copied().unwrap_or(false))
+                        || is_heard_at(index.checked_sub(1))
+                        || is_heard_at(index.checked_add(1)))
             })
             .collect();
         let echo_count = is_echo.iter().filter(|is_echo| **is_echo).count();
