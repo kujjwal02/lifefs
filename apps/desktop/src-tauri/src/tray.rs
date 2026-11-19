@@ -37,9 +37,26 @@ enum MenuBarIcon {
 
 /// The shade of the menu bar behind the icon, as the status item last reported it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(
+    not(target_os = "macos"),
+    expect(dead_code, reason = "only the macOS status item reports a shade")
+)]
 enum MenuBarShade {
     Light,
     Dark,
+}
+
+#[cfg_attr(
+    not(target_os = "macos"),
+    expect(dead_code, reason = "only the macOS shade watch logs the shade")
+)]
+impl MenuBarShade {
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Light => "light",
+            Self::Dark => "dark",
+        }
+    }
 }
 
 impl MenuBarIcon {
@@ -159,10 +176,16 @@ fn watch_shade(
     icon.with_inner_tray_icon(move |inner| {
         let status_item = inner.ns_status_item()?;
         lifefs_desktop_macos::MenuBarShadeWatch::start(&status_item, move |reported| {
-            *shade.lock().unwrap_or_else(PoisonError::into_inner) = match reported {
+            let next = match reported {
                 lifefs_desktop_macos::MenuBarShade::Light => MenuBarShade::Light,
                 lifefs_desktop_macos::MenuBarShade::Dark => MenuBarShade::Dark,
             };
+            tracing::info!(
+                lifecycle.name = "menu_bar_shade",
+                lifecycle.to = next.name(),
+                "the menu bar reported its shade"
+            );
+            *shade.lock().unwrap_or_else(PoisonError::into_inner) = next;
             refresh_icon(&app);
         })
     })
