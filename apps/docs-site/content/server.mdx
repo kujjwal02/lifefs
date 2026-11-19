@@ -168,9 +168,9 @@ lease sweeper then steps expired leases every 60 s, half of the 2 min lease. `le
 an expired lease only when a worker asks for that job kind, so without the sweep `lifefs jobs`
 would show a dead worker's job as leased.
 
-`cargo run -p lifefs-server --example lease_drill -- expire` (or `run-time-over`) drills both
-cases on a dev database with a 3 s renew interval, and prints the gap between the failed renewal
-and the step's stop.
+`just live run lease-drill expire` (or `run-time-over`) drills both cases on a database of its
+own with a 3 s renew interval, and prints the gap between the failed renewal and the step's stop.
+See [Live-run kit](/live).
 
 ## Config
 

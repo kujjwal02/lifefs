@@ -2982,11 +2982,35 @@ dependencies = [
 ]
 
 [[package]]
-name = "lifefs-meetings"
+name = "lifefs-live"
 version = "0.0.0"
 dependencies = [
  "anyhow",
+ "async-trait",
+ "axum",
  "clap",
+ "jiff",
+ "lifefs-core",
+ "lifefs-meetings",
+ "lifefs-server",
+ "lifefs-settings",
+ "lifefs-source-google-calendar",
+ "lifefs-source-sdk",
+ "lifefs-store",
+ "reqwest 0.13.5",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "tokio-util",
+ "toml 1.2.1+spec-1.1.0",
+ "url",
+]
+
+[[package]]
+name = "lifefs-meetings"
+version = "0.0.0"
+dependencies = [
  "directories",
  "jiff",
  "lifefs-agents",
@@ -3053,7 +3077,6 @@ dependencies = [
 name = "lifefs-server"
 version = "0.0.0"
 dependencies = [
- "anyhow",
  "async-trait",
  "axum",
  "clap",
@@ -3071,7 +3094,6 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_path_to_error",
- "sqlx",
  "thiserror 2.0.21",
  "tokio",
  "tokio-util",
