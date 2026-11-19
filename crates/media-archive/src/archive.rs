@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use lifefs_core::{MediaFile, MediaManifest};
+use lifefs_core::{MediaFile, MediaManifest, MediaRole};
 
 use crate::checksum::local_stamp;
 use crate::drive::{DriveClient, RemoteFile};
@@ -13,16 +13,21 @@ use crate::receipt::{ArchiveReceipt, ArchivedFile};
 /// Uploads every file of `manifest` from `folder` into one Drive folder, and checks the size and
 /// SHA-256 that Drive reports for each against the manifest. Local files are only read. A file
 /// that Drive already holds with the right content is not sent again, so a failed run can be
-/// repeated.
+/// repeated. The receipt covers the manifest's files only, not other files in `folder`.
 ///
 /// # Errors
-/// [`ArchiveError`] when a local file differs from the manifest, Drive refuses a request, or a
+/// [`ArchiveError`] when the manifest lists no call video and no mixed audio (an empty manifest
+/// included), a local file differs from the manifest, Drive refuses a request, or a
 /// copy at Drive differs from the manifest. No receipt means the archive is not verified.
 pub async fn archive_call(
     folder: &Path,
     manifest: &MediaManifest,
     drive: &DriveClient,
 ) -> Result<ArchiveReceipt, ArchiveError> {
+    // An empty receipt would read as a verified archive and let the purge delete the folder.
+    if !manifest.files.iter().any(|file| is_call_media(file.role)) {
+        return Err(ArchiveError::NoCallMedia);
+    }
     let call_folder_name = folder
         .file_name()
         .and_then(|name| name.to_str())
@@ -80,6 +85,13 @@ async fn archive_file(
     })
 }
 
+fn is_call_media(role: MediaRole) -> bool {
+    match role {
+        MediaRole::CallVideo | MediaRole::MixedAudio => true,
+        MediaRole::LocalStem | MediaRole::RemoteStem | MediaRole::FinalizeRecord => false,
+    }
+}
+
 fn has_content(remote: &RemoteFile, bytes: u64, sha256: &str) -> bool {
     remote.size_bytes == Some(bytes) && remote.sha256.as_deref() == Some(sha256)
 }
@@ -118,6 +130,7 @@ fn verify_stored(
 
 fn local_mismatch(file: &MediaFile, field: &'static str) -> ArchiveError {
     ArchiveError::LocalMismatch {
+        role: file.role,
         relative_path: file.relative_path.clone(),
         field,
     }

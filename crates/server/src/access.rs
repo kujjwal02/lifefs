@@ -35,6 +35,7 @@ pub enum ApiRoute {
     PauseSource,
     ResumeSource,
     SttDeepgram,
+    DriveToken,
     DueReminders,
     ClaimReminder,
     ReminderOutcome,
@@ -108,7 +109,8 @@ impl ApiRoute {
             | Self::ResumeSource
             | Self::ClaimReminder
             | Self::ReminderOutcome
-            | Self::SttDeepgram => "POST",
+            | Self::SttDeepgram
+            | Self::DriveToken => "POST",
             Self::Mcp | Self::CreateChat | Self::StartChatTurn => "POST",
             Self::StopChatTurn => "DELETE",
             Self::ListPeople | Self::MeetingSpeakers => "GET",
@@ -142,6 +144,7 @@ impl ApiRoute {
             Self::PauseSource => "/sources/{source}/pause",
             Self::ResumeSource => "/sources/{source}/resume",
             Self::SttDeepgram => "/stt/deepgram",
+            Self::DriveToken => "/google/drive/token",
             Self::DueReminders => "/reminders/due",
             Self::ClaimReminder => "/reminders/claim",
             Self::ReminderOutcome => "/reminders/outcome",
@@ -186,6 +189,8 @@ impl ApiRoute {
             | Self::ReminderOutcome
             // The server's Deepgram key pays for it: the owner's device only.
             | Self::SttDeepgram
+            // A Google token that writes to the owner's Drive: the owner's device only.
+            | Self::DriveToken
             // Server log lines: the owner's device and admin, never an agent.
             | Self::DebugBundle
             // File names and the delete list: the owner's device and admin, never an agent.

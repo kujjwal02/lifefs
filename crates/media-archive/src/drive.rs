@@ -24,14 +24,24 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 pub(crate) const METADATA_TIMEOUT: Duration = Duration::from_secs(30);
 const ROOT_FOLDER_ID: &str = "root";
 
-/// One signed-in account's Drive. `Debug` hides both tokens.
+/// One signed-in account's Drive. `Debug` hides every token.
 pub struct DriveClient {
     pub(crate) http: reqwest::Client,
-    oauth: OAuthClient,
-    refresh_token: RefreshToken,
+    credential: DriveCredential,
     /// Empty until the first request; replaced after a 401.
     access_token: Mutex<String>,
     root_folder: String,
+}
+
+/// How the client gets a new access token when Drive refuses the one it holds.
+enum DriveCredential {
+    /// The server: it holds the refresh token and the OAuth client secret.
+    RefreshToken {
+        oauth: OAuthClient,
+        refresh_token: RefreshToken,
+    },
+    /// The desktop: it holds one short-lived access token and no way to renew it.
+    AccessTokenOnly,
 }
 
 /// What Drive reports for one file.
@@ -88,14 +98,44 @@ struct ErrorReason {
 }
 
 impl DriveClient {
-    /// `refresh_token` is the `drive_refresh_token` secret; `root_folder` is the setting
-    /// `drive.root_folder`. No request is sent here.
+    /// For a process that holds the refresh token: the server only. `refresh_token` is the
+    /// `drive_refresh_token` secret; `root_folder` is the setting `drive.root_folder`. No
+    /// request is sent here.
     ///
     /// # Errors
     /// [`DriveError::Other`] when the HTTP client cannot be built or `root_folder` is blank.
     pub fn new(
         oauth: OAuthClient,
         refresh_token: String,
+        root_folder: String,
+    ) -> Result<Self, DriveError> {
+        let credential = DriveCredential::RefreshToken {
+            oauth,
+            refresh_token: RefreshToken::new(refresh_token),
+        };
+        Self::with_credential(credential, String::new(), root_folder)
+    }
+
+    /// For the desktop: `access_token` is the short-lived token the server's
+    /// `POST /google/drive/token` returned. When Drive refuses it, the call fails with
+    /// [`DriveError::AccessTokenExpired`] and the caller asks the server for a new one.
+    ///
+    /// # Errors
+    /// [`DriveError::Other`] when the HTTP client cannot be built or `root_folder` is blank,
+    /// [`DriveError::AccessTokenExpired`] when `access_token` is blank.
+    pub fn with_access_token(
+        access_token: String,
+        root_folder: String,
+    ) -> Result<Self, DriveError> {
+        if access_token.trim().is_empty() {
+            return Err(DriveError::AccessTokenExpired);
+        }
+        Self::with_credential(DriveCredential::AccessTokenOnly, access_token, root_folder)
+    }
+
+    fn with_credential(
+        credential: DriveCredential,
+        access_token: String,
         root_folder: String,
     ) -> Result<Self, DriveError> {
         if root_folder.trim().is_empty() {
@@ -113,9 +153,8 @@ impl DriveClient {
             })?;
         Ok(Self {
             http,
-            oauth,
-            refresh_token: RefreshToken::new(refresh_token),
-            access_token: Mutex::new(String::new()),
+            credential,
+            access_token: Mutex::new(access_token),
             root_folder,
         })
     }
@@ -239,9 +278,15 @@ impl DriveClient {
     }
 
     async fn refresh(&self) -> Result<String, DriveError> {
-        let token = self
-            .oauth
-            .access_token(&self.refresh_token)
+        let (oauth, refresh_token) = match &self.credential {
+            DriveCredential::RefreshToken {
+                oauth,
+                refresh_token,
+            } => (oauth, refresh_token),
+            DriveCredential::AccessTokenOnly => return Err(DriveError::AccessTokenExpired),
+        };
+        let token = oauth
+            .access_token(refresh_token)
             .await
             .map_err(|error| match error {
                 SourceError::NeedsAuth { .. } | SourceError::CursorExpired => {

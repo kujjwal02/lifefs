@@ -4,10 +4,10 @@
 use std::time::Duration;
 
 use lifefs_source_sdk::{AuthProblem, PullFault, SourceError};
-use oauth2::basic::{BasicClient, BasicErrorResponseType};
+use oauth2::basic::{BasicClient, BasicErrorResponseType, BasicTokenResponse};
 use oauth2::{
     AccessToken, AuthUrl, ClientId, ClientSecret, EndpointNotSet, EndpointSet, RefreshToken,
-    RequestTokenError, TokenResponse as _, TokenUrl, reqwest,
+    RequestTokenError, Scope, TokenResponse as _, TokenUrl, reqwest,
 };
 
 const AUTH_URL: &str = "https://accounts.google.com/o/oauth2/v2/auth";
@@ -23,6 +23,14 @@ pub(crate) type ConfiguredClient =
 pub struct OAuthClient {
     pub(crate) oauth: ConfiguredClient,
     pub(crate) http: reqwest::Client,
+}
+
+/// An access token for one scope. `Debug` hides the token (`AccessToken` redacts itself).
+#[derive(Debug, Clone)]
+pub struct NarrowedAccessToken {
+    pub access_token: AccessToken,
+    /// How long Google says the token lives. `None` when the reply does not say.
+    pub expires_in: Option<Duration>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -72,13 +80,52 @@ impl OAuthClient {
         &self,
         refresh_token: &RefreshToken,
     ) -> Result<AccessToken, SourceError> {
+        let token = self.refreshed(refresh_token, None).await?;
+        Ok(token.access_token().clone())
+    }
+
+    /// A fresh access token that opens `scope` only, however wide the grant is. A grant
+    /// without `scope` is [`SourceError::NeedsAuth`] with [`AuthProblem::MissingScope`].
+    ///
+    /// # Errors
+    /// As [`Self::access_token`].
+    pub async fn narrowed_access_token(
+        &self,
+        refresh_token: &str,
+        scope: &str,
+    ) -> Result<NarrowedAccessToken, SourceError> {
+        let refresh_token = RefreshToken::new(refresh_token.to_owned());
         let token = self
-            .oauth
-            .exchange_refresh_token(refresh_token)
-            .request_async(&self.http)
-            .await;
+            .refreshed(&refresh_token, Some(Scope::new(scope.to_owned())))
+            .await?;
+        // Google lists the scopes of the new token. A list without `scope` is a token that
+        // cannot do the caller's job.
+        let is_scope_missing = token
+            .scopes()
+            .is_some_and(|granted| !granted.iter().any(|held| held.as_str() == scope));
+        if is_scope_missing {
+            return Err(SourceError::NeedsAuth {
+                problem: AuthProblem::MissingScope,
+            });
+        }
+        Ok(NarrowedAccessToken {
+            access_token: token.access_token().clone(),
+            expires_in: token.expires_in(),
+        })
+    }
+
+    async fn refreshed(
+        &self,
+        refresh_token: &RefreshToken,
+        scope: Option<Scope>,
+    ) -> Result<BasicTokenResponse, SourceError> {
+        let mut request = self.oauth.exchange_refresh_token(refresh_token);
+        if let Some(scope) = scope {
+            request = request.add_scope(scope);
+        }
+        let token = request.request_async(&self.http).await;
         match token {
-            Ok(token) => Ok(token.access_token().clone()),
+            Ok(token) => Ok(token),
             Err(RequestTokenError::ServerResponse(response)) => {
                 // A revoked grant, an expired one (a consent screen in Testing ends them after
                 // 7 days), or a client that changed since sign-in. None clears by itself.

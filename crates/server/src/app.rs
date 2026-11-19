@@ -21,6 +21,7 @@ use crate::config::LogsConfig;
 use crate::guard::guard;
 use crate::job_port::JobControl;
 use crate::reminder_port::ReminderStore;
+use crate::routes::drive_token;
 use crate::routes::{
     calls, debug_bundle, health, jobs, journey, observations, reminders, search, settings,
     source_switch, sources, stt_proxy,
@@ -112,6 +113,11 @@ fn intake_routes() -> OpenApiRouter<AppState> {
                 // An audio file is larger than axum's 2 MiB default.
                 .layer(DefaultBodyLimit::max(stt_proxy::MAX_BODY_BYTES))
                 .route_layer(guarded(ApiRoute::SttDeepgram)),
+        )
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(drive_token::drive_token))
+                .route_layer(guarded(ApiRoute::DriveToken)),
         )
 }
 

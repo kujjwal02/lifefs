@@ -21,6 +21,6 @@ mod source;
 pub use event::{CalendarEvent, EventStatus, InviteResponse, Invitee, latest_events};
 pub use matching::{CalendarMatch, CallWindow, MatchRank, MatchedEvent, NoMatchReason, match_call};
 pub use meet_code::MeetCode;
-pub use oauth::{OAuthClient, OAuthClientError};
+pub use oauth::{NarrowedAccessToken, OAuthClient, OAuthClientError};
 pub use sign_in::{SignInError, SignedIn, account_of, sign_in};
 pub use source::{CalendarCursor, GoogleCalendar};

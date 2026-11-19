@@ -7,10 +7,8 @@ use std::time::Duration;
 
 use reqwest::StatusCode;
 use reqwest::header::{CONTENT_RANGE, LOCATION, RANGE};
-use sha2::{Digest as _, Sha256};
 use tokio::io::{AsyncReadExt as _, AsyncSeekExt as _, AsyncWriteExt as _};
 
-use crate::checksum::{LocalStamp, hex};
 use crate::drive::{
     DriveClient, FILE_FIELDS, METADATA_TIMEOUT, RemoteFile, UPLOAD_URL, accepted, file_url,
     network_error, read_file,
@@ -22,6 +20,9 @@ const CHUNK_BYTES: u64 = 32 * 256 * 1024;
 const TRANSFER_BASE_TIMEOUT: Duration = Duration::from_secs(60);
 /// A slower link than this fails the chunk, so a stalled transfer cannot hang the job.
 const MIN_TRANSFER_BYTES_PER_SEC: u64 = 64 * 1024;
+/// Drive may report a lower range once after a fault. More chunks than this with no new byte held
+/// means the session is stuck, and the job must end.
+const MAX_CHUNKS_WITHOUT_PROGRESS: u32 = 3;
 
 impl DriveClient {
     /// Uploads `local_path` into the Drive folder `parent` as `name` and returns what Drive
@@ -38,6 +39,7 @@ impl DriveClient {
             .await
             .map_err(ArchiveError::local_file(local_path))?;
         let mut offset: u64 = 0;
+        let mut progress = UploadProgress::default();
         loop {
             let chunk_bytes = CHUNK_BYTES.min(total_bytes - offset);
             let mut chunk = vec![0; usize::try_from(chunk_bytes).unwrap_or(usize::MAX)];
@@ -64,6 +66,7 @@ impl DriveClient {
                 return Ok(read_file(response).await?);
             }
             offset = next_offset(&response)?;
+            progress.record(offset)?;
             if offset >= total_bytes {
                 return Err(DriveError::Other {
                     message: "Drive holds every byte but did not finish the upload".to_owned(),
@@ -102,14 +105,14 @@ impl DriveClient {
             })
     }
 
-    /// Streams Drive file `id` into `staged_path` and returns the size and SHA-256 of the bytes
-    /// written. The caller checks them and gives the file its final name.
+    /// Streams Drive file `id` into `staged_path`, a file the caller created. The caller hashes
+    /// the file on disk and gives it its final name.
     pub(crate) async fn download(
         &self,
         id: &str,
         staged_path: &Path,
         expected_bytes: u64,
-    ) -> Result<LocalStamp, ArchiveError> {
+    ) -> Result<(), ArchiveError> {
         let url = file_url(id);
         let timeout = transfer_timeout(expected_bytes);
         let mut response = self
@@ -117,14 +120,13 @@ impl DriveClient {
                 http.get(&url).query(&[("alt", "media")]).timeout(timeout)
             })
             .await?;
-        let mut staged = tokio::fs::File::create(staged_path)
+        // No `create`: the caller made the file with `create_new`, so no other file is truncated.
+        let mut staged = tokio::fs::OpenOptions::new()
+            .write(true)
+            .open(staged_path)
             .await
             .map_err(ArchiveError::local_file(staged_path))?;
-        let mut hasher = Sha256::new();
-        let mut bytes: u64 = 0;
         while let Some(block) = response.chunk().await.map_err(network_error)? {
-            hasher.update(&block);
-            bytes += block.len() as u64;
             staged
                 .write_all(&block)
                 .await
@@ -133,10 +135,32 @@ impl DriveClient {
         staged
             .sync_all()
             .await
-            .map_err(ArchiveError::local_file(staged_path))?;
-        Ok(LocalStamp {
-            bytes,
-            sha256: hex(&hasher.finalize()),
+            .map_err(ArchiveError::local_file(staged_path))
+    }
+}
+
+/// How far one upload session has come, to end a session that Drive does not advance.
+#[derive(Default)]
+struct UploadProgress {
+    highest_offset: u64,
+    chunks_without_progress: u32,
+}
+
+impl UploadProgress {
+    /// Progress is a new highest byte, so a range that moves back and forth still ends.
+    fn record(&mut self, offset: u64) -> Result<(), DriveError> {
+        if offset > self.highest_offset {
+            self.highest_offset = offset;
+            self.chunks_without_progress = 0;
+            return Ok(());
+        }
+        self.chunks_without_progress += 1;
+        if self.chunks_without_progress < MAX_CHUNKS_WITHOUT_PROGRESS {
+            return Ok(());
+        }
+        // Retryable: a new session starts from byte 0 on the next run.
+        Err(DriveError::Network {
+            message: "the upload range at Drive did not advance".to_owned(),
         })
     }
 }

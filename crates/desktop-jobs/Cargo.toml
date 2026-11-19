@@ -19,6 +19,7 @@ lifefs-core = { path = "../core" }
 lifefs-diarize = { path = "../diarize" }
 lifefs-media-archive = { path = "../media-archive" }
 lifefs-outbox = { path = "../outbox" }
+reqwest = { workspace = true }
 lifefs-stt = { path = "../stt" }
 lifefs-stt-local = { path = "../stt-local" }
 rusqlite = { workspace = true }

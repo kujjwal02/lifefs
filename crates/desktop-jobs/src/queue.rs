@@ -70,6 +70,7 @@ impl DesktopJobQueue {
         connection.busy_timeout(BUSY_TIMEOUT)?;
         connection.pragma_update(None, "journal_mode", "WAL")?;
         connection.execute_batch(SCHEMA)?;
+        connection.execute_batch(crate::receipt_store::RECEIPT_SCHEMA)?;
         Ok(Self {
             connection: Mutex::new(connection),
         })
@@ -293,7 +294,7 @@ impl DesktopJobQueue {
         Ok(())
     }
 
-    fn lock(&self) -> MutexGuard<'_, Connection> {
+    pub(crate) fn lock(&self) -> MutexGuard<'_, Connection> {
         // A panic while the lock was held left no half-written row: every write is one
         // transaction.
         self.connection
