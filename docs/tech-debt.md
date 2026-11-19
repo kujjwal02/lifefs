@@ -430,3 +430,13 @@ are not published.
 | Forget a voice | Erase the person's vectors from the Mac outbox row and the call folder's `diarization.json`, and state the backup retention | A forget redacts the server's observations only; the Mac copies and old backups still hold the vectors | Handoff forget-voice |
 | Forget a voice | Run the redaction query against a database, and apply its migration | The redaction compiled but has never run | Handoff forget-voice |
 | People routes | Split `crates/server/src/routes/people.rs` under the 400 line cap | The file is 464 lines | Handoff forget-voice |
+| Gates | Make `just check` pass on `phase4` and run it as a whole | It has never run as a whole; the rows below are the known failures | Handoff gates |
+| Gates | Split the 13 files over the size cap | `check-files` fails | Handoff gates |
+| Gates | Remove the unused `tracing` dependency from `pipelines/speakers` | The unused-deps check fails | Handoff gates |
+| Gates | Fix the 25 ESLint problems in the desktop frontend | ESLint fails | Handoff gates |
+| Gates | Fix the 6 `arch-check` findings | The LikeC4 model and the code disagree | Handoff gates |
+| Gates | Fix clippy on the VM (19 errors at least) and on the Mac (6 `too_many_lines` in video-capture; four dependent crates not linted yet) | Clippy fails | Handoff gates |
+| Gates | Run `check-oracle`, `diff-openapi`, `diff-extension-types` and `check-tsc-root` | Not run on `phase4` | Handoff gates |
+| Gates | Decide whether `typos.toml` may allow `recongition`, `avarage_bit_rate` and `encoder_propery_keys` (upstream spellings) | The three entries are in the allow list | Handoff gates |
+| Gates | Add a recipe that fails when `bindings.ts` differs from `write_bindings` output | No recipe checks it, though a comment says `just check` does | Handoff gates |
+| Review | Run the `lifefs-review` skill and `/impeccable audit` on phase 4 | Neither has run | Phase 4 close |
