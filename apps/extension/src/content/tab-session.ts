@@ -131,8 +131,9 @@ export class TabSession {
     this.#port.sendEvent({ type: "event", session_id: this.sessionId, n, event });
   }
 
-  end(reason: CallEndReason): void {
-    this.send(callEnded(Date.now(), reason));
+  /** `atMs` is when the end happened (the controls vanished), not when the tab noticed it. */
+  end(reason: CallEndReason, atMs: number): void {
+    this.send(callEnded(atMs, reason));
     forgetStored();
   }
 

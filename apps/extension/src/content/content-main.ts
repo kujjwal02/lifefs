@@ -16,7 +16,7 @@ import { type Capture, popupToTabSchema, type WorkerToTab } from "../shared/tab-
 import { CallTracker } from "./call-tracker";
 import { HeldTelemetry } from "./captions-press";
 import { installCaptionBoxHider } from "./dom-readers";
-import { isLeaveCallPress } from "./selectors";
+import { clickTarget } from "./selectors";
 import { SnapshotRequests } from "./snapshot";
 import { tabStatus } from "./tab-status";
 import { WorkerPort } from "./worker-port";
@@ -220,12 +220,13 @@ function start(): void {
   document.addEventListener(
     "click",
     (event) => {
-      if (isLeaveCallPress(event.target)) tracker.noteLeavePressed(Date.now());
+      tracker.noteClick(clickTarget(event.target));
     },
     true,
   );
   window.addEventListener("pagehide", () => {
     tracker.session?.store(Date.now());
+    tracker.noteUnloading(Date.now());
   });
   askHookToTalk();
   port.connect(undefined);

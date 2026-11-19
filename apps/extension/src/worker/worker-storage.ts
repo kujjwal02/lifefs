@@ -28,6 +28,14 @@ const sessionSchema = z.discriminatedUnion("phase", [
   z.object({
     phase: z.literal("attached"),
     tabId: z.number(),
+    // A book stored before the page was tracked: the tab showed the call.
+    page: z
+      .discriminatedUnion("kind", [
+        z.object({ kind: z.literal("shown") }),
+        z.object({ kind: z.literal("unloading") }),
+        z.object({ kind: z.literal("removed"), removedAtMs: z.number() }),
+      ])
+      .default({ kind: "shown" }),
     lastSeq: z.number(),
     recording: recordingSchema,
     // A book stored before stop request ids has none applied.
@@ -42,6 +50,8 @@ const sessionSchema = z.discriminatedUnion("phase", [
       z.object({ kind: z.literal("lost") }),
     ]),
     awayAtMs: z.number(),
+    // A book stored before causes: no `unloading` was seen, so a later removal is a drop.
+    cause: z.enum(["unloaded", "lost"]).default("lost"),
     lastSeq: z.number(),
     recording: recordingSchema,
     // A book stored before stop request ids has none applied.

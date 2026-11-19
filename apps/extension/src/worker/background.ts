@@ -7,6 +7,7 @@ import { tabToWorkerSchema } from "../shared/tab-messages";
 import { DEBUG_MODE_KEY, popupToWorkerSchema } from "../shared/worker-state";
 import { closeIfIdle, onAppMessage } from "./app-messages";
 import { NativeConnection } from "./native-port";
+import type { Session } from "./session-book";
 import { apply, PENDING_END_ALARM } from "./session-runner";
 import { relayTelemetry, tellDebugMode } from "./telemetry-relay";
 import { hasWork, refreshLooks, serially, TabPorts, type WorkerContext } from "./worker-context";
@@ -57,6 +58,7 @@ function connectTab(port: chrome.runtime.Port): void {
         return;
       case "resume":
       case "event":
+      case "unloading":
         serially(async () => {
           await apply(context, { kind: "tab_message", tabId, message });
         });
@@ -66,8 +68,9 @@ function connectTab(port: chrome.runtime.Port): void {
   port.onDisconnect.addListener(() => {
     // A newer port of the same tab, from a reinjected script, still holds the session.
     if (!tabs.forget(tabId, port)) return;
+    const atMs = Date.now();
     serially(async () => {
-      await apply(context, { kind: "tab_gone", tabId });
+      await apply(context, { kind: "tab_gone", tabId, atMs });
     });
   });
 }
@@ -110,10 +113,12 @@ chrome.runtime.onConnect.addListener((port) => {
   if (port.name === TAB_PORT_NAME) connectTab(port);
 });
 
+// The tab's port stays known: its disconnect, in either order with this removal, tells a close
+// from a crash (session-book `TabPage`).
 chrome.tabs.onRemoved.addListener((tabId) => {
-  tabs.forget(tabId);
+  const atMs = Date.now();
   serially(async () => {
-    await apply(context, { kind: "tab_closed", tabId });
+    await apply(context, { kind: "tab_closed", tabId, atMs });
   });
 });
 
@@ -152,17 +157,29 @@ chrome.runtime.onInstalled.addListener((details) => {
   });
 });
 
+function heldTabId(session: Session, isBrowserStart: boolean): number | undefined {
+  switch (session.phase) {
+    case "attached":
+      return session.tabId;
+    case "away":
+      return isBrowserStart && session.tab.kind === "known" ? session.tab.tabId : undefined;
+    case "ended":
+      return undefined;
+  }
+}
+
 // Sessions whose tab no longer exists wait for a restored tab to resume them. After a browser
 // start every tab id is new, and Chrome may reuse an old id for another tab, so all count.
 async function holdSessionsOfMissingTabs(isBrowserStart: boolean): Promise<void> {
   const book = await readBook();
   const tabIds: number[] = [];
   for (const session of Object.values(book.sessions)) {
-    if (session.phase !== "attached") continue;
-    const tab = isBrowserStart
-      ? undefined
-      : await chrome.tabs.get(session.tabId).catch(() => undefined);
-    if (tab?.url?.startsWith(MEET_ORIGIN) !== true) tabIds.push(session.tabId);
+    // An away session's tab id is stale after a browser start too, and Chrome may have dropped
+    // its pending-end alarm, so it is held again and the alarm set afresh.
+    const tabId = heldTabId(session, isBrowserStart);
+    if (tabId === undefined) continue;
+    const tab = isBrowserStart ? undefined : await chrome.tabs.get(tabId).catch(() => undefined);
+    if (tab?.url?.startsWith(MEET_ORIGIN) !== true) tabIds.push(tabId);
   }
   await apply(context, { kind: "tabs_missing", tabIds });
 }
