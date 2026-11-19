@@ -86,8 +86,8 @@ stores the observation. The upload answers only after both commit.
 - Two tabs on one meeting share a call. One tab's `call_ended` ends the call only when no other
   session of the call is attached and sent a line in the last 5 min.
 - A Meet `call_ended` with reason `stopped` (popup Stop, not resumed within 5 min) ends the call
-  `user_stopped`, as the tray's Stop does, unless another session still holds the call. `recording_stopped` and `recording_resumed` pause
-  and resume it.
+  `user_stopped`, as the tray's Stop does, unless another session still holds the call.
+  `recording_stopped` and `recording_resumed` pause and resume it.
 - A call ends `idle` when its newest line is 5 min old both by the line's own time and by the
   time the server received it. The Meet tab and the huddle reader each send a `heartbeat` line
   each minute, so a silent call stays open, and a backlog of old lines uploaded at once does not
