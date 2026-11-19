@@ -2,8 +2,8 @@
 //! button. Separate from [`crate::store_port::ServerStore`], so the worker's port stays as it is.
 
 use lifefs_core::JobId;
+pub use lifefs_store::{BundledCall, BundledJob, DebugSnapshot, Journey, JourneySubject};
 pub use lifefs_store::{ControlEvent, JobChange, JobFilter, JobSummary, JobTransition};
-pub use lifefs_store::{Journey, JourneySubject};
 
 use crate::api_error::{ApiError, ErrorCode};
 
@@ -78,4 +78,11 @@ pub trait JobControl: Send + Sync + 'static {
 
     /// A call's meetings, observation counts and each job with its transitions.
     async fn journey(&self, subject: &JourneySubject) -> Result<Journey, JobControlError>;
+
+    /// Every open call and the `recent_call_limit` newest, the jobs still moving or failed and
+    /// the listed calls' jobs, each with its transitions, and every source state. One snapshot.
+    async fn debug_snapshot(
+        &self,
+        recent_call_limit: u32,
+    ) -> Result<DebugSnapshot, JobControlError>;
 }

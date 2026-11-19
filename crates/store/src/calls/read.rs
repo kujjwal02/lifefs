@@ -111,6 +111,58 @@ struct RecentRow {
     stopped_job_id: Option<i64>,
 }
 
+/// Selects every [`RecentRow`] column of `calls c` with its meeting, note state, note file and
+/// newest stopped job, then `$tail` with its arguments.
+macro_rules! select_recent {
+    ($tail:literal $(, $argument:expr)* $(,)?) => {
+        // The meeting's stream key is the call id (see `end.rs`).
+        sqlx::query_as!(
+            RecentRow,
+            r#"SELECT c.id, c.source_kind, c.title, c.call, c.started_at, c.updated_at,
+                      (SELECT o.stream_key FROM call_lines l
+                       JOIN observations o ON o.id = l.observation_id
+                       WHERE l.call_id = c.id ORDER BY l.id DESC LIMIT 1) AS "session_id!",
+                      (SELECT count(*) FROM call_lines l WHERE l.call_id = c.id)
+                        AS "observation_count!",
+                      m.id AS "meeting_id?", notes.note_state AS "note_state?",
+                      projection.note_path AS "note_path?", stopped.id AS "stopped_job_id?"
+               FROM calls c
+               LEFT JOIN meetings m
+                 ON m.source_id IN ('meet', 'slack-huddle') AND m.stream_key = c.id::text
+               LEFT JOIN meeting_note_states notes ON notes.meeting_id = m.id
+               LEFT JOIN note_projections projection ON projection.meeting_id = m.id
+               LEFT JOIN LATERAL (
+                 SELECT j.id FROM jobs j
+                 WHERE j.meeting_id = m.id AND j.state IN ('failed', 'cancelled')
+                 ORDER BY j.updated_at DESC, j.id DESC LIMIT 1
+               ) AS stopped ON true "# + $tail
+            $(, $argument)*
+        )
+    };
+}
+
+/// Every open call and the `limit` newest calls, newest first, for the debug bundle.
+pub(crate) async fn open_and_recent(
+    connection: &mut PgConnection,
+    limit: u32,
+) -> Result<Vec<RecentCall>> {
+    if limit == 0 || limit > MAX_RECENT_CALLS {
+        return Err(Error::Invalid {
+            field: "limit",
+            reason: "outside 1 to 100",
+        });
+    }
+    let rows = select_recent!(
+        "WHERE c.state <> 'ended'
+            OR c.id IN (SELECT id FROM calls ORDER BY started_at DESC, id DESC LIMIT $1)
+         ORDER BY c.started_at DESC, c.id DESC",
+        i64::from(limit)
+    )
+    .fetch_all(connection)
+    .await?;
+    rows.into_iter().map(recent_call).collect()
+}
+
 /// The `limit` newest calls, each with the meeting its end made and how far its note got. One
 /// statement, so the note state and the stopped job come from one snapshot.
 pub(super) async fn recent(connection: &mut PgConnection, limit: u32) -> Result<Vec<RecentCall>> {
@@ -120,29 +172,9 @@ pub(super) async fn recent(connection: &mut PgConnection, limit: u32) -> Result<
             reason: "outside 1 to 100",
         });
     }
-    // The meeting's stream key is the call id (see `end.rs`).
-    let rows = sqlx::query_as!(
-        RecentRow,
-        r#"SELECT c.id, c.source_kind, c.title, c.call, c.started_at, c.updated_at,
-                  (SELECT o.stream_key FROM call_lines l
-                   JOIN observations o ON o.id = l.observation_id
-                   WHERE l.call_id = c.id ORDER BY l.id DESC LIMIT 1) AS "session_id!",
-                  (SELECT count(*) FROM call_lines l WHERE l.call_id = c.id)
-                    AS "observation_count!",
-                  m.id AS "meeting_id?", notes.note_state AS "note_state?",
-                  projection.note_path AS "note_path?", stopped.id AS "stopped_job_id?"
-           FROM calls c
-           LEFT JOIN meetings m
-             ON m.source_id IN ('meet', 'slack-huddle') AND m.stream_key = c.id::text
-           LEFT JOIN meeting_note_states notes ON notes.meeting_id = m.id
-           LEFT JOIN note_projections projection ON projection.meeting_id = m.id
-           LEFT JOIN LATERAL (
-             SELECT j.id FROM jobs j
-             WHERE j.meeting_id = m.id AND j.state IN ('failed', 'cancelled')
-             ORDER BY j.updated_at DESC, j.id DESC LIMIT 1
-           ) AS stopped ON true
-           ORDER BY c.started_at DESC, c.id DESC LIMIT $1"#,
-        i64::from(limit),
+    let rows = select_recent!(
+        "ORDER BY c.started_at DESC, c.id DESC LIMIT $1",
+        i64::from(limit)
     )
     .fetch_all(connection)
     .await?;
@@ -206,23 +238,39 @@ pub(super) async fn transitions(
     if !exists {
         return Err(Error::CallNotFound(id));
     }
+    Ok(transitions_of(connection, &[id])
+        .await?
+        .into_iter()
+        .map(|(_, transition)| transition)
+        .collect())
+}
+
+/// Every transition of `calls`, by call and oldest first, in one statement.
+pub(crate) async fn transitions_of(
+    connection: &mut PgConnection,
+    calls: &[CallId],
+) -> Result<Vec<(CallId, CallTransitionRecord)>> {
+    let ids: Vec<Uuid> = calls.iter().map(|call| call.as_uuid()).collect();
     let rows = sqlx::query!(
-        "SELECT at, from_state, to_state, cause, event, observation_id FROM call_transitions
-         WHERE call_id = $1 ORDER BY id",
-        id.as_uuid(),
+        "SELECT call_id, at, from_state, to_state, cause, event, observation_id
+         FROM call_transitions WHERE call_id = ANY($1) ORDER BY call_id, id",
+        &ids,
     )
     .fetch_all(connection)
     .await?;
     rows.into_iter()
         .map(|row| {
-            Ok(CallTransitionRecord {
-                at: clock::from_db(row.at, "at")?,
-                from: row.from_state.parse()?,
-                to: row.to_state.parse()?,
-                cause: row.cause.parse()?,
-                event: serde_json::from_value(row.event)?,
-                observation: row.observation_id.map(ObservationId::from_uuid),
-            })
+            Ok((
+                CallId::from_uuid(row.call_id),
+                CallTransitionRecord {
+                    at: clock::from_db(row.at, "at")?,
+                    from: row.from_state.parse()?,
+                    to: row.to_state.parse()?,
+                    cause: row.cause.parse()?,
+                    event: serde_json::from_value(row.event)?,
+                    observation: row.observation_id.map(ObservationId::from_uuid),
+                },
+            ))
         })
         .collect()
 }

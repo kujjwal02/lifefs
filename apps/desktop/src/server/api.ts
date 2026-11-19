@@ -2,6 +2,7 @@
 // they show is one of these replies.
 import type {
   CallTransition,
+  DebugBundle,
   InspectorCall,
   JobState,
   JobTransition,
@@ -56,6 +57,8 @@ export interface ServerOperations {
     readonly params: { readonly subject: string };
     readonly output: Journey;
   };
+  /** Everything the inspector's debug bundle holds, in one read. */
+  readonly debugBundle: { readonly params: null; readonly output: DebugBundle };
 }
 
 export type OperationName = keyof ServerOperations;

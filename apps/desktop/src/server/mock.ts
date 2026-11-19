@@ -130,5 +130,6 @@ export function mockServerApi(scenario: Scenario): ServerApi {
     jobs: (params, signal) => engine.call("jobs", params, signal),
     jobTransitions: (params, signal) => engine.call("jobTransitions", params, signal),
     journey: (params, signal) => engine.call("journey", params, signal),
+    debugBundle: (params, signal) => engine.call("debugBundle", params, signal),
   };
 }

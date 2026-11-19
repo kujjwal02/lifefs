@@ -119,3 +119,16 @@ export const journey = z.object({
   jobs: z.array(z.object({ job: jobView, transitions: jobTransitions })),
 });
 export type Journey = z.infer<typeof journey>;
+
+/**
+ * The server's `DebugBundleView`. The inspector writes it to the bundle folder as it came, so
+ * only its frame is checked here; the parts stay as the server sent them.
+ */
+export const debugBundle = z.looseObject({
+  generated_at: timestamp,
+  calls: z.array(z.unknown()),
+  jobs: z.array(z.unknown()),
+  sources: z.array(z.unknown()),
+  server_log: z.looseObject({ kept: z.enum(["stderr", "daily_files", "unreadable"]) }),
+});
+export type DebugBundle = z.infer<typeof debugBundle>;

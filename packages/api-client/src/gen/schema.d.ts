@@ -95,6 +95,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/debug/bundle": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The inspector's debug bundle: open and recent calls, the jobs worth a look, every
+         *     transition of both, each source's state and the server's recent log lines. One database
+         *     snapshot, so the parts agree.
+         */
+        get: operations["debug_bundle"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/debug/journey/{subject}": {
         parameters: {
             query?: never;
@@ -155,7 +176,12 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Moves a failed or cancelled job to queued through the same `ManualRetry` event as `lifefs retry`. */
+        /**
+         * Moves a failed or cancelled job to queued through the same `ManualRetry` event as `lifefs retry`.
+         *     A cancelled job whose meeting got new input while it was held restarts the meeting's chain on
+         *     the newest input instead; the reply then shows the job still cancelled until the chain reaches
+         *     its step.
+         */
         post: operations["retry_job"];
         delete?: never;
         options?: never;
@@ -344,6 +370,36 @@ export interface components {
          * @enum {string}
          */
         AuthProblemView: "not_signed_in" | "revoked" | "missing_scope" | "client_refused";
+        BundledCallView: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: uuid
+             * @description The meeting made when the call first ended.
+             */
+            meeting_id?: string | null;
+            note: components["schemas"]["NoteState"];
+            /** Format: int64 */
+            observation_count: number;
+            /** @enum {string} */
+            source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy";
+            /** Format: date-time */
+            started_at: string;
+            status: components["schemas"]["CallStatus"];
+            transitions: components["schemas"]["CallTransitionView"][];
+            /** Format: date-time */
+            updated_at: string;
+        };
+        BundledJobView: {
+            job: components["schemas"]["JobView"];
+            transitions: components["schemas"]["JobTransitionView"][];
+        };
+        /** @description One source connection's state. The account is left out: it is an email. */
+        BundledSourceView: {
+            /** @enum {string} */
+            source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy";
+            status: components["schemas"]["ConnectionStatus"];
+        };
         /** @description Where a call is: core's `Call`, tagged by `state`. */
         CallStatus: {
             /** Format: date-time */
@@ -441,6 +497,16 @@ export interface components {
         };
         /** @enum {string} */
         DatabaseReach: "reachable";
+        DebugBundleView: {
+            /** @description Every open call and the 20 newest ended ones, newest first. */
+            calls: components["schemas"]["BundledCallView"][];
+            /** Format: date-time */
+            generated_at: string;
+            /** @description Jobs queued, leased, waiting or failed, and every job of a listed call's meeting. */
+            jobs: components["schemas"]["BundledJobView"][];
+            server_log: components["schemas"]["ServerLogView"];
+            sources: components["schemas"]["BundledSourceView"][];
+        };
         /**
          * @description Failure kinds. Clients decide wording and retry behaviour from these.
          * @enum {string}
@@ -530,10 +596,10 @@ export interface components {
             observed: components["schemas"]["JourneySourceView"][];
         };
         /**
-         * @description How far a call's note got: open, or one of the tray's five note states.
+         * @description How far a call's note got: open, or one of the tray's six note states.
          * @enum {string}
          */
-        NoteState: "call_open" | "writing_note" | "note_ready" | "too_short" | "summary_failed" | "note_failed";
+        NoteState: "call_open" | "writing_note" | "note_ready" | "too_short" | "summary_failed" | "note_failed" | "note_cancelled";
         NotesFolderChange: {
             /** @description An absolute path on the server. */
             folder: string;
@@ -574,7 +640,7 @@ export interface components {
             /**
              * Format: int64
              * @description The job the tray's Retry sends to `POST /jobs/{id}/retry`, when the note state is
-             *     `summary_failed` or `note_failed`.
+             *     `summary_failed`, `note_failed` or `note_cancelled`.
              */
             failed_job_id?: number | null;
             /**
@@ -622,6 +688,32 @@ export interface components {
             meeting_id: string;
             /** Format: date-time */
             started_at: string;
+        };
+        /**
+         * @description One server log line. Its attributes passed the telemetry registry when it was written, so
+         *     they hold no content.
+         */
+        ServerLogLineView: {
+            /** Format: date-time */
+            at: string;
+            attributes: Record<string, never>;
+            body: string;
+            /** @description `TRACE` to `FATAL`. */
+            severity: string;
+        };
+        /** @description The server's log lines of the last 30 min, by where the server keeps its log. */
+        ServerLogView: {
+            /** @enum {string} */
+            kept: "stderr";
+        } | {
+            /** @enum {string} */
+            kept: "daily_files";
+            lines: components["schemas"]["ServerLogLineView"][];
+            /** Format: int64 */
+            skipped_line_count: number;
+        } | {
+            /** @enum {string} */
+            kept: "unreadable";
         };
         SourceConnectionView: {
             /** @description The account, such as a calendar's email; empty for a source with one connection. */
@@ -934,6 +1026,53 @@ export interface operations {
             };
             /** @description call_id is not a UUID */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The database cannot be reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    debug_bundle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The bundle */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DebugBundleView"];
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token is not a device or admin token */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

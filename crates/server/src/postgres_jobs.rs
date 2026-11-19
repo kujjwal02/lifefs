@@ -4,8 +4,8 @@ use lifefs_core::JobId;
 use lifefs_store::Error;
 
 use crate::job_port::{
-    ControlEvent, JobChange, JobControl, JobControlError, JobFilter, JobSummary, JobTransition,
-    Journey, JourneySubject,
+    ControlEvent, DebugSnapshot, JobChange, JobControl, JobControlError, JobFilter, JobSummary,
+    JobTransition, Journey, JourneySubject,
 };
 use crate::postgres_store::PostgresStore;
 
@@ -68,5 +68,15 @@ impl JobControl for PostgresStore {
 
     async fn journey(&self, subject: &JourneySubject) -> Result<Journey, JobControlError> {
         self.0.journey(subject).await.map_err(classify)
+    }
+
+    async fn debug_snapshot(
+        &self,
+        recent_call_limit: u32,
+    ) -> Result<DebugSnapshot, JobControlError> {
+        self.0
+            .debug_snapshot(recent_call_limit)
+            .await
+            .map_err(classify)
     }
 }

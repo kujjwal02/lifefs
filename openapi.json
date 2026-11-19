@@ -384,6 +384,60 @@
         ]
       }
     },
+    "/debug/bundle": {
+      "get": {
+        "tags": ["debug"],
+        "summary": "The inspector's debug bundle: open and recent calls, the jobs worth a look, every\ntransition of both, each source's state and the server's recent log lines. One database\nsnapshot, so the parts agree.",
+        "operationId": "debug_bundle",
+        "responses": {
+          "200": {
+            "description": "The bundle",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DebugBundleView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token is not a device or admin token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/debug/journey/{subject}": {
       "get": {
         "tags": ["debug"],
@@ -614,7 +668,7 @@
     "/jobs/{job_id}/retry": {
       "post": {
         "tags": ["jobs"],
-        "summary": "Moves a failed or cancelled job to queued through the same `ManualRetry` event as `lifefs retry`.",
+        "summary": "Moves a failed or cancelled job to queued through the same `ManualRetry` event as `lifefs retry`.\nA cancelled job whose meeting got new input while it was held restarts the meeting's chain on\nthe newest input instead; the reply then shows the job still cancelled until the chain reaches\nits step.",
         "operationId": "retry_job",
         "parameters": [
           {
@@ -1565,6 +1619,88 @@
         "description": "Why a connection needs a sign-in.",
         "enum": ["not_signed_in", "revoked", "missing_scope", "client_refused"]
       },
+      "BundledCallView": {
+        "type": "object",
+        "required": [
+          "id",
+          "source",
+          "status",
+          "started_at",
+          "updated_at",
+          "observation_count",
+          "note",
+          "transitions"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "meeting_id": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "The meeting made when the call first ended."
+          },
+          "note": {
+            "$ref": "#/components/schemas/NoteState"
+          },
+          "observation_count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "source": {
+            "type": "string",
+            "enum": ["meet", "slack-huddle", "google-calendar", "mc-legacy"]
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "$ref": "#/components/schemas/CallStatus"
+          },
+          "transitions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CallTransitionView"
+            }
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "BundledJobView": {
+        "type": "object",
+        "required": ["job", "transitions"],
+        "properties": {
+          "job": {
+            "$ref": "#/components/schemas/JobView"
+          },
+          "transitions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/JobTransitionView"
+            }
+          }
+        }
+      },
+      "BundledSourceView": {
+        "type": "object",
+        "description": "One source connection's state. The account is left out: it is an email.",
+        "required": ["source", "status"],
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": ["meet", "slack-huddle", "google-calendar", "mc-legacy"]
+          },
+          "status": {
+            "$ref": "#/components/schemas/ConnectionStatus"
+          }
+        }
+      },
       "CallStatus": {
         "oneOf": [
           {
@@ -1808,6 +1944,39 @@
         "type": "string",
         "enum": ["reachable"]
       },
+      "DebugBundleView": {
+        "type": "object",
+        "required": ["generated_at", "calls", "jobs", "sources", "server_log"],
+        "properties": {
+          "calls": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BundledCallView"
+            },
+            "description": "Every open call and the 20 newest ended ones, newest first."
+          },
+          "generated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "jobs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BundledJobView"
+            },
+            "description": "Jobs queued, leased, waiting or failed, and every job of a listed call's meeting."
+          },
+          "server_log": {
+            "$ref": "#/components/schemas/ServerLogView"
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BundledSourceView"
+            }
+          }
+        }
+      },
       "ErrorCode": {
         "type": "string",
         "description": "Failure kinds. Clients decide wording and retry behaviour from these.",
@@ -2041,14 +2210,15 @@
       },
       "NoteState": {
         "type": "string",
-        "description": "How far a call's note got: open, or one of the tray's five note states.",
+        "description": "How far a call's note got: open, or one of the tray's six note states.",
         "enum": [
           "call_open",
           "writing_note",
           "note_ready",
           "too_short",
           "summary_failed",
-          "note_failed"
+          "note_failed",
+          "note_cancelled"
         ]
       },
       "NotesFolderChange": {
@@ -2125,7 +2295,7 @@
           "failed_job_id": {
             "type": ["integer", "null"],
             "format": "int64",
-            "description": "The job the tray's Retry sends to `POST /jobs/{id}/retry`, when the note state is\n`summary_failed` or `note_failed`."
+            "description": "The job the tray's Retry sends to `POST /jobs/{id}/retry`, when the note state is\n`summary_failed`, `note_failed` or `note_cancelled`."
           },
           "meeting_id": {
             "type": ["string", "null"],
@@ -2244,6 +2414,76 @@
           }
         ],
         "description": "What a hit matched."
+      },
+      "ServerLogLineView": {
+        "type": "object",
+        "description": "One server log line. Its attributes passed the telemetry registry when it was written, so\nthey hold no content.",
+        "required": ["at", "severity", "body", "attributes"],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "attributes": {
+            "type": "object"
+          },
+          "body": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string",
+            "description": "`TRACE` to `FATAL`."
+          }
+        }
+      },
+      "ServerLogView": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "The server logs to stderr, so it has no lines to read back.",
+            "required": ["kept"],
+            "properties": {
+              "kept": {
+                "type": "string",
+                "enum": ["stderr"]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The newest 1000 lines at most, oldest first. `skipped_line_count` lines were not in the\ntelemetry format.",
+            "required": ["lines", "skipped_line_count", "kept"],
+            "properties": {
+              "kept": {
+                "type": "string",
+                "enum": ["daily_files"]
+              },
+              "lines": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ServerLogLineView"
+                }
+              },
+              "skipped_line_count": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The log folder could not be read. The server log has the error kind.",
+            "required": ["kept"],
+            "properties": {
+              "kept": {
+                "type": "string",
+                "enum": ["unreadable"]
+              }
+            }
+          }
+        ],
+        "description": "The server's log lines of the last 30 min, by where the server keeps its log."
       },
       "SourceConnectionView": {
         "type": "object",

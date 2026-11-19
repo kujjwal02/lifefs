@@ -10,6 +10,7 @@
 mod access;
 mod calls;
 mod clock;
+mod debug_bundle;
 mod error;
 mod extractions;
 pub mod import;
@@ -35,6 +36,7 @@ pub use access::{
 pub use calls::{
     CallIntake, CallRecord, CallTransitionRecord, IdleSweep, IntakeOpen, NoteProgress, RecentCall,
 };
+pub use debug_bundle::{BundledCall, BundledJob, DebugSnapshot};
 pub use error::{Error, Result};
 pub use extractions::{ExtractionBody, ExtractionRecord, NewExtraction};
 pub use jobs::{ControlEvent, JobChange, JobFilter, JobLease, JobSummary, JobTransition};

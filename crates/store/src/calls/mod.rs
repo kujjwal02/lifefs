@@ -8,7 +8,7 @@
 
 mod book;
 mod end;
-mod read;
+pub(crate) mod read;
 mod row;
 mod sessions;
 
