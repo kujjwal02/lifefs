@@ -1,6 +1,6 @@
 import { AsyncView, Button, Confirm, Segmented } from "@lifefs/ui";
 import { IconArrowLeft, IconFileExport, IconTrash } from "@tabler/icons-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { istStamp } from "../../format";
 import { failureMessage } from "../../server/api";
 import { asyncState } from "../../server/queries";
@@ -78,6 +78,39 @@ function useMeetingCommands(meetingId: string, showTab: (tab: MeetingTab) => voi
   useCommands(commands);
 }
 
+function HeaderActions({
+  onExport,
+  onDelete,
+}: {
+  readonly onExport: () => void;
+  readonly onDelete: () => void;
+}) {
+  const navigation = useNavigation();
+  return (
+    <div className="flex items-start gap-2">
+      <Button
+        size="sm"
+        variant="ghost"
+        onClick={() => {
+          navigation.show({ view: "meetings" });
+        }}
+      >
+        <IconArrowLeft aria-hidden />
+        Meetings
+      </Button>
+      <div className="flex-1" />
+      <Button size="sm" variant="ghost" className="bg-tint" onClick={onExport}>
+        <IconFileExport aria-hidden />
+        Export note
+      </Button>
+      <Button size="sm" variant="ghost" className="bg-tint" onClick={onDelete}>
+        <IconTrash aria-hidden />
+        Delete
+      </Button>
+    </div>
+  );
+}
+
 function Header({
   meeting,
   onExport,
@@ -92,37 +125,15 @@ function Header({
   const [isConfirming, setIsConfirming] = useState(false);
   return (
     <header className="flex flex-col gap-1">
-      <div className="flex items-start gap-2">
-        <Button
-          size="sm"
-          variant="ghost"
-          onClick={() => {
-            navigation.show({ view: "meetings" });
-          }}
-        >
-          <IconArrowLeft aria-hidden />
-          Meetings
-        </Button>
-        <div className="flex-1" />
-        <Button size="sm" variant="ghost" className="bg-tint" onClick={onExport}>
-          <IconFileExport aria-hidden />
-          Export note
-        </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          className="bg-tint"
-          onClick={() => {
-            setIsConfirming(true);
-          }}
-        >
-          <IconTrash aria-hidden />
-          Delete
-        </Button>
-      </div>
+      <HeaderActions
+        onExport={onExport}
+        onDelete={() => {
+          setIsConfirming(true);
+        }}
+      />
       <h1 className="text-heading font-semibold tracking-[-0.01em]">{meeting.title}</h1>
       <p className="text-caption text-muted">
-        {istStamp(meeting.started_at)} IST
+        {istStamp(meeting.started_at)}
         {meeting.attendees.length === 0 ? "" : ` · ${meeting.attendees.join(", ")}`}
       </p>
       {exportStatus === null ? null : <p className="text-caption text-muted">{exportStatus}</p>}
@@ -150,8 +161,31 @@ function Header({
   );
 }
 
-function MeetingPage({ meeting, atMs }: { readonly meeting: MeetingDetail; readonly atMs: number }) {
-  const [playback] = useState(() => createPlayback(atMs));
+/** One request to open the meeting at a time. Each navigation makes a new object. */
+interface Opening {
+  readonly atMs: number;
+}
+
+/** Seeks when a citation or a link opens the meeting that is already on screen. */
+function useSeekOnReopen(playback: Playback, opening: Opening) {
+  const served = useRef(opening);
+  useEffect(() => {
+    // The first opening is the playback's start position; the same line can be opened twice.
+    if (served.current === opening) return;
+    served.current = opening;
+    playback.seek(opening.atMs);
+  }, [playback, opening]);
+}
+
+function MeetingPage({
+  meeting,
+  opening,
+}: {
+  readonly meeting: MeetingDetail;
+  readonly opening: Opening;
+}) {
+  const [playback] = useState(() => createPlayback(opening.atMs));
+  useSeekOnReopen(playback, opening);
   const [tab, setTab] = useState<MeetingTab>("transcript");
   const media = useCallMedia(meeting.call_id);
   const exported = useExportNote();
@@ -184,19 +218,19 @@ const emptyMeeting = {
 /** A meeting: the player, and the transcript, note and speakers under it. */
 export function MeetingScreen({
   meetingId,
-  atMs,
+  opening,
 }: {
   readonly meetingId: string;
-  readonly atMs: number;
+  readonly opening: Opening;
 }) {
   const meeting = useMeeting(meetingId);
   return (
     <AsyncView
-      state={asyncState(meeting, () => false)}
+      state={asyncState(meeting, (opened) => opened === null)}
       loadingLabel="Opening the meeting"
       empty={emptyMeeting}
     >
-      {(opened) => <MeetingPage meeting={opened} atMs={atMs} />}
+      {(opened) => (opened === null ? null : <MeetingPage meeting={opened} opening={opening} />)}
     </AsyncView>
   );
 }
@@ -204,19 +238,19 @@ export function MeetingScreen({
 /** The meeting of a call folder, for a `lifefs://` or `meetingcapture://` link. */
 export function CallScreen({
   folderName,
-  atMs,
+  opening,
 }: {
   readonly folderName: string;
-  readonly atMs: number;
+  readonly opening: Opening;
 }) {
   const meeting = useMeetingForCall(folderName);
   return (
     <AsyncView
-      state={asyncState(meeting, () => false)}
+      state={asyncState(meeting, (opened) => opened === null)}
       loadingLabel="Finding the call's meeting"
       empty={emptyMeeting}
     >
-      {(opened) => <MeetingPage meeting={opened} atMs={atMs} />}
+      {(opened) => (opened === null ? null : <MeetingPage meeting={opened} opening={opening} />)}
     </AsyncView>
   );
 }

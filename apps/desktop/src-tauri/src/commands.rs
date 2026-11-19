@@ -162,6 +162,14 @@ pub fn open_main(app: AppHandle, target: MainTarget) {
     windows::open_main(&app, target);
 }
 
+/// The view the main window was asked to show while it had no listener. The page calls this when
+/// it mounts and on each `ShowMainView`.
+#[tauri::command]
+#[specta::specta]
+pub fn take_pending_main_view(pending: State<'_, windows::PendingMainView>) -> Option<MainTarget> {
+    pending.take()
+}
+
 #[tauri::command]
 #[specta::specta]
 pub fn open_inspector(app: AppHandle) {

@@ -14,6 +14,8 @@ use tauri::{
 use tauri_plugin_positioner::{Position, WindowExt as _};
 use tauri_specta::Event as _;
 
+use crate::main_view_ids::{CallFolderName, MeetingId};
+
 pub const TRAY: &str = "tray";
 pub const SETTINGS: &str = "settings";
 pub const INSPECTOR: &str = "inspector";
@@ -61,8 +63,25 @@ pub enum MainTarget {
     Today,
     Meetings,
     People,
-    Meeting { meeting_id: String, at_ms: u32 },
-    Call { folder_name: String, at_ms: u32 },
+    Meeting { meeting_id: MeetingId, at_ms: u32 },
+    Call { folder_name: CallFolderName, at_ms: u32 },
+}
+
+/// The view the main window was last asked to show and has not read yet. An event sent while the
+/// page loads has no listener, so the page reads its target from here when it mounts and on
+/// each `ShowMainView`.
+#[derive(Default)]
+pub struct PendingMainView(Mutex<Option<MainTarget>>);
+
+impl PendingMainView {
+    fn set(&self, target: MainTarget) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(target);
+    }
+
+    /// The pending target, which is then no longer pending.
+    pub fn take(&self) -> Option<MainTarget> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).take()
+    }
 }
 
 /// Asks an open main window to show a view.
@@ -297,14 +316,14 @@ fn main_query(target: &MainTarget) -> String {
         MainTarget::People => query.append_pair("view", "people"),
         MainTarget::Meeting { meeting_id, at_ms } => query
             .append_pair("view", "meeting")
-            .append_pair("meeting", meeting_id)
+            .append_pair("meeting", meeting_id.as_str())
             .append_pair("at", &at_ms.to_string()),
         MainTarget::Call {
             folder_name,
             at_ms,
         } => query
             .append_pair("view", "call")
-            .append_pair("folder", folder_name)
+            .append_pair("folder", folder_name.as_str())
             .append_pair("at", &at_ms.to_string()),
     };
     format!("&{}", query.finish())
@@ -313,6 +332,8 @@ fn main_query(target: &MainTarget) -> String {
 /// Opens the main window on a view, or brings the open window forward on it.
 pub fn open_main(app: &AppHandle, target: MainTarget) {
     hide_tray(app);
+    // Stored before the event: a page that is still loading reads it when it mounts.
+    app.state::<PendingMainView>().set(target.clone());
     if let Some(window) = app.get_webview_window(MAIN) {
         if (ShowMainView { target }).emit_to(app, MAIN).is_err() {
             tracing::debug!(
@@ -328,8 +349,35 @@ pub fn open_main(app: &AppHandle, target: MainTarget) {
         .inner_size(1180.0, 760.0)
         .min_inner_size(860.0, 540.0)
         .center()
+        // The media protocol trusts the main window by label, so the window must never hold a
+        // page from another origin.
+        .on_navigation({
+            let app = app.clone();
+            move |url| {
+                let is_app_page = is_app_origin(&app, url);
+                if !is_app_page {
+                    crate::log::warn(
+                        "window.navigation_refused",
+                        "the main window refused to load a page from another origin",
+                    );
+                }
+                is_app_page
+            }
+        })
         .build();
     open_regular(app, built);
+}
+
+/// Whether a URL is a page of this app: `tauri://localhost`, or the dev server in a debug build.
+pub fn is_app_origin(app: &AppHandle, url: &url::Url) -> bool {
+    let is_bundled_page = url.scheme() == "tauri" && url.host_str() == Some("localhost");
+    let is_dev_page = cfg!(debug_assertions)
+        && app.config().build.dev_url.as_ref().is_some_and(|dev_url| {
+            url.scheme() == dev_url.scheme()
+                && url.host_str() == dev_url.host_str()
+                && url.port_or_known_default() == dev_url.port_or_known_default()
+        });
+    is_bundled_page || is_dev_page
 }
 
 fn open_regular(app: &AppHandle, built: tauri::Result<WebviewWindow>) {

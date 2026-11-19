@@ -1,4 +1,5 @@
 // The library, people and ask routes over HTTP, through the same token and fetch as the tray.
+import { z } from "zod";
 import { act, parse, read, request, send } from "../../server/http";
 import type { LibraryApi, LibraryClient, SendTurn } from "./api";
 import { chat, type ChatEvent, chatEvent } from "./schema";
@@ -99,7 +100,9 @@ function chatEventFrom(block: string): ChatEvent | null {
   }
   if (name === "") return null;
   const fields: unknown = dataLines.length === 0 ? {} : JSON.parse(dataLines.join("\n"));
-  const parsed = chatEvent.safeParse({ ...(fields as object), event: name });
+  const named = z.record(z.string(), z.unknown()).safeParse(fields);
+  if (!named.success) return null;
+  const parsed = chatEvent.safeParse({ ...named.data, event: name });
   // A keep-alive or an event kind this build does not know is skipped, not fatal.
   return parsed.success ? parsed.data : null;
 }

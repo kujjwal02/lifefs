@@ -14,6 +14,7 @@ mod jobs;
 mod log;
 // macOS alone hands the app a URL of a registered scheme (`RunEvent::Opened`).
 #[cfg(target_os = "macos")]
+mod main_view_ids;
 mod media_links;
 mod media_protocol;
 mod media_purge;
@@ -85,6 +86,7 @@ fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             commands::open_settings,
             commands::open_inspector,
             commands::open_main,
+            commands::take_pending_main_view,
             commands::hide_tray,
             commands::quit,
             commands::open_note,
@@ -163,6 +165,7 @@ pub fn run() -> anyhow::Result<()> {
         .plugin(tauri_plugin_positioner::init())
         .manage(DesktopState::new(dirs, settings, server))
         .manage(windows::PopoverState::default())
+        .manage(windows::PendingMainView::default())
         .manage(updater::Updates::default())
         .manage(speech_model::SpeechInstall::default())
         .invoke_handler(bindings.invoke_handler())

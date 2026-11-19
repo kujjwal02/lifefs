@@ -22,6 +22,7 @@ function isServerWide(failure: Error | null): failure is Error {
     case "unreachable":
       return true;
     case "not_built":
+    case "not_found":
     case "bad_reply":
       return false;
   }
@@ -36,6 +37,7 @@ function needsToken(failure: Error): boolean {
       return true;
     case "unreachable":
     case "not_built":
+    case "not_found":
     case "bad_reply":
       return false;
   }

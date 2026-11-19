@@ -13,6 +13,7 @@ const COMMANDS: &[&str] = &[
     "open_settings",
     "open_inspector",
     "open_main",
+    "take_pending_main_view",
     "hide_tray",
     "quit",
     "open_note",
