@@ -285,6 +285,16 @@ pub struct OutboxStatus {
     pub pending: u32,
     /// Rows the server refused for good. `requeue_rejected_uploads` sends them again.
     pub rejected: u32,
+    /// Sessions held behind a row the server keeps failing on, oldest first.
+    pub stuck: Vec<StuckUpload>,
+}
+
+/// One session whose oldest row failed on a working server and is being retried.
+#[derive(Debug, Serialize, specta::Type)]
+pub struct StuckUpload {
+    pub waiting_rows: u32,
+    /// UTC, RFC 3339: when its oldest waiting row was enqueued.
+    pub waiting_since: String,
 }
 
 #[tauri::command]
@@ -293,15 +303,26 @@ pub async fn outbox_status(app: AppHandle) -> Result<OutboxStatus, CommandError>
     let Some(shared) = app.try_state::<SharedOutbox>() else {
         return Err(CommandError::new("The outbox did not open."));
     };
-    let counts = on_outbox(&shared.outbox, |outbox| {
-        Ok((outbox.pending_count()?, outbox.count_in_state("rejected")?))
+    let (pending, rejected, stuck) = on_outbox(&shared.outbox, |outbox| {
+        Ok((
+            outbox.pending_count()?,
+            outbox.count_in_state("rejected")?,
+            outbox.stuck_sessions()?,
+        ))
     })
     .await
     .ok_or_else(|| CommandError::new("The outbox could not be read."))?;
     Ok(OutboxStatus {
         drain: shared.drain.drain(),
-        pending: u32::try_from(counts.0).unwrap_or(u32::MAX),
-        rejected: u32::try_from(counts.1).unwrap_or(u32::MAX),
+        pending: u32::try_from(pending).unwrap_or(u32::MAX),
+        rejected: u32::try_from(rejected).unwrap_or(u32::MAX),
+        stuck: stuck
+            .into_iter()
+            .map(|session| StuckUpload {
+                waiting_rows: u32::try_from(session.waiting_rows).unwrap_or(u32::MAX),
+                waiting_since: session.waiting_since.to_string(),
+            })
+            .collect(),
     })
 }
 

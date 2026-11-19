@@ -90,8 +90,9 @@ A stored or unchanged row is marked sent. The answer decides the rest:
 
 When `GET /health` fails too, the server is down: the unsent rows go back with no failure counted
 and the drainer backs off from 1 s, doubling to 60 s. When the server is healthy, the failure is
-the row's own: the row waits 1 s, doubling per failure to at most 5 min, and the rows behind it
-drain meanwhile. A paused drainer checks again every 60 s, and at once after Reconnect.
+the row's own: the row waits 1 s, doubling per failure to at most 5 min, with the rest of its
+session behind it, while other sessions drain. The outbox keeps that order. The popover shows
+"Uploads retrying" with the stuck calls, their waiting lines and the oldest line's age. A paused drainer checks again every 60 s, and at once after Reconnect.
 
 Pause means nothing is recorded. The tray's Pause posts `POST /sources/{source}/pause` to the
 server, then calls `refresh_source_switches`, so the app reads `GET /sources` at once; it also

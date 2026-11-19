@@ -1,8 +1,9 @@
 import { Button } from "@lifefs/ui";
-import { IconCloudOff, IconRefresh } from "@tabler/icons-react";
+import { IconCloudOff, IconCloudUpload, IconRefresh } from "@tabler/icons-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { isTauri } from "@tauri-apps/api/core";
-import { commands, type PauseCause } from "../gen/bindings";
+import { elapsed, istClock } from "../format";
+import { commands, type PauseCause, type StuckUpload } from "../gen/bindings";
 
 /** How often the popover rereads the drainer. */
 const REFRESH_MS = 5_000;
@@ -25,7 +26,40 @@ function waitingLines(pending: number): string {
   return pending === 1 ? "1 line waits on this Mac." : `${String(pending)} lines wait on this Mac.`;
 }
 
-/** Shows when the drainer paused on a setup fault. Lines stay on this Mac until it is fixed. */
+/** "1 call" or "3 calls": each stuck session is one call's lines. */
+function stuckCalls(count: number): string {
+  return count === 1 ? "1 call" : `${String(count)} calls`;
+}
+
+/** Sessions whose oldest line the server keeps failing on. lifefs retries them; this keeps it visible. */
+function StuckNotice({ stuck }: { readonly stuck: readonly StuckUpload[] }) {
+  const lines = stuck.reduce((sum, session) => sum + session.waiting_rows, 0);
+  // The list is oldest first.
+  const oldest = stuck[0]?.waiting_since;
+  if (oldest === undefined) return null;
+  return (
+    <section
+      role="status"
+      aria-label="Uploads stuck"
+      className="flex flex-col items-start gap-1.5 border-b border-line px-3 pt-3 pb-2.5"
+    >
+      <h2 className="flex items-center gap-1.5 font-semibold">
+        <IconCloudUpload size={16} aria-hidden className="text-muted" />
+        Uploads retrying
+      </h2>
+      <p className="text-muted">
+        The server fails on a line from {stuckCalls(stuck.length)}. {waitingLines(lines)} The
+        oldest has waited {elapsed(oldest, Date.now())}, since {istClock(oldest)}. lifefs keeps
+        retrying; other calls still upload.
+      </p>
+    </section>
+  );
+}
+
+/**
+ * Shows when the drainer paused on a setup fault, or when calls wait behind a line the server
+ * keeps failing on. Lines stay on this Mac until they upload.
+ */
 export function UploadsNotice() {
   const client = useQueryClient();
   const status = useQuery({
@@ -35,7 +69,7 @@ export function UploadsNotice() {
     enabled: isTauri(),
   });
   const drain = status.data?.drain;
-  if (drain?.state !== "paused") return null;
+  if (drain?.state !== "paused") return <StuckNotice stuck={status.data?.stuck ?? []} />;
   const retry = async () => {
     // Rereads the token file and wakes the drainer at once.
     await commands.reconnectServer().catch(() => null);

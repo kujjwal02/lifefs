@@ -107,6 +107,8 @@ export type OutboxStatus = {
 	pending: number,
 	/**  Rows the server refused for good. `requeue_rejected_uploads` sends them again. */
 	rejected: number,
+	/**  Sessions held behind a row the server keeps failing on, oldest first. */
+	stuck: StuckUpload[],
 };
 
 /**  Why the drainer stopped sending. Each needs the user, so rows wait `Pending` meanwhile. */
@@ -141,6 +143,13 @@ export type ShowInspectorJob = {
 /**  Asks an open Settings window to show a pane. */
 export type ShowSettingsPane = {
 	pane: SettingsPane,
+};
+
+/**  One session whose oldest row failed on a working server and is being retried. */
+export type StuckUpload = {
+	waiting_rows: number,
+	/**  UTC, RFC 3339: when its oldest waiting row was enqueued. */
+	waiting_since: string,
 };
 
 /* Tauri Specta runtime */
