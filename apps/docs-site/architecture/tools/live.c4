@@ -16,6 +16,8 @@ model {
   lifefs.live -> lifefs.server 'lease drill worker; starts the built server'
   lifefs.live -> lifefs.source-google-calendar 'pull race against fake endpoints'
   lifefs.live -> lifefs.source-sdk 'pull race'
+  lifefs.live -> lifefs.native-host 'pause-gate runs the host on a scratch outbox'
+  lifefs.live -> lifefs.outbox 'pause-gate sets the paused list and uploads stored rows'
   lifefs.check -> lifefs.live 'clippy, cargo deny' { #runtime }
   owner -> lifefs.live 'runs a batch of live steps' { #runtime }
 }
@@ -24,7 +26,7 @@ views {
   view live of lifefs.live {
     title 'Live-run kit'
     description 'The live-run kit and the crates its scenarios and drivers call.'
-    include lifefs.live, owner, lifefs.core, lifefs.store, lifefs.settings, lifefs.meetings, lifefs.server, lifefs.source-google-calendar, lifefs.source-sdk
+    include lifefs.live, owner, lifefs.core, lifefs.store, lifefs.settings, lifefs.meetings, lifefs.server, lifefs.source-google-calendar, lifefs.source-sdk, lifefs.native-host, lifefs.outbox
     autoLayout LeftRight
   }
 }

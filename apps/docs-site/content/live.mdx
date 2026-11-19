@@ -27,12 +27,15 @@ from another folder. Run it from the repo root. On the VM, run it through
    `LIFEFS_LIVE_POSTGRES` overrides the admin URL. When Postgres does not answer, the kit starts
    the stopped container, or creates it from `compose.yaml`. It never recreates a running one.
    The wait is bounded at 120 s and fails with the tail of `docker logs`.
-2. A template database `lifefs_tmpl_<worktree>`, migrated through `Store::migrate`. A second run
-   only checks the migrations. When a branch changed an applied migration, the kit makes the
-   template again. An advisory lock keeps two runs of one worktree apart.
+2. A template database `lifefs_tmpl_<worktree>`, where `<worktree>` is the folder name cut to 15
+   characters plus 8 hex digits of a hash of the full path, migrated through `Store::migrate`.
+   A second run only checks the migrations. When a branch changed an applied migration, the kit
+   makes the template again. An advisory lock keeps two runs of one worktree apart.
 3. A run database `lifefs_run_<worktree>_<unix s>_<pid>`, copied from the template in about
    0.1 s. The kit drops it at the end, after a failure, and on SIGINT, SIGTERM or SIGHUP. At start
    it drops this worktree's run databases older than 6 h, which a `kill -9` left behind.
+   `just live sweep` drops the templates and run databases of worktrees that no longer exist (a
+   worktree counts as present when git lists it or a folder of that name sits beside the repo).
 4. A device token, issued through the store. The kit keeps it in memory and never prints it.
 5. The server, when the first step needs it: a config with short timers, a free port, and a
    readiness wait on `/health` bounded at 60 s. A server that exits or does not answer fails the
@@ -52,7 +55,8 @@ logs, the CLI logs and the notes folder.
 
 | Scenario | Needs | Checks |
 |---|---|---|
-| `idle-drill` | the shared server, idle timeout 30 s, sweep 2 s | A call through a 90 s Postgres outage, a call through a 90 s Meet pause, and a same-code meeting during a pause each end `idle` one timeout after intake reopens |
+| `idle-drill` | the shared server, idle timeout 30 s, sweep 2 s | A call through a 90 s Postgres outage ends `idle` one timeout after intake reopens. Under decision 54: a call paused for 90 s stays open as one call on heartbeats; `call_ended` during a pause ends it at once; a second tab on the same code joins the open call; a same-code meeting after a deliberate end is a new call, and after a dropped (`idle`) call it rejoins |
+| `pause-gate` | the shared server | The real native host with Meet paused refuses caption, roster and chat lines (`rejected`, reason `paused`) and stores heartbeats; the server holds no content line from the pause |
 | `pipeline-cancel [--llm unset\|claude-code]` | its own database | Cancel while transcribe runs; cancel while extract waits to retry; `lifefs retry` of the hold head queues both jobs; the note is written |
 | `pull-race` | its own database | A pause during a slow google-calendar pull holds |
 | `lease-drill expire\|run-time-over` | its own database | A step whose lease is lost stops within 2 s |

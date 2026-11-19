@@ -2,6 +2,8 @@
 //! the kit sets that up, runs it, and prints its evidence.
 
 mod idle_drill;
+mod meet_session;
+mod pause_gate;
 mod pipeline_cancel;
 
 use crate::drivers::lease_drill::{Drill, lease_drill};
@@ -12,8 +14,13 @@ use crate::server::Timers;
 
 #[derive(Debug, Clone, clap::Subcommand)]
 pub enum Scenario {
-    /// Postgres outage, Meet pause, and a same-code meeting during a pause, on a 30 s idle timeout.
+    /// Postgres outage, then decision 54 on a 30 s idle timeout: a paused call stays open on
+    /// heartbeats, a meeting that ends in a pause ends at once, a second tab joins, and a same-code
+    /// meeting opens a new call after a deliberate end but rejoins a dropped one.
     IdleDrill,
+    /// The host's pause gate: caption, chat and roster lines are refused during a pause, heartbeats
+    /// are stored.
+    PauseGate,
     /// Cancel and hold in the meeting pipeline, with the kit as the worker.
     PipelineCancel {
         #[arg(long, value_enum, default_value_t = Llm::Unset)]
@@ -44,6 +51,7 @@ impl Scenario {
     pub fn name(&self) -> &'static str {
         match self {
             Self::IdleDrill => "idle-drill",
+            Self::PauseGate => "pause-gate",
             Self::PipelineCancel { .. } => "pipeline-cancel",
             Self::PullRace => "pull-race",
             Self::LeaseDrill { .. } => "lease-drill",
@@ -54,6 +62,7 @@ impl Scenario {
     pub fn needs(&self) -> Needs {
         match self {
             Self::IdleDrill => Needs::SharedServer(idle_drill::TIMERS),
+            Self::PauseGate => Needs::SharedServer(pause_gate::TIMERS),
             Self::PipelineCancel { .. } | Self::PullRace | Self::LeaseDrill { .. } => {
                 Needs::OwnDatabase
             }
@@ -65,6 +74,7 @@ impl Scenario {
     pub async fn run(&self, live: &Live) -> anyhow::Result<()> {
         match self {
             Self::IdleDrill => idle_drill::run(live).await,
+            Self::PauseGate => pause_gate::run(live).await,
             Self::PipelineCancel { llm } => pipeline_cancel::run(live, *llm).await,
             Self::PullRace => pull_race(live.store()).await,
             Self::LeaseDrill { drill } => {
