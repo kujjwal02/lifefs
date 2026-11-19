@@ -20,7 +20,7 @@ pub struct Settings {
     /// find the notes mc wrote; new notes go to `notes.folder`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub vault_dir: Option<PathBuf>,
-    /// The IANA time zone for note names and shown times. Absent: the server's own zone.
+    /// The IANA time zone for note names and shown times. Absent: Asia/Kolkata (IST), never the host zone.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub time_zone: Option<String>,
     pub notes: NotesSettings,

@@ -3,10 +3,9 @@
 use lifefs_core::{InputRevision, MeetingId};
 use sqlx::{Postgres, Transaction};
 
-use super::chain::lock_meeting;
-use crate::{Result, Store};
+use crate::{Error, Result, Store};
 
-/// The meeting row, locked. Submissions and advances of the meeting wait until the hold is
+/// The meeting row, locked against the chain's writers. Submissions and advances of the meeting wait until the hold is
 /// released or dropped, so no job can start while its holder writes the note.
 pub struct MeetingHold {
     transaction: Transaction<'static, Postgres>,
@@ -52,7 +51,16 @@ impl Store {
     /// [`crate::Error::MeetingNotFound`] or [`crate::Error::Database`].
     pub async fn hold_meeting(&self, meeting: MeetingId) -> Result<MeetingHold> {
         let mut transaction = self.pool.begin().await?;
-        let revision = lock_meeting(&mut transaction, meeting).await?;
+        // NO KEY UPDATE still blocks the chain's FOR UPDATE, but not the foreign-key check of
+        // the holder's own note writes, which would deadlock on a FOR UPDATE.
+        let revision = sqlx::query_scalar!(
+            "SELECT input_revision FROM meetings WHERE id = $1 FOR NO KEY UPDATE",
+            meeting.as_uuid()
+        )
+        .fetch_optional(&mut *transaction)
+        .await?
+        .ok_or(Error::MeetingNotFound(meeting))?;
+        let revision = InputRevision::from_i64(revision);
         Ok(MeetingHold {
             transaction,
             revision,
