@@ -57,6 +57,10 @@ pub(super) fn speech_lines(stem: Stem, words: &[SpokenWord]) -> Vec<SpeechLine> 
 
 /// The captions with their lines in `speech_spans` replaced by `lines`. Title, attendees and
 /// chat stay from the captions.
+///
+/// The capture can start before the first caption event sets the captions' start. Speech from
+/// before that moment moves the transcript's start back to its first word, and every line's
+/// seconds move forward by the same amount, so no line starts below zero.
 pub(super) fn merged(
     captions: &Transcript,
     speech_spans: &[CallSpan],
@@ -89,6 +93,9 @@ pub(super) fn merged(
     let caption_lines = kept.len();
     let speech_line_count = lines.len();
     let speech_end_s = lines.iter().map(|line| line.end_s).fold(0.0, f64::max);
+    let first_speech_s = lines.iter().map(|line| line.start_s).fold(0.0, f64::min);
+    // Zero when no speech word is before the captions' start.
+    let before_captions_s = -first_speech_s;
     let mut segments = kept;
     segments.extend(lines.into_iter().zip(names).map(|(line, name)| Segment {
         start_s: line.start_s,
@@ -100,6 +107,12 @@ pub(super) fn merged(
         text: joined(&line.words),
     }));
     segments.sort_by(|first, second| first.start_s.total_cmp(&second.start_s));
+    if before_captions_s > 0.0 {
+        for segment in &mut segments {
+            segment.start_s += before_captions_s;
+            segment.end_s += before_captions_s;
+        }
+    }
 
     let transcript = Transcript {
         source: if caption_lines == 0 {
@@ -107,6 +120,7 @@ pub(super) fn merged(
         } else {
             captions.source
         },
+        started_at: call_time(captions, first_speech_s).min(captions.started_at),
         ended_at: captions.ended_at.max(call_time(captions, speech_end_s)),
         speaker_naming: if unnamed_lines > 0 {
             SpeakerNaming::MeVsThem
@@ -178,7 +192,7 @@ fn outside_speech(segment: &Segment, speech_spans: &[CallSpan]) -> Vec<Segment> 
     parts
 }
 
-/// The moment `call_s` seconds after the call's start.
+/// The moment `call_s` seconds after the captions' start, or before it when `call_s` is negative.
 fn call_time(captions: &Transcript, call_s: f64) -> Timestamp {
     #[expect(
         clippy::cast_possible_truncation,
