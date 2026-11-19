@@ -1,0 +1,39 @@
+<!doctype html>
+<!-- A made-up Meet call page for the meet-chrome scenario. It has only what the extension reads:
+     the Leave button icon, the captions button, the caption region with its two trailing
+     non-caption children, and a self tile. Every caption word is made up. -->
+<html lang="en">
+<head><meta charset="utf-8"><title>Meet - Live test call</title></head>
+<body>
+<div data-meeting-title="Live test call"></div>
+<div data-participant-id="p1" data-self-name="Tester"></div>
+<button id="leave" aria-label="Leave call"><i class="google-symbols" aria-hidden="true">call_end</i></button>
+<button aria-pressed="true" aria-label="Turn off captions"><i class="google-symbols" aria-hidden="true">closed_caption</i></button>
+<div id="panel"><div><div><div role="region" aria-label="Captions" tabindex="0" id="region"><div></div><div></div></div></div></div></div>
+<script>
+  const region = document.getElementById("region");
+  let words = 0;
+  let text = null;
+  function newTurn() {
+    const block = document.createElement("div");
+    const name = document.createElement("div");
+    name.textContent = "Speaker";
+    const body = document.createElement("div");
+    text = document.createTextNode("");
+    body.append(text);
+    block.append(name, body);
+    region.replaceChildren(block, document.createElement("div"), document.createElement("div"));
+  }
+  const timer = setInterval(() => {
+    if (words % 6 === 0) newTurn();
+    words += 1;
+    text.data = (text.data + " word" + words).trim();
+  }, 1000);
+  // A Leave press: Meet removes the call controls and the captions.
+  document.getElementById("leave").addEventListener("click", () => {
+    clearInterval(timer);
+    setTimeout(() => { document.body.replaceChildren("You left the meeting"); }, 100);
+  });
+</script>
+</body>
+</html>

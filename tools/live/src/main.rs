@@ -5,6 +5,7 @@
 //! - `sweep`: drop the databases of deleted worktrees.
 //! - `run <scenario>`: one scenario, for debugging a step.
 //! - `drive <driver>`: one driver against `DATABASE_URL`.
+//! - Started by Chrome with an extension origin, it is the native messaging host.
 
 mod drivers;
 mod evidence;
@@ -13,6 +14,7 @@ mod link;
 mod live;
 mod narrate;
 mod postgres;
+mod run_name;
 mod scenarios;
 mod server;
 mod wait;
@@ -55,8 +57,19 @@ enum Command {
     },
 }
 
-#[tokio::main]
-async fn main() -> anyhow::Result<()> {
+fn main() -> anyhow::Result<()> {
+    // Chrome starts the kit as the native messaging host of the meet-chrome scenario, with the
+    // extension origin as the first argument, as it starts the desktop app.
+    if lifefs_native_host::is_host_mode(std::env::args().nth(1).as_deref()) {
+        return match lifefs_native_host::run() {
+            code if code == std::process::ExitCode::SUCCESS => Ok(()),
+            _stopped => anyhow::bail!("the native host stopped with an error"),
+        };
+    }
+    tokio::runtime::Runtime::new()?.block_on(run_command())
+}
+
+async fn run_command() -> anyhow::Result<()> {
     match Cli::parse().command {
         Command::Batch { steps } => kit::run_batch(&kit::parse_steps(&steps)?).await,
         Command::Sweep => kit::sweep_departed_worktrees().await,

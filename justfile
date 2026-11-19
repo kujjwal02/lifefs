@@ -127,7 +127,10 @@ live *args:
     #!/usr/bin/env bash
     set -euo pipefail
     cargo build --quiet --locked -p lifefs-server -p lifefs-cli -p lifefs-live
-    target_dir=$(cargo metadata --quiet --format-version 1 --no-deps | jq -r .target_directory)
+    metadata=$(cargo metadata --quiet --format-version 1 --no-deps) \
+      || { echo "just live: cargo metadata failed; cannot find the target folder" >&2; exit 1; }
+    target_dir=$(jq -r .target_directory <<<"$metadata") \
+      || { echo "just live: jq could not read target_directory from cargo metadata (is jq installed?)" >&2; exit 1; }
     kit="$target_dir/debug/lifefs-live"
-    [ -x "$kit" ] || { echo "just live: no kit binary at '$kit' (cargo metadata or jq failed, or CARGO_BUILD_TARGET moved the output)" >&2; exit 1; }
+    [ -x "$kit" ] || { echo "just live: no kit binary at '$kit' (CARGO_BUILD_TARGET may have moved the output)" >&2; exit 1; }
     exec "$kit" "$@"

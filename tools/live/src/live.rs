@@ -148,6 +148,24 @@ impl Live {
         Ok(())
     }
 
+    /// Kills the server with SIGKILL. The next [`Live::serve`] starts a new one on the same
+    /// database and log folder.
+    ///
+    /// # Errors
+    /// No server runs.
+    pub async fn crash_server(&self) -> anyhow::Result<()> {
+        let mut server = self.server.lock().await.take().context("no server runs")?;
+        server.kill().await;
+        say("server killed with SIGKILL".to_owned());
+        Ok(())
+    }
+
+    /// The folder of the built binaries, the kit's own included.
+    #[must_use]
+    pub fn bin_dir(&self) -> &std::path::Path {
+        &self.bin_dir
+    }
+
     /// The run's folder, for files a scenario makes of its own.
     #[must_use]
     pub fn run_dir(&self) -> &std::path::Path {

@@ -151,6 +151,13 @@ impl Server {
         }
     }
 
+    /// Sends SIGKILL, as a crash would: no graceful shutdown runs.
+    pub async fn kill(&mut self) {
+        if let Some(mut child) = self.child.take() {
+            let _killed = child.kill().await;
+        }
+    }
+
     async fn launch(&mut self) -> anyhow::Result<()> {
         let stderr = File::options()
             .create(true)
