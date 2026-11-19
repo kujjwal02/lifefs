@@ -67,7 +67,7 @@ impl ProviderKind {
                 .map(|reply| reply.utterances)
                 .map_err(|error| SttError::UnreadableReply {
                     provider: self.as_str().to_owned(),
-                    detail: error.to_string(),
+                    detail: json_error_place(&error),
                 }),
         }
     }
@@ -84,6 +84,17 @@ impl ProviderKind {
             Self::Parakeet => Ok(Vec::new()),
         }
     }
+}
+
+/// Where and why a reply failed to parse: serde's category, line and column. serde's own message
+/// quotes the value it rejected, and in a transcript reply that value is a spoken word.
+pub(crate) fn json_error_place(error: &serde_json::Error) -> String {
+    format!(
+        "{:?} error at line {} column {}",
+        error.classify(),
+        error.line(),
+        error.column()
+    )
 }
 
 /// The reply of a model on this Mac: its utterances as they are, so the reply saves and reads

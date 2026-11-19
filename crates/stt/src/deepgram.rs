@@ -175,7 +175,7 @@ impl DeepgramProxy {
         }
         serde_json::from_str(&body).map_err(|error| SttError::UnreadableReply {
             provider: self.label(),
-            detail: error.to_string(),
+            detail: crate::json_error_place(&error),
         })
     }
 
@@ -369,7 +369,8 @@ fn unreadable(detail: String) -> SttError {
 }
 
 pub(crate) fn read_utterances(reply: &serde_json::Value) -> Result<Vec<Utterance>, SttError> {
-    let reply = ListenReply::deserialize(reply).map_err(|error| unreadable(error.to_string()))?;
+    let reply = ListenReply::deserialize(reply)
+        .map_err(|error| unreadable(crate::json_error_place(&error)))?;
     let utterances = reply
         .results
         .utterances
@@ -396,7 +397,8 @@ pub(crate) fn read_utterances(reply: &serde_json::Value) -> Result<Vec<Utterance
 }
 
 pub(crate) fn read_word_languages(reply: &serde_json::Value) -> Result<Vec<TaggedWord>, SttError> {
-    let reply = ListenReply::deserialize(reply).map_err(|error| unreadable(error.to_string()))?;
+    let reply = ListenReply::deserialize(reply)
+        .map_err(|error| unreadable(crate::json_error_place(&error)))?;
     let channel = reply
         .results
         .channels
