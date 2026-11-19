@@ -180,13 +180,21 @@ fn watch_shade(
                 lifefs_desktop_macos::MenuBarShade::Light => MenuBarShade::Light,
                 lifefs_desktop_macos::MenuBarShade::Dark => MenuBarShade::Dark,
             };
-            tracing::info!(
-                lifecycle.name = "menu_bar_shade",
-                lifecycle.to = next.name(),
-                "the menu bar reported its shade"
+            let previous = std::mem::replace(
+                &mut *shade.lock().unwrap_or_else(PoisonError::into_inner),
+                next,
             );
-            *shade.lock().unwrap_or_else(PoisonError::into_inner) = next;
-            refresh_icon(&app);
+            // AppKit reports the button's appearance several times while it places the item, so
+            // only a change is logged and drawn.
+            if previous != next {
+                tracing::info!(
+                    lifecycle.name = "menu_bar_shade",
+                    lifecycle.from = previous.name(),
+                    lifecycle.to = next.name(),
+                    "the menu bar changed shade"
+                );
+                refresh_icon(&app);
+            }
         })
     })
 }
