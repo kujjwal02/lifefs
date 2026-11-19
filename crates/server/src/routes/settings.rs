@@ -1,0 +1,199 @@
+//! The tray's Settings reads: the notes folder (read and change) through the settings service,
+//! and whether the summary runner works.
+
+use std::path::PathBuf;
+
+use axum::Json;
+use axum::extract::State;
+use axum::extract::rejection::JsonRejection;
+use jiff::Timestamp;
+use lifefs_agents::{ClaudeCode, ClaudeModel, Failure, HealthOutcome, check};
+use lifefs_meetings::notes_folder;
+use lifefs_settings::{NoteFileName, Settings, SettingsCommand, SettingsError};
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
+
+use crate::api_error::{ApiError, ErrorCode};
+use crate::app::AppState;
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct NotesSettingsView {
+    /// The absolute folder notes go into; the default when none is set.
+    pub folder: String,
+    /// The file name pattern.
+    pub file_name: String,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NotesFolderChange {
+    /// An absolute path on the server.
+    pub folder: String,
+}
+
+fn notes_view(settings: &Settings) -> Result<NotesSettingsView, ApiError> {
+    let folder = notes_folder(settings).ok_or_else(|| {
+        ApiError::new(
+            ErrorCode::Internal,
+            "The server has no home folder and no notes.folder is set.",
+        )
+    })?;
+    Ok(NotesSettingsView {
+        folder: folder.to_string_lossy().into_owned(),
+        file_name: NoteFileName::pattern(settings.notes.file_name).to_owned(),
+    })
+}
+
+fn settings_failure(error: &SettingsError) -> ApiError {
+    match error {
+        SettingsError::Invalid { field, reason } => {
+            ApiError::new(ErrorCode::InvalidParams, format!("{field}: {reason}"))
+        }
+        SettingsError::StaleWrite => ApiError::new(
+            ErrorCode::Conflict,
+            "The settings changed while saving. Try again.",
+        ),
+        SettingsError::KeyFile { .. }
+        | SettingsError::KeyFileMode { .. }
+        | SettingsError::Seal { .. }
+        | SettingsError::Open { .. }
+        | SettingsError::ImportConflict
+        | SettingsError::DesktopFile { .. }
+        | SettingsError::McFile { .. }
+        | SettingsError::Repository(_) => {
+            tracing::warn!("settings call failed");
+            ApiError::new(
+                ErrorCode::Internal,
+                "The settings store failed. The server log has the kind.",
+            )
+        }
+    }
+}
+
+/// The notes folder and file name pattern.
+#[utoipa::path(
+    get,
+    path = "/settings/notes",
+    tag = "settings",
+    security(("bearer" = [])),
+    responses(
+        (status = 200, description = "The notes settings", body = NotesSettingsView),
+        (status = 401, description = "No token, or an unknown one", body = ApiError),
+        (status = 403, description = "The token has no read scope", body = ApiError),
+    )
+)]
+pub async fn get_notes(State(app): State<AppState>) -> Result<Json<NotesSettingsView>, ApiError> {
+    let settings = app
+        .settings
+        .settings()
+        .await
+        .map_err(|error| settings_failure(&error))?;
+    Ok(Json(notes_view(&settings)?))
+}
+
+/// Points new notes at another folder. Notes already written stay where they are.
+#[utoipa::path(
+    put,
+    path = "/settings/notes",
+    tag = "settings",
+    security(("bearer" = [])),
+    request_body = NotesFolderChange,
+    responses(
+        (status = 200, description = "The notes settings after the change", body = NotesSettingsView),
+        (status = 401, description = "No token, or an unknown one", body = ApiError),
+        (status = 403, description = "The token has no device scope", body = ApiError),
+        (status = 409, description = "The settings changed while saving", body = ApiError),
+        (status = 422, description = "The folder is not an absolute path", body = ApiError),
+    )
+)]
+pub async fn put_notes(
+    State(app): State<AppState>,
+    body: Result<Json<NotesFolderChange>, JsonRejection>,
+) -> Result<Json<NotesSettingsView>, ApiError> {
+    let Json(change) =
+        body.map_err(|rejection| ApiError::new(ErrorCode::InvalidParams, rejection.body_text()))?;
+    let mut settings = app
+        .settings
+        .settings()
+        .await
+        .map_err(|error| settings_failure(&error))?;
+    settings.notes.folder = Some(PathBuf::from(change.folder));
+    app.settings
+        .execute(SettingsCommand::Save(Box::new(settings)))
+        .await
+        .map_err(|error| settings_failure(&error))?;
+    let saved = app
+        .settings
+        .settings()
+        .await
+        .map_err(|error| settings_failure(&error))?;
+    Ok(Json(notes_view(&saved)?))
+}
+
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentStatus {
+    Ready,
+    SignedOut,
+    Missing,
+    /// The runner started but the check failed for another reason.
+    Failing,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct AgentHealthView {
+    pub runner: String,
+    pub status: AgentStatus,
+    pub checked_at: Timestamp,
+}
+
+fn agent_status(outcome: HealthOutcome) -> AgentStatus {
+    match outcome {
+        HealthOutcome::Ready => AgentStatus::Ready,
+        HealthOutcome::Failing(Failure::NotInstalled) => AgentStatus::Missing,
+        HealthOutcome::Failing(Failure::SignIn) => AgentStatus::SignedOut,
+        HealthOutcome::Failing(
+            Failure::Environment(_)
+            | Failure::RateLimit
+            | Failure::Unavailable
+            | Failure::Exited
+            | Failure::Timeout
+            | Failure::Truncated
+            | Failure::InvalidReply
+            | Failure::Rejected,
+        ) => AgentStatus::Failing,
+    }
+}
+
+/// Runs one tiny model call through the summary runner. It takes a few seconds.
+#[utoipa::path(
+    get,
+    path = "/agents/health",
+    tag = "settings",
+    security(("bearer" = [])),
+    responses(
+        (status = 200, description = "The runner's state", body = AgentHealthView),
+        (status = 401, description = "No token, or an unknown one", body = ApiError),
+        (status = 403, description = "The token has no read scope", body = ApiError),
+        (status = 422, description = "llm.model is not a known model", body = ApiError),
+    )
+)]
+pub async fn agents_health(State(app): State<AppState>) -> Result<Json<AgentHealthView>, ApiError> {
+    let settings = app
+        .settings
+        .settings()
+        .await
+        .map_err(|error| settings_failure(&error))?;
+    let model = match settings.llm.model.as_deref() {
+        None => ClaudeModel::default(),
+        Some(name) => name.parse().map_err(|error| {
+            ApiError::new(ErrorCode::InvalidParams, format!("llm.model: {error}"))
+        })?,
+    };
+    let health = check(&ClaudeCode::new(model)).await;
+    Ok(Json(AgentHealthView {
+        runner: health.runner.as_str().to_owned(),
+        status: agent_status(health.outcome),
+        checked_at: health.checked_at,
+    }))
+}

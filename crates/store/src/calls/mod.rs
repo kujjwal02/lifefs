@@ -195,7 +195,10 @@ impl Store {
     async fn note_files_and_failed_jobs(
         &self,
         meetings: &[lifefs_core::MeetingId],
-    ) -> Result<(Vec<(lifefs_core::MeetingId, String)>, Vec<(lifefs_core::MeetingId, i64)>)> {
+    ) -> Result<(
+        Vec<(lifefs_core::MeetingId, String)>,
+        Vec<(lifefs_core::MeetingId, i64)>,
+    )> {
         let ids: Vec<uuid::Uuid> = meetings.iter().map(|meeting| meeting.as_uuid()).collect();
         let files = sqlx::query!(
             "SELECT meeting_id, note_path FROM note_projections WHERE meeting_id = ANY($1)",
@@ -204,7 +207,12 @@ impl Store {
         .fetch_all(&self.pool)
         .await?
         .into_iter()
-        .map(|row| (lifefs_core::MeetingId::from_uuid(row.meeting_id), row.note_path))
+        .map(|row| {
+            (
+                lifefs_core::MeetingId::from_uuid(row.meeting_id),
+                row.note_path,
+            )
+        })
         .collect();
         let failed = sqlx::query!(
             r#"SELECT DISTINCT ON (meeting_id) meeting_id, id

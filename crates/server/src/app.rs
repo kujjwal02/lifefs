@@ -5,6 +5,8 @@ use std::sync::Arc;
 use axum::{Extension, Router, middleware};
 use jiff::Timestamp;
 use lifefs_core::PipelineVersion;
+use lifefs_settings::SettingsService;
+use lifefs_store::Store;
 use utoipa::openapi::security::{HttpAuthScheme, HttpBuilder, SecurityScheme};
 use utoipa::{Modify, OpenApi};
 use utoipa_axum::router::OpenApiRouter;
@@ -15,7 +17,7 @@ use crate::api_error::{ApiError, ErrorCode};
 use crate::call_port::CallStore;
 use crate::guard::guard;
 use crate::job_port::JobControl;
-use crate::routes::{calls, health, jobs, journey, observations, search, sources};
+use crate::routes::{calls, health, jobs, journey, observations, search, settings, sources};
 use crate::store_port::ServerStore;
 
 /// What every handler shares.
@@ -24,6 +26,7 @@ pub struct AppState {
     pub store: Arc<dyn ServerStore>,
     pub jobs: Arc<dyn JobControl>,
     pub calls: Arc<dyn CallStore>,
+    pub settings: Arc<SettingsService<Store>>,
     /// Recorded on the meeting a call's end creates.
     pub pipeline_version: PipelineVersion,
     pub started_at: Timestamp,
@@ -158,12 +161,33 @@ fn source_routes() -> OpenApiRouter<AppState> {
         )
 }
 
+fn settings_routes() -> OpenApiRouter<AppState> {
+    let guarded = |route: ApiRoute| middleware::from_fn_with_state(route, guard);
+    OpenApiRouter::new()
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(settings::get_notes))
+                .route_layer(guarded(ApiRoute::GetNotesSettings)),
+        )
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(settings::put_notes))
+                .route_layer(guarded(ApiRoute::PutNotesSettings)),
+        )
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(settings::agents_health))
+                .route_layer(guarded(ApiRoute::AgentsHealth)),
+        )
+}
+
 fn api_routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::with_openapi(ApiDoc::openapi())
         .merge(intake_routes())
         .merge(job_routes())
         .merge(call_routes())
         .merge(source_routes())
+        .merge(settings_routes())
 }
 
 /// The served router.
