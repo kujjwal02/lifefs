@@ -20,13 +20,7 @@ impl CallRun {
                 window_started_at, ..
             } => *window_started_at,
         };
-        let body = match serde_json::to_string(line) {
-            Ok(body) => body,
-            Err(error) => {
-                tracing::error!(exception.message = %error, "call audio line did not encode");
-                return Err(LineNotStored);
-            }
-        };
+        let body = encoded(line)?;
         let upload = PendingUpload {
             source: SourceKind::CallAudio,
             external_id: line.external_id(),
@@ -42,6 +36,13 @@ impl CallRun {
             }
         }
     }
+}
+
+fn encoded(line: &CallAudioLine) -> Result<String, LineNotStored> {
+    serde_json::to_string(line).map_err(|error| {
+        tracing::error!(exception.message = %error, "call audio line did not encode");
+        LineNotStored
+    })
 }
 
 /// A Meet code is three, four and three lowercase letters. Every other key is a huddle id.

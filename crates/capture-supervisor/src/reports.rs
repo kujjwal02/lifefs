@@ -2,7 +2,7 @@
 
 use std::time::Instant;
 
-use capture_protocol::{AudioReport, StemLevel, StreamCounters};
+use capture_protocol::{AudioErrorKind, AudioReport, StemLevel, StreamCounters};
 use jiff::Timestamp;
 use lifefs_core::{CallAudioLine, Stem};
 
@@ -12,6 +12,10 @@ use crate::lifecycle::{CaptureEvent, CaptureProcess};
 use crate::liveness::Liveness;
 use crate::run::{CallRun, Failure, StartedLine};
 use crate::segments::SegmentEnd;
+
+fn log_helper_error(kind: AudioErrorKind) {
+    tracing::warn!(error.kind = %kind, "capture helper reported an error");
+}
 
 const fn core_stem(stem: capture_protocol::Stem) -> Stem {
     match stem {
@@ -58,38 +62,42 @@ impl CallRun {
                 from_segment,
                 to_segment,
             } => self.note_rotation(from_segment, to_segment),
-            AudioReport::Stopped { segment } => {
-                if let Err(error) =
-                    self.shared
-                        .segments
-                        .end_segment(&self.folder, segment, SegmentEnd::Closed)
-                {
-                    tracing::warn!(exception.message = %error, "segment row was not closed");
-                }
-            }
-            AudioReport::SystemSleep { .. } => {
-                if self.apply(CaptureEvent::Slept).is_ok() {
-                    self.silence.reset();
-                    // The wait for the wake is not a failed start.
-                    self.deadline = Instant::now() + SLEEP_ENTRY_LIMIT;
-                }
-            }
-            AudioReport::SystemWake => {
-                if self.apply(CaptureEvent::Woke).is_ok()
-                    && let Err(failure) = self.send_start()
-                {
-                    self.fail(failure);
-                }
-            }
-            AudioReport::Error { kind, .. } => {
-                tracing::warn!(error.kind = %kind, "capture helper reported an error");
-            }
+            AudioReport::Stopped { segment } => self.close_segment_row(segment),
+            AudioReport::SystemSleep { .. } => self.note_sleep(),
+            AudioReport::SystemWake => self.note_wake(),
+            AudioReport::Error { kind, .. } => log_helper_error(kind),
             // The helper handles these itself; its own log has them.
             AudioReport::Gap { .. }
             | AudioReport::DeviceChanged { .. }
             | AudioReport::StreamLost { .. }
             | AudioReport::MicUnavailable { .. }
             | AudioReport::Permission { .. } => {}
+        }
+    }
+
+    fn close_segment_row(&self, segment: u32) {
+        if let Err(error) =
+            self.shared
+                .segments
+                .end_segment(&self.folder, segment, SegmentEnd::Closed)
+        {
+            tracing::warn!(exception.message = %error, "segment row was not closed");
+        }
+    }
+
+    fn note_sleep(&mut self) {
+        if self.apply(CaptureEvent::Slept).is_ok() {
+            self.silence.reset();
+            // The wait for the wake is not a failed start.
+            self.deadline = Instant::now() + SLEEP_ENTRY_LIMIT;
+        }
+    }
+
+    fn note_wake(&mut self) {
+        if self.apply(CaptureEvent::Woke).is_ok()
+            && let Err(failure) = self.send_start()
+        {
+            self.fail(failure);
         }
     }
 

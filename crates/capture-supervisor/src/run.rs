@@ -142,23 +142,12 @@ impl CallRun {
     pub(crate) fn apply(&mut self, event: CaptureEvent) -> Result<(), CaptureError> {
         match step(&self.state, &event) {
             Ok(next) => {
-                tracing::info!(
-                    lifecycle.name = "capture_process",
-                    lifecycle.from = self.state.name(),
-                    lifecycle.to = next.name(),
-                    event.name = event.name(),
-                    "capture process moved"
-                );
+                log_moved(self.state, next, event);
                 self.state = next;
                 Ok(())
             }
             Err(error) => {
-                tracing::warn!(
-                    lifecycle.name = "capture_process",
-                    lifecycle.from = self.state.name(),
-                    event.name = event.name(),
-                    "capture process refused an event"
-                );
+                log_refused(self.state, event);
                 Err(error)
             }
         }
@@ -198,20 +187,28 @@ impl CallRun {
         );
         match spawned {
             Ok(helper) => {
-                tracing::info!(process.pid = helper.pid(), "capture helper spawned");
+                log_spawned(&helper);
                 *slot = HelperSlot::Running(helper.process());
                 drop(slot);
-                self.helper = Some(helper);
-                if let Err(failure) = self.send_start() {
-                    self.fail(failure);
-                }
+                self.start_spawned(helper);
             }
             Err(error) => {
                 drop(slot);
-                tracing::warn!(exception.message = %error, "capture helper did not spawn");
-                self.fail(Failure::SpawnFailed);
+                self.spawn_failed(&error);
             }
         }
+    }
+
+    fn start_spawned(&mut self, helper: Helper) {
+        self.helper = Some(helper);
+        if let Err(failure) = self.send_start() {
+            self.fail(failure);
+        }
+    }
+
+    fn spawn_failed(&mut self, error: &std::io::Error) {
+        tracing::warn!(exception.message = %error, "capture helper did not spawn");
+        self.fail(Failure::SpawnFailed);
     }
 
     /// Reserves the folder's next segment number and sends `start` for it.
@@ -265,17 +262,19 @@ impl CallRun {
                     self.deadline = now + delay;
                 }
             }
-            Restart::GiveUp => {
-                tracing::error!(
-                    error.kind = failure.name(),
-                    "capture helper failed for good"
-                );
-                if self.apply(CaptureEvent::RestartsExhausted).is_ok() {
-                    self.report(CaptureReport::Failed {
-                        call_key: self.call_key.clone(),
-                    });
-                }
-            }
+            Restart::GiveUp => self.give_up(failure),
+        }
+    }
+
+    fn give_up(&mut self, failure: Failure) {
+        tracing::error!(
+            error.kind = failure.name(),
+            "capture helper failed for good"
+        );
+        if self.apply(CaptureEvent::RestartsExhausted).is_ok() {
+            self.report(CaptureReport::Failed {
+                call_key: self.call_key.clone(),
+            });
         }
     }
 
@@ -300,14 +299,16 @@ impl CallRun {
         match end {
             SegmentEnd::Closed => {}
             // A killed writer leaves a WAV header that does not match the file.
-            SegmentEnd::Interrupted => {
-                if let Err(error) = stem_writer::repair_folder(&self.folder) {
-                    tracing::warn!(exception.message = %error, "call folder repair failed");
-                }
-            }
+            SegmentEnd::Interrupted => self.repair_folder(),
         }
         if let Err(error) = self.shared.segments.end_all(&self.folder, end) {
             tracing::warn!(exception.message = %error, "segment rows were not ended");
+        }
+    }
+
+    fn repair_folder(&self) {
+        if let Err(error) = stem_writer::repair_folder(&self.folder) {
+            tracing::warn!(exception.message = %error, "call folder repair failed");
         }
     }
 
@@ -339,4 +340,27 @@ impl CallRun {
             | CaptureProcess::Failed => {}
         }
     }
+}
+
+fn log_moved(from: CaptureProcess, to: CaptureProcess, event: CaptureEvent) {
+    tracing::info!(
+        lifecycle.name = "capture_process",
+        lifecycle.from = from.name(),
+        lifecycle.to = to.name(),
+        event.name = event.name(),
+        "capture process moved"
+    );
+}
+
+fn log_refused(from: CaptureProcess, event: CaptureEvent) {
+    tracing::warn!(
+        lifecycle.name = "capture_process",
+        lifecycle.from = from.name(),
+        event.name = event.name(),
+        "capture process refused an event"
+    );
+}
+
+fn log_spawned(helper: &Helper) {
+    tracing::info!(process.pid = helper.pid(), "capture helper spawned");
 }
