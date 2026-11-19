@@ -877,8 +877,7 @@
                   "page_unload",
                   "window_closed",
                   "idle",
-                  "user_stopped",
-                  "app_restarted"
+                  "user_stopped"
                 ]
               },
               "state": {
@@ -907,7 +906,6 @@
               "source_ended",
               "idle_checked",
               "user_stopped",
-              "app_restarted",
               "rejoined"
             ]
           },

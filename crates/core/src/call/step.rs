@@ -22,7 +22,7 @@ pub struct CallTransitionError {
 pub enum CallRejection {
     #[error("the transition table has no such move")]
     NotInTable,
-    #[error("the call was heard less than the idle limit ago")]
+    #[error("the call was heard or received a line less than the idle limit ago")]
     NotIdleYet,
     #[error("the call ended longer ago than the rejoin window")]
     RejoinWindowClosed,
@@ -70,15 +70,19 @@ fn propose(current: &Call, event: &CallEvent) -> Result<Call, CallRejection> {
             })
         }
         CallEvent::SourceEnded { reason, at } => end(current, (*reason).into(), *at),
-        CallEvent::IdleChecked { at } => {
+        CallEvent::IdleChecked {
+            at,
+            last_received_at,
+        } => {
             let last_heard_at = open_last_heard(current)?;
-            if at.duration_since(last_heard_at) < IDLE_CALL_END {
+            let is_heard_recently = at.duration_since(last_heard_at) < IDLE_CALL_END;
+            let is_received_recently = at.duration_since(*last_received_at) < IDLE_CALL_END;
+            if is_heard_recently || is_received_recently {
                 return Err(CallRejection::NotIdleYet);
             }
             end(current, CallEndReason::Idle, *at)
         }
         CallEvent::UserStopped { at } => end(current, CallEndReason::UserStopped, *at),
-        CallEvent::AppRestarted { at } => end(current, CallEndReason::AppRestarted, *at),
         CallEvent::Rejoined { at } => {
             let Call::Ended { reason, ended_at } = current else {
                 return Err(CallRejection::NotInTable);
@@ -98,7 +102,7 @@ fn propose(current: &Call, event: &CallEvent) -> Result<Call, CallRejection> {
 fn heard(current: &Call, signal: CallSignal, at: Timestamp) -> Result<Call, CallRejection> {
     let shows_live_call = match signal {
         CallSignal::Caption | CallSignal::Roster => true,
-        CallSignal::Chat | CallSignal::Health => false,
+        CallSignal::Chat | CallSignal::Health | CallSignal::Heartbeat => false,
     };
     match current {
         Call::Detected { last_heard_at } if shows_live_call => Ok(Call::Recording {

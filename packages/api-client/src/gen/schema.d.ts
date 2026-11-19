@@ -199,7 +199,7 @@ export interface components {
             /** Format: date-time */
             ended_at: string;
             /** @enum {string} */
-            reason: "left" | "tab_closed" | "kicked" | "page_unload" | "window_closed" | "idle" | "user_stopped" | "app_restarted";
+            reason: "left" | "tab_closed" | "kicked" | "page_unload" | "window_closed" | "idle" | "user_stopped";
             /** @enum {string} */
             state: "ended";
         };
@@ -207,7 +207,7 @@ export interface components {
             /** Format: date-time */
             at: string;
             /** @enum {string} */
-            cause: "heard" | "pause_requested" | "resume_requested" | "source_ended" | "idle_checked" | "user_stopped" | "app_restarted" | "rejoined";
+            cause: "heard" | "pause_requested" | "resume_requested" | "source_ended" | "idle_checked" | "user_stopped" | "rejoined";
             /** @description Core's `CallEvent` as stored. Holds times and closed codes, no content. */
             event: Record<string, never>;
             /** @enum {string} */
