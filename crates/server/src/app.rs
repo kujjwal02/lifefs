@@ -41,6 +41,9 @@ pub struct AppState {
     pub agent_health: Arc<AgentHealthCache>,
     /// Where the server's log goes, for the debug bundle's log lines.
     pub logs: LogsConfig,
+    /// The meeting library, for the MCP tools and Ask.
+    pub meetings: Arc<dyn crate::mcp::meeting_port::MeetingPort>,
+    pub ask: Arc<crate::ask::AskService>,
 }
 
 /// The `OpenAPI` name of the bearer scheme every route lists.
@@ -234,6 +237,31 @@ fn reminder_routes() -> OpenApiRouter<AppState> {
         )
 }
 
+fn ask_routes() -> OpenApiRouter<AppState> {
+    let guarded = |route: ApiRoute| middleware::from_fn_with_state(route, guard);
+    OpenApiRouter::new()
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(crate::mcp::server::mcp))
+                .route_layer(guarded(ApiRoute::Mcp)),
+        )
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(crate::routes::ask::create_chat))
+                .route_layer(guarded(ApiRoute::CreateChat)),
+        )
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(crate::routes::ask::start_turn))
+                .route_layer(guarded(ApiRoute::StartChatTurn)),
+        )
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(crate::routes::ask::stop_turn))
+                .route_layer(guarded(ApiRoute::StopChatTurn)),
+        )
+}
+
 fn api_routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::with_openapi(ApiDoc::openapi())
         .merge(intake_routes())
@@ -242,6 +270,7 @@ fn api_routes() -> OpenApiRouter<AppState> {
         .merge(source_routes())
         .merge(settings_routes())
         .merge(reminder_routes())
+        .merge(ask_routes())
 }
 
 /// The served router.

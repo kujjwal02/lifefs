@@ -7,7 +7,7 @@ use anyhow::Context as _;
 use lifefs_store::Store;
 
 use crate::commands::{
-    agents_check, check_quotes, debug_journey, debug_timeline, import_mc, jobs, meetings,
+    agents_check, check_quotes, debug_journey, debug_timeline, import_mc, jobs, mcp, meetings,
     observations_stats, reprocess, retry, search, secrets_init_key, secrets_set, sources,
     tokens_issue, tokens_list, tokens_revoke,
 };
@@ -95,6 +95,8 @@ command_registry! {
         /// Import history from other tools.
         #[command(subcommand)]
         Import(ImportCommand),
+        /// Relay MCP stdio to lifefs-server.
+        Mcp(mcp::Mcp),
     }
 }
 

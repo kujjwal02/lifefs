@@ -10,6 +10,7 @@
 mod access;
 pub mod call_audio;
 mod calls;
+mod chats;
 mod clock;
 mod debug_bundle;
 mod error;
@@ -17,9 +18,13 @@ mod extractions;
 pub mod import;
 mod jobs;
 mod journey;
+mod library;
 mod meeting_pipeline;
+mod meeting_titles;
 mod meetings;
+mod note_revisions;
 mod observations;
+mod projection_files;
 mod reader_state;
 mod reminder_deliveries;
 mod search;
@@ -39,6 +44,7 @@ pub use access::{
 pub use calls::{
     CallIntake, CallRecord, CallTransitionRecord, IdleSweep, IntakeOpen, NoteProgress, RecentCall,
 };
+pub use chats::{ChatStep, ChatStepKind, ChatTurnChange};
 pub use debug_bundle::{BundledCall, BundledJob, DebugSnapshot};
 pub use error::{Error, Result};
 pub use extractions::{ExtractionBody, ExtractionRecord, NewExtraction};
@@ -50,7 +56,14 @@ pub use meeting_pipeline::{
     StoredNoteProjection, StoredTranscript, Submission, TranscriptVerdict, UnreadableProbe,
     WhenDone,
 };
+pub use library::{
+    MeetingDeletion, MeetingDetail, MeetingListPage, MeetingListQuery, MeetingMedia,
+    MeetingSummary, MeetingTitleSource, TranscriptLine, TranscriptPage,
+};
+pub use meeting_titles::GeneratedTitleOutcome;
 pub use meetings::NewMeeting;
+pub use note_revisions::{NoteCorrection, NoteCorrectionOutcome, NoteRevision, NoteRevisionOrigin};
+pub use projection_files::{NewProjectionFile, ProjectionFile};
 pub use observations::{NewObservation, ObservationWrite};
 pub use reader_state::ObservationStats;
 pub use reminder_deliveries::{OpenCall, OpenCallPause, ReminderClaim, ReminderOutcome};

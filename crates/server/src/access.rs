@@ -38,6 +38,10 @@ pub enum ApiRoute {
     DueReminders,
     ClaimReminder,
     ReminderOutcome,
+    Mcp,
+    CreateChat,
+    StartChatTurn,
+    StopChatTurn,
 }
 
 /// The desktop's tray and inspector read with its device token; agents read too.
@@ -78,6 +82,8 @@ impl ApiRoute {
             | Self::ClaimReminder
             | Self::ReminderOutcome
             | Self::SttDeepgram => "POST",
+            Self::Mcp | Self::CreateChat | Self::StartChatTurn => "POST",
+            Self::StopChatTurn => "DELETE",
         }
     }
 
@@ -108,6 +114,10 @@ impl ApiRoute {
             Self::DueReminders => "/reminders/due",
             Self::ClaimReminder => "/reminders/claim",
             Self::ReminderOutcome => "/reminders/outcome",
+            Self::Mcp => "/mcp",
+            Self::CreateChat => "/chats",
+            Self::StartChatTurn => "/chats/{chat_id}/turns",
+            Self::StopChatTurn => "/chats/{chat_id}/turns/current",
         }
     }
 
@@ -143,6 +153,11 @@ impl ApiRoute {
             | Self::SourceConnections
             | Self::GetNotesSettings
             | Self::AgentsHealth => DEVICE_OR_READER,
+            // `/mcp` opens for any agent token; each tool then checks its own scope in
+            // `crate::mcp::tool::MeetingTool::permits`. A chat reads meetings, as an agent does.
+            Self::Mcp | Self::CreateChat | Self::StartChatTurn | Self::StopChatTurn => {
+                &[TokenScope::AgentRead]
+            }
         }
     }
 

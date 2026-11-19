@@ -91,6 +91,8 @@ pub async fn serve(
         started_at: Timestamp::now(),
         agent_health: Arc::default(),
         logs: config.logs.clone(),
+        meetings: store.clone(),
+        ask: Arc::new(crate::ask::AskService::new(meetings.clone())),
     };
     let (stop, stopping) = watch::channel(false);
     let pipeline = MeetingPipeline::new(meetings.clone(), pipeline_version.clone());
