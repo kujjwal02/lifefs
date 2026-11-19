@@ -152,7 +152,7 @@ async fn hold_head(
     }))
 }
 
-async fn is_held(connection: &mut PgConnection, meeting: MeetingId) -> Result<bool> {
+pub(super) async fn is_held(connection: &mut PgConnection, meeting: MeetingId) -> Result<bool> {
     Ok(hold_head(connection, meeting).await?.is_some())
 }
 

@@ -88,7 +88,9 @@ statement.
 Cancel is per meeting (decision 53). `Store::cancel_job` cancels the job and every queued,
 leased or waiting job of its meeting, on any revision, under the meeting lock, so a worker on any
 of them loses its lease and no chain runs on. The meeting is then held: the `meeting_holds` view
-names it while a cancelled job sits on the newest revision any job of the meeting reached. A new
+names it while a cancelled job sits on the newest revision any job of the meeting reached. A step
+that finishes after the cancel, before its worker's lease renewal sees it, queues nothing:
+`Store::advance` reads the hold under the meeting lock and returns `Advance::Cancelled`. A new
 input is stored as a revision but queues nothing (`Submission::Held`), and the tray shows
 `cancelled` with that job as the Retry target. A retry of any cancelled job of the meeting
 (`POST /jobs/{id}/retry`, `lifefs retry`) releases the hold. When input arrived during the hold,
