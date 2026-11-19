@@ -226,8 +226,9 @@ impl Store {
 
     /// Meetings whose `step` job ended in one of `step_states` on the current revision while
     /// `next` is missing or on an older revision: a chain a crash broke between the two writes.
-    /// A too-short transcript has no next step and a cancelled next job stays cancelled; both are
-    /// skipped. At most `limit`.
+    /// A too-short transcript has no next step and is skipped. A cancelled `next` on an older
+    /// revision is repaired: only a person's retry starts a chain on a held meeting, so the
+    /// chain that reached `next` is one they started. At most `limit`.
     ///
     /// # Errors
     /// [`Error::Database`].
@@ -246,9 +247,7 @@ impl Store {
                 AND done.kind = $1 AND done.state = ANY($2)
                 AND done.input_revision = meetings.input_revision
                LEFT JOIN jobs AS next ON next.meeting_id = meetings.id AND next.kind = $3
-               WHERE (next.id IS NULL
-                      OR (next.input_revision < meetings.input_revision
-                          AND next.state <> 'cancelled'))
+               WHERE (next.id IS NULL OR next.input_revision < meetings.input_revision)
                  AND NOT EXISTS (
                    SELECT 1 FROM meeting_transcripts AS transcript
                    WHERE transcript.meeting_id = meetings.id
