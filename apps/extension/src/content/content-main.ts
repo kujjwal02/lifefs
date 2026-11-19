@@ -51,10 +51,10 @@ function onWorkerMessage(message: WorkerToTab): void {
       return;
     case "recording_changed":
       if (sessionId === message.session_id) {
-        const before = tracker.recording;
-        tracker.setRecording(message.capture);
-        const marker = captureMarker(before, message.capture, Date.now());
+        // The marker goes first, so a roster sent on resume lands after the server's resume.
+        const marker = captureMarker(tracker.recording, message.capture, Date.now());
         if (marker) tracker.session?.send(marker);
+        tracker.setRecording(message.capture);
       }
       return;
     case "snapshot_request":
@@ -230,7 +230,7 @@ if (Reflect.get(globalThis, CONTENT_GUARD) !== true) {
 }
 
 // A Stop or Resume of the user's own is an event; a desktop Pause or its Resume is not, since
-// the app takes no events while the source is paused.
+// the server reads it from the source's switch.
 function captureMarker(before: Capture, after: Capture, nowMs: number) {
   if (after === "stopped") return recordingStopped(nowMs);
   if (before === "stopped" && after === "capturing") return recordingResumed(nowMs);

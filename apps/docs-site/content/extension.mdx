@@ -35,8 +35,9 @@ that number is the event's `seq`. It keeps the session and its next number in th
 Each event the worker has not stored yet is kept there too, one key per event, so a reload
 during a worker outage sends them again with their numbers.
 
-While the tab is in the call and recording, it sends a `heartbeat` event each minute. The server
-ends a call that got no line for 5 min, so the heartbeat keeps a silent meeting open.
+While the tab is in the call, it sends a `heartbeat` event each minute, also while the user has
+stopped it or paused Meet. The server ends a call that got no line for the idle timeout, so the
+heartbeat keeps a silent, stopped or paused meeting open.
 
 The worker never drops an event silently. An event numbered past the next one records a
 `seq_gap` fault, which shows in the debug report. An event for a session the worker already
@@ -77,10 +78,13 @@ with the id, and the host then forgets the request. The desktop's Pause and Resu
 `call_status` `paused` and `recording`, answered with `call_status_applied`.
 
 When the user pauses the Meet source in the desktop app, the host sends `call_status` `paused`. The
-session is paused with no time limit: the tab drops captions and chat, and the popup shows "Meet
-paused in lifefs" with no Stop button. `call_status` `recording` resumes it. Neither change is
-stored as an event, since the app takes no events while paused. A session whose page is away keeps
-the pause or the resume, and the worker confirms each with `call_status_applied`.
+session is paused with no time limit: the tab drops captions, chat and roster lines, keeps its
+heartbeat, and the popup shows "Meet paused in lifefs" with no Stop button. A pause stops content,
+not the call's life (decision 54). `call_status` `recording` resumes it, and the tab sends the
+current roster. Neither change is stored as an event, since the server reads the pause from the
+source's switch. A session whose page is away keeps the pause or the resume, and the worker
+confirms each with `call_status_applied`. The user's own Stop drops the same content and keeps the
+heartbeat too.
 
 ## Theme and debug report
 
