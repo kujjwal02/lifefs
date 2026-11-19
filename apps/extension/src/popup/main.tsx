@@ -6,6 +6,7 @@ import { createRoot } from "react-dom/client";
 import { CallSection } from "./call-section";
 import { debugReport } from "./debug-report";
 import { DesktopSection } from "./desktop-section";
+import { ReportAnnouncement } from "./live-badge";
 import { type PopupView, usePopupView } from "./popup-state";
 
 /** "shown" when the clipboard refused: the report shows in a field for a manual copy. */
@@ -81,6 +82,7 @@ function Popup() {
         <Button variant="quiet" size="sm" onClick={copyReport}>
           {report.kind === "copied" ? "Report copied" : "Debug report"}
         </Button>
+        <ReportAnnouncement isCopied={report.kind === "copied"} />
       </footer>
       {report.kind === "shown" && (
         <Field label="Debug report: copy it from here">

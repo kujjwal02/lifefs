@@ -1,5 +1,5 @@
 // The popup's call section and its line counts.
-import { Badge } from "@lifefs/ui";
+import { LiveBadge } from "./live-badge";
 import type { TabStatus } from "../shared/tab-messages";
 import type { TabView } from "./popup-state";
 
@@ -16,9 +16,9 @@ export function sinceLabel(fromMs: number, nowMs: number): string {
 function CaptureLine({ call, nowMs }: { readonly call: InCall; readonly nowMs: number }) {
   switch (call.capture) {
     case "stopped":
-      return <Badge tone="neutral">Capture stopped</Badge>;
+      return <LiveBadge tone="neutral">Capture stopped</LiveBadge>;
     case "paused":
-      return <Badge tone="neutral">Meet paused in lifefs</Badge>;
+      return <LiveBadge tone="neutral">Meet paused in lifefs</LiveBadge>;
     case "capturing":
       break;
   }
@@ -27,7 +27,7 @@ function CaptureLine({ call, nowMs }: { readonly call: InCall; readonly nowMs: n
     case "capturing":
       return (
         <p className="flex items-center gap-2 text-body text-muted">
-          <Badge tone="recording">Capturing captions</Badge>
+          <LiveBadge tone="recording">Capturing captions</LiveBadge>
           <span>{sinceLabel(call.started_ms, nowMs)}</span>
         </p>
       );
@@ -35,7 +35,7 @@ function CaptureLine({ call, nowMs }: { readonly call: InCall; readonly nowMs: n
       return (
         <div className="flex flex-col gap-1.5">
           <p className="flex items-center gap-2 text-body text-muted">
-            <Badge tone="warning">Waiting for captions</Badge>
+            <LiveBadge tone="warning">Waiting for captions</LiveBadge>
             {captions.presses > 0 && (
               <span>
                 press {captions.presses} of {captions.max_presses}
