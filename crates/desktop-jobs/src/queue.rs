@@ -76,7 +76,9 @@ impl DesktopJobQueue {
             .ok_or_else(|| DesktopJobError::FolderNotUtf8 {
                 path: folder.to_path_buf(),
             })?;
-        let state = state_json(&DesktopJob::Queued)?;
+        let state = state_json(&DesktopJob::Queued {
+            interrupted_runs: 0,
+        })?;
         let now = Timestamp::now().to_string();
         self.lock().execute(
             "INSERT INTO call_media_jobs (call_key, folder, state, enqueued_at, updated_at)
@@ -87,7 +89,8 @@ impl DesktopJobQueue {
         Ok(())
     }
 
-    /// Queues again every job a dead host left running. The host calls it once at start.
+    /// Queues again every job a dead host left running, and fails a job whose run died with
+    /// its host three times. The host calls it once at start. Returns how many it found.
     ///
     /// # Errors
     ///
@@ -99,7 +102,7 @@ impl DesktopJobQueue {
                 requeued += 1;
                 Ok(Some(step(current, DesktopJobEvent::HostRestarted)?))
             }
-            DesktopJob::Queued
+            DesktopJob::Queued { .. }
             | DesktopJob::WaitingRetry { .. }
             | DesktopJob::Done
             | DesktopJob::Failed { .. } => Ok(None),
@@ -121,7 +124,7 @@ impl DesktopJobQueue {
             DesktopJob::Failed {
                 failure: JobFailure::Refused | JobFailure::Local,
             }
-            | DesktopJob::Queued
+            | DesktopJob::Queued { .. }
             | DesktopJob::Running { .. }
             | DesktopJob::WaitingRetry { .. }
             | DesktopJob::Done => Ok(None),
@@ -139,7 +142,7 @@ impl DesktopJobQueue {
         let rows = read_rows(&transaction)?;
         for row in rows {
             let event = match &row.state {
-                DesktopJob::Queued => DesktopJobEvent::Claimed,
+                DesktopJob::Queued { .. } => DesktopJobEvent::Claimed,
                 DesktopJob::WaitingRetry { due_at, .. } if *due_at <= now => {
                     DesktopJobEvent::RetryDue
                 }

@@ -8,16 +8,33 @@ use serde::{Deserialize, Serialize};
 /// The wait before the first retry. Each later retry doubles it, up to `MAX_RETRY_WAIT_S`.
 const FIRST_RETRY_WAIT_S: i64 = 30;
 const MAX_RETRY_WAIT_S: i64 = 600;
+/// A job whose run died with the host this many times fails, so one window that crashes the
+/// native model cannot hold the queue's oldest place for good.
+const MAX_INTERRUPTED_RUNS: u32 = 3;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum DesktopJob {
-    /// Due now.
-    Queued,
-    /// The host runs it. A host that died left it here; the next host queues it again.
-    Running { attempt: u32 },
+    /// Due now. `interrupted_runs` counts the runs of this job that died with their host; a row
+    /// written before the count existed reads as 0.
+    Queued {
+        #[serde(default)]
+        interrupted_runs: u32,
+    },
+    /// The host runs it. A host that died left it here; the next host queues it again, or fails
+    /// it on the third time.
+    Running {
+        attempt: u32,
+        #[serde(default)]
+        interrupted_runs: u32,
+    },
     /// A failure that may pass, such as no network. Due again at `due_at`.
-    WaitingRetry { attempt: u32, due_at: Timestamp },
+    WaitingRetry {
+        attempt: u32,
+        #[serde(default)]
+        interrupted_runs: u32,
+        due_at: Timestamp,
+    },
     /// Every line is in the outbox.
     Done,
     /// A failure that a retry repeats.
@@ -30,7 +47,8 @@ pub enum DesktopJob {
 pub enum JobFailure {
     /// The provider refused the token, the account or the request.
     Refused,
-    /// The call folder, its stems or a reply could not be read.
+    /// The call folder, its stems or a reply could not be read, or the run died with its host
+    /// three times.
     Local,
     /// The speech model is not installed. The job is queued again once it is.
     ModelNotInstalled,
@@ -70,15 +88,41 @@ pub fn step(current: &DesktopJob, event: DesktopJobEvent) -> Result<DesktopJob, 
         event,
     };
     match (current, event) {
-        (DesktopJob::Queued, DesktopJobEvent::Claimed) => Ok(DesktopJob::Running { attempt: 1 }),
-        (DesktopJob::WaitingRetry { attempt, .. }, DesktopJobEvent::RetryDue) => {
+        (DesktopJob::Queued { interrupted_runs }, DesktopJobEvent::Claimed) => {
             Ok(DesktopJob::Running {
-                attempt: attempt.saturating_add(1),
+                attempt: 1,
+                interrupted_runs: *interrupted_runs,
             })
         }
-        (DesktopJob::Running { .. }, DesktopJobEvent::HostRestarted) => Ok(DesktopJob::Queued),
+        (
+            DesktopJob::WaitingRetry {
+                attempt,
+                interrupted_runs,
+                ..
+            },
+            DesktopJobEvent::RetryDue,
+        ) => Ok(DesktopJob::Running {
+            attempt: attempt.saturating_add(1),
+            interrupted_runs: *interrupted_runs,
+        }),
+        (DesktopJob::Running { interrupted_runs, .. }, DesktopJobEvent::HostRestarted) => {
+            let interrupted_runs = interrupted_runs.saturating_add(1);
+            if interrupted_runs >= MAX_INTERRUPTED_RUNS {
+                Ok(DesktopJob::Failed {
+                    failure: JobFailure::Local,
+                })
+            } else {
+                Ok(DesktopJob::Queued { interrupted_runs })
+            }
+        }
         (DesktopJob::Running { .. }, DesktopJobEvent::RunSucceeded) => Ok(DesktopJob::Done),
-        (DesktopJob::Running { attempt }, DesktopJobEvent::RunFailedPassing { at }) => {
+        (
+            DesktopJob::Running {
+                attempt,
+                interrupted_runs,
+            },
+            DesktopJobEvent::RunFailedPassing { at },
+        ) => {
             let doublings = attempt.saturating_sub(1).min(16);
             let wait_s = FIRST_RETRY_WAIT_S
                 .saturating_mul(1_i64 << doublings)
@@ -88,6 +132,7 @@ pub fn step(current: &DesktopJob, event: DesktopJobEvent) -> Result<DesktopJob, 
                 .unwrap_or(at);
             Ok(DesktopJob::WaitingRetry {
                 attempt: *attempt,
+                interrupted_runs: *interrupted_runs,
                 due_at,
             })
         }
@@ -99,9 +144,11 @@ pub fn step(current: &DesktopJob, event: DesktopJobEvent) -> Result<DesktopJob, 
                 failure: JobFailure::ModelNotInstalled,
             },
             DesktopJobEvent::ModelInstalled,
-        ) => Ok(DesktopJob::Queued),
+        ) => Ok(DesktopJob::Queued {
+            interrupted_runs: 0,
+        }),
         (
-            DesktopJob::Queued
+            DesktopJob::Queued { .. }
             | DesktopJob::Running { .. }
             | DesktopJob::WaitingRetry { .. }
             | DesktopJob::Done
