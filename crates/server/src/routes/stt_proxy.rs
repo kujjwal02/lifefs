@@ -74,13 +74,11 @@ pub async fn deepgram_listen(
     audio: Bytes,
 ) -> Result<Response, ApiError> {
     check_content_type(&headers)?;
-    let raw_query = raw_query.unwrap_or_default();
-    check_query_keys(&raw_query)?;
+    let allowed_query = allowed_query(&raw_query.unwrap_or_default())?;
     let authorization = deepgram_authorization(&app).await?;
 
     let upstream = DEEPGRAM_CLIENT
-        // The query goes on as the client sent it: Deepgram's reply is keyed by these bytes.
-        .post(format!("{LISTEN_URL}?{raw_query}"))
+        .post(format!("{LISTEN_URL}?{allowed_query}"))
         .timeout(Duration::from_secs(UPSTREAM_TIMEOUT_S))
         .header(reqwest::header::AUTHORIZATION, authorization)
         .header(reqwest::header::CONTENT_TYPE, AUDIO_CONTENT_TYPE)
@@ -125,21 +123,25 @@ fn check_content_type(headers: &HeaderMap) -> Result<(), ApiError> {
     }
 }
 
+/// The query to send to Deepgram: the pairs of `raw_query`, encoded again from their parsed
+/// form. Deepgram then reads exactly the keys that were checked; the raw string could hold a
+/// separator this parser does not split on, such as `;`, and carry a second key inside a value.
 /// The error names the valid keys and never the key or value that was sent.
-fn check_query_keys(raw_query: &str) -> Result<(), ApiError> {
-    let is_allowed = url::form_urlencoded::parse(raw_query.as_bytes())
-        .all(|(key, _value)| ALLOWED_QUERY_KEYS.contains(&&*key));
-    if is_allowed {
-        Ok(())
-    } else {
-        Err(ApiError::new(
-            ErrorCode::InvalidParams,
-            format!(
-                "The query has a key that is not allowed; valid options: {}.",
-                ALLOWED_QUERY_KEYS.join(", ")
-            ),
-        ))
+fn allowed_query(raw_query: &str) -> Result<String, ApiError> {
+    let mut allowed = url::form_urlencoded::Serializer::new(String::new());
+    for (key, value) in url::form_urlencoded::parse(raw_query.as_bytes()) {
+        if !ALLOWED_QUERY_KEYS.contains(&&*key) {
+            return Err(ApiError::new(
+                ErrorCode::InvalidParams,
+                format!(
+                    "The query has a key that is not allowed; valid options: {}.",
+                    ALLOWED_QUERY_KEYS.join(", ")
+                ),
+            ));
+        }
+        allowed.append_pair(&key, &value);
     }
+    Ok(allowed.finish())
 }
 
 /// The `Authorization` value for Deepgram, marked sensitive.

@@ -12,7 +12,7 @@ mod timeline;
 
 use std::collections::BTreeMap;
 
-use lifefs_core::{CallAudioLine, Stem, TRANSCRIPT_WINDOW_MS, TimedWord, Transcript};
+use lifefs_core::{CallAudioLine, Stem, TimedWord, Transcript};
 
 /// Why a window takes its lines from speech-to-text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -109,8 +109,14 @@ pub(crate) fn merged_transcript(
 
 /// The transcript windows in `lines`, by window number, with word times moved from each
 /// window's own start to the transcript's clock.
+///
+/// A window's span is the time its speech words can stand in for captions. It starts at the
+/// earlier of its two stems' first samples. It ends at the later of the two stems' last word
+/// end, clipped to the next window's start, and never before its own start. A line does not
+/// carry its audio length, and the last window of a capture segment is shorter than 5 minutes,
+/// so a fixed length would reach into a pause or the next window. Captions after a window's
+/// last speech word stay.
 fn speech_windows(captions: &Transcript, lines: &[CallAudioLine]) -> Vec<SpeechWindow> {
-    let window_s = f64::from(TRANSCRIPT_WINDOW_MS) / 1000.0;
     let mut by_number: BTreeMap<u32, SpeechWindow> = BTreeMap::new();
     for line in lines {
         match line {
@@ -127,14 +133,13 @@ fn speech_windows(captions: &Transcript, lines: &[CallAudioLine]) -> Vec<SpeechW
                 let entry = by_number.entry(*window).or_insert_with(|| SpeechWindow {
                     span: CallSpan {
                         from_s,
-                        to_s: from_s + window_s,
+                        to_s: from_s,
                     },
                     local: Vec::new(),
                     remote: Vec::new(),
                 });
                 // The two stems of a window start within a few samples of each other.
                 entry.span.from_s = entry.span.from_s.min(from_s);
-                entry.span.to_s = entry.span.to_s.max(from_s + window_s);
                 let spoken = words.iter().map(|word| on_call_clock(word, from_s));
                 match stem {
                     Stem::Local => entry.local.extend(spoken),
@@ -154,6 +159,21 @@ fn speech_windows(captions: &Transcript, lines: &[CallAudioLine]) -> Vec<SpeechW
         window
             .remote
             .sort_by(|first, second| first.start_s.total_cmp(&second.start_s));
+    }
+    let next_starts_s: Vec<f64> = windows
+        .iter()
+        .skip(1)
+        .map(|window| window.span.from_s)
+        .chain([f64::INFINITY])
+        .collect();
+    for (window, next_start_s) in windows.iter_mut().zip(next_starts_s) {
+        let last_word_end_s = window
+            .local
+            .iter()
+            .chain(&window.remote)
+            .map(|word| word.end_s)
+            .fold(window.span.from_s, f64::max);
+        window.span.to_s = last_word_end_s.min(next_start_s).max(window.span.from_s);
     }
     windows
 }
