@@ -21,7 +21,6 @@ members that use it. `just check-arch` writes this page from `cargo metadata` an
 | `hkdf` | 0.13.0 | MIT OR Apache-2.0 | `lifefs-settings` |
 | `hmac` | 0.13.0 | MIT OR Apache-2.0 | `lifefs-settings` |
 | `jiff` | 0.2.46 | Unlicense OR MIT | `lifefs-agents`, `lifefs-cli`, `lifefs-core`, `lifefs-desktop`, `lifefs-extraction`, `lifefs-huddle-captions`, `lifefs-import-mc`, `lifefs-meetings`, `lifefs-native-host`, `lifefs-outbox`, `lifefs-projector`, `lifefs-server`, `lifefs-settings`, `lifefs-source-google-calendar`, `lifefs-source-meet`, `lifefs-source-sdk`, `lifefs-source-slack-huddle`, `lifefs-store`, `lifefs-telemetry` |
-| `keyring` | 3.6.3 | MIT OR Apache-2.0 | `lifefs-desktop` |
 | `minijinja` | 3.1.0 | Apache-2.0 | `lifefs-projector` |
 | `oauth2` | 5.0.0 | MIT OR Apache-2.0 | `lifefs-source-google-calendar` |
 | `objc2` | 0.6.5 | MIT | `lifefs-desktop-macos`, `lifefs-huddle-captions` |
