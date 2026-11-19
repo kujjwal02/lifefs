@@ -1,5 +1,6 @@
 // The debug report the popup copies to the clipboard. It names ids, versions, counts, states
-// and fault kinds only. Caption text, chat text, titles and names never go in it.
+// and fault kinds only. Caption text, chat text, titles, names and the Meet code (a join handle)
+// never go in it.
 import type { PopupView } from "./popup-state";
 
 const istFormat = new Intl.DateTimeFormat("en-GB", {
@@ -28,7 +29,6 @@ function tabLines(view: PopupView): string[] {
       return [
         `tab: ${String(tab.tabId)}`,
         `session_id: ${status.session_id}`,
-        `meeting_code: ${status.meeting_code}`,
         `started: ${timeLabel(status.started_ms)}`,
         `capture: ${status.is_stopped ? "stopped" : "on"}`,
         `captions: ${JSON.stringify(status.captions)}`,

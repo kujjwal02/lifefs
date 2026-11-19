@@ -2,7 +2,7 @@
 // its queued events in one storage write, sends the events, and runs the effects.
 import { type Effect, type SessionBook } from "./session-book";
 import { decide, type SessionInput } from "./session-rules";
-import { refreshLooks, sendPagesAway, type WorkerContext } from "./worker-context";
+import { refreshLooks, type WorkerContext } from "./worker-context";
 import { commit, readBook } from "./worker-storage";
 
 const PENDING_END_ALARM = "lifefs-meet-pending-end";
@@ -45,12 +45,6 @@ async function runEffect(context: WorkerContext, effect: Effect): Promise<void> 
     case "clear_pending_alarm":
       await chrome.alarms.clear(PENDING_END_ALARM);
       return;
-    case "tell_app":
-      // A press while the app is away reaches it on welcome: the book keeps the stop.
-      if (!context.native.send({ type: effect.type, session_id: effect.sessionId })) {
-        void context.native.ensure();
-      }
-      return;
   }
 }
 
@@ -63,9 +57,6 @@ export async function apply(context: WorkerContext, input: SessionInput): Promis
     if (!context.native.send(message)) void context.native.ensure();
   }
   for (const effect of decision.effects) await runEffect(context, effect);
-  if (decision.book !== book) {
-    sendPagesAway(context, decision.book);
-    await refreshLooks();
-  }
+  if (decision.book !== book) await refreshLooks();
   return decision.book;
 }

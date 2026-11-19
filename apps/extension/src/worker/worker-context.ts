@@ -4,7 +4,7 @@ import { LINK_KEY } from "../shared/worker-state";
 import { linkStatusSchema, type LinkStatus } from "../shared/native-messages";
 import type { WorkerToTab } from "../shared/tab-messages";
 import type { NativeConnection } from "./native-port";
-import { hasOpenSessions, type SessionBook } from "./session-book";
+import { hasOpenSessions } from "./session-book";
 import { readBook, readSessionValue, unackedCounts } from "./worker-storage";
 import { showLooks } from "./toolbar";
 
@@ -50,24 +50,6 @@ export function tellPort(port: chrome.runtime.Port | undefined, message: object)
   } catch {
     // The page went away; its port's disconnect handler cleans up.
   }
-}
-
-// The pages_away list last sent on this port, as JSON; reset on each welcome.
-let sentPagesAway = "";
-
-export function forgetSentPagesAway(): void {
-  sentPagesAway = "";
-}
-
-/** Tells the app which sessions wait for their page to come back, so it does not take a
- * reloading tab for a call that stopped. */
-export function sendPagesAway(context: WorkerContext, book: SessionBook): void {
-  const sessionIds = Object.entries(book.sessions)
-    .flatMap(([sessionId, session]) => (session.phase === "away" ? [sessionId] : []))
-    .sort();
-  const key = JSON.stringify(sessionIds);
-  if (key === sentPagesAway) return;
-  if (context.native.send({ type: "pages_away", session_ids: sessionIds })) sentPagesAway = key;
 }
 
 export interface WorkerContext {
