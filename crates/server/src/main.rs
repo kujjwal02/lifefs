@@ -52,14 +52,14 @@ async fn main() -> ExitCode {
 }
 
 async fn run_serve(config_path: &Path) -> Result<(), String> {
-    // Loading the key checks it, so a bad key file stops the start (decision 28). No route
-    // reads a secret yet, so the key itself is not kept.
-    let (config, _secret_key) =
+    // Loading the key checks it, so a bad key file stops the start (decision 28). The meeting
+    // steps and the calendar pull read settings and secrets with it.
+    let (config, secret_key) =
         ServerConfig::load(config_path).map_err(|error| error.to_string())?;
     let store = open_store(&config)
         .await
         .map_err(|error| error.to_string())?;
-    serve(config, store)
+    serve(config, store, secret_key)
         .await
         .map_err(|error| error.to_string())
 }

@@ -23,12 +23,14 @@ function notePath(title: string): string {
 function populatedCalls(): LiveCall[] {
   return [
     {
-      call_id: "call-design-review",
-      title: "Design review",
+      id: "call-design-review",
       source: "slack-huddle",
-      state: "recording",
+      title: "Design review",
+      status: { state: "recording", last_heard_at: minutesAgo(0) },
       started_at: minutesAgo(23),
-      caption_line_count: 412,
+      updated_at: minutesAgo(0),
+      session_id: "huddle-design-review",
+      observation_count: 412,
     },
   ];
 }
@@ -61,6 +63,12 @@ function populatedNotes(): RecentNote[] {
       ended_at: minutesAgo(260),
       note: { state: "summary_failed", path: notePath("Hiring loop debrief"), job_id: "job-77" },
     },
+    {
+      meeting_id: "budget-review",
+      title: "Budget review",
+      ended_at: minutesAgo(300),
+      note: { state: "note_failed", job_id: "job-81" },
+    },
   ];
 }
 
@@ -81,7 +89,7 @@ function handlers(scenario: DataScenario): MockHandlers<ServerOperations> {
   return {
     liveCalls: () => calls,
     stopCall: ({ callId }) => {
-      calls = calls.filter((call) => call.call_id !== callId);
+      calls = calls.filter((call) => call.id !== callId);
       return null;
     },
     recentNotes: ({ limit }) => notes.slice(0, limit),

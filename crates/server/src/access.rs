@@ -20,9 +20,17 @@ pub enum ApiRoute {
     JobTransitions,
     RetryJob,
     Journey,
+    SourceHealth,
+    LiveCalls,
+    RecentCalls,
+    CallTransitions,
+    StopCall,
+    SourceConnections,
+    PutReaderState,
+    GetReaderState,
 }
 
-/// The desktop's inspector reads with its device token; agents read too.
+/// The desktop's tray and inspector read with its device token; agents read too.
 const DEVICE_OR_READER: &[TokenScope] = &[TokenScope::Device, TokenScope::AgentRead];
 
 const EVERY_SCOPE: &[TokenScope] = &[
@@ -37,11 +45,19 @@ impl ApiRoute {
     #[must_use]
     pub const fn method(self) -> &'static str {
         match self {
-            Self::Health | Self::Search | Self::ListJobs | Self::JobTransitions | Self::Journey => {
-                "GET"
-            }
-            Self::PutObservation => "PUT",
-            Self::RetryJob => "POST",
+            Self::Health
+            | Self::Search
+            | Self::ListJobs
+            | Self::JobTransitions
+            | Self::Journey
+            | Self::SourceHealth
+            | Self::LiveCalls
+            | Self::RecentCalls
+            | Self::CallTransitions
+            | Self::SourceConnections
+            | Self::GetReaderState => "GET",
+            Self::PutObservation | Self::PutReaderState => "PUT",
+            Self::RetryJob | Self::StopCall => "POST",
         }
     }
 
@@ -56,6 +72,13 @@ impl ApiRoute {
             Self::JobTransitions => "/jobs/{job_id}/transitions",
             Self::RetryJob => "/jobs/{job_id}/retry",
             Self::Journey => "/debug/journey/{subject}",
+            Self::SourceHealth => "/sources/health",
+            Self::LiveCalls => "/calls/live",
+            Self::RecentCalls => "/calls/recent",
+            Self::CallTransitions => "/calls/{call_id}/transitions",
+            Self::StopCall => "/calls/{call_id}/stop",
+            Self::SourceConnections => "/sources",
+            Self::PutReaderState | Self::GetReaderState => "/sources/{source}/reader-state",
         }
     }
 
@@ -64,9 +87,20 @@ impl ApiRoute {
     pub const fn accepts(self) -> &'static [TokenScope] {
         match self {
             Self::Health => EVERY_SCOPE,
-            Self::PutObservation | Self::RetryJob => &[TokenScope::Device],
+            Self::PutObservation
+            | Self::RetryJob
+            | Self::StopCall
+            | Self::PutReaderState
+            | Self::GetReaderState => &[TokenScope::Device],
             Self::Search => &[TokenScope::AgentRead],
-            Self::ListJobs | Self::JobTransitions | Self::Journey => DEVICE_OR_READER,
+            Self::ListJobs
+            | Self::JobTransitions
+            | Self::Journey
+            | Self::SourceHealth
+            | Self::LiveCalls
+            | Self::RecentCalls
+            | Self::CallTransitions
+            | Self::SourceConnections => DEVICE_OR_READER,
         }
     }
 

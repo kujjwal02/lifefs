@@ -76,6 +76,7 @@ fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             commands::open_notes_folder,
             commands::choose_notes_folder,
             bundle::write_debug_bundle,
+            commands::request_tab_stop,
         ])
         .events(collect_events![
             state::AppearanceChanged,
@@ -208,8 +209,11 @@ fn start_drainer(app: &tauri::AppHandle) {
         );
         return;
     };
+    let outbox = Arc::new(outbox);
+    // The tray's Stop writes stop requests into the same file.
+    app.manage(commands::SharedOutbox(Arc::clone(&outbox)));
     let drainer = app.clone();
-    tauri::async_runtime::spawn(outbox_drain::run(Arc::new(outbox), move || {
+    tauri::async_runtime::spawn(outbox_drain::run(outbox, move || {
         drainer.state::<DesktopState>().server()
     }));
 }

@@ -1,25 +1,31 @@
 //! One module per route. Handlers validate their input once, call the store, and shape the
 //! reply; authorization already happened in [`crate::guard`].
 
+pub mod calls;
 pub mod health;
 pub mod jobs;
 pub mod journey;
 pub mod observations;
 pub mod search;
+pub mod sources;
 
-use lifefs_core::{ClosedSet, SourceKind, VariantArray};
+use lifefs_core::{ClosedSet, SourceKind};
 use utoipa::openapi::schema::{ObjectBuilder, Type};
 use utoipa::openapi::{RefOr, Schema};
 
 use crate::api_error::{ApiError, ErrorCode};
 
-/// `SourceKind` as an `OpenAPI` string enum, from core's own list of names.
-pub(crate) fn source_kind_schema() -> RefOr<Schema> {
+/// A closed set as an `OpenAPI` string enum, from core's own list of names.
+pub(crate) fn closed_set_schema<T: ClosedSet>() -> RefOr<Schema> {
     ObjectBuilder::new()
         .schema_type(Type::String)
-        .enum_values(Some(SourceKind::VARIANTS.iter().map(|kind| kind.as_str())))
+        .enum_values(Some(T::VARIANTS.iter().map(|variant| variant.as_str())))
         .build()
         .into()
+}
+
+pub(crate) fn source_kind_schema() -> RefOr<Schema> {
+    closed_set_schema::<SourceKind>()
 }
 
 /// Parses a source name, with an error that lists the valid names.

@@ -21,12 +21,13 @@ pub use call::{
 };
 pub use closed_set::{ClosedSet, UnknownVariant, VariantArray};
 pub use connection::{
-    SOURCE_CONNECTION_TRANSITIONS, SourceConnection, SourceConnectionEvent,
+    AuthProblem, PullFault, SOURCE_CONNECTION_TRANSITIONS, SourceConnection, SourceConnectionEvent,
     SourceConnectionEventKind, SourceConnectionState, SourceConnectionTransitionError,
     SourceConnectionTransitionRule,
 };
 pub use ids::{
-    DeviceId, InputRevision, InvalidId, JobId, LeaseToken, MeetingId, ObservationId, TokenId,
+    CallId, DeviceId, InputRevision, InvalidId, JobId, LeaseToken, MeetingId, ObservationId,
+    TokenId,
 };
 pub use job::{
     FailureKind, JOB_TRANSITIONS, Job, JobEvent, JobEventKind, JobProgress, JobState,

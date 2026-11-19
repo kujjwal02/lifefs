@@ -1,0 +1,64 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT source_kind, count(*) AS \"count!\",\n                      min(observed_at) AS \"first_observed_at!\", max(observed_at) AS \"last_observed_at!\",\n                      min(received_at) AS \"first_received_at!\", max(received_at) AS \"last_received_at!\"\n               FROM observations\n               WHERE stream_key = $1\n                  OR (source_kind, stream_key) IN\n                     (SELECT source_kind, stream_key FROM call_sessions WHERE call_id = $2)\n               GROUP BY source_kind ORDER BY source_kind",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "source_kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "observations",
+            "name": "source_kind"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "first_observed_at!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "last_observed_at!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "first_received_at!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "last_received_at!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "548b165a6b76b2a5ccefaf7419cc2261794f65a2e6e8eb8d83e3f0ef68d4f29a"
+}

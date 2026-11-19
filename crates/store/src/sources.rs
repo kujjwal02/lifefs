@@ -4,10 +4,9 @@
 use std::str::FromStr as _;
 
 use jiff::Timestamp;
-use lifefs_core::{ClosedSet, ObservationId, SourceKind};
+use lifefs_core::{ClosedSet, ObservationId, SourceConnection, SourceKind};
 use lifefs_source_sdk::{
-    ConnectionKey, ConnectionState, ObservationOutcome, SourceObservation, SourceRepository,
-    StoredConnection,
+    ConnectionKey, ObservationOutcome, SourceObservation, SourceRepository, StoredConnection,
 };
 
 use crate::{Error, NewObservation, ObservationWrite, Result, Store, clock};
@@ -95,7 +94,7 @@ impl SourceRepository for Store {
                     kind: SourceKind::from_str(&row.source_kind)?,
                     account: row.account,
                 };
-                let state: ConnectionState = serde_json::from_value(row.state)?;
+                let state: SourceConnection = serde_json::from_value(row.state)?;
                 let connection = StoredConnection {
                     state,
                     cursor: row.cursor,

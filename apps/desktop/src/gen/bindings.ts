@@ -34,6 +34,11 @@ export const commands = {
 	 *  opens it in Finder and returns its path. `state_json` is the inspector's own snapshot.
 	 */
 	writeDebugBundle: (stateJson: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("write_debug_bundle", { stateJson }, options),
+	/**
+	 *  Asks the Meet tab capturing `session_id` to stop: the native host reads the request from the
+	 *  outbox and tells the extension. The server has already ended the call.
+	 */
+	requestTabStop: (sessionId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("request_tab_stop", { sessionId }, options),
 };
 
 /** Events */

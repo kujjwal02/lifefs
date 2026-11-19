@@ -2,8 +2,7 @@
 //! updater's live-call check, the note watcher, the tray menu and the outbox drainer). The
 //! webview has its own client from `@lifefs/api-client`.
 //!
-//! `GET /calls/live`, `GET /notes/recent`, `GET /sources/health` and the pause routes are not on
-//! the server yet; the handoff requests them with these shapes.
+//! The pause routes are not on the server yet. Last notes come from `GET /calls/recent`.
 
 use std::time::Duration;
 
@@ -48,24 +47,100 @@ impl ServerError {
     }
 }
 
-/// A call the server holds in `Detected`, `Recording` or `Paused`.
+/// A call the server holds in `Detected`, `Recording` or `Paused`: the server's `CallView` from
+/// `GET /calls/live`.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LiveCall {
-    pub call_id: String,
-    pub title: String,
+    pub id: String,
     pub source: SourceKind,
-    pub state: LiveCallState,
+    pub title: Option<String>,
+    pub status: LiveCallStatus,
     pub started_at: Timestamp,
-    pub caption_line_count: u32,
+    pub updated_at: Timestamp,
+    /// The capture session linked to the call last. The tray's Stop relays to it.
+    pub session_id: String,
+    pub observation_count: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum LiveCallState {
+#[serde(tag = "state", rename_all = "snake_case", deny_unknown_fields)]
+pub enum LiveCallStatus {
+    Detected { last_heard_at: Timestamp },
+    Recording { last_heard_at: Timestamp },
+    Paused { last_heard_at: Timestamp },
+}
+
+/// Calls asked for so that open calls and calls with no note yet leave enough rows.
+const RECENT_CALL_WINDOW: u8 = 20;
+
+/// One item of `GET /calls/recent`. The nested call holds more fields than the tray reads.
+#[derive(Debug, Deserialize)]
+struct RecentCallReply {
+    call: RecentCallInfo,
+    meeting_id: Option<String>,
+    note: NoteWord,
+    note_path: Option<String>,
+    failed_job_id: Option<i64>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RecentCallInfo {
+    title: Option<String>,
+    status: RecentCallStatus,
+    updated_at: Timestamp,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+enum RecentCallStatus {
     Detected,
     Recording,
     Paused,
+    Ended { ended_at: Timestamp },
+}
+
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum NoteWord {
+    CallOpen,
+    WritingNote,
+    NoteReady,
+    TooShort,
+    SummaryFailed,
+    NoteFailed,
+}
+
+impl RecentCallReply {
+    /// `None` for an open call, or a state whose file or job the server did not name.
+    fn into_note(self) -> Option<RecentNote> {
+        let meeting_id = self.meeting_id?;
+        let path = self.note_path;
+        let job_id = self.failed_job_id.map(|job| job.to_string());
+        let note = match self.note {
+            NoteWord::CallOpen => return None,
+            NoteWord::WritingNote => NoteState::Writing,
+            NoteWord::TooShort => NoteState::TooShort,
+            NoteWord::NoteReady => NoteState::Ready { path: path? },
+            NoteWord::SummaryFailed => NoteState::SummaryFailed {
+                path: path?,
+                job_id: job_id?,
+            },
+            NoteWord::NoteFailed => NoteState::NoteFailed { job_id: job_id? },
+        };
+        let ended_at = match self.call.status {
+            RecentCallStatus::Ended { ended_at } => ended_at,
+            RecentCallStatus::Detected | RecentCallStatus::Recording | RecentCallStatus::Paused => {
+                self.call.updated_at
+            }
+        };
+        Some(RecentNote {
+            meeting_id,
+            title: self.call.title.unwrap_or_else(|| "Untitled call".to_owned()),
+            ended_at,
+            note,
+        })
+    }
 }
 
 /// One of the last notes, newest first.
@@ -78,7 +153,8 @@ pub struct RecentNote {
     pub note: NoteState,
 }
 
-/// Where a call's note stands. A failed summary still leaves a note with the transcript.
+/// Where a call's note stands. A failed summary still leaves a note with the transcript; a
+/// failed note has none.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(tag = "state", rename_all = "snake_case", deny_unknown_fields)]
 pub enum NoteState {
@@ -86,6 +162,7 @@ pub enum NoteState {
     Writing,
     TooShort,
     SummaryFailed { path: String, job_id: String },
+    NoteFailed { job_id: String },
 }
 
 /// A job in `failed`, from `GET /jobs?state=failed`. The reply holds more fields; the watcher
@@ -228,13 +305,18 @@ impl ServerClient {
     pub async fn recent_notes(&self, limit: u8) -> Result<Vec<RecentNote>, ServerError> {
         let request = self.request(
             reqwest::Method::GET,
-            &format!("/notes/recent?limit={limit}"),
+            &format!("/calls/recent?limit={RECENT_CALL_WINDOW}"),
         )?;
-        Self::send(request)
+        let calls: Vec<RecentCallReply> = Self::send(request)
             .await?
             .json()
             .await
-            .map_err(ServerError::Reply)
+            .map_err(ServerError::Reply)?;
+        Ok(calls
+            .into_iter()
+            .filter_map(RecentCallReply::into_note)
+            .take(usize::from(limit))
+            .collect())
     }
 
     /// Failed jobs, up to 200, the most recently changed first.

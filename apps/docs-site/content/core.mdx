@@ -83,10 +83,12 @@ show it.
 
 | State | Meaning |
 |---|---|
-| `NeedsAuth` | No working sign-in. Only the user can fix it |
+| `NeedsAuth { problem }` | No working sign-in (`not_signed_in`, `revoked`, `missing_scope`, `client_refused`). Only the user can fix it |
 | `Healthy` | Checks pass |
-| `Degraded` | Checks fail with a `NetworkFault`. The source retries on its own |
+| `Degraded { fault, failures }` | The last `failures` checks failed, the newest with a `PullFault` (`network`, `rate_limited`, `service`, `unreadable`). The source retries on its own |
 | `Paused` | The user paused it |
+
+Each state also carries `since`. `source_connections.state` stores it as JSON, tagged by `state`.
 
 `connection::step` works like the others. A move that stays in the same state keeps its start
 time, so repeated reports do not reset how long a problem has lasted. A resume goes to `Healthy`,

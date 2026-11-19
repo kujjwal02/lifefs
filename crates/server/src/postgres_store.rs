@@ -12,6 +12,18 @@ use crate::store_port::{
 
 pub struct PostgresStore(pub Store);
 
+/// Whether the database could not be reached, as opposed to refusing a statement.
+pub(crate) const fn is_unreachable(database: &sqlx::Error) -> bool {
+    matches!(
+        database,
+        sqlx::Error::Io(_)
+            | sqlx::Error::Tls(_)
+            | sqlx::Error::PoolTimedOut
+            | sqlx::Error::PoolClosed
+            | sqlx::Error::WorkerCrashed
+    )
+}
+
 fn classify(error: Error) -> StoreError {
     match error {
         Error::LeaseLost => StoreError::LeaseLost,
@@ -20,15 +32,7 @@ fn classify(error: Error) -> StoreError {
             ..
         }) => StoreError::RunTimeOver,
         Error::Database(database) => {
-            let is_unreachable = matches!(
-                database,
-                sqlx::Error::Io(_)
-                    | sqlx::Error::Tls(_)
-                    | sqlx::Error::PoolTimedOut
-                    | sqlx::Error::PoolClosed
-                    | sqlx::Error::WorkerCrashed
-            );
-            if is_unreachable {
+            if is_unreachable(&database) {
                 StoreError::Unreachable
             } else {
                 StoreError::Internal
@@ -38,6 +42,8 @@ fn classify(error: Error) -> StoreError {
         | Error::Transition(_)
         | Error::JobNotFound(_)
         | Error::MeetingNotFound(_)
+        | Error::CallNotFound(_)
+        | Error::CallTransition(_)
         | Error::StoredVariant(_)
         | Error::StoredPipelineVersion(_)
         | Error::Corrupt { .. }

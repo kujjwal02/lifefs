@@ -11,8 +11,8 @@ use crate::postgres_store::PostgresStore;
 
 fn classify(error: Error) -> JobControlError {
     match error {
-        Error::JobNotFound(_) | Error::MeetingNotFound(_) => JobControlError::NotFound,
-        Error::Transition(_) => JobControlError::TransitionRefused,
+        Error::JobNotFound(_) | Error::MeetingNotFound(_) | Error::CallNotFound(_) => JobControlError::NotFound,
+        Error::Transition(_) | Error::CallTransition(_) => JobControlError::TransitionRefused,
         Error::Invalid { .. } => JobControlError::Invalid,
         Error::Database(database) => {
             let is_unreachable = matches!(

@@ -3,7 +3,7 @@ model {
     server = module 'server' {
       #crate
       technology 'Rust, axum, utoipa'
-      description 'The HTTP API: bearer tokens with scopes, the idempotent observation upload, search, /health, the OpenAPI document, and the job worker. Binds loopback only; remote clients use an SSH tunnel (decision 44). Storage sits behind the ServerStore trait.'
+      description 'The HTTP API: bearer tokens with scopes, the idempotent observation upload with the call book, call and source reads for the tray and inspector, search, /health, the OpenAPI document, the idle call sweeper, the job worker with the meeting steps, and the pipeline sweep. Binds loopback only; remote clients use an SSH tunnel (decision 44). Storage sits behind the ServerStore and CallStore traits.'
       summary 'HTTP API and job worker'
       metadata { cargo 'lifefs-server' }
 
@@ -14,18 +14,38 @@ model {
       }
       routes = module 'Routes' {
         technology 'axum, utoipa'
-        description 'GET /health, PUT /observations/{source}/{external_id} (201 inserted, 200 unchanged, 409 conflict), GET /search, the job routes the dev inspector uses (GET /jobs, GET /jobs/{job_id}/transitions, POST /jobs/{job_id}/retry) and GET /debug/journey/{subject}. Job replies carry ids, states and failure kinds, never the error text of a job. Each validates its input once and calls the store.'
-        summary 'health, observations, search, jobs'
+        description 'GET /health, PUT /observations/{source}/{external_id} (201 inserted, 200 unchanged, 409 conflict), GET /search, GET /calls/live, GET /calls/recent, GET /calls/{call_id}/transitions, POST /calls/{call_id}/stop, GET /sources and GET or PUT /sources/{source}/reader-state. Each validates its input once and calls the store.'
+        summary 'health, observations, calls, sources, search'
       }
       worker = module 'Job worker' {
         technology 'tokio'
-        description 'Holds one step handler per JobKind and leases only those kinds. Runs the step while renewing the lease every 30 s, then records success or the failure kind. Stops the step the moment a renewal is refused or the lease runs out, and fires its cancellation token. A run past the 15 min maximum is recorded as out_of_run_time. Phase 1 registers no handlers, so it idles.'
+        description 'Holds one step handler per JobKind and leases only those kinds. Runs the step while renewing the lease every 30 s, then records success or the failure kind. Stops the step the moment a renewal is refused or the lease runs out, and fires its cancellation token. A run past the 15 min maximum is recorded as out_of_run_time. It registers the four meeting steps from lifefs-meetings.'
         summary 'Lease, run, renew, report'
       }
       lease-sweeper = module 'Lease sweeper' {
         technology 'tokio'
         description 'Every 60 s, half the 2 min lease, steps leases that ran out so job lists never show a dead worker as running. Beside it, the server runs the deploy check once at start, after migrations: NeedsCodeFix jobs from another pipeline version are queued again.'
         summary 'Expire leases, deploy at start'
+      }
+      call-intake = module 'Call intake' {
+        technology 'Rust'
+        description 'Reads a Meet or huddle observation body with the source parser and names what it says about its call: opened (with the Meet code or huddle id), heard caption, roster, chat or health, pause, resume, or a source end. An unreadable body is still stored and moves no call.'
+        summary 'Body to call line'
+      }
+      call-sweeper = module 'Idle call sweeper' {
+        technology 'tokio'
+        description 'Every calls.idle_sweep_interval_ms (default 30 s) sends an idle check to each open call; core::call::step ends those no source heard for 5 min. At start, before serving, the server ends open Meet calls with app_restarted; huddle calls stay open for the reader to resume.'
+        summary 'Idle end, restart end'
+      }
+      call-port = module 'CallStore' {
+        technology 'Rust trait'
+        description 'What the call routes, the intake and the sweeper need: the call observation write, Stop, idle and restart ends, live and recent calls, transitions, source connections and reader state. PostgresStore implements it over lifefs-store.'
+        summary 'The call book calls the server makes'
+      }
+      pipeline-sweep = module 'Pipeline sweep' {
+        technology 'tokio'
+        description 'At start and every 5 min: queues the next step of meeting chains a crash broke, then pulls Google Calendar for each signed-in account that is due.'
+        summary 'Repair chains, pull calendars'
       }
       store-port = module 'ServerStore' {
         technology 'Rust trait'
@@ -35,16 +55,25 @@ model {
     }
   }
 
-  lifefs.server -> lifefs.core 'ids, TokenScope, SourceKind, Job'
+  lifefs.server -> lifefs.core 'ids, TokenScope, SourceKind, Job, Call, SourceConnection'
   lifefs.server -> lifefs.telemetry 'request and job spans'
   lifefs.server -> lifefs.store 'tokens, observations, search, leases'
-  lifefs.server -> lifefs.settings 'loads the secrets key at start'
+  lifefs.server -> lifefs.source-google-calendar 'calendar pull in the sweep'
+  lifefs.server -> lifefs.source-sdk 'pull_once, stored connections for the Sources rows'
+  lifefs.server -> lifefs.settings 'secrets key, settings for each step and pull'
   lifefs.check -> lifefs.server 'clippy, openapi.json up to date' { #runtime }
   lifefs.server.guard -> lifefs.server.routes 'passes authorized requests' { #runtime }
   lifefs.server.guard -> lifefs.server.store-port 'looks tokens up by hash' { #runtime }
   lifefs.server.routes -> lifefs.server.store-port 'writes and searches observations' { #runtime }
   lifefs.server.worker -> lifefs.server.store-port 'leases, renews, reports jobs' { #runtime }
   lifefs.server.lease-sweeper -> lifefs.server.store-port 'expires leases, deploys' { #runtime }
+  lifefs.server.routes -> lifefs.server.call-intake 'reads Meet and huddle bodies' { #runtime }
+  lifefs.server.routes -> lifefs.server.call-port 'call writes, reads, Stop' { #runtime }
+  lifefs.server.call-sweeper -> lifefs.server.call-port 'ends idle and restarted calls' { #runtime }
+  lifefs.server -> lifefs.meet.meet-parser 'reads a Meet body into a call line'
+  lifefs.server -> lifefs.slack-huddle.huddle-parser 'reads a huddle body into a call line'
+  lifefs.server.pipeline-sweep -> lifefs.meetings 'repair_chains' { #runtime }
+  lifefs.server.pipeline-sweep -> lifefs.source-google-calendar 'pull_once per account' { #runtime }
 }
 
 views {

@@ -37,8 +37,18 @@ export type CallView = z.infer<typeof callView>;
 export const recentCallView = z.object({
   call: callView,
   meeting_id: z.uuid().nullish(),
-  note: z.enum(["call_open", "writing", "ready", "failed"]),
+  note: z.enum([
+    "call_open",
+    "writing_note",
+    "note_ready",
+    "too_short",
+    "summary_failed",
+    "note_failed",
+  ]),
+  note_path: z.string().nullish(),
+  failed_job_id: z.int().nullish(),
 });
+export type RecentCallView = z.infer<typeof recentCallView>;
 export const recentCallViews = z.array(recentCallView);
 export const callViews = z.array(callView);
 

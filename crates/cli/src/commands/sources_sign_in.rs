@@ -7,10 +7,11 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use anyhow::Context as _;
-use lifefs_core::SourceKind;
+use jiff::Timestamp;
+use lifefs_core::{ClosedSet as _, SourceConnectionEvent, SourceKind};
 use lifefs_settings::{SecretSlot, SecretValue, Settings, SettingsCommand, SettingsService};
 use lifefs_source_google_calendar::{OAuthClient, sign_in};
-use lifefs_source_sdk::{ConnectionEvent, ConnectionKey, record};
+use lifefs_source_sdk::{ConnectionKey, record};
 use lifefs_store::Store;
 
 use crate::commands::secrets_set::settings_service;
@@ -62,14 +63,17 @@ impl RunCommand for SourcesSignIn {
             kind: SourceKind::GoogleCalendar,
             account: account.clone(),
         };
-        let state = record(&context.store().await?, &key, ConnectionEvent::SignedIn)
+        let event = SourceConnectionEvent::Authorized {
+            at: Timestamp::now(),
+        };
+        let state = record(&context.store().await?, &key, &event)
             .await
             .context("the refresh token is stored, but the connection state was not recorded")?;
         writeln!(
             std::io::stdout().lock(),
             "signed in {account}; connection {}. Run `lifefs sources pull google-calendar` to \
              fetch events now.",
-            state.name()
+            state.kind().as_str()
         )?;
         Ok(ExitCode::SUCCESS)
     }

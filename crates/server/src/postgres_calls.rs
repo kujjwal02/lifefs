@@ -1,0 +1,111 @@
+//! [`CallStore`] over the Postgres store.
+
+use lifefs_core::{PipelineVersion, SourceKind};
+use lifefs_source_sdk::SourceRepository as _;
+use lifefs_store::Error;
+
+use crate::call_port::{
+    CallId, CallIntake, CallRecord, CallStore, CallStoreError, CallTransitionRecord, ConnectionKey,
+    RecentCall, StoredConnection,
+};
+use crate::postgres_store::{PostgresStore, is_unreachable};
+use crate::store_port::{NewObservation, ObservationWrite};
+
+fn classify(error: Error) -> CallStoreError {
+    match error {
+        Error::CallNotFound(_) => CallStoreError::CallNotFound,
+        Error::CallTransition(_) => CallStoreError::TransitionRefused,
+        Error::Invalid { .. } => CallStoreError::Invalid,
+        Error::Database(database) if is_unreachable(&database) => CallStoreError::Unreachable,
+        Error::Database(_)
+        | Error::Migrate(_)
+        | Error::LeaseLost
+        | Error::Transition(_)
+        | Error::JobNotFound(_)
+        | Error::MeetingNotFound(_)
+        | Error::StoredVariant(_)
+        | Error::StoredPipelineVersion(_)
+        | Error::Corrupt { .. }
+        | Error::Json(_)
+        | Error::TimeRange { .. }
+        | Error::ImportedSecretConflict { .. }
+        | Error::Settings(_) => CallStoreError::Internal,
+    }
+}
+
+#[async_trait::async_trait]
+impl CallStore for PostgresStore {
+    async fn put_call_observation(
+        &self,
+        observation: &NewObservation,
+        intake: &CallIntake,
+        version: &PipelineVersion,
+    ) -> Result<ObservationWrite, CallStoreError> {
+        self.0
+            .put_call_observation(observation, intake, version)
+            .await
+            .map_err(classify)
+    }
+
+    async fn stop_call(
+        &self,
+        id: CallId,
+        version: &PipelineVersion,
+    ) -> Result<CallRecord, CallStoreError> {
+        self.0.stop_call(id, version).await.map_err(classify)
+    }
+
+    async fn end_idle_calls(&self, version: &PipelineVersion) -> Result<u64, CallStoreError> {
+        self.0.end_idle_calls(version).await.map_err(classify)
+    }
+
+    async fn end_calls_at_restart(
+        &self,
+        source: SourceKind,
+        version: &PipelineVersion,
+    ) -> Result<u64, CallStoreError> {
+        self.0
+            .end_calls_at_restart(source, version)
+            .await
+            .map_err(classify)
+    }
+
+    async fn live_calls(&self) -> Result<Vec<CallRecord>, CallStoreError> {
+        self.0.live_calls().await.map_err(classify)
+    }
+
+    async fn recent_calls(&self, limit: u32) -> Result<Vec<RecentCall>, CallStoreError> {
+        self.0.recent_calls(limit).await.map_err(classify)
+    }
+
+    async fn call_transitions(
+        &self,
+        id: CallId,
+    ) -> Result<Vec<CallTransitionRecord>, CallStoreError> {
+        self.0.call_transitions(id).await.map_err(classify)
+    }
+
+    async fn source_connections(
+        &self,
+    ) -> Result<Vec<(ConnectionKey, StoredConnection)>, CallStoreError> {
+        self.0.connections().await.map_err(classify)
+    }
+
+    async fn put_reader_state(
+        &self,
+        source: SourceKind,
+        reader_state: &serde_json::Value,
+    ) -> Result<(), CallStoreError> {
+        self.0
+            .put_reader_state(source, reader_state)
+            .await
+            .map_err(classify)
+    }
+
+    async fn reader_state(
+        &self,
+        source: SourceKind,
+    ) -> Result<Option<serde_json::Value>, CallStoreError> {
+        self.0.reader_state(source).await.map_err(classify)
+    }
+}

@@ -84,7 +84,7 @@ export function useStopCall() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: async (call: LiveCall) => {
-      await api.stopCall({ callId: call.call_id });
+      await api.stopCall({ callId: call.id });
       await relayStopToTab(call);
     },
     onSettled: () =>

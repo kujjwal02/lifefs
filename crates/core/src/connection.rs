@@ -7,25 +7,29 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use strum::{Display, EnumString, IntoStaticStr, VariantArray};
 
-use crate::{ClosedSet, NetworkFault, UnknownVariant};
+use crate::{ClosedSet, UnknownVariant};
 use SourceConnectionEventKind as E;
 use SourceConnectionState as S;
 
 /// Where a source connection is. Every change goes through [`step`]. Each state carries the
-/// time it began, so the tray can say how long a problem has lasted.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(tag = "state", rename_all = "snake_case")]
+/// time it began, so the tray can say how long a problem has lasted. Stored as JSON, tagged by
+/// `state`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "state", rename_all = "snake_case", deny_unknown_fields)]
 pub enum SourceConnection {
-    /// The source has no working sign-in. Only the user can fix it.
+    /// The source has no working sign-in. Only the user can fix it. No pull runs.
     NeedsAuth {
+        problem: AuthProblem,
         since: Timestamp,
     },
     Healthy {
         since: Timestamp,
     },
-    /// Checks fail with `fault`; the source retries on its own.
+    /// The last `failures` checks in a row failed, the newest with `fault`. The source retries
+    /// on its own, waiting longer after each failure.
     Degraded {
-        fault: NetworkFault,
+        fault: PullFault,
+        failures: u32,
         since: Timestamp,
     },
     /// The user paused it. It reads nothing until resumed.
@@ -45,6 +49,48 @@ impl SourceConnection {
             SourceConnection::Paused { .. } => SourceConnectionState::Paused,
         }
     }
+}
+
+/// Why a connection needs a sign-in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[derive(JsonSchema, EnumString, IntoStaticStr, Display, VariantArray)]
+#[strum(serialize_all = "snake_case")]
+#[strum(parse_err_ty = UnknownVariant, parse_err_fn = UnknownVariant::of::<Self>)]
+pub enum AuthProblem {
+    /// No credential is stored for the account.
+    NotSignedIn,
+    /// The provider refused the stored credential: revoked, expired or from another client.
+    Revoked,
+    /// The grant lacks a scope the source needs.
+    MissingScope,
+    /// The provider refused the OAuth client, or its secret is not stored.
+    ClientRefused,
+}
+
+impl ClosedSet for AuthProblem {
+    const FIELD: &'static str = "auth_problem";
+}
+
+/// A failed check that clears by itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[derive(JsonSchema, EnumString, IntoStaticStr, Display, VariantArray)]
+#[strum(serialize_all = "snake_case")]
+#[strum(parse_err_ty = UnknownVariant, parse_err_fn = UnknownVariant::of::<Self>)]
+pub enum PullFault {
+    /// No connection, a timeout, or a dropped reply.
+    Network,
+    /// The provider asked the client to slow down.
+    RateLimited,
+    /// The provider answered with a server error.
+    Service,
+    /// The reply did not parse. A code fix may be needed; the backoff keeps the noise down.
+    Unreadable,
+}
+
+impl ClosedSet for PullFault {
+    const FIELD: &'static str = "pull_fault";
 }
 
 /// The name of a [`SourceConnection`] state.
@@ -74,13 +120,14 @@ pub enum SourceConnectionEvent {
     },
     /// The service refused the sign-in, or it is missing.
     AuthLost {
+        problem: AuthProblem,
         at: Timestamp,
     },
     CheckPassed {
         at: Timestamp,
     },
     CheckFailed {
-        fault: NetworkFault,
+        fault: PullFault,
         at: Timestamp,
     },
     PauseRequested {
@@ -169,7 +216,8 @@ pub struct SourceConnectionTransitionError {
 }
 
 /// Applies `event` to `current` and returns the state to write. A move that stays in the same
-/// state keeps its `since`, so repeats of one report do not reset the clock.
+/// state keeps its `since`, so repeats of one report do not reset the clock. A pause holds
+/// until a resume: a check result that lands on a paused connection is refused.
 ///
 /// # Errors
 /// Returns [`SourceConnectionTransitionError`] when the move is missing from
@@ -191,7 +239,7 @@ pub fn step(
 }
 
 fn propose(current: &SourceConnection, event: &SourceConnectionEvent) -> SourceConnection {
-    let (SourceConnection::NeedsAuth { since }
+    let (SourceConnection::NeedsAuth { since, .. }
     | SourceConnection::Healthy { since }
     | SourceConnection::Degraded { since, .. }
     | SourceConnection::Paused { since }) = current;
@@ -204,11 +252,18 @@ fn propose(current: &SourceConnection, event: &SourceConnectionEvent) -> SourceC
         | SourceConnectionEvent::ResumeRequested { at } => SourceConnection::Healthy {
             since: kept_since(S::Healthy, *at),
         },
-        SourceConnectionEvent::AuthLost { at } => SourceConnection::NeedsAuth {
+        SourceConnectionEvent::AuthLost { problem, at } => SourceConnection::NeedsAuth {
+            problem: *problem,
             since: kept_since(S::NeedsAuth, *at),
         },
         SourceConnectionEvent::CheckFailed { fault, at } => SourceConnection::Degraded {
             fault: *fault,
+            failures: match current {
+                SourceConnection::Degraded { failures, .. } => failures.saturating_add(1),
+                SourceConnection::NeedsAuth { .. }
+                | SourceConnection::Healthy { .. }
+                | SourceConnection::Paused { .. } => 1,
+            },
             since: kept_since(S::Degraded, *at),
         },
         SourceConnectionEvent::PauseRequested { at } => SourceConnection::Paused {

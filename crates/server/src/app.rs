@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use axum::{Extension, Router, middleware};
 use jiff::Timestamp;
+use lifefs_core::PipelineVersion;
 use utoipa::openapi::security::{HttpAuthScheme, HttpBuilder, SecurityScheme};
 use utoipa::{Modify, OpenApi};
 use utoipa_axum::router::OpenApiRouter;
@@ -11,9 +12,10 @@ use utoipa_axum::routes;
 
 use crate::access::ApiRoute;
 use crate::api_error::{ApiError, ErrorCode};
+use crate::call_port::CallStore;
 use crate::guard::guard;
 use crate::job_port::JobControl;
-use crate::routes::{health, jobs, journey, observations, search};
+use crate::routes::{calls, health, jobs, journey, observations, search, sources};
 use crate::store_port::ServerStore;
 
 /// What every handler shares.
@@ -21,6 +23,9 @@ use crate::store_port::ServerStore;
 pub struct AppState {
     pub store: Arc<dyn ServerStore>,
     pub jobs: Arc<dyn JobControl>,
+    pub calls: Arc<dyn CallStore>,
+    /// Recorded on the meeting a call's end creates.
+    pub pipeline_version: PipelineVersion,
     pub started_at: Timestamp,
 }
 
@@ -58,9 +63,9 @@ impl Modify for BearerScheme {
 }
 
 // Each route sits in its own router, so its guard layer sees only its own `ApiRoute`.
-fn api_routes() -> OpenApiRouter<AppState> {
+fn intake_routes() -> OpenApiRouter<AppState> {
     let guarded = |route: ApiRoute| middleware::from_fn_with_state(route, guard);
-    OpenApiRouter::with_openapi(ApiDoc::openapi())
+    OpenApiRouter::new()
         .merge(
             OpenApiRouter::new()
                 .routes(routes!(health::health))
@@ -76,6 +81,11 @@ fn api_routes() -> OpenApiRouter<AppState> {
                 .routes(routes!(search::search))
                 .route_layer(guarded(ApiRoute::Search)),
         )
+}
+
+fn job_routes() -> OpenApiRouter<AppState> {
+    let guarded = |route: ApiRoute| middleware::from_fn_with_state(route, guard);
+    OpenApiRouter::new()
         .merge(
             OpenApiRouter::new()
                 .routes(routes!(jobs::list_jobs))
@@ -96,6 +106,64 @@ fn api_routes() -> OpenApiRouter<AppState> {
                 .routes(routes!(journey::journey))
                 .route_layer(guarded(ApiRoute::Journey)),
         )
+}
+
+fn call_routes() -> OpenApiRouter<AppState> {
+    let guarded = |route: ApiRoute| middleware::from_fn_with_state(route, guard);
+    OpenApiRouter::new()
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(calls::live_calls))
+                .route_layer(guarded(ApiRoute::LiveCalls)),
+        )
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(calls::recent_calls))
+                .route_layer(guarded(ApiRoute::RecentCalls)),
+        )
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(calls::call_transitions))
+                .route_layer(guarded(ApiRoute::CallTransitions)),
+        )
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(calls::stop_call))
+                .route_layer(guarded(ApiRoute::StopCall)),
+        )
+}
+
+fn source_routes() -> OpenApiRouter<AppState> {
+    let guarded = |route: ApiRoute| middleware::from_fn_with_state(route, guard);
+    OpenApiRouter::new()
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(sources::sources_health))
+                .route_layer(guarded(ApiRoute::SourceHealth)),
+        )
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(sources::source_connections))
+                .route_layer(guarded(ApiRoute::SourceConnections)),
+        )
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(sources::put_reader_state))
+                .route_layer(guarded(ApiRoute::PutReaderState)),
+        )
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(sources::get_reader_state))
+                .route_layer(guarded(ApiRoute::GetReaderState)),
+        )
+}
+
+fn api_routes() -> OpenApiRouter<AppState> {
+    OpenApiRouter::with_openapi(ApiDoc::openapi())
+        .merge(intake_routes())
+        .merge(job_routes())
+        .merge(call_routes())
+        .merge(source_routes())
 }
 
 /// The served router.

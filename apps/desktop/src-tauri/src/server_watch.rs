@@ -28,6 +28,7 @@ pub enum NoteWatch {
 pub enum Announcement {
     NoteReady { meeting_id: String },
     SummaryFailed { meeting_id: String },
+    NoteFailed { meeting_id: String },
 }
 
 fn announcement(note: &RecentNote) -> Option<Announcement> {
@@ -35,6 +36,7 @@ fn announcement(note: &RecentNote) -> Option<Announcement> {
     match note.note {
         NoteState::Ready { .. } => Some(Announcement::NoteReady { meeting_id }),
         NoteState::SummaryFailed { .. } => Some(Announcement::SummaryFailed { meeting_id }),
+        NoteState::NoteFailed { .. } => Some(Announcement::NoteFailed { meeting_id }),
         NoteState::Writing | NoteState::TooShort => None,
     }
 }
@@ -71,6 +73,11 @@ fn alert(found: Announcement, title: String) -> NoteAlert {
         Announcement::SummaryFailed { meeting_id } => NoteAlert {
             title: "Summary failed".to_owned(),
             body: format!("{title}: the note has the transcript. Retry from the menu bar."),
+            click_target: meeting_id,
+        },
+        Announcement::NoteFailed { meeting_id } => NoteAlert {
+            title: "Note failed".to_owned(),
+            body: format!("{title}: no note was written. Retry from the menu bar."),
             click_target: meeting_id,
         },
     }

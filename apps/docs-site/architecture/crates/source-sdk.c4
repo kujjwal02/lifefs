@@ -3,8 +3,8 @@ model {
     source-sdk = module 'source-sdk' {
       #crate
       technology 'Rust'
-      description 'What every source crate implements: the Source trait (one pull from a cursor into an ObservationSink), the observation builder that checks keys and fixes the hashed bytes, the source connection lifecycle (NeedsAuth, Healthy, Degraded, Paused) with a pure step and the pull schedule, and pull_once, the one runner the server scheduler and the CLI call. Storage goes through the SourceRepository trait; the store owns the SQL.'
-      summary 'Source trait, connection lifecycle, runner'
+      description 'What every source crate implements: the Source trait (one pull from a cursor into an ObservationSink), the observation builder that checks keys and fixes the hashed bytes, the pull schedule over the core SourceConnection lifecycle, and pull_once, the one runner the server scheduler and the CLI call. Storage goes through the SourceRepository trait; the store owns the SQL.'
+      summary 'Source trait, pull schedule, runner'
       metadata { cargo 'lifefs-source-sdk' }
 
       source-trait = module 'Source trait' {
@@ -12,10 +12,10 @@ model {
         description 'pull(cursor, sink) -> PullOutcome { cursor, backlog } or SourceError: NeedsAuth, CursorExpired or a Fault that clears by itself. A source never touches the store.'
         summary 'One pull from a cursor'
       }
-      connection = module 'Connection lifecycle' {
+      connection = module 'Pull schedule' {
         technology 'Rust'
-        description 'ConnectionState with a pure, total step over SignedIn, PullSucceeded, NeededAuth, Faulted, Paused and Resumed. Healthy pulls every 5 min; Degraded waits 1, 5, 15, then 60 min.'
-        summary 'NeedsAuth, Healthy, Degraded, Paused'
+        description 'next_pull over core SourceConnection: Healthy pulls every 5 min; Degraded waits 1, 5, 15, then 60 min by its failure count; NeedsAuth waits for a sign-in and Paused for a resume.'
+        summary 'When a connection pulls next'
       }
       runner = module 'Pull runner' {
         technology 'Rust'
@@ -25,18 +25,18 @@ model {
     }
   }
 
-  lifefs.source-sdk -> lifefs.core 'names sources by SourceKind'
+  lifefs.source-sdk -> lifefs.core 'SourceKind, SourceConnection and its step'
   // The store's outgoing edge to this crate lives here, beside the trait it implements.
   lifefs.store -> lifefs.source-sdk 'implements SourceRepository over source_connections and observations'
   lifefs.check -> lifefs.source-sdk 'clippy, cargo deny' { #runtime }
   lifefs.source-sdk.runner -> lifefs.source-sdk.source-trait 'calls pull on' { #runtime }
-  lifefs.source-sdk.runner -> lifefs.source-sdk.connection 'steps the state with' { #runtime }
+  lifefs.source-sdk.runner -> lifefs.source-sdk.connection 'asks when a pull is due' { #runtime }
 }
 
 views {
   view source-sdk of lifefs.source-sdk {
     title 'Source SDK'
-    description 'The trait a source implements, the connection lifecycle, and the runner that drives a pull.'
+    description 'The trait a source implements, the pull schedule, and the runner that drives a pull.'
     include *, lifefs.core, lifefs.store
     autoLayout LeftRight
   }

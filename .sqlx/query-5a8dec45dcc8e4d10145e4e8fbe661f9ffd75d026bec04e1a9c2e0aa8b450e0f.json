@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO observation_conflicts (observation_id, offered_sha256)\n                 VALUES ($1, $2) ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5a8dec45dcc8e4d10145e4e8fbe661f9ffd75d026bec04e1a9c2e0aa8b450e0f"
+}

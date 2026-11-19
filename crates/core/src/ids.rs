@@ -65,6 +65,11 @@ uuid_v7_id!(
     "meeting_id"
 );
 uuid_v7_id!(
+    /// One call: a Meet meeting across its rejoins, or one huddle. Its meeting's stream key.
+    CallId,
+    "call_id"
+);
+uuid_v7_id!(
     /// One immutable observation from one source.
     ObservationId,
     "observation_id"

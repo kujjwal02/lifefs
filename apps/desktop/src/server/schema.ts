@@ -9,13 +9,25 @@ const timestamp = z.iso.datetime({ offset: true });
 export const sourceKind = z.enum(["meet", "slack-huddle", "google-calendar", "mc-legacy"]);
 export type SourceKind = z.infer<typeof sourceKind>;
 
+/** Where a live call is: the server's `CallStatus` without `ended`. */
+export const liveCallStatus = z.discriminatedUnion("state", [
+  z.strictObject({ state: z.literal("detected"), last_heard_at: timestamp }),
+  z.strictObject({ state: z.literal("recording"), last_heard_at: timestamp }),
+  z.strictObject({ state: z.literal("paused"), last_heard_at: timestamp }),
+]);
+
+/** The server's `CallView` from `GET /calls/live`. */
 export const liveCall = z.strictObject({
-  call_id: z.string().min(1),
-  title: z.string(),
+  id: z.string().min(1),
   source: sourceKind,
-  state: z.enum(["detected", "recording", "paused"]),
+  /** The Meet title or the huddle channel; null when the source gave none. */
+  title: z.string().nullable(),
+  status: liveCallStatus,
   started_at: timestamp,
-  caption_line_count: z.int().nonnegative(),
+  updated_at: timestamp,
+  /** The capture session linked to the call last. The tray's Stop relays to it. */
+  session_id: z.string().min(1),
+  observation_count: z.int().nonnegative(),
 });
 export type LiveCall = z.infer<typeof liveCall>;
 
@@ -24,6 +36,7 @@ export const noteState = z.discriminatedUnion("state", [
   z.strictObject({ state: z.literal("writing") }),
   z.strictObject({ state: z.literal("too_short") }),
   z.strictObject({ state: z.literal("summary_failed"), path: z.string(), job_id: z.string() }),
+  z.strictObject({ state: z.literal("note_failed"), job_id: z.string() }),
 ]);
 export type NoteState = z.infer<typeof noteState>;
 
@@ -61,5 +74,4 @@ export const agentHealth = z.strictObject({
 export type AgentHealth = z.infer<typeof agentHealth>;
 
 export const liveCalls = z.array(liveCall);
-export const recentNotes = z.array(recentNote);
 export const sourcesHealth = z.array(sourceHealth);
