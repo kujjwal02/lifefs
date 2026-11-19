@@ -30,7 +30,9 @@ request stays in the outbox until the worker answers `call_status_applied` `stop
 that starts after a closed port sends it again. It also reads the
 paused sources the desktop wrote. While `meet` is paused, it answers every event except
 `call_started` `rejected` with reason `paused` and stores nothing, and sends `call_status` `paused` once to each held session.
-After Resume it sends `call_status` `recording` to each session it paused.
+After Resume it sends `call_status` `recording` to each session it paused. A sent state waits for
+the worker's `call_status_applied`. If a session that confirmed `paused` still sends speech (the
+user resumed it in the popup), the host tells it `paused` again.
 
 An event becomes one observation of source `meet`, with `external_id` `<session_id>:<seq>` and
 `stream_key` `<session_id>`. Its body is `{seq, received_at, event}`. The host decodes the body

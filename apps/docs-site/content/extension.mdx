@@ -71,7 +71,8 @@ request until that answer, so a port that closes first gets the stop again from 
 When the user pauses the Meet source in the desktop app, the host sends `call_status` `paused`.
 The session is paused with no time limit: the tab drops captions and chat, and the popup shows
 "Meet paused in lifefs" with no Stop button. `call_status` `recording` resumes it. Neither
-change is stored as an event, since the app takes no events while paused.
+change is stored as an event, since the app takes no events while paused. A session whose page is away
+keeps the pause or the resume, and the worker confirms each with `call_status_applied`.
 
 ## Theme and debug report
 
