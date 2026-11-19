@@ -1,7 +1,8 @@
+use std::collections::HashMap;
 use std::io::{self, Read, Write};
 use std::path::Path;
 use std::sync::mpsc::{self, RecvTimeoutError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use jiff::Timestamp;
 use lifefs_core::SourceKind;
@@ -12,7 +13,8 @@ use crate::frames::{FrameFlow, read_frame, write_frame};
 use crate::message::{CallStatusState, ExtensionMessage, HostMessage, PROTOCOL_VERSION};
 use crate::settings::read_appearance;
 
-/// How often the host looks for stop requests the desktop wrote.
+/// How often the host looks for stop requests and pause changes the desktop wrote. A timer sets
+/// it, not an idle port: a tab in a busy call sends frames faster than once a second.
 const STOP_POLL: Duration = Duration::from_secs(1);
 
 #[derive(serde::Deserialize)]
@@ -41,8 +43,11 @@ struct Port {
     /// Sessions this host saw in `hello` or in an event. A second Chrome profile runs a second
     /// host on the same outbox, and it must not take this host's stop requests.
     held_sessions: Vec<String>,
-    /// Held sessions told `paused` and not yet told `recording`.
-    paused_sessions: Vec<String>,
+    /// What each held session was last told: `true` for `paused`, `false` for `recording`. A
+    /// session the host never told has no entry, so the first poll after `hello` tells it.
+    told_paused: HashMap<String, bool>,
+    /// When the stop and pause relays last ran. `None` runs them at the next turn.
+    last_relay: Option<Instant>,
 }
 
 impl Port {
@@ -58,8 +63,9 @@ impl Port {
 /// extension never writes one. A known frame that does not decode is skipped, and an event is
 /// answered `rejected`, so it cannot block the frames behind it. Once the extension has said
 /// hello, the host also sends a `call_status` for each stop request of a session it holds, and
-/// `paused` or `recording` when the user pauses or resumes the Meet source, checked every second.
-/// While Meet is paused, every event is answered `rejected` with reason `paused` and not stored.
+/// `paused` or `recording` for each held session after hello and on each change, checked on a
+/// 1 s timer. `call_started` passes through while paused.
+/// While Meet is paused, every other event is answered `rejected` with reason `paused` and not stored.
 ///
 /// A thread reads the port, so a stop request goes out while the extension is silent. It ends
 /// with the process, which is the host's whole life.
@@ -88,10 +94,14 @@ pub fn serve<R: Read + Send + 'static, W: Write>(
     let mut port = Port {
         is_welcomed: false,
         held_sessions: Vec::new(),
-        paused_sessions: Vec::new(),
+        told_paused: HashMap::new(),
+        last_relay: None,
     };
     loop {
-        match incoming.recv_timeout(STOP_POLL) {
+        let wait = port
+            .last_relay
+            .map_or(STOP_POLL, |at| STOP_POLL.saturating_sub(at.elapsed()));
+        match incoming.recv_timeout(wait) {
             Ok(frame) => {
                 let Some(frame) = frame? else {
                     return Ok(());
@@ -100,12 +110,13 @@ pub fn serve<R: Read + Send + 'static, W: Write>(
                     send(to_extension, &reply)?;
                 }
             }
-            Err(RecvTimeoutError::Timeout) if port.is_welcomed => {
-                relay_stops(to_extension, outbox, &port.held_sessions)?;
-                relay_pause(to_extension, outbox, &mut port)?;
-            }
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return Ok(()),
+        }
+        if port.is_welcomed && port.last_relay.is_none_or(|at| at.elapsed() >= STOP_POLL) {
+            relay_stops(to_extension, outbox, &port.held_sessions)?;
+            relay_pause(to_extension, outbox, &mut port)?;
+            port.last_relay = Some(Instant::now());
         }
     }
 }
@@ -128,32 +139,32 @@ fn relay_stops<W: Write>(
     Ok(())
 }
 
-/// Tells each held session that the Meet source is paused, and each paused one when it resumes.
+/// Tells each held session the current Meet switch once, and again each time it changes. A new
+/// host has told nobody, so it sends the state after `hello` even when no change happened: a tab
+/// paused by an earlier host would never resume otherwise.
 fn relay_pause<W: Write>(
     to_extension: &mut W,
     outbox: &Outbox,
     port: &mut Port,
 ) -> Result<(), HostError> {
-    if outbox.is_source_paused(SourceKind::Meet)? {
-        for session_id in &port.held_sessions {
-            if port.paused_sessions.contains(session_id) {
-                continue;
-            }
-            let status = HostMessage::CallStatus {
-                session_id: session_id.clone(),
-                state: CallStatusState::Paused,
-            };
-            send(to_extension, &status)?;
-            port.paused_sessions.push(session_id.clone());
+    let is_paused = outbox.is_source_paused(SourceKind::Meet)?;
+    for session_id in &port.held_sessions {
+        if port.told_paused.get(session_id) == Some(&is_paused) {
+            continue;
         }
-        return Ok(());
-    }
-    while let Some(session_id) = port.paused_sessions.pop() {
-        let status = HostMessage::CallStatus {
-            session_id,
-            state: CallStatusState::Recording,
+        let state = if is_paused {
+            CallStatusState::Paused
+        } else {
+            CallStatusState::Recording
         };
-        send(to_extension, &status)?;
+        send(
+            to_extension,
+            &HostMessage::CallStatus {
+                session_id: session_id.clone(),
+                state,
+            },
+        )?;
+        port.told_paused.insert(session_id.clone(), is_paused);
     }
     Ok(())
 }
@@ -200,9 +211,10 @@ fn answer(
         ExtensionMessage::Event {
             seq,
             session_id,
-            event: _,
-        } if outbox.is_source_paused(SourceKind::Meet)? => {
-            // Nothing is recorded while paused. The next poll tells the tab to pause.
+            event,
+        } if !is_call_started(&event) && outbox.is_source_paused(SourceKind::Meet)? => {
+            // Nothing is recorded while paused, except `call_started`, which carries no speech and
+            // gives the call its title and Meet code. The next poll tells the tab to pause.
             port.hold(&session_id);
             HostMessage::Rejected {
                 session_id,
@@ -227,6 +239,10 @@ fn answer(
             },
         },
     }))
+}
+
+fn is_call_started(event: &serde_json::Value) -> bool {
+    event.get("kind").and_then(serde_json::Value::as_str) == Some("call_started")
 }
 
 /// A known frame type whose fields do not decode. An event that names its session and seq is
