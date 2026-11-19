@@ -1,6 +1,5 @@
 //! Read side of the call book, for the tray, the inspector and the CLI.
 
-use jiff::Timestamp;
 use lifefs_core::{Call, CallId, MeetingId, ObservationId, SourceKind};
 use sqlx::PgConnection;
 use time::OffsetDateTime;
@@ -96,100 +95,100 @@ pub(super) async fn live(connection: &mut PgConnection) -> Result<Vec<CallRecord
         .collect()
 }
 
-/// The `limit` newest calls, each with the meeting its end made, if any.
-pub(super) async fn recent(
-    connection: &mut PgConnection,
-    limit: u32,
-) -> Result<Vec<(CallRecord, Option<MeetingId>)>> {
+/// One row of [`recent`]: a call with the meeting its end made and that meeting's note.
+struct RecentRow {
+    id: Uuid,
+    source_kind: String,
+    title: Option<String>,
+    call: serde_json::Value,
+    started_at: OffsetDateTime,
+    updated_at: OffsetDateTime,
+    session_id: String,
+    observation_count: i64,
+    meeting_id: Option<Uuid>,
+    note_state: Option<String>,
+    note_path: Option<String>,
+    stopped_job_id: Option<i64>,
+}
+
+/// The `limit` newest calls, each with the meeting its end made and how far its note got. One
+/// statement, so the note state and the stopped job come from one snapshot.
+pub(super) async fn recent(connection: &mut PgConnection, limit: u32) -> Result<Vec<RecentCall>> {
     if limit == 0 || limit > MAX_RECENT_CALLS {
         return Err(Error::Invalid {
             field: "limit",
             reason: "outside 1 to 100",
         });
     }
-    let records = select_records!(
-        "ORDER BY c.started_at DESC, c.id DESC LIMIT $1",
-        i64::from(limit)
-    )
-    .fetch_all(&mut *connection)
-    .await?
-    .into_iter()
-    .map(RecordRow::record)
-    .collect::<Result<Vec<_>>>()?;
     // The meeting's stream key is the call id (see `end.rs`).
-    let call_ids: Vec<String> = records.iter().map(|record| record.id.to_string()).collect();
-    let meetings = sqlx::query!(
-        "SELECT id, stream_key FROM meetings
-         WHERE source_id IN ('meet', 'slack-huddle') AND stream_key = ANY($1)",
-        &call_ids,
+    let rows = sqlx::query_as!(
+        RecentRow,
+        r#"SELECT c.id, c.source_kind, c.title, c.call, c.started_at, c.updated_at,
+                  (SELECT o.stream_key FROM call_lines l
+                   JOIN observations o ON o.id = l.observation_id
+                   WHERE l.call_id = c.id ORDER BY l.id DESC LIMIT 1) AS "session_id!",
+                  (SELECT count(*) FROM call_lines l WHERE l.call_id = c.id)
+                    AS "observation_count!",
+                  m.id AS "meeting_id?", notes.note_state AS "note_state?",
+                  projection.note_path AS "note_path?", stopped.id AS "stopped_job_id?"
+           FROM calls c
+           LEFT JOIN meetings m
+             ON m.source_id IN ('meet', 'slack-huddle') AND m.stream_key = c.id::text
+           LEFT JOIN meeting_note_states notes ON notes.meeting_id = m.id
+           LEFT JOIN note_projections projection ON projection.meeting_id = m.id
+           LEFT JOIN LATERAL (
+             SELECT j.id FROM jobs j
+             WHERE j.meeting_id = m.id AND j.state IN ('failed', 'cancelled')
+             ORDER BY j.updated_at DESC, j.id DESC LIMIT 1
+           ) AS stopped ON true
+           ORDER BY c.started_at DESC, c.id DESC LIMIT $1"#,
+        i64::from(limit),
     )
-    .fetch_all(&mut *connection)
+    .fetch_all(connection)
     .await?;
-    Ok(records
-        .into_iter()
-        .map(|record| {
-            let call_id = record.id.to_string();
-            let meeting = meetings
-                .iter()
-                .find(|meeting| meeting.stream_key == call_id)
-                .map(|meeting| MeetingId::from_uuid(meeting.id));
-            (record, meeting)
-        })
-        .collect())
+    rows.into_iter().map(recent_call).collect()
 }
 
-/// Joins each call to its meeting's note state. An open call shows as open even when an
-/// earlier end already made a note: a rejoin will revise it.
-pub(super) fn with_notes(
-    calls: Vec<(CallRecord, Option<MeetingId>)>,
-    notes: &[(MeetingId, NoteState, Option<Timestamp>)],
-    files: &[(MeetingId, String)],
-    failed_jobs: &[(MeetingId, i64)],
-) -> Vec<RecentCall> {
-    calls
-        .into_iter()
-        .map(|(record, meeting)| {
-            let is_open = !matches!(record.call, Call::Ended { .. });
-            let note_state = meeting.and_then(|meeting| {
-                notes
-                    .iter()
-                    .find(|(noted, _, _)| *noted == meeting)
-                    .map(|(_, state, _)| *state)
-            });
-            let note = match note_state {
-                Some(state) if !is_open => NoteProgress::Note(state),
-                Some(_) | None => NoteProgress::CallOpen,
-            };
-            let of_meeting = |meeting: Option<MeetingId>| meeting.filter(|_| !is_open);
-            let note_path = of_meeting(meeting).and_then(|meeting| {
-                files
-                    .iter()
-                    .find(|(filed, _)| *filed == meeting)
-                    .map(|(_, path)| path.clone())
-            });
-            let failed_job_id = match note {
-                NoteProgress::Note(NoteState::SummaryFailed | NoteState::NoteFailed) => {
-                    of_meeting(meeting).and_then(|meeting| {
-                        failed_jobs
-                            .iter()
-                            .find(|(failed, _)| *failed == meeting)
-                            .map(|(_, job)| *job)
-                    })
-                }
-                NoteProgress::CallOpen
-                | NoteProgress::Note(
-                    NoteState::NoteReady | NoteState::WritingNote | NoteState::TooShort,
-                ) => None,
-            };
-            RecentCall {
-                record,
-                meeting,
-                note,
-                note_path,
-                failed_job_id,
-            }
-        })
-        .collect()
+/// An open call shows as open even when an earlier end already made a note: a rejoin will
+/// revise it.
+fn recent_call(row: RecentRow) -> Result<RecentCall> {
+    let meeting = row.meeting_id.map(MeetingId::from_uuid);
+    let note_state = row
+        .note_state
+        .as_deref()
+        .map(NoteState::parse)
+        .transpose()?;
+    let record = RecordRow {
+        id: row.id,
+        source_kind: row.source_kind,
+        title: row.title,
+        call: row.call,
+        started_at: row.started_at,
+        updated_at: row.updated_at,
+        session_id: row.session_id,
+        observation_count: row.observation_count,
+    }
+    .record()?;
+    let is_open = !matches!(record.call, Call::Ended { .. });
+    let note = match note_state {
+        Some(state) if !is_open => NoteProgress::Note(state),
+        Some(_) | None => NoteProgress::CallOpen,
+    };
+    let note_path = row.note_path.filter(|_| !is_open);
+    let failed_job_id = match note {
+        NoteProgress::Note(NoteState::SummaryFailed | NoteState::NoteFailed) => row.stopped_job_id,
+        NoteProgress::CallOpen
+        | NoteProgress::Note(NoteState::NoteReady | NoteState::WritingNote | NoteState::TooShort) => {
+            None
+        }
+    };
+    Ok(RecentCall {
+        record,
+        meeting,
+        note,
+        note_path,
+        failed_job_id,
+    })
 }
 
 pub(super) async fn transitions(
