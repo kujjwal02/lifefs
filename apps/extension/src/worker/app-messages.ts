@@ -107,6 +107,8 @@ export function onAppMessage(context: WorkerContext, message: AppMessage): void 
     case "stop_session":
       serially(() => onStopSession(context, message));
       return;
+    // The port layer handles a protocol_mismatch before this switch.
+    case "protocol_mismatch":
     case "app_unavailable":
     case "pong":
       return;

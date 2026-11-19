@@ -19,6 +19,8 @@ function linkBadge(link: LinkStatus | undefined) {
       return <Badge tone="success">Connected</Badge>;
     case "not_reachable":
       return <Badge tone="danger">Not reachable</Badge>;
+    case "protocol_mismatch":
+      return <Badge tone="danger">Update needed</Badge>;
   }
 }
 
@@ -49,6 +51,17 @@ function SentLine({ link, unackedLines, nowMs }: Omit<DesktopProps, "isInCall">)
   );
 }
 
+function versionNote(link: LinkStatus | undefined) {
+  if (link?.kind !== "protocol_mismatch") return null;
+  const older = link.host_protocol < link.extension_protocol ? "desktop app" : "extension";
+  return (
+    <p className="text-caption text-muted">
+      The desktop app and this extension speak different versions, so no lines are sent. Update the{" "}
+      {older}. Lines stay in the extension queue until they match.
+    </p>
+  );
+}
+
 export function DesktopSection(props: DesktopProps) {
   return (
     <section className="flex flex-col gap-1.5 border-t border-line pt-3" aria-label="Desktop app">
@@ -56,6 +69,7 @@ export function DesktopSection(props: DesktopProps) {
         <span>Desktop app</span>
         {linkBadge(props.link)}
       </p>
+      {versionNote(props.link)}
       {props.isInCall && (
         <SentLine link={props.link} unackedLines={props.unackedLines} nowMs={props.nowMs} />
       )}

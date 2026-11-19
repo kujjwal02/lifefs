@@ -138,6 +138,19 @@ export class NativeConnection {
     const parsed = appMessageSchema.safeParse(raw);
     if (!parsed.success) return;
     const message = parsed.data;
+    // A host on another version cannot take this extension's frames and may send ones it cannot
+    // read, so the port closes before any of them cross. An older host welcomes with its own
+    // version; a newer host says so and ends.
+    if (message.type === "protocol_mismatch" || message.type === "welcome") {
+      const hostProtocol = message.type === "welcome" ? message.protocol : message.host_protocol;
+      if (hostProtocol !== PROTOCOL_VERSION) {
+        console.warn("lifefs-meet: the desktop app speaks protocol", hostProtocol);
+        void noteError({ kind: "native_protocol_mismatch" });
+        port.disconnect();
+        this.#apply({ kind: "protocol_mismatch", hostProtocol });
+        return;
+      }
+    }
     if (message.type === "welcome")
       this.#apply({ kind: "welcomed", appVersion: message.app_version });
     if (message.type === "app_unavailable") {
@@ -182,6 +195,13 @@ export class NativeConnection {
       case "note_not_reachable":
         void this.#noteNotReachable();
         return;
+      case "note_protocol_mismatch":
+        void this.#storeStatus({
+          kind: "protocol_mismatch",
+          host_protocol: effect.hostProtocol,
+          extension_protocol: PROTOCOL_VERSION,
+        });
+        return;
       case "disconnect_opened":
         if (event.kind === "opened") event.port.disconnect();
         return;
@@ -196,7 +216,8 @@ export class NativeConnection {
 
   // A retry during an outage keeps "not reachable" and its start time.
   async #noteConnecting(): Promise<void> {
-    if ((await this.#currentStatus())?.kind === "not_reachable") return;
+    const kind = (await this.#currentStatus())?.kind;
+    if (kind === "not_reachable" || kind === "protocol_mismatch") return;
     await this.#storeStatus({ kind: "connecting" });
   }
 

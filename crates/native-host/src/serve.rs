@@ -96,7 +96,8 @@ impl Port {
 /// hello, the host also sends a `stop_session` for each stop request of a session it holds (kept
 /// until the worker confirms its id), and a `call_status` `paused` or `recording` for each held
 /// session after hello and on each change, checked on a 1 s timer. While Meet is paused, an event whose decoded kind does not pass a pause is
-/// answered `rejected` with reason `paused` and not stored. An event the Meet parser cannot read
+/// answered `rejected` with reason `paused` and not stored. A `hello` on another protocol version
+/// is answered `protocol_mismatch` and the host ends. An event the Meet parser cannot read
 /// is stored as it came, so a newer extension loses no line.
 ///
 /// A thread reads the port, so a stop request goes out while the extension is silent. It ends
@@ -141,6 +142,11 @@ pub fn serve<R: Read + Send + 'static, W: Write>(
                 };
                 if let Some(reply) = answer(&frame, outbox, data_dir, &mut port)? {
                     send(to_extension, &reply)?;
+                    // Frames from a peer on another version mean something else, so none is
+                    // stored or answered after the refusal.
+                    if matches!(reply, HostMessage::ProtocolMismatch { .. }) {
+                        return Ok(());
+                    }
                 }
             }
             Err(RecvTimeoutError::Timeout) => {}
@@ -263,6 +269,12 @@ fn answer(
     };
     Ok(Some(match message {
         ExtensionMessage::Ping => HostMessage::Pong,
+        ExtensionMessage::Hello { protocol, .. } if protocol != PROTOCOL_VERSION => {
+            HostMessage::ProtocolMismatch {
+                host_protocol: PROTOCOL_VERSION,
+                app_version: env!("CARGO_PKG_VERSION"),
+            }
+        }
         ExtensionMessage::Hello { sessions, .. } => {
             port.is_welcomed = true;
             for session_id in &sessions {

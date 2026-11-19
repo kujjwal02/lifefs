@@ -13,12 +13,22 @@ over 8 MiB from the extension and sends none over 1 MiB. A frame that is not JSO
 A frame of a known type whose fields do not decode is skipped; an `event` that still names its
 `session_id` and `seq` is answered `rejected`, so it never blocks the frames behind it.
 
+## Protocol version
+
+`PROTOCOL_VERSION` is 2. The host and the extension must match, because each drops a frame type it
+does not know. Stop is a `stop_session` and `stop_applied` pair with a request id, which version 1
+has not, so a host and an extension on different versions would lose the stop. A host that gets another version in `hello`
+answers `protocol_mismatch` with its own, stores nothing and ends. An extension that gets a
+`welcome` or `protocol_mismatch` with another version closes the port. A version 1 extension cannot
+read `protocol_mismatch`; its port closes and it shows the app as not reachable.
+
 ## Messages
 
 | From the extension | Reply |
 |---|---|
 | `ping` | `pong` |
-| `hello` | `welcome` |
+| `hello` with the host's protocol version | `welcome` |
+| `hello` with another protocol version | `protocol_mismatch`, then the host ends |
 | `event` with `seq` and `session_id` | `ack` after the outbox commit, or `rejected` when the event can never be stored |
 | `get_appearance` | `appearance`: `system`, `light` or `dark`. `system` when the setting is missing |
 | `call_status_applied` with `session_id` and `state` | none. The worker stored that `call_status` |
