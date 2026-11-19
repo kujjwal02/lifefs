@@ -1,23 +1,23 @@
 //! Opens `lifefs://call/...` and `meetingcapture://call/...` links from a note. macOS hands the
-//! URL to the running app; the app shows the call folder or the stem file in Finder. The schemes
+//! URL to the running app; the app opens the main window on the call, in the player. The schemes
 //! are registered in `Info.plist`, which only a bundled app has.
 
-use lifefs_core::{MediaLink, MediaTarget};
+use lifefs_core::MediaLink;
 use tauri::{AppHandle, Manager as _};
-use tauri_plugin_opener::OpenerExt as _;
 
 use crate::DesktopState;
+use crate::windows::MainTarget;
 
 /// Handles the URLs of one `RunEvent::Opened`. A URL that is not a media link is ignored: no
 /// other link kind is registered.
 pub fn open_all(app: &AppHandle, urls: &[url::Url]) {
     for url in urls {
-        open(app, url.as_str());
+        open(app, url);
     }
 }
 
-fn open(app: &AppHandle, url: &str) {
-    let link = match MediaLink::parse(url) {
+fn open(app: &AppHandle, url: &url::Url) {
+    let link = match MediaLink::parse(&link_text(url)) {
         Ok(link) => link,
         Err(error) => {
             // The error names the link's form, never its folder.
@@ -26,20 +26,40 @@ fn open(app: &AppHandle, url: &str) {
         }
     };
     let calls_dir = app.state::<DesktopState>().dirs().call_media();
-    let path = link.path_in(&calls_dir);
-    if !path.exists() {
+    if !link.path_in(&calls_dir).exists() {
+        // The window still opens: the meeting page says that the media is not on this Mac.
         crate::log::warn(
             "media_link.target_missing",
             "a media link's file or folder is not on this Mac",
         );
-        return;
     }
-    let opened = match link.target {
-        // A folder opens as a Finder window; a file is selected in its folder.
-        MediaTarget::Folder => app.opener().open_path(path.to_string_lossy(), None::<&str>),
-        MediaTarget::Video | MediaTarget::Stem { .. } => app.opener().reveal_item_in_dir(&path),
-    };
-    if opened.is_err() {
-        crate::log::warn("media_link.open_failed", "Finder did not open a media link");
-    }
+    crate::windows::open_main(
+        app,
+        MainTarget::Call {
+            folder_name: link.folder_name().to_owned(),
+            at_ms: start_at_ms(url),
+        },
+    );
+}
+
+// `MediaLink::parse` reads the folder and the target only, so the start time comes off first.
+fn link_text(url: &url::Url) -> String {
+    let mut bare = url.clone();
+    bare.set_query(None);
+    bare.set_fragment(None);
+    bare.into()
+}
+
+/// Where the player starts, from `?at_ms=<ms>`, `?t=<seconds>` or `#t=<seconds>`. A link with
+/// none of them, or with a value that is not a whole number, starts at 0.
+fn start_at_ms(url: &url::Url) -> u32 {
+    let fragment_pairs = url::form_urlencoded::parse(url.fragment().unwrap_or_default().as_bytes());
+    url.query_pairs()
+        .chain(fragment_pairs)
+        .find_map(|(name, value)| match name.as_ref() {
+            "at_ms" => value.parse::<u32>().ok(),
+            "t" => value.parse::<u32>().ok().map(|at_s| at_s.saturating_mul(1000)),
+            _ => None,
+        })
+        .unwrap_or(0)
 }

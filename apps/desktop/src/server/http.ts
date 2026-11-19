@@ -19,7 +19,7 @@ import {
 import { recentNotesOf } from "./recent-notes";
 import { agentHealth, liveCalls, notesSettings, sourcesHealth } from "./schema";
 
-type Method = "GET" | "POST" | "PUT";
+export type Method = "GET" | "POST" | "PUT" | "DELETE";
 
 async function failureFrom(response: Response): Promise<ServerFailure> {
   if (response.status === 401 || response.status === 403) {
@@ -45,12 +45,13 @@ async function failureFrom(response: Response): Promise<ServerFailure> {
   );
 }
 
-async function send(
+/** Sends one request with the device token and returns the reply once its status is known. */
+export async function request(
   method: Method,
   path: string,
   body: unknown,
   signal?: AbortSignal,
-): Promise<unknown> {
+): Promise<Response> {
   const connection = await commands.serverConnection();
   if (connection.status === "no_token") {
     throw new ServerFailure(
@@ -78,20 +79,30 @@ async function send(
     );
   });
   if (!response.ok) throw await failureFrom(response);
+  return response;
+}
+
+export async function send(
+  method: Method,
+  path: string,
+  body: unknown,
+  signal?: AbortSignal,
+): Promise<unknown> {
+  const response = await request(method, path, body, signal);
   return response.status === 204 ? null : response.json();
 }
 
-async function read<T>(path: string, schema: z.ZodType<T>, signal?: AbortSignal): Promise<T> {
+export async function read<T>(path: string, schema: z.ZodType<T>, signal?: AbortSignal): Promise<T> {
   const reply = await send("GET", path, undefined, signal);
   return parse(schema, reply);
 }
 
-async function act(method: Method, path: string, body?: unknown): Promise<null> {
+export async function act(method: Method, path: string, body?: unknown): Promise<null> {
   await send(method, path, body);
   return null;
 }
 
-function parse<T>(schema: z.ZodType<T>, reply: unknown): T {
+export function parse<T>(schema: z.ZodType<T>, reply: unknown): T {
   const parsed = schema.safeParse(reply);
   if (!parsed.success) {
     throw new ServerFailure(

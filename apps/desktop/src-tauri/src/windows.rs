@@ -1,5 +1,5 @@
-//! The app's windows: the tray popover, Settings and the dev inspector. lifefs has no Dock icon
-//! (P2-7). Settings and the inspector are normal windows with a Dock icon while one is open;
+//! The app's windows: the tray popover, the main window, Settings and the dev inspector. lifefs has no Dock icon
+//! (P2-7). The main window, Settings and the inspector are normal windows with a Dock icon while one is open;
 //! closing the last returns lifefs to the menu bar.
 
 use std::sync::{Mutex, PoisonError};
@@ -17,6 +17,7 @@ use tauri_specta::Event as _;
 pub const TRAY: &str = "tray";
 pub const SETTINGS: &str = "settings";
 pub const INSPECTOR: &str = "inspector";
+pub const MAIN: &str = "main";
 
 /// The popover hides when it loses focus, which also happens when the icon is clicked to close
 /// it. A click this soon after a hide is that same close, not a request to open again.
@@ -51,6 +52,23 @@ pub struct FocusNote {
 pub struct ShowInspectorJob {
     /// The job number as text: TypeScript numbers lose the top of a 64-bit id.
     pub job_id: String,
+}
+
+/// What the main window shows. A media link names a call folder; the page finds its meeting.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(tag = "view", rename_all = "snake_case")]
+pub enum MainTarget {
+    Today,
+    Meetings,
+    People,
+    Meeting { meeting_id: String, at_ms: u32 },
+    Call { folder_name: String, at_ms: u32 },
+}
+
+/// Asks an open main window to show a view.
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type, tauri_specta::Event)]
+pub struct ShowMainView {
+    pub target: MainTarget,
 }
 
 /// The popover's visibility, kept so the closing click is not read as an opening one.
@@ -269,6 +287,51 @@ pub fn open_inspector(app: &AppHandle, job_id: Option<i64>) {
     open_regular(app, built);
 }
 
+/// The query the main window's page reads its first view from. Ids and folder names go through
+/// the URL serialiser, so a name with `&` or a space stays one value.
+fn main_query(target: &MainTarget) -> String {
+    let mut query = url::form_urlencoded::Serializer::new(String::new());
+    match target {
+        MainTarget::Today => query.append_pair("view", "today"),
+        MainTarget::Meetings => query.append_pair("view", "meetings"),
+        MainTarget::People => query.append_pair("view", "people"),
+        MainTarget::Meeting { meeting_id, at_ms } => query
+            .append_pair("view", "meeting")
+            .append_pair("meeting", meeting_id)
+            .append_pair("at", &at_ms.to_string()),
+        MainTarget::Call {
+            folder_name,
+            at_ms,
+        } => query
+            .append_pair("view", "call")
+            .append_pair("folder", folder_name)
+            .append_pair("at", &at_ms.to_string()),
+    };
+    format!("&{}", query.finish())
+}
+
+/// Opens the main window on a view, or brings the open window forward on it.
+pub fn open_main(app: &AppHandle, target: MainTarget) {
+    hide_tray(app);
+    if let Some(window) = app.get_webview_window(MAIN) {
+        if (ShowMainView { target }).emit_to(app, MAIN).is_err() {
+            tracing::debug!(
+                error.kind = "window.event_failed",
+                "could not switch the main window's view"
+            );
+        }
+        focus(app, &window);
+        return;
+    }
+    let built = WebviewWindowBuilder::new(app, MAIN, page(MAIN, &main_query(&target)))
+        .title("lifefs")
+        .inner_size(1180.0, 760.0)
+        .min_inner_size(860.0, 540.0)
+        .center()
+        .build();
+    open_regular(app, built);
+}
+
 fn open_regular(app: &AppHandle, built: tauri::Result<WebviewWindow>) {
     if let Ok(window) = built {
         focus(app, &window);
@@ -336,7 +399,7 @@ pub fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
             hide_tray(app);
         }
     } else if let WindowEvent::Destroyed = event {
-        let is_other_open = [SETTINGS, INSPECTOR]
+        let is_other_open = [SETTINGS, INSPECTOR, MAIN]
             .into_iter()
             .filter(|other| *other != label)
             .any(|other| app.get_webview_window(other).is_some());
