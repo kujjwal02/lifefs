@@ -198,11 +198,11 @@ impl ApiRoute {
             | Self::MediaPurgeDue => &[TokenScope::Device],
             Self::Search => &[TokenScope::AgentRead],
             | Self::DebugBundle => &[TokenScope::Device],
-            Self::Search
-            | Self::ListMeetings
+            // The desktop's main window reads the library with its device token; agents read too.
+            Self::ListMeetings
             | Self::GetMeeting
             | Self::MeetingTranscript
-            | Self::GetMeetingNote => &[TokenScope::AgentRead],
+            | Self::GetMeetingNote => DEVICE_OR_READER,
             // A note edit changes what every later reader sees: control agents and admin.
             Self::EditMeetingNote => &[TokenScope::AgentControl],
             // Admin only: a delete hides the owner's meeting, an export writes a server file.
@@ -218,14 +218,16 @@ impl ApiRoute {
             | Self::GetNotesSettings
             | Self::AgentsHealth => DEVICE_OR_READER,
             // `/mcp` opens for any agent token; each tool then checks its own scope in
-            // `crate::mcp::tool::MeetingTool::permits`. A chat reads meetings, as an agent does.
-            Self::Mcp | Self::CreateChat | Self::StartChatTurn | Self::StopChatTurn => {
-                &[TokenScope::AgentRead]
-            }
-            // People, speaker names and stored voices: the owner's admin token only.
-            Self::ListPeople
-            | Self::CreatePerson
-            | Self::MeetingSpeakers
+            // `crate::mcp::tool::MeetingTool::permits`.
+            Self::Mcp => &[TokenScope::AgentRead],
+            // A chat turn spends the owner's model budget: the owner's device only. Agents
+            // read meetings through `/mcp`.
+            Self::CreateChat | Self::StartChatTurn | Self::StopChatTurn => &[TokenScope::Device],
+            // The desktop's main window shows people and speaker names: the owner's device
+            // and admin, never an agent.
+            Self::ListPeople | Self::MeetingSpeakers => &[TokenScope::Device],
+            // Changes to people, speaker names and stored voices: the owner's admin token only.
+            Self::CreatePerson
             | Self::AssignSpeaker
             | Self::MergeSpeakers
             | Self::ForgetVoice => &[TokenScope::Admin],

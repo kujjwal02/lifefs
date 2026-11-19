@@ -2,9 +2,12 @@
 //! lifefs-server (decision 17), for agents that start MCP servers as child processes.
 //!
 //! The server checks the token's scopes for every tool; this relay checks nothing. The token
-//! comes from `LIFEFS_TOKEN` and goes only into the `Authorization` header.
+//! is read from the file `LIFEFS_TOKEN_FILE` names and goes only into the `Authorization` header.
+//! Token bytes in the environment or on argv are refused: an MCP client config would store them
+//! as plain text and every child process would inherit them.
 
 use std::io::Write as _;
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 use anyhow::Context as _;
@@ -17,7 +20,9 @@ use crate::registry::{Context, RunCommand};
 /// The server's default `listen_addr`.
 const DEFAULT_SERVER_URL: &str = "http://127.0.0.1:7420";
 const SERVER_URL_VARIABLE: &str = "LIFEFS_SERVER_URL";
-const TOKEN_VARIABLE: &str = "LIFEFS_TOKEN";
+const TOKEN_FILE_VARIABLE: &str = "LIFEFS_TOKEN_FILE";
+/// Refused when set: it would hold token bytes.
+const TOKEN_BYTES_VARIABLE: &str = "LIFEFS_TOKEN";
 /// JSON-RPC's server-defined range: the relay could not get an answer from lifefs-server.
 const RELAY_FAILED: i32 = -32000;
 
@@ -89,15 +94,45 @@ fn endpoint() -> anyhow::Result<Url> {
 }
 
 /// The `Authorization` header value, marked sensitive so no debug output prints it. The
-/// errors name the variable and never its value.
+/// errors name the variable and never the token.
 fn authorization() -> anyhow::Result<HeaderValue> {
-    let token = std::env::var(TOKEN_VARIABLE).map_err(|_unset| {
-        anyhow::anyhow!("{TOKEN_VARIABLE} is not set; set it to a token from `lifefs tokens issue`")
+    if std::env::var_os(TOKEN_BYTES_VARIABLE).is_some() {
+        anyhow::bail!(
+            "{TOKEN_BYTES_VARIABLE} is set; unset it and set {TOKEN_FILE_VARIABLE} to the path of a token file"
+        );
+    }
+    let token_path = std::env::var_os(TOKEN_FILE_VARIABLE).map(PathBuf::from).ok_or_else(|| {
+        anyhow::anyhow!(
+            "{TOKEN_FILE_VARIABLE} is not set; set it to the path of a file that holds a token from `lifefs tokens issue`"
+        )
     })?;
-    let mut value = HeaderValue::from_str(&format!("Bearer {}", token.trim()))
-        .map_err(|_invalid| anyhow::anyhow!("{TOKEN_VARIABLE} holds a character a header cannot"))?;
+    let metadata = std::fs::metadata(&token_path)
+        .map_err(|_unreadable| anyhow::anyhow!("the file in {TOKEN_FILE_VARIABLE} cannot be read"))?;
+    if is_exposed(&metadata) {
+        anyhow::bail!(
+            "the file in {TOKEN_FILE_VARIABLE} is open to group or others; run `chmod 600` on it"
+        );
+    }
+    let token = std::fs::read_to_string(&token_path)
+        .map_err(|_unreadable| anyhow::anyhow!("the file in {TOKEN_FILE_VARIABLE} cannot be read"))?;
+    let mut value = HeaderValue::from_str(&format!("Bearer {}", token.trim())).map_err(|_invalid| {
+        anyhow::anyhow!("the file in {TOKEN_FILE_VARIABLE} holds a character a header cannot")
+    })?;
     value.set_sensitive(true);
     Ok(value)
+}
+
+/// Whether another local user can read the token file.
+#[cfg(unix)]
+fn is_exposed(metadata: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt as _;
+    const GROUP_OR_OTHERS: u32 = 0o077;
+    metadata.mode() & GROUP_OR_OTHERS != 0
+}
+
+#[cfg(not(unix))]
+fn is_exposed(_metadata: &std::fs::Metadata) -> bool {
+    false
 }
 
 /// Sends one JSON-RPC line. `None` is a notification the server accepted with an empty body.

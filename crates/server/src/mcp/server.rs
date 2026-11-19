@@ -243,6 +243,8 @@ const fn needed_scope(tool: MeetingTool) -> &'static str {
     match tool.access() {
         ToolAccess::Read => "agent_read",
         ToolAccess::Control => "agent_control",
+        // No agent scope stops a call: the tool follows `POST /calls/{call_id}/stop`.
+        ToolAccess::CallStop => "admin",
     }
 }
 
