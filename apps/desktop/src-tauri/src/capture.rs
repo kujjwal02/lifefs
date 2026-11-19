@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use jiff::Timestamp;
-use lifefs_capture_supervisor::{CaptureReport, Supervisor};
+use lifefs_capture_supervisor::{CaptureError, CaptureReport, Supervisor};
 use lifefs_core::CallKey;
 use lifefs_desktop_jobs::DesktopJobQueue;
 use lifefs_outbox::Outbox;
@@ -32,9 +32,13 @@ use meet_calls::MeetCalls;
 /// A popup Stop reaches the outbox in well under a second; this bounds what is recorded after.
 const RECONCILE_EVERY: Duration = Duration::from_millis(500);
 
-struct Driven {
-    meet: MeetCalls,
-    calls: BTreeMap<CallKey, CallAudio>,
+enum Driven {
+    Driving {
+        meet: MeetCalls,
+        calls: BTreeMap<CallKey, CallAudio>,
+    },
+    /// The app is quitting. Every capture got its stop, and no order is sent after it.
+    Closed,
 }
 
 pub struct CaptureDriver {
@@ -124,7 +128,7 @@ fn driver(
         outbox,
         switches,
         huddle,
-        driven: Mutex::new(Driven {
+        driven: Mutex::new(Driven::Driving {
             meet: MeetCalls::new(),
             calls: BTreeMap::new(),
         }),
@@ -134,8 +138,13 @@ fn driver(
 impl CaptureDriver {
     fn reconcile(&self, now: Timestamp) {
         let mut driven = self.driven.lock().unwrap_or_else(PoisonError::into_inner);
-        let known: Vec<CallKey> = driven.calls.keys().cloned().collect();
-        let mut wishes = match driven.meet.wishes(&self.outbox, &self.switches, now) {
+        let (meet, calls) = match &mut *driven {
+            Driven::Driving { meet, calls } => (meet, calls),
+            // A start after the quit's stops would leave a helper and a folder with no job.
+            Driven::Closed => return,
+        };
+        let known: Vec<CallKey> = calls.keys().cloned().collect();
+        let mut wishes = match meet.wishes(&self.outbox, &self.switches, now) {
             Ok(wishes) => wishes,
             Err(_) => {
                 crate::log::warn(
@@ -157,11 +166,7 @@ impl CaptureDriver {
             wishes.entry(call_key).or_insert(CaptureWish::Ended);
         }
         for (call_key, wish) in wishes {
-            let current = driven
-                .calls
-                .get(&call_key)
-                .copied()
-                .unwrap_or(CallAudio::Absent);
+            let current = calls.get(&call_key).copied().unwrap_or(CallAudio::Absent);
             let (wanted, order) = current.step(wish);
             let next = match order {
                 Some(order) => self.send(&call_key, order, current, wanted),
@@ -172,10 +177,10 @@ impl CaptureDriver {
             }
             match next {
                 CallAudio::Absent => {
-                    driven.calls.remove(&call_key);
+                    calls.remove(&call_key);
                 }
                 CallAudio::Recording | CallAudio::Held | CallAudio::Refused => {
-                    driven.calls.insert(call_key, next);
+                    calls.insert(call_key, next);
                 }
             }
         }
@@ -234,7 +239,16 @@ impl CaptureDriver {
                     current
                 }
             },
-            CaptureOrder::Stop => wanted,
+            // The supervisor holds no capture for the call after these two, so the call is
+            // forgotten. After any other error it may still hold one: the call stays as it was
+            // and the next reconcile sends the stop again.
+            CaptureOrder::Stop => {
+                if matches!(error, CaptureError::NotCapturing | CaptureError::NoAnswer) {
+                    wanted
+                } else {
+                    current
+                }
+            }
         }
     }
 
@@ -245,14 +259,13 @@ impl CaptureDriver {
                 // The reconcile holds this lock for a whole pass and forgets a call it stops,
                 // so a call still recording or held here was paused, not ended: its folder is
                 // not done. A refused call never records again, so its folder is done.
-                let audio = self
-                    .driven
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .calls
-                    .get(&call_key)
-                    .copied()
-                    .unwrap_or(CallAudio::Absent);
+                let audio = match &*self.driven.lock().unwrap_or_else(PoisonError::into_inner) {
+                    Driven::Driving { calls, .. } => {
+                        calls.get(&call_key).copied().unwrap_or(CallAudio::Absent)
+                    }
+                    // The quit stopped every call, so every folder is done.
+                    Driven::Closed => CallAudio::Absent,
+                };
                 match audio {
                     CallAudio::Recording | CallAudio::Held => return,
                     CallAudio::Absent | CallAudio::Refused => {}
@@ -270,11 +283,12 @@ impl CaptureDriver {
                     "capture.failed",
                     "call audio capture failed after its restarts; the call has captions only",
                 );
-                self.driven
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .calls
-                    .insert(call_key.clone(), CallAudio::Refused);
+                match &mut *self.driven.lock().unwrap_or_else(PoisonError::into_inner) {
+                    Driven::Driving { calls, .. } => {
+                        calls.insert(call_key.clone(), CallAudio::Refused);
+                    }
+                    Driven::Closed => {}
+                }
                 // Frees the call key in the supervisor. The lock is not held: a stop can
                 // take 12 s, and a pause of another call must not wait for it.
                 if self.supervisor.stop(&call_key).is_err() {
@@ -293,8 +307,17 @@ impl CaptureDriver {
 
     /// Stops every capture, for the app's quit: a helper must not outlive the app.
     pub fn stop_all(&self) {
-        let mut driven = self.driven.lock().unwrap_or_else(PoisonError::into_inner);
-        for (call_key, audio) in std::mem::take(&mut driven.calls) {
+        // The lock is released before the stops, so each `Stopped` report can queue its job
+        // while the next call stops.
+        let closed = std::mem::replace(
+            &mut *self.driven.lock().unwrap_or_else(PoisonError::into_inner),
+            Driven::Closed,
+        );
+        let calls = match closed {
+            Driven::Driving { calls, .. } => calls,
+            Driven::Closed => return,
+        };
+        for (call_key, audio) in calls {
             match audio {
                 CallAudio::Recording | CallAudio::Held => {
                     if self.supervisor.stop(&call_key).is_err() {
