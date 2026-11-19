@@ -507,6 +507,12 @@
           "markdownDescription": "Enables the open_inspector command without any pre-configured scope."
         },
         {
+          "description": "Enables the open_main command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-open-main",
+          "markdownDescription": "Enables the open_main command without any pre-configured scope."
+        },
+        {
           "description": "Enables the open_note command without any pre-configured scope.",
           "type": "string",
           "const": "allow-open-note",
@@ -619,6 +625,12 @@
           "type": "string",
           "const": "deny-open-inspector",
           "markdownDescription": "Denies the open_inspector command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the open_main command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-open-main",
+          "markdownDescription": "Denies the open_main command without any pre-configured scope."
         },
         {
           "description": "Denies the open_note command without any pre-configured scope.",

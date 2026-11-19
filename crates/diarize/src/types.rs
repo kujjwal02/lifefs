@@ -1,120 +1,63 @@
-use sherpa_onnx::FastClusteringConfig;
-
-use crate::DEFAULT_CLUSTER_THRESHOLD;
-
-/// Native inference and validation errors; never include file contents or paths.
+/// Model, stem and inference failures. No variant carries file contents, paths or vectors.
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum DiarizeError {
-    /// Path is not an existing absolute UTF-8 file or contains a NUL.
+    /// The path is not an existing absolute UTF-8 file, or it contains a NUL.
     #[error("Choose an existing local model file.")]
     InvalidModelPath,
-    /// Native library could not load the supplied model.
+    /// The native library could not load the model.
     #[error("The local speaker model could not be loaded.")]
     ModelLoad,
-    /// Thread count, threshold or speaker count is outside its bound.
+    /// The thread count or a speaker turn is outside its bound.
     #[error("Speaker inference options are invalid.")]
     InvalidOptions,
-    /// Waveform contains non-finite samples or values outside [-1,1].
+    /// The stem file could not be opened or decoded as WAV.
+    #[error("The audio stem could not be read.")]
+    StemUnreadable,
+    /// The stem is not 16 kHz mono 16-bit PCM.
+    #[error("The audio stem must be 16 kHz mono 16-bit PCM.")]
+    StemFormat,
+    /// The waveform has non-finite samples or values outside [-1, 1].
     #[error("Audio must be finite mono samples in the range -1 to 1.")]
     InvalidAudio,
-    /// Waveform exceeds the documented duration limit.
+    /// The waveform is longer than the duration limit.
     #[error("Audio exceeds the speaker inference duration limit.")]
     AudioTooLong,
-    /// Clip is too short or silent.
+    /// The clip is too short or silent.
     #[error("The clip does not contain enough clean speech for a voice embedding.")]
     InsufficientSpeech,
-    /// Cooperative cancellation requested; partial results are discarded.
-    #[error("Speaker inference was cancelled.")]
-    Cancelled,
-    /// Native call returned no result.
+    /// The native call returned nothing.
     #[error("The local speaker model could not process this audio.")]
     Inference,
-    /// Untrusted native output violates bounds.
+    /// The native output breaks a bound, so none of it is trusted.
     #[error("The local speaker model returned an invalid result.")]
     InvalidOutput,
+    /// An earlier inference panicked while it held the native models.
+    #[error("The local speaker model is unusable after an earlier failure.")]
+    EnginePoisoned,
 }
 
-/// Exactly one clustering policy, avoiding contradictory count/threshold options.
-#[derive(Debug, Clone, Copy)]
-pub enum Clustering {
-    /// Cosine distance in [0,1]; higher merges more speakers.
-    Threshold(f32),
-    /// Known count in 1..=64.
-    KnownSpeakers(u8),
-}
-impl Clustering {
-    pub(crate) fn config(self) -> Result<FastClusteringConfig, DiarizeError> {
-        let mut config = FastClusteringConfig::default();
-        match self {
-            Self::Threshold(value) if value.is_finite() && (0.0..=1.0).contains(&value) => {
-                config.threshold = value;
-            }
-            Self::KnownSpeakers(value) if (1..=64).contains(&value) => {
-                config.num_clusters = i32::from(value);
-            }
-            _ => return Err(DiarizeError::InvalidOptions),
-        }
-        Ok(config)
-    }
-}
-/// Per-job diarization controls.
-#[derive(Debug, Clone, Copy)]
-pub struct Options {
-    /// Threshold or known speaker count.
-    pub clustering: Clustering,
-}
-impl Default for Options {
-    fn default() -> Self {
-        Self {
-            clustering: Clustering::Threshold(DEFAULT_CLUSTER_THRESHOLD),
-        }
-    }
-}
-/// Honest stage-level progress (the native whole-file call has no safe Rust callback).
+/// One diarized interval, before it is narrowed to the core type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Stage {
-    /// Segmentation, embeddings used in clustering, and clustering (one native call).
-    Clustering,
-    /// Per-speaker clean-turn centroid extraction.
-    Embeddings,
-    /// All results validated.
-    Complete,
+pub(crate) struct Turn {
+    pub(crate) start_ms: u64,
+    pub(crate) end_ms: u64,
+    /// Zero-based index in first-appearance order.
+    pub(crate) speaker: u32,
 }
-/// Completed work units within a stage, never an invented wall-clock percentage.
-#[derive(Debug, Clone, Copy)]
-pub struct Progress {
-    /// Current stage.
-    pub stage: Stage,
-    /// Completed units.
-    pub completed: u32,
-    /// Total units, zero for empty audio.
-    pub total: u32,
-}
-/// One diarized interval; worker-local processing output, not a second RPC contract.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Turn {
-    /// Start offset in recording-relative milliseconds.
-    pub start_ms: u64,
-    /// End offset in recording-relative milliseconds.
-    pub end_ms: u64,
-    /// Zero-based index into the canonical speaker order.
-    pub speaker: u32,
-}
-/// Cluster embedding used for later identification.
+
+/// The voice centroid of one speaker. No `Debug`: the vector is biometric.
 #[derive(Clone)]
-pub struct DiarizedSpeaker {
-    /// Zero-based cluster index, in first-appearance order.
-    pub index: u32,
-    /// Unit-norm centroid, or empty if no clean >=1.5 s turn exists. No Debug for biometrics.
-    pub embedding: Vec<f32>,
-    /// Union speech duration in milliseconds, not double-counting same-cluster overlaps.
-    pub speech_ms: u64,
+pub(crate) struct DiarizedSpeaker {
+    pub(crate) index: u32,
+    /// Unit-norm centroid, or empty when the speaker has no clean turn of 1.5 s.
+    pub(crate) embedding: Vec<f32>,
 }
-/// Validated native inference output, translated into the worker protocol by its caller.
+
+/// Checked native output.
 #[derive(Default, Clone)]
-pub struct Diarization {
-    /// All turns in chronological order. Cross-speaker overlap is retained.
-    pub turns: Vec<Turn>,
+pub(crate) struct Diarization {
+    /// Turns in time order. Overlap between speakers is kept.
+    pub(crate) turns: Vec<Turn>,
     /// Speakers in first-appearance order.
-    pub speakers: Vec<DiarizedSpeaker>,
+    pub(crate) speakers: Vec<DiarizedSpeaker>,
 }

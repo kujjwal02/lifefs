@@ -1,0 +1,101 @@
+// What the main window asks the server. The HTTP client and the mock engine both implement it,
+// so a screen renders the same with either.
+import type {
+  CallMedia,
+  Chat,
+  ChatEvent,
+  ExportedNote,
+  MeetingDetail,
+  MeetingPage,
+  MeetingSpeaker,
+  Note,
+  Person,
+  TranscriptPage,
+} from "./schema";
+
+/** What "remember voice" asks for when a speaker is assigned. */
+export type VoiceMemory = "remember" | "skip";
+
+export interface LibraryOperations {
+  readonly meetings: {
+    readonly params: { readonly page: number; readonly query: string };
+    readonly output: MeetingPage;
+  };
+  readonly meeting: { readonly params: { readonly meetingId: string }; readonly output: MeetingDetail };
+  /** The meeting recorded in a call folder, for a media link. */
+  readonly meetingForCall: {
+    readonly params: { readonly folderName: string };
+    readonly output: MeetingDetail;
+  };
+  readonly transcript: {
+    readonly params: { readonly meetingId: string; readonly afterSeq: number | null };
+    readonly output: TranscriptPage;
+  };
+  readonly deleteMeeting: { readonly params: { readonly meetingId: string }; readonly output: null };
+  readonly note: { readonly params: { readonly meetingId: string }; readonly output: Note };
+  readonly editNote: {
+    readonly params: {
+      readonly meetingId: string;
+      readonly expectedRevision: number;
+      readonly oldText: string;
+      readonly newText: string;
+    };
+    readonly output: Note;
+  };
+  readonly exportNote: {
+    readonly params: { readonly meetingId: string };
+    readonly output: ExportedNote;
+  };
+  readonly callMedia: { readonly params: { readonly callId: string }; readonly output: CallMedia };
+  readonly people: { readonly params: null; readonly output: Person[] };
+  readonly createPerson: { readonly params: { readonly name: string }; readonly output: Person };
+  readonly forgetVoice: { readonly params: { readonly personId: string }; readonly output: null };
+  readonly meetingSpeakers: {
+    readonly params: { readonly meetingId: string };
+    readonly output: MeetingSpeaker[];
+  };
+  readonly assignSpeaker: {
+    readonly params: {
+      readonly meetingId: string;
+      readonly speaker: number;
+      readonly personId: string;
+      readonly voice: VoiceMemory;
+    };
+    readonly output: null;
+  };
+  readonly mergeSpeakers: {
+    readonly params: {
+      readonly meetingId: string;
+      readonly fromSpeaker: number;
+      readonly intoSpeaker: number;
+    };
+    readonly output: null;
+  };
+  readonly createChat: { readonly params: null; readonly output: Chat };
+  readonly cancelTurn: { readonly params: { readonly chatId: string }; readonly output: null };
+}
+
+export type LibraryOperationName = keyof LibraryOperations;
+
+/** One function per operation. A failure rejects with `ServerFailure` from `server/api`. */
+export type LibraryApi = {
+  readonly [K in LibraryOperationName]: (
+    params: LibraryOperations[K]["params"],
+    signal?: AbortSignal,
+  ) => Promise<LibraryOperations[K]["output"]>;
+};
+
+/**
+ * Sends one chat turn and reports each event as it arrives. Resolves after `message_end` or
+ * `error`; an aborted signal ends it without a further event.
+ */
+export type SendTurn = (
+  turn: { readonly chatId: string; readonly text: string },
+  onEvent: (event: ChatEvent) => void,
+  signal: AbortSignal,
+) => Promise<void>;
+
+export interface LibraryClient {
+  readonly api: LibraryApi;
+  readonly sendTurn: SendTurn;
+}

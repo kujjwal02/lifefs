@@ -29,7 +29,43 @@ pub async fn put_call_audio(
         .await
         .map_err(call_failure)?;
     log_rerun(observation, write.rerun);
+    write_speakers(app, &line).await?;
+    crate::media::log_line_change(write.media);
     Ok(write.observation)
+}
+
+/// A diarization line gives its call its speaker rows and voice matches. It runs on a repeated
+/// upload too, so a failure here is healed by the desktop's retry of the same line.
+async fn write_speakers(app: &AppState, line: &CallAudioLine) -> Result<(), ApiError> {
+    match line {
+        CallAudioLine::Diarization {
+            call_key,
+            at,
+            turns,
+            voices,
+        } => lifefs_speakers::intake::on_diarization_line(
+            app.speaker_store.pool(),
+            call_key.as_str(),
+            *at,
+            turns,
+            voices,
+        )
+        .await
+        .map(|_| ())
+        .map_err(|_| {
+            ApiError::new(
+                ErrorCode::Unavailable,
+                "the call's speakers could not be written; send the line again.",
+            )
+        }),
+        CallAudioLine::CaptureStarted { .. }
+        | CallAudioLine::CaptureEnded { .. }
+        | CallAudioLine::TranscriptWindow { .. }
+        | CallAudioLine::TranscriptsComplete { .. }
+        | CallAudioLine::MediaFinalized { .. }
+        | CallAudioLine::MediaArchived { .. }
+        | CallAudioLine::MediaPurged { .. } => Ok(()),
+    }
 }
 
 /// The body as a line. The error names the field and never quotes the body, which holds words.

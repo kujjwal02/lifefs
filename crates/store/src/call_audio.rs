@@ -25,6 +25,9 @@
 //!   `Conflict`; neither queues anything, so a desktop job that resumes after a kill reruns no
 //!   transcript.
 //!
+//! A new `diarization` line queues `transcribe` by the same rule as `transcripts_complete`: it
+//! arrives later, and the merged transcript needs its speaker turns.
+//!
 //! A meeting's input revision lists Meet or huddle observations only. Audio lines are read by
 //! call at transcribe time, so the parsers of the call sources never see them.
 
@@ -34,6 +37,7 @@ use sqlx::{PgConnection, Row};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
+use crate::call_media::{MediaLineChange, apply_line_in};
 use crate::meeting_pipeline::{Resubmit, Submission, submit_input_in};
 use crate::observations::put_in;
 use crate::{Error, NewObservation, ObservationWrite, Result, Store, calls, clock};
@@ -50,7 +54,7 @@ const CALL_SOURCES: [SourceKind; 2] = [SourceKind::Meet, SourceKind::SlackHuddle
 /// What storing a line did to its call's transcript step.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TranscriptRerun {
-    /// The line asks for none: it is not a new `transcripts_complete` line.
+    /// The line asks for none: it is not a new `transcripts_complete` or `diarization` line.
     NotDue,
     /// No call of the key owns the capture yet. The lines join when the call opens.
     NoCall,
@@ -67,10 +71,12 @@ pub enum TranscriptRerun {
 pub struct AudioLineWrite {
     pub observation: ObservationWrite,
     pub rerun: TranscriptRerun,
+    /// What the line did to its call's media record.
+    pub media: MediaLineChange,
 }
 
-/// Stores a `call-audio` observation whose body is `line`. A new `transcripts_complete` line
-/// queues the owning meeting's transcribe step again, in the same transaction and under the call
+/// Stores a `call-audio` observation whose body is `line`. A new `transcripts_complete` or
+/// `diarization` line queues the owning meeting's transcribe step again, in the same transaction and under the call
 /// book lock, so a call that ends at the same moment either has its meeting here or queues its
 /// first job after this line is stored.
 ///
@@ -84,17 +90,21 @@ pub async fn put_line(
     let mut transaction = store.pool.begin().await?;
     calls::lock(&mut transaction).await?;
     let observation = put_in(&mut transaction, new).await?;
+    let media = apply_line_in(&mut transaction, observation, line).await?;
     let rerun = match (observation, line) {
-        (ObservationWrite::Inserted(_), CallAudioLine::TranscriptsComplete { call_key, .. }) => {
-            rerun_transcript(&mut transaction, call_key, said_at(line)).await?
-        }
+        // The diarization arrives after `transcripts_complete`, so the transcript merged
+        // without speaker turns must be merged again to carry them.
+        (
+            ObservationWrite::Inserted(_),
+            CallAudioLine::TranscriptsComplete { call_key, .. }
+            | CallAudioLine::Diarization { call_key, .. },
+        ) => rerun_transcript(&mut transaction, call_key, said_at(line)).await?,
         (
             ObservationWrite::Inserted(_),
             CallAudioLine::CaptureStarted { .. }
             | CallAudioLine::CaptureEnded { .. }
             | CallAudioLine::TranscriptWindow { .. }
             | CallAudioLine::MediaFinalized { .. }
-            | CallAudioLine::Diarization { .. }
             | CallAudioLine::MediaArchived { .. }
             | CallAudioLine::MediaPurged { .. },
         )
@@ -103,7 +113,11 @@ pub async fn put_line(
         }
     };
     transaction.commit().await?;
-    Ok(AudioLineWrite { observation, rerun })
+    Ok(AudioLineWrite {
+        observation,
+        rerun,
+        media,
+    })
 }
 
 /// The call's transcript windows, every stem, ordered by window start and then stem. Empty when
@@ -345,4 +359,14 @@ async fn rerun_transcript(
             field: "meeting input revision for a transcript rerun",
         }),
     }
+}
+
+/// The call the ownership rule gives a line of `key` said at `at`, for the media record.
+pub(crate) async fn owning_call_in(
+    connection: &mut PgConnection,
+    key: &CallKey,
+    at: Timestamp,
+) -> Result<Option<CallId>> {
+    let calls_of_key = calls_sharing_key(connection, key.as_str()).await?;
+    Ok(owning_call(&calls_of_key, at))
 }

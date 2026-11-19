@@ -1,12 +1,16 @@
 //! One file per command. `registry.rs` lists them.
 
 pub(crate) mod agents_check;
+pub(crate) mod backup;
 pub(crate) mod check_quotes;
 pub(crate) mod debug_journey;
 pub(crate) mod debug_timeline;
 pub(crate) mod import_mc;
 pub(crate) mod jobs;
+pub(crate) mod mcp;
 pub(crate) mod meetings;
+pub(crate) mod meetings_library;
+pub(crate) mod note_export;
 pub(crate) mod observations_stats;
 pub(crate) mod reprocess;
 pub(crate) mod retry;

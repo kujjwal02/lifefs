@@ -35,6 +35,31 @@ pub enum ApiRoute {
     PauseSource,
     ResumeSource,
     SttDeepgram,
+    DriveToken,
+    DueReminders,
+    ClaimReminder,
+    ReminderOutcome,
+    Mcp,
+    CreateChat,
+    StartChatTurn,
+    StopChatTurn,
+    ListPeople,
+    CreatePerson,
+    MeetingSpeakers,
+    AssignSpeaker,
+    MergeSpeakers,
+    ForgetVoice,
+    CallMedia,
+    MediaPurgeDue,
+    CreateBackup,
+    VerifyBackup,
+    ListMeetings,
+    GetMeeting,
+    MeetingTranscript,
+    DeleteMeeting,
+    GetMeetingNote,
+    EditMeetingNote,
+    ExportMeetingNote,
 }
 
 /// The desktop's tray and inspector read with its device token; agents read too.
@@ -65,13 +90,33 @@ impl ApiRoute {
             | Self::SourceConnections
             | Self::GetReaderState
             | Self::GetNotesSettings
+            | Self::DueReminders
             | Self::AgentsHealth => "GET",
+            | Self::AgentsHealth
+            | Self::CallMedia
+            | Self::MediaPurgeDue => "GET",
+            | Self::AgentsHealth
+            | Self::ListMeetings
+            | Self::GetMeeting
+            | Self::MeetingTranscript
+            | Self::GetMeetingNote => "GET",
+            Self::DeleteMeeting => "DELETE",
+            Self::EditMeetingNote | Self::ExportMeetingNote => "POST",
             Self::PutObservation | Self::PutReaderState | Self::PutNotesSettings => "PUT",
             Self::RetryJob
             | Self::StopCall
             | Self::PauseSource
             | Self::ResumeSource
-            | Self::SttDeepgram => "POST",
+            | Self::ClaimReminder
+            | Self::ReminderOutcome
+            | Self::SttDeepgram
+            | Self::DriveToken => "POST",
+            Self::Mcp | Self::CreateChat | Self::StartChatTurn => "POST",
+            Self::StopChatTurn => "DELETE",
+            Self::ListPeople | Self::MeetingSpeakers => "GET",
+            Self::CreatePerson | Self::AssignSpeaker | Self::MergeSpeakers => "POST",
+            Self::ForgetVoice => "DELETE",
+            Self::CreateBackup | Self::VerifyBackup => "POST",
         }
     }
 
@@ -99,6 +144,29 @@ impl ApiRoute {
             Self::PauseSource => "/sources/{source}/pause",
             Self::ResumeSource => "/sources/{source}/resume",
             Self::SttDeepgram => "/stt/deepgram",
+            Self::DriveToken => "/google/drive/token",
+            Self::DueReminders => "/reminders/due",
+            Self::ClaimReminder => "/reminders/claim",
+            Self::ReminderOutcome => "/reminders/outcome",
+            Self::Mcp => "/mcp",
+            Self::CreateChat => "/chats",
+            Self::StartChatTurn => "/chats/{chat_id}/turns",
+            Self::StopChatTurn => "/chats/{chat_id}/turns/current",
+            Self::ListPeople | Self::CreatePerson => "/people",
+            Self::MeetingSpeakers => "/meetings/{id}/speakers",
+            Self::AssignSpeaker => "/meetings/{id}/speakers/{speaker}/assign",
+            Self::MergeSpeakers => "/meetings/{id}/speakers/merge",
+            Self::ForgetVoice => "/people/{id}/voice",
+            Self::CallMedia => "/calls/{call_id}/media",
+            Self::MediaPurgeDue => "/media/purge-due",
+            Self::CreateBackup => "/backups",
+            Self::VerifyBackup => "/backups/{backup_id}/verify",
+            Self::ListMeetings => "/meetings",
+            Self::GetMeeting | Self::DeleteMeeting => "/meetings/{meeting_id}",
+            Self::MeetingTranscript => "/meetings/{meeting_id}/transcript",
+            Self::GetMeetingNote => "/meetings/{meeting_id}/note",
+            Self::EditMeetingNote => "/meetings/{meeting_id}/note/edits",
+            Self::ExportMeetingNote => "/meetings/{meeting_id}/export",
         }
     }
 
@@ -115,11 +183,30 @@ impl ApiRoute {
             | Self::PutNotesSettings
             | Self::PauseSource
             | Self::ResumeSource
+            // Reminder text holds event titles, and a claim decides what the Mac shows.
+            | Self::DueReminders
+            | Self::ClaimReminder
+            | Self::ReminderOutcome
             // The server's Deepgram key pays for it: the owner's device only.
             | Self::SttDeepgram
+            // A Google token that writes to the owner's Drive: the owner's device only.
+            | Self::DriveToken
             // Server log lines: the owner's device and admin, never an agent.
-            | Self::DebugBundle => &[TokenScope::Device],
+            | Self::DebugBundle
+            // File names and the delete list: the owner's device and admin, never an agent.
+            | Self::CallMedia
+            | Self::MediaPurgeDue => &[TokenScope::Device],
             Self::Search => &[TokenScope::AgentRead],
+            | Self::DebugBundle => &[TokenScope::Device],
+            Self::Search
+            | Self::ListMeetings
+            | Self::GetMeeting
+            | Self::MeetingTranscript
+            | Self::GetMeetingNote => &[TokenScope::AgentRead],
+            // A note edit changes what every later reader sees: control agents and admin.
+            Self::EditMeetingNote => &[TokenScope::AgentControl],
+            // Admin only: a delete hides the owner's meeting, an export writes a server file.
+            Self::DeleteMeeting | Self::ExportMeetingNote => &[],
             Self::ListJobs
             | Self::JobTransitions
             | Self::Journey
@@ -130,6 +217,21 @@ impl ApiRoute {
             | Self::SourceConnections
             | Self::GetNotesSettings
             | Self::AgentsHealth => DEVICE_OR_READER,
+            // `/mcp` opens for any agent token; each tool then checks its own scope in
+            // `crate::mcp::tool::MeetingTool::permits`. A chat reads meetings, as an agent does.
+            Self::Mcp | Self::CreateChat | Self::StartChatTurn | Self::StopChatTurn => {
+                &[TokenScope::AgentRead]
+            }
+            // People, speaker names and stored voices: the owner's admin token only.
+            Self::ListPeople
+            | Self::CreatePerson
+            | Self::MeetingSpeakers
+            | Self::AssignSpeaker
+            | Self::MergeSpeakers
+            | Self::ForgetVoice => &[TokenScope::Admin],
+            // A backup copies the whole store and a verification creates and drops a database:
+            // admin only. `permits` opens every route to admin, so no other scope is listed.
+            Self::CreateBackup | Self::VerifyBackup => &[TokenScope::Admin],
         }
     }
 

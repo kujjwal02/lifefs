@@ -1,0 +1,18 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "description": "The main window: hears app events and calls the commands its screens need. HTTP to the server is granted at start for its one origin (see lib.rs). Call media reaches the player through the lifefs-media protocol, never through a file path.",
+  "windows": ["main"],
+  "permissions": [
+    "core:event:default",
+    "allow-server-connection",
+    "allow-reconnect-server",
+    "allow-desktop-preferences",
+    "allow-open-settings",
+    "allow-open-main",
+    "allow-open-note",
+    "allow-open-notes-folder",
+    "allow-request-tab-stop",
+    "allow-request-huddle-stop"
+  ]
+}

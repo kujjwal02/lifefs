@@ -9,7 +9,7 @@ use jiff::{SignedDuration, Timestamp};
 use lifefs_core::{Segment, SpeakerNaming, Stem, Transcript, TranscriptOrigin};
 
 use super::checks;
-use super::{CallSpan, MergeCounts, SpokenWord};
+use super::{CallSpan, LineOrigin, MergeCounts, Merged, SpokenWord};
 
 /// A mic word within this many seconds of the same remote word is that word heard again.
 const MAX_ECHO_OFFSET_S: f64 = 0.4;
@@ -22,7 +22,8 @@ const MAX_PAUSE_IN_LINE_S: f64 = 0.8;
 /// A speech line this long ends at the next word, so a monologue stays readable.
 const MAX_LINE_WORDS: usize = 60;
 /// The label of a remote line no caption names.
-const UNNAMED_SPEAKER: &str = "Speaker";
+/// The label of a remote line no caption speaker names. The speaker labels step replaces it.
+pub(crate) const UNNAMED_SPEAKER: &str = "Speaker";
 
 /// One speech-to-text line before its speaker is named.
 pub(super) struct SpeechLine {
@@ -65,7 +66,7 @@ pub(super) fn merged(
     captions: &Transcript,
     speech_spans: &[CallSpan],
     mut lines: Vec<SpeechLine>,
-) -> (Transcript, MergeCounts) {
+) -> Merged {
     let my_label = my_label(captions);
     let kept: Vec<Segment> = captions
         .segments
@@ -86,23 +87,35 @@ pub(super) fn merged(
     let first_speech_s = lines.iter().map(|line| line.start_s).fold(0.0, f64::min);
     // Zero when no speech word is before the captions' start.
     let before_captions_s = -first_speech_s;
-    let mut segments = kept;
-    segments.extend(lines.into_iter().zip(names).map(|(line, name)| Segment {
-        start_s: line.start_s,
-        end_s: line.end_s,
-        speaker: match line.stem {
-            Stem::Local => my_label.clone(),
-            Stem::Remote => name.unwrap_or_else(|| UNNAMED_SPEAKER.to_owned()),
-        },
-        text: joined(&line.words),
+    let mut segments: Vec<(Segment, LineOrigin)> = kept
+        .into_iter()
+        .map(|segment| (segment, LineOrigin::Caption))
+        .collect();
+    segments.extend(lines.into_iter().zip(names).map(|(line, name)| {
+        let (speaker, origin) = match line.stem {
+            Stem::Local => (my_label.clone(), LineOrigin::MicSpeech),
+            Stem::Remote => (
+                name.unwrap_or_else(|| UNNAMED_SPEAKER.to_owned()),
+                LineOrigin::RemoteSpeech,
+            ),
+        };
+        let segment = Segment {
+            start_s: line.start_s,
+            end_s: line.end_s,
+            speaker,
+            text: joined(&line.words),
+        };
+        (segment, origin)
     }));
-    segments.sort_by(|first, second| first.start_s.total_cmp(&second.start_s));
+    segments.sort_by(|first, second| first.0.start_s.total_cmp(&second.0.start_s));
     if before_captions_s > 0.0 {
-        for segment in &mut segments {
+        for (segment, _origin) in &mut segments {
             segment.start_s += before_captions_s;
             segment.end_s += before_captions_s;
         }
     }
+    // The echo step reads each segment's origin by its position.
+    let (segments, origins): (Vec<Segment>, Vec<LineOrigin>) = segments.into_iter().unzip();
 
     let transcript = Transcript {
         source: if caption_lines == 0 {
@@ -127,7 +140,11 @@ pub(super) fn merged(
         echo_words,
         unnamed_lines,
     };
-    (transcript, counts)
+    Merged {
+        transcript,
+        counts,
+        origins,
+    }
 }
 
 /// The name the user's own lines carry: the captions' own, else the attendee marked as the user.

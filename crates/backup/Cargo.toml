@@ -1,0 +1,23 @@
+[package]
+name = "lifefs-backup"
+description = "Postgres backups: pg_dump to a file, verify by restore into a scratch database, one recorded run each"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+jiff = { workspace = true }
+lifefs-store = { path = "../store" }
+# A database URL holds its password percent-encoded; PGPASSWORD needs the decoded text.
+percent-encoding = "2.3"
+sha2 = { workspace = true }
+sqlx = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+url = { workspace = true }
+uuid = { workspace = true }
+
+[lints]
+workspace = true

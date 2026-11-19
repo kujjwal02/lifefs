@@ -20,10 +20,14 @@ use crate::call_port::CallStore;
 use crate::config::LogsConfig;
 use crate::guard::guard;
 use crate::job_port::JobControl;
+use crate::reminder_port::ReminderStore;
+use crate::routes::drive_token;
 use crate::routes::{
-    calls, debug_bundle, health, jobs, journey, observations, search, settings, source_switch,
-    sources, stt_proxy,
+    calls, debug_bundle, health, jobs, journey, observations, reminders, search, settings,
+    source_switch, sources, stt_proxy,
 };
+use crate::routes::people;
+use crate::routes::{export, meetings, notes};
 use crate::store_port::ServerStore;
 
 /// What every handler shares.
@@ -32,13 +36,23 @@ pub struct AppState {
     pub store: Arc<dyn ServerStore>,
     pub jobs: Arc<dyn JobControl>,
     pub calls: Arc<dyn CallStore>,
+    pub reminders: Arc<dyn ReminderStore>,
+    pub media: Arc<dyn crate::media::MediaStore>,
     pub settings: Arc<SettingsService<Store>>,
+    /// The meeting library, note revisions and exports.
+    pub library: Store,
     /// Recorded on the meeting a call's end creates.
     pub pipeline_version: PipelineVersion,
     pub started_at: Timestamp,
     pub agent_health: Arc<AgentHealthCache>,
     /// Where the server's log goes, for the debug bundle's log lines.
     pub logs: LogsConfig,
+    /// The meeting library, for the MCP tools and Ask.
+    pub meetings: Arc<dyn crate::mcp::meeting_port::MeetingPort>,
+    pub ask: Arc<crate::ask::AskService>,
+    /// The pool the speakers pipeline reads and writes people and speakers through.
+    pub speaker_store: Store,
+    pub backups: Arc<crate::routes::backups::ServerBackups>,
 }
 
 /// The `OpenAPI` name of the bearer scheme every route lists.
@@ -99,6 +113,11 @@ fn intake_routes() -> OpenApiRouter<AppState> {
                 // An audio file is larger than axum's 2 MiB default.
                 .layer(DefaultBodyLimit::max(stt_proxy::MAX_BODY_BYTES))
                 .route_layer(guarded(ApiRoute::SttDeepgram)),
+        )
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(drive_token::drive_token))
+                .route_layer(guarded(ApiRoute::DriveToken)),
         )
 }
 
@@ -212,13 +231,169 @@ fn settings_routes() -> OpenApiRouter<AppState> {
         )
 }
 
+fn reminder_routes() -> OpenApiRouter<AppState> {
+    let guarded = |route: ApiRoute| middleware::from_fn_with_state(route, guard);
+    OpenApiRouter::new()
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(reminders::due_reminders))
+                .route_layer(guarded(ApiRoute::DueReminders)),
+        )
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(reminders::claim_reminder))
+                .route_layer(guarded(ApiRoute::ClaimReminder)),
+        )
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(reminders::report_reminder_outcome))
+                .route_layer(guarded(ApiRoute::ReminderOutcome)),
+        )
+}
+
+fn ask_routes() -> OpenApiRouter<AppState> {
+    let guarded = |route: ApiRoute| middleware::from_fn_with_state(route, guard);
+    OpenApiRouter::new()
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(crate::mcp::server::mcp))
+                .route_layer(guarded(ApiRoute::Mcp)),
+        )
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(crate::routes::ask::create_chat))
+                .route_layer(guarded(ApiRoute::CreateChat)),
+        )
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(crate::routes::ask::start_turn))
+                .route_layer(guarded(ApiRoute::StartChatTurn)),
+        )
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(crate::routes::ask::stop_turn))
+                .route_layer(guarded(ApiRoute::StopChatTurn)),
+        )
+}
+
+fn people_routes() -> OpenApiRouter<AppState> {
+    let guarded = |route: ApiRoute| middleware::from_fn_with_state(route, guard);
+    OpenApiRouter::new()
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(people::get_people))
+                .route_layer(guarded(ApiRoute::ListPeople)),
+        )
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(people::post_person))
+                .route_layer(guarded(ApiRoute::CreatePerson)),
+        )
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(people::meeting_speakers))
+                .route_layer(guarded(ApiRoute::MeetingSpeakers)),
+        )
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(people::assign_meeting_speaker))
+                .route_layer(guarded(ApiRoute::AssignSpeaker)),
+        )
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(people::merge_meeting_speakers))
+                .route_layer(guarded(ApiRoute::MergeSpeakers)),
+        )
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(people::delete_person_voice))
+                .route_layer(guarded(ApiRoute::ForgetVoice)),
+        )
+}
+
+fn media_routes() -> OpenApiRouter<AppState> {
+    let guarded = |route: ApiRoute| middleware::from_fn_with_state(route, guard);
+    OpenApiRouter::new()
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(crate::media::routes::call_media))
+                .route_layer(guarded(ApiRoute::CallMedia)),
+        )
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(crate::media::routes::media_purge_due))
+                .route_layer(guarded(ApiRoute::MediaPurgeDue)),
+        )
+}
+
+fn backup_routes() -> OpenApiRouter<AppState> {
+    let guarded = |route: ApiRoute| middleware::from_fn_with_state(route, guard);
+    OpenApiRouter::new()
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(crate::routes::backups::create_backup))
+                .route_layer(guarded(ApiRoute::CreateBackup)),
+        )
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(crate::routes::backups::verify_backup))
+                .route_layer(guarded(ApiRoute::VerifyBackup)),
+        )
+}
+
+fn library_routes() -> OpenApiRouter<AppState> {
+    let guarded = |route: ApiRoute| middleware::from_fn_with_state(route, guard);
+    OpenApiRouter::new()
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(meetings::list_meetings))
+                .route_layer(guarded(ApiRoute::ListMeetings)),
+        )
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(meetings::get_meeting))
+                .route_layer(guarded(ApiRoute::GetMeeting)),
+        )
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(meetings::meeting_transcript))
+                .route_layer(guarded(ApiRoute::MeetingTranscript)),
+        )
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(meetings::delete_meeting))
+                .route_layer(guarded(ApiRoute::DeleteMeeting)),
+        )
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(notes::get_note))
+                .route_layer(guarded(ApiRoute::GetMeetingNote)),
+        )
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(notes::edit_note))
+                .route_layer(guarded(ApiRoute::EditMeetingNote)),
+        )
+        .merge(
+            OpenApiRouter::new()
+                .routes(routes!(export::export_note))
+                .route_layer(guarded(ApiRoute::ExportMeetingNote)),
+        )
+}
+
 fn api_routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::with_openapi(ApiDoc::openapi())
+        .merge(backup_routes())
+        .merge(media_routes())
         .merge(intake_routes())
         .merge(job_routes())
         .merge(call_routes())
         .merge(source_routes())
         .merge(settings_routes())
+        .merge(reminder_routes())
+        .merge(ask_routes())
+        .merge(people_routes())
+        .merge(library_routes())
 }
 
 /// The served router.

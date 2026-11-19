@@ -12,7 +12,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use lifefs_core::SourceKind;
-use lifefs_huddle_captions::{Capture, HuddleId, Notice, ReaderState, WatchPaths, WatchSettings};
+use lifefs_huddle_captions::{
+    Capture, HuddleId, HuddleWindow, Notice, ReaderState, WatchPaths, WatchSettings,
+};
 use lifefs_outbox::Outbox;
 use tauri::{AppHandle, Manager as _};
 use tokio::sync::{mpsc, watch};
@@ -35,11 +37,27 @@ enum ReaderMessage {
     View(ReaderEvent),
     /// The outbox took lines; the reader stands here now.
     CursorMoved(Box<ReaderState>),
+    /// The huddle content showed in this window. Video records it.
+    WindowFound {
+        huddle_id: HuddleId,
+        window: HuddleWindow,
+    },
+}
+
+/// The window the watcher last confirmed as a huddle's.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HuddleWindowSeen {
+    Unseen,
+    Seen {
+        huddle_id: HuddleId,
+        window: HuddleWindow,
+    },
 }
 
 /// What the reader thread reads before each poll, and what the tray's Stop changes.
 pub struct HuddleControl {
     view: Mutex<ReaderView>,
+    window: Mutex<HuddleWindowSeen>,
     switches: Arc<SourceSwitches>,
     messages: mpsc::UnboundedSender<ReaderMessage>,
 }
@@ -52,6 +70,15 @@ impl HuddleControl {
                 session_id,
             }))
             .ok();
+    }
+
+    /// The window the watcher last confirmed as a huddle's. The capture driver checks that the
+    /// huddle id is the call it records before it starts video.
+    pub fn window_seen(&self) -> HuddleWindowSeen {
+        self.window
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     /// Whether capture is off because the channel secret file cannot be used.
@@ -135,6 +162,7 @@ pub fn start(
     let (messages, received) = mpsc::unbounded_channel();
     let control = Arc::new(HuddleControl {
         view: Mutex::new(ReaderView::Starting),
+        window: Mutex::new(HuddleWindowSeen::Unseen),
         switches,
         messages,
     });
@@ -282,7 +310,10 @@ fn reader_message(notice: Notice) -> Option<ReaderMessage> {
             );
             return None;
         }
-        Notice::HuddleWindowFound { .. } | Notice::CaptionsRead { .. } => return None,
+        Notice::HuddleWindowFound { huddle_id, window } => {
+            return Some(ReaderMessage::WindowFound { huddle_id, window });
+        }
+        Notice::CaptionsRead { .. } => return None,
     };
     Some(ReaderMessage::View(event))
 }
@@ -307,6 +338,10 @@ async fn follow_notices(
                     cursors.send_replace(HuddleCursor::Closed);
                 }
                 control.apply(event);
+            }
+            ReaderMessage::WindowFound { huddle_id, window } => {
+                *control.window.lock().unwrap_or_else(PoisonError::into_inner) =
+                    HuddleWindowSeen::Seen { huddle_id, window };
             }
         }
     }

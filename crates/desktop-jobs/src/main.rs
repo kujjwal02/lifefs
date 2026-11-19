@@ -8,8 +8,9 @@ use std::time::Duration;
 use clap::Parser;
 use jiff::Timestamp;
 use lifefs_desktop_jobs::{
-    ClaimedJob, DesktopJobError, DesktopJobEvent, DesktopJobQueue, JobFailure, LocalModel,
-    MediaArchive, deepgram_proxy, is_local_model_installed, load_local_model, run_call_job,
+    ClaimedJob, DesktopJobError, DesktopJobEvent, DesktopJobQueue, DriveGrantClient, JobFailure,
+    LocalModel, SpeakerModels, SpeakerStep, SpeakerStepSkip, deepgram_proxy,
+    is_local_model_installed, load_local_model, run_call_job,
 };
 use lifefs_outbox::Outbox;
 use lifefs_stt::{DeepgramProxy, FailureClass, SttError};
@@ -99,7 +100,9 @@ fn host(arguments: &Arguments) -> Result<(), DesktopJobError> {
     let queue = DesktopJobQueue::open(&arguments.queue)?;
     let outbox = Outbox::open(&arguments.outbox)?;
     let mut deepgram = deepgram_proxy(&arguments.server, &arguments.device_token_file)?;
+    let drive_grants = DriveGrantClient::new(&arguments.server, &arguments.device_token_file)?;
     let mut local_model = LocalModel::NotInstalled;
+    let mut speaker_models = SpeakerModels::new(arguments.models.clone());
     queue.requeue_interrupted()?;
     loop {
         let Some(job) = queue.claim_due(Timestamp::now())? else {
@@ -124,24 +127,37 @@ fn host(arguments: &Arguments) -> Result<(), DesktopJobError> {
                 failure: JobFailure::ModelNotInstalled,
             },
             LocalModel::Loaded(parakeet) => {
-                run_event(&job, parakeet, &mut deepgram, &outbox, arguments)
+                let stores = JobStores {
+                    queue: &queue,
+                    outbox: &outbox,
+                    drive_grants: &drive_grants,
+                };
+                let speaker_models = &mut speaker_models;
+                run_event(&job, parakeet, &mut deepgram, &stores, speaker_models, arguments)
             }
         };
         queue.apply(job.job_id, event)?;
     }
 }
 
+/// Where a job's steps write, and where the archive step asks for its Drive token.
+struct JobStores<'host> {
+    queue: &'host DesktopJobQueue,
+    outbox: &'host Outbox,
+    drive_grants: &'host DriveGrantClient,
+}
+
 fn run_event(
     job: &ClaimedJob,
     parakeet: &Parakeet,
     deepgram: &mut DeepgramProxy,
-    outbox: &Outbox,
+    stores: &JobStores<'_>,
+    speaker_models: &mut SpeakerModels,
     arguments: &Arguments,
 ) -> DesktopJobEvent {
-    // No Drive sign-in reaches this process yet, so the archive step is off.
-    let archive = MediaArchive::Off;
-    let models = arguments.models.as_path();
-    let first_run = run_call_job(job, parakeet, deepgram, outbox, models, &archive);
+    let (queue, outbox, drive_grants) = (stores.queue, stores.outbox, stores.drive_grants);
+    let first_run =
+        run_call_job(job, parakeet, deepgram, outbox, speaker_models, drive_grants, queue);
     let last_run = match first_run {
         // The device was paired again while the host ran: the token file holds a new token.
         // Saved replies answer the windows the first run did.
@@ -149,7 +165,15 @@ fn run_event(
             match deepgram_proxy(&arguments.server, &arguments.device_token_file) {
                 Ok(proxy_with_fresh_token) => {
                     *deepgram = proxy_with_fresh_token;
-                    run_call_job(job, parakeet, deepgram, outbox, models, &archive)
+                    run_call_job(
+                        job,
+                        parakeet,
+                        deepgram,
+                        outbox,
+                        speaker_models,
+                        drive_grants,
+                        queue,
+                    )
                 }
                 Err(error) => Err(error),
             }
@@ -159,10 +183,16 @@ fn run_event(
     finished_event(last_run)
 }
 
-fn finished_event(last_run: Result<(), DesktopJobError>) -> DesktopJobEvent {
+fn finished_event(last_run: Result<SpeakerStep, DesktopJobError>) -> DesktopJobEvent {
     match last_run {
-        Ok(()) => {
+        Ok(SpeakerStep::Diarized) => {
             tracing::info!("call media job done");
+            DesktopJobEvent::RunSucceeded
+        }
+        Ok(SpeakerStep::Skipped {
+            reason: SpeakerStepSkip::ModelsNotInstalled,
+        }) => {
+            tracing::info!("call media job done; diarise skipped, its models are not installed");
             DesktopJobEvent::RunSucceeded
         }
         Err(error) => {
@@ -215,6 +245,12 @@ fn failure_event(error: &DesktopJobError) -> DesktopJobEvent {
         ) => local,
         // Drive is a network service, and the upload starts where the last run stopped.
         DesktopJobError::Archive(_) => passing,
+        // The server is down or the device was paired again; the next run asks again.
+        DesktopJobError::DriveGrant { .. } => passing,
+        // Only the owner's Google sign-in clears it; `requeue_failed` then runs the archive.
+        DesktopJobError::DriveNeedsConsent { .. } => DesktopJobEvent::RunFailedForGood {
+            failure: JobFailure::Refused,
+        },
         DesktopJobError::CreateFolder { .. }
         | DesktopJobError::UnreadableState { .. }
         | DesktopJobError::FolderNotUtf8 { .. }

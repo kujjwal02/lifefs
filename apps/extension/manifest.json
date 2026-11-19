@@ -11,7 +11,10 @@
     "unlimitedStorage",
     "alarms",
     "scripting",
-    "notifications"
+    "notifications",
+    "tabCapture",
+    "offscreen",
+    "contextMenus"
   ],
   "host_permissions": ["https://meet.google.com/*"],
   "icons": {

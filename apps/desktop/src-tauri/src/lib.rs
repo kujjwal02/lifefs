@@ -15,6 +15,8 @@ mod log;
 // macOS alone hands the app a URL of a registered scheme (`RunEvent::Opened`).
 #[cfg(target_os = "macos")]
 mod media_links;
+mod media_protocol;
+mod media_purge;
 mod native_manifest;
 mod notifications;
 pub mod outbox_drain;
@@ -82,6 +84,7 @@ fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             commands::set_open_at_login,
             commands::open_settings,
             commands::open_inspector,
+            commands::open_main,
             commands::hide_tray,
             commands::quit,
             commands::open_note,
@@ -105,6 +108,7 @@ fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             windows::ShowSettingsPane,
             windows::FocusNote,
             windows::ShowInspectorJob,
+            windows::ShowMainView,
         ])
 }
 
@@ -140,7 +144,7 @@ pub fn run() -> anyhow::Result<()> {
         .unwrap_or_else(|_| set_aside_unreadable(&dirs.desktop_settings()));
     let server = server::ServerClient::from_environment()?;
     let bindings = bindings();
-    let app = tauri::Builder::default()
+    let app = media_protocol::register(tauri::Builder::default())
         // First, so a second launch hands over and exits before anything else starts.
         .plugin(tauri_plugin_single_instance::init(
             |app, arguments, _cwd| {
@@ -259,20 +263,26 @@ fn start_drainer(app: &tauri::AppHandle) {
     });
     let huddle = huddle::start(app, Arc::clone(&outbox), Arc::clone(&switches));
     capture::start(app, &dirs, Arc::clone(&outbox), switches, huddle);
+    let purger = app.clone();
+    tauri::async_runtime::spawn(media_purge::run(
+        dirs.call_media(),
+        Arc::clone(&outbox),
+        move || purger.state::<DesktopState>().server(),
+    ));
     let drainer = app.clone();
     tauri::async_runtime::spawn(outbox_drain::run(outbox, drain, move || {
         drainer.state::<DesktopState>().server()
     }));
 }
 
-/// Lets the tray, Settings and the inspector fetch from the configured server's origin only. The address comes
+/// Lets the tray, the main window, Settings and the inspector fetch from the configured server's origin only. The address comes
 /// from the environment at start, so a static capability file cannot name it.
 fn allow_server_http(app: &tauri::AppHandle, base_url: &url::Url) -> tauri::Result<()> {
     let server_urls =
         serde_json::json!({ "url": format!("{}/*", base_url.origin().ascii_serialization()) });
     app.add_capability(
         tauri::ipc::CapabilityBuilder::new("server-http")
-            .windows(["tray", "settings", "inspector"])
+            .windows(["tray", "settings", "inspector", "main"])
             .permission_scoped(
                 "http:default",
                 vec![server_urls],
@@ -319,6 +329,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         install_manifest();
     }
     route_notification_clicks(&handle);
+    notifications::reminders::start(&handle);
     tauri::async_runtime::spawn(server_watch::run(handle.clone()));
     start_drainer(&handle);
     jobs::start(&handle);

@@ -96,6 +96,7 @@ pub struct TrayMenu {
 
 mod item {
     pub const PAUSE: &str = "pause";
+    pub const MAIN: &str = "main";
     pub const SETTINGS: &str = "settings";
     pub const INSPECTOR: &str = "inspector";
     pub const INSTALL_UPDATE: &str = "install-update";
@@ -109,6 +110,7 @@ mod item {
 /// When macOS refuses the status item or the icon bytes do not decode.
 pub fn install(app: &AppHandle) -> tauri::Result<()> {
     let pause = MenuItem::with_id(app, item::PAUSE, "Pause all sources", true, None::<&str>)?;
+    let main = MenuItem::with_id(app, item::MAIN, "Open lifefs", true, Some("Cmd+O"))?;
     let settings = MenuItem::with_id(app, item::SETTINGS, "Settings…", true, Some("Cmd+,"))?;
     let inspector = MenuItem::with_id(app, item::INSPECTOR, "Inspector", true, Some("Alt+Cmd+I"))?;
     let install_update = MenuItem::with_id(
@@ -124,6 +126,7 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
         &[
             &pause,
             &PredefinedMenuItem::separator(app)?,
+            &main,
             &settings,
             &inspector,
             &PredefinedMenuItem::separator(app)?,
@@ -224,6 +227,7 @@ fn on_menu_event(app: &AppHandle, event: MenuEvent) {
             let app = app.clone();
             tauri::async_runtime::spawn(async move { toggle_pause(&app).await });
         }
+        item::MAIN => windows::open_main(app, windows::MainTarget::Today),
         item::SETTINGS => windows::open_settings(app, SettingsPane::General),
         item::INSPECTOR => windows::open_inspector(app, None),
         item::INSTALL_UPDATE => updater::install_from_menu(app),

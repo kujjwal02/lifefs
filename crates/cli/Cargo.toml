@@ -17,22 +17,26 @@ clap = { workspace = true }
 directories = { workspace = true }
 jiff = { workspace = true }
 lifefs-agents = { path = "../agents" }
+lifefs-backup = { path = "../backup" }
 lifefs-core = { path = "../core" }
 lifefs-extraction = { path = "../pipelines/extraction" }
 lifefs-import-mc = { path = "../import-mc" }
 lifefs-meetings = { path = "../pipelines/meetings" }
+lifefs-projector = { path = "../projector" }
 lifefs-settings = { path = "../settings" }
 lifefs-source-google-calendar = { path = "../sources/google-calendar" }
 lifefs-source-sdk = { path = "../source-sdk" }
 lifefs-store = { path = "../store" }
 lifefs-store-import-mc = { path = "../store-import-mc" }
 open = "5.3"
+reqwest = { workspace = true }
 serde_json = { workspace = true }
 telemetry = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
 url = { workspace = true }
+uuid = { workspace = true }
 
 [lints]
 workspace = true
