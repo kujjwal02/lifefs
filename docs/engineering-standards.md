@@ -26,8 +26,9 @@ One source of truth per contract, and generated types on every other side.
 
 `just check` regenerates `openapi.json`, the API client and the extension types into
 `.scratch/check-gen/` and fails when `diff` shows a difference from the files as the git
-index holds them (`scripts/diff-index.sh`), so stage a regenerated file before `just check`. It
-never rewrites tracked files. `just openapi` and `just extension-types` write them in place.
+index holds them (`scripts/diff-index.sh`), so stage a regenerated file before `just check`. On
+the VM, `scripts/vm.sh` stages the whole working tree first, so the diff there compares the working
+tree you synced. It never rewrites tracked files. `just openapi` and `just extension-types` write them in place.
 
 Rust rules:
 
