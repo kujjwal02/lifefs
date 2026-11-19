@@ -6,29 +6,24 @@
 
 use std::ptr::NonNull;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
-use cidre::core_audio::aggregate_device_keys as agg_keys;
 use cidre::{cat, cf, core_audio as ca, ns, os};
 
-use crate::mac::hal::hal_devices;
 use crate::mac::os_error;
 use crate::ring::{MonoPusher, stem_ring};
 use crate::{CaptureError, StemFormat, StemReader};
 
-pub(crate) const AGGREGATE_DEVICE_NAME: &str = "lifefs tap";
+mod aggregate;
+mod io_proc;
+mod watch;
 
-/// UIDs are global: the HAL refuses a second aggregate with a UID in use, even when the holder is
-/// a private aggregate in another process that this one cannot list. A fixed UID lets stale
-/// cleanup find a leftover we can see by its UID. The fallback UID covers one we cannot see.
-const AGGREGATE_UIDS: [&str; 2] = [
-    "com.ujjwalkumar.meetingcapture.tap",
-    "com.ujjwalkumar.meetingcapture.tap.fallback",
-];
-
-/// Aggregates of ours this process holds. Stale cleanup waits until none are live, so it never
-/// destroys a running source's device.
-static LIVE_AGGREGATES: AtomicUsize = AtomicUsize::new(0);
+pub(crate) use aggregate::AGGREGATE_DEVICE_NAME;
+#[cfg(debug_assertions)]
+pub use aggregate::probe_device_list_listener;
+use aggregate::{AGGREGATE_UIDS, LIVE_AGGREGATES, create_aggregate, destroy_stale_aggregates};
+use io_proc::io_proc;
+use watch::{alive_address, whole_hz};
 
 /// Keeps the tap running. Teardown runs in a fixed order: stop the device, destroy the IO proc,
 /// let the caller drain, remove the listeners, destroy the aggregate, then the tap.
@@ -267,86 +262,6 @@ impl RemoteSource {
             drop(unsafe { Box::from_raw(callback.as_ptr()) });
         }
     }
-
-    fn listen_for_format_changes(&mut self, tap: ca::Obj) {
-        let watch = Arc::into_raw(Arc::clone(&self.watch)).cast_mut();
-        match tap.add_prop_listener(&format_address(), tap_format_changed, watch) {
-            Ok(()) => self.is_listening = true,
-            Err(error) => {
-                tracing::warn!(
-                    coreaudio.os_status = error.0.get(),
-                    "tap.format_listener_failed"
-                );
-                // SAFETY: the pointer came from `Arc::into_raw` above, and the listener that
-                // would have used it was never registered.
-                drop(unsafe { Arc::from_raw(watch) });
-                return;
-            }
-        }
-        // The format may have changed between the first read and the registration.
-        match tap.prop::<cat::AudioStreamBasicDesc>(&format_address()) {
-            Ok(asbd) => self
-                .watch
-                .sample_rate_hz
-                .store(whole_hz(asbd.sample_rate), Ordering::Relaxed),
-            Err(error) => tracing::warn!(
-                coreaudio.os_status = error.0.get(),
-                "tap.format_read_failed"
-            ),
-        }
-    }
-
-    fn stop_listening(&mut self) {
-        let Some(tap) = self.tap else {
-            return;
-        };
-        if !std::mem::take(&mut self.is_listening) {
-            return;
-        }
-        let watch = Arc::as_ptr(&self.watch).cast_mut();
-        if let Err(error) = tap.remove_prop_listener(&format_address(), tap_format_changed, watch) {
-            tracing::warn!(
-                coreaudio.os_status = error.0.get(),
-                "tap.format_listener_remove_failed"
-            );
-        }
-    }
-
-    /// Hears the aggregate die: coreaudiod restarted, or the HAL dropped it.
-    fn watch_aggregate(&mut self, aggregate: ca::Device) {
-        let watch = Arc::into_raw(Arc::clone(&self.watch)).cast_mut();
-        match aggregate.add_prop_listener(&alive_address(), aggregate_alive_changed, watch) {
-            Ok(()) => self.is_watching_aggregate = true,
-            Err(error) => {
-                tracing::warn!(
-                    coreaudio.os_status = error.0.get(),
-                    "tap.alive_listener_failed"
-                );
-                // SAFETY: the pointer came from `Arc::into_raw` above, and the listener that
-                // would have used it was never registered.
-                drop(unsafe { Arc::from_raw(watch) });
-            }
-        }
-    }
-
-    fn stop_watching_aggregate(&mut self) {
-        let Some(aggregate) = self.aggregate else {
-            return;
-        };
-        if !std::mem::take(&mut self.is_watching_aggregate) {
-            return;
-        }
-        let watch = Arc::as_ptr(&self.watch).cast_mut();
-        if let Err(error) =
-            aggregate.remove_prop_listener(&alive_address(), aggregate_alive_changed, watch)
-        {
-            // A dead aggregate refuses this too; the listener died with it.
-            tracing::info!(
-                coreaudio.os_status = error.0.get(),
-                "tap.alive_listener_remove_failed"
-            );
-        }
-    }
 }
 
 impl Drop for RemoteSource {
@@ -401,222 +316,6 @@ fn destroy_tap(tap: ca::Obj) {
     }
 }
 
-fn format_address() -> ca::PropAddr {
-    ca::PropSelector::TAP_FORMAT.global_addr()
-}
-
-fn alive_address() -> ca::PropAddr {
-    ca::PropSelector::DEVICE_IS_ALIVE.global_addr()
-}
-
-extern "C-unwind" fn tap_format_changed(
-    tap: ca::Obj,
-    _address_count: u32,
-    _addresses: *const ca::PropAddr,
-    watch: *mut TapWatch,
-) -> os::Status {
-    // SAFETY: the listener owns a reference to the watch that is never released, so the watch
-    // outlives every call.
-    let Some(watch) = (unsafe { watch.as_ref() }) else {
-        return os::Status::NO_ERR;
-    };
-    match tap.prop::<cat::AudioStreamBasicDesc>(&format_address()) {
-        Ok(asbd) => {
-            let sample_rate_hz = whole_hz(asbd.sample_rate);
-            let previous_hz = watch.sample_rate_hz.swap(sample_rate_hz, Ordering::Relaxed);
-            if previous_hz != sample_rate_hz {
-                watch.format_changes.fetch_add(1, Ordering::Relaxed);
-            }
-            tracing::info!(
-                audio.sample_rate_hz = sample_rate_hz,
-                audio.previous_sample_rate_hz = previous_hz,
-                "tap.format_changed"
-            );
-        }
-        Err(error) => tracing::warn!(
-            coreaudio.os_status = error.0.get(),
-            "tap.format_read_failed"
-        ),
-    }
-    os::Status::NO_ERR
-}
-
-extern "C-unwind" fn aggregate_alive_changed(
-    aggregate: ca::Obj,
-    _address_count: u32,
-    _addresses: *const ca::PropAddr,
-    watch: *mut TapWatch,
-) -> os::Status {
-    // SAFETY: the listener owns a reference to the watch that is never released.
-    let Some(watch) = (unsafe { watch.as_ref() }) else {
-        return os::Status::NO_ERR;
-    };
-    // An aggregate the HAL already removed refuses the read, which means the same.
-    let is_alive = aggregate
-        .prop::<u32>(&alive_address())
-        .is_ok_and(|alive| alive != 0);
-    if !is_alive {
-        watch.is_aggregate_dead.store(true, Ordering::Relaxed);
-    }
-    tracing::info!(device.is_alive = is_alive, "tap.aggregate_alive_changed");
-    os::Status::NO_ERR
-}
-
-#[expect(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "Core Audio rates are whole numbers well inside u32"
-)]
-fn whole_hz(sample_rate: f64) -> u32 {
-    sample_rate as u32
-}
-
-/// Destroys every aggregate this process can see under our UIDs or our name, unless one of ours
-/// is live. It finds public leftovers from any process and private ones from this process whose
-/// destroy failed. The HAL frees a private aggregate when its process exits, kill -9 included.
-fn destroy_stale_aggregates() {
-    let live = LIVE_AGGREGATES.load(Ordering::Acquire);
-    if live > 0 {
-        tracing::info!(tap.live_aggregates = live, "tap.stale_cleanup_skipped");
-        return;
-    }
-    let mut stale = Vec::new();
-    for uid in AGGREGATE_UIDS {
-        match ca::Device::with_uid(&cf::String::from_str(uid)) {
-            Ok(device) if !device.is_unknown() => stale.push(device.0.0),
-            Ok(_) => {}
-            Err(error) => {
-                tracing::warn!(coreaudio.os_status = error.0.get(), "tap.uid_lookup_failed");
-            }
-        }
-    }
-    match hal_devices() {
-        Ok(devices) => stale.extend(
-            devices
-                .into_iter()
-                .filter(|device| {
-                    device
-                        .uid
-                        .as_deref()
-                        .is_some_and(|uid| AGGREGATE_UIDS.contains(&uid))
-                        || device.name.as_deref() == Some(AGGREGATE_DEVICE_NAME)
-                })
-                .map(|device| device.id),
-        ),
-        Err(error) => tracing::warn!(exception.message = %error, "tap.device_list_failed"),
-    }
-    stale.sort_unstable();
-    stale.dedup();
-
-    let mut destroyed = 0_usize;
-    for &device_id in &stale {
-        // SAFETY: the call takes a plain object ID and frees no memory of ours. No source of ours
-        // is live, so the aggregate is not in use by this process.
-        let status = unsafe { AudioHardwareDestroyAggregateDevice(ca::Device(ca::Obj(device_id))) };
-        if status.is_ok() {
-            destroyed += 1;
-        } else {
-            tracing::warn!(
-                coreaudio.os_status = status.0,
-                device.id = device_id,
-                "tap.stale_aggregate_destroy_failed"
-            );
-        }
-    }
-    tracing::info!(
-        tap.stale_found = stale.len(),
-        tap.stale_destroyed = destroyed,
-        "tap.stale_aggregates"
-    );
-}
-
-/// Creates an empty private aggregate and destroys it 300 ms later, so this process's
-/// device-list listener fires twice. It touches no device the user has. For debug builds'
-/// injected events.
-#[cfg(debug_assertions)]
-pub fn probe_device_list_listener() {
-    const PROBE_UID: &str = "com.ujjwalkumar.meetingcapture.probe";
-    let uid = cf::String::from_str(PROBE_UID);
-    let name = cf::String::from_str("lifefs probe");
-    let desc = cf::DictionaryOf::with_keys_values(
-        &[agg_keys::is_private(), agg_keys::name(), agg_keys::uid()],
-        &[
-            cf::Boolean::value_true().as_type_ref(),
-            name.as_ref(),
-            uid.as_ref(),
-        ],
-    );
-    let device = match ca::AggregateDevice::with_desc(&desc) {
-        Ok(device) => into_device_id(device),
-        Err(error) => {
-            tracing::warn!(
-                coreaudio.os_status = error.0.get(),
-                "tap.probe_create_failed"
-            );
-            return;
-        }
-    };
-    tracing::info!(device.id = device.0.0, "tap.probe_created");
-    std::thread::sleep(std::time::Duration::from_millis(300));
-    // SAFETY: the call takes a plain object ID this function created and nothing else uses.
-    let status = unsafe { AudioHardwareDestroyAggregateDevice(device) };
-    tracing::info!(coreaudio.os_status = status.0, "tap.probe_destroyed");
-}
-
-/// Creates the aggregate under the fixed UID, or under the fallback UID if the first create
-/// fails.
-fn create_aggregate(tap_uid: &cf::String) -> Result<(ca::Device, &'static str), CaptureError> {
-    let [fixed_uid, fallback_uid] = AGGREGATE_UIDS;
-    match ca::AggregateDevice::with_desc(&aggregate_desc(tap_uid, fixed_uid)) {
-        Ok(device) => Ok((into_device_id(device), fixed_uid)),
-        Err(error) => {
-            tracing::warn!(
-                coreaudio.os_status = error.0.get(),
-                device.uid = fixed_uid,
-                "tap.aggregate_create_failed"
-            );
-            let device = ca::AggregateDevice::with_desc(&aggregate_desc(tap_uid, fallback_uid))
-                .map_err(|error| os_error("AudioHardwareCreateAggregateDevice", error.0.get()))?;
-            Ok((into_device_id(device), fallback_uid))
-        }
-    }
-}
-
-/// Takes the aggregate's ID out of cidre's owner, so `RemoteSource` decides when to destroy it.
-fn into_device_id(aggregate: ca::AggregateDevice) -> ca::Device {
-    let device = *aggregate;
-    // The owner holds only the ID, so forgetting it leaks nothing.
-    std::mem::forget(aggregate);
-    device
-}
-
-fn aggregate_desc(
-    tap_uid: &cf::String,
-    device_uid: &str,
-) -> cidre::arc::R<cf::DictionaryOf<cf::String, cf::Type>> {
-    let sub_tap =
-        cf::DictionaryOf::with_keys_values(&[ca::sub_device_keys::uid()], &[tap_uid.as_type_ref()]);
-    let device_uid = cf::String::from_str(device_uid);
-    let device_name = cf::String::from_str(AGGREGATE_DEVICE_NAME);
-    let tap_list = cf::ArrayOf::from_slice(&[sub_tap.as_ref()]);
-    cf::DictionaryOf::with_keys_values(
-        &[
-            agg_keys::is_private(),
-            agg_keys::tap_auto_start(),
-            agg_keys::name(),
-            agg_keys::uid(),
-            agg_keys::tap_list(),
-        ],
-        &[
-            cf::Boolean::value_true().as_type_ref(),
-            cf::Boolean::value_false(),
-            device_name.as_ref(),
-            device_uid.as_ref(),
-            &tap_list,
-        ],
-    )
-}
-
 fn check_format(asbd: &cat::AudioStreamBasicDesc) -> Result<(), CaptureError> {
     let is_float = asbd.format_flags.0 & cat::AudioFormatFlags::IS_FLOAT.0 != 0;
     if asbd.format == cat::AudioFormat::LINEAR_PCM && is_float && asbd.bits_per_channel == 32 {
@@ -626,44 +325,6 @@ fn check_format(asbd: &cat::AudioStreamBasicDesc) -> Result<(), CaptureError> {
         bits_per_channel: asbd.bits_per_channel,
         sample_kind: if is_float { "float" } else { "integer" },
     })
-}
-
-extern "C" fn io_proc(
-    _device: ca::Device,
-    _now: &cat::AudioTimeStamp,
-    input_data: &cat::AudioBufList<1>,
-    input_time: &cat::AudioTimeStamp,
-    _output_data: &mut cat::AudioBufList<1>,
-    _output_time: &cat::AudioTimeStamp,
-    callback: Option<&mut TapCallback>,
-) -> os::Status {
-    let Some(callback) = callback else {
-        return os::Status::NO_ERR;
-    };
-    if input_data.number_buffers == 0 {
-        return os::Status::NO_ERR;
-    }
-    let buffer = &input_data.buffers[0];
-    #[expect(
-        clippy::cast_ptr_alignment,
-        reason = "the alignment is checked on the next line"
-    )]
-    let first_sample = buffer.data.cast::<f32>();
-    if first_sample.is_null() || !first_sample.is_aligned() {
-        return os::Status::NO_ERR;
-    }
-    let sample_count = buffer.data_bytes_size as usize / size_of::<f32>();
-    // SAFETY: Core Audio owns the buffer for the length of this call. The pointer is non-null and
-    // aligned, and the length comes from the buffer's own byte count. `check_format` confirmed
-    // 32-bit float samples before the device started.
-    let samples = unsafe { std::slice::from_raw_parts(first_sample, sample_count) };
-    let has_host_time = input_time.flags.0 & cat::AudioTimeStampFlags::HOST_TIME_VALID.0 != 0;
-    let host_time_ns = has_host_time.then(|| ca::host_time_to_nanos(input_time.host_time));
-    let sample_rate_hz = callback.watch.sample_rate_hz.load(Ordering::Relaxed);
-    callback
-        .pusher
-        .push_buffer(samples, host_time_ns, sample_rate_hz);
-    os::Status::NO_ERR
 }
 
 #[link(name = "CoreAudio", kind = "framework")]
