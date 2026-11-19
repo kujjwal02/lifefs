@@ -56,11 +56,11 @@ function onEvent(
     return;
   }
   if (known?.phase === "ended") {
-    outcome.effects.push(
-      { kind: "fault", fault: "event_after_end", sessionId, seq: message.n },
-      stored,
-      { kind: "session_ended", tabId, sessionId },
-    );
+    // Kept events of a session the worker already ended (a reload after the resume window) are
+    // sent as late lines. The server rejoins them to the call or files them.
+    outcome.book = withSession(outcome.book, sessionId, { ...known, lastSeq: message.n });
+    queueEvent(outcome, sessionId, message.n, message.event);
+    outcome.effects.push(stored, { kind: "session_ended", tabId, sessionId });
     return;
   }
   const expectedSeq = (known?.lastSeq ?? 0) + 1;
