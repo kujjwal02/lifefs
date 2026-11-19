@@ -40,8 +40,22 @@ writeFileSync(
 const certFile = join(runDir, "fake-meet-cert.pem");
 const keyFile = join(runDir, "fake-meet-key.pem");
 const minted = spawnSync(
-  ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=meet.google.com",
-   "-keyout", keyFile, "-out", certFile],
+  [
+    "openssl",
+    "req",
+    "-x509",
+    "-newkey",
+    "rsa:2048",
+    "-nodes",
+    "-days",
+    "1",
+    "-subj",
+    "/CN=meet.google.com",
+    "-keyout",
+    keyFile,
+    "-out",
+    certFile,
+  ],
   { stdout: "ignore", stderr: "ignore" },
 );
 if (!minted.success) throw new Error("openssl could not make the fake page certificate");
@@ -76,7 +90,11 @@ const chrome = nodeSpawn(
 const toChrome = chrome.stdio[3] as Writable;
 const fromChrome = chrome.stdio[4] as Readable;
 
-async function until<T>(what: string, limitMs: number, probe: () => Promise<T | undefined>): Promise<T> {
+async function until<T>(
+  what: string,
+  limitMs: number,
+  probe: () => Promise<T | undefined>,
+): Promise<T> {
   const deadline = Date.now() + limitMs;
   for (;;) {
     const found = await probe();
@@ -86,9 +104,19 @@ async function until<T>(what: string, limitMs: number, probe: () => Promise<T | 
   }
 }
 
-type Message = { id?: number; method?: string; params?: any; result?: any; error?: any; sessionId?: string };
+type Message = {
+  id?: number;
+  method?: string;
+  params?: any;
+  result?: any;
+  error?: any;
+  sessionId?: string;
+};
 let nextId = 1;
-const waiting = new Map<number, { resolve: (value: any) => void; reject: (error: Error) => void }>();
+const waiting = new Map<
+  number,
+  { resolve: (value: any) => void; reject: (error: Error) => void }
+>();
 let pending = "";
 /** Per CDP session, the waiter for its page's DOMContentLoaded. */
 const domReady = new Map<string, () => void>();
@@ -127,30 +155,40 @@ const loaded = await send("Extensions.loadUnpacked", { path: extensionDist });
 if (loaded.id !== EXTENSION_ID) throw new Error(`the extension loaded as ${loaded.id}`);
 
 async function evaluate(sessionId: string, expression: string, isPromise = false): Promise<any> {
-  const answer = await send("Runtime.evaluate", { expression, awaitPromise: isPromise, returnByValue: true }, sessionId);
+  const answer = await send(
+    "Runtime.evaluate",
+    { expression, awaitPromise: isPromise, returnByValue: true },
+    sessionId,
+  );
   if (answer.exceptionDetails) throw new Error("evaluate threw");
   return answer.result.value;
 }
-
 
 /** Tab name to its target and CDP session. */
 const tabs = new Map<string, { targetId: string; sessionId: string }>();
 
 async function open(tab: string, code: string) {
   // A worker that has not started yet holds no sessions.
-  const known = new Set((await book().catch(() => ({ sessions: [] }))).sessions.map((session: { session_id: string }) => session.session_id));
+  const known = new Set(
+    (await book().catch(() => ({ sessions: [] }))).sessions.map(
+      (session: { session_id: string }) => session.session_id,
+    ),
+  );
   const { targetId } = await send("Target.createTarget", { url: "about:blank" });
   const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
   tabs.set(tab, { targetId, sessionId });
   // Page.navigate answers only once the page loads, and the fake page never stops loading
   // while the extension holds it. An evaluate sent before the Meet document commits waits on
   // the blank one and holds the session's later evaluates, so polling starts after 3 s.
-  void send("Page.navigate", { url: `https://meet.google.com/${code}` }, sessionId).catch(() => undefined);
+  void send("Page.navigate", { url: `https://meet.google.com/${code}` }, sessionId).catch(
+    () => undefined,
+  );
   await Bun.sleep(3_000);
   // An evaluate in a tab that has not committed the Meet document can hang for good, so the
   // join is read from the worker: the tab's content script has opened a new session.
   await until("the tab to open a session in the worker", CALL_LIMIT_MS, async () => {
-    const sessions: { session_id: string }[] = (await book().catch(() => ({ sessions: [] }))).sessions;
+    const sessions: { session_id: string }[] = (await book().catch(() => ({ sessions: [] })))
+      .sessions;
     const fresh = sessions.find((session) => !known.has(session.session_id));
     return fresh ? true : undefined;
   });
@@ -166,10 +204,14 @@ function tabOf(tab: string) {
 async function worker(): Promise<string> {
   const { targetInfos } = await send("Target.getTargets");
   const target = targetInfos.find(
-    (info: any) => info.type === "service_worker" && info.url.startsWith(`chrome-extension://${EXTENSION_ID}/`),
+    (info: any) =>
+      info.type === "service_worker" && info.url.startsWith(`chrome-extension://${EXTENSION_ID}/`),
   );
   if (!target) throw new Error("the extension's service worker is not running");
-  const { sessionId } = await send("Target.attachToTarget", { targetId: target.targetId, flatten: true });
+  const { sessionId } = await send("Target.attachToTarget", {
+    targetId: target.targetId,
+    flatten: true,
+  });
   return sessionId;
 }
 
@@ -197,7 +239,11 @@ async function book() {
 async function tabSession(tab: string) {
   return until("the tab's session", CALL_LIMIT_MS, async () => {
     const answer = await Promise.race([
-      send("Runtime.evaluate", { expression: `sessionStorage.getItem("lifefs-meet-session")`, returnByValue: true }, tabOf(tab).sessionId).catch(() => null),
+      send(
+        "Runtime.evaluate",
+        { expression: `sessionStorage.getItem("lifefs-meet-session")`, returnByValue: true },
+        tabOf(tab).sessionId,
+      ).catch(() => null),
       Bun.sleep(2_000).then(() => null),
     ]);
     const stored = answer?.result?.value;
@@ -210,7 +256,8 @@ async function tabSession(tab: string) {
 const commands: Record<string, (args: any) => Promise<unknown>> = {
   open: ({ tab, code }) => open(tab, code),
   session: ({ tab }) => tabSession(tab),
-  leave: ({ tab }) => evaluate(tabOf(tab).sessionId, `document.getElementById("leave").click(), "pressed"`),
+  leave: ({ tab }) =>
+    evaluate(tabOf(tab).sessionId, `document.getElementById("leave").click(), "pressed"`),
   reload: ({ tab }) => send("Page.reload", {}, tabOf(tab).sessionId),
   crash: ({ tab }) => send("Page.crash", {}, tabOf(tab).sessionId).catch(() => "crashed"),
   close: async ({ tab }) => {
