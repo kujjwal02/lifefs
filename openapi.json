@@ -2218,7 +2218,7 @@
           "too_short",
           "summary_failed",
           "note_failed",
-          "note_cancelled"
+          "cancelled"
         ]
       },
       "NotesFolderChange": {
@@ -2295,7 +2295,7 @@
           "failed_job_id": {
             "type": ["integer", "null"],
             "format": "int64",
-            "description": "The job the tray's Retry sends to `POST /jobs/{id}/retry`, when the note state is\n`summary_failed`, `note_failed` or `note_cancelled`."
+            "description": "The job the tray's Retry sends to `POST /jobs/{id}/retry`, when the note state is\n`summary_failed`, `note_failed` or `cancelled`."
           },
           "meeting_id": {
             "type": ["string", "null"],

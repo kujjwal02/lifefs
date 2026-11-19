@@ -599,7 +599,7 @@ export interface components {
          * @description How far a call's note got: open, or one of the tray's six note states.
          * @enum {string}
          */
-        NoteState: "call_open" | "writing_note" | "note_ready" | "too_short" | "summary_failed" | "note_failed" | "note_cancelled";
+        NoteState: "call_open" | "writing_note" | "note_ready" | "too_short" | "summary_failed" | "note_failed" | "cancelled";
         NotesFolderChange: {
             /** @description An absolute path on the server. */
             folder: string;
@@ -640,7 +640,7 @@ export interface components {
             /**
              * Format: int64
              * @description The job the tray's Retry sends to `POST /jobs/{id}/retry`, when the note state is
-             *     `summary_failed`, `note_failed` or `note_cancelled`.
+             *     `summary_failed`, `note_failed` or `cancelled`.
              */
             failed_job_id?: number | null;
             /**
