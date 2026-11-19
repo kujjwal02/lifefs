@@ -137,15 +137,12 @@ async fn finish_note(live: &Live, meeting: MeetingId, llm: Llm) -> anyhow::Resul
         "b4: note state {}; note files {note_files}",
         note_state.join(" ")
     ));
-    match llm {
-        Llm::ClaudeCode => live.check(
-            "b4: all four succeeded, one note file",
-            jobs.iter().all(|job| job.contains(" succeeded ")) && note_files == 1,
-        ),
-        Llm::Unset => say(
-            "b4: no model set, so extract fails as unconfigured; pass --llm claude-code for the note",
-        ),
-    }
+    live.check(
+        "b4: all four succeeded, one note file",
+        jobs.iter().all(|job| job.contains(" succeeded ")) && note_files == 1,
+    );
+    // Without a model the extract records no summary, so the note state is `summary_failed`;
+    // `--llm claude-code` makes one real model call and gives `note_ready`.
     Ok(())
 }
 

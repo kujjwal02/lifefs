@@ -2,7 +2,7 @@
 //! database. It stops at the first failed step with the reason, and drops every database it made
 //! whatever happened, including Ctrl-C and SIGTERM from `timeout`.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use anyhow::{Context as _, bail};
 use jiff::Timestamp;
@@ -194,33 +194,25 @@ async fn stop_signal() -> anyhow::Result<&'static str> {
     })
 }
 
-/// Reads a steps file: one scenario per line, as on the `run` command line. `#` starts a
-/// comment.
+/// Parses step lines, one scenario each, as on the `run` command line.
 ///
 /// # Errors
-/// The file could not be read, or a line is not a scenario. The error names the line.
-pub fn read_steps(path: &Path) -> anyhow::Result<Vec<Scenario>> {
+/// A line is not a scenario. The error names the line and the valid scenarios.
+pub fn parse_steps(lines: &[String]) -> anyhow::Result<Vec<Scenario>> {
     #[derive(clap::Parser)]
     #[command(no_binary_name = true)]
     struct StepLine {
         #[command(subcommand)]
         scenario: Scenario,
     }
-    let text =
-        std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
     let mut steps = Vec::new();
-    for (number, line) in (1_usize..).zip(text.lines()) {
-        let line = line.split('#').next().unwrap_or_default().trim();
-        if line.is_empty() {
-            continue;
-        }
-        let parsed = <StepLine as clap::Parser>::try_parse_from(line.split_whitespace()).map_err(
-            |error| anyhow::anyhow!("{} line {number}: {}", path.display(), error.render()),
-        )?;
+    for (number, line) in (1_usize..).zip(lines) {
+        let parsed = <StepLine as clap::Parser>::try_parse_from(line.split_whitespace())
+            .map_err(|error| anyhow::anyhow!("step {number} `{line}`: {}", error.render()))?;
         steps.push(parsed.scenario);
     }
     if steps.is_empty() {
-        bail!("{} lists no steps", path.display());
+        bail!("the batch lists no steps");
     }
     Ok(steps)
 }
