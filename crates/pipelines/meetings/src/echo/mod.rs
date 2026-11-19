@@ -22,9 +22,9 @@ use tokio::time::Instant;
 use crate::extract;
 use crate::windows::{LineOrigin, Merged};
 
-/// The whole pass over every chunk, as in mrec. Chunks run side by side, so a one-hour call
-/// ends well inside the transcribe step's lease.
-const ECHO_DEADLINE: Duration = Duration::from_mins(20);
+/// The whole pass over every chunk. Inside the 15 min lease cap (`MAX_RUN_TIME`), so the step
+/// never outlives its lease; chunks run side by side, so a one-hour call ends well inside it.
+const ECHO_DEADLINE: Duration = Duration::from_mins(12);
 
 /// Which stem a judged line came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
