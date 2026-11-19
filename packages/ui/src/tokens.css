@@ -14,6 +14,7 @@
   --color-subtle: var(--subtle);
   --color-ink: var(--ink);
   --color-muted: var(--muted);
+  --color-muted-strong: var(--muted-strong);
   --color-line: var(--line);
   --color-control: var(--control-line);
   --color-tint: var(--tint);
@@ -82,6 +83,8 @@
   --subtle: light-dark(#ececee, #26262a);
   --ink: light-dark(#1b1b1f, #ececef);
   --muted: light-dark(#63636c, #a1a1aa);
+  /* Muted text on a tint-strong badge over a tinted row. Plain muted reaches 4.07 there. */
+  --muted-strong: color-mix(in oklab, var(--ink) 30%, var(--muted));
   --line: light-dark(#e2e2e5, #2e2e33);
   /* Control borders keep 3:1 against the surface so fields stay findable. */
   --control-line: light-dark(#8b8b94, #6c6c75);

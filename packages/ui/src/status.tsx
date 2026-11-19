@@ -24,7 +24,7 @@ const glyphProps = { size: 12, stroke: 2.25, "aria-hidden": true } as const;
 function toneStyle(tone: BadgeTone): { readonly className: string; readonly glyph: ReactNode } {
   switch (tone) {
     case "neutral":
-      return { className: "bg-tint-strong text-muted", glyph: null };
+      return { className: "bg-tint-strong text-muted-strong", glyph: null };
     case "info":
       return { className: "bg-accent-soft text-accent", glyph: <IconInfoCircle {...glyphProps} /> };
     case "success":
