@@ -133,7 +133,7 @@ pub enum RecordedEvent {
     Unconfirmed,
 }
 
-/// The call being recorded now, if any.
+/// One call being recorded now. `Idle` is no call: an empty list means the same.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LiveRecording {
     Idle,
@@ -160,6 +160,7 @@ impl ClosedSet for RecordingState {
 }
 
 impl RecordingState {
+    /// What one live call means for the event `event_id`.
     #[must_use]
     pub fn for_event(event_id: &str, recording: &LiveRecording) -> Self {
         let is_this_event = |recorded: &RecordedEvent| match recorded {
@@ -172,6 +173,27 @@ impl RecordingState {
             LiveRecording::Recording(_) => Self::ActiveUnconfirmed,
             LiveRecording::Paused(recorded) if is_this_event(recorded) => Self::PausedMatching,
             LiveRecording::Paused(_) => Self::PausedUnconfirmed,
+        }
+    }
+
+    /// What every live call together means for the event: the state that says most about it.
+    /// Two Meet tabs can be live at once, and one recording of the event is enough.
+    #[must_use]
+    pub fn across(event_id: &str, recordings: &[LiveRecording]) -> Self {
+        recordings
+            .iter()
+            .map(|recording| Self::for_event(event_id, recording))
+            .max_by_key(|state| state.certainty())
+            .unwrap_or(Self::Idle)
+    }
+
+    const fn certainty(self) -> u8 {
+        match self {
+            Self::Idle => 0,
+            Self::PausedUnconfirmed => 1,
+            Self::ActiveUnconfirmed => 2,
+            Self::PausedMatching => 3,
+            Self::Matching => 4,
         }
     }
 }
@@ -205,7 +227,7 @@ pub struct DueReminder {
 pub fn due(
     now: Timestamp,
     events: &[CalendarOccurrence],
-    recording: &LiveRecording,
+    recordings: &[LiveRecording],
     deliveries: &[StoredDelivery],
 ) -> Vec<DueReminder> {
     let mut reminders: Vec<DueReminder> = Vec::new();
@@ -226,7 +248,7 @@ pub fn due(
         if is_listed || !is_claimable(now, &occurrence_key, stage, deliveries) {
             continue;
         }
-        let recording_state = RecordingState::for_event(&event.event_id, recording);
+        let recording_state = RecordingState::across(&event.event_id, recordings);
         let Some(wording) = wording(&event.title, stage, recording_state) else {
             continue;
         };

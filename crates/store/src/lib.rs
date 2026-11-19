@@ -21,6 +21,7 @@ mod meeting_pipeline;
 mod meetings;
 mod observations;
 mod reader_state;
+mod reminder_deliveries;
 mod search;
 mod settings;
 mod sources;
@@ -52,6 +53,7 @@ pub use meeting_pipeline::{
 pub use meetings::NewMeeting;
 pub use observations::{NewObservation, ObservationWrite};
 pub use reader_state::ObservationStats;
+pub use reminder_deliveries::{OpenCall, OpenCallPause, ReminderClaim, ReminderOutcome};
 pub use search::{SearchHit, SearchQuery, SearchTarget};
 pub use sources::StoredObservation;
 pub use token::{MintError, MintedToken, SecretHash, TOKEN_PREFIX};
