@@ -3,10 +3,11 @@
 //! server holds cannot be tested against a list of channel or DM names (decision 54).
 
 use std::io::{Read as _, Write as _};
-use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
+use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 
 use lifefs_huddle_captions::{CHANNEL_SECRET_LEN, ChannelKeys};
+use tempfile::NamedTempFile;
 
 const SECRET_FILE: &str = "huddle-channel-secret";
 const OWNER_ONLY: u32 = 0o600;
@@ -31,32 +32,20 @@ pub fn load_or_create(data_dir: &Path) -> Result<ChannelKeys, ChannelSecretError
     let path = data_dir.join(SECRET_FILE);
     let mut secret = [0_u8; CHANNEL_SECRET_LEN];
     getrandom::fill(&mut secret).map_err(ChannelSecretError::Random)?;
-    // The secret is written whole to a private temp file, then linked into place. The link fails
-    // when the file exists, so a crash never leaves a half-written secret and two starts agree.
-    let temp_path = data_dir.join(format!("{SECRET_FILE}.tmp"));
-    if let Err(error) = std::fs::remove_file(&temp_path)
-        && error.kind() != std::io::ErrorKind::NotFound
-    {
-        return Err(error.into());
-    }
-    let mut temp = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(OWNER_ONLY)
-        .open(&temp_path)?;
+    // The secret is written whole to a private temp file, then linked into place only if no file
+    // exists, so a crash never leaves a half-written secret and two starts agree.
+    let mut temp = NamedTempFile::new_in(data_dir)?;
     temp.write_all(&secret)?;
-    temp.sync_all()?;
-    let linked = std::fs::hard_link(&temp_path, &path);
-    std::fs::remove_file(&temp_path)?;
-    match linked {
-        Ok(()) => Ok(ChannelKeys::from_secret(&secret)?),
-        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+    temp.as_file().sync_all()?;
+    match temp.persist_noclobber(&path) {
+        Ok(_) => Ok(ChannelKeys::from_secret(&secret)?),
+        Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => {
             // A file that someone loosened is tightened before it is read.
             std::fs::set_permissions(&path, std::fs::Permissions::from_mode(OWNER_ONLY))?;
             let mut stored = Vec::new();
             std::fs::File::open(&path)?.read_to_end(&mut stored)?;
             Ok(ChannelKeys::from_secret(&stored)?)
         }
-        Err(error) => Err(error.into()),
+        Err(error) => Err(error.error.into()),
     }
 }

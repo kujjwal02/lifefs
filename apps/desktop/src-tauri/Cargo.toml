@@ -39,6 +39,7 @@ tauri-plugin-positioner = { version = "2.4", features = ["tray-icon"] }
 tauri-plugin-single-instance = { workspace = true }
 tauri-plugin-updater = { workspace = true }
 tauri-specta = { version = "=2.0.0-rc.29", features = ["derive", "typescript"] }
+tempfile = { workspace = true }
 telemetry = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
