@@ -18,6 +18,7 @@ mod restart_backoff;
 mod run;
 mod segments;
 mod silence;
+mod video;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -32,7 +33,9 @@ use tokio::sync::broadcast;
 
 pub use error::CaptureError;
 pub use helper::HelperLogFolders;
+pub use capture_protocol::WindowHint;
 pub use lifecycle::{CaptureEvent, CaptureProcess, step};
+pub use video::{VideoTrack, VideoTrackError, VideoTrackEvent, video_step};
 
 use helper_slot::SharedHelperSlot;
 use run::{CallRun, Input, PAUSE_LIMIT, Request, STOP_LIMIT, Shared, StartedLine};
@@ -160,6 +163,7 @@ impl Supervisor {
             deadline: now,
             thread_started_at: now,
             started_line: StartedLine::Owed,
+            video: video::VideoRun::new(),
         };
         std::thread::Builder::new()
             .name("capture-call".to_owned())
@@ -249,6 +253,28 @@ impl Supervisor {
     }
 
     /// Every report from now on.
+    /// Tells the call which window its video records. The first hint of an open audio segment
+    /// starts the video helper; a hint with another window id moves the recording to it. The
+    /// video stops with the audio, at a pause and at the stop.
+    ///
+    /// # Errors
+    ///
+    /// Returns `NotCapturing` when the call key has no capture, or its thread is gone.
+    pub fn set_video_window(
+        &self,
+        call_key: &CallKey,
+        window_hint: WindowHint,
+    ) -> Result<(), CaptureError> {
+        let inputs = self
+            .calls()
+            .get(call_key)
+            .map(|call| call.inputs.clone())
+            .ok_or(CaptureError::NotCapturing)?;
+        inputs
+            .send(Input::Window(window_hint))
+            .map_err(|_| CaptureError::NotCapturing)
+    }
+
     #[must_use]
     pub fn reports(&self) -> broadcast::Receiver<CaptureReport> {
         self.shared.reports.subscribe()

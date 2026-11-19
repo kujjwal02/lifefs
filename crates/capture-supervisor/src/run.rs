@@ -12,13 +12,14 @@ use lifefs_core::CallKey;
 use lifefs_outbox::Outbox;
 use tokio::sync::broadcast;
 
-use crate::helper::{Helper, HelperExit, HelperLogFolders, HelperOutput};
+use crate::helper::{AUDIO_SUBCOMMAND, Helper, HelperExit, HelperLogFolders, HelperOutput};
 use crate::helper_slot::{HelperSlot, SharedHelperSlot};
 use crate::lifecycle::{CaptureEvent, CaptureProcess, step};
 use crate::liveness::Liveness;
 use crate::restart_backoff::{Restart, RestartBackoff};
 use crate::segments::{SegmentEnd, SegmentStore};
 use crate::silence::Silence;
+use crate::video::VideoRun;
 use crate::{CaptureError, CaptureReport};
 
 /// A stop waits this long for the helper to exit, then kills it.
@@ -56,6 +57,13 @@ pub(crate) enum Input {
         request: Request,
         answer: SyncSender<Result<(), CaptureError>>,
     },
+    /// One line of the video helper, or its end.
+    Video {
+        generation: u32,
+        output: HelperOutput,
+    },
+    /// The huddle watcher saw the call's window.
+    Window(capture_protocol::WindowHint),
 }
 
 /// Why a helper run ended without a request.
@@ -109,6 +117,7 @@ pub(crate) struct CallRun {
     pub(crate) deadline: Instant,
     pub(crate) thread_started_at: Instant,
     pub(crate) started_line: StartedLine,
+    pub(crate) video: VideoRun,
 }
 
 impl CallRun {
@@ -132,6 +141,8 @@ impl CallRun {
                         return;
                     }
                 }
+                Ok(Input::Video { generation, output }) => self.take_video_output(generation, output),
+                Ok(Input::Window(window_hint)) => self.window_seen(window_hint),
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return,
             }
@@ -178,6 +189,7 @@ impl CallRun {
         }
         let spawned = Helper::spawn(
             &self.shared.helper,
+            AUDIO_SUBCOMMAND,
             &self.shared.helper_log_folders,
             &self.shared.stderr_log,
             move |output| {
@@ -243,6 +255,7 @@ impl CallRun {
             .map_err(|_| Failure::StartFailed)?;
         self.liveness = Liveness::new(segment);
         self.deadline = Instant::now() + SPAWN_LIMIT;
+        self.audio_segment_opened(segment);
         Ok(())
     }
 
@@ -284,17 +297,20 @@ impl CallRun {
         self.silence.reset();
         // Lines the closed helper already queued are stale.
         self.generation += 1;
+        // Video hears its stop first, so it closes its segment while the audio helper closes.
+        self.ask_video_to_stop();
         let end = match self.helper.take() {
             Some(helper) if limit.is_zero() => {
                 helper.kill();
                 SegmentEnd::Interrupted
             }
-            Some(helper) => match helper.close(limit) {
+            Some(helper) => match helper.close(&AudioCommand::Stop, limit) {
                 HelperExit::Clean => SegmentEnd::Closed,
                 HelperExit::Forced => SegmentEnd::Interrupted,
             },
             None => SegmentEnd::Interrupted,
         };
+        self.close_video(limit);
         self.helper_slot.note_helper_gone();
         match end {
             SegmentEnd::Closed => {}
