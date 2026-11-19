@@ -24,6 +24,16 @@ pub struct StoredObservation {
     pub body: serde_json::Value,
 }
 
+/// A desktop source's cursor belongs to its reader, which writes it through `put_reader_state`.
+/// A Pause or Resume reads and rewrites the whole row, and a reader write in between would move
+/// the cursor back.
+const fn key_owns_cursor(kind: SourceKind) -> bool {
+    match kind {
+        SourceKind::GoogleCalendar | SourceKind::McLegacy => true,
+        SourceKind::Meet | SourceKind::SlackHuddle => false,
+    }
+}
+
 impl SourceRepository for Store {
     type Error = Error;
 
@@ -66,7 +76,8 @@ impl SourceRepository for Store {
                  (source_kind, account, state, cursor, last_attempt_at, last_success_at)
              VALUES ($1, $2, $3, $4, $5, $6)
              ON CONFLICT (source_kind, account) DO UPDATE
-                 SET state = excluded.state, cursor = excluded.cursor,
+                 SET state = excluded.state,
+                     cursor = CASE WHEN $7 THEN excluded.cursor ELSE source_connections.cursor END,
                      last_attempt_at = excluded.last_attempt_at,
                      last_success_at = excluded.last_success_at, updated_at = now()",
             key.kind.as_str(),
@@ -75,6 +86,7 @@ impl SourceRepository for Store {
             connection.cursor,
             last_attempt_at,
             last_success_at,
+            key_owns_cursor(key.kind),
         )
         .execute(&self.pool)
         .await?;
