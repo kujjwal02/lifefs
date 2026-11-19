@@ -1,4 +1,4 @@
-//! Repair of video segments whose writer died before closing them. AVAssetWriter holds the
+//! Repair of video segments whose writer died before closing them. `AVAssetWriter` holds the
 //! fragment it is building in memory, so a `kill -9` loses at most that one, about 2 s. Every
 //! fragment before it is whole on disk and listed in the playlist.
 //!

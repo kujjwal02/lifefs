@@ -1,4 +1,4 @@
-//! Finds the hinted window in ScreenCaptureKit's shareable content. The call answers on a
+//! Finds the hinted window in `ScreenCaptureKit`'s shareable content. The call answers on a
 //! framework queue, never the main thread, and has hung for 76 s in Cap, so the caller gives up
 //! after 3 s and asks again later.
 
@@ -10,7 +10,7 @@ use cidre::sc;
 use crate::mac::stream::SharedWindow;
 use crate::{ListedWindow, WindowHint, pick_window};
 
-/// Opens this process's connection to the window server. ScreenCaptureKit asserts that the
+/// Opens this process's connection to the window server. `ScreenCaptureKit` asserts that the
 /// connection exists, and a process with no app object has none until a CoreGraphics call opens
 /// it.
 pub fn connect_window_server() {
@@ -33,7 +33,7 @@ pub enum WindowLookup {
     },
 }
 
-/// Asks ScreenCaptureKit for every window, on and off screen, and picks the hinted one.
+/// Asks `ScreenCaptureKit` for every window, on and off screen, and picks the hinted one.
 /// `on_done` runs once, on a framework queue.
 pub fn look_up_window(hint: WindowHint, on_done: impl FnOnce(WindowLookup) + Send + 'static) {
     let mut on_done = Some(on_done);
@@ -74,7 +74,7 @@ pub fn look_up_window(hint: WindowHint, on_done: impl FnOnce(WindowLookup) + Sen
     });
 }
 
-/// Every window ScreenCaptureKit lists, for people picking a window id.
+/// Every window `ScreenCaptureKit` lists, for people picking a window id.
 ///
 /// # Errors
 ///

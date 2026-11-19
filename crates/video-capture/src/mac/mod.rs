@@ -1,4 +1,4 @@
-//! ScreenCaptureKit window capture, VideoToolbox encoding and AVAssetWriter fragments.
+//! `ScreenCaptureKit` window capture, `VideoToolbox` encoding and `AVAssetWriter` fragments.
 
 pub mod encoder;
 pub mod muxer;

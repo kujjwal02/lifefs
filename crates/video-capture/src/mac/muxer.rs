@@ -1,4 +1,4 @@
-//! AVAssetWriter with the Apple HLS profile, writing to no file: it hands each 2 s fragment to a
+//! `AVAssetWriter` with the Apple HLS profile, writing to no file: it hands each 2 s fragment to a
 //! delegate, which passes the bytes on for the segment writer to store. One muxer makes one part,
 //! with one init segment, so a new frame size means a new muxer.
 //!
@@ -132,7 +132,7 @@ impl Muxer {
     ///
     /// # Errors
     ///
-    /// Fails when AVFoundation refuses the writer, its input or the start.
+    /// Fails when `AVFoundation` refuses the writer, its input or the start.
     pub fn start(first: &EncodedFrame, sink: MuxerSink) -> Result<Self, MuxerError> {
         let create_error = |message: String| MuxerError::Create { message };
         let mut writer = av::AssetWriter::with_content_type(ut::Type::mpeg4movie())

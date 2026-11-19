@@ -1,4 +1,4 @@
-//! One ScreenCaptureKit stream of one window, through `SCContentFilter(desktopIndependentWindow:)`
+//! One `ScreenCaptureKit` stream of one window, through `SCContentFilter(desktopIndependentWindow:)`
 //! so windows that cover it do not show. Frames arrive on the stream's own serial queue and go to
 //! the caller's sink with their host time and the window's size in points; a stop arrives the
 //! same way, with Loom's split of the stop codes.

@@ -63,7 +63,7 @@ impl std::fmt::Display for VideoCodec {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum VideoSource {
-    /// `lifefs-capture video` through ScreenCaptureKit: frames carry host time.
+    /// `lifefs-capture video` through `ScreenCaptureKit`: frames carry host time.
     #[default]
     Window,
     /// the lifefs extension's tab capture, written by the app: Chrome stamps frames with UTC.
@@ -158,7 +158,7 @@ pub struct ClockRecord {
     pub read_gap_ns: u64,
 }
 
-/// A window as ScreenCaptureKit lists it.
+/// A window as `ScreenCaptureKit` lists it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WindowRecord {
     pub window_id: u32,
@@ -298,7 +298,7 @@ pub struct FrameCounts {
     pub idle: u64,
     /// Frames handed to the encoder, repeats included.
     pub encoded: u64,
-    /// Frames VideoToolbox handed back compressed.
+    /// Frames `VideoToolbox` handed back compressed.
     #[serde(default)]
     pub output: u64,
     /// Repeats of the last frame, while no new one came.

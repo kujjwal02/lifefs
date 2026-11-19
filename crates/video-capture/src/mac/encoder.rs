@@ -1,4 +1,4 @@
-//! VideoToolbox in hardware, with the settings spike 3c.1 checked: HEVC Main, real time, no
+//! `VideoToolbox` in hardware, with the settings spike 3c.1 checked: HEVC Main, real time, no
 //! frame reordering, open GOP off, BT.709, 700 kbps average with one-second bursts capped at 2x.
 //! The caller forces each keyframe, so fragments cut on time. When the readback shows no hardware
 //! HEVC encoder, or open GOP still on, the session falls back to H.264 High.
@@ -73,7 +73,7 @@ unsafe impl Send for FlushedSession {}
 /// How frames reach the encoder.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EncoderPace {
-    /// Live capture: VideoToolbox drops a frame rather than fall behind.
+    /// Live capture: `VideoToolbox` drops a frame rather than fall behind.
     RealTime,
     /// From a file: the encode call waits instead, so no frame is lost.
     Offline,
@@ -131,7 +131,7 @@ impl Encoder {
     ///
     /// # Errors
     ///
-    /// Fails when VideoToolbox gives no hardware session for the codec, or refuses a setting.
+    /// Fails when `VideoToolbox` gives no hardware session for the codec, or refuses a setting.
     pub fn with_codec(
         codec: VideoCodec,
         size: OutputSize,
@@ -208,7 +208,7 @@ impl Encoder {
     ///
     /// # Errors
     ///
-    /// Fails when VideoToolbox refuses the frame.
+    /// Fails when `VideoToolbox` refuses the frame.
     pub fn encode(
         &mut self,
         frame: &CapturedFrame,
@@ -231,7 +231,7 @@ impl Encoder {
     ///
     /// # Errors
     ///
-    /// Fails when VideoToolbox refuses the frame.
+    /// Fails when `VideoToolbox` refuses the frame.
     pub fn encode_image(
         &mut self,
         image: &cv::ImageBuf,
@@ -272,7 +272,7 @@ impl Encoder {
     }
 
     /// Hands over every frame still in the encoder, waiting at most `limit`. The flush runs on
-    /// its own thread because VideoToolbox gives it no timeout, and a hung encoder must not
+    /// its own thread because `VideoToolbox` gives it no timeout, and a hung encoder must not
     /// hold the segment's close past the app's stop limit.
     ///
     /// # Errors
