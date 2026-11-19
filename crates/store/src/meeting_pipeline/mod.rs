@@ -22,7 +22,7 @@ use uuid::Uuid;
 use crate::{Error, Result, Store};
 
 pub(crate) use chain::submit_input_in;
-use chain::{Queue, lock_meeting, queue_on, retry, submit};
+use chain::{Queue, cancel, lock_meeting, queue_on, retry, submit};
 
 pub use guard::MeetingHold;
 pub use notes::{NewNoteWrite, NoteState, NoteStatus, NoteWriteOutcome, StoredNoteProjection};
@@ -195,9 +195,22 @@ impl Store {
         Ok(advance)
     }
 
-    /// A person's retry of a failed or cancelled job. A cancelled job whose meeting got new
-    /// input during the hold restarts the chain on the newest revision instead, from its first
-    /// step; the job itself moves when the chain reaches it.
+    /// A person's cancel of a job, which holds its meeting (decision 53): the job and every
+    /// active job of the meeting are cancelled, and new input waits for a person's retry.
+    ///
+    /// # Errors
+    /// [`Error::JobNotFound`], [`Error::Transition`] when the job has already succeeded or been
+    /// cancelled, or [`Error::Database`].
+    pub async fn cancel_job(&self, job: lifefs_core::JobId) -> Result<crate::JobChange> {
+        let mut transaction = self.pool.begin().await?;
+        let change = cancel(&mut transaction, job).await?;
+        transaction.commit().await?;
+        Ok(change)
+    }
+
+    /// A person's retry of a failed or cancelled job. The retry of a cancelled job releases its
+    /// meeting's hold: when input arrived during the hold, the chain restarts on the newest
+    /// revision from its first step, and the cancelled jobs move when the chain reaches them.
     ///
     /// # Errors
     /// [`Error::JobNotFound`], [`Error::Transition`] when the job is not failed or cancelled, or

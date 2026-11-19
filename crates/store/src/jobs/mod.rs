@@ -143,10 +143,11 @@ impl Store {
     /// take the event, such as a manual retry of a job that has not failed.
     pub async fn send(&self, job: JobId, event: ControlEvent) -> Result<JobChange> {
         let event = match event {
-            // A retry may restart the meeting's chain, which the meeting pipeline owns.
+            // A retry may restart the meeting's chain, and a cancel holds the whole meeting:
+            // both are the meeting pipeline's.
             ControlEvent::ManualRetry => return self.retry_job(job).await,
+            ControlEvent::Cancel => return self.cancel_job(job).await,
             ControlEvent::UserActed => JobEvent::UserActed,
-            ControlEvent::Cancel => JobEvent::CancelRequested,
         };
         self.apply_to(job, &event).await
     }

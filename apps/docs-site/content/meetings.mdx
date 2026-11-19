@@ -85,12 +85,16 @@ statement.
 
 ## Cancel holds the meeting
 
-A person's cancel holds the meeting's pipeline. While a job is cancelled and no chain runs, a new
+Cancel is per meeting (decision 53). `Store::cancel_job` cancels the job and every queued,
+leased or waiting job of its meeting, on any revision, under the meeting lock, so a worker on any
+of them loses its lease and no chain runs on. The meeting is then held: the `meeting_holds` view
+names it while a cancelled job sits on the newest revision any job of the meeting reached. A new
 input is stored as a revision but queues nothing (`Submission::Held`), and the tray shows
-`cancelled`. Only a retry of the cancelled job (`POST /jobs/{id}/retry`, `lifefs retry`)
-starts a chain again. When input arrived during the hold, the retry restarts the chain on the
-newest revision from transcribe, and the chain moves the cancelled job forward when it reaches
-its step.
+`cancelled` with that job as the Retry target. A retry of any cancelled job of the meeting
+(`POST /jobs/{id}/retry`, `lifefs retry`) releases the hold. When input arrived during the hold,
+the chain restarts on the newest revision from transcribe and moves the cancelled jobs forward
+when it reaches their steps; otherwise the held job runs again. No route or CLI command sends
+Cancel in phase 2.
 
 ## Reprocess
 

@@ -92,6 +92,10 @@ and Settings and the inspector open from it. The main window arrives in phase 4.
 a setting that defaults to `~/Documents/lifefs/Meetings`. The app follows the system theme, with
 Light and Dark pins in Settings.
 
+Known gap: no route or CLI command sends Cancel in phase 2 (decision 53). The store's
+cancel holds the meeting, but only SQL or a store call reaches it. The Cancel route and the
+tray's Cancel arrive with the main window.
+
 Proof: one week of real calls with mc quit. Zoom and Teams calls still use mc during that week,
 with lifefs quit, because audio capture arrives in phase 3.
 
