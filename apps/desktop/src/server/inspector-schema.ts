@@ -44,6 +44,7 @@ export const recentCallView = z.object({
     "too_short",
     "summary_failed",
     "note_failed",
+    "cancelled",
   ]),
   note_path: z.string().nullish(),
   failed_job_id: z.int().nullish(),

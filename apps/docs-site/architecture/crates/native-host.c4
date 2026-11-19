@@ -14,7 +14,7 @@ model {
       }
       host-serve = module 'Serve loop' {
         technology 'Rust'
-        description 'Maps each message to a reply. An event gets its ack only after the outbox commit returned. An outbox failure ends the port, so the extension resends what it holds. A known frame that does not decode is skipped, and an event is answered rejected. Stop requests go out only for sessions this host holds, and are removed after the frame is written.'
+        description 'Maps each message to a reply. An event gets its ack only after the outbox commit returned. An outbox failure ends the port, so the extension resends what it holds. A known frame that does not decode is skipped, and an event is answered rejected. Stop requests go out only for sessions this host holds, once per host, and are removed when the worker confirms it stored the stop.'
         summary 'Ack after commit'
       }
     }
@@ -23,6 +23,7 @@ model {
   lifefs.check -> lifefs.native-host 'clippy, cargo deny' { #runtime }
   lifefs.native-host -> lifefs.core 'source kinds'
   lifefs.native-host -> lifefs.outbox 'enqueues events into'
+  lifefs.native-host -> lifefs.meet.meet-parser 'decodes each event as a Meet call event'
   lifefs.native-host.host-serve -> lifefs.native-host.host-frames 'reads and writes through' { #runtime }
   lifefs.native-host.host-serve -> lifefs.outbox.outbox-store 'enqueues events into' { #runtime }
 }

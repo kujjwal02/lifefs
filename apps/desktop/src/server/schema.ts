@@ -37,6 +37,8 @@ export const noteState = z.discriminatedUnion("state", [
   z.strictObject({ state: z.literal("too_short") }),
   z.strictObject({ state: z.literal("summary_failed"), path: z.string(), job_id: z.string() }),
   z.strictObject({ state: z.literal("note_failed"), job_id: z.string() }),
+  /** The person cancelled a job of the note. `job_id` is the cancelled job Retry queues again. */
+  z.strictObject({ state: z.literal("cancelled"), job_id: z.string() }),
 ]);
 export type NoteState = z.infer<typeof noteState>;
 

@@ -12,6 +12,7 @@ directories = { workspace = true }
 jiff = { workspace = true }
 lifefs-core = { path = "../core" }
 lifefs-outbox = { path = "../outbox" }
+lifefs-source-meet = { path = "../sources/meet" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

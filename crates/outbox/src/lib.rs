@@ -13,6 +13,7 @@ mod store;
 
 pub use entry::{InvalidTransition, OutboxEntry, OutboxEvent, RejectReason};
 pub use error::OutboxError;
+pub use retry::StuckSession;
 pub use stop_requests::StopRequest;
 pub use store::{ClaimedUpload, Outbox, PendingUpload};
 

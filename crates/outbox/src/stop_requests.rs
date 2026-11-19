@@ -1,7 +1,7 @@
 //! Stop requests: the desktop asks the host to stop a Meet session the tab still captures. The
 //! desktop writes, the host polls. Both are different processes on the same file, and a second
 //! Chrome profile runs a second host, so each host reads only the sessions it holds and removes a
-//! request only after it told the extension.
+//! request only after the extension confirmed it stored the stop.
 
 use jiff::Timestamp;
 use rusqlite::params;
@@ -41,7 +41,8 @@ impl Outbox {
     }
 
     /// The stop requests for sessions in `held`, oldest first, one per session. They stay stored
-    /// until `forget_stop_request`, so a failed write to the extension loses no stop.
+    /// until `forget_stop_request`, so a stop the extension never confirmed goes out again from
+    /// the next host.
     ///
     /// # Errors
     ///
@@ -78,7 +79,7 @@ impl Outbox {
         })
     }
 
-    /// Removes a request the host has told the extension about.
+    /// Removes a request the extension confirmed it applied.
     ///
     /// # Errors
     ///

@@ -14,6 +14,6 @@ mod notifications;
 #[cfg(target_os = "macos")]
 pub use app_kit::{activate_app, is_option_held};
 #[cfg(target_os = "macos")]
-pub use appearance::{AppearanceWatch, is_system_dark};
+pub use appearance::{MenuBarShade, MenuBarShadeWatch};
 #[cfg(target_os = "macos")]
 pub use notifications::{Alert, NotificationCenter, SubmitError};
