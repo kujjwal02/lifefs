@@ -1,0 +1,144 @@
+//! One running `lifefs-capture record` process: its stdin for commands, a thread that reads
+//! its stdout, and a bounded close.
+
+use std::fs::{File, OpenOptions};
+use std::io::{BufRead, BufReader, Write};
+use std::path::Path;
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::time::{Duration, Instant};
+
+use capture_protocol::AudioCommand;
+
+/// The helper's subcommand that serves commands on stdin.
+const SUBCOMMAND: &str = "record";
+/// The helper's stderr goes to this file beside the segments database.
+pub(crate) const STDERR_FILE_NAME: &str = "lifefs-capture-stderr.log";
+/// Above this size the stderr file starts again.
+const STDERR_LIMIT_BYTES: u64 = 4 * 1024 * 1024;
+const EXIT_POLL: Duration = Duration::from_millis(50);
+
+/// What the stdout thread hands over.
+#[derive(Debug)]
+pub(crate) enum HelperOutput {
+    Line(String),
+    /// Stdout closed: the helper exited or is exiting.
+    Closed,
+}
+
+/// How a close ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum HelperExit {
+    /// It exited by itself with success, so its segment is closed.
+    Clean,
+    /// It exited with a failure, or was killed at the limit.
+    Forced,
+}
+
+pub(crate) struct Helper {
+    child: Child,
+    stdin: ChildStdin,
+    next_seq: u64,
+}
+
+impl Helper {
+    /// Starts the process. `on_output` runs on the stdout thread for each line and once at the
+    /// end.
+    pub(crate) fn spawn(
+        helper: &Path,
+        stderr_log: &Path,
+        on_output: impl Fn(HelperOutput) + Send + 'static,
+    ) -> std::io::Result<Self> {
+        let mut child = Command::new(helper)
+            .arg(SUBCOMMAND)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::from(open_stderr(stderr_log)?))
+            .spawn()?;
+        let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
+            kill(&mut child);
+            return Err(std::io::Error::other("the helper has no stdin or stdout"));
+        };
+        let reader = std::thread::Builder::new()
+            .name("capture-helper-stdout".to_owned())
+            .spawn(move || {
+                for line in BufReader::new(stdout).lines() {
+                    match line {
+                        Ok(line) => on_output(HelperOutput::Line(line)),
+                        Err(_) => break,
+                    }
+                }
+                on_output(HelperOutput::Closed);
+            });
+        if let Err(error) = reader {
+            kill(&mut child);
+            return Err(error);
+        }
+        Ok(Self {
+            child,
+            stdin,
+            next_seq: 1,
+        })
+    }
+
+    pub(crate) fn pid(&self) -> u32 {
+        self.child.id()
+    }
+
+    /// Writes one command line.
+    pub(crate) fn send(&mut self, command: &AudioCommand) -> std::io::Result<()> {
+        let line = capture_protocol::encode(self.next_seq, command).map_err(std::io::Error::other)?;
+        self.next_seq += 1;
+        self.stdin.write_all(line.as_bytes())?;
+        self.stdin.write_all(b"\n")?;
+        self.stdin.flush()
+    }
+
+    /// Sends `Stop`, closes stdin and waits up to `limit` for the exit, then kills. When this
+    /// returns the process is gone, so it writes nothing more.
+    pub(crate) fn close(mut self, limit: Duration) -> HelperExit {
+        // A helper that cannot read the stop still sees its stdin close.
+        if let Err(error) = self.send(&AudioCommand::Stop) {
+            tracing::debug!(exception.message = %error, "the helper took no stop command");
+        }
+        let Self {
+            mut child, stdin, ..
+        } = self;
+        drop(stdin);
+        let deadline = Instant::now() + limit;
+        loop {
+            match child.try_wait() {
+                Ok(Some(status)) if status.success() => return HelperExit::Clean,
+                Ok(Some(_)) => return HelperExit::Forced,
+                Ok(None) if Instant::now() < deadline => std::thread::sleep(EXIT_POLL),
+                Ok(None) | Err(_) => {
+                    kill(&mut child);
+                    return HelperExit::Forced;
+                }
+            }
+        }
+    }
+
+    /// Kills the process and waits for it.
+    pub(crate) fn kill(mut self) {
+        kill(&mut self.child);
+    }
+}
+
+fn kill(child: &mut Child) {
+    if let Err(error) = child.kill() {
+        tracing::debug!(exception.message = %error, "the helper was gone before the kill");
+    }
+    if let Err(error) = child.wait() {
+        tracing::warn!(exception.message = %error, "could not wait for the killed helper");
+    }
+}
+
+fn open_stderr(path: &Path) -> std::io::Result<File> {
+    let is_over_limit = std::fs::metadata(path).is_ok_and(|file| file.len() > STDERR_LIMIT_BYTES);
+    OpenOptions::new()
+        .create(true)
+        .append(!is_over_limit)
+        .write(true)
+        .truncate(is_over_limit)
+        .open(path)
+}
