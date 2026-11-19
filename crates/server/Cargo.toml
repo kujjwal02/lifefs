@@ -11,6 +11,7 @@ license.workspace = true
 async-trait = { workspace = true }
 axum = { workspace = true }
 clap = { workspace = true }
+futures = { workspace = true }
 jiff = { workspace = true }
 lifefs-agents = { path = "../agents" }
 lifefs-core = { path = "../core" }
@@ -22,6 +23,7 @@ lifefs-source-sdk = { path = "../source-sdk" }
 lifefs-source-slack-huddle = { path = "../sources/slack-huddle" }
 lifefs-store = { path = "../store" }
 reqwest = { workspace = true }
+schemars = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true, features = ["raw_value"] }
 serde_path_to_error = { workspace = true }

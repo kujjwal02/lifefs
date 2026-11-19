@@ -203,6 +203,7 @@ static FIELDS: &[FieldSpec] = &[
     field("telemetry.dropped.secret_fields", FieldClass::Count, "Secret-named keys dropped since start"),
     field("telemetry.dropped.unknown_fields", FieldClass::Count, "Unknown keys dropped since start"),
     field("thread.name", FieldClass::Code, "Thread name of a panic"),
+    field("tool.name", FieldClass::Code, "Name of the MCP tool called"),
     field("trace.id", FieldClass::Id, "Trace id from an inbound W3C traceparent header"),
     field("transcript.segments", FieldClass::Count, "Segments in a parsed transcript"),
     field("transcript.unreadable_bodies", FieldClass::Count, "Stored bodies the parser skipped as unreadable"),
