@@ -149,6 +149,7 @@ static FIELDS: &[FieldSpec] = &[
     field("thread.name", FieldClass::Code, "Thread name of a panic"),
     field("trace.id", FieldClass::Id, "Trace id from an inbound W3C traceparent header"),
     field("transcript.segments", FieldClass::Count, "Segments in a parsed transcript"),
+    field("transcript.unreadable_bodies", FieldClass::Count, "Stored bodies the parser skipped as unreadable"),
     field("update.version", FieldClass::Version, "App version an update check downloaded or installed"),
 ];
 

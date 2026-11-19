@@ -18,6 +18,9 @@ struct Args {
     /// Caption lines to send, at most 14. Under 3 makes a call too short for a note.
     #[arg(long, default_value_t = 14)]
     captions: usize,
+    /// Add one stored body the Meet parser cannot read, among the caption lines.
+    #[arg(long)]
+    unreadable_body: bool,
 }
 
 const SCRIPT: [(&str, &str); 14] = [
@@ -88,7 +91,10 @@ async fn main() -> anyhow::Result<()> {
         Timestamp::now().as_nanosecond(),
         args.captions
     );
-    let bodies = call_bodies(started_at, args.captions.min(SCRIPT.len()))?;
+    let mut bodies = call_bodies(started_at, args.captions.min(SCRIPT.len()))?;
+    if args.unreadable_body {
+        bodies.insert(5, unreadable_body(started_at));
+    }
     let mut ids: Vec<ObservationId> = Vec::with_capacity(bodies.len());
     for (offset_s, body) in bodies {
         let seq = body.get("seq").and_then(Value::as_u64).context("seq")?;
@@ -173,4 +179,13 @@ fn call_bodies(started_at: Timestamp, captions: usize) -> anyhow::Result<Vec<(i6
             "reason":"left"}}),
     ));
     Ok(bodies)
+}
+
+/// A caption with no `text`: the host stores such a line raw.
+fn unreadable_body(started_at: Timestamp) -> (i64, Value) {
+    let at = started_at.to_string();
+    (
+        30,
+        json!({"seq":1000,"received_at":at,"event":{"kind":"caption","at":at,"device_id":"d1"}}),
+    )
 }
