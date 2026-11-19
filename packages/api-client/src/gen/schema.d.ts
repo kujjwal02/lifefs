@@ -155,7 +155,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Moves a failed job to queued through the same `ManualRetry` event as `lifefs retry`. */
+        /** Moves a failed or cancelled job to queued through the same `ManualRetry` event as `lifefs retry`. */
         post: operations["retry_job"];
         delete?: never;
         options?: never;
@@ -1172,7 +1172,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description The job has not failed */
+            /** @description The job has neither failed nor been cancelled */
             409: {
                 headers: {
                     [name: string]: unknown;

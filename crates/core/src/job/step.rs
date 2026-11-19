@@ -100,7 +100,7 @@ fn propose(current: &JobProgress, event: &JobEvent) -> Result<JobProgress, Rejec
         JobEvent::InputRevised { revision } => revise(current, *revision),
         JobEvent::PipelineDeployed { version } => redeploy(current, version),
         JobEvent::UserActed => requeue_failed(current, Some(FailureKind::NeedsUser)),
-        JobEvent::ManualRetry => requeue_failed(current, None),
+        JobEvent::ManualRetry => requeue_stopped(current),
         JobEvent::CancelRequested => Ok(with_state(current, Job::Cancelled)),
     }
 }
@@ -257,6 +257,16 @@ fn requeue_failed(
         return Err(Rejection::WrongFailureKind);
     }
     Ok(fresh(current.input_revision))
+}
+
+fn requeue_stopped(current: &JobProgress) -> Result<JobProgress, Rejection> {
+    match current.state {
+        Job::Cancelled => Ok(fresh(current.input_revision)),
+        Job::Failed { .. } => requeue_failed(current, None),
+        Job::Queued | Job::Leased { .. } | Job::WaitingRetry { .. } | Job::Succeeded => {
+            Err(Rejection::NotInTable)
+        }
+    }
 }
 
 fn holding_lease(current: &JobProgress, lease: LeaseToken) -> Result<(), Rejection> {

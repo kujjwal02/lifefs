@@ -83,7 +83,13 @@ pub trait CallStore: Send + Sync + 'static {
         version: &PipelineVersion,
     ) -> Result<CallRecord, CallStoreError>;
 
-    async fn end_idle_calls(&self, version: &PipelineVersion) -> Result<u64, CallStoreError>;
+    /// Ends open calls idle for `IDLE_CALL_END`. A call last heard before `server_started_at`
+    /// counts idle from that time instead: the server was away, not the call.
+    async fn end_idle_calls(
+        &self,
+        version: &PipelineVersion,
+        server_started_at: jiff::Timestamp,
+    ) -> Result<u64, CallStoreError>;
 
     async fn live_calls(&self) -> Result<Vec<CallRecord>, CallStoreError>;
 

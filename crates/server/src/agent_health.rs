@@ -41,6 +41,8 @@ enum CheckEvent {
         at: Timestamp,
     },
     Finished(Checked),
+    /// The check task panicked, or settings changed: the next ask starts a fresh check.
+    Dropped,
 }
 
 impl AgentCheck {
@@ -72,6 +74,9 @@ impl AgentCheck {
                 Self::NotRun | Self::Running { .. } | Self::Checked(_),
                 CheckEvent::Finished(done),
             ) => (Self::Checked(done), None),
+            (Self::NotRun | Self::Running { .. } | Self::Checked(_), CheckEvent::Dropped) => {
+                (Self::NotRun, None)
+            }
         }
     }
 
@@ -101,7 +106,15 @@ fn checking(model: ClaudeModel, started_at: Timestamp) -> AgentHealthView {
 /// Shared by every request; the check task holds a clone.
 #[derive(Debug, Default)]
 pub struct AgentHealthCache {
-    check: Mutex<AgentCheck>,
+    check: Mutex<Guarded>,
+}
+
+/// The state, and which check may still write it. A reset bumps `generation`, so a check that
+/// started before the reset cannot store its stale answer, such as `signed_out`.
+#[derive(Debug, Default)]
+struct Guarded {
+    generation: u64,
+    state: AgentCheck,
 }
 
 impl AgentHealthCache {
@@ -113,32 +126,58 @@ impl AgentHealthCache {
             now: Instant::now(),
             at: Timestamp::now(),
         });
-        if let Some(model) = started {
+        if let Some((model, generation)) = started {
             let cache = Arc::clone(self);
-            tokio::spawn(async move {
+            let task = tokio::spawn(async move {
                 let health = check(&ClaudeCode::new(model)).await;
                 let view = AgentHealthView {
                     runner: health.runner.as_str().to_owned(),
                     status: agent_status(health.outcome),
                     checked_at: health.checked_at,
                 };
-                cache.apply(CheckEvent::Finished(Checked {
+                Checked {
                     model,
                     view,
                     finished: Instant::now(),
-                }));
+                }
+            });
+            // A panic in the check must not leave the cache on "checking" for good.
+            tokio::spawn(async move {
+                let event = match task.await {
+                    Ok(checked) => CheckEvent::Finished(checked),
+                    Err(_panicked) => CheckEvent::Dropped,
+                };
+                cache.apply_if_current(generation, event);
             });
         }
         self.check
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
+            .state
             .view(model)
     }
 
-    fn apply(&self, event: CheckEvent) -> Option<ClaudeModel> {
-        let mut check = self.check.lock().unwrap_or_else(PoisonError::into_inner);
-        let (next, started) = std::mem::take(&mut *check).step(event);
-        *check = next;
-        started
+    /// Forgets the result and lets any running check finish unseen. Called when settings change,
+    /// since the runner's sign-in or model may differ now.
+    pub fn reset(&self) {
+        let mut guarded = self.check.lock().unwrap_or_else(PoisonError::into_inner);
+        guarded.generation += 1;
+        guarded.state = AgentCheck::NotRun;
+    }
+
+    fn apply(&self, event: CheckEvent) -> Option<(ClaudeModel, u64)> {
+        let mut guarded = self.check.lock().unwrap_or_else(PoisonError::into_inner);
+        let (next, started) = std::mem::take(&mut guarded.state).step(event);
+        guarded.state = next;
+        started.map(|model| (model, guarded.generation))
+    }
+
+    fn apply_if_current(&self, generation: u64, event: CheckEvent) {
+        let mut guarded = self.check.lock().unwrap_or_else(PoisonError::into_inner);
+        if guarded.generation != generation {
+            return;
+        }
+        let (next, _started) = std::mem::take(&mut guarded.state).step(event);
+        guarded.state = next;
     }
 }

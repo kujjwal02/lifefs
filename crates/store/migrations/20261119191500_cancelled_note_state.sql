@@ -1,5 +1,5 @@
--- A cancelled job never runs again, so its call shows `note_failed` instead of "writing note"
--- for good. A person retries it from the inspector or the CLI.
+-- A cancelled job on the current revision shows `note_failed` instead of "writing note"
+-- A person retries it from the tray, the inspector or the CLI, and a new input revision queues it again.
 CREATE OR REPLACE VIEW meeting_note_states AS
 SELECT
   meetings.id AS meeting_id,

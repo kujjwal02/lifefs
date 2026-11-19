@@ -3,12 +3,14 @@
 //! a silent meeting stays open. `core::call::step` refuses the idle check while the newest line's
 //! own time or its receive time is recent, so a backlog upload of old lines does not end the call
 //! again. The sweep interval sets only how late an idle end lands. A server restart ends no call:
-//! the extension, the host and the outbox carry on without the server, and this sweep ends the
-//! calls that did stop.
+//! the extension, the host and the outbox carry on without the server. A call last heard
+//! before the server started counts idle from the start, so a backlog upload after an outage
+//! reaches the call before this sweep can end it.
 
 use std::sync::Arc;
 use std::time::Duration;
 
+use jiff::Timestamp;
 use lifefs_core::PipelineVersion;
 use tokio::sync::watch;
 
@@ -18,6 +20,8 @@ pub struct CallSweeper {
     pub calls: Arc<dyn CallStore>,
     pub pipeline_version: PipelineVersion,
     pub interval: Duration,
+    /// When this server process started. Lines that waited out an outage are not idle time.
+    pub started_at: Timestamp,
 }
 
 impl CallSweeper {
@@ -36,7 +40,11 @@ impl CallSweeper {
         let mut tick = tokio::time::interval(self.interval);
         loop {
             tick.tick().await;
-            match self.calls.end_idle_calls(&self.pipeline_version).await {
+            match self
+                .calls
+                .end_idle_calls(&self.pipeline_version, self.started_at)
+                .await
+            {
                 Ok(0) => {}
                 Ok(count) => log_ended(count),
                 // The next tick tries again.

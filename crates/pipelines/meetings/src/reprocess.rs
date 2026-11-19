@@ -2,10 +2,9 @@
 //! run in the caller's process and outside the job rows. A complete extraction of an equal
 //! transcript is reused and an equal note is not written, so a second run writes 0 bytes (E8).
 
-use std::future::Future;
-
 use lifefs_core::{InputRevision, MeetingId};
-use lifefs_store::{NoteStatus, NoteWriteOutcome};
+use lifefs_store::{MeetingHold, NoteStatus, NoteWriteOutcome, Store};
+use tokio::sync::Mutex;
 
 use crate::extract::{self, ExtractionUse};
 use crate::fault::StepFault;
@@ -38,12 +37,50 @@ pub enum ReprocessError {
     Step(StepFault),
 }
 
-/// No job holds the meeting while a reprocess runs; [`MeetingPipeline::reprocess`] checks it.
-struct NoJobLease;
+/// Takes the meeting row lock just before the note is written, and keeps it until the write
+/// is recorded. The render's planning and the model run before it, so a call end, which waits
+/// on this row under the call book lock, stalls intake only for the file write and two row
+/// writes.
+struct HoldBeforeWrite<'store> {
+    store: &'store Store,
+    meeting: MeetingId,
+    revision: InputRevision,
+    stage: Mutex<WriteStage>,
+}
 
-impl LeaseCheck for NoJobLease {
-    fn confirm(&self) -> impl Future<Output = Result<(), LeaseLost>> + Send {
-        std::future::ready(Ok(()))
+enum WriteStage {
+    Planning,
+    Holding(MeetingHold),
+    Refused(ReprocessError),
+}
+
+impl LeaseCheck for HoldBeforeWrite<'_> {
+    async fn confirm(&self) -> Result<(), LeaseLost> {
+        let mut stage = self.stage.lock().await;
+        match self.take_hold().await {
+            Ok(hold) => {
+                *stage = WriteStage::Holding(hold);
+                Ok(())
+            }
+            Err(refusal) => {
+                *stage = WriteStage::Refused(refusal);
+                Err(LeaseLost)
+            }
+        }
+    }
+}
+
+impl HoldBeforeWrite<'_> {
+    async fn take_hold(&self) -> Result<MeetingHold, ReprocessError> {
+        let mut hold = self.store.hold_meeting(self.meeting).await?;
+        let pending_count = hold.pending_job_count(self.meeting).await?;
+        if pending_count > 0 {
+            return Err(ReprocessError::JobsPending(pending_count));
+        }
+        if hold.revision() != self.revision {
+            return Err(ReprocessError::InputChanged);
+        }
+        Ok(hold)
     }
 }
 
@@ -67,28 +104,27 @@ impl MeetingPipeline {
         let revision = self.store.current_revision(meeting).await?;
         let extraction =
             extract::run(&self.store, meeting, revision, &step_settings.settings).await;
-        // The row lock keeps a call end from queueing a worker render while this one writes. The
-        // model call above runs outside it, so a long extraction never blocks intake.
-        let mut hold = self.store.hold_meeting(meeting).await?;
-        let pending_count = hold.pending_job_count(meeting).await?;
-        if pending_count > 0 {
-            return Err(ReprocessError::JobsPending(pending_count));
-        }
-        if hold.revision() != revision {
-            return Err(ReprocessError::InputChanged);
-        }
-        let report = render::run(
+        let guard = HoldBeforeWrite {
+            store: &self.store,
+            meeting,
+            revision,
+            stage: Mutex::new(WriteStage::Planning),
+        };
+        let rendered = render::run(
             &self.store,
             &self.pipeline_version,
             meeting,
             revision,
             step_settings,
-            &NoJobLease,
+            &guard,
         )
-        .await
-        .map_err(ReprocessError::Step);
-        hold.release().await?;
-        let report = report?;
+        .await;
+        match guard.stage.into_inner() {
+            WriteStage::Refused(refusal) => return Err(refusal),
+            WriteStage::Holding(hold) => hold.release().await?,
+            WriteStage::Planning => {}
+        }
+        let report = rendered.map_err(ReprocessError::Step)?;
         Ok(ReprocessReport {
             revision,
             extraction,

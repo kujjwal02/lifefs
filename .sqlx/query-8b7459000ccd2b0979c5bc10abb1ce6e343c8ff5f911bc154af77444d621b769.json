@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT DISTINCT ON (meeting_id) meeting_id, id\n               FROM jobs WHERE meeting_id = ANY($1) AND state = 'failed'\n               ORDER BY meeting_id, updated_at DESC, id DESC",
+  "query": "SELECT DISTINCT ON (meeting_id) meeting_id, id\n               FROM jobs WHERE meeting_id = ANY($1) AND state IN ('failed', 'cancelled')\n               ORDER BY meeting_id, updated_at DESC, id DESC",
   "describe": {
     "columns": [
       {
@@ -36,5 +36,5 @@
       false
     ]
   },
-  "hash": "9123bbfec8afb71b855d84cdddbc838a9ba337dac9d0ce612234499c3357563d"
+  "hash": "8b7459000ccd2b0979c5bc10abb1ce6e343c8ff5f911bc154af77444d621b769"
 }

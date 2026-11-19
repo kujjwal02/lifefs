@@ -35,6 +35,13 @@ impl SessionState {
     }
 }
 
+/// Whether a line joins the call's meeting input, or only its record.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum UseInNote {
+    Yes,
+    No,
+}
+
 /// Records that the line belongs to `call`, and the state the line leaves its session in.
 pub(super) async fn add_line(
     connection: &mut PgConnection,
@@ -43,11 +50,13 @@ pub(super) async fn add_line(
     source: SourceKind,
     stream_key: &str,
     line: &CallLine,
+    use_in_note: UseInNote,
 ) -> Result<()> {
     sqlx::query!(
-        "INSERT INTO call_lines (observation_id, call_id) VALUES ($1, $2)",
+        "INSERT INTO call_lines (observation_id, call_id, is_input) VALUES ($1, $2, $3)",
         observation.as_uuid(),
         call.as_uuid(),
+        use_in_note == UseInNote::Yes,
     )
     .execute(&mut *connection)
     .await?;

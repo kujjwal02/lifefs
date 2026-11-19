@@ -614,7 +614,7 @@
     "/jobs/{job_id}/retry": {
       "post": {
         "tags": ["jobs"],
-        "summary": "Moves a failed job to queued through the same `ManualRetry` event as `lifefs retry`.",
+        "summary": "Moves a failed or cancelled job to queued through the same `ManualRetry` event as `lifefs retry`.",
         "operationId": "retry_job",
         "parameters": [
           {
@@ -670,7 +670,7 @@
             }
           },
           "409": {
-            "description": "The job has not failed",
+            "description": "The job has neither failed nor been cancelled",
             "content": {
               "application/json": {
                 "schema": {
