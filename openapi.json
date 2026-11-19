@@ -64,6 +64,156 @@
         ]
       }
     },
+    "/backups": {
+      "post": {
+        "tags": ["backups"],
+        "summary": "Dumps the database with `pg_dump -Fc` into the server's backup folder. A dump that fails\nstill returns 200, with the run in `failed`.",
+        "operationId": "create_backup",
+        "responses": {
+          "200": {
+            "description": "The recorded run",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupRunView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token has no admin scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/backups/{backup_id}/verify": {
+      "post": {
+        "tags": ["backups"],
+        "summary": "Restores the backup into a scratch database, checks that it holds tables, and drops the\nscratch database. A check that fails still returns 200, with the run in `failed`.",
+        "operationId": "verify_backup",
+        "parameters": [
+          {
+            "name": "backup_id",
+            "in": "path",
+            "description": "The backup run's id, as `POST /backups` returned it.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The run after the verification",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupRunView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token has no admin scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No backup has this id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "No file to verify, or a verification is running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The id is not a UUID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/calls/live": {
       "get": {
         "tags": ["calls"],
@@ -175,6 +325,91 @@
           },
           "422": {
             "description": "The limit is outside 1 to 100",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/calls/{call_id}/media": {
+      "get": {
+        "tags": ["media"],
+        "summary": "The call's media record and manifest.",
+        "operationId": "call_media",
+        "parameters": [
+          {
+            "name": "call_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The call's media record",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallMediaView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token's scopes do not open this route",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No call has this id, or it has no finalized media",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "call_id is not a UUID",
             "content": {
               "application/json": {
                 "schema": {
@@ -384,6 +619,230 @@
         ]
       }
     },
+    "/chats": {
+      "post": {
+        "tags": ["ask"],
+        "summary": "Creates an empty chat.",
+        "operationId": "create_chat",
+        "responses": {
+          "201": {
+            "description": "The new chat",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token's scopes do not open this route",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/chats/{chat_id}/turns": {
+      "post": {
+        "tags": ["ask"],
+        "summary": "Asks a question. The reply is an SSE stream of `delta`, `tool_start`, `tool_end`,\n`message_end` and `error` events; each event's data is an `AskEvent` as JSON.",
+        "operationId": "start_turn",
+        "parameters": [
+          {
+            "name": "chat_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewTurn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The turn's events",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/AskEvent"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token's scopes do not open this route",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No chat has this id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The chat already runs a turn",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "chat_id or the question is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/chats/{chat_id}/turns/current": {
+      "delete": {
+        "tags": ["ask"],
+        "summary": "Stops the chat's running turn. The stream then ends with an `error` event whose code is\n`cancelled`.",
+        "operationId": "stop_turn",
+        "parameters": [
+          {
+            "name": "chat_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The turn is stopping",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TurnStateView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token's scopes do not open this route",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No chat has this id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The chat runs no turn",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "chat_id is not a UUID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/debug/bundle": {
       "get": {
         "tags": ["debug"],
@@ -507,6 +966,70 @@
           },
           "503": {
             "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/google/drive/token": {
+      "post": {
+        "tags": ["google"],
+        "summary": "A short-lived Drive access token for the archive step. Device tokens open it.",
+        "operationId": "drive_token",
+        "responses": {
+          "200": {
+            "description": "A token, or why there is none: the archive is off or the owner must sign in with Drive access",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriveTokenReply"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token has no device scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The Google OAuth client id or secret is not set",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Google's token endpoint cannot be reached",
             "content": {
               "application/json": {
                 "schema": {
@@ -830,6 +1353,1156 @@
         ]
       }
     },
+    "/mcp": {
+      "post": {
+        "tags": ["mcp"],
+        "summary": "The MCP endpoint for agents. One JSON-RPC message per request; a notification gets 202.\n`tools/list` shows only the tools the token's scopes open, and `tools/call` refuses the\nothers with error -32001.",
+        "operationId": "mcp",
+        "requestBody": {
+          "description": "One JSON-RPC 2.0 message",
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The JSON-RPC response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "202": {
+            "description": "A notification was accepted"
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token's scopes do not open this route",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/media/purge-due": {
+      "get": {
+        "tags": ["media"],
+        "summary": "The records marked due for purge whose delete the desktop has not reported, oldest first.\nEach is in state `purged` with a verified Drive copy. Empty while `media.purge_enabled` is\noff, also for a record marked before the switch went off: off means no file is deleted.",
+        "operationId": "media_purge_due",
+        "responses": {
+          "200": {
+            "description": "Records the desktop may delete files for",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CallMediaView"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token's scopes do not open this route",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/meetings": {
+      "get": {
+        "tags": ["meetings"],
+        "summary": "Meetings, newest first. Deleted meetings are left out.",
+        "operationId": "list_meetings",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Keeps meetings whose title holds this text, any case. Up to 256 characters.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Most meetings to return, 1 to 200. Default 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "Meetings to skip, newest first. Default 0.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of meetings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeetingListView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token lacks the scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such meeting",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A parameter is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/meetings/by-call-folder/{folder}": {
+      "get": {
+        "tags": ["meetings"],
+        "summary": "The meeting of the call whose folder on the Mac has this name. A media link carries the name.",
+        "operationId": "meeting_by_call_folder",
+        "parameters": [
+          {
+            "name": "folder",
+            "in": "path",
+            "description": "The name of the call's folder on the Mac: one folder name, never a path.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The meeting",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeetingDetailView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token lacks the scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such meeting",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A parameter is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/meetings/{id}/speakers": {
+      "get": {
+        "tags": ["people"],
+        "summary": "The speakers of one meeting, by number. Empty until the meeting's separation arrives.",
+        "operationId": "meeting_speakers",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The meeting's id.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Speakers by number",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SpeakerView"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token has no admin scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "id is not a UUID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/meetings/{id}/speakers/merge": {
+      "post": {
+        "tags": ["people"],
+        "summary": "Merges speaker `from` into speaker `into`: the separation split one person in two.",
+        "operationId": "merge_meeting_speakers",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The meeting's id.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SpeakerMerge"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The meeting's speakers after the merge",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SpeakerView"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token has no admin scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The meeting has no such speaker",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The path or body does not parse, or from equals into",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/meetings/{id}/speakers/{speaker}/assign": {
+      "post": {
+        "tags": ["people"],
+        "summary": "The owner says a speaker is a person. With `remember_voice: remember` the speaker's voice\nfrom this meeting is stored for the person; with `do_not_remember` no voice is stored.",
+        "operationId": "assign_meeting_speaker",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The meeting's id.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "speaker",
+            "in": "path",
+            "description": "The speaker's number within the call, 0 to 255.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SpeakerAssign"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The meeting's speakers after the change",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SpeakerView"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token has no admin scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such speaker or person",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The meeting holds no voice for the speaker",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The path or body does not parse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/meetings/{meeting_id}": {
+      "get": {
+        "tags": ["meetings"],
+        "summary": "One meeting with its attendees, note and media state.",
+        "operationId": "get_meeting",
+        "parameters": [
+          {
+            "name": "meeting_id",
+            "in": "path",
+            "description": "The meeting's id.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The meeting",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeetingDetailView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token lacks the scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such meeting",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A parameter is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": ["meetings"],
+        "summary": "Deletes a meeting from the library. Refused while its call is live. Media files and stored\nobservations stay.",
+        "operationId": "delete_meeting",
+        "parameters": [
+          {
+            "name": "meeting_id",
+            "in": "path",
+            "description": "The meeting's id.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token lacks the scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such meeting",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The call is live",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A parameter is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/meetings/{meeting_id}/export": {
+      "post": {
+        "tags": ["meetings"],
+        "summary": "Export the meeting's note as a markdown file.",
+        "operationId": "export_note",
+        "parameters": [
+          {
+            "name": "meeting_id",
+            "in": "path",
+            "description": "The meeting's id.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The written file",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token lacks the scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such meeting, or it has no note",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/meetings/{meeting_id}/note": {
+      "get": {
+        "tags": ["meetings"],
+        "summary": "The newest revision of the meeting's note.",
+        "operationId": "get_note",
+        "parameters": [
+          {
+            "name": "meeting_id",
+            "in": "path",
+            "description": "The meeting's id.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The note",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoteView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token lacks the scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such meeting, or it has no note",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/meetings/{meeting_id}/note/edits": {
+      "post": {
+        "tags": ["meetings"],
+        "summary": "Replaces one text in the note and stores the outcome as the next revision.",
+        "operationId": "edit_note",
+        "parameters": [
+          {
+            "name": "meeting_id",
+            "in": "path",
+            "description": "The meeting's id.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NoteEditRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The new revision",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoteView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token lacks the scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such meeting, or it has no note",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The revision moved, or old_text does not occur exactly once",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/meetings/{meeting_id}/transcript": {
+      "get": {
+        "tags": ["meetings"],
+        "summary": "One page of the meeting's transcript, in `seq` order.",
+        "operationId": "meeting_transcript",
+        "parameters": [
+          {
+            "name": "meeting_id",
+            "in": "path",
+            "description": "The meeting's id.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "The `seq` of the first line. Default 0.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Most lines to return, 1 to 1000. Default 200.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Transcript lines",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TranscriptPageView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token lacks the scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such meeting",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A parameter is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/observations/{source}/{external_id}": {
       "put": {
         "tags": ["observations"],
@@ -918,6 +2591,419 @@
           },
           "422": {
             "description": "The key or body is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/people": {
+      "get": {
+        "tags": ["people"],
+        "summary": "Every person the owner added, by name.",
+        "operationId": "get_people",
+        "responses": {
+          "200": {
+            "description": "People by name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PersonView"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token has no admin scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": ["people"],
+        "summary": "Adds a person. No voice is stored for them.",
+        "operationId": "post_person",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewPerson"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The new person",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token has no admin scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The name is empty, too long or has control characters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/people/{id}/voice": {
+      "delete": {
+        "tags": ["people"],
+        "summary": "Deletes every stored voice of a person. The person and their confirmed speakers stay.",
+        "operationId": "delete_person_voice",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The person's id.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "How many stored voices were deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceForgotten"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token has no admin scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No person has this id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "id is not a UUID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/reminders/claim": {
+      "post": {
+        "tags": ["reminders"],
+        "summary": "Claim one stage of one occurrence before submitting its notification.",
+        "operationId": "claim_reminder",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClaimRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Whether the caller holds the stage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClaimView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token's scopes do not open this route",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The key, stage or time is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/reminders/due": {
+      "get": {
+        "tags": ["reminders"],
+        "summary": "The reminders due now: events that started in the last minute, or five to six minutes ago,\nwith no unpaused recording. At most 8.",
+        "operationId": "due_reminders",
+        "responses": {
+          "200": {
+            "description": "In event order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DueReminderView"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token's scopes do not open this route",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/reminders/outcome": {
+      "post": {
+        "tags": ["reminders"],
+        "summary": "Report what the OS did with a claimed notification. A rejection is retried up to 3 times.",
+        "operationId": "report_reminder_outcome",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OutcomeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Stored"
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token's scopes do not open this route",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The key or stage is invalid, or the stage is not claimed",
             "content": {
               "application/json": {
                 "schema": {
@@ -1782,10 +3868,222 @@
           }
         }
       },
+      "AskEvent": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "The next part of the answer. Its citations are already checked.",
+            "required": ["text", "type"],
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": ["delta"]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["tool", "type"],
+            "properties": {
+              "tool": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": ["tool_start"]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["tool", "outcome", "type"],
+            "properties": {
+              "outcome": {
+                "$ref": "#/components/schemas/ToolOutcome"
+              },
+              "tool": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": ["tool_end"]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The answer is complete. `dropped_citation_count` marks were removed because no stored\ntranscript line matches them.",
+            "required": ["citations", "dropped_citation_count", "type"],
+            "properties": {
+              "citations": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Citation"
+                }
+              },
+              "dropped_citation_count": {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 0
+              },
+              "type": {
+                "type": "string",
+                "enum": ["message_end"]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The turn ended without an answer. `code` is `cancelled` after a stop request.",
+            "required": ["code", "message", "type"],
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": ["error"]
+              }
+            }
+          }
+        ],
+        "description": "One SSE event of a turn. The SSE event name is [`AskEvent::name`]; the data is this as JSON."
+      },
+      "AssignmentView": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": ["identity"],
+            "properties": {
+              "identity": {
+                "type": "string",
+                "enum": ["unassigned"]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A stored voice is close. The owner has not answered.",
+            "required": ["person_id", "identity"],
+            "properties": {
+              "identity": {
+                "type": "string",
+                "enum": ["suggested_person"]
+              },
+              "person_id": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A name read from the transcript. No person is tied yet.",
+            "required": ["name", "identity"],
+            "properties": {
+              "identity": {
+                "type": "string",
+                "enum": ["suggested_name"]
+              },
+              "name": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["person_id", "identity"],
+            "properties": {
+              "identity": {
+                "type": "string",
+                "enum": ["auto_labelled"]
+              },
+              "person_id": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["person_id", "identity"],
+            "properties": {
+              "identity": {
+                "type": "string",
+                "enum": ["confirmed"]
+              },
+              "person_id": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["identity"],
+            "properties": {
+              "identity": {
+                "type": "string",
+                "enum": ["marked_unknown"]
+              }
+            }
+          }
+        ],
+        "description": "Who a speaker is, tagged by `identity`."
+      },
       "AuthProblemView": {
         "type": "string",
         "description": "Why a connection needs a sign-in.",
         "enum": ["not_signed_in", "revoked", "missing_scope", "client_refused"]
+      },
+      "BackupRunView": {
+        "type": "object",
+        "description": "One backup run. No field holds the database URL or tool output.",
+        "required": ["id", "state", "started_at"],
+        "properties": {
+          "bytes": {
+            "type": ["integer", "null"],
+            "format": "int64",
+            "minimum": 0
+          },
+          "created_at": {
+            "type": ["string", "null"],
+            "format": "date-time"
+          },
+          "failure": {
+            "type": ["string", "null"],
+            "description": "The failed tool and its exit status."
+          },
+          "file_path": {
+            "type": ["string", "null"],
+            "description": "The dump file on the server, once written."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sha256": {
+            "type": ["string", "null"]
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "state": {
+            "type": "string",
+            "description": "`running`, `created`, `verifying`, `verified` or `failed`."
+          },
+          "verified_at": {
+            "type": ["string", "null"],
+            "format": "date-time"
+          }
+        }
       },
       "BundledCallView": {
         "type": "object",
@@ -1868,6 +4166,59 @@
             "$ref": "#/components/schemas/ConnectionStatus"
           }
         }
+      },
+      "CallMediaView": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/LocalFilesView"
+          },
+          {
+            "type": "object",
+            "required": ["call_id", "call_key", "media_at", "state", "manifest", "finalized_at"],
+            "properties": {
+              "archived_at": {
+                "type": ["string", "null"],
+                "format": "date-time"
+              },
+              "call_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "call_key": {
+                "type": "string",
+                "description": "The Meet code or the huddle id. With `media_at` it names the call folder's capture."
+              },
+              "drive_folder_id": {
+                "type": ["string", "null"],
+                "description": "Absent until Drive holds a verified copy."
+              },
+              "finalized_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "manifest": {
+                "type": "object",
+                "description": "core's `MediaManifest`: `files` (role, relative_path, bytes, sha256), `duration_ms`,\n`video`."
+              },
+              "media_at": {
+                "type": "string",
+                "format": "date-time",
+                "description": "The end of the capture's last sample: the `at` of the call's media lines."
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "stems",
+                  "finalizing",
+                  "finalized",
+                  "archived",
+                  "purged",
+                  "finalize_failed"
+                ]
+              }
+            }
+          }
+        ]
       },
       "CallStatus": {
         "oneOf": [
@@ -2039,6 +4390,82 @@
           }
         }
       },
+      "ChatView": {
+        "type": "object",
+        "required": ["id"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "Citation": {
+        "type": "object",
+        "description": "One transcript line an answer points at.",
+        "required": ["meeting_id", "seq"],
+        "properties": {
+          "meeting_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "seq": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "ClaimRequest": {
+        "type": "object",
+        "required": ["occurrence_key", "stage", "stage_closes_at"],
+        "properties": {
+          "occurrence_key": {
+            "type": "string"
+          },
+          "stage": {
+            "type": "string",
+            "enum": ["at_start", "five_minutes_in"]
+          },
+          "stage_closes_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "UTC, as the due list gave it."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ClaimView": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "Submit the notification, then report the outcome.",
+            "required": ["attempts", "claim"],
+            "properties": {
+              "attempts": {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 0
+              },
+              "claim": {
+                "type": "string",
+                "enum": ["claimed"]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Do not submit: the stage is taken, done, or waits for a retry.",
+            "required": ["claim"],
+            "properties": {
+              "claim": {
+                "type": "string",
+                "enum": ["already_held"]
+              }
+            }
+          }
+        ],
+        "description": "Whether the caller holds the stage."
+      },
       "ConnectionName": {
         "type": "string",
         "description": "The tray's one-word state of a source, the worst of its connections.",
@@ -2154,6 +4581,108 @@
           }
         }
       },
+      "DriveConsentProblem": {
+        "type": "string",
+        "description": "Why the stored Google grant cannot give a Drive token.",
+        "enum": ["not_signed_in", "missing_scope", "revoked", "client_refused"]
+      },
+      "DriveTokenReply": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": ["access_token", "root_folder", "grant"],
+            "properties": {
+              "access_token": {
+                "type": "string",
+                "description": "Opens `drive.file` only. Never stored; sent to Google's Drive API as a bearer token."
+              },
+              "expires_in_s": {
+                "type": ["integer", "null"],
+                "format": "int64",
+                "description": "Seconds until Google refuses the token. Absent when Google did not say.",
+                "minimum": 0
+              },
+              "grant": {
+                "type": "string",
+                "enum": ["granted"]
+              },
+              "root_folder": {
+                "type": "string",
+                "description": "The setting `drive.root_folder`: the top folder in My Drive for the uploads."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The setting `media.archive_enabled` is off. No secret was read.",
+            "required": ["grant"],
+            "properties": {
+              "grant": {
+                "type": "string",
+                "enum": ["archive_off"]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The owner must sign in to Google with Drive access before a call can be archived.",
+            "required": ["reason", "grant"],
+            "properties": {
+              "grant": {
+                "type": "string",
+                "enum": ["needs_consent"]
+              },
+              "reason": {
+                "$ref": "#/components/schemas/DriveConsentProblem"
+              }
+            }
+          }
+        ],
+        "description": "What the desktop's archive step may do now. No `Debug`: one variant holds a token."
+      },
+      "DueReminderView": {
+        "type": "object",
+        "description": "One reminder to claim and then show. `heading` and `body` hold the event title.",
+        "required": [
+          "occurrence_key",
+          "stage",
+          "recording_state",
+          "heading",
+          "body",
+          "stage_closes_at"
+        ],
+        "properties": {
+          "body": {
+            "type": "string"
+          },
+          "heading": {
+            "type": "string"
+          },
+          "occurrence_key": {
+            "type": "string",
+            "description": "SHA-256 of the event id and start, 64 hex characters."
+          },
+          "recording_state": {
+            "type": "string",
+            "enum": [
+              "idle",
+              "matching",
+              "paused_matching",
+              "active_unconfirmed",
+              "paused_unconfirmed"
+            ]
+          },
+          "stage": {
+            "type": "string",
+            "enum": ["at_start", "five_minutes_in"]
+          },
+          "stage_closes_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "UTC. Send it back with the claim."
+          }
+        }
+      },
       "ErrorCode": {
         "type": "string",
         "description": "Failure kinds. Clients decide wording and retry behaviour from these.",
@@ -2168,6 +4697,45 @@
           "cancelled",
           "internal"
         ]
+      },
+      "ExportView": {
+        "type": "object",
+        "required": [
+          "meeting_id",
+          "note_revision",
+          "file_path",
+          "file_sha256",
+          "file_bytes",
+          "exported_at"
+        ],
+        "properties": {
+          "exported_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "file_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "file_path": {
+            "type": "string",
+            "description": "Absolute path on the server."
+          },
+          "file_sha256": {
+            "type": "string",
+            "description": "Hex SHA-256 of the file."
+          },
+          "meeting_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "note_revision": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
       },
       "Health": {
         "type": "object",
@@ -2385,6 +4953,227 @@
           }
         }
       },
+      "LocalFilesView": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": ["local_files"],
+            "properties": {
+              "local_files": {
+                "type": "string",
+                "enum": ["on_disk"]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The server marked the record due for purge; the desktop has not reported the delete.",
+            "required": ["marked_at", "local_files"],
+            "properties": {
+              "local_files": {
+                "type": "string",
+                "enum": ["delete_due"]
+              },
+              "marked_at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["deleted_at", "local_files"],
+            "properties": {
+              "deleted_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "local_files": {
+                "type": "string",
+                "enum": ["deleted"]
+              }
+            }
+          }
+        ],
+        "description": "Whether the call's media files are on the Mac."
+      },
+      "MediaStateView": {
+        "type": "string",
+        "description": "Where the call's media files are. `untracked`: the meeting has no media row.",
+        "enum": [
+          "untracked",
+          "stems",
+          "finalizing",
+          "finalized",
+          "archived",
+          "purged",
+          "finalize_failed"
+        ]
+      },
+      "MeetingDetailView": {
+        "type": "object",
+        "required": ["meeting", "attendees", "media"],
+        "properties": {
+          "attendees": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "call_folder": {
+            "type": ["string", "null"],
+            "description": "The name of the call's folder on the Mac. Absent until the finalize job reports it."
+          },
+          "call_id": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "The call a captured meeting came from. Absent for an imported meeting."
+          },
+          "ended_at": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "Start plus duration. Absent until a transcript exists."
+          },
+          "media": {
+            "$ref": "#/components/schemas/MediaStateView"
+          },
+          "meeting": {
+            "$ref": "#/components/schemas/MeetingSummaryView"
+          },
+          "note": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NoteView",
+                "description": "Absent when the meeting has no note yet."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "MeetingListView": {
+        "type": "object",
+        "required": ["meetings", "total_count"],
+        "properties": {
+          "meetings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MeetingSummaryView"
+            }
+          },
+          "total_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Meetings that match, over every page.",
+            "minimum": 0
+          }
+        }
+      },
+      "MeetingSummaryView": {
+        "type": "object",
+        "required": ["meeting_id", "source", "title_source", "started_at", "attendees", "media"],
+        "properties": {
+          "attendees": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "duration_ms": {
+            "type": ["integer", "null"],
+            "format": "int64",
+            "description": "Absent until a transcript exists.",
+            "minimum": 0
+          },
+          "ended_at": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "Start plus duration. Absent until a transcript exists."
+          },
+          "line_count": {
+            "type": ["integer", "null"],
+            "format": "int32",
+            "minimum": 0
+          },
+          "media": {
+            "$ref": "#/components/schemas/MediaStateView"
+          },
+          "meeting_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "note_revision": {
+            "type": ["integer", "null"],
+            "format": "int32",
+            "description": "The newest stored note revision, absent when the note has none.",
+            "minimum": 0
+          },
+          "source": {
+            "type": "string",
+            "enum": ["meet", "slack-huddle", "google-calendar", "mc-legacy", "call-audio"]
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "title": {
+            "type": ["string", "null"],
+            "description": "Absent for an untitled meeting."
+          },
+          "title_source": {
+            "$ref": "#/components/schemas/TitleSourceView"
+          }
+        }
+      },
+      "NewPerson": {
+        "type": "object",
+        "required": ["display_name"],
+        "properties": {
+          "display_name": {
+            "type": "string",
+            "description": "1 to 100 characters, no control characters."
+          }
+        },
+        "additionalProperties": false
+      },
+      "NewTurn": {
+        "type": "object",
+        "required": ["question"],
+        "properties": {
+          "question": {
+            "type": "string",
+            "description": "1 to 4000 characters."
+          }
+        },
+        "additionalProperties": false
+      },
+      "NoteEditRequest": {
+        "type": "object",
+        "required": ["expected_revision", "old_text", "new_text"],
+        "properties": {
+          "expected_revision": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The revision the editor read.",
+            "minimum": 0
+          },
+          "new_text": {
+            "type": "string"
+          },
+          "old_text": {
+            "type": "string",
+            "description": "Must occur exactly once in that revision."
+          }
+        },
+        "additionalProperties": false
+      },
+      "NoteOriginView": {
+        "type": "string",
+        "description": "Who wrote a revision.",
+        "enum": ["rendered", "user_edit", "agent_edit"]
+      },
       "NoteState": {
         "type": "string",
         "description": "How far a call's note got: open, or one of the tray's six note states.",
@@ -2397,6 +5186,32 @@
           "note_failed",
           "cancelled"
         ]
+      },
+      "NoteView": {
+        "type": "object",
+        "required": ["meeting_id", "revision", "origin", "markdown", "made_at"],
+        "properties": {
+          "made_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "markdown": {
+            "type": "string"
+          },
+          "meeting_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "origin": {
+            "$ref": "#/components/schemas/NoteOriginView"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int32",
+            "description": "From 1. Send it back as `expected_revision` with an edit.",
+            "minimum": 0
+          }
+        }
       },
       "NotesFolderChange": {
         "type": "object",
@@ -2458,6 +5273,28 @@
         },
         "additionalProperties": false
       },
+      "OutcomeName": {
+        "type": "string",
+        "description": "What the OS did with the notification.",
+        "enum": ["accepted", "rejected", "unknown"]
+      },
+      "OutcomeRequest": {
+        "type": "object",
+        "required": ["occurrence_key", "stage", "outcome"],
+        "properties": {
+          "occurrence_key": {
+            "type": "string"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/OutcomeName"
+          },
+          "stage": {
+            "type": "string",
+            "enum": ["at_start", "five_minutes_in"]
+          }
+        },
+        "additionalProperties": false
+      },
       "PauseRequest": {
         "type": "object",
         "description": "When the user paused. A desktop that could not reach the server tells it later, with the\ntime of the click.",
@@ -2469,6 +5306,28 @@
           }
         },
         "additionalProperties": false
+      },
+      "PersonView": {
+        "type": "object",
+        "required": ["id", "display_name", "voice", "meeting_count"],
+        "properties": {
+          "display_name": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "meeting_count": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Calls in which a speaker is confirmed or auto-labelled as this person.",
+            "minimum": 0
+          },
+          "voice": {
+            "$ref": "#/components/schemas/VoiceView"
+          }
+        }
       },
       "PullFaultView": {
         "type": "string",
@@ -2500,6 +5359,11 @@
             "description": "The note file, when one exists."
           }
         }
+      },
+      "RememberVoiceChoice": {
+        "type": "string",
+        "description": "Whether to keep the speaker's voice so later calls can name the person.",
+        "enum": ["remember", "do_not_remember"]
       },
       "SearchHitView": {
         "type": "object",
@@ -2714,6 +5578,172 @@
             "enum": ["meet", "slack-huddle", "google-calendar", "mc-legacy", "call-audio"]
           }
         }
+      },
+      "SpeakerAssign": {
+        "type": "object",
+        "required": ["person_id", "remember_voice"],
+        "properties": {
+          "person_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "remember_voice": {
+            "$ref": "#/components/schemas/RememberVoiceChoice"
+          }
+        },
+        "additionalProperties": false
+      },
+      "SpeakerMerge": {
+        "type": "object",
+        "required": ["from", "into"],
+        "properties": {
+          "from": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The speaker number that goes away.",
+            "minimum": 0
+          },
+          "into": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The speaker number that keeps the lines of both.",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "SpeakerView": {
+        "type": "object",
+        "required": ["speaker", "assignment"],
+        "properties": {
+          "assignment": {
+            "$ref": "#/components/schemas/AssignmentView"
+          },
+          "display_name": {
+            "type": ["string", "null"],
+            "description": "The tied person's name, when the assignment carries a person."
+          },
+          "speaker": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The separation's number for the speaker within the call.",
+            "minimum": 0
+          }
+        }
+      },
+      "TitleSourceView": {
+        "type": "string",
+        "description": "Who gave the meeting its title.",
+        "enum": ["captured", "generated", "user"]
+      },
+      "ToolOutcome": {
+        "type": "string",
+        "enum": ["succeeded", "failed"]
+      },
+      "TranscriptLineView": {
+        "type": "object",
+        "required": ["seq", "speaker", "start_ms", "end_ms", "text"],
+        "properties": {
+          "end_ms": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "seq": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The line's index in the transcript, from 0. Citations name it.",
+            "minimum": 0
+          },
+          "speaker": {
+            "type": "string"
+          },
+          "start_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "From the start of the call.",
+            "minimum": 0
+          },
+          "text": {
+            "type": "string"
+          }
+        }
+      },
+      "TranscriptPageView": {
+        "type": "object",
+        "required": ["lines", "offset", "total_lines"],
+        "properties": {
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TranscriptLineView"
+            }
+          },
+          "offset": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "total_lines": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Lines in the whole transcript.",
+            "minimum": 0
+          }
+        }
+      },
+      "TurnStateView": {
+        "type": "object",
+        "required": ["turn"],
+        "properties": {
+          "turn": {
+            "type": "string",
+            "description": "`idle`, `running`, `cancelling` or `failed`."
+          }
+        }
+      },
+      "VoiceForgotten": {
+        "type": "object",
+        "required": ["deleted_samples"],
+        "properties": {
+          "deleted_samples": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Stored voices deleted.",
+            "minimum": 0
+          }
+        }
+      },
+      "VoiceView": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": ["state"],
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": ["not_enrolled"]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "`samples` counts the stored voices.",
+            "required": ["samples", "state"],
+            "properties": {
+              "samples": {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 0
+              },
+              "state": {
+                "type": "string",
+                "enum": ["enrolled"]
+              }
+            }
+          }
+        ],
+        "description": "Whether lifefs holds a voice for the person."
       },
       "WriteOutcome": {
         "type": "string",

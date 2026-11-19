@@ -24,6 +24,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/backups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Dumps the database with `pg_dump -Fc` into the server's backup folder. A dump that fails
+         *     still returns 200, with the run in `failed`.
+         */
+        post: operations["create_backup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/backups/{backup_id}/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restores the backup into a scratch database, checks that it holds tables, and drops the
+         *     scratch database. A check that fails still returns 200, with the run in `failed`.
+         */
+        post: operations["verify_backup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/calls/live": {
         parameters: {
             query?: never;
@@ -50,6 +90,23 @@ export interface paths {
         };
         /** The newest calls with how far each note got. */
         get: operations["recent_calls"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/calls/{call_id}/media": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The call's media record and manifest. */
+        get: operations["call_media"];
         put?: never;
         post?: never;
         delete?: never;
@@ -95,6 +152,63 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/chats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Creates an empty chat. */
+        post: operations["create_chat"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/chats/{chat_id}/turns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Asks a question. The reply is an SSE stream of `delta`, `tool_start`, `tool_end`,
+         *     `message_end` and `error` events; each event's data is an `AskEvent` as JSON.
+         */
+        post: operations["start_turn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/chats/{chat_id}/turns/current": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Stops the chat's running turn. The stream then ends with an `error` event whose code is
+         *     `cancelled`.
+         */
+        delete: operations["stop_turn"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/debug/bundle": {
         parameters: {
             query?: never;
@@ -127,6 +241,23 @@ export interface paths {
         get: operations["journey"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/google/drive/token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** A short-lived Drive access token for the archive step. Device tokens open it. */
+        post: operations["drive_token"];
         delete?: never;
         options?: never;
         head?: never;
@@ -206,6 +337,225 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/mcp": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The MCP endpoint for agents. One JSON-RPC message per request; a notification gets 202.
+         *     `tools/list` shows only the tools the token's scopes open, and `tools/call` refuses the
+         *     others with error -32001.
+         */
+        post: operations["mcp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/media/purge-due": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The records marked due for purge whose delete the desktop has not reported, oldest first.
+         *     Each is in state `purged` with a verified Drive copy. Empty while `media.purge_enabled` is
+         *     off, also for a record marked before the switch went off: off means no file is deleted.
+         */
+        get: operations["media_purge_due"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/meetings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Meetings, newest first. Deleted meetings are left out. */
+        get: operations["list_meetings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/meetings/by-call-folder/{folder}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The meeting of the call whose folder on the Mac has this name. A media link carries the name. */
+        get: operations["meeting_by_call_folder"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/meetings/{id}/speakers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The speakers of one meeting, by number. Empty until the meeting's separation arrives. */
+        get: operations["meeting_speakers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/meetings/{id}/speakers/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Merges speaker `from` into speaker `into`: the separation split one person in two. */
+        post: operations["merge_meeting_speakers"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/meetings/{id}/speakers/{speaker}/assign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The owner says a speaker is a person. With `remember_voice: remember` the speaker's voice
+         *     from this meeting is stored for the person; with `do_not_remember` no voice is stored.
+         */
+        post: operations["assign_meeting_speaker"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/meetings/{meeting_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One meeting with its attendees, note and media state. */
+        get: operations["get_meeting"];
+        put?: never;
+        post?: never;
+        /**
+         * Deletes a meeting from the library. Refused while its call is live. Media files and stored
+         *     observations stay.
+         */
+        delete: operations["delete_meeting"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/meetings/{meeting_id}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Export the meeting's note as a markdown file. */
+        post: operations["export_note"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/meetings/{meeting_id}/note": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The newest revision of the meeting's note. */
+        get: operations["get_note"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/meetings/{meeting_id}/note/edits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Replaces one text in the note and stores the outcome as the next revision. */
+        post: operations["edit_note"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/meetings/{meeting_id}/transcript": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One page of the meeting's transcript, in `seq` order. */
+        get: operations["meeting_transcript"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/observations/{source}/{external_id}": {
         parameters: {
             query?: never;
@@ -217,6 +567,95 @@ export interface paths {
         /** Store one observation. Device tokens open it. */
         put: operations["put_observation"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every person the owner added, by name. */
+        get: operations["get_people"];
+        put?: never;
+        /** Adds a person. No voice is stored for them. */
+        post: operations["post_person"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/people/{id}/voice": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Deletes every stored voice of a person. The person and their confirmed speakers stay. */
+        delete: operations["delete_person_voice"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/reminders/claim": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Claim one stage of one occurrence before submitting its notification. */
+        post: operations["claim_reminder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/reminders/due": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The reminders due now: events that started in the last minute, or five to six minutes ago,
+         *     with no unpaused recording. At most 8.
+         */
+        get: operations["due_reminders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/reminders/outcome": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Report what the OS did with a claimed notification. A rejection is retried up to 3 times. */
+        post: operations["report_reminder_outcome"];
         delete?: never;
         options?: never;
         head?: never;
@@ -382,11 +821,84 @@ export interface components {
             /** @description A sentence a client can show as is. */
             message: string;
         };
+        /** @description One SSE event of a turn. The SSE event name is [`AskEvent::name`]; the data is this as JSON. */
+        AskEvent: {
+            text: string;
+            /** @enum {string} */
+            type: "delta";
+        } | {
+            tool: string;
+            /** @enum {string} */
+            type: "tool_start";
+        } | {
+            outcome: components["schemas"]["ToolOutcome"];
+            tool: string;
+            /** @enum {string} */
+            type: "tool_end";
+        } | {
+            citations: components["schemas"]["Citation"][];
+            /** Format: int32 */
+            dropped_citation_count: number;
+            /** @enum {string} */
+            type: "message_end";
+        } | {
+            code: string;
+            message: string;
+            /** @enum {string} */
+            type: "error";
+        };
+        /** @description Who a speaker is, tagged by `identity`. */
+        AssignmentView: {
+            /** @enum {string} */
+            identity: "unassigned";
+        } | {
+            /** @enum {string} */
+            identity: "suggested_person";
+            /** Format: uuid */
+            person_id: string;
+        } | {
+            /** @enum {string} */
+            identity: "suggested_name";
+            name: string;
+        } | {
+            /** @enum {string} */
+            identity: "auto_labelled";
+            /** Format: uuid */
+            person_id: string;
+        } | {
+            /** @enum {string} */
+            identity: "confirmed";
+            /** Format: uuid */
+            person_id: string;
+        } | {
+            /** @enum {string} */
+            identity: "marked_unknown";
+        };
         /**
          * @description Why a connection needs a sign-in.
          * @enum {string}
          */
         AuthProblemView: "not_signed_in" | "revoked" | "missing_scope" | "client_refused";
+        /** @description One backup run. No field holds the database URL or tool output. */
+        BackupRunView: {
+            /** Format: int64 */
+            bytes?: number | null;
+            /** Format: date-time */
+            created_at?: string | null;
+            /** @description The failed tool and its exit status. */
+            failure?: string | null;
+            /** @description The dump file on the server, once written. */
+            file_path?: string | null;
+            /** Format: uuid */
+            id: string;
+            sha256?: string | null;
+            /** Format: date-time */
+            started_at: string;
+            /** @description `running`, `created`, `verifying`, `verified` or `failed`. */
+            state: string;
+            /** Format: date-time */
+            verified_at?: string | null;
+        };
         BundledCallView: {
             /** Format: uuid */
             id: string;
@@ -416,6 +928,30 @@ export interface components {
             /** @enum {string} */
             source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy" | "call-audio";
             status: components["schemas"]["ConnectionStatus"];
+        };
+        CallMediaView: components["schemas"]["LocalFilesView"] & {
+            /** Format: date-time */
+            archived_at?: string | null;
+            /** Format: uuid */
+            call_id: string;
+            /** @description The Meet code or the huddle id. With `media_at` it names the call folder's capture. */
+            call_key: string;
+            /** @description Absent until Drive holds a verified copy. */
+            drive_folder_id?: string | null;
+            /** Format: date-time */
+            finalized_at: string;
+            /**
+             * @description core's `MediaManifest`: `files` (role, relative_path, bytes, sha256), `duration_ms`,
+             *     `video`.
+             */
+            manifest: Record<string, never>;
+            /**
+             * Format: date-time
+             * @description The end of the capture's last sample: the `at` of the call's media lines.
+             */
+            media_at: string;
+            /** @enum {string} */
+            state: "stems" | "finalizing" | "finalized" | "archived" | "purged" | "finalize_failed";
         };
         /** @description Where a call is: core's `Call`, tagged by `state`. */
         CallStatus: {
@@ -483,6 +1019,37 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
         };
+        ChatView: {
+            /** Format: uuid */
+            id: string;
+        };
+        /** @description One transcript line an answer points at. */
+        Citation: {
+            /** Format: uuid */
+            meeting_id: string;
+            /** Format: int64 */
+            seq: number;
+        };
+        ClaimRequest: {
+            occurrence_key: string;
+            /** @enum {string} */
+            stage: "at_start" | "five_minutes_in";
+            /**
+             * Format: date-time
+             * @description UTC, as the due list gave it.
+             */
+            stage_closes_at: string;
+        };
+        /** @description Whether the caller holds the stage. */
+        ClaimView: {
+            /** Format: int32 */
+            attempts: number;
+            /** @enum {string} */
+            claim: "claimed";
+        } | {
+            /** @enum {string} */
+            claim: "already_held";
+        };
         /**
          * @description The tray's one-word state of a source, the worst of its connections.
          * @enum {string}
@@ -527,10 +1094,66 @@ export interface components {
             sources: components["schemas"]["BundledSourceView"][];
         };
         /**
+         * @description Why the stored Google grant cannot give a Drive token.
+         * @enum {string}
+         */
+        DriveConsentProblem: "not_signed_in" | "missing_scope" | "revoked" | "client_refused";
+        /** @description What the desktop's archive step may do now. No `Debug`: one variant holds a token. */
+        DriveTokenReply: {
+            /** @description Opens `drive.file` only. Never stored; sent to Google's Drive API as a bearer token. */
+            access_token: string;
+            /**
+             * Format: int64
+             * @description Seconds until Google refuses the token. Absent when Google did not say.
+             */
+            expires_in_s?: number | null;
+            /** @enum {string} */
+            grant: "granted";
+            /** @description The setting `drive.root_folder`: the top folder in My Drive for the uploads. */
+            root_folder: string;
+        } | {
+            /** @enum {string} */
+            grant: "archive_off";
+        } | {
+            /** @enum {string} */
+            grant: "needs_consent";
+            reason: components["schemas"]["DriveConsentProblem"];
+        };
+        /** @description One reminder to claim and then show. `heading` and `body` hold the event title. */
+        DueReminderView: {
+            body: string;
+            heading: string;
+            /** @description SHA-256 of the event id and start, 64 hex characters. */
+            occurrence_key: string;
+            /** @enum {string} */
+            recording_state: "idle" | "matching" | "paused_matching" | "active_unconfirmed" | "paused_unconfirmed";
+            /** @enum {string} */
+            stage: "at_start" | "five_minutes_in";
+            /**
+             * Format: date-time
+             * @description UTC. Send it back with the claim.
+             */
+            stage_closes_at: string;
+        };
+        /**
          * @description Failure kinds. Clients decide wording and retry behaviour from these.
          * @enum {string}
          */
         ErrorCode: "invalid_params" | "unauthenticated" | "forbidden" | "not_found" | "conflict" | "unavailable" | "timeout" | "cancelled" | "internal";
+        ExportView: {
+            /** Format: date-time */
+            exported_at: string;
+            /** Format: int64 */
+            file_bytes: number;
+            /** @description Absolute path on the server. */
+            file_path: string;
+            /** @description Hex SHA-256 of the file. */
+            file_sha256: string;
+            /** Format: uuid */
+            meeting_id: string;
+            /** Format: int32 */
+            note_revision: number;
+        };
         Health: {
             database: components["schemas"]["DatabaseReach"];
             /**
@@ -614,11 +1237,123 @@ export interface components {
             meetings: components["schemas"]["JourneyMeetingView"][];
             observed: components["schemas"]["JourneySourceView"][];
         };
+        /** @description Whether the call's media files are on the Mac. */
+        LocalFilesView: {
+            /** @enum {string} */
+            local_files: "on_disk";
+        } | {
+            /** @enum {string} */
+            local_files: "delete_due";
+            /** Format: date-time */
+            marked_at: string;
+        } | {
+            /** Format: date-time */
+            deleted_at: string;
+            /** @enum {string} */
+            local_files: "deleted";
+        };
+        /**
+         * @description Where the call's media files are. `untracked`: the meeting has no media row.
+         * @enum {string}
+         */
+        MediaStateView: "untracked" | "stems" | "finalizing" | "finalized" | "archived" | "purged" | "finalize_failed";
+        MeetingDetailView: {
+            attendees: string[];
+            /** @description The name of the call's folder on the Mac. Absent until the finalize job reports it. */
+            call_folder?: string | null;
+            /**
+             * Format: uuid
+             * @description The call a captured meeting came from. Absent for an imported meeting.
+             */
+            call_id?: string | null;
+            /**
+             * Format: date-time
+             * @description Start plus duration. Absent until a transcript exists.
+             */
+            ended_at?: string | null;
+            media: components["schemas"]["MediaStateView"];
+            meeting: components["schemas"]["MeetingSummaryView"];
+            note?: components["schemas"]["NoteView"] | null;
+        };
+        MeetingListView: {
+            meetings: components["schemas"]["MeetingSummaryView"][];
+            /**
+             * Format: int64
+             * @description Meetings that match, over every page.
+             */
+            total_count: number;
+        };
+        MeetingSummaryView: {
+            attendees: string[];
+            /**
+             * Format: int64
+             * @description Absent until a transcript exists.
+             */
+            duration_ms?: number | null;
+            /**
+             * Format: date-time
+             * @description Start plus duration. Absent until a transcript exists.
+             */
+            ended_at?: string | null;
+            /** Format: int32 */
+            line_count?: number | null;
+            media: components["schemas"]["MediaStateView"];
+            /** Format: uuid */
+            meeting_id: string;
+            /**
+             * Format: int32
+             * @description The newest stored note revision, absent when the note has none.
+             */
+            note_revision?: number | null;
+            /** @enum {string} */
+            source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy" | "call-audio";
+            /** Format: date-time */
+            started_at: string;
+            /** @description Absent for an untitled meeting. */
+            title?: string | null;
+            title_source: components["schemas"]["TitleSourceView"];
+        };
+        NewPerson: {
+            /** @description 1 to 100 characters, no control characters. */
+            display_name: string;
+        };
+        NewTurn: {
+            /** @description 1 to 4000 characters. */
+            question: string;
+        };
+        NoteEditRequest: {
+            /**
+             * Format: int32
+             * @description The revision the editor read.
+             */
+            expected_revision: number;
+            new_text: string;
+            /** @description Must occur exactly once in that revision. */
+            old_text: string;
+        };
+        /**
+         * @description Who wrote a revision.
+         * @enum {string}
+         */
+        NoteOriginView: "rendered" | "user_edit" | "agent_edit";
         /**
          * @description How far a call's note got: open, or one of the tray's six note states.
          * @enum {string}
          */
         NoteState: "call_open" | "writing_note" | "note_ready" | "too_short" | "summary_failed" | "note_failed" | "cancelled";
+        NoteView: {
+            /** Format: date-time */
+            made_at: string;
+            markdown: string;
+            /** Format: uuid */
+            meeting_id: string;
+            origin: components["schemas"]["NoteOriginView"];
+            /**
+             * Format: int32
+             * @description From 1. Send it back as `expected_revision` with an edit.
+             */
+            revision: number;
+        };
         NotesFolderChange: {
             /** @description An absolute path on the server. */
             folder: string;
@@ -653,6 +1388,17 @@ export interface components {
             stream_key: string;
         };
         /**
+         * @description What the OS did with the notification.
+         * @enum {string}
+         */
+        OutcomeName: "accepted" | "rejected" | "unknown";
+        OutcomeRequest: {
+            occurrence_key: string;
+            outcome: components["schemas"]["OutcomeName"];
+            /** @enum {string} */
+            stage: "at_start" | "five_minutes_in";
+        };
+        /**
          * @description When the user paused. A desktop that could not reach the server tells it later, with the
          *     time of the click.
          */
@@ -662,6 +1408,17 @@ export interface components {
              * @description UTC. Absent means now.
              */
             at?: string | null;
+        };
+        PersonView: {
+            display_name: string;
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: int32
+             * @description Calls in which a speaker is confirmed or auto-labelled as this person.
+             */
+            meeting_count: number;
+            voice: components["schemas"]["VoiceView"];
         };
         /**
          * @description A pull failure that clears by itself.
@@ -685,6 +1442,11 @@ export interface components {
             /** @description The note file, when one exists. */
             note_path?: string | null;
         };
+        /**
+         * @description Whether to keep the speaker's voice so later calls can name the person.
+         * @enum {string}
+         */
+        RememberVoiceChoice: "remember" | "do_not_remember";
         SearchHitView: {
             /** @description Matches in `snippet` as `[start, end)` Unicode scalar offsets. */
             highlights: number[][];
@@ -770,6 +1532,87 @@ export interface components {
             /** @enum {string} */
             source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy" | "call-audio";
         };
+        SpeakerAssign: {
+            /** Format: uuid */
+            person_id: string;
+            remember_voice: components["schemas"]["RememberVoiceChoice"];
+        };
+        SpeakerMerge: {
+            /**
+             * Format: int32
+             * @description The speaker number that goes away.
+             */
+            from: number;
+            /**
+             * Format: int32
+             * @description The speaker number that keeps the lines of both.
+             */
+            into: number;
+        };
+        SpeakerView: {
+            assignment: components["schemas"]["AssignmentView"];
+            /** @description The tied person's name, when the assignment carries a person. */
+            display_name?: string | null;
+            /**
+             * Format: int32
+             * @description The separation's number for the speaker within the call.
+             */
+            speaker: number;
+        };
+        /**
+         * @description Who gave the meeting its title.
+         * @enum {string}
+         */
+        TitleSourceView: "captured" | "generated" | "user";
+        /** @enum {string} */
+        ToolOutcome: "succeeded" | "failed";
+        TranscriptLineView: {
+            /** Format: int64 */
+            end_ms: number;
+            /**
+             * Format: int32
+             * @description The line's index in the transcript, from 0. Citations name it.
+             */
+            seq: number;
+            speaker: string;
+            /**
+             * Format: int64
+             * @description From the start of the call.
+             */
+            start_ms: number;
+            text: string;
+        };
+        TranscriptPageView: {
+            lines: components["schemas"]["TranscriptLineView"][];
+            /** Format: int32 */
+            offset: number;
+            /**
+             * Format: int32
+             * @description Lines in the whole transcript.
+             */
+            total_lines: number;
+        };
+        TurnStateView: {
+            /** @description `idle`, `running`, `cancelling` or `failed`. */
+            turn: string;
+        };
+        VoiceForgotten: {
+            /**
+             * Format: int64
+             * @description Stored voices deleted.
+             */
+            deleted_samples: number;
+        };
+        /** @description Whether lifefs holds a voice for the person. */
+        VoiceView: {
+            /** @enum {string} */
+            state: "not_enrolled";
+        } | {
+            /** Format: int32 */
+            samples: number;
+            /** @enum {string} */
+            state: "enrolled";
+        };
         /** @enum {string} */
         WriteOutcome: "inserted" | "unchanged" | "conflict" | "withheld_paused";
     };
@@ -819,6 +1662,130 @@ export interface operations {
             };
             /** @description llm.model is not a known model */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    create_backup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The recorded run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupRunView"];
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token has no admin scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The database cannot be reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    verify_backup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The backup run's id, as `POST /backups` returned it. */
+                backup_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The run after the verification */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupRunView"];
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token has no admin scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No backup has this id */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No file to verify, or a verification is running */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The id is not a UUID */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The database cannot be reached */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -915,6 +1882,73 @@ export interface operations {
                 };
             };
             /** @description The limit is outside 1 to 100 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The database cannot be reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    call_media: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                call_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The call's media record */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CallMediaView"];
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token's scopes do not open this route */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No call has this id, or it has no finalized media */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description call_id is not a UUID */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -1077,6 +2111,182 @@ export interface operations {
             };
         };
     };
+    create_chat: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The new chat */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatView"];
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token's scopes do not open this route */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    start_turn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                chat_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewTurn"];
+            };
+        };
+        responses: {
+            /** @description The turn's events */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": components["schemas"]["AskEvent"];
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token's scopes do not open this route */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No chat has this id */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The chat already runs a turn */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description chat_id or the question is not valid */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    stop_turn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                chat_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The turn is stopping */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TurnStateView"];
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token's scopes do not open this route */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No chat has this id */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The chat runs no turn */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description chat_id is not a UUID */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     debug_bundle: {
         parameters: {
             query?: never;
@@ -1182,6 +2392,62 @@ export interface operations {
                 };
             };
             /** @description The database cannot be reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    drive_token: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A token, or why there is none: the archive is off or the owner must sign in with Drive access */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DriveTokenReply"];
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token has no device scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The Google OAuth client id or secret is not set */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Google's token endpoint cannot be reached */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -1423,6 +2689,881 @@ export interface operations {
             };
         };
     };
+    mcp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description One JSON-RPC 2.0 message */
+        requestBody: {
+            content: {
+                "application/json": unknown;
+            };
+        };
+        responses: {
+            /** @description The JSON-RPC response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description A notification was accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token's scopes do not open this route */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The database cannot be reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    media_purge_due: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Records the desktop may delete files for */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CallMediaView"][];
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token's scopes do not open this route */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The database cannot be reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    list_meetings: {
+        parameters: {
+            query?: {
+                /** @description Keeps meetings whose title holds this text, any case. Up to 256 characters. */
+                q?: string;
+                /** @description Most meetings to return, 1 to 200. Default 50. */
+                limit?: number;
+                /** @description Meetings to skip, newest first. Default 0. */
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of meetings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeetingListView"];
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token lacks the scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No such meeting */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description A parameter is invalid */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The database cannot be reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    meeting_by_call_folder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The name of the call's folder on the Mac: one folder name, never a path. */
+                folder: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The meeting */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeetingDetailView"];
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token lacks the scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No such meeting */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description A parameter is invalid */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The database cannot be reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    meeting_speakers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The meeting's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Speakers by number */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpeakerView"][];
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token has no admin scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description id is not a UUID */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The database cannot be reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    merge_meeting_speakers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The meeting's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SpeakerMerge"];
+            };
+        };
+        responses: {
+            /** @description The meeting's speakers after the merge */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpeakerView"][];
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token has no admin scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The meeting has no such speaker */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The path or body does not parse, or from equals into */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The database cannot be reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    assign_meeting_speaker: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The meeting's id. */
+                id: string;
+                /** @description The speaker's number within the call, 0 to 255. */
+                speaker: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SpeakerAssign"];
+            };
+        };
+        responses: {
+            /** @description The meeting's speakers after the change */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpeakerView"][];
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token has no admin scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No such speaker or person */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The meeting holds no voice for the speaker */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The path or body does not parse */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The database cannot be reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_meeting: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The meeting's id. */
+                meeting_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The meeting */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeetingDetailView"];
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token lacks the scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No such meeting */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description A parameter is invalid */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The database cannot be reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    delete_meeting: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The meeting's id. */
+                meeting_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token lacks the scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No such meeting */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The call is live */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description A parameter is invalid */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The database cannot be reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    export_note: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The meeting's id. */
+                meeting_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The written file */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportView"];
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token lacks the scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No such meeting, or it has no note */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The database cannot be reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_note: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The meeting's id. */
+                meeting_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The note */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteView"];
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token lacks the scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No such meeting, or it has no note */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The database cannot be reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    edit_note: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The meeting's id. */
+                meeting_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NoteEditRequest"];
+            };
+        };
+        responses: {
+            /** @description The new revision */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteView"];
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token lacks the scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No such meeting, or it has no note */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The revision moved, or old_text does not occur exactly once */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The body is invalid */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The database cannot be reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    meeting_transcript: {
+        parameters: {
+            query?: {
+                /** @description The `seq` of the first line. Default 0. */
+                offset?: number;
+                /** @description Most lines to return, 1 to 1000. Default 200. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The meeting's id. */
+                meeting_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Transcript lines */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TranscriptPageView"];
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token lacks the scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No such meeting */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description A parameter is invalid */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The database cannot be reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     put_observation: {
         parameters: {
             query?: never;
@@ -1486,6 +3627,346 @@ export interface operations {
                 };
             };
             /** @description The key or body is invalid */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The database cannot be reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_people: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description People by name */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonView"][];
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token has no admin scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The database cannot be reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    post_person: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewPerson"];
+            };
+        };
+        responses: {
+            /** @description The new person */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonView"];
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token has no admin scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The name is empty, too long or has control characters */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The database cannot be reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    delete_person_voice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The person's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description How many stored voices were deleted */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VoiceForgotten"];
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token has no admin scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No person has this id */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description id is not a UUID */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The database cannot be reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    claim_reminder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClaimRequest"];
+            };
+        };
+        responses: {
+            /** @description Whether the caller holds the stage */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClaimView"];
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token's scopes do not open this route */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The key, stage or time is invalid */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The database cannot be reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    due_reminders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description In event order */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DueReminderView"][];
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token's scopes do not open this route */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The database cannot be reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    report_reminder_outcome: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OutcomeRequest"];
+            };
+        };
+        responses: {
+            /** @description Stored */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token's scopes do not open this route */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The key or stage is invalid, or the stage is not claimed */
             422: {
                 headers: {
                     [name: string]: unknown;
