@@ -90,9 +90,10 @@ impl AppDirs {
         self.data_dir.join("models")
     }
 
-    /// Which permissions the app has asked for, so a second ask opens System Settings.
+    /// Which permissions the app has asked for, so a second ask opens System Settings. Its
+    /// folder is owner-only, which the permissions crate requires.
     #[must_use]
     pub fn permission_marker(&self) -> PathBuf {
-        self.data_dir.join("permissions-asked.json")
+        self.data_dir.join("permissions").join("permissions-asked")
     }
 }

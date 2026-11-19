@@ -59,8 +59,11 @@ pub fn start(
         return;
     };
     let driver = Arc::new(driver);
+    // The supervisor drops itself with the app state, which stops every call.
     app.manage(Arc::clone(&driver));
-    tauri::async_runtime::spawn(follow_reports(Arc::clone(&driver)));
+    // Subscribed before the first start, so no report is missed.
+    let reports = driver.supervisor.reports();
+    tauri::async_runtime::spawn(follow_reports(Arc::clone(&driver), reports));
     tauri::async_runtime::spawn(async move {
         loop {
             let tick = Arc::clone(&driver);
@@ -240,15 +243,19 @@ impl CaptureDriver {
             CaptureReport::Started { .. } => tracing::info!("call audio capture started"),
             CaptureReport::Stopped { call_key, folder } => {
                 // The reconcile holds this lock for a whole pass and forgets a call it stops,
-                // so a call still known here was paused, not ended: its folder is not done.
-                let is_call_open = self
+                // so a call still recording or held here was paused, not ended: its folder is
+                // not done. A refused call never records again, so its folder is done.
+                let audio = self
                     .driven
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)
                     .calls
-                    .contains_key(&call_key);
-                if is_call_open {
-                    return;
+                    .get(&call_key)
+                    .copied()
+                    .unwrap_or(CallAudio::Absent);
+                match audio {
+                    CallAudio::Recording | CallAudio::Held => return,
+                    CallAudio::Absent | CallAudio::Refused => {}
                 }
                 match self.job_queue.enqueue_call_media(&call_key, &folder) {
                     Ok(()) => tracing::info!("queued a call's audio for transcription"),
@@ -267,7 +274,15 @@ impl CaptureDriver {
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)
                     .calls
-                    .insert(call_key, CallAudio::Refused);
+                    .insert(call_key.clone(), CallAudio::Refused);
+                // Frees the call key in the supervisor. The lock is not held: a stop can
+                // take 12 s, and a pause of another call must not wait for it.
+                if self.supervisor.stop(&call_key).is_err() {
+                    crate::log::warn(
+                        "capture.stop_after_failure_failed",
+                        "could not stop a failed call's capture",
+                    );
+                }
             }
             CaptureReport::BothStemsSilent { .. } => crate::log::warn(
                 "capture.both_stems_silent",
@@ -295,8 +310,10 @@ impl CaptureDriver {
     }
 }
 
-async fn follow_reports(driver: Arc<CaptureDriver>) {
-    let mut reports = driver.supervisor.reports();
+async fn follow_reports(
+    driver: Arc<CaptureDriver>,
+    mut reports: tokio::sync::broadcast::Receiver<CaptureReport>,
+) {
     loop {
         match reports.recv().await {
             Ok(report) => {

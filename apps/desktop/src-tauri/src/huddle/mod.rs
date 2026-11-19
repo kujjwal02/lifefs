@@ -127,7 +127,11 @@ fn log_transition(from: &'static str, to: &'static str) {
 }
 
 /// Loads the cursor, starts the reader and its helpers, and registers `HuddleControl`.
-pub fn start(app: &AppHandle, outbox: Arc<Outbox>, switches: Arc<SourceSwitches>) {
+pub fn start(
+    app: &AppHandle,
+    outbox: Arc<Outbox>,
+    switches: Arc<SourceSwitches>,
+) -> Arc<HuddleControl> {
     let (messages, received) = mpsc::unbounded_channel();
     let control = Arc::new(HuddleControl {
         view: Mutex::new(ReaderView::Starting),
@@ -135,6 +139,7 @@ pub fn start(app: &AppHandle, outbox: Arc<Outbox>, switches: Arc<SourceSwitches>
         messages,
     });
     app.manage(Arc::clone(&control));
+    let held = Arc::clone(&control);
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let server = || app.state::<DesktopState>().server();
@@ -168,6 +173,7 @@ pub fn start(app: &AppHandle, outbox: Arc<Outbox>, switches: Arc<SourceSwitches>
         let cursor_writes = cursor::store_newest(server, newest);
         tokio::join!(notices, cursor_writes);
     });
+    held
 }
 
 /// Restart evidence (E6): whether the reader resumes a huddle, and from which seq.

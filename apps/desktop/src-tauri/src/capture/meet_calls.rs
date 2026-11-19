@@ -83,19 +83,29 @@ impl MeetCalls {
                 break;
             }
         }
-        self.sessions
-            .retain(|_, session| now.duration_since(session.last_line_at).unsigned_abs() < SILENT_SESSION_AFTER);
+        self.sessions.retain(|_, session| {
+            now.duration_since(session.last_line_at).unsigned_abs() < SILENT_SESSION_AFTER
+        });
         let is_meet_paused = switches.is_paused(SourceKind::Meet);
         let mut newest: BTreeMap<CallKey, (OutboxId, CaptureWish)> = BTreeMap::new();
-        for (session_id, session) in &self.sessions {
-            // An unreadable stop request counts as a stop: holding is the safe side.
-            let is_stop_requested = outbox
-                .stop_requested_at(session_id)
-                .map_or(true, |requested_at| requested_at.is_some());
-            let wish = match session.tab {
-                TabRecording::Recording if !is_meet_paused && !is_stop_requested => {
-                    CaptureWish::Record
+        for (session_id, session) in &mut self.sessions {
+            match outbox.stop_requested_at(session_id) {
+                // The tray's Stop. The host forgets the request once the tab confirms it, and
+                // the tab's own stop line can land after that, so the stop is kept here until
+                // the tab says it resumed.
+                Ok(Some(_)) => session.tab = TabRecording::StoppedByUser,
+                Ok(None) => {}
+                // An unreadable stop request holds the call for this pass: the safe side.
+                Err(_) => {
+                    newest.insert(
+                        session.call_key.clone(),
+                        (session.started_row, CaptureWish::Hold),
+                    );
+                    continue;
                 }
+            }
+            let wish = match session.tab {
+                TabRecording::Recording if !is_meet_paused => CaptureWish::Record,
                 TabRecording::Recording | TabRecording::StoppedByUser => CaptureWish::Hold,
             };
             match newest.get(&session.call_key) {
