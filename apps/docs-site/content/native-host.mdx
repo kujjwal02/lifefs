@@ -41,6 +41,9 @@ reads. An unreadable event is still stored and refused during a pause, as the se
 | `stop_applied` with `session_id` and `request_id` | none. The worker stored that stop, or had applied it before |
 | any other type | none |
 
+The host stores an event only on a port that said `hello` with its version. An event before it gets no
+reply and is not stored, so the extension keeps it unacked and sends it again after its hello.
+
 After `hello`, the host checks the outbox every second for stop requests of the sessions it holds
 (those in `hello` and in events) and sends `stop_session` with the request's id for each, once per
 host. The request stays in the outbox until the worker answers `stop_applied` with that id, so a
