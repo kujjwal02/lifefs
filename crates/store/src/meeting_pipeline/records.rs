@@ -106,6 +106,7 @@ impl Store {
              JOIN meetings ON meetings.id = transcript.meeting_id
               AND meetings.input_revision = transcript.input_revision
              WHERE transcript.unreadable_bodies > 0 AND transcript.pipeline_version <> $1
+               AND transcript.probed_pipeline_version IS DISTINCT FROM $1
              ORDER BY transcript.meeting_id",
             version.as_str(),
         )
@@ -130,6 +131,16 @@ impl Store {
                 .collect();
             let stored_unreadable = u32::try_from(transcript.unreadable_bodies).unwrap_or(0);
             if unreadable_now(first.source_kind, &slices) >= stored_unreadable {
+                // Recorded so the next deploy of this version skips the reparse.
+                sqlx::query!(
+                    "UPDATE meeting_transcripts SET probed_pipeline_version = $3
+                     WHERE meeting_id = $1 AND input_revision = $2",
+                    transcript.meeting_id,
+                    transcript.input_revision,
+                    version.as_str(),
+                )
+                .execute(&mut *connection)
+                .await?;
                 continue;
             }
             let submission = super::submit(
@@ -157,7 +168,8 @@ impl Store {
                                               duration_ms, transcript_sha256, transcript)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
              ON CONFLICT (meeting_id, input_revision) DO UPDATE SET
-               pipeline_version = EXCLUDED.pipeline_version, verdict = EXCLUDED.verdict,
+               pipeline_version = EXCLUDED.pipeline_version, probed_pipeline_version = NULL,
+               verdict = EXCLUDED.verdict,
                segment_count = EXCLUDED.segment_count,
                unreadable_bodies = EXCLUDED.unreadable_bodies,
                duration_ms = EXCLUDED.duration_ms,

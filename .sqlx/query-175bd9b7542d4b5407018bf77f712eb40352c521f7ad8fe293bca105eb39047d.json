@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT transcript.meeting_id, transcript.input_revision, transcript.unreadable_bodies\n             FROM meeting_transcripts AS transcript\n             JOIN meetings ON meetings.id = transcript.meeting_id\n              AND meetings.input_revision = transcript.input_revision\n             WHERE transcript.unreadable_bodies > 0 AND transcript.pipeline_version <> $1\n             ORDER BY transcript.meeting_id",
+  "query": "SELECT transcript.meeting_id, transcript.input_revision, transcript.unreadable_bodies\n             FROM meeting_transcripts AS transcript\n             JOIN meetings ON meetings.id = transcript.meeting_id\n              AND meetings.input_revision = transcript.input_revision\n             WHERE transcript.unreadable_bodies > 0 AND transcript.pipeline_version <> $1\n               AND transcript.probed_pipeline_version IS DISTINCT FROM $1\n             ORDER BY transcript.meeting_id",
   "describe": {
     "columns": [
       {
@@ -48,5 +48,5 @@
       false
     ]
   },
-  "hash": "ed831218a06a358b06127254cd00d9dadf0077524a70aedb564707a7af1eefb2"
+  "hash": "175bd9b7542d4b5407018bf77f712eb40352c521f7ad8fe293bca105eb39047d"
 }

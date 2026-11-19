@@ -37,10 +37,11 @@ does nothing and succeeds.
 
 ## Too short
 
-A Meet body the parser cannot read, such as a line from a newer extension, is skipped and
-counted in `meeting_transcripts.unreadable_bodies`, with a warn log. A server start with a
-newer pipeline version runs the transcribe step again for those meetings. A call where no body
-is readable fails the step as `needs_code_fix`.
+A Meet body the parser cannot read, such as a line from a newer extension, is skipped and counted in
+`meeting_transcripts.unreadable_bodies`, with a warn log. The transcribe step's parser for the
+meeting's source reads each body, and one function (`unreadable_count`) also counts them for the
+deploy check. A server start with a newer pipeline version runs the transcribe step again for those
+meetings. A call where no body is readable fails the step as `needs_code_fix`.
 
 A call with fewer than 3 caption segments, or a huddle under 120 s, gets a `too_short`
 transcript. The chain stops there, so no note is written.
