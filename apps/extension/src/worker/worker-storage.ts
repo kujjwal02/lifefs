@@ -32,6 +32,8 @@ const sessionSchema = z.discriminatedUnion("phase", [
     recording: recordingSchema,
     // A book stored before stop request ids has none applied.
     stopRequestId: z.number().default(0),
+    // A book stored before the title was tracked owes it, which a duplicate title costs nothing.
+    title: z.enum(["owed", "delivered"]).default("owed"),
   }),
   z.object({
     phase: z.literal("away"),
@@ -44,6 +46,8 @@ const sessionSchema = z.discriminatedUnion("phase", [
     recording: recordingSchema,
     // A book stored before stop request ids has none applied.
     stopRequestId: z.number().default(0),
+    // A book stored before the title was tracked owes it, which a duplicate title costs nothing.
+    title: z.enum(["owed", "delivered"]).default("owed"),
   }),
   z.object({ phase: z.literal("ended"), lastSeq: z.number(), endedAtMs: z.number() }),
 ]);

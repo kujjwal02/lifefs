@@ -16,13 +16,20 @@ import {
   pruneEnded,
   type QueuedEvent,
   queueEvent,
-  type Recording,
   schedulePendingEnds,
   type Session,
   type SessionBook,
   sessionOfTab,
   withSession,
 } from "./session-book";
+import {
+  desktopPaused,
+  desktopResumed,
+  desktopStop,
+  onResumeRecording,
+  onStop,
+  onTitleDelivered,
+} from "./session-recording";
 
 export type SessionInput =
   | { readonly kind: "tab_message"; readonly tabId: number; readonly message: TabToWorker }
@@ -34,7 +41,8 @@ export type SessionInput =
   | { readonly kind: "stop_session"; readonly sessionId: string; readonly requestId: number }
   | { readonly kind: "desktop_paused"; readonly sessionId: string }
   | { readonly kind: "desktop_resumed"; readonly sessionId: string }
-  | { readonly kind: "resume_recording"; readonly tabId: number };
+  | { readonly kind: "resume_recording"; readonly tabId: number }
+  | { readonly kind: "title_delivered"; readonly sessionId: string };
 
 export interface Decision {
   /** The input book itself when nothing changed, so the caller skips the write. */
@@ -99,7 +107,8 @@ function onResume(outcome: Outcome, tabId: number, sessionId: string, nowMs: num
   const attached = outcome.book.sessions[sessionId];
   if (attached?.phase === "attached") {
     const capture = attached.recording.kind;
-    outcome.effects.push({ kind: "recording_state", tabId, sessionId, capture });
+    const title = attached.title;
+    outcome.effects.push({ kind: "recording_state", tabId, sessionId, capture, title });
   }
 }
 
@@ -116,6 +125,7 @@ function onTabGone(outcome: Outcome, tabId: number, nowMs: number) {
     lastSeq: session.lastSeq,
     recording: session.recording,
     stopRequestId: session.stopRequestId,
+    title: session.title,
   });
   schedulePendingEnds(outcome, nowMs);
 }
@@ -136,6 +146,7 @@ function onTabsMissing(outcome: Outcome, tabIds: readonly number[], nowMs: numbe
       lastSeq: session.lastSeq,
       recording: session.recording,
       stopRequestId: session.stopRequestId,
+      title: session.title,
     };
     outcome.book = withSession(outcome.book, sessionId, next);
   }
@@ -150,83 +161,6 @@ function onPendingDue(outcome: Outcome, nowMs: number) {
     }
   }
   schedulePendingEnds(outcome, nowMs);
-}
-
-function onStop(outcome: Outcome, tabId: number, nowMs: number) {
-  const held = sessionOfTab(outcome.book, tabId);
-  if (held) stopSession(outcome, held[0], nowMs);
-}
-
-// stop_session is the desktop app's Stop: the popup's Stop, found by session instead of tab. Each
-// request id applies once: a host that sends it again after a closed port must not stop a session
-// the user resumed in the popup since.
-function desktopStop(outcome: Outcome, sessionId: string, requestId: number, nowMs: number) {
-  const session = outcome.book.sessions[sessionId];
-  if (session === undefined || session.phase === "ended") return;
-  if (requestId <= session.stopRequestId) return;
-  outcome.book = withSession(outcome.book, sessionId, { ...session, stopRequestId: requestId });
-  stopSession(outcome, sessionId, nowMs);
-}
-
-// A session whose page is away (a reload) keeps the stop, and its tab hears it on resume.
-function stopSession(outcome: Outcome, sessionId: string, nowMs: number) {
-  const session = outcome.book.sessions[sessionId];
-  if (session === undefined || session.phase === "ended") return;
-  if (session.recording.kind === "stopped") return;
-  const recording: Recording = { kind: "stopped", stoppedAtMs: nowMs };
-  outcome.book = withSession(outcome.book, sessionId, { ...session, recording });
-  if (session.phase === "attached") {
-    const tabId = session.tabId;
-    outcome.effects.push({ kind: "recording_changed", tabId, sessionId, capture: "stopped" });
-  }
-}
-
-// The desktop's Pause holds a capturing session until its Resume. A stopped session stays
-// stopped: its own Resume window still runs. A session whose page is away keeps the pause, and
-// its tab hears it on resume.
-function desktopPaused(outcome: Outcome, sessionId: string) {
-  const session = outcome.book.sessions[sessionId];
-  if (session === undefined || session.phase === "ended") return;
-  if (session.recording.kind !== "capturing") return;
-  outcome.book = withSession(outcome.book, sessionId, {
-    ...session,
-    recording: { kind: "paused" },
-  });
-  if (session.phase === "attached") {
-    const tabId = session.tabId;
-    outcome.effects.push({ kind: "recording_changed", tabId, sessionId, capture: "paused" });
-  }
-}
-
-function desktopResumed(outcome: Outcome, sessionId: string) {
-  const session = outcome.book.sessions[sessionId];
-  if (session === undefined || session.phase === "ended") return;
-  if (session.recording.kind !== "paused") return;
-  const recording: Recording = { kind: "capturing" };
-  outcome.book = withSession(outcome.book, sessionId, { ...session, recording });
-  if (session.phase === "attached") {
-    const tabId = session.tabId;
-    outcome.effects.push({ kind: "recording_changed", tabId, sessionId, capture: "capturing" });
-  }
-}
-
-// Resume within the window continues the session. Later, the stopped session ends and the tab
-// starts a new one on its next check.
-function onResumeRecording(outcome: Outcome, tabId: number, nowMs: number) {
-  const held = sessionOfTab(outcome.book, tabId);
-  if (held?.[1].phase !== "attached" || held[1].recording.kind !== "stopped") return;
-  const [sessionId, session] = held;
-  const stoppedAtMs = held[1].recording.stoppedAtMs;
-  if (nowMs - stoppedAtMs > RESUME_WINDOW_MS) {
-    endSession(outcome, sessionId, "stopped", nowMs);
-    outcome.effects.push({ kind: "session_ended", tabId, sessionId });
-    return;
-  }
-  outcome.book = withSession(outcome.book, sessionId, {
-    ...session,
-    recording: { kind: "capturing" },
-  });
-  outcome.effects.push({ kind: "recording_changed", tabId, sessionId, capture: "capturing" });
 }
 
 function apply(outcome: Outcome, input: SessionInput, nowMs: number): void {
@@ -273,6 +207,9 @@ function apply(outcome: Outcome, input: SessionInput, nowMs: number): void {
       return;
     case "resume_recording":
       onResumeRecording(outcome, input.tabId, nowMs);
+      return;
+    case "title_delivered":
+      onTitleDelivered(outcome, input.sessionId);
       return;
   }
 }

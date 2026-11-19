@@ -14,7 +14,7 @@ import {
 } from "../shared/call-events";
 import type { Reading } from "../shared/page-messages";
 import { postToPage } from "../shared/page-messages";
-import type { Capture } from "../shared/tab-messages";
+import type { Capture, TitleDelivery } from "../shared/tab-messages";
 import {
   type CaptionFact,
   type CaptionSourceState,
@@ -55,6 +55,9 @@ export class CallTracker {
   call: TabCall = { kind: "idle" };
   captionSource: CaptionSourceState = initialCaptionSource;
   recording: Recording = "capturing";
+  // The worker keeps this per session, so a reload, a Stop or a pause that ended unheard cannot
+  // lose it. The tab sends `titled` at each entry to capturing while it reads "owed".
+  #title: TitleDelivery = "owed";
   // Lines seen since the last stop or resume, and the lines a stop or resume cut. A cut line that
   // grows on would mix words from both sides of the change, so it is dropped.
   #liveUtterances = new Set<string>();
@@ -108,18 +111,21 @@ export class CallTracker {
     if (this.call.kind === "in_call") this.#isLeavePressed = true;
   }
 
-  setRecording(recording: Recording): void {
-    if (recording === this.recording) return;
-    const wasPaused = this.recording === "paused";
-    this.recording = recording;
-    for (const key of this.#liveUtterances) this.#cutUtterances.add(key);
-    this.#liveUtterances = new Set();
-    // The roster held back while not capturing goes out with the resume.
-    if (recording === "capturing") {
-      if (wasPaused) this.#sendTitle();
-      this.#lastRosterKey = "";
-      this.#sendRoster(this.#rosterSource === "channel" ? this.#channelRoster : readDomRoster());
+  /** The worker's word on this session: whether it captures, and whether the app has the title. */
+  setRecording(recording: Recording, title: TitleDelivery): void {
+    this.#title = title;
+    if (recording !== this.recording) {
+      this.recording = recording;
+      for (const key of this.#liveUtterances) this.#cutUtterances.add(key);
+      this.#liveUtterances = new Set();
+      // The roster held back while not capturing goes out with the resume.
+      if (recording === "capturing") {
+        this.#lastRosterKey = "";
+        this.#sendRoster(this.#rosterSource === "channel" ? this.#channelRoster : readDomRoster());
+      }
     }
+    // Also with no change of state: a reloaded tab already reads "capturing".
+    if (recording === "capturing") this.#sendTitleIfOwed();
   }
 
   /** The worker ended the session while the page was away. A new one starts on the next check. */
@@ -230,6 +236,7 @@ export class CallTracker {
   #begin(nowMs: number): void {
     // The worker tells a resumed stopped session again; a new session records.
     this.recording = "capturing";
+    this.#title = "owed";
     const session = TabSession.begin(this.#port, nowMs);
     this.call = { kind: "in_call", session, leaveButton: { kind: "present" } };
     this.#lastRosterKey = "";
@@ -239,6 +246,8 @@ export class CallTracker {
     // The last call's "unavailable" text would read as this call's notice.
     this.controlReader.forget();
     if (this.#channelRoster.length > 0) this.#sendRoster(this.#channelRoster);
+    // A resumed session waits for the worker's word, which says if the app holds the title.
+    if (!session.isResumed) this.#sendTitleIfOwed();
     this.follow({ kind: "call_began", atMs: session.pageStartedMs });
     // The hook may have opened its channels before the page showed the call controls.
     postToPage({ t: "listen" });
@@ -260,10 +269,11 @@ export class CallTracker {
   }
 
   // The host stores the start of a call that began or ran while paused without its title, which
-  // can name people. The title goes out when capture records.
-  #sendTitle(): void {
+  // can name people. It cannot tell the tab, so every session owes the title until the app acks
+  // a `titled` event, and the paused host refuses one until capture records.
+  #sendTitleIfOwed(): void {
     const session = this.session;
-    if (!session) return;
+    if (!session || this.#title === "delivered") return;
     const title = meetingTitle(session.session.meeting_code) || session.session.title;
     if (title !== "") session.send(titled(Date.now(), title));
   }

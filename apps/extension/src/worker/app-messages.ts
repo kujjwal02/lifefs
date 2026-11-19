@@ -19,9 +19,17 @@ async function resendUnacked(context: WorkerContext): Promise<void> {
 }
 
 // seq counts one session's events, so an ack names the event by (session_id, seq).
-async function onAck(context: WorkerContext, sessionId: string, seq: number) {
+async function onAck(
+  context: WorkerContext,
+  sessionId: string,
+  seq: number,
+  verdict: "acked" | "rejected",
+) {
   const acked = await removeAcked(sessionId, seq);
   await context.native.noteAck();
+  if (verdict === "acked" && acked?.event.kind === "titled") {
+    await apply(context, { kind: "title_delivered", sessionId });
+  }
   // Only a call_ended ack can make the worker idle, so only it pays for the full check.
   if (acked?.event.kind !== "call_ended") return;
   await refreshLooks();
@@ -76,7 +84,7 @@ export function onAppMessage(context: WorkerContext, message: AppMessage): void 
       onWelcome(context, message);
       return;
     case "ack":
-      serially(() => onAck(context, message.session_id, message.seq));
+      serially(() => onAck(context, message.session_id, message.seq, "acked"));
       return;
     case "rejected":
       console.error("lifefs-meet: the app rejected event", message.seq, message.reason);
@@ -85,7 +93,7 @@ export function onAppMessage(context: WorkerContext, message: AppMessage): void 
         seq: message.seq,
         session_id: message.session_id,
       });
-      serially(() => onAck(context, message.session_id, message.seq));
+      serially(() => onAck(context, message.session_id, message.seq, "rejected"));
       return;
     case "settings":
       void chrome.storage.local.set({ [SETTINGS_KEY]: message.settings });

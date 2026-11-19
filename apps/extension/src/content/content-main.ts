@@ -47,7 +47,7 @@ function onWorkerMessage(message: WorkerToTab): void {
   switch (message.type) {
     case "recording_state":
       if (sessionId === message.session_id) {
-        tracker.setRecording(message.capture);
+        tracker.setRecording(message.capture, message.title);
       }
       return;
     case "recording_changed":
@@ -55,7 +55,7 @@ function onWorkerMessage(message: WorkerToTab): void {
         // The marker goes first, so a roster sent on resume lands after the server's resume.
         const marker = captureMarker(tracker.recording, message.capture, Date.now());
         if (marker) tracker.session?.send(marker);
-        tracker.setRecording(message.capture);
+        tracker.setRecording(message.capture, message.title);
       }
       return;
     case "snapshot_request":

@@ -110,16 +110,26 @@ export type TabTelemetry = Extract<TabToWorker, { type: "telemetry" }>;
 export const captureSchema = z.enum(["capturing", "stopped", "paused"]);
 export type Capture = z.infer<typeof captureSchema>;
 
+/** Whether the app holds the call's title; the tab sends it at each entry to capturing while owed. */
+export const titleDeliverySchema = z.enum(["owed", "delivered"]);
+export type TitleDelivery = z.infer<typeof titleDeliverySchema>;
+
 export const workerToTabSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("stored"), session_id: z.string(), n: z.number() }),
   z.object({ type: z.literal("session_ended"), session_id: z.string() }),
-  z.object({ type: z.literal("recording_state"), session_id: z.string(), capture: captureSchema }),
+  z.object({
+    type: z.literal("recording_state"),
+    session_id: z.string(),
+    capture: captureSchema,
+    title: titleDeliverySchema,
+  }),
   // Stop, Resume, or the desktop's Pause. A Stop or Resume is recorded as an event with the tab's
   // next number; a Pause is not, since the server reads it from the source's switch.
   z.object({
     type: z.literal("recording_changed"),
     session_id: z.string(),
     capture: captureSchema,
+    title: titleDeliverySchema,
   }),
   z.object({ type: z.literal("snapshot_request"), session_id: z.string() }),
   z.object({ type: z.literal("debug_mode"), until_ms: z.number() }),
