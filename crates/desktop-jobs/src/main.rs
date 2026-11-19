@@ -254,6 +254,7 @@ fn failure_event(error: &DesktopJobError) -> DesktopJobEvent {
         DesktopJobError::CreateFolder { .. }
         | DesktopJobError::UnreadableState { .. }
         | DesktopJobError::FolderNotUtf8 { .. }
+        | DesktopJobError::FolderName(_)
         | DesktopJobError::InvalidStep(_)
         | DesktopJobError::Stems(_)
         | DesktopJobError::NoAudio { .. }

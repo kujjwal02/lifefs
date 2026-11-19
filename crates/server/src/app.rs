@@ -356,6 +356,11 @@ fn library_routes() -> OpenApiRouter<AppState> {
         )
         .merge(
             OpenApiRouter::new()
+                .routes(routes!(meetings::meeting_by_call_folder))
+                .route_layer(guarded(ApiRoute::MeetingByCallFolder)),
+        )
+        .merge(
+            OpenApiRouter::new()
                 .routes(routes!(meetings::meeting_transcript))
                 .route_layer(guarded(ApiRoute::MeetingTranscript)),
         )

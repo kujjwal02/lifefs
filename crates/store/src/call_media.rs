@@ -13,7 +13,7 @@
 
 use jiff::Timestamp;
 use lifefs_core::call_media::{CallMediaError, step};
-use lifefs_core::{CallAudioLine, CallId, CallKey, CallMedia, CallMediaEvent, MediaManifest};
+use lifefs_core::{CallAudioLine, CallFolderName, CallId, CallKey, CallMedia, CallMediaEvent, MediaManifest};
 use sqlx::postgres::PgRow;
 use sqlx::{PgConnection, Row};
 use time::OffsetDateTime;
@@ -86,7 +86,8 @@ pub(crate) async fn apply_line_in(
             call_key,
             at,
             manifest,
-        } => finalize_in(connection, call_key, *at, manifest).await,
+            call_folder,
+        } => finalize_in(connection, call_key, *at, manifest, call_folder.as_ref()).await,
         CallAudioLine::MediaArchived {
             call_key,
             at,
@@ -110,6 +111,7 @@ async fn finalize_in(
     key: &CallKey,
     at: Timestamp,
     manifest: &MediaManifest,
+    call_folder: Option<&CallFolderName>,
 ) -> Result<MediaLineChange> {
     let Some(call) = call_audio::owning_call_in(connection, key, at).await? else {
         return Ok(MediaLineChange::NoCall);
@@ -130,14 +132,16 @@ async fn finalize_in(
         Err(refusal) => return Ok(MediaLineChange::Refused(refusal)),
     };
     sqlx::query(
-        "INSERT INTO call_media (call_id, call_key, media_at, state, manifest, finalized_at)
-         VALUES ($1, $2, $3, $4, $5, now())",
+        "INSERT INTO call_media (call_id, call_key, media_at, state, manifest, finalized_at,
+                                 call_folder)
+         VALUES ($1, $2, $3, $4, $5, now(), $6)",
     )
     .bind(call.as_uuid())
     .bind(key.as_str())
     .bind(clock::to_db(at, "at")?)
     .bind(<&'static str>::from(next))
     .bind(serde_json::to_value(manifest)?)
+    .bind(call_folder.map(CallFolderName::as_str))
     .execute(connection)
     .await?;
     Ok(MediaLineChange::Moved(next))
@@ -204,18 +208,18 @@ async fn confirm_purge_in(
     Ok(MediaLineChange::Moved(next))
 }
 
-/// The record a `media_archived` or `media_purged` line belongs to: the newest record of the
-/// key finalized at or before the line's time. The writer sets these lines' `at` to the
-/// record's `media_at`, so the usual match is exact; a line written with a later time still
-/// finds its record and never one of a later call of the same key.
+/// The record a `media_archived` or `media_purged` line belongs to: the record of the same key
+/// and the same capture. The writer sets these lines' `at` to the record's `media_at`, so the
+/// match is exact; a line with any other time finds no record and never changes another call
+/// of the same key.
 async fn record_of_line(
     connection: &mut PgConnection,
     key: &CallKey,
     at: Timestamp,
 ) -> Result<Option<(CallId, CallMedia)>> {
     let row = sqlx::query(
-        "SELECT call_id, state FROM call_media WHERE call_key = $1 AND media_at <= $2
-         ORDER BY media_at DESC LIMIT 1 FOR UPDATE",
+        "SELECT call_id, state FROM call_media WHERE call_key = $1 AND media_at = $2
+         FOR UPDATE",
     )
     .bind(key.as_str())
     .bind(clock::to_db(at, "at")?)

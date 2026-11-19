@@ -2,7 +2,7 @@
 //! learns which files the call has. No stem is deleted here.
 
 use jiff::Timestamp;
-use lifefs_core::{CallAudioLine, MediaManifest};
+use lifefs_core::{CallAudioLine, CallFolderName, MediaManifest};
 use lifefs_outbox::Outbox;
 
 use crate::error::DesktopJobError;
@@ -20,7 +20,7 @@ const MANIFEST_FILE_NAME: &str = "media-manifest.json";
 ///
 /// # Errors
 ///
-/// Returns `Finalize` when the stems cannot be mixed or muxed, `WriteFile` for the manifest, or
+/// Returns `FolderNotUtf8` or `FolderName` for a folder with no usable name, `Finalize` when the stems cannot be mixed or muxed, `WriteFile` for the manifest, or
 /// `Outbox`.
 pub(crate) fn finalize_call(
     job: &ClaimedJob,
@@ -35,10 +35,16 @@ pub(crate) fn finalize_call(
             manifest
         }
     };
+    let folder_name = job.folder.file_name().and_then(|name| name.to_str()).ok_or_else(|| {
+        DesktopJobError::FolderNotUtf8 {
+            path: job.folder.clone(),
+        }
+    })?;
     let line = CallAudioLine::MediaFinalized {
         call_key: job.call_key.clone(),
         at: capture_ended_at,
         manifest: manifest.clone(),
+        call_folder: Some(CallFolderName::parse(folder_name)?),
     };
     enqueue_line(outbox, &line, capture_ended_at)?;
     Ok(manifest)

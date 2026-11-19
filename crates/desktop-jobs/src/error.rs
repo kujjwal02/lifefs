@@ -16,6 +16,8 @@ pub enum DesktopJobError {
         job_id: i64,
         source: serde_json::Error,
     },
+    #[error("the call folder has no usable name: {0}")]
+    FolderName(#[from] lifefs_core::CallFolderNameError),
     #[error("the call folder path is not UTF-8: {path}")]
     FolderNotUtf8 { path: PathBuf },
     #[error(transparent)]

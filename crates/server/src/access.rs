@@ -55,6 +55,7 @@ pub enum ApiRoute {
     VerifyBackup,
     ListMeetings,
     GetMeeting,
+    MeetingByCallFolder,
     MeetingTranscript,
     DeleteMeeting,
     GetMeetingNote,
@@ -98,6 +99,7 @@ impl ApiRoute {
             | Self::AgentsHealth
             | Self::ListMeetings
             | Self::GetMeeting
+            | Self::MeetingByCallFolder
             | Self::MeetingTranscript
             | Self::GetMeetingNote => "GET",
             Self::DeleteMeeting => "DELETE",
@@ -163,6 +165,7 @@ impl ApiRoute {
             Self::VerifyBackup => "/backups/{backup_id}/verify",
             Self::ListMeetings => "/meetings",
             Self::GetMeeting | Self::DeleteMeeting => "/meetings/{meeting_id}",
+            Self::MeetingByCallFolder => "/meetings/by-call-folder/{folder}",
             Self::MeetingTranscript => "/meetings/{meeting_id}/transcript",
             Self::GetMeetingNote => "/meetings/{meeting_id}/note",
             Self::EditMeetingNote => "/meetings/{meeting_id}/note/edits",
@@ -203,6 +206,8 @@ impl ApiRoute {
             | Self::GetMeeting
             | Self::MeetingTranscript
             | Self::GetMeetingNote => &[TokenScope::AgentRead],
+            // A media link opens in the desktop's window: its device token, and readers.
+            Self::MeetingByCallFolder => DEVICE_OR_READER,
             // A note edit changes what every later reader sees: control agents and admin.
             Self::EditMeetingNote => &[TokenScope::AgentControl],
             // Admin only: a delete hides the owner's meeting, an export writes a server file.

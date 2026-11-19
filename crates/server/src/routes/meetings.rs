@@ -6,7 +6,7 @@ use axum::extract::rejection::{PathRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use jiff::Timestamp;
-use lifefs_core::{CallId, CallMedia, MeetingId, SourceKind};
+use lifefs_core::{CallFolderName, CallId, CallMedia, MeetingId, SourceKind};
 use lifefs_store::{
     MeetingDeletion, MeetingListQuery, MeetingMedia, MeetingSummary, MeetingTitleSource,
     TranscriptLine,
@@ -33,6 +33,13 @@ const MAX_LINE_LIMIT: u16 = 1000;
 pub struct MeetingKey {
     /// The meeting's id.
     pub meeting_id: Uuid,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Path)]
+pub struct CallFolderKey {
+    /// The name of the call's folder on the Mac: one folder name, never a path.
+    pub folder: String,
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -117,6 +124,8 @@ pub struct MeetingDetailView {
     /// The call a captured meeting came from. Absent for an imported meeting.
     #[schema(value_type = Option<String>, format = Uuid)]
     pub call_id: Option<CallId>,
+    /// The name of the call's folder on the Mac. Absent until the finalize job reports it.
+    pub call_folder: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -237,28 +246,64 @@ pub async fn get_meeting(
     State(app): State<AppState>,
     path: Result<Path<MeetingKey>, PathRejection>,
 ) -> Result<Json<MeetingDetailView>, ApiError> {
-    let meeting = meeting_id(path)?;
+    detail_view(&app, meeting_id(path)?).await.map(Json)
+}
+
+/// The meeting of the call whose folder on the Mac has this name. A media link carries the name.
+#[utoipa::path(
+    get,
+    path = "/meetings/by-call-folder/{folder}",
+    tag = "meetings",
+    security(("bearer" = [])),
+    params(CallFolderKey),
+    responses(
+        (status = 200, description = "The meeting", body = MeetingDetailView),
+        (status = 401, description = "No token, or an unknown one", body = ApiError),
+        (status = 403, description = "The token lacks the scope", body = ApiError),
+        (status = 404, description = "No such meeting", body = ApiError),
+        (status = 422, description = "A parameter is invalid", body = ApiError),
+        (status = 503, description = "The database cannot be reached", body = ApiError),
+    )
+)]
+pub async fn meeting_by_call_folder(
+    State(app): State<AppState>,
+    path: Result<Path<CallFolderKey>, PathRejection>,
+) -> Result<Json<MeetingDetailView>, ApiError> {
+    let Path(key) = path.map_err(|rejection| invalid(rejection.body_text()))?;
+    let folder = CallFolderName::parse(&key.folder).map_err(|error| invalid(error.to_string()))?;
+    let meeting = app
+        .library
+        .meeting_of_call_folder(&folder)
+        .await
+        .map_err(library_failure)?
+        .ok_or_else(no_such_meeting)?;
+    detail_view(&app, meeting).await.map(Json)
+}
+
+async fn detail_view(app: &AppState, meeting: MeetingId) -> Result<MeetingDetailView, ApiError> {
     let detail = app
         .library
         .meeting_detail(meeting)
         .await
         .map_err(library_failure)?
         .ok_or_else(no_such_meeting)?;
-    let note = notes::current_note(&app, meeting, detail.note_path.as_deref()).await?;
+    let note = notes::current_note(app, meeting, detail.note_path.as_deref()).await?;
     let call_id = detail.summary.call;
+    let call_folder = detail.summary.call_folder.clone();
     // A note seeded by this request has a revision the summary read before it.
     let meeting = MeetingSummaryView {
         note_revision: note.as_ref().map(|note| note.revision),
         ..summary_view(detail.summary)
     };
-    Ok(Json(MeetingDetailView {
+    Ok(MeetingDetailView {
         ended_at: meeting.ended_at,
         attendees: meeting.attendees.clone(),
         note: note.map(notes::note_view),
         media: meeting.media,
         call_id,
+        call_folder,
         meeting,
-    }))
+    })
 }
 
 /// One page of the meeting's transcript, in `seq` order.
