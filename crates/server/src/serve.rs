@@ -90,6 +90,7 @@ pub async fn serve(
         started_at: Timestamp::now(),
         agent_health: Arc::default(),
         logs: config.logs.clone(),
+        speaker_store: meetings.clone(),
     };
     let (stop, stopping) = watch::channel(false);
     let pipeline = MeetingPipeline::new(meetings.clone(), pipeline_version.clone());

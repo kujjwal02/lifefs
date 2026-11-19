@@ -17,6 +17,7 @@ lifefs-core = { path = "../core" }
 lifefs-meetings = { path = "../pipelines/meetings" }
 lifefs-settings = { path = "../settings" }
 lifefs-source-google-calendar = { path = "../sources/google-calendar" }
+lifefs-speakers = { path = "../pipelines/speakers" }
 lifefs-source-meet = { path = "../sources/meet" }
 lifefs-source-sdk = { path = "../source-sdk" }
 lifefs-source-slack-huddle = { path = "../sources/slack-huddle" }

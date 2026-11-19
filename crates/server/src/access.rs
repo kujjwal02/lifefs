@@ -35,6 +35,12 @@ pub enum ApiRoute {
     PauseSource,
     ResumeSource,
     SttDeepgram,
+    ListPeople,
+    CreatePerson,
+    MeetingSpeakers,
+    AssignSpeaker,
+    MergeSpeakers,
+    ForgetVoice,
 }
 
 /// The desktop's tray and inspector read with its device token; agents read too.
@@ -72,6 +78,9 @@ impl ApiRoute {
             | Self::PauseSource
             | Self::ResumeSource
             | Self::SttDeepgram => "POST",
+            Self::ListPeople | Self::MeetingSpeakers => "GET",
+            Self::CreatePerson | Self::AssignSpeaker | Self::MergeSpeakers => "POST",
+            Self::ForgetVoice => "DELETE",
         }
     }
 
@@ -99,6 +108,11 @@ impl ApiRoute {
             Self::PauseSource => "/sources/{source}/pause",
             Self::ResumeSource => "/sources/{source}/resume",
             Self::SttDeepgram => "/stt/deepgram",
+            Self::ListPeople | Self::CreatePerson => "/people",
+            Self::MeetingSpeakers => "/meetings/{id}/speakers",
+            Self::AssignSpeaker => "/meetings/{id}/speakers/{speaker}/assign",
+            Self::MergeSpeakers => "/meetings/{id}/speakers/merge",
+            Self::ForgetVoice => "/people/{id}/voice",
         }
     }
 
@@ -130,6 +144,13 @@ impl ApiRoute {
             | Self::SourceConnections
             | Self::GetNotesSettings
             | Self::AgentsHealth => DEVICE_OR_READER,
+            // People, speaker names and stored voices: the owner's admin token only.
+            Self::ListPeople
+            | Self::CreatePerson
+            | Self::MeetingSpeakers
+            | Self::AssignSpeaker
+            | Self::MergeSpeakers
+            | Self::ForgetVoice => &[TokenScope::Admin],
         }
     }
 
