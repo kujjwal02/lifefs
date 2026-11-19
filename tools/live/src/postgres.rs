@@ -142,7 +142,7 @@ impl SharedPostgres {
     /// deleted worktree leaves them behind, and no later run of any other worktree sweeps them.
     /// A copy of the repo under a folder layout the sweep does not list looks departed, so a
     /// database is dropped only when nothing uses it: a run database's process (the pid in its
-    /// name) is gone and no session is open on it. Returns how many it dropped.
+    /// name) is gone and Postgres finds no session open on it. Returns how many it dropped.
     ///
     /// # Errors
     /// Postgres refused the listing or a drop.
@@ -164,22 +164,24 @@ impl SharedPostgres {
                     .and_then(|rest| rest.rsplitn(3, '_').nth(2))
             };
             let is_departed = key.is_some_and(|key| !live_keys.iter().any(|live| live == key));
-            if is_departed && !is_run_of_live_process(&name) && !self.has_sessions(&name).await? {
-                self.drop_named(&name).await?;
+            if is_departed && !is_run_of_live_process(&name) && self.drop_if_unused(&name).await? {
                 dropped += 1;
             }
         }
         Ok(dropped)
     }
 
-    async fn has_sessions(&self, database: &str) -> anyhow::Result<bool> {
-        let count: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()",
-        )
-        .bind(database)
-        .fetch_one(&self.admin)
-        .await?;
-        Ok(count > 0)
+    /// Drops without `FORCE`: Postgres refuses a database with a session, with no gap between a
+    /// check and the drop. Returns false when it is in use and stays.
+    async fn drop_if_unused(&self, name: &str) -> anyhow::Result<bool> {
+        match (self.database_statement(format!("DROP DATABASE IF EXISTS \"{name}\""))).await {
+            Ok(()) => Ok(true),
+            Err(error) if is_in_use(&error) => {
+                say(format!("{name} is in use; kept"));
+                Ok(false)
+            }
+            Err(error) => Err(error).with_context(|| format!("dropping {name}")),
+        }
     }
 
     pub fn host_port(&self) -> anyhow::Result<std::net::SocketAddr> {
@@ -272,6 +274,14 @@ impl SharedPostgres {
         url.set_path(database);
         url.to_string()
     }
+}
+
+/// Postgres refuses to drop a database with open sessions: SQLSTATE 55006, `object_in_use`.
+fn is_in_use(error: &anyhow::Error) -> bool {
+    let code = error.downcast_ref::<sqlx::Error>();
+    code.and_then(|error| error.as_database_error())
+        .and_then(sqlx::error::DatabaseError::code)
+        .is_some_and(|code| code == "55006")
 }
 
 /// Whether `name` is a run database (`<prefix><key>_<unix s>_<pid>`) whose process still runs on
