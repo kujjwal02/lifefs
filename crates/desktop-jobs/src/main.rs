@@ -9,7 +9,8 @@ use clap::Parser;
 use jiff::Timestamp;
 use lifefs_desktop_jobs::{
     ClaimedJob, DesktopJobError, DesktopJobEvent, DesktopJobQueue, JobFailure, LocalModel,
-    MediaArchive, deepgram_proxy, is_local_model_installed, load_local_model, run_call_job,
+    MediaArchive, SpeakerModels, SpeakerStep, SpeakerStepSkip, deepgram_proxy,
+    is_local_model_installed, load_local_model, run_call_job,
 };
 use lifefs_outbox::Outbox;
 use lifefs_stt::{DeepgramProxy, FailureClass, SttError};
@@ -100,6 +101,7 @@ fn host(arguments: &Arguments) -> Result<(), DesktopJobError> {
     let outbox = Outbox::open(&arguments.outbox)?;
     let mut deepgram = deepgram_proxy(&arguments.server, &arguments.device_token_file)?;
     let mut local_model = LocalModel::NotInstalled;
+    let mut speaker_models = SpeakerModels::new(arguments.models.clone());
     queue.requeue_interrupted()?;
     loop {
         let Some(job) = queue.claim_due(Timestamp::now())? else {
@@ -124,7 +126,8 @@ fn host(arguments: &Arguments) -> Result<(), DesktopJobError> {
                 failure: JobFailure::ModelNotInstalled,
             },
             LocalModel::Loaded(parakeet) => {
-                run_event(&job, parakeet, &mut deepgram, &outbox, arguments)
+                let speaker_models = &mut speaker_models;
+                run_event(&job, parakeet, &mut deepgram, &outbox, speaker_models, arguments)
             }
         };
         queue.apply(job.job_id, event)?;
@@ -136,12 +139,12 @@ fn run_event(
     parakeet: &Parakeet,
     deepgram: &mut DeepgramProxy,
     outbox: &Outbox,
+    speaker_models: &mut SpeakerModels,
     arguments: &Arguments,
 ) -> DesktopJobEvent {
     // No Drive sign-in reaches this process yet, so the archive step is off.
     let archive = MediaArchive::Off;
-    let models = arguments.models.as_path();
-    let first_run = run_call_job(job, parakeet, deepgram, outbox, models, &archive);
+    let first_run = run_call_job(job, parakeet, deepgram, outbox, speaker_models, &archive);
     let last_run = match first_run {
         // The device was paired again while the host ran: the token file holds a new token.
         // Saved replies answer the windows the first run did.
@@ -149,7 +152,7 @@ fn run_event(
             match deepgram_proxy(&arguments.server, &arguments.device_token_file) {
                 Ok(proxy_with_fresh_token) => {
                     *deepgram = proxy_with_fresh_token;
-                    run_call_job(job, parakeet, deepgram, outbox, models, &archive)
+                    run_call_job(job, parakeet, deepgram, outbox, speaker_models, &archive)
                 }
                 Err(error) => Err(error),
             }
@@ -159,10 +162,16 @@ fn run_event(
     finished_event(last_run)
 }
 
-fn finished_event(last_run: Result<(), DesktopJobError>) -> DesktopJobEvent {
+fn finished_event(last_run: Result<SpeakerStep, DesktopJobError>) -> DesktopJobEvent {
     match last_run {
-        Ok(()) => {
+        Ok(SpeakerStep::Diarized) => {
             tracing::info!("call media job done");
+            DesktopJobEvent::RunSucceeded
+        }
+        Ok(SpeakerStep::Skipped {
+            reason: SpeakerStepSkip::ModelsNotInstalled,
+        }) => {
+            tracing::info!("call media job done; diarise skipped, its models are not installed");
             DesktopJobEvent::RunSucceeded
         }
         Err(error) => {
