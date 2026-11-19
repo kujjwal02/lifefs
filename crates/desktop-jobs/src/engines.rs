@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use lifefs_stt::DeepgramProxy;
+use lifefs_stt::{DeepgramProxy, DeviceToken, ProviderKind};
 use lifefs_stt_local::Parakeet;
 
 use crate::error::DesktopJobError;
@@ -30,16 +30,20 @@ impl SpeechEngines {
             raw: server.to_owned(),
             source,
         })?;
-        let device_token = std::fs::read_to_string(device_token_file)
-            .map_err(|source| DesktopJobError::ReadFile {
+        let token_text = std::fs::read_to_string(device_token_file).map_err(|source| {
+            DesktopJobError::ReadFile {
                 path: device_token_file.to_path_buf(),
                 source,
-            })?
-            .trim()
-            .to_owned();
+            }
+        })?;
         Ok(Self {
             parakeet: load_parakeet(models)?,
-            deepgram: DeepgramProxy::new(server_url, device_token)?,
+            deepgram: DeepgramProxy::new(
+                server_url,
+                DeviceToken::new(&token_text),
+                ProviderKind::Deepgram.default_model().to_owned(),
+                ProviderKind::Deepgram.default_language().to_owned(),
+            )?,
         })
     }
 }

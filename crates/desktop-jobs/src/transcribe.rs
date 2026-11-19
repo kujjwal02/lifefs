@@ -9,12 +9,12 @@ use std::path::Path;
 use jiff::Timestamp;
 use lifefs_core::{CallAudioLine, SourceKind, SttProvider, TimedWord};
 use lifefs_outbox::{Outbox, PendingUpload};
-use lifefs_stt::{SpeechToText, StemVoices, Utterance};
+use lifefs_stt::{ReplyCacheKey, SpeechToText, StemVoices, Utterance};
 
 use crate::engines::SpeechEngines;
 use crate::error::DesktopJobError;
 use crate::queue::ClaimedJob;
-use crate::replies::{samples_sha256, save_reply, saved_reply};
+use crate::replies::{save_reply, saved_reply};
 use crate::stems::{StemWindow, call_windows, voiced_seconds};
 
 /// Less speech than this is not worth a request to Deepgram.
@@ -56,11 +56,10 @@ fn window_line(
         window.sample_count,
     )?;
     let voices = voices_of(window.stem);
-    let parakeet_words = heard_words(&engines.parakeet, &job.folder, window, "parakeet", &samples, voices)?;
+    let parakeet_words = heard_words(&engines.parakeet, &job.folder, &samples, voices)?;
     let (provider, words) = if parakeet_words.is_empty() && voiced_seconds(&samples) >= MIN_REQUEST_S
     {
-        let deepgram_words =
-            heard_words(&engines.deepgram, &job.folder, window, "deepgram", &samples, voices)?;
+        let deepgram_words = heard_words(&engines.deepgram, &job.folder, &samples, voices)?;
         (SttProvider::Deepgram, deepgram_words)
     } else {
         (SttProvider::Parakeet, parakeet_words)
@@ -79,16 +78,12 @@ fn window_line(
 fn heard_words(
     engine: &impl SpeechToText,
     folder: &Path,
-    window: &StemWindow,
-    engine_name: &str,
     samples: &[i16],
     voices: StemVoices,
 ) -> Result<Vec<TimedWord>, DesktopJobError> {
-    let file_name = format!("w{:03}-{}-{engine_name}.json", window.window, window.stem);
-    let request_key = engine.request_key(voices);
-    let samples_hash = samples_sha256(samples);
+    let key = ReplyCacheKey::of(engine, voices, samples);
     let kind = engine.kind();
-    if let Some(reply) = saved_reply(folder, &file_name, &request_key, &samples_hash)
+    if let Some(reply) = saved_reply(folder, &key)
         && let Ok(utterances) = kind.utterances(&reply)
     {
         return Ok(timed_words(&utterances));
@@ -97,7 +92,7 @@ fn heard_words(
     let reply = engine.transcribe(&audio, voices)?;
     // A reply saved unread would pass for a cache hit and fail every later run.
     let utterances = kind.utterances(&reply)?;
-    save_reply(folder, &file_name, &request_key, &samples_hash, &reply)?;
+    save_reply(folder, &key, &reply)?;
     Ok(timed_words(&utterances))
 }
 

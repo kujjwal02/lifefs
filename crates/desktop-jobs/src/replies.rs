@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use sha2::{Digest as _, Sha256};
+use lifefs_stt::ReplyCacheKey;
 
 use crate::error::DesktopJobError;
 
@@ -22,51 +22,31 @@ struct SavedReply {
     reply: serde_json::Value,
 }
 
-/// Hex SHA-256 of the samples as little-endian bytes.
-pub(crate) fn samples_sha256(samples: &[i16]) -> String {
-    let mut hasher = Sha256::new();
-    for sample in samples {
-        hasher.update(sample.to_le_bytes());
-    }
-    hasher
-        .finalize()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
-}
-
-/// The reply saved as `file_name`, when it answers `request_key` for these samples.
-pub(crate) fn saved_reply(
-    folder: &Path,
-    file_name: &str,
-    request_key: &str,
-    samples_sha256: &str,
-) -> Option<serde_json::Value> {
-    let text = std::fs::read_to_string(reply_path(folder, file_name)).ok()?;
+/// The reply saved for `key`, when one is.
+pub(crate) fn saved_reply(folder: &Path, key: &ReplyCacheKey) -> Option<serde_json::Value> {
+    let text = std::fs::read_to_string(reply_path(folder, key)).ok()?;
     let saved: SavedReply = serde_json::from_str(&text).ok()?;
-    (saved.request_key == request_key && saved.samples_sha256 == samples_sha256)
+    (saved.request_key == key.request_key && saved.samples_sha256 == key.samples_sha256)
         .then_some(saved.reply)
 }
 
-/// Saves `reply` as `file_name`. The file appears whole or not at all.
+/// Saves `reply` under `key`. The file appears whole or not at all.
 ///
 /// # Errors
 ///
 /// Returns `WriteFile` when the folder or the file cannot be written.
 pub(crate) fn save_reply(
     folder: &Path,
-    file_name: &str,
-    request_key: &str,
-    samples_sha256: &str,
+    key: &ReplyCacheKey,
     reply: &serde_json::Value,
 ) -> Result<(), DesktopJobError> {
     let saved = SavedReply {
-        request_key: request_key.to_owned(),
-        samples_sha256: samples_sha256.to_owned(),
+        request_key: key.request_key.clone(),
+        samples_sha256: key.samples_sha256.clone(),
         reply: reply.clone(),
     };
     let text = serde_json::to_string(&saved).map_err(DesktopJobError::LineJson)?;
-    let path = reply_path(folder, file_name);
+    let path = reply_path(folder, key);
     let write_error = |path: &Path| {
         let path = path.to_path_buf();
         move |source| DesktopJobError::WriteFile { path, source }
@@ -78,6 +58,6 @@ pub(crate) fn save_reply(
     std::fs::rename(&partial_path, &path).map_err(write_error(&path))
 }
 
-fn reply_path(folder: &Path, file_name: &str) -> PathBuf {
-    folder.join(REPLY_FOLDER_NAME).join(file_name)
+fn reply_path(folder: &Path, key: &ReplyCacheKey) -> PathBuf {
+    folder.join(REPLY_FOLDER_NAME).join(key.file_name())
 }
