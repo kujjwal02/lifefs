@@ -13,7 +13,9 @@ pub const SCHEMA: u32 = 1;
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum HuddleLine {
-    /// The first line. `channel` is a channel name, or the other people's names in a DM.
+    /// The first line. `channel` is a channel name, or the other people's names in a DM. Both
+    /// it and `window_title` are empty when the huddle started while capture was stopped or
+    /// paused; a `titled` line then gives them.
     Started {
         schema: u32,
         seen_at: Timestamp,
@@ -27,6 +29,12 @@ pub enum HuddleLine {
         seen_at: Timestamp,
         state: HuddleHealth,
         reason: String,
+    },
+    /// The huddle's real title, sent at the first recording after a `started` line with none.
+    Titled {
+        seen_at: Timestamp,
+        window_title: String,
+        channel: String,
     },
     /// A participant tile appeared.
     Tile {
@@ -96,6 +104,7 @@ impl HuddleLine {
         match self {
             HuddleLine::Started { seen_at, .. }
             | HuddleLine::Health { seen_at, .. }
+            | HuddleLine::Titled { seen_at, .. }
             | HuddleLine::Tile { seen_at, .. }
             | HuddleLine::TileGone { seen_at, .. }
             | HuddleLine::Language { seen_at, .. }

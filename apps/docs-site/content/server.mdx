@@ -125,6 +125,10 @@ stores the observation. The upload answers only after both commit.
   and time, and a browser that dies during the pause ends its call `idle`. The outbox retries at
   least once a minute, so a backlog starts within that grace at the default timeout. An outage
   shorter than one sweep interval can go unseen; it costs at most one interval of quiet time.
+- A huddle that starts while paused sends `started` with an empty channel, and the call is titled
+  "Slack huddle". The `titled` line sent at the first recording counts as a roster line and gives
+  the transcript its real title. The call's own title stays "Slack huddle", since the call book
+  sets a title only when it opens a call.
 - Known limit: a new session's `Opened` line joins the open call with its Meet code even when the
   call's newest line is older than the idle timeout by line time. This happens only when the
   desktop was offline, the old tab's browser died with no `call_ended`, and a meeting with the

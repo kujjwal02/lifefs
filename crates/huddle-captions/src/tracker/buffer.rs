@@ -11,16 +11,16 @@ pub(super) struct LineBuffer {
     capture: Capture,
 }
 
-impl Default for LineBuffer {
-    fn default() -> Self {
+impl LineBuffer {
+    /// A buffer that starts in `capture`, so a huddle that opens while the user has capture
+    /// paused or stopped never takes a content line first.
+    pub(super) const fn new(capture: Capture) -> Self {
         Self {
             lines: Vec::new(),
-            capture: Capture::Recording,
+            capture,
         }
     }
-}
 
-impl LineBuffer {
     /// Adds `line`, except a content line while the user has the huddle stopped or paused.
     pub(super) fn append(&mut self, line: HuddleLine) {
         if line.is_content() && !self.is_recording() {

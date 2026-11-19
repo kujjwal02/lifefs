@@ -27,14 +27,22 @@ after 5 min with no line, and a huddle where nobody speaks sends no captions. Th
 while the user has closed the huddle window and the huddle runs in the sidebar, and while the
 huddle is stopped or paused.
 
-`WatchSettings.capture` says whether the reader sends the huddle's content: `Recording`,
-`Stopped` (the user's Stop on this huddle) or `Paused` (the user paused the `slack-huddle`
-source). A pause stops content, not the call's life (decision 54). While stopped or paused, the
-reader reads caption rows so they count as seen and drops every content line
-(`HuddleLine::is_content`: rows, overlay lines, tiles). Tiles are not taken meanwhile, so the
-resume sends the tiles that changed. The start, end, heartbeat and health lines still go out. A
-Stop and its Resume send `recording_stopped` and `recording_resumed`; a source pause sends no
-line, since the server reads it from the source's switch.
+`WatchSettings.capture` says whether the reader sends the huddle's content: `Recording`, `Stopped`
+(the user's Stop on this huddle) or `Paused` (the user paused the `slack-huddle` source). A pause
+stops content, not the call's life (decision 54). While stopped or paused, the reader reads caption
+rows so they count as seen and drops every content line (`HuddleLine::is_content`: rows, overlay
+lines, tiles, titles). The tracker starts in the capture state the watcher passes, so a huddle that
+opens while paused takes no tile. Tiles are not taken meanwhile, so the resume sends the tiles that
+changed. The start, end, heartbeat and health lines still go out. A Stop and its Resume send
+`recording_stopped` and `recording_resumed`; a source pause sends no line, since the server reads it
+from the source's switch.
+
+A title that names people is content. A huddle that starts while stopped or paused sends a
+`started` line with an empty `channel` and `window_title`, and the server titles the call "Slack
+huddle". The first time capture records in that huddle, the reader sends a `titled` line with the
+real `window_title` and `channel`. A huddle that starts while recording puts both on `started` and
+sends no `titled` line. The app's outbox adapter is a second gate: it drops any content line,
+`titled` included, while the `slack-huddle` source is paused.
 
 ## The huddle lifecycle
 
@@ -54,9 +62,10 @@ follows one huddle.
 ## Restart
 
 The reader keeps no state in statics. After each batch the outbox accepts, it reports
-`Notice::StateAdvanced(ReaderState)`: the huddle id, the channel, the last seq, a hash of the last
-line Slack can show again (never a heartbeat) and the time it was last seen. The app stores that
-value and passes it to `spawn` after a restart.
+`Notice::StateAdvanced(ReaderState)`: the huddle id, `channel_key` (a hash of the channel, so the
+cursor holds no name), the last seq, a hash of the last line Slack can show again (never a
+heartbeat) and the time it was last seen. The app stores that value and passes it to `spawn` after a
+restart.
 
 On a restart the reader waits up to 60 s for a huddle window in the same channel. When it finds one
 it keeps the huddle id, continues at `last_seq + 1`, sends no new `started` line and skips the lines

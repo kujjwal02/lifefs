@@ -16,7 +16,7 @@ use crate::outbox::LineOutbox;
 use crate::profile::{self, LayoutProfile};
 use crate::state::ReaderState;
 use crate::tracker::{HealthChange, Moment, WindowTitle};
-use crate::{HuddleStart, HuddleWindow, Notice, WatchPaths, WatchSettings};
+use crate::{Capture, HuddleStart, HuddleWindow, Notice, WatchPaths, WatchSettings};
 
 // Walking a window costs one IPC call per attribute per node, so windows are walked less often
 // than the cached caption list is read.
@@ -186,23 +186,10 @@ impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
             {
                 return false;
             }
-            // The sharing toolbar ("Slack") and an untitled window open with a screen share; a
-            // huddle window is titled "<channel> - <workspace> - Slack".
-            let Some(title) = window.title() else {
-                return false;
-            };
-            let Some((channel, workspace)) = split_window_title(&title) else {
-                return false;
-            };
-            // The main window can carry the same title shape; a huddle window is a child window.
-            if !tree::is_child_window(window, &self.profiles) {
+            place = self.huddle_window_title(window);
+            if place.is_none() {
                 return false;
             }
-            place = Some(WindowTitle {
-                title,
-                channel,
-                workspace,
-            });
         }
         let Some(nodes) = tree::walk(window, &self.profiles) else {
             // Slack is busy, or the tree is still being built. Try again next time.
@@ -222,7 +209,13 @@ impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
             if profile.is_none() && !tree::is_in_huddle(windows, Some(window), &self.profiles) {
                 return false;
             }
-            if !self.attach_window(slack, window, window_title, profile.clone()) {
+            if !self.attach_window(
+                slack,
+                window,
+                window_title,
+                profile.clone(),
+                settings.capture,
+            ) {
                 return false;
             }
         }
@@ -238,6 +231,20 @@ impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
         let checked = huddle.check_window(&nodes, settings);
         self.report_check(checked);
         true
+    }
+
+    /// The title parts of `window` when it can be a huddle window.
+    fn huddle_window_title(&self, window: &Element) -> Option<WindowTitle> {
+        // The sharing toolbar ("Slack") and an untitled window open with a screen share; a
+        // huddle window is titled "<channel> - <workspace> - Slack".
+        let title = window.title()?;
+        let (channel, workspace) = split_window_title(&title)?;
+        // The main window can carry the same title shape; a huddle window is a child window.
+        tree::is_child_window(window, &self.profiles).then_some(WindowTitle {
+            title,
+            channel,
+            workspace,
+        })
     }
 
     /// Tells the app the huddle's window once its content shows.
@@ -266,11 +273,12 @@ impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
         window: &Element,
         window_title: WindowTitle,
         profile: Option<Rc<LayoutProfile>>,
+        capture: Capture,
     ) -> bool {
         if let Some(huddle) = &mut self.huddle {
             return huddle.reopen_window(window, window_title);
         }
-        self.start_huddle(slack, window, window_title, profile);
+        self.start_huddle(slack, window, window_title, profile, capture);
         true
     }
 
@@ -280,6 +288,7 @@ impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
         window: &Element,
         window_title: WindowTitle,
         profile: Option<Rc<LayoutProfile>>,
+        capture: Capture,
     ) {
         let resumed = self.take_resume(&window_title.channel);
         let start = if resumed.is_some() {
@@ -288,7 +297,7 @@ impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
             HuddleStart::New
         };
         let window_title_text = window_title.title.clone();
-        let huddle = Huddle::start(resumed, slack, window, window_title, profile);
+        let huddle = Huddle::start(resumed, slack, window, window_title, profile, capture);
         tracing::info!(
             slack.version = slack.version,
             slack.layout_profile = huddle.tracker.layout_profile_id(),

@@ -4,7 +4,7 @@
 use jiff::Timestamp;
 use lifefs_core::{CallLine, CallSignal, ClosedSet, SourceEndReason, SourceKind};
 use lifefs_source_meet::{CallEvent as MeetEvent, EndReason};
-use lifefs_source_slack_huddle::HuddleLine;
+use lifefs_source_slack_huddle::{HuddleLine, UNNAMED_HUDDLE_TITLE};
 use lifefs_store::CallIntake;
 
 use crate::store_port::NewObservation;
@@ -81,8 +81,16 @@ fn huddle_intake(observation: &NewObservation) -> CallIntake {
         // The huddle id is the stream key, so a huddle the reader resumed keeps its call.
         HuddleLine::Started { channel, .. } => CallLine::Opened {
             meeting_key: observation.stream_key.clone(),
-            title: Some(channel),
+            // A huddle that started while paused names no channel (decision 54).
+            title: Some(if channel.is_empty() {
+                UNNAMED_HUDDLE_TITLE.to_owned()
+            } else {
+                channel
+            }),
         },
+        // It names people, like a roster line. The call keeps its start title; the transcript
+        // takes the real one.
+        HuddleLine::Titled { .. } => CallLine::Heard(CallSignal::Roster),
         HuddleLine::Row { .. } | HuddleLine::Overlay { .. } => CallLine::Heard(CallSignal::Caption),
         HuddleLine::Tile { .. } | HuddleLine::TileGone { .. } => {
             CallLine::Heard(CallSignal::Roster)

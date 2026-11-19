@@ -62,7 +62,8 @@ impl HuddleControl {
         };
         WatchSettings {
             read_captions: true,
-            auto_start_captions: true,
+            // A pause or a Stop touches nothing in Slack, so the reader presses no tab then.
+            auto_start_captions: capture == Capture::Recording,
             capture,
         }
     }
@@ -165,7 +166,10 @@ fn spawn_reader(
         },
         move || reader.settings(),
         resume,
-        lines::OutboxLines(outbox),
+        lines::OutboxLines {
+            outbox,
+            switches: Arc::clone(&control.switches),
+        },
         move |notice| {
             // The receiver closes only when the app quits.
             if let Some(message) = reader_message(notice) {

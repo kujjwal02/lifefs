@@ -11,7 +11,7 @@ use super::tree::{self, Node};
 use crate::emitter::Emitter;
 use crate::lifecycle::{self, DiscoveryEvent, HuddlePhase};
 use crate::profile::LayoutProfile;
-use crate::state::{HuddleId, ReaderState};
+use crate::state::{self, HuddleId, ReaderState};
 use crate::tracker::{
     HealthChange, HuddleTracker, ListMatch, Moment, RowSight, Tile, WindowSight, WindowTitle,
 };
@@ -45,6 +45,7 @@ impl Huddle {
         window: &Element,
         window_title: WindowTitle,
         profile: Option<Rc<LayoutProfile>>,
+        capture: Capture,
     ) -> Self {
         let moment = Moment::now();
         let channel = window_title.channel.clone();
@@ -54,7 +55,7 @@ impl Huddle {
         let emitter = resumed.unwrap_or_else(|| {
             Emitter::new(ReaderState::new(
                 HuddleId::at(moment.seen_at),
-                channel.clone(),
+                state::channel_key(&channel),
                 moment.seen_at,
             ))
         });
@@ -65,6 +66,7 @@ impl Huddle {
             slack.version.clone(),
             profile,
             window_title,
+            capture,
         );
         Self {
             channel,
