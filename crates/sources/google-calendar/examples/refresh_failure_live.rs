@@ -8,11 +8,11 @@ use axum::Router;
 use axum::http::StatusCode;
 use axum::routing::post;
 use jiff::Timestamp;
-use lifefs_core::{SourceConnection, SourceKind};
+use lifefs_core::{SourceConnection, SourceConnectionEvent, SourceKind};
 use lifefs_source_google_calendar::{GoogleCalendar, OAuthClient};
 use lifefs_source_sdk::{
-    ConnectionKey, ObservationOutcome, SourceObservation, SourceRepository, StoredConnection,
-    pull_once,
+    ConnectionKey, CursorChange, ObservationOutcome, PullRecord, SourceObservation,
+    SourceRepository, StoredConnection, event_at, moved, pull_once,
 };
 use tokio::sync::Mutex;
 
@@ -31,29 +31,39 @@ impl SourceRepository for MemoryRepository {
         Ok(self.connections.lock().await.get(&key.account).cloned())
     }
 
-    async fn put_connection(
+    async fn apply_event(
         &self,
         key: &ConnectionKey,
-        connection: &StoredConnection,
-    ) -> Result<(), Self::Error> {
-        self.connections
-            .lock()
-            .await
-            .insert(key.account.clone(), connection.clone());
-        Ok(())
-    }
-
-    async fn set_state(
-        &self,
-        key: &ConnectionKey,
-        state: SourceConnection,
-    ) -> Result<(), Self::Error> {
+        event: &SourceConnectionEvent,
+    ) -> Result<SourceConnection, Self::Error> {
         let mut connections = self.connections.lock().await;
         let stored = connections
             .entry(key.account.clone())
-            .or_insert_with(|| StoredConnection::new(Timestamp::now()));
-        stored.state = state;
-        Ok(())
+            .or_insert_with(|| StoredConnection::new(event_at(event)));
+        stored.state = moved(stored.state, event);
+        Ok(stored.state)
+    }
+
+    async fn record_pull(
+        &self,
+        key: &ConnectionKey,
+        pull: &PullRecord,
+    ) -> Result<SourceConnection, Self::Error> {
+        let mut connections = self.connections.lock().await;
+        let stored = connections
+            .entry(key.account.clone())
+            .or_insert_with(|| StoredConnection::new(pull.at));
+        if let Some(event) = &pull.event {
+            stored.state = moved(stored.state, event);
+        }
+        match &pull.cursor {
+            CursorChange::Keep => {}
+            CursorChange::Set(cursor) => stored.cursor = Some(cursor.clone()),
+            CursorChange::Clear => stored.cursor = None,
+        }
+        stored.last_attempt_at = pull.last_attempt_at;
+        stored.last_success_at = pull.last_success_at.or(stored.last_success_at);
+        Ok(stored.state)
     }
 
     async fn connections(&self) -> Result<Vec<(ConnectionKey, StoredConnection)>, Self::Error> {

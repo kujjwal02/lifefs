@@ -19,7 +19,7 @@ pub use connection::{DEGRADED_DELAYS, NextPull, POLL_INTERVAL, next_pull};
 pub use lifefs_core::{AuthProblem, PullFault};
 pub use observation::{InvalidObservation, ObservationSink, SourceObservation};
 pub use runner::{
-    ConnectionKey, ObservationOutcome, PullReport, RunError, SourceRepository, StoredConnection,
-    WriteCounts, pull_once, record,
+    ConnectionKey, CursorChange, ObservationOutcome, PullRecord, PullReport, RunError,
+    SourceRepository, StoredConnection, WriteCounts, event_at, moved, pull_once, record,
 };
 pub use source::{Backlog, PullOutcome, Source, SourceError};

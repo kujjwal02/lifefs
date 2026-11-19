@@ -4,9 +4,12 @@
 use std::str::FromStr as _;
 
 use jiff::Timestamp;
-use lifefs_core::{ClosedSet, ObservationId, SourceConnection, SourceKind};
+use lifefs_core::{
+    ClosedSet as _, ObservationId, SourceConnection, SourceConnectionEvent, SourceKind,
+};
 use lifefs_source_sdk::{
-    ConnectionKey, ObservationOutcome, SourceObservation, SourceRepository, StoredConnection,
+    ConnectionKey, CursorChange, ObservationOutcome, PullRecord, SourceObservation,
+    SourceRepository, StoredConnection, event_at, moved,
 };
 
 use crate::{Error, NewObservation, ObservationWrite, Result, Store, clock};
@@ -47,54 +50,73 @@ impl SourceRepository for Store {
         .transpose()
     }
 
-    async fn put_connection(
+    async fn apply_event(
         &self,
         key: &ConnectionKey,
-        connection: &StoredConnection,
-    ) -> Result<()> {
-        let state = serde_json::to_value(connection.state)?;
-        let last_attempt_at = connection
+        event: &SourceConnectionEvent,
+    ) -> Result<SourceConnection> {
+        let mut transaction = self.pool.begin().await?;
+        let current = lock_state(&mut transaction, key, event_at(event)).await?;
+        let next = moved(current, event);
+        let state = serde_json::to_value(next)?;
+        sqlx::query!(
+            "UPDATE source_connections SET state = $3, updated_at = now()
+             WHERE source_kind = $1 AND account = $2",
+            key.kind.as_str(),
+            key.account,
+            state,
+        )
+        .execute(&mut *transaction)
+        .await?;
+        transaction.commit().await?;
+        Ok(next)
+    }
+
+    async fn record_pull(
+        &self,
+        key: &ConnectionKey,
+        pull: &PullRecord,
+    ) -> Result<SourceConnection> {
+        let last_attempt_at = pull
             .last_attempt_at
             .map(|at| clock::to_db(at, "last_attempt_at"))
             .transpose()?;
-        let last_success_at = connection
+        let last_success_at = pull
             .last_success_at
             .map(|at| clock::to_db(at, "last_success_at"))
             .transpose()?;
+        let (is_cursor_written, cursor) = match &pull.cursor {
+            CursorChange::Keep => (false, None),
+            CursorChange::Set(cursor) => (true, Some(cursor)),
+            CursorChange::Clear => (true, None),
+        };
+        let mut transaction = self.pool.begin().await?;
+        let current = lock_state(&mut transaction, key, pull.at).await?;
+        let next = pull
+            .event
+            .as_ref()
+            .map_or(current, |event| moved(current, event));
+        let state = serde_json::to_value(next)?;
         sqlx::query!(
-            "INSERT INTO source_connections
-                 (source_kind, account, state, cursor, last_attempt_at, last_success_at)
-             VALUES ($1, $2, $3, $4, $5, $6)
-             ON CONFLICT (source_kind, account) DO UPDATE
-                 SET state = excluded.state,
-                     cursor = excluded.cursor,
-                     last_attempt_at = excluded.last_attempt_at,
-                     last_success_at = excluded.last_success_at, updated_at = now()",
+            "UPDATE source_connections
+             SET state = $3,
+                 cursor = CASE WHEN $4 THEN $5 ELSE cursor END,
+                 last_attempt_at = $6,
+                 last_success_at = COALESCE($7, last_success_at),
+                 updated_at = now()
+             WHERE source_kind = $1 AND account = $2",
             key.kind.as_str(),
             key.account,
             state,
-            connection.cursor,
+            is_cursor_written,
+            cursor,
             last_attempt_at,
             last_success_at,
         )
-        .execute(&self.pool)
+        .execute(&mut *transaction)
         .await?;
-        Ok(())
-    }
-
-    async fn set_state(&self, key: &ConnectionKey, state: SourceConnection) -> Result<()> {
-        let state = serde_json::to_value(state)?;
-        sqlx::query!(
-            "INSERT INTO source_connections (source_kind, account, state) VALUES ($1, $2, $3)
-             ON CONFLICT (source_kind, account) DO UPDATE
-                 SET state = excluded.state, updated_at = now()",
-            key.kind.as_str(),
-            key.account,
-            state,
-        )
-        .execute(&self.pool)
-        .await?;
-        Ok(())
+        transaction.commit().await?;
+        Ok(next)
     }
 
     async fn connections(&self) -> Result<Vec<(ConnectionKey, StoredConnection)>> {
@@ -183,6 +205,33 @@ impl Store {
             })
             .collect()
     }
+}
+
+/// Adds the connection, healthy from `at`, when it is new, then locks its row and returns the
+/// state. The lock holds until the transaction ends, so the next step reads the newest state.
+async fn lock_state(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    key: &ConnectionKey,
+    at: Timestamp,
+) -> Result<SourceConnection> {
+    let initial = serde_json::to_value(StoredConnection::new(at).state)?;
+    sqlx::query!(
+        "INSERT INTO source_connections (source_kind, account, state) VALUES ($1, $2, $3)
+         ON CONFLICT (source_kind, account) DO NOTHING",
+        key.kind.as_str(),
+        key.account,
+        initial,
+    )
+    .execute(&mut **transaction)
+    .await?;
+    let row = sqlx::query!(
+        "SELECT state FROM source_connections WHERE source_kind = $1 AND account = $2 FOR UPDATE",
+        key.kind.as_str(),
+        key.account,
+    )
+    .fetch_one(&mut **transaction)
+    .await?;
+    Ok(serde_json::from_value(row.state)?)
 }
 
 fn optional_time(
