@@ -12,7 +12,8 @@ lifefs-core = { path = "../core" }
 lifefs-source-google-calendar = { path = "../sources/google-calendar" }
 lifefs-source-sdk = { path = "../source-sdk" }
 oauth2.workspace = true
-reqwest.workspace = true
+# `query` builds the Drive list and field parameters.
+reqwest = { workspace = true, features = ["query"] }
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
