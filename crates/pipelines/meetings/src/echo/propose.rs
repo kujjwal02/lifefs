@@ -27,6 +27,8 @@ const REPLY_ROOM_BYTES: usize = 2_048;
 /// The reply size the prompt asks the model to stay under.
 const REPLY_BYTES: usize = 32 * 1024;
 const CHUNK_DEADLINE: Duration = Duration::from_mins(2);
+/// Model calls in flight at once. Small, so one meeting does not take every runner slot.
+const CHUNK_LANES: usize = 3;
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -63,15 +65,22 @@ pub(super) async fn proposed<R: AgentRunner>(
         .copied()
         .filter(|line| line.track == Track::Mic)
         .collect();
-    let mut decisions = Vec::new();
+    let mut chunks = Vec::new();
     let mut judged_count = 0;
     while let Some(remaining) = microphones.get(judged_count..)
         && !remaining.is_empty()
     {
         let chunk = fitting_chunk(&ordered, remaining)?;
         judged_count += chunk.target_seqs.len();
-        decisions.extend(judged_chunk(runner, &chunk, deadline).await?);
+        chunks.push(chunk);
     }
+    // The first failure in any lane drops the other lanes: no partial set is kept.
+    let (first, second, third) = tokio::try_join!(
+        judged_lane(runner, &chunks, 0, deadline),
+        judged_lane(runner, &chunks, 1, deadline),
+        judged_lane(runner, &chunks, 2, deadline),
+    )?;
+    let mut decisions = [first, second, third].concat();
     decisions.sort_by_key(|decision| (decision.start_ms, decision.mic_seq));
     validate::validate(&decisions, lines)?;
     Ok(decisions)
@@ -112,6 +121,20 @@ fn fitting_chunk(ordered: &[&EchoLine], remaining: &[&EchoLine]) -> Result<Chunk
         }
         target_count = target_count.div_ceil(2);
     }
+}
+
+/// Every `CHUNK_LANES`-th chunk from `lane`, one model call at a time.
+async fn judged_lane<R: AgentRunner>(
+    runner: &R,
+    chunks: &[Chunk],
+    lane: usize,
+    deadline: Instant,
+) -> Result<Vec<DuplicateMicSpan>, EchoFailure> {
+    let mut decisions = Vec::new();
+    for chunk in chunks.iter().skip(lane).step_by(CHUNK_LANES) {
+        decisions.extend(judged_chunk(runner, chunk, deadline).await?);
+    }
+    Ok(decisions)
 }
 
 async fn judged_chunk<R: AgentRunner>(

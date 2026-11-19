@@ -9,9 +9,10 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 
 use crate::SettingsError;
+use crate::media::MediaSettings;
 use crate::document::{
-    DriveSettings, Effort, GoogleSettings, LlmProvider, LlmSettings, MediaSettings, Settings,
-    SlackSettings, TranscriptionProvider, TranscriptionSettings,
+    DriveSettings, Effort, GoogleSettings, LlmProvider, LlmSettings, Settings, SlackSettings,
+    TranscriptionProvider, TranscriptionSettings,
 };
 use crate::notes::NotesSettings;
 use crate::secret::{SecretSlot, SecretValue};

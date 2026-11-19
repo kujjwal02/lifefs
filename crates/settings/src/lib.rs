@@ -26,8 +26,8 @@ use std::path::PathBuf;
 pub use command::SettingsCommand;
 pub use desktop::{Appearance, DesktopSettings};
 pub use document::{
-    DriveSettings, Effort, GoogleSettings, LlmProvider, LlmSettings, MediaSettings, Settings,
-    SlackSettings, TranscriptionProvider, TranscriptionSettings,
+    DriveSettings, Effort, GoogleSettings, LlmProvider, LlmSettings, Settings, SlackSettings,
+    TranscriptionProvider, TranscriptionSettings,
 };
 pub use key_file::SecretKey;
 pub use media::MediaSettings;
