@@ -17,8 +17,8 @@ const MIN_CAPTION_WORDS_PER_VOICED_MIN: f64 = 30.0;
 const MIN_TRUSTED_WORDS_PER_VOICED_MIN: f64 = 100.0;
 /// A window with less speech than this has nothing worth replacing its captions.
 const MIN_VOICED_MIN: f64 = 0.1;
-/// Words closer than this belong to one stretch of speech. The desktop cuts silences over 1 s
-/// before it sends a window.
+/// Words closer than this belong to one stretch of speech. The desktop transcribes the whole
+/// window, silences included, so a longer gap between words is silence and not speech.
 const MAX_PAUSE_IN_SPEECH_S: f64 = 1.0;
 
 /// One window and what the checks decided for it.
