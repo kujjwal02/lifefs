@@ -187,8 +187,11 @@ impl Store {
             read::recent(&mut connection, limit).await?
         };
         let meetings: Vec<_> = calls.iter().filter_map(|(_, meeting)| *meeting).collect();
-        let notes = self.note_states(&meetings).await?;
-        let (files, failed_jobs) = self.note_files_and_failed_jobs(&meetings).await?;
+        // Each read takes its own pooled connection, so they cost one round trip together.
+        let (notes, (files, failed_jobs)) = tokio::try_join!(
+            self.note_states(&meetings),
+            self.note_files_and_failed_jobs(&meetings),
+        )?;
         Ok(read::with_notes(calls, &notes, &files, &failed_jobs))
     }
 
@@ -205,27 +208,28 @@ impl Store {
             "SELECT meeting_id, note_path FROM note_projections WHERE meeting_id = ANY($1)",
             &ids,
         )
-        .fetch_all(&self.pool)
-        .await?
-        .into_iter()
-        .map(|row| {
-            (
-                lifefs_core::MeetingId::from_uuid(row.meeting_id),
-                row.note_path,
-            )
-        })
-        .collect();
+        .fetch_all(&self.pool);
         let failed = sqlx::query!(
             r#"SELECT DISTINCT ON (meeting_id) meeting_id, id
                FROM jobs WHERE meeting_id = ANY($1) AND state IN ('failed', 'cancelled')
                ORDER BY meeting_id, updated_at DESC, id DESC"#,
             &ids,
         )
-        .fetch_all(&self.pool)
-        .await?
-        .into_iter()
-        .map(|row| (lifefs_core::MeetingId::from_uuid(row.meeting_id), row.id))
-        .collect();
+        .fetch_all(&self.pool);
+        let (files, failed) = tokio::try_join!(files, failed)?;
+        let files = files
+            .into_iter()
+            .map(|row| {
+                (
+                    lifefs_core::MeetingId::from_uuid(row.meeting_id),
+                    row.note_path,
+                )
+            })
+            .collect();
+        let failed = failed
+            .into_iter()
+            .map(|row| (lifefs_core::MeetingId::from_uuid(row.meeting_id), row.id))
+            .collect();
         Ok((files, failed))
     }
 

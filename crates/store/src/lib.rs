@@ -51,7 +51,14 @@ pub use token::{MintError, MintedToken, SecretHash, TOKEN_PREFIX};
 
 /// How long a caller waits for a free connection before the call fails.
 const ACQUIRE_TIMEOUT: Duration = Duration::from_secs(5);
-const MAX_CONNECTIONS: u32 = 8;
+/// Sized for a database one WAN round trip away (about 200 ms over the dev SSH tunnel): a
+/// connection then serves about 5 statements a second, and a burst of 65 inspector requests
+/// must clear inside `ACQUIRE_TIMEOUT`.
+const MAX_CONNECTIONS: u32 = 24;
+/// A connection idle this long is pinged before use, so a dropped tunnel fails the ping instead
+/// of the caller's query. A busier connection skips the ping: it would double each one-statement
+/// call's round trips.
+const PING_AFTER_IDLE: Duration = Duration::from_secs(30);
 
 /// A row write that is a no-op when the row exists: re-running an import adds nothing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -75,6 +82,16 @@ impl Store {
         let pool = PgPoolOptions::new()
             .max_connections(MAX_CONNECTIONS)
             .acquire_timeout(ACQUIRE_TIMEOUT)
+            .test_before_acquire(false)
+            .before_acquire(|connection, meta| {
+                Box::pin(async move {
+                    if meta.idle_for < PING_AFTER_IDLE {
+                        return Ok(true);
+                    }
+                    // A failed ping drops the connection; the pool opens a fresh one.
+                    Ok(sqlx::Connection::ping(connection).await.is_ok())
+                })
+            })
             .connect(database_url)
             .await?;
         Ok(Self { pool })
