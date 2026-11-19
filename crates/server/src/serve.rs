@@ -85,6 +85,7 @@ pub async fn serve(
         store: store.clone(),
         jobs: store.clone(),
         calls: store.clone(),
+        media: store.clone(),
         settings: settings.clone(),
         pipeline_version: pipeline_version.clone(),
         started_at: Timestamp::now(),
@@ -136,8 +137,16 @@ fn spawn_sweepers(
     pipeline: &MeetingPipeline,
     pipeline_version: &PipelineVersion,
     stop: &watch::Sender<bool>,
-) -> [JoinHandle<()>; 3] {
+) -> [JoinHandle<()>; 4] {
     [
+        tokio::spawn(
+            crate::media::purge_job::MediaPurgeJob {
+                media: store.clone(),
+                settings: settings.clone(),
+                interval: crate::media::purge_job::PURGE_SWEEP_INTERVAL,
+            }
+            .run(stop.subscribe()),
+        ),
         tokio::spawn(
             CallSweeper {
                 calls: store.clone(),

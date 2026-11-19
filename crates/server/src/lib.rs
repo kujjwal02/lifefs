@@ -16,6 +16,7 @@ pub mod config;
 pub mod guard;
 pub mod job_port;
 pub mod lease_sweeper;
+pub mod media;
 pub mod meeting_steps;
 pub mod pipeline_sweep;
 pub mod postgres_calls;

@@ -29,6 +29,7 @@ pub async fn put_call_audio(
         .await
         .map_err(call_failure)?;
     log_rerun(observation, write.rerun);
+    crate::media::log_line_change(write.media);
     Ok(write.observation)
 }
 

@@ -104,6 +104,8 @@ fn settings_document(record: &SettingsRecord) -> Result<Settings> {
         slack: SlackSettings {
             min_huddle_seconds: record.slack.min_huddle_seconds,
         },
+        // meeting-capture has no purge switch: an import leaves the purge off.
+        media: lifefs_settings::MediaSettings::default(),
     })
 }
 

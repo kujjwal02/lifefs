@@ -35,6 +35,10 @@ pub enum ApiRoute {
     PauseSource,
     ResumeSource,
     SttDeepgram,
+    CallMedia,
+    MediaPurgeDue,
+    CreateBackup,
+    VerifyBackup,
 }
 
 /// The desktop's tray and inspector read with its device token; agents read too.
@@ -65,13 +69,16 @@ impl ApiRoute {
             | Self::SourceConnections
             | Self::GetReaderState
             | Self::GetNotesSettings
-            | Self::AgentsHealth => "GET",
+            | Self::AgentsHealth
+            | Self::CallMedia
+            | Self::MediaPurgeDue => "GET",
             Self::PutObservation | Self::PutReaderState | Self::PutNotesSettings => "PUT",
             Self::RetryJob
             | Self::StopCall
             | Self::PauseSource
             | Self::ResumeSource
             | Self::SttDeepgram => "POST",
+            Self::CreateBackup | Self::VerifyBackup => "POST",
         }
     }
 
@@ -99,6 +106,10 @@ impl ApiRoute {
             Self::PauseSource => "/sources/{source}/pause",
             Self::ResumeSource => "/sources/{source}/resume",
             Self::SttDeepgram => "/stt/deepgram",
+            Self::CallMedia => "/calls/{call_id}/media",
+            Self::MediaPurgeDue => "/media/purge-due",
+            Self::CreateBackup => "/backups",
+            Self::VerifyBackup => "/backups/{backup_id}/verify",
         }
     }
 
@@ -118,7 +129,10 @@ impl ApiRoute {
             // The server's Deepgram key pays for it: the owner's device only.
             | Self::SttDeepgram
             // Server log lines: the owner's device and admin, never an agent.
-            | Self::DebugBundle => &[TokenScope::Device],
+            | Self::DebugBundle
+            // File names and the delete list: the owner's device and admin, never an agent.
+            | Self::CallMedia
+            | Self::MediaPurgeDue => &[TokenScope::Device],
             Self::Search => &[TokenScope::AgentRead],
             Self::ListJobs
             | Self::JobTransitions
@@ -130,6 +144,9 @@ impl ApiRoute {
             | Self::SourceConnections
             | Self::GetNotesSettings
             | Self::AgentsHealth => DEVICE_OR_READER,
+            // A backup copies the whole store and a verification creates and drops a database:
+            // admin only. `permits` opens every route to admin, so no other scope is listed.
+            Self::CreateBackup | Self::VerifyBackup => &[TokenScope::Admin],
         }
     }
 

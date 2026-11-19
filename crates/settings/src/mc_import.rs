@@ -217,6 +217,8 @@ impl McFile {
             slack: SlackSettings {
                 min_huddle_seconds: self.slack.min_huddle_seconds,
             },
+            // meeting-capture has no purge switch: an import leaves the purge off.
+            media: crate::MediaSettings::default(),
         };
         settings.validate()?;
         secrets.sort_by(|(left, _), (right, _)| left.cmp(right));

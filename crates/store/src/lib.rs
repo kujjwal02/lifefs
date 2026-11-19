@@ -9,6 +9,7 @@
 
 mod access;
 pub mod call_audio;
+pub mod call_media;
 mod calls;
 mod clock;
 mod debug_bundle;

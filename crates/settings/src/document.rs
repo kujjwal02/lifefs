@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::media::MediaSettings;
 use crate::notes::NotesSettings;
 
 /// Every server setting. Absent fields take their defaults, so an older document keeps loading.
@@ -29,6 +30,7 @@ pub struct Settings {
     pub transcription: TranscriptionSettings,
     pub drive: DriveSettings,
     pub slack: SlackSettings,
+    pub media: MediaSettings,
 }
 
 /// The Google OAuth client and the signed-in calendar accounts. The client secret and refresh
