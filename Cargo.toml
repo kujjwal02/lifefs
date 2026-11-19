@@ -147,6 +147,8 @@ whatlang = "0.18"
 whisper-rs = { version = "0.16", features = ["metal"] }
 zstd = "0.14"
 
+# The capture lift keeps mc's crate names in `use` paths, so each key is mc's name.
+capture = { package = "lifefs-capture-audio", path = "crates/capture-audio" }
 capture-protocol = { package = "lifefs-capture-protocol", path = "crates/capture-protocol" }
 stem-timing = { package = "lifefs-stem-timing", path = "crates/stem-timing" }
 stem-writer = { package = "lifefs-stem-writer", path = "crates/stem-writer" }
