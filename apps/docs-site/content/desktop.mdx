@@ -14,7 +14,7 @@ A click on the menu bar icon opens the popover under it. It has three sections a
 |---|---|
 | Now | The live call, how long it has run, its lines and a Stop button. Stop ends the server's call. For Meet it then writes a stop request for the call's session into the outbox, and the native host tells the Meet tab to stop. For a huddle the app's reader stops sending that huddle's lines |
 | Sources | Each source with its health: Healthy, Degraded, Sign in needed or Paused |
-| Last notes | The last five meetings: Note ready, Writing note, Too short for a note, Summary failed with Retry, or Note failed · Retry when a step before the note failed |
+| Last notes | The last five meetings: Note ready, Writing note, Too short for a note, Summary failed with Retry, Note failed · Retry when a step before the note failed, or Cancelled · Retry when the person cancelled a job of the note |
 | Footer | Notes opens the notes folder, Inspector the dev inspector, Settings the Settings window |
 
 The popover holds no state of its own. Every row is a server reply, read again every 5 s while

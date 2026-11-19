@@ -24,6 +24,8 @@ function noteOf(entry: RecentCallView): NoteState | null {
         : { state: "summary_failed", path, job_id: jobId };
     case "note_failed":
       return jobId === null ? null : { state: "note_failed", job_id: jobId };
+    case "cancelled":
+      return jobId === null ? null : { state: "cancelled", job_id: jobId };
   }
 }
 

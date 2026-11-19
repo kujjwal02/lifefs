@@ -66,6 +66,20 @@ function NoteStatus({ note }: { readonly note: RecentNote }) {
           />
         </span>
       );
+    case "cancelled":
+      return (
+        <span className="flex items-center gap-1">
+          <Badge tone="neutral">Cancelled</Badge>
+          <span aria-hidden="true" className="text-caption text-muted">
+            ·
+          </span>
+          <RetryButton
+            jobId={note.note.job_id}
+            title="Write the note after all"
+            noteTitle={note.title}
+          />
+        </span>
+      );
   }
 }
 
@@ -77,6 +91,7 @@ function notePath(note: RecentNote): string | null {
     case "writing":
     case "too_short":
     case "note_failed":
+    case "cancelled":
       return null;
   }
 }
