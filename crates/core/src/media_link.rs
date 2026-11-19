@@ -108,10 +108,10 @@ impl MediaLink {
             .find_map(|scheme| Some((scheme, url.strip_prefix(scheme.link_prefix())?)))
             .ok_or(MediaLinkError::NotAMediaLink)?;
         let parts: Vec<&str> = rest.trim_end_matches('/').split('/').collect();
-        let target = match parts.as_slice() {
-            [_, "video"] => MediaTarget::Video,
-            [_, "folder"] => MediaTarget::Folder,
-            [_, stem, number] => {
+        let (folder, target) = match parts.as_slice() {
+            [folder, "video"] => (folder, MediaTarget::Video),
+            [folder, "folder"] => (folder, MediaTarget::Folder),
+            [folder, stem, number] => {
                 let stem = Stem::VARIANTS
                     .iter()
                     .copied()
@@ -122,11 +122,11 @@ impl MediaLink {
                     .ok()
                     .filter(|number| *number > 0)
                     .ok_or(MediaLinkError::UnknownTarget)?;
-                MediaTarget::Stem { number, stem }
+                (folder, MediaTarget::Stem { number, stem })
             }
             _ => return Err(MediaLinkError::UnknownTarget),
         };
-        Self::with_scheme(scheme, parts[0], target)
+        Self::with_scheme(scheme, folder, target)
     }
 
     /// A link to another target in the same call folder.

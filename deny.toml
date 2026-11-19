@@ -44,6 +44,8 @@ allow = [
   "CC0-1.0",
   # webpki-roots ships the Mozilla CA list as data under CDLA-Permissive-2.0; sqlx TLS needs it.
   "CDLA-Permissive-2.0",
+  # libbz2-rs-sys, via zip in the sherpa-onnx build script: a permissive BSD-style licence.
+  "bzip2-1.0.6",
 ]
 
 [bans]
