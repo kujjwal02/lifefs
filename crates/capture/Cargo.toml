@@ -1,0 +1,32 @@
+[package]
+name = "lifefs-capture-helper"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "lifefs-capture"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+capture.workspace = true
+clap.workspace = true
+serde_json.workspace = true
+stem-writer.workspace = true
+telemetry.workspace = true
+tracing.workspace = true
+
+# Only the macOS commands record.
+[target.'cfg(target_os = "macos")'.dependencies]
+capture-protocol.workspace = true
+hound.workspace = true
+jiff.workspace = true
+serde.workspace = true
+lifefs-core = { path = "../core" }
+thiserror.workspace = true
+
+[lints]
+workspace = true

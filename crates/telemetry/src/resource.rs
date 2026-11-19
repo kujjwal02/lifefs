@@ -16,6 +16,8 @@ pub enum Service {
     Cli,
     /// The desktop binary started by Chrome as the native messaging host.
     NativeHost,
+    /// `lifefs-capture`, the audio helper the desktop app spawns.
+    CaptureHelper,
 }
 
 /// A service name that names no service.
@@ -28,7 +30,13 @@ pub struct ServiceError {
 }
 
 impl Service {
-    pub const ALL: [Self; 4] = [Self::Desktop, Self::Server, Self::Cli, Self::NativeHost];
+    pub const ALL: [Self; 5] = [
+        Self::Desktop,
+        Self::Server,
+        Self::Cli,
+        Self::NativeHost,
+        Self::CaptureHelper,
+    ];
 
     #[must_use]
     pub fn name(self) -> &'static str {
@@ -37,6 +45,7 @@ impl Service {
             Self::Server => "server",
             Self::Cli => "cli",
             Self::NativeHost => "native-host",
+            Self::CaptureHelper => "capture",
         }
     }
 

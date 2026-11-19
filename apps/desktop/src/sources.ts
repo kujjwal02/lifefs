@@ -12,6 +12,8 @@ export function sourceName(source: SourceKind): string {
       return "Google Calendar";
     case "mc-legacy":
       return "meeting-capture import";
+    case "call-audio":
+      return "Call audio";
   }
 }
 
@@ -26,6 +28,8 @@ export function sourcePurpose(source: SourceKind): string {
       return "Matches calls to calendar events";
     case "mc-legacy":
       return "Meetings imported from meeting-capture";
+    case "call-audio":
+      return "Records each call and transcribes it on this Mac";
   }
 }
 
