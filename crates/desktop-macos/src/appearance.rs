@@ -1,4 +1,4 @@
-//! The menu bar's own shade. Since Big Sur the menu bar follows the wallpaper as well as the
+//! The menu bar's own shade. Since macOS 11 the menu bar follows the wallpaper as well as the
 //! light or dark setting, so the system preference cannot tell it. The status item's button
 //! draws in the menu bar's appearance, so its `effectiveAppearance` is the shade, and `AppKit`
 //! reports each change of it through key-value observing.
