@@ -113,6 +113,13 @@ stores the observation. The upload answers only after both commit.
   held lines first. The store classifies a sqlx error once, as `Error::Unreachable` (no
   connection, or SQLSTATE class 08, 57P01 to 57P03, 57P05 or 53300) or `Error::Database`, so
   every route answers 503 for the first and 500 for the second.
+- A source Pause shuts a call's intake too. The sweep reads each open call's
+  `source_connections` states in its transaction and narrows the server's intake by them, so
+  while the user has paused Meet or the huddle reader, `step` refuses the call's idle end
+  (`intake_interrupted`), and after Resume it waits 5 min from the resume time. A pause of any
+  length keeps one call, and the lines held during it join that call. A meeting that ends during
+  the pause sends no `call_ended`, so its call ends `idle` 5 min after Resume. The pause and
+  resume times come from the server's clock, the sweep's from the database's.
   The outbox retries at least once a minute, so a backlog starts within that grace. An outage
   shorter than one sweep interval can go unseen; it costs at most one interval of quiet time.
 - A call that ends gets a meeting keyed by the call id and submits the observation ids of its

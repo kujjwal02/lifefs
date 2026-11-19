@@ -14,8 +14,8 @@ mod sessions;
 
 use jiff::Timestamp;
 use lifefs_core::{
-    Call, CallEvent, CallEventKind, CallId, CallLine, CallState, ObservationId, PipelineVersion,
-    SourceKind,
+    Call, CallEvent, CallEventKind, CallId, CallLine, CallState, LineIntake, ObservationId,
+    PipelineVersion, SourceKind,
 };
 use sqlx::PgConnection;
 
@@ -131,9 +131,11 @@ impl Store {
     }
 
     /// Ends every open call whose newest line is older than `IDLE_CALL_END`, both by the line's
-    /// own time and by the time the server received it, while the server's intake has been
-    /// open that long too. Times are on the database clock. `intake` says since when the server
-    /// could store lines; [`IntakeOpen::ThisSweep`] opens it at this sweep's own time.
+    /// own time and by the time the server received it, while the call's [`LineIntake`] has
+    /// been open that long too. The intake is the server's, from `intake`
+    /// ([`IntakeOpen::ThisSweep`] opens it at this sweep's own time), narrowed by the call's
+    /// source connection read in the same transaction: a paused source shuts it, and its
+    /// Resume opens it again. Times are on the database clock.
     ///
     /// # Errors
     /// [`Error::Database`] or a stored-value error.
@@ -145,21 +147,24 @@ impl Store {
         let mut transaction = self.pool.begin().await?;
         lock(&mut transaction).await?;
         let at = clock::now(&mut transaction).await?;
-        let intake_open_since = match intake {
-            IntakeOpen::ThisSweep => at,
-            IntakeOpen::Since(since) => since,
+        let server = LineIntake::OpenSince {
+            since: match intake {
+                IntakeOpen::ThisSweep => at,
+                IntakeOpen::Since(since) => since,
+            },
         };
         let mut ended_count: u64 = 0;
         for open in row::open(&mut transaction).await? {
             let event = CallEvent::IdleChecked {
                 at,
                 last_received_at: open.last_received_at,
-                intake_open_since,
+                intake: open.intake(server),
             };
             let current = open.row.call()?;
             let moved =
                 row::apply(&mut transaction, &open.row, &current, &event, None, version).await?;
-            // A refusal is a call heard lately, or an intake that opened lately; it stays as is.
+            // A refusal is a call heard lately, or an intake that is shut or opened lately (a
+            // paused source, a recovery); the call stays as it is.
             if let Ok(Call::Ended { .. }) = moved {
                 ended_count += 1;
             }

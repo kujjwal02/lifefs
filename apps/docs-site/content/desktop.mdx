@@ -176,6 +176,6 @@ The data dir and the notes folder stay. Delete them by hand to remove every note
   huddle open before the restart gets a new id.
 - A huddle line the outbox refused after the huddle ended is lost if the app quits before the
   outbox takes it.
-- A Meet call that ends while Meet is paused sends no `call_ended`; the server ends it on its idle
-  sweep after 5 min.
+- A Meet call that ends while Meet is paused sends no `call_ended`. The paused source stops the
+  call's idle clock, so the server ends it `idle` 5 min after Resume.
 - The device token sits in a file until the hardening phase moves it to the Keychain.
