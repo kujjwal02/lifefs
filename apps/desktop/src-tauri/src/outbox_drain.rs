@@ -301,7 +301,7 @@ async fn defer(outbox: &Arc<Outbox>, row: &ClaimedUpload) {
         observation.id = row.id.as_row(),
         source.kind = row.upload.source.to_string(),
         retry.delay_ms = u64::try_from(delay.as_millis()).unwrap_or(u64::MAX),
-        "an outbox row failed on a working server; the rows behind it go first"
+        "an outbox row failed on a working server; its session waits, other sessions go on"
     );
     let id = row.id;
     let retry_at = Timestamp::now()
