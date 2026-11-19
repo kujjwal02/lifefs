@@ -19,6 +19,10 @@ export const commands = {
 	openSettings: (pane: SettingsPane, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_settings", { pane }, options),
 	openInspector: (options?: InvokeOptions) => __TAURI_INVOKE<void>("open_inspector", undefined, options),
 	openMain: (target: MainTarget, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_main", { target }, options),
+	/**
+	 *  The view the main window was asked to show while it had no listener. The page calls this when
+	 *  it mounts and on each `ShowMainView`.
+	 */
 	takePendingMainView: (options?: InvokeOptions) => __TAURI_INVOKE<MainTarget | null>("take_pending_main_view", undefined, options),
 	hideTray: (options?: InvokeOptions) => __TAURI_INVOKE<void>("hide_tray", undefined, options),
 	quit: (options?: InvokeOptions) => __TAURI_INVOKE<void>("quit", undefined, options),
@@ -58,12 +62,43 @@ export const commands = {
 	 *  A `CommandError` that says which part of the switch did not happen.
 	 */
 	setSourceSwitch: (source: string, isPaused: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_source_switch", { source, isPaused }, options),
+	/**
+	 *  The seven permissions. Never prompts.
+	 * 
+	 *  # Errors
+	 * 
+	 *  A `CommandError` when the reader did not start or macOS did not answer.
+	 */
 	permissionRows: (options?: InvokeOptions) => __TAURI_INVOKE<PermissionRow[]>("permission_rows", undefined, options),
-	/**  Asks macOS for one permission and returns every row as macOS now reports it. */
+	/**
+	 *  The Request button: asks macOS, which may prompt, or opens System Settings on a second ask.
+	 *  Returns the rows after it.
+	 * 
+	 *  # Errors
+	 * 
+	 *  A `CommandError` that says why the request did not run.
+	 */
 	requestPermission: (permission: PermissionKind, options?: InvokeOptions) => __TAURI_INVOKE<PermissionRow[]>("request_permission", { permission }, options),
+	/**
+	 *  The speech model row. Reads the catalogue and the models folder; no network.
+	 * 
+	 *  # Errors
+	 * 
+	 *  A `CommandError` when the pinned catalogue does not parse.
+	 */
 	speechModel: (options?: InvokeOptions) => __TAURI_INVOKE<SpeechModel>("speech_model", undefined, options),
-	/**  Starts the install and returns at once. `speech_model` reports its progress. */
+	/**
+	 *  Starts the install and returns at once. `speech_model` reports its progress.
+	 * 
+	 *  # Errors
+	 * 
+	 *  A `CommandError` when an install is already running.
+	 */
 	installSpeechModel: (options?: InvokeOptions) => __TAURI_INVOKE<null>("install_speech_model", undefined, options),
+	/**  Every call job on this Mac, oldest first. */
+	listCallJobs: (options?: InvokeOptions) => __TAURI_INVOKE<CallJob[]>("list_call_jobs", undefined, options),
+	/**  Queues the failed job of `folder` again. Finished steps are not repeated. */
+	requeueCallJob: (folder: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("requeue_call_job", { folder }, options),
 };
 
 /** Events */
@@ -83,6 +118,22 @@ export type Appearance = "system" | "light" | "dark";
 export type AppearanceChanged = {
 	appearance: Appearance,
 };
+
+/**  The name of one call folder under the call media folder. */
+export type CallFolderName = string;
+
+/**  One call's job as the job list shows it. */
+export type CallJob = {
+	call_key: string,
+	folder: string,
+	progress: CallJobProgress,
+	/**  UTC, RFC 3339. The webview shows it in IST. */
+	updated_at: string,
+};
+
+export type CallJobFailure = "refused" | "local" | "model_not_installed" | "retries_spent";
+
+export type CallJobProgress = { state: "queued" } | { state: "running" } | { state: "waiting_retry" } | { state: "done" } | { state: "failed"; reason: CallJobFailure };
 
 /**  A failed command, with a message for the user. */
 export type CommandError = {
@@ -118,6 +169,12 @@ export type FocusNote = {
  *  is off until the user fixes the file at `path` and restarts lifefs.
  */
 export type HuddleKey = { state: "usable" } | { state: "unreadable"; path: string };
+
+/**  What the main window shows. A media link names a call folder; the page finds its meeting. */
+export type MainTarget = { view: "today" } | { view: "meetings" } | { view: "people" } | { view: "meeting"; meeting_id: MeetingId; at_ms: number } | { view: "call"; folder_name: CallFolderName; at_ms: number };
+
+/**  A meeting's id: a UUID in its hyphenated text form. */
+export type MeetingId = string;
 
 /**  The drainer's state and the rows it holds, for the tray and the inspector. */
 export type OutboxStatus = {
@@ -175,24 +232,17 @@ export type ServerConnection = { status: "ready"; base_url: string; token: strin
 /**  Group or others can read the token file, or another user owns it, so the app refuses it. */
 { status: "token_file_exposed"; base_url: string; path: string };
 
-/**
- * What the main window shows. A media link names a call folder; the page finds its meeting.
- */
-export type MainTarget = { view: "today" } | { view: "meetings" } | { view: "people" } | { view: "meeting"; meeting_id: string; at_ms: number } | { view: "call"; folder_name: string; at_ms: number };
-
-/**
- * Asks an open main window to show a view.
- */
-export type ShowMainView = {
-	target: MainTarget,
-};
-
 export type SettingsPane = "general" | "sources" | "permissions" | "speech";
 
 /**  Asks an open inspector to select a job. */
 export type ShowInspectorJob = {
 	/**  The job number as text: TypeScript numbers lose the top of a 64-bit id. */
 	job_id: string,
+};
+
+/**  Asks an open main window to show a view. */
+export type ShowMainView = {
+	target: MainTarget,
 };
 
 /**  Asks an open Settings window to show a pane. */
