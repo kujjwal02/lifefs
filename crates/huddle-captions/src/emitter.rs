@@ -5,7 +5,7 @@ use std::collections::VecDeque;
 use lifefs_core::SourceKind;
 
 use crate::line::HuddleLine;
-use crate::outbox::{LineOutbox, OutboxRefused, PendingUpload};
+use crate::outbox::{Enqueued, LineOutbox, OutboxRefused, PendingUpload};
 use crate::state::{HuddleId, ReaderState, line_hash};
 
 pub(crate) struct Emitter {
@@ -76,48 +76,68 @@ impl Emitter {
 
     /// Sends every waiting line. Stops at the first refusal and keeps that line for the next
     /// call. Returns whether the state moved. A line the app withholds is dropped before it
-    /// gets a seq, so the numbers stay gapless.
+    /// gets a seq, so the numbers stay gapless. A `started` line that still has its names is
+    /// sent without them, and its names wait as a `titled` line.
     pub(crate) fn flush(&mut self, outbox: &impl LineOutbox) -> Result<bool, OutboxRefused> {
         let mut has_moved = false;
-        if self
-            .held_title
-            .as_ref()
-            .is_some_and(|title| !outbox.is_withheld(title))
-            && let Some(title) = self.held_title.take()
-        {
+        if let Some(title) = self.held_title.take() {
             self.waiting.push_front(title);
         }
-        while let Some(line) = self.waiting.front() {
-            if outbox.is_withheld(line) {
-                if let Some(dropped) = self.waiting.pop_front()
-                    && matches!(dropped, HuddleLine::Titled { .. })
-                {
-                    self.held_title = Some(dropped);
-                }
-                continue;
-            }
+        while let Some(line) = self.waiting.pop_front() {
             let seq = self.state.last_seq + 1;
             let observed_at = line.seen_at();
-            let body = serde_json::to_value(line).map_err(|error| OutboxRefused {
-                reason: format!("the line is not JSON: {error}"),
-            })?;
-            outbox.enqueue(PendingUpload {
+            let upload = PendingUpload {
                 source_kind: SourceKind::SlackHuddle,
                 external_id: self.state.huddle_id.external_id(seq),
                 stream_key: self.state.huddle_id.as_str().to_owned(),
                 observed_at,
-                body,
-            })?;
+                body: line.clone(),
+            };
+            match outbox.enqueue(upload) {
+                Ok(Enqueued::Stored) => {}
+                Ok(Enqueued::Withheld) => {
+                    self.keep_names(line);
+                    continue;
+                }
+                Err(refusal) => {
+                    self.waiting.push_front(line);
+                    return Err(refusal);
+                }
+            }
             self.state.last_seq = seq;
             // Slack never shows a heartbeat again, so a resume could not find its hash.
             if !matches!(line, HuddleLine::Heartbeat { .. }) {
-                self.state.last_line_hash = line_hash(line);
+                self.state.last_line_hash = line_hash(&line);
             }
             self.state.last_seen_at = self.state.last_seen_at.max(observed_at);
-            self.waiting.pop_front();
             has_moved = true;
         }
         Ok(has_moved)
+    }
+
+    /// The app withheld `line`. A title is held for the resume. A `started` line goes again
+    /// without its names, and its names are held.
+    fn keep_names(&mut self, line: HuddleLine) {
+        match line {
+            HuddleLine::Titled { .. } => self.held_title = Some(line),
+            HuddleLine::Started { .. } => {
+                let (bare, titled) = line.split_names();
+                self.held_title = titled;
+                self.waiting.push_front(bare);
+            }
+            HuddleLine::Row { .. }
+            | HuddleLine::Overlay { .. }
+            | HuddleLine::Tile { .. }
+            | HuddleLine::TileGone { .. }
+            | HuddleLine::Health { .. }
+            | HuddleLine::Language { .. }
+            | HuddleLine::LayoutProfile { .. }
+            | HuddleLine::CaptionsTabPressed { .. }
+            | HuddleLine::RecordingStopped { .. }
+            | HuddleLine::RecordingResumed { .. }
+            | HuddleLine::Heartbeat { .. }
+            | HuddleLine::Ended { .. } => {}
+        }
     }
 }
 

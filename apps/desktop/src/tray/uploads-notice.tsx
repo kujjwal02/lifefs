@@ -5,6 +5,7 @@ import { isTauri } from "@tauri-apps/api/core";
 import { elapsed, istClock } from "../format";
 import {
   commands,
+  type HuddleKey,
   type PauseCause,
   type RefusedUpload,
   type StuckUpload,
@@ -13,6 +14,7 @@ import {
 
 /** How often the popover rereads the drainer. */
 const REFRESH_MS = 5_000;
+const USABLE_KEY: HuddleKey = { state: "usable" };
 const OUTBOX_STATUS_KEY = ["outbox", "status"] as const;
 
 function pauseReason(cause: PauseCause): string {
@@ -67,6 +69,28 @@ function StuckNotice({
         The server fails on a line from {stuckCalls(stuck.length)}. {waitingLines(lines)} The oldest
         has waited {elapsed(oldest, readAtMs)}, since {istClock(oldest)}. lifefs keeps retrying;
         other calls still upload.
+      </p>
+    </section>
+  );
+}
+
+/** Shows when the huddle reader cannot use its secret file, so no huddle is recorded. */
+function HuddleKeyNotice({ huddleKey }: { readonly huddleKey: HuddleKey }) {
+  if (huddleKey.state === "usable") return null;
+  return (
+    <section
+      role="alert"
+      aria-label="Huddle capture off"
+      className="flex flex-col items-start gap-1.5 border-b border-line px-3 pt-3 pb-2.5"
+    >
+      <h2 className="flex items-center gap-1.5 font-semibold">
+        <IconAlertTriangle size={16} aria-hidden className="text-muted" />
+        Huddle capture is off
+      </h2>
+      <p className="text-muted">
+        lifefs cannot read its huddle key at {huddleKey.path}. Make the file yours with mode 600 (
+        <code>chmod 600</code>), or remove it, then quit and reopen lifefs. Meet calls are not
+        affected.
       </p>
     </section>
   );
@@ -140,9 +164,11 @@ export function UploadsNotice() {
   });
   const drain = status.data?.drain;
   const refusedNotice = <RefusedNotice refused={status.data?.refused ?? []} />;
+  const huddleKeyNotice = <HuddleKeyNotice huddleKey={status.data?.huddle_key ?? USABLE_KEY} />;
   if (drain?.state !== "paused")
     return (
       <>
+        {huddleKeyNotice}
         <StuckNotice stuck={status.data?.stuck ?? []} readAtMs={status.dataUpdatedAt} />
         {refusedNotice}
       </>
@@ -172,6 +198,7 @@ export function UploadsNotice() {
         </Button>
       </section>
       {refusedNotice}
+      {huddleKeyNotice}
     </>
   );
 }

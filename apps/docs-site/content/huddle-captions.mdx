@@ -79,10 +79,16 @@ reader sends an `ended` line for the old huddle at its last-seen time.
 ## The outbox port
 
 `LineOutbox::enqueue` matches `Outbox::enqueue` in the outbox crate: it commits before it
-returns. The reader advances its seq only after `Ok`. On a refusal it keeps the line, reports
-`Notice::OutboxRefused` once, and tries again on the next poll. The desktop app implements the
-trait over the real outbox and stores each `StateAdvanced` value on the server (the desktop page,
-Slack huddles).
+returns. It answers `Enqueued::Stored`, or `Enqueued::Withheld` when the app keeps the line on this
+Mac because the source is paused. The app reads its pause switch once per line, in `enqueue`. A
+withheld line gets no seq and is dropped. A `started` line that still has its names goes out without
+them, and its names wait as a `titled` line for the resume. A withheld outcome is expected and is
+not logged as a failure.
+
+The reader advances its seq only after `Stored`. On a refusal (`OutboxRefused`, a real failure) it
+keeps the line, reports `Notice::OutboxRefused` once, and tries again on the next poll. The desktop
+app implements the trait over the real outbox and stores each `StateAdvanced` value on the server
+(the desktop page, Slack huddles).
 
 ## Known limits
 
