@@ -12,8 +12,10 @@
 //!   - Otherwise the line rejoins the call when `step` allows it (within the rejoin window), or
 //!     opens a new call and moves the session there. So no stored speech is left outside a call.
 //! - An unlinked session's `Opened` line joins the newest call with its meeting key while that
-//!   call is open, rejoins it within the rejoin window after its end, and opens a new call when
-//!   `step` refuses the rejoin.
+//!   call is open and heard a line within the idle timeout before the `Opened` line. An older open
+//!   call, which a source Pause can leave open, ends `idle` first and a new call opens. Otherwise
+//!   it rejoins an ended call within the rejoin window, and opens a new call when `step` refuses
+//!   the rejoin.
 //! - An unlinked session whose first stored line is not `Opened` opens a call keyed by the
 //!   session itself, since the line carries no meeting key. It stays that titleless call: the
 //!   outbox uploads a session's lines in order, so this happens only when the `Opened` line
@@ -23,8 +25,8 @@
 
 use jiff::Timestamp;
 use lifefs_core::{
-    Call, CallEndReason, CallEvent, CallLimits, CallLine, CallSignal, LineClass, ObservationId,
-    PipelineVersion,
+    Call, CallEndReason, CallEvent, CallLimits, CallLine, CallSignal, LineClass, LineIntake,
+    ObservationId, PipelineVersion,
 };
 use sqlx::PgConnection;
 
@@ -196,8 +198,15 @@ async fn join_or_open(
     let source = new.source_kind;
     if let Some(latest) = row::latest_for_key(connection, source, meeting_key).await? {
         let current = latest.call()?;
-        if !matches!(current, Call::Ended { .. }) {
-            return Ok((latest, current));
+        if let Some(last_heard_at) = current.last_heard_at() {
+            if !is_stale_for_new_session(connection, arrival, &latest, &current, last_heard_at)
+                .await?
+            {
+                return Ok((latest, current));
+            }
+            return opened(
+                row::insert(connection, source, meeting_key, title.as_deref(), intake.at).await?,
+            );
         }
         let rejoin = CallEvent::Rejoined { at: intake.at };
         let rejoined = row::apply(
@@ -215,6 +224,39 @@ async fn join_or_open(
         }
     }
     opened(row::insert(connection, source, meeting_key, title.as_deref(), intake.at).await?)
+}
+
+/// Whether an open call is too old for a new session's `Opened` to join. A source Pause holds a
+/// call's idle clock, so a meeting that ended during the pause leaves its call open, and the
+/// next meeting with the same code would join it. Line times decide, as a pause or a backlog
+/// does not distort them: `step` ends the call `idle` when the new session's line comes a
+/// whole idle timeout after the call's newest one. A session that was already linked never
+/// reaches here, so a resumed session keeps its call.
+async fn is_stale_for_new_session(
+    connection: &mut PgConnection,
+    arrival: &Arrival<'_>,
+    latest: &CallRow,
+    current: &Call,
+    last_heard_at: Timestamp,
+) -> Result<bool> {
+    let check = CallEvent::IdleChecked {
+        at: arrival.intake.at,
+        last_received_at: last_heard_at,
+        intake: LineIntake::OpenSince {
+            since: last_heard_at,
+        },
+    };
+    let ended = row::apply(
+        connection,
+        latest,
+        current,
+        &check,
+        Some(arrival.observation),
+        arrival.version,
+        arrival.limits,
+    )
+    .await?;
+    Ok(ended.is_ok())
 }
 
 fn opened(row: CallRow) -> Result<(CallRow, Call)> {

@@ -87,6 +87,17 @@ pub enum Call {
 }
 
 impl Call {
+    /// The newest line time the call heard, while it is open.
+    #[must_use]
+    pub fn last_heard_at(&self) -> Option<Timestamp> {
+        match self {
+            Call::Detected { last_heard_at }
+            | Call::Recording { last_heard_at }
+            | Call::Paused { last_heard_at } => Some(*last_heard_at),
+            Call::Ended { .. } => None,
+        }
+    }
+
     /// A call a source reported open at `at`.
     #[must_use]
     pub fn detected(at: Timestamp) -> Self {

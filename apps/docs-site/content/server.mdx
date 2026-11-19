@@ -72,7 +72,11 @@ stores the observation. The upload answers only after both commit.
   (`call_lines`).
 - A new Meet session joins the open call with the same Meet code. When that call ended within
   twice the idle timeout (10 min by default), the session rejoins it and the call keeps its id.
-  After a tray Stop, or after that window, the session opens a new call.
+  After a tray Stop, or after that window, the session opens a new call. When that call is still
+  open but its newest line is older than the idle timeout, the new session ends it `idle` and
+  opens a new call: a Meet Pause holds the idle clock, so a meeting that ended during the pause
+  leaves its call open, and the next meeting with the same code must not join it. A session
+  that already has a call keeps it.
 - A late line, one that arrives after its call ended. Core's `LineClass` sorts line kinds:
   speech (caption, roster, chat), a session start, a resume, and every other line, a signal.
   Only speech, a session start or a resume reopens an ended call.
