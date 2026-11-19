@@ -23,6 +23,7 @@ model {
   lifefs.check -> lifefs.native-host 'clippy, cargo deny' { #runtime }
   lifefs.native-host -> lifefs.core 'source kinds'
   lifefs.native-host -> lifefs.outbox 'enqueues events into'
+  lifefs.native-host -> lifefs.meet.meet-parser 'decodes each event as a Meet call event'
   lifefs.native-host.host-serve -> lifefs.native-host.host-frames 'reads and writes through' { #runtime }
   lifefs.native-host.host-serve -> lifefs.outbox.outbox-store 'enqueues events into' { #runtime }
 }

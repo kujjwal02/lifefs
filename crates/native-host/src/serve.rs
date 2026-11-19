@@ -8,7 +8,7 @@ use jiff::Timestamp;
 use lifefs_core::SourceKind;
 use lifefs_outbox::{Outbox, OutboxError};
 
-use crate::event::observation_of;
+use crate::event::decode_event;
 use crate::frames::{FrameFlow, read_frame, write_frame};
 use crate::message::{CallStatusState, ExtensionMessage, HostMessage, PROTOCOL_VERSION};
 use crate::settings::read_appearance;
@@ -64,8 +64,8 @@ impl Port {
 /// answered `rejected`, so it cannot block the frames behind it. Once the extension has said
 /// hello, the host also sends a `call_status` for each stop request of a session it holds, and
 /// `paused` or `recording` for each held session after hello and on each change, checked on a
-/// 1 s timer. `call_started` passes through while paused.
-/// While Meet is paused, every other event is answered `rejected` with reason `paused` and not stored.
+/// 1 s timer. While Meet is paused, an event whose decoded kind does not pass a pause is
+/// answered `rejected` with reason `paused` and not stored.
 ///
 /// A thread reads the port, so a stop request goes out while the extension is silent. It ends
 /// with the process, which is the host's whole life.
@@ -212,25 +212,20 @@ fn answer(
             seq,
             session_id,
             event,
-        } if !is_call_started(&event) && outbox.is_source_paused(SourceKind::Meet)? => {
-            // Nothing is recorded while paused, except `call_started`, which carries no speech and
-            // gives the call its title and Meet code. The next poll tells the tab to pause.
-            port.hold(&session_id);
-            HostMessage::Rejected {
-                session_id,
-                seq,
-                reason: "paused".to_owned(),
-            }
-        }
-        ExtensionMessage::Event {
-            seq,
-            session_id,
-            event,
-        } => match observation_of(&session_id, seq, &event, Timestamp::now()) {
-            Ok(upload) => {
+        } => match decode_event(&session_id, seq, &event, Timestamp::now()) {
+            Ok(decoded) => {
                 port.hold(&session_id);
-                outbox.enqueue(upload)?;
-                HostMessage::Ack { session_id, seq }
+                if !decoded.passes_pause() && outbox.is_source_paused(SourceKind::Meet)? {
+                    // Nothing else is recorded while paused. The next poll tells the tab to pause.
+                    HostMessage::Rejected {
+                        session_id,
+                        seq,
+                        reason: "paused".to_owned(),
+                    }
+                } else {
+                    outbox.enqueue(decoded.upload)?;
+                    HostMessage::Ack { session_id, seq }
+                }
             }
             Err(error) => HostMessage::Rejected {
                 session_id,
@@ -239,10 +234,6 @@ fn answer(
             },
         },
     }))
-}
-
-fn is_call_started(event: &serde_json::Value) -> bool {
-    event.get("kind").and_then(serde_json::Value::as_str) == Some("call_started")
 }
 
 /// A known frame type whose fields do not decode. An event that names its session and seq is
