@@ -274,6 +274,8 @@ export class CallTracker {
     this.follow({ kind: "call_ended" });
     this.#isSelfRemoved = false;
     this.#leavePress = { kind: "none" };
+    // The hook's roster belongs to the call that ended; the next call's `#begin` must not send it.
+    this.#channelRoster = [];
   }
 
   // The host stores the start of a call that began or ran while paused without its title, which
