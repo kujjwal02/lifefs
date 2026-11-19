@@ -8,7 +8,7 @@ use jiff::Timestamp;
 use lifefs_core::SourceKind;
 use lifefs_outbox::{Outbox, OutboxError, StopRequest};
 
-use crate::event::{EventReading, decode_event};
+use crate::event::{EventReading, WhilePaused, decode_event};
 use crate::frames::{FrameFlow, read_frame, write_frame};
 use crate::message::{CallStatusState, ExtensionMessage, HostMessage, PROTOCOL_VERSION};
 use crate::settings::read_appearance;
@@ -306,11 +306,13 @@ fn take_event(
         }
     };
     port.hold(&session_id);
-    if !decoded.passes_pause() && outbox.is_source_paused(SourceKind::Meet)? {
-        // Nothing else is recorded while paused. A tab that confirmed the pause and still sends
-        // speech was resumed in its popup, so the next relay tells it again.
-        if port.switch_notices.get(&session_id)
-            == Some(&SwitchNotice::Confirmed(CallStatusState::Paused))
+    let while_paused = decoded.while_paused();
+    if while_paused != WhilePaused::Stored && outbox.is_source_paused(SourceKind::Meet)? {
+        // A tab that confirmed the pause and still sends speech was resumed in its popup, so
+        // the next relay tells it again. Its heartbeats say nothing of that.
+        if while_paused == WhilePaused::RefusedSpeech
+            && port.switch_notices.get(&session_id)
+                == Some(&SwitchNotice::Confirmed(CallStatusState::Paused))
         {
             port.switch_notices.remove(&session_id);
         }

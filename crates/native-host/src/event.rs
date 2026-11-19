@@ -20,6 +20,18 @@ pub enum EventReading {
     Unreadable,
 }
 
+/// What a paused Meet does with an event.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WhilePaused {
+    /// `call_started`: it carries no speech and gives the call its title and Meet code.
+    Stored,
+    /// A caption, chat or roster line: the meeting's content, which a pause must not record.
+    /// A tab that sends one after it confirmed the pause was resumed in its popup.
+    RefusedSpeech,
+    /// Any other line waits for Resume too, but says nothing about the tab's own state.
+    RefusedSignal,
+}
+
 /// One event from the tab, as the host's Meet parser reads it, with the observation that
 /// stores it.
 pub struct DecodedEvent {
@@ -28,25 +40,23 @@ pub struct DecodedEvent {
 }
 
 impl DecodedEvent {
-    /// Whether the event may be stored while the user has paused Meet. Only `call_started`
-    /// passes: it carries no speech and gives the call its title and Meet code. Every other
-    /// kind, a kind a newer extension adds and an event the parser cannot read included, waits
-    /// for Resume.
-    pub const fn passes_pause(&self) -> bool {
+    /// What a pause of Meet does with the event. An event the parser cannot read may carry
+    /// speech, so it waits for Resume.
+    pub const fn while_paused(&self) -> WhilePaused {
         let EventReading::Read(event) = &self.reading else {
-            return false;
+            return WhilePaused::RefusedSignal;
         };
         match event {
-            CallEvent::CallStarted { .. } => true,
-            CallEvent::Caption { .. }
-            | CallEvent::Chat { .. }
-            | CallEvent::Roster { .. }
-            | CallEvent::Health { .. }
+            CallEvent::CallStarted { .. } => WhilePaused::Stored,
+            CallEvent::Caption { .. } | CallEvent::Chat { .. } | CallEvent::Roster { .. } => {
+                WhilePaused::RefusedSpeech
+            }
+            CallEvent::Health { .. }
             | CallEvent::Heartbeat { .. }
             | CallEvent::RecordingStopped { .. }
             | CallEvent::RecordingResumed { .. }
             | CallEvent::CallEnded { .. }
-            | CallEvent::Unknown => false,
+            | CallEvent::Unknown => WhilePaused::RefusedSignal,
         }
     }
 }
