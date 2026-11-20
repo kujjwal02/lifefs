@@ -601,7 +601,10 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Deletes every stored voice of a person. The person and their confirmed speakers stay. */
+        /**
+         * Deletes every stored voice of a person and erases the voice vectors of their speakers from
+         *     the stored diarization lines. The person, the speaker turns and the speaker names stay.
+         */
         delete: operations["delete_person_voice"];
         options?: never;
         head?: never;
@@ -941,7 +944,7 @@ export interface components {
             /** Format: date-time */
             finalized_at: string;
             /**
-             * @description core's `MediaManifest`: `files` (role, relative_path, bytes, sha256), `duration_ms`,
+             * @description core's `MediaManifest`: `files` (role, `relative_path`, bytes, sha256), `duration_ms`,
              *     `video`.
              */
             manifest: Record<string, never>;
@@ -1602,6 +1605,11 @@ export interface components {
              * @description Stored voices deleted.
              */
             deleted_samples: number;
+            /**
+             * Format: int64
+             * @description Voice vectors erased from the stored diarization lines of the person's calls.
+             */
+            erased_call_vectors: number;
         };
         /** @description Whether lifefs holds a voice for the person. */
         VoiceView: {
