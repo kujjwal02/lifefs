@@ -5,7 +5,7 @@
 use std::path::Path;
 
 use lifefs_core::CallKey;
-use lifefs_core::{MediaManifest, PurgeKept};
+use lifefs_core::{DriveFileId, MediaManifest, PurgeKept};
 use lifefs_device_token::DeviceTokenFile;
 use lifefs_media_archive::{
     ArchiveError, ArchiveReceipt, DriveClient, rebuild_receipt, verify_call,
@@ -104,11 +104,11 @@ impl ArchiveCheck {
         &self,
         folder: &Path,
         manifest: &MediaManifest,
-        drive_folder_id: &str,
+        drive_folder_id: &DriveFileId,
     ) -> Result<(), PurgeRefusal> {
         let saved: Option<ArchiveReceipt> = saved_record(folder, RECEIPT_FILE_NAME)?;
         if let Some(receipt) = &saved
-            && receipt.drive_folder_id != drive_folder_id
+            && receipt.drive_folder_id != *drive_folder_id
         {
             return Err(PurgeRefusal::OtherDriveFolder);
         }

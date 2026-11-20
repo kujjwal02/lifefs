@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-use lifefs_core::CallFolderName;
+use lifefs_core::{CallFolderName, DriveFileId};
 
 use crate::drive::DriveClient;
 use crate::error::{ArchiveError, DriveError};
@@ -17,7 +17,7 @@ pub enum ArchivedCopy<'a> {
     NotArchived,
     /// The Drive folder the call's `media_archived` line named, with a client for its account.
     Drive {
-        drive_folder_id: &'a str,
+        drive_folder_id: &'a DriveFileId,
         drive: &'a DriveClient,
     },
 }
@@ -103,7 +103,7 @@ pub async fn erase_call_media(target: EraseTarget<'_>) -> Result<ErasedMedia, Ar
 }
 
 async fn erase_drive_folder(
-    drive_folder_id: &str,
+    drive_folder_id: &DriveFileId,
     call_folder: &CallFolderName,
     drive: &DriveClient,
 ) -> Result<Erased, ArchiveError> {

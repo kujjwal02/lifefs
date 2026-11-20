@@ -4,11 +4,11 @@
 use std::io::SeekFrom;
 use std::path::Path;
 
+use lifefs_core::Sha256Hex;
 use sha2::{Digest as _, Sha256};
 use tokio::io::{AsyncReadExt as _, AsyncSeekExt as _};
 
 use super::CHUNK_BYTES;
-use crate::checksum::hex;
 use crate::error::ArchiveError;
 
 /// The local file, read in order and hashed once per byte.
@@ -77,7 +77,7 @@ impl LocalSource {
         }
     }
 
-    pub(super) fn sha256(&self) -> String {
-        hex(&self.hasher.clone().finalize())
+    pub(super) fn sha256(&self) -> Sha256Hex {
+        Sha256Hex::of_digest(&self.hasher.clone().finalize().into())
     }
 }

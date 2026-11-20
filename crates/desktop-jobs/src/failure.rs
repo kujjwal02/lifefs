@@ -134,11 +134,13 @@ fn archive_outcome(error: &ArchiveError) -> RunOutcome {
         }
         // A restore or erase of the same folder holds `archive.lock`; it ends soon.
         ArchiveError::Busy => RunOutcome::Passing,
-        // A full Drive, a missing or trashed folder, or Drive's refusal: a retry meets the same.
+        // A full Drive, a missing or trashed folder, an invalid id or hash from Drive, or Drive's
+        // refusal: a retry meets the same.
         ArchiveError::Drive(
             DriveError::QuotaExceeded
             | DriveError::NotFound { .. }
             | DriveError::Trashed
+            | DriveError::MalformedReply { .. }
             | DriveError::Other { .. },
         ) => RunOutcome::ForGood(JobFailure::Refused),
         // A checksum that does not match repeats on every run: the local file or Drive's copy

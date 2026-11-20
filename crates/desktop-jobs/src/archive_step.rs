@@ -4,7 +4,7 @@
 //! The server decides whether the step runs: it answers the token request with "archive off"
 //! while the setting `media.archive_enabled` is off.
 
-use lifefs_core::{CallAudioLine, MediaManifest};
+use lifefs_core::{CallAudioLine, CaptureEnd, MediaManifest};
 use lifefs_media_archive::{ArchiveReceipt, archive_call};
 use lifefs_outbox::Outbox;
 
@@ -52,8 +52,8 @@ pub(crate) fn archive_finalized_call(
         };
     let line = CallAudioLine::MediaArchived {
         call_key: job.call_key.clone(),
-        at: capture.ended_at,
-        drive_folder_id: receipt.drive_folder_id,
+        at: CaptureEnd::of_last_sample(capture.ended_at),
+        drive_folder_id: receipt.drive_folder_id.to_string(),
     };
     enqueue_line(outbox, &line, capture.ended_at)
 }

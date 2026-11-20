@@ -7,7 +7,9 @@ use std::path::{Path, PathBuf};
 
 use jiff::{SignedDuration, Timestamp};
 use lifefs_core::call_media::step;
-use lifefs_core::{CallKey, CallMedia, CallMediaEvent, CaptureEnd, MediaManifest, PurgeKept};
+use lifefs_core::{
+    CallKey, CallMedia, CallMediaEvent, CaptureEnd, DriveFileId, MediaManifest, PurgeKept,
+};
 use lifefs_settings::MediaRetention;
 use serde::Deserialize;
 
@@ -33,7 +35,7 @@ pub(super) struct PurgeDueRecord {
     pub(super) media_at: CaptureEnd,
     pub(super) state: CallMedia,
     pub(super) manifest: MediaManifest,
-    pub(super) drive_folder_id: Option<String>,
+    pub(super) drive_folder_id: Option<DriveFileId>,
     #[serde(flatten)]
     local_files: LocalFiles,
 }
@@ -88,7 +90,7 @@ pub(super) enum PurgePlan {
         folder: PathBuf,
         media: Vec<CallFolderFile>,
         /// The record's Drive folder, which the archive check compares with the receipt.
-        drive_folder_id: String,
+        drive_folder_id: DriveFileId,
     },
     /// The media files are gone; the job records and the `media_purged` line are left.
     ReportOnly {
@@ -106,7 +108,7 @@ fn record_refusal(
     record: &PurgeDueRecord,
     now: Timestamp,
     retention: MediaRetention,
-) -> Result<&str, Kept> {
+) -> Result<&DriveFileId, Kept> {
     let marked = step(&CallMedia::Archived, &CallMediaEvent::PurgeDue);
     let is_due = match record.local_files {
         LocalFiles::DeleteDue | LocalFiles::Kept => true,
@@ -119,11 +121,7 @@ fn record_refusal(
     if now.duration_since(record.media_at.timestamp()) < retention {
         return Err(Kept::TooRecent);
     }
-    let Some(drive_folder_id) = record
-        .drive_folder_id
-        .as_deref()
-        .filter(|folder_id| !folder_id.is_empty())
-    else {
+    let Some(drive_folder_id) = &record.drive_folder_id else {
         return Err(Kept::NoArchiveFolder);
     };
     let files = &record.manifest.files;
@@ -147,7 +145,7 @@ pub(super) fn plan(
     retention: MediaRetention,
 ) -> PurgePlan {
     let drive_folder_id = match record_refusal(record, Timestamp::now(), retention) {
-        Ok(drive_folder_id) => drive_folder_id.to_owned(),
+        Ok(drive_folder_id) => drive_folder_id.clone(),
         Err(kept) => return PurgePlan::Keep(kept),
     };
     let mut matches: Vec<(OsString, FolderMatch)> = folders_of_key(calls_dir, &record.call_key)

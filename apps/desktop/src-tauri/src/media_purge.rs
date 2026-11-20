@@ -44,7 +44,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use jiff::Timestamp;
-use lifefs_core::{CallAudioLine, PurgeKept, SourceKind};
+use lifefs_core::{CallAudioLine, DriveFileId, PurgeKept, SourceKind};
 use lifefs_desktop_jobs::{ArchiveCheck, DesktopJobQueue, delete_job_records};
 use lifefs_device_token::DeviceTokenFile;
 use lifefs_media_archive::{ArchiveLock, PurgeRecord};
@@ -175,7 +175,7 @@ struct PurgeGate {
 /// What a matched folder still holds for the purge.
 enum FolderLeft {
     /// Media files, archived in the record's Drive folder.
-    Media { drive_folder_id: String },
+    Media { drive_folder_id: DriveFileId },
     /// The media went in an earlier run; the job records and the line are left.
     RecordsOnly,
 }

@@ -25,6 +25,9 @@ pub enum DriveError {
     /// Drive empties the trash after 30 days, so a trashed file is no copy to rely on.
     #[error("a Drive file of the call is in the trash")]
     Trashed,
+    /// Drive sent an id or a SHA-256 that is no valid one; nothing is built from it.
+    #[error("Google Drive sent a {field} that is not valid")]
+    MalformedReply { field: &'static str },
     #[error("Google Drive refused the request: {message}")]
     Other { message: String },
 }
@@ -40,6 +43,7 @@ impl DriveError {
             Self::QuotaExceeded => "drive.quota_exceeded",
             Self::NotFound { .. } => "drive.not_found",
             Self::Trashed => "drive.trashed",
+            Self::MalformedReply { .. } => "drive.malformed_reply",
             Self::Other { .. } => "drive.other",
         }
     }

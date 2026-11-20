@@ -187,6 +187,7 @@ pub(crate) fn is_transient(error: &DriveError) -> bool {
         | DriveError::QuotaExceeded
         | DriveError::NotFound { .. }
         | DriveError::Trashed
+        | DriveError::MalformedReply { .. }
         | DriveError::Other { .. } => false,
     }
 }
