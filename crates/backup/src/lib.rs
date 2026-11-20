@@ -250,10 +250,14 @@ async fn hash_file(dump_file: &Path) -> Result<WrittenDump, StepFailure> {
         hasher.update(chunk.get(..read_bytes).unwrap_or_default());
         bytes = bytes.saturating_add(u64::try_from(read_bytes).unwrap_or(u64::MAX));
     }
-    let sha256 = hasher
-        .finalize()
+    let digest = hasher.finalize();
+    let sha256 = digest
         .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
+        .fold(String::with_capacity(digest.len() * 2), |mut hex, byte| {
+            use std::fmt::Write as _;
+            // Writing to a String cannot fail.
+            let _infallible = write!(hex, "{byte:02x}");
+            hex
+        });
     Ok(WrittenDump { bytes, sha256 })
 }
