@@ -1,8 +1,15 @@
 import { AsyncView, Button } from "@lifefs/ui";
 import type { ReactNode } from "react";
+import { useClockMs } from "../../clock";
 import { useMeetings } from "../client/queries";
 import type { MeetingPage, MeetingSummary } from "../client/schema";
-import { earlierDayKeys, istDayKey, istDayLabel, meetingsByDay } from "../meetings/ist-day";
+import {
+  DAY_LABEL_TICK_MS,
+  earlierDayKeys,
+  istDayKey,
+  istDayLabel,
+  meetingsByDay,
+} from "../meetings/ist-day";
 import { meetingListState } from "../meetings/meeting-list-state";
 import { MeetingList, MeetingRow } from "../meetings/meeting-row";
 import { meetingView, useNavigation } from "../view";
@@ -95,7 +102,7 @@ function EarlierThisWeek({
 export function TodayScreen(): ReactNode {
   const navigation = useNavigation();
   const meetings = useMeetings("");
-  const nowMs = Date.now();
+  const nowMs = useClockMs(DAY_LABEL_TICK_MS);
   const openMeeting = (meetingId: string) => {
     navigation.show(meetingView(meetingId));
   };

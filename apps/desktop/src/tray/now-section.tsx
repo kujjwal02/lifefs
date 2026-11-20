@@ -1,7 +1,7 @@
 import { Badge, presets } from "@lifefs/ui";
 import { IconPlayerStopFilled } from "@tabler/icons-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useState } from "react";
+import { useClockMs } from "../clock";
 import { elapsed } from "../format";
 import { failureMessage } from "../server/api";
 import { useLiveCalls, useStopCall } from "../server/queries";
@@ -9,19 +9,8 @@ import type { LiveCall } from "../server/schema";
 import { sourceName } from "../sources";
 import { TrayQuiet, TrayReadError, TrayRow, TraySection, TraySkeleton } from "./parts";
 
-/** The time now, updated every 15 s, so the call length stays current while the popover is open. */
-function useClockMs(): number {
-  const [nowMs, setNowMs] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setNowMs(Date.now());
-    }, 15_000);
-    return () => {
-      clearInterval(timer);
-    };
-  }, []);
-  return nowMs;
-}
+// The call length stays current while the popover is open.
+const CALL_CLOCK_TICK_MS = 15_000;
 
 function callState(call: LiveCall): string {
   switch (call.status.state) {
@@ -35,7 +24,7 @@ function callState(call: LiveCall): string {
 }
 
 function LiveCallRows({ call }: { readonly call: LiveCall }) {
-  const nowMs = useClockMs();
+  const nowMs = useClockMs(CALL_CLOCK_TICK_MS);
   const stop = useStopCall();
   return (
     <motion.div {...presets.fade} className="flex flex-col">
