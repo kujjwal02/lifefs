@@ -72,6 +72,8 @@ pub enum ClaimView {
     Claimed { attempts: u8 },
     /// Do not submit: the stage is taken, done, or waits for a retry.
     AlreadyHeld,
+    /// Do not submit: the stage's band ended before the claim arrived.
+    BandClosed,
 }
 
 /// What the OS did with the notification.
@@ -163,6 +165,7 @@ pub async fn claim_reminder(
             Ok(Json(ClaimView::Claimed { attempts }))
         }
         ClaimAnswer::Claim(ReminderClaim::AlreadyHeld) => Ok(Json(ClaimView::AlreadyHeld)),
+        ClaimAnswer::Claim(ReminderClaim::BandClosed) => Ok(Json(ClaimView::BandClosed)),
         ClaimAnswer::NotDue => Err(ApiError::new(
             ErrorCode::Conflict,
             "This reminder is not due.",

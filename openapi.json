@@ -5263,6 +5263,17 @@
                 "enum": ["already_held"]
               }
             }
+          },
+          {
+            "type": "object",
+            "description": "Do not submit: the stage's band ended before the claim arrived.",
+            "required": ["claim"],
+            "properties": {
+              "claim": {
+                "type": "string",
+                "enum": ["band_closed"]
+              }
+            }
           }
         ],
         "description": "Whether the caller holds the stage."

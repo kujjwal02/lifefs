@@ -1223,6 +1223,9 @@ export interface components {
         } | {
             /** @enum {string} */
             claim: "already_held";
+        } | {
+            /** @enum {string} */
+            claim: "band_closed";
         };
         /**
          * @description The tray's one-word state of a source, the worst of its connections.
