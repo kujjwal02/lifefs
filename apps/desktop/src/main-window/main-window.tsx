@@ -37,7 +37,7 @@ function Screen({ view }: { readonly view: MainView }) {
       // crosses over.
       return <MeetingScreen meetingId={view.meetingId} at={view.at} />;
     case "call":
-      return <CallScreen folderName={view.folderName} at={view.at} />;
+      return <CallScreen folderName={view.folderName} media={view.media} at={view.at} />;
   }
 }
 

@@ -3,9 +3,11 @@ import type { UseQueryResult } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { istDate } from "../../format";
 import { failureMessage } from "../../server/api";
+import type { PlayedMedia } from "../../gen/bindings";
 import type { CallMedia, MediaFile, MeetingDetail } from "../client/schema";
 import { mediaUrl } from "../media";
 import type { Playback } from "./playback";
+import { type PlayedClock, playedFile, sideWords } from "./played-file";
 
 /** What the player can show for a meeting. Exactly one holds. */
 type PlayerMedia =
@@ -17,23 +19,21 @@ type PlayerMedia =
       readonly kind: "playable";
       readonly source: string;
       readonly file: MediaFile;
+      readonly clock: PlayedClock;
       /** `delete_due`: the files are still here, marked for removal from this Mac. */
       readonly localFiles: "on_disk" | "delete_due";
     };
 
-/** The video when the call has one, else the mixed audio. */
-function playableFile(media: CallMedia): MediaFile | undefined {
-  const { files } = media.manifest;
-  return (
-    files.find((file) => file.role === "call_video") ??
-    files.find((file) => file.role === "mixed_audio")
-  );
-}
+type Playable = Extract<PlayerMedia, { kind: "playable" }>;
 
 const notListed = "The recording's files are not listed for this Mac yet.";
 
 /** Where the files are is the fact: a record marked for purge can still be on this Mac. */
-function fromCallMedia(meeting: MeetingDetail, media: CallMedia | null): PlayerMedia {
+function fromCallMedia(
+  meeting: MeetingDetail,
+  media: CallMedia | null,
+  played: PlayedMedia,
+): PlayerMedia {
   if (media === null) return { kind: "absent", reason: notListed };
   switch (media.local_files.local_files) {
     case "deleted": {
@@ -48,24 +48,25 @@ function fromCallMedia(meeting: MeetingDetail, media: CallMedia | null): PlayerM
     }
     case "on_disk":
     case "delete_due": {
-      const file = playableFile(media);
-      if (file === undefined)
-        return { kind: "absent", reason: "The recording has no file to play." };
+      const choice = playedFile(media.manifest, played);
+      if (choice.kind === "missing") return { kind: "absent", reason: choice.reason };
       if (meeting.call_folder === null) return { kind: "absent", reason: notListed };
       return {
         kind: "playable",
-        source: mediaUrl(meeting.call_folder, file.relative_path),
-        file,
+        source: mediaUrl(meeting.call_folder, choice.file.relative_path),
+        file: choice.file,
+        clock: choice.clock,
         localFiles: media.local_files.local_files,
       };
     }
   }
 }
 
-/** The one player state of a meeting and its media query. */
+/** The one player state of a meeting, its media query and the file the page was asked to play. */
 export function playerMediaOf(
   meeting: MeetingDetail,
   media: UseQueryResult<CallMedia | null>,
+  played: PlayedMedia,
 ): PlayerMedia {
   switch (meeting.media) {
     case "none":
@@ -94,7 +95,7 @@ export function playerMediaOf(
             retry: () => void media.refetch(),
           };
         case "success":
-          return fromCallMedia(meeting, media.data);
+          return fromCallMedia(meeting, media.data, played);
       }
   }
 }
@@ -102,12 +103,53 @@ export function playerMediaOf(
 /** Whether the element could open its file. A missing file shows a reason, not a dead control. */
 type ElementState = "openable" | "unplayable";
 
+/** Says which stem plays and offers the whole call, whose clock the transcript follows. */
+function StemNote({
+  clock,
+  onPlayWholeCall,
+}: {
+  readonly clock: PlayedClock;
+  readonly onPlayWholeCall: () => void;
+}) {
+  switch (clock.kind) {
+    case "call":
+      return null;
+    case "stem":
+      return (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <p className="text-caption text-muted">
+            Playing segment {clock.segment} of {sideWords(clock.side)}, as the link asked. The
+            transcript does not follow a single segment.
+          </p>
+          <Button size="sm" variant="ghost" onClick={onPlayWholeCall}>
+            Play the whole call
+          </Button>
+        </div>
+      );
+  }
+}
+
+function RemovalNote({ localFiles }: { readonly localFiles: Playable["localFiles"] }) {
+  switch (localFiles) {
+    case "on_disk":
+      return null;
+    case "delete_due":
+      return (
+        <p className="text-caption text-muted">
+          These files are marked for removal from this Mac. The Drive archive keeps a copy.
+        </p>
+      );
+  }
+}
+
 function MediaElement({
   media,
   playback,
+  onPlayWholeCall,
 }: {
-  readonly media: Extract<PlayerMedia, { kind: "playable" }>;
+  readonly media: Playable;
   readonly playback: Playback;
+  readonly onPlayWholeCall: () => void;
 }) {
   const element = useRef<HTMLVideoElement | null>(null);
   const [state, setState] = useState<ElementState>("openable");
@@ -117,6 +159,7 @@ function MediaElement({
         const shown = element.current;
         if (shown === null) return;
         shown.currentTime = positionMs / 1000;
+        // A refused play leaves the element paused at the new place, which its controls show.
         if (then === "play") void shown.play().catch(() => undefined);
       }),
     [playback],
@@ -154,22 +197,24 @@ function MediaElement({
       >
         <track kind="captions" />
       </video>
-      {media.localFiles === "delete_due" ? (
-        <p className="text-caption text-muted">
-          These files are marked for removal from this Mac. The Drive archive keeps a copy.
-        </p>
-      ) : null}
+      <StemNote clock={media.clock} onPlayWholeCall={onPlayWholeCall} />
+      <RemovalNote localFiles={media.localFiles} />
     </div>
   );
 }
 
-/** The meeting's recording, or one line that says why there is none. */
+/**
+ * The meeting's recording, or one line that says why there is none. `playback` is the clock of
+ * the file shown: the page's shared one for the call, a separate one for a stem.
+ */
 export function Player({
   media,
   playback,
+  onPlayWholeCall,
 }: {
   readonly media: PlayerMedia;
   readonly playback: Playback;
+  readonly onPlayWholeCall: () => void;
 }) {
   switch (media.kind) {
     case "loading":
@@ -191,6 +236,13 @@ export function Player({
       return <Notice>{media.reason}</Notice>;
     case "playable":
       // A new file is a new element, so its state starts at "openable" again.
-      return <MediaElement key={media.source} media={media} playback={playback} />;
+      return (
+        <MediaElement
+          key={media.source}
+          media={media}
+          playback={playback}
+          onPlayWholeCall={onPlayWholeCall}
+        />
+      );
   }
 }

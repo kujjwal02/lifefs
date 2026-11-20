@@ -1,5 +1,6 @@
 import { AsyncView, Segmented } from "@lifefs/ui";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { PlayedMedia } from "../../gen/bindings";
 import { asyncState } from "../../server/queries";
 import {
   useCallMedia,
@@ -11,7 +12,7 @@ import {
 } from "../client/queries";
 import type { MeetingDetail } from "../client/schema";
 import { type AppCommand, useCommands } from "../commands";
-import type { MeetingAt } from "../view";
+import { atPosition, type MeetingAt, useNavigation } from "../view";
 import { MeetingHeader } from "./meeting-header";
 import { NotePane } from "./note-pane";
 import { createPlayback, type Playback } from "./playback";
@@ -123,12 +124,39 @@ function useOpening(playback: Playback, at: MeetingAt, transcript: WholeTranscri
   }, [playback, at, transcript]);
 }
 
-function MeetingPage({ meeting, at }: { readonly meeting: MeetingDetail; readonly at: MeetingAt }) {
+/** A meeting page plays the whole call unless a media link named one file. */
+const wholeCall: PlayedMedia = { file: "folder" };
+
+function MeetingPage({
+  meeting,
+  at,
+  played,
+}: {
+  readonly meeting: MeetingDetail;
+  readonly at: MeetingAt;
+  readonly played: PlayedMedia;
+}) {
+  // The transcript follows the call's clock. A stem is one segment on its own clock, so its
+  // element gets a playback the transcript does not read.
   const [playback] = useState(() => createPlayback(0));
+  const [stemPlayback] = useState(() => createPlayback(0));
   const transcript = useWholeTranscript(meeting.id);
-  useOpening(playback, at, transcript);
-  const [tab, setTab] = useState<MeetingTab>("transcript");
   const media = useCallMedia(meeting.call_id);
+  const player = playerMediaOf(meeting, media, played);
+  const isStem = player.kind === "playable" && player.clock.kind === "stem";
+  const shownPlayback = isStem ? stemPlayback : playback;
+  useOpening(shownPlayback, at, transcript);
+  const [tab, setTab] = useState<MeetingTab>("transcript");
+  const navigation = useNavigation();
+  const playWholeCall = () => {
+    if (meeting.call_folder === null) return;
+    navigation.show({
+      view: "call",
+      folderName: meeting.call_folder,
+      media: wholeCall,
+      at: atPosition(0),
+    });
+  };
   const exported = useExportNote();
   const { mutate: startExport } = exported;
   const exportNote = useCallback(() => {
@@ -138,7 +166,7 @@ function MeetingPage({ meeting, at }: { readonly meeting: MeetingDetail; readonl
   return (
     <div className="flex h-full min-h-0 flex-col gap-3 px-6 pt-5">
       <MeetingHeader meeting={meeting} exported={exported} onExport={exportNote} />
-      <Player media={playerMediaOf(meeting, media)} playback={playback} />
+      <Player media={player} playback={shownPlayback} onPlayWholeCall={playWholeCall} />
       <Segmented label="Meeting part" value={tab} options={tabs} onValueChange={setTab} />
       <div className="min-h-0 flex-1">
         <TabBodies tab={tab} meetingId={meeting.id} transcript={transcript} playback={playback} />
@@ -167,7 +195,9 @@ export function MeetingScreen({
       loadingLabel="Opening the meeting"
       empty={emptyMeeting}
     >
-      {(opened) => (opened === null ? null : <MeetingPage meeting={opened} at={at} />)}
+      {(opened) =>
+        opened === null ? null : <MeetingPage meeting={opened} at={at} played={wholeCall} />
+      }
     </AsyncView>
   );
 }
@@ -175,9 +205,11 @@ export function MeetingScreen({
 /** The meeting of a call folder, for a `lifefs://` or `meetingcapture://` link. */
 export function CallScreen({
   folderName,
+  media,
   at,
 }: {
   readonly folderName: string;
+  readonly media: PlayedMedia;
   readonly at: MeetingAt;
 }) {
   const meeting = useMeetingForCall(folderName);
@@ -187,7 +219,9 @@ export function CallScreen({
       loadingLabel="Finding the call's meeting"
       empty={emptyMeeting}
     >
-      {(opened) => (opened === null ? null : <MeetingPage meeting={opened} at={at} />)}
+      {(opened) =>
+        opened === null ? null : <MeetingPage meeting={opened} at={at} played={media} />
+      }
     </AsyncView>
   );
 }
