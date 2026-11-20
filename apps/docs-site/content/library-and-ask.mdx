@@ -69,9 +69,18 @@ names the revision it read, so two editors cannot overwrite each other.
 | `stop_recording` | Admin. It follows the `StopCall` route, and no agent scope stops a call (decision 56) |
 
 One route, `POST /mcp`, carries every tool, so the route table cannot tell the tools apart.
+`rmcp`'s streamable HTTP service serves it with no session: MCP `2026-07-28` removed sessions and
+`2025-06-18` removed batches, so `GET` and `DELETE /mcp` answer 405. A request must accept both
+`application/json` and `text/event-stream`. A reply is plain JSON, or an SSE stream when it holds
+more than one message. `rmcp` hands each request's HTTP parts to the handler, which reads the
+token's scopes from them.
 `MeetingTool::permit` checks the scope and returns a `PermittedTool`, the only value
-`call_tool` runs. `search_meetings` searches meeting titles and transcript text, one hit per
-meeting. The tools read meetings through one trait, the meeting port.
+`call_tool` runs. `search_meetings` searches meeting titles, transcript text and the newest
+revision of each note, one hit per meeting. Notes are searched through an expression index on
+`note_revisions`, so a note edit writes no index row. A note word weighs `B`, a title word `A`
+and a transcript word `D`.
+`POST /mcp` refuses a request that carries an `Origin` header with 403, since no browser page
+calls it. The tools read meetings through one trait, the meeting port.
 
 `lifefs mcp` relays stdio JSON-RPC to `POST /mcp`. It reads the token from the file that
 `LIFEFS_TOKEN_FILE` names, which must be owner-only, and refuses a `LIFEFS_TOKEN` value. Plain
@@ -81,7 +90,9 @@ http goes only to a loopback host.
 
 A chat holds turns. `ChatTurn` is one enum with a pure `chat_step` in `lifefs-core`: idle,
 running, cancelling or failed. The store changes the turn of a chat only through `chat_step`,
-under a row lock. The steps of a chat are append-only.
+under a row lock. The steps of a chat are append-only, with one exception:
+`Store::erase_meeting_chat_steps` erases every step that names a deleted meeting. The meeting
+purge does not call it yet.
 
 The token that creates a chat owns it. Another token gets 404 for it; an admin token opens every
 chat. A chat from before owners existed opens for admin only.
@@ -111,10 +122,12 @@ checks each tool's scope.
 
 ## Known limits
 
+- `lifefs mcp` sends `Accept: application/json` only, so `POST /mcp` answers it with 406.
+- Search ranks are not normalized for length: a long note that repeats a word can outrank a
+  title match.
 - Ask needs `llm.provider = claude-code`. Another provider fails the turn with `no_runner`.
 - An answer arrives whole, not token by token.
 - The meeting purge does not yet erase chat steps that name the meeting; reads hide them.
-- `search_meetings` does not search note text.
 - A chat belongs to the token that created it. A new token, such as the desktop's move to a
   `main_window` token, does not see the chats of the old one; admin sees every chat.
 - A tool call or answer names every meeting the chat read before it. Deleting one of them hides

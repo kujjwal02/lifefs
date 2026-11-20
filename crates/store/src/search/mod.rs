@@ -1,7 +1,11 @@
 //! Full-text search over observations and meeting titles (decision 31): generated `tsvector`,
-//! GIN index, `ts_rank_cd` order and `ts_headline` snippets, with mrec's query rules.
+//! GIN index, `ts_rank_cd` order and `ts_headline` snippets, with mrec's query rules. [`notes`]
+//! searches meeting notes with the same rules.
 
+mod notes;
 mod terms;
+
+pub use notes::NoteHit;
 
 use jiff::Timestamp;
 use lifefs_core::{MeetingId, ObservationId, SourceKind};
@@ -66,11 +70,7 @@ impl Store {
         let Some(tsquery) = terms::tsquery(&query.text)? else {
             return Ok(Vec::new());
         };
-        let headline_options = format!(
-            "StartSel=\"{}\", StopSel=\"{}\", HighlightAll=true",
-            terms::HIT_START,
-            terms::HIT_END,
-        );
+        let headline_options = terms::headline_options();
         // Rank and limit first, so `ts_headline` runs on the returned rows only. A deleted
         // meeting's title and lines are left out before the limit, so they never fill a page.
         let rows = sqlx::query_as!(

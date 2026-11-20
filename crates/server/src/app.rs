@@ -110,6 +110,7 @@ fn intake_routes() -> OpenApiRouter<AppState> {
                 .routes(routes!(stt_proxy::deepgram_listen))
                 // An audio file is larger than axum's 2 MiB default.
                 .layer(DefaultBodyLimit::max(stt_proxy::MAX_BODY_BYTES))
+                .layer(Extension(Arc::new(stt_proxy::SttProxyLimits::default())))
                 .route_layer(middleware::from_fn_with_state(ApiRoute::SttDeepgram, guard)),
         )
         .merge(guarded(
@@ -357,6 +358,7 @@ fn api_routes() -> OpenApiRouter<AppState> {
 /// The served router.
 pub fn router(app: AppState) -> Router {
     let (router, _openapi) = api_routes()
+        .layer(Extension(crate::mcp::server::service(app.clone())))
         .layer(Extension(app.clone()))
         .with_state(app)
         .split_for_parts();
