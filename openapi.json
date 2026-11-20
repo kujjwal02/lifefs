@@ -6010,7 +6010,14 @@
       },
       "NoteView": {
         "type": "object",
-        "required": ["meeting_id", "revision", "origin", "markdown", "made_at"],
+        "required": [
+          "meeting_id",
+          "revision",
+          "origin",
+          "markdown",
+          "made_at",
+          "stale_corrections"
+        ],
         "properties": {
           "made_at": {
             "type": "string",
@@ -6031,6 +6038,13 @@
             "format": "int32",
             "description": "From 1. Send it back as `expected_revision` with an edit.",
             "minimum": 0
+          },
+          "stale_corrections": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StaleCorrectionView"
+            },
+            "description": "Corrections the newest render could not replay on the new note, oldest first. Their\ntext is not in `markdown`; the editor may make them again."
           }
         }
       },
@@ -6444,6 +6458,36 @@
             "minimum": 0
           }
         }
+      },
+      "StaleCorrectionView": {
+        "type": "object",
+        "description": "A correction the newest render could not replay.",
+        "required": ["revision", "origin", "old_text", "new_text", "reason"],
+        "properties": {
+          "new_text": {
+            "type": "string"
+          },
+          "old_text": {
+            "type": "string"
+          },
+          "origin": {
+            "$ref": "#/components/schemas/NoteOriginView"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/StaleReasonView"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The revision the correction made.",
+            "minimum": 0
+          }
+        }
+      },
+      "StaleReasonView": {
+        "type": "string",
+        "description": "Why a stored correction did not apply to the newest render.",
+        "enum": ["old_text_missing", "old_text_repeated"]
       },
       "TitleSourceView": {
         "type": "string",

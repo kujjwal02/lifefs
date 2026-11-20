@@ -1535,6 +1535,11 @@ export interface components {
              * @description From 1. Send it back as `expected_revision` with an edit.
              */
             revision: number;
+            /**
+             * @description Corrections the newest render could not replay on the new note, oldest first. Their
+             *     text is not in `markdown`; the editor may make them again.
+             */
+            stale_corrections: components["schemas"]["StaleCorrectionView"][];
         };
         NotesFolderChange: {
             /** @description An absolute path on the server. */
@@ -1733,6 +1738,23 @@ export interface components {
              */
             spoken_ms: number;
         };
+        /** @description A correction the newest render could not replay. */
+        StaleCorrectionView: {
+            new_text: string;
+            old_text: string;
+            origin: components["schemas"]["NoteOriginView"];
+            reason: components["schemas"]["StaleReasonView"];
+            /**
+             * Format: int32
+             * @description The revision the correction made.
+             */
+            revision: number;
+        };
+        /**
+         * @description Why a stored correction did not apply to the newest render.
+         * @enum {string}
+         */
+        StaleReasonView: "old_text_missing" | "old_text_repeated";
         /**
          * @description Who gave the meeting its title.
          * @enum {string}
