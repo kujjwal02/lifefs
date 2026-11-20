@@ -1,7 +1,7 @@
 //! Who spoke when in a call, and how sure lifefs is of each speaker's name.
 
 use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use strum::{Display, EnumString, IntoStaticStr, VariantArray};
 
 use crate::{ClosedSet, UnknownVariant};
@@ -19,12 +19,68 @@ pub struct SpeakerTurn {
 }
 
 /// The voice vector of one speaker of a call. `model` names the embedding model, so vectors
-/// of two models are never compared. `vector` holds [`VOICE_EMBEDDING_DIMS`] numbers.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+/// of two models are never compared. `vector` holds [`VOICE_EMBEDDING_DIMS`] finite numbers
+/// with a non-zero norm: a body that breaks this fails to deserialize, with the rule it broke.
+/// `Debug` prints the vector's length only: a voice vector identifies a person.
+#[derive(Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct VoiceEmbedding {
     pub speaker: u8,
     pub model: String,
+    #[serde(deserialize_with = "checked_vector")]
     pub vector: Vec<f32>,
+}
+
+/// Below this length a vector has no direction, and its cosine distance to any vector is NaN.
+const MIN_VOICE_NORM: f64 = f64::EPSILON;
+
+/// A voice vector that breaks the [`VoiceEmbedding`] rule. Holds no number of the vector.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+enum VoiceEmbeddingError {
+    #[error("voice.vector has {found} numbers; it must have {VOICE_EMBEDDING_DIMS}")]
+    WrongLength { found: usize },
+    #[error("voice.vector holds a number that is not finite")]
+    NotFinite,
+    #[error("voice.vector is a zero vector")]
+    ZeroNorm,
+}
+
+fn checked_vector<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<f32>, D::Error> {
+    let vector = Vec::<f32>::deserialize(deserializer)?;
+    check_vector(&vector).map_err(serde::de::Error::custom)?;
+    Ok(vector)
+}
+
+fn check_vector(vector: &[f32]) -> Result<(), VoiceEmbeddingError> {
+    if vector.len() != VOICE_EMBEDDING_DIMS {
+        return Err(VoiceEmbeddingError::WrongLength {
+            found: vector.len(),
+        });
+    }
+    if vector.iter().any(|number| !number.is_finite()) {
+        return Err(VoiceEmbeddingError::NotFinite);
+    }
+    let norm = vector
+        .iter()
+        .map(|number| f64::from(*number).powi(2))
+        .sum::<f64>()
+        .sqrt();
+    if norm <= MIN_VOICE_NORM {
+        return Err(VoiceEmbeddingError::ZeroNorm);
+    }
+    Ok(())
+}
+
+/// Hand-written so a `?voice` in a log never prints the vector: `Debug` is all this needs, and
+/// a redaction derive crate would add a dependency for one struct.
+impl std::fmt::Debug for VoiceEmbedding {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("VoiceEmbedding")
+            .field("speaker", &self.speaker)
+            .field("model", &self.model)
+            .field("vector_len", &self.vector.len())
+            .finish()
+    }
 }
 
 /// How a call's speaker is tied to a person.
