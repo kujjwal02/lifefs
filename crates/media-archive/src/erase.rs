@@ -50,44 +50,75 @@ pub struct ErasedMedia {
 }
 
 /// Deletes the call's Drive folder with every file in it, then the local call folder with
-/// everything in it: media, stems, video fragments, manifests and receipt. Drive goes first, so
-/// a failed run leaves the local copy and a retry finds the Drive copy gone. A copy that is gone
-/// already counts as erased, so the call can be repeated until it succeeds.
+/// everything in it: media, stems, video fragments, manifests and receipt. The folder lock is
+/// held across both deletes, so no archive run can make a new Drive copy between them. Drive
+/// goes first, so a failed run leaves the local copy and a retry finds the Drive copy gone. A copy
+/// that is gone already counts as erased, so the call can be repeated until it succeeds.
 ///
-/// The Drive folder must sit directly in the archive's root folder, and the local folder must
-/// be a real folder (no symlink) directly in `calls_dir`; anything else is
+/// The Drive folder must be a folder named for the call, directly in the archive's root folder.
+/// A folder in the trash still counts: the erase removes it for good. The local folder must be a
+/// real folder (no symlink) directly in `calls_dir`. Anything else is
 /// [`ArchiveError::NotACallFolder`] and nothing is deleted.
 ///
 /// # Errors
 /// [`ArchiveError::NotACallFolder`], [`ArchiveError::Busy`] while an archive or restore run holds
-/// the folder, Drive errors, or [`ArchiveError::LocalFile`] when the folder cannot be removed.
+/// the folder, Drive errors, or [`ArchiveError::LocalFile`] when `calls_dir` is missing or the
+/// folder cannot be removed.
 pub async fn erase_call_media(target: EraseTarget<'_>) -> Result<ErasedMedia, ArchiveError> {
+    // A missing calls folder, such as an unmounted volume, must not read as an erased copy.
+    let calls_dir = tokio::fs::metadata(target.calls_dir)
+        .await
+        .map_err(ArchiveError::local_file(target.calls_dir))?;
+    if !calls_dir.is_dir() {
+        return Err(ArchiveError::NotACallFolder);
+    }
+    let folder = target.calls_dir.join(target.call_folder.as_str());
+    let lock = match tokio::fs::symlink_metadata(&folder).await {
+        Ok(metadata) if metadata.file_type().is_dir() => Some(ArchiveLock::take(&folder)?),
+        Ok(_) => return Err(ArchiveError::NotACallFolder),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(error) => return Err(ArchiveError::local_file(&folder)(error)),
+    };
     let drive = match target.archived {
         ArchivedCopy::NotArchived => Erased::NeverArchived,
         ArchivedCopy::Drive {
             drive_folder_id,
             drive,
-        } => erase_drive_folder(drive_folder_id, drive).await?,
+        } => erase_drive_folder(drive_folder_id, target.call_folder, drive).await?,
     };
-    let local = erase_local_folder(&target.calls_dir.join(target.call_folder.as_str())).await?;
+    let local = match lock {
+        // The lock file goes with the folder; the guard is dropped after the remove.
+        Some(_lock) => {
+            tokio::fs::remove_dir_all(&folder)
+                .await
+                .map_err(ArchiveError::local_file(&folder))?;
+            Erased::Deleted
+        }
+        None => Erased::AlreadyGone,
+    };
     Ok(ErasedMedia { drive, local })
 }
 
 async fn erase_drive_folder(
     drive_folder_id: &str,
+    call_folder: &CallFolderName,
     drive: &DriveClient,
 ) -> Result<Erased, ArchiveError> {
-    let Some(root) = drive.archive_root().await? else {
-        // No archive root means no call folder under it either.
-        return Ok(Erased::AlreadyGone);
-    };
     let stored = match drive.file(drive_folder_id).await {
         Ok(stored) => stored,
         Err(DriveError::NotFound { .. }) => return Ok(Erased::AlreadyGone),
         Err(error) => return Err(error.into()),
     };
-    // A wrong id must never reach the root folder or anything outside it.
-    if stored.id == root || !stored.parents.contains(&root) {
+    // With no root folder, nothing proves that the id is a call folder of this archive.
+    let Some(root) = drive.archive_root().await? else {
+        return Err(ArchiveError::NotACallFolder);
+    };
+    // A wrong id must never reach the root folder, anything outside it, or another call's folder.
+    let is_this_call_folder = stored.is_folder
+        && stored.id != root
+        && stored.parents.contains(&root)
+        && stored.name == call_folder.as_str();
+    if !is_this_call_folder {
         return Err(ArchiveError::NotACallFolder);
     }
     Ok(if drive.delete(&stored.id).await? {
@@ -95,23 +126,4 @@ async fn erase_drive_folder(
     } else {
         Erased::AlreadyGone
     })
-}
-
-async fn erase_local_folder(folder: &Path) -> Result<Erased, ArchiveError> {
-    let metadata = match tokio::fs::symlink_metadata(folder).await {
-        Ok(metadata) => metadata,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(Erased::AlreadyGone);
-        }
-        Err(error) => return Err(ArchiveError::local_file(folder)(error)),
-    };
-    if !metadata.file_type().is_dir() {
-        return Err(ArchiveError::NotACallFolder);
-    }
-    // Held until the folder is gone; the lock file goes with it.
-    let _lock = ArchiveLock::take(folder)?;
-    tokio::fs::remove_dir_all(folder)
-        .await
-        .map_err(ArchiveError::local_file(folder))?;
-    Ok(Erased::Deleted)
 }

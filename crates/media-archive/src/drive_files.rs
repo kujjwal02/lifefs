@@ -8,7 +8,7 @@ use crate::error::DriveError;
 
 pub(crate) const FILES_URL: &str = "https://www.googleapis.com/drive/v3/files";
 const FOLDER_MEDIA_TYPE: &str = "application/vnd.google-apps.folder";
-pub(crate) const FILE_FIELDS: &str = "id,name,size,sha256Checksum,trashed,parents";
+pub(crate) const FILE_FIELDS: &str = "id,name,mimeType,size,sha256Checksum,trashed,parents";
 const ROOT_FOLDER_ID: &str = "root";
 /// The most Drive returns in one page of a file list.
 const LIST_PAGE_SIZE: &str = "1000";
@@ -20,6 +20,7 @@ pub(crate) struct RemoteFile {
     pub name: String,
     pub size_bytes: Option<u64>,
     pub sha256: Option<String>,
+    pub is_folder: bool,
     pub is_trashed: bool,
     pub parents: Vec<String>,
 }
@@ -37,6 +38,8 @@ pub(crate) struct WireFile {
     id: String,
     #[serde(default)]
     name: String,
+    #[serde(default)]
+    mime_type: String,
     /// Drive sends the size as a decimal string.
     size: Option<String>,
     sha256_checksum: Option<String>,
@@ -55,6 +58,7 @@ impl From<WireFile> for RemoteFile {
             sha256: wire
                 .sha256_checksum
                 .map(|sha256| sha256.to_ascii_lowercase()),
+            is_folder: wire.mime_type == FOLDER_MEDIA_TYPE,
             is_trashed: wire.trashed,
             parents: wire.parents,
         }
