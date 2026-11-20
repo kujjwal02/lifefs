@@ -85,3 +85,8 @@ No vector, name or transcript text reaches a log.
 - When the speaker models are not installed, the job ends as failed after it writes the
   transcript and `call.mp4`.
 - `diarization.json` in the call folder holds voice vectors on the Mac disk.
+- A forget erases the vectors from the live tables only. Backup dumps taken before it still
+  hold them, and nothing deletes those dumps.
+- The redaction is an `UPDATE`, so Postgres keeps the old row versions as dead tuples until
+  autovacuum clears them. The WAL holds the old values until its segments are recycled.
+- The Mac keeps its copy: the outbox row and `diarization.json` still hold the vectors.

@@ -17,8 +17,18 @@ model {
       }
       settings-window = module 'Settings window' {
         technology 'React'
-        description 'General: appearance, open at login, note notifications. Sources: pause per source, notes folder, file names, the summary runner.'
-        summary 'General and Sources panes'
+        description 'General: appearance, open at login, note notifications. Sources: pause per source, notes folder, file names, the summary runner. Permissions: reads the seven macOS permissions through the capture helper and requests one. Speech model: the local Parakeet set and its install.'
+        summary 'General, Sources, Permissions, Speech model'
+      }
+      main-window = module 'Main window' {
+        technology 'React, TanStack Query'
+        description 'The library: Today, Meetings and People, one meeting or one call at a time, and the Ask panel beside the screen. Opened from the tray menu, the popover and lifefs://call links. It loads only the app pages, because the media protocol trusts it by label. Its server calls use the device token.'
+        summary 'Library, meeting, call and Ask'
+      }
+      reminders = module 'Calendar reminders' {
+        technology 'Rust, tokio'
+        description 'Every 15 s while remind_calendar_events is on, reads the due reminders, claims each, posts the notification and reports the outcome. A claim is one ReminderDelivery stepped by core.'
+        summary 'Notifies a meeting not recorded'
       }
       inspector = module 'Dev inspector' {
         technology 'React, TanStack Query'
@@ -88,12 +98,16 @@ model {
   lifefs.desktop.huddle-reader -> lifefs.server 'reader state of slack-huddle, source pause' { #runtime }
   lifefs.desktop.tray -> lifefs.desktop.huddle-reader 'Stop on a huddle call' { #runtime }
   lifefs.desktop.shell -> lifefs.server 'polls live calls and notes for alerts and the update guard' { #runtime }
+  lifefs.desktop.tray -> lifefs.desktop.main-window 'open_main' { #runtime }
+  lifefs.desktop.main-window -> lifefs.server 'reads the library, people and speakers; runs chat turns' { #runtime }
+  lifefs.desktop.reminders -> lifefs.server 'GET /reminders/due, claim, outcome' { #runtime }
+  lifefs.desktop.reminders -> lifefs.desktop-macos 'posts the reminder notification' { #runtime }
 }
 
 views {
   view desktop of lifefs.desktop {
     title 'Desktop app'
-    description 'The tray popover, Settings and the dev inspector over the native shell, and what each reads from the server.'
+    description 'The tray popover, Settings, the main window and the dev inspector over the native shell, and what each reads from the server.'
     include *, lifefs.server
     autoLayout LeftRight
   }

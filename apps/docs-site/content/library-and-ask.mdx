@@ -56,6 +56,5 @@ the server whether a cited line is in the store.
 
 ## Known limits
 
-- No HTTP route serves the library, the note revisions, the chats or the meeting tools.
-- The desktop app has no main window. The tray popover and Settings are its only screens.
-- The CLI has no `mcp` command.
+- `lifefs mcp` relays stdio JSON-RPC lines to `POST /mcp` and checks no scope itself. The
+  server checks each tool's scope.

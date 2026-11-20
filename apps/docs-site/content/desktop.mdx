@@ -43,6 +43,15 @@ label comes from the switch log on the Mac.
 | Sources | Pause or resume each source | The server |
 | Sources | Notes folder | The server settings, `notes.folder` |
 | Sources | File names | Fixed: `YYYY/MM/yyyy-mm-dd-hhmm-<title>.md` |
+| Permissions | Microphone, system audio, screen recording, accessibility, input monitoring, calendar, notifications | macOS. The pane only reads and requests |
+| Speech model | The local Parakeet model set: install and its progress | The models folder in the data folder |
+
+Cmd+1 to Cmd+4 pick a pane. The Permissions pane reads each permission through the capture
+helper with `permission_rows`, which never prompts, and reads again when the window regains
+focus. Request calls `request_permission`. The first ask may show the macOS prompt. A later ask
+opens System Settings. The Speech model pane reads the pinned catalogue and the models folder
+with `speech_model`, with no network. Install calls `install_speech_model`, which returns at
+once. The pane then polls every second until the set is installed or failed.
 
 Appearance applies to every window at once. System removes `data-theme`, so the tokens follow
 macOS as it changes. The native messaging host reads the same `settings.json`, so the extension
@@ -53,6 +62,25 @@ matches.
 When a note is written or its summary fails, the app posts a macOS notification. A click opens
 the popover with that note's row marked. Clicks route only from the signed app bundle; a
 `cargo tauri dev` run shows the notification without click routing.
+
+### Calendar reminders
+
+A reminder tells the owner that a calendar meeting is not being recorded. It has two stages:
+`at_start`, due in the first 60 s of the event, and `five_minutes_in`, due from 5 to 6 min. The
+server skips an event that an unpaused recording already covers. The wording says whether the
+event is not recorded, recorded while paused, or recorded by a call it cannot match.
+
+The desktop polls `GET /reminders/due` every 15 s, at most 8 reminders a poll. It claims each one
+with `POST /reminders/claim`, posts the notification, and reports the outcome with
+`POST /reminders/outcome`. All three routes accept the device scope only. A click opens the
+popover with no row marked.
+
+Each claim is one `ReminderDelivery` in `lifefs-core`, stepped by a pure `step`: `Claimed`, then
+`Delivered`, `RetryWaiting` or `GaveUp`. A rejected post waits 15 s for a new claim. A stage
+gets at most 3 claims, and none after its window closes. An outcome the app could not read gives
+up.
+
+The loop runs only when `remind_calendar_events` is on in `settings.json`. It starts off.
 
 ## Dev inspector
 
@@ -142,6 +170,17 @@ resume of the open huddle is lost. When the file cannot be read or written (perm
 huddle capture is off and the tray shows "Huddle capture is off" with the file's path. Five seconds
 after start with no huddle open, the log says `no huddle window`.
 
+## Main window
+
+The main window shows the library. Its sidebar has Today, Meetings and People. A meeting or a
+call opens in the same window, at a time when the target names one. Ask is a panel beside the
+screen, opened from the sidebar or the `ask.toggle` command.
+
+The tray menu, the popover's `open_main` command and a `lifefs://call/<folder>` link open it.
+`open_main` hides the tray and sends `ShowMainView` to a window that is open, or builds one at
+1180 by 760. The window loads only the app's own pages, because the media protocol trusts it by
+its label. Its server calls use the Mac's device token.
+
 ## Windows and commands
 
 Each window gets only the commands its capability file grants (`src-tauri/capabilities/`). Only
@@ -190,6 +229,7 @@ The data dir and the notes folder stay. Delete them by hand to remove every note
 - Updates are off until a release endpoint is set. `tauri.updater-test.conf.json` points a
   build at a local endpoint for testing.
 - Debug builds do not install the native messaging manifest.
+- No Settings pane has a switch for `remind_calendar_events`. It is set in `settings.json`.
 - The notes folder is a path on the Mac. A server on another machine cannot write there.
 - When the server cannot be reached at start, the huddle reader starts without its cursor, and a
   huddle open before the restart gets a new id.

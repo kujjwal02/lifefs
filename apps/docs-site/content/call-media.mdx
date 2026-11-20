@@ -71,6 +71,13 @@ right content stays. A local file with other content stops the restore.
 
 The setting `media.archive_enabled` gates the archive. It starts off.
 
+The archive step gets its Google token from `POST /google/drive/token`, with the device token.
+The server answers `granted` with a short-lived `drive.file` access token and the Drive root
+folder, `archive_off`, or `needs_consent` with a reason. The refresh token and the client secret
+stay on the server. The route stores nothing, logs nothing and sends `Cache-Control: no-store`.
+It answers 409 when the OAuth client is not set and 503 when Google cannot be reached. The step
+skips the call on `archive_off` and fails with `DriveNeedsConsent` on `needs_consent`.
+
 ## Purge
 
 Purge frees disk space on the Mac only when Drive holds a verified copy. `step` accepts the
