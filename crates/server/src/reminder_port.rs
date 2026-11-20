@@ -92,10 +92,14 @@ impl ReminderStore for Store {
             });
         let Some(reminder) = reminder else {
             // The due list leaves out claimed stages, so a second device or a retry after a
-            // lost reply finds the claim here and gets the same answer as before.
+            // lost reply finds the claim here and gets the same answer as before. It also leaves
+            // out a stage whose band ended, so a claim sent after the Mac slept through the band
+            // learns that it must not submit.
             return Ok(
                 if Store::is_reminder_claimed(self, occurrence_key, stage).await? {
                     ClaimAnswer::Claim(ReminderClaim::AlreadyHeld)
+                } else if now >= stage_closes_at {
+                    ClaimAnswer::Claim(ReminderClaim::BandClosed)
                 } else {
                     ClaimAnswer::NotDue
                 },
