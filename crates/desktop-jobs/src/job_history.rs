@@ -20,7 +20,7 @@ const NO_STATE: &str = "none";
 /// One stored state change.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct JobTransition {
-    /// The state's name. A newer build may have written a name this build does not know.
+    /// The state before, as JSON, or `none` for a new row.
     pub from_state: String,
     pub event: String,
     /// The stored state as JSON, with its step, failure or owner action.
@@ -105,7 +105,7 @@ pub(crate) fn store_step(
     connection.execute(
         "INSERT INTO call_media_job_transitions (job_id, from_state, event, to_state, at)
          VALUES (?1, ?2, ?3, ?4, ?5)",
-        params![job_id, current.name(), event.name(), next_text, now],
+        params![job_id, state_json(current)?, event.name(), next_text, now],
     )?;
     Ok(next)
 }

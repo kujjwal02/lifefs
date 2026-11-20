@@ -91,21 +91,6 @@ pub enum DesktopJob {
     Failed { failure: JobFailure },
 }
 
-impl DesktopJob {
-    /// The state's name, for the transitions table.
-    #[must_use]
-    pub(crate) const fn name(&self) -> &'static str {
-        match self {
-            Self::Queued { .. } => "queued",
-            Self::Running { .. } => "running",
-            Self::WaitingRetry { .. } => "waiting_retry",
-            Self::AwaitingOwner { .. } => "awaiting_owner",
-            Self::Done { .. } => "done",
-            Self::Failed { .. } => "failed",
-        }
-    }
-}
-
 /// A `Done` row written before the field existed reads as diarised. Hosts of that time wrote no
 /// transcript record, so a rerun would hear the whole call again; a call they left without
 /// speakers stays so.

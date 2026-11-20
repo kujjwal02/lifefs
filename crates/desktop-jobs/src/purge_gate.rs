@@ -137,14 +137,7 @@ impl DesktopJobQueue {
         let Some((job_id, state_text)) = stored_job(&connection, folder)? else {
             return Ok(());
         };
-        match parse_state(job_id, &state_text)? {
-            DesktopJob::Done { .. } => Ok(()),
-            DesktopJob::Queued { .. }
-            | DesktopJob::Running { .. }
-            | DesktopJob::WaitingRetry { .. }
-            | DesktopJob::AwaitingOwner { .. }
-            | DesktopJob::Failed { .. } => Err(PurgeRefusal::JobNotDone),
-        }
+        job_is_done(&parse_state(job_id, &state_text)?)
     }
 
     /// Closes the job of `folder` for the purge, in one transaction: a done job whose diarise
@@ -173,6 +166,7 @@ impl DesktopJobQueue {
             return Ok(());
         };
         let state = parse_state(job_id, &state_text)?;
+        job_is_done(&state)?;
         match &state {
             DesktopJob::Done {
                 speakers:
@@ -194,6 +188,7 @@ impl DesktopJobQueue {
                         reason: SpeakerStepSkip::MediaGone,
                     },
             } => {}
+            // `job_is_done` refused these above.
             DesktopJob::Queued { .. }
             | DesktopJob::Running { .. }
             | DesktopJob::WaitingRetry { .. }
@@ -202,6 +197,19 @@ impl DesktopJobQueue {
         }
         transaction.commit().map_err(DesktopJobError::from)?;
         Ok(())
+    }
+}
+
+/// The one rule of which jobs the purge may close: a done job only, since any other may still
+/// run and write records after the delete.
+const fn job_is_done(state: &DesktopJob) -> Result<(), PurgeRefusal> {
+    match state {
+        DesktopJob::Done { .. } => Ok(()),
+        DesktopJob::Queued { .. }
+        | DesktopJob::Running { .. }
+        | DesktopJob::WaitingRetry { .. }
+        | DesktopJob::AwaitingOwner { .. }
+        | DesktopJob::Failed { .. } => Err(PurgeRefusal::JobNotDone),
     }
 }
 

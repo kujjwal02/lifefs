@@ -107,13 +107,16 @@ impl DesktopJobQueue {
             attempts_done: 0,
             interrupted_runs: 0,
         };
+        let mut connection = self.lock();
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         store_new_job(
-            &self.lock(),
+            &transaction,
             call_key,
             folder_text,
             &queued,
             NewJob::Enqueued,
         )?;
+        transaction.commit()?;
         Ok(())
     }
 

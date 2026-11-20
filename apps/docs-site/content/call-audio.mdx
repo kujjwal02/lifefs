@@ -117,8 +117,8 @@ file that `lifefs-desktop-jobs` owns. The app keeps the `lifefs-jobs` process ru
 again when it exits. `DesktopJob` is one enum with a pure `step`. The host's stdin is a pipe that
 closes when the app quits or dies, and the host then queues its running job again and exits. One
 host holds the queue's lock at a time, so a new host waits until the old one is gone. Every state
-change writes the row and one line in `call_media_job_transitions`: the from state, the event, the
-new state as JSON and the UTC time. A new row's first line comes from `none`. The error behind a
+change writes the row and one line in `call_media_job_transitions`: the state before and after as
+JSON, the event and the UTC time. A new row's first line comes from `none`. The error behind a
 failure is in the host log under the same `job.id`. `lifefs-jobs history --queue <file> --job <id>`
 prints the lines of one job, oldest first.
 
