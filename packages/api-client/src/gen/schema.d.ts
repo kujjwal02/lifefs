@@ -2193,7 +2193,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Newest first */
+            /** @description Newest first. An ended call whose meeting was deleted is left out */
             200: {
                 headers: {
                     [name: string]: unknown;
