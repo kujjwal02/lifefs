@@ -66,7 +66,9 @@ the same table.
   for adds one in `tools/live/src/scenarios/` in the same change.
 - After the merge, the integrator passes every line, quoted, to one command:
   `scripts/vm.sh <worktree> timeout 3600 just live batch "idle-drill" "pipeline-cancel"`.
-- `just live` builds the server, the CLI and the kit once. The batch takes a fresh database from a
+- `just live` builds the server, the CLI and the kit once. It runs the kit binary at the path
+  cargo reports for that build, so a target dir or `CARGO_BUILD_TARGET` needs no extra setting. It
+  needs `jq` to read that report. The batch takes a fresh database from a
   migrated template on the shared dev Postgres, starts the server on short timers, and runs the
   steps in order. A step that acts as the worker gets a database of its own.
 - Every wait is bounded and names what it waited for. The batch stops at the first failed step
