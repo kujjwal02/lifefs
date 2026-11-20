@@ -13,6 +13,7 @@ use crate::frames::{FrameFlow, read_frame, write_frame};
 use crate::gate::{Admission, Refusal, admit};
 use crate::message::{CallStatusState, ExtensionMessage, HostMessage, PROTOCOL_VERSION};
 use crate::settings::read_appearance;
+use crate::switch_notice::SwitchNotice;
 use crate::video::TabVideos;
 
 /// How often the host looks for stop requests and pause changes the desktop wrote. A timer sets
@@ -59,36 +60,29 @@ struct Port {
     tab_videos: TabVideos,
 }
 
-/// Where the host is in telling one session the Meet switch, `Paused` or `Recording`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum SwitchNotice {
-    /// Sent; the worker has not confirmed it stored the state.
-    Sent(CallStatusState),
-    /// The worker answered `call_status_applied` with this state.
-    Confirmed(CallStatusState),
-}
-
-impl SwitchNotice {
-    /// The notice after the worker confirmed `state`. A confirmation of an older state than the
-    /// one in flight changes nothing.
-    fn confirm(self, state: CallStatusState) -> Self {
-        match self {
-            Self::Sent(sent) if sent == state => Self::Confirmed(state),
-            Self::Sent(_) | Self::Confirmed(_) => self,
-        }
-    }
-
-    const fn state(self) -> CallStatusState {
-        match self {
-            Self::Sent(state) | Self::Confirmed(state) => state,
-        }
-    }
-}
-
 impl Port {
     fn hold(&mut self, session_id: &str) {
         if !self.held_sessions.iter().any(|held| held == session_id) {
             self.held_sessions.push(session_id.to_owned());
+        }
+    }
+
+    /// Answers a hello. Only a hello at this host's protocol opens the port.
+    fn greet(&mut self, protocol: u32, sessions: &[String]) -> HostMessage {
+        if protocol != PROTOCOL_VERSION {
+            return HostMessage::ProtocolMismatch {
+                host_protocol: PROTOCOL_VERSION,
+                app_version: env!("CARGO_PKG_VERSION"),
+            };
+        }
+        self.is_welcomed = true;
+        for session_id in sessions {
+            self.hold(session_id);
+        }
+        HostMessage::Welcome {
+            protocol: PROTOCOL_VERSION,
+            app_version: env!("CARGO_PKG_VERSION"),
+            open_sessions: Vec::new(),
         }
     }
 }
@@ -276,23 +270,9 @@ fn answer(
     };
     Ok(Some(match message {
         ExtensionMessage::Ping => HostMessage::Pong,
-        ExtensionMessage::Hello { protocol, .. } if protocol != PROTOCOL_VERSION => {
-            HostMessage::ProtocolMismatch {
-                host_protocol: PROTOCOL_VERSION,
-                app_version: env!("CARGO_PKG_VERSION"),
-            }
-        }
-        ExtensionMessage::Hello { sessions, .. } => {
-            port.is_welcomed = true;
-            for session_id in &sessions {
-                port.hold(session_id);
-            }
-            HostMessage::Welcome {
-                protocol: PROTOCOL_VERSION,
-                app_version: env!("CARGO_PKG_VERSION"),
-                open_sessions: Vec::new(),
-            }
-        }
+        ExtensionMessage::Hello {
+            protocol, sessions, ..
+        } => port.greet(protocol, &sessions),
         ExtensionMessage::GetAppearance => HostMessage::Appearance {
             appearance: read_appearance(data_dir),
         },

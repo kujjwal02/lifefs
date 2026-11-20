@@ -164,11 +164,7 @@ impl TabVideos {
                 | TabFragmentOutcome::StaleClock { .. }
                 | TabFragmentOutcome::BeforeSegment,
             ) => tracing::debug!("the writer skipped a tab video fragment"),
-            Err(error) => tracing::warn!(
-                error.kind = "native_host.tab_video_fragment_lost",
-                exception.message = %error,
-                "a tab video fragment was not written"
-            ),
+            Err(error) => log_lost_fragment(&error),
         }
     }
 
@@ -201,6 +197,14 @@ impl TabVideos {
         };
         Ok(session.writer.write(&fragment, session.audio)?)
     }
+}
+
+fn log_lost_fragment(error: &TabVideoError) {
+    tracing::warn!(
+        error.kind = "native_host.tab_video_fragment_lost",
+        exception.message = %error,
+        "a tab video fragment was not written"
+    );
 }
 
 fn close(mut session: SessionVideo) {

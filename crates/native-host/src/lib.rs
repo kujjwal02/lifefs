@@ -13,6 +13,7 @@ mod gate;
 pub mod message;
 mod serve;
 mod settings;
+mod switch_notice;
 mod video;
 
 use std::path::{Path, PathBuf};

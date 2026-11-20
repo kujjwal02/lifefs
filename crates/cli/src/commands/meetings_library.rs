@@ -62,7 +62,7 @@ impl RunCommand for MeetingsCommand {
                     write_detail(&detail, out.lock())?;
                     Ok(ExitCode::SUCCESS)
                 }
-                None => no_such_meeting(meeting),
+                None => Ok(no_such_meeting(meeting)),
             },
             Self::Transcript {
                 meeting,
@@ -73,29 +73,29 @@ impl RunCommand for MeetingsCommand {
                     write_transcript(&page, out.lock())?;
                     Ok(ExitCode::SUCCESS)
                 }
-                None => no_such_meeting(meeting),
+                None => Ok(no_such_meeting(meeting)),
             },
             Self::Delete { meeting } => delete(&store, meeting).await,
         }
     }
 }
 
-fn no_such_meeting(meeting: MeetingId) -> anyhow::Result<ExitCode> {
+fn no_such_meeting(meeting: MeetingId) -> ExitCode {
     eprintln!("no meeting {meeting}");
-    Ok(ExitCode::FAILURE)
+    ExitCode::FAILURE
 }
 
 async fn delete(store: &Store, meeting: MeetingId) -> anyhow::Result<ExitCode> {
     match store.delete_meeting(meeting).await? {
         Some(MeetingDeletion::Deleted) => {
-            println!("deleted {meeting}");
+            writeln!(std::io::stdout().lock(), "deleted {meeting}")?;
             Ok(ExitCode::SUCCESS)
         }
         Some(MeetingDeletion::RefusedLive) => {
             eprintln!("the call of {meeting} is live; stop it, then delete the meeting");
             Ok(ExitCode::FAILURE)
         }
-        None => no_such_meeting(meeting),
+        None => Ok(no_such_meeting(meeting)),
     }
 }
 

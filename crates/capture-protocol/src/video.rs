@@ -90,7 +90,7 @@ pub enum VideoReport {
         /// Repeats of the last frame among `frames_encoded`.
         #[serde(default)]
         frames_repeated: u64,
-        /// Frames VideoToolbox handed back. Unlike `frames_encoded`, it stops when the encoder
+        /// Frames `VideoToolbox` handed back. Unlike `frames_encoded`, it stops when the encoder
         /// hangs.
         frames_output: u64,
         fragments_written: u64,
@@ -184,6 +184,8 @@ impl fmt::Display for VideoErrorKind {
 
 /// Logs one video helper report for the call. Heartbeats stay DEBUG with no `event.name`.
 pub fn log_video_report(call_id: &str, report: &VideoReport) {
+    // One function per report: each `tracing` call expands to enough branches that two of them
+    // in one body pass the cognitive complexity limit.
     match report {
         VideoReport::Recording {
             segment,
@@ -192,74 +194,127 @@ pub fn log_video_report(call_id: &str, report: &VideoReport) {
             height_px,
             codec,
             first_host_time_ns,
-        } => tracing::info!(
-            event.name = "capture.video.recording",
-            call.id = call_id,
-            segment.number = segment,
-            video.window_id = window.window_id,
-            video.width_px = width_px,
-            video.height_px = height_px,
-            video.codec = %codec,
-            video.first_host_time_ns = first_host_time_ns,
-            "video recording"
+        } => log_recording(
+            call_id,
+            *segment,
+            window,
+            *width_px,
+            *height_px,
+            *codec,
+            *first_host_time_ns,
         ),
         VideoReport::Gap {
             segment,
             length_ms,
             cause,
             ..
-        } => tracing::warn!(
-            event.name = "capture.video.gap",
-            call.id = call_id,
-            segment.number = segment,
-            video.gap_length_ms = length_ms,
-            error.type = %cause,
-            "video gap"
-        ),
-        VideoReport::StreamLost { segment, cause } => tracing::warn!(
-            event.name = "capture.video.stream_lost",
-            call.id = call_id,
-            segment.number = segment,
-            video.rebuild_cause = %cause,
-            "video stream lost"
-        ),
+        } => log_gap(call_id, *segment, *length_ms, *cause),
+        VideoReport::StreamLost { segment, cause } => log_stream_lost(call_id, *segment, *cause),
         VideoReport::WindowChanged {
             segment,
             cause,
             window,
             ..
-        } => tracing::info!(
-            event.name = "capture.video.window_changed",
-            call.id = call_id,
-            segment.number = segment,
-            video.change_cause = %cause,
-            video.window_id = window.as_ref().map(|window| window.window_id),
-            "video window changed"
-        ),
-        VideoReport::Permission { service, state } => tracing::info!(
-            event.name = "capture.video.permission",
-            call.id = call_id,
-            permission.service = %service,
-            permission.state = %state,
-            "permission checked"
-        ),
-        VideoReport::Heartbeat { segment, .. } => tracing::debug!(
-            call.id = call_id,
-            segment.number = segment,
-            "video heartbeat"
-        ),
-        VideoReport::Stopped { segment } => tracing::info!(
-            event.name = "capture.video.segment_closed",
-            call.id = call_id,
-            segment.number = segment,
-            "video segment closed"
-        ),
-        VideoReport::Error { kind, message } => tracing::error!(
-            event.name = "capture.video.error",
-            call.id = call_id,
-            error.type = %kind,
-            exception.message = message,
-            "video helper error"
-        ),
+        } => log_window_changed(call_id, *segment, *cause, window.as_ref()),
+        VideoReport::Permission { service, state } => log_permission(call_id, *service, *state),
+        VideoReport::Heartbeat { segment, .. } => log_heartbeat(call_id, *segment),
+        VideoReport::Stopped { segment } => log_stopped(call_id, *segment),
+        VideoReport::Error { kind, message } => log_error(call_id, *kind, message),
     }
+}
+
+fn log_recording(
+    call_id: &str,
+    segment: u32,
+    window: &WindowRecord,
+    width_px: u32,
+    height_px: u32,
+    codec: VideoCodec,
+    first_host_time_ns: u64,
+) {
+    tracing::info!(
+        event.name = "capture.video.recording",
+        call.id = call_id,
+        segment.number = segment,
+        video.window_id = window.window_id,
+        video.width_px = width_px,
+        video.height_px = height_px,
+        video.codec = %codec,
+        video.first_host_time_ns = first_host_time_ns,
+        "video recording"
+    );
+}
+
+fn log_gap(call_id: &str, segment: u32, length_ms: f64, cause: VideoGapCause) {
+    tracing::warn!(
+        event.name = "capture.video.gap",
+        call.id = call_id,
+        segment.number = segment,
+        video.gap_length_ms = length_ms,
+        error.type = %cause,
+        "video gap"
+    );
+}
+
+fn log_stream_lost(call_id: &str, segment: u32, cause: VideoRebuildCause) {
+    tracing::warn!(
+        event.name = "capture.video.stream_lost",
+        call.id = call_id,
+        segment.number = segment,
+        video.rebuild_cause = %cause,
+        "video stream lost"
+    );
+}
+
+fn log_window_changed(
+    call_id: &str,
+    segment: u32,
+    cause: WindowChangeCause,
+    window: Option<&WindowRecord>,
+) {
+    tracing::info!(
+        event.name = "capture.video.window_changed",
+        call.id = call_id,
+        segment.number = segment,
+        video.change_cause = %cause,
+        video.window_id = window.map(|window| window.window_id),
+        "video window changed"
+    );
+}
+
+fn log_permission(call_id: &str, service: PermissionService, state: PermissionState) {
+    tracing::info!(
+        event.name = "capture.video.permission",
+        call.id = call_id,
+        permission.service = %service,
+        permission.state = %state,
+        "permission checked"
+    );
+}
+
+fn log_heartbeat(call_id: &str, segment: u32) {
+    tracing::debug!(
+        call.id = call_id,
+        segment.number = segment,
+        "video heartbeat"
+    );
+}
+
+fn log_stopped(call_id: &str, segment: u32) {
+    tracing::info!(
+        event.name = "capture.video.segment_closed",
+        call.id = call_id,
+        segment.number = segment,
+        "video segment closed"
+    );
+}
+
+fn log_error(call_id: &str, kind: VideoErrorKind, message: &str) {
+    tracing::error!(
+        event.name = "capture.video.error",
+        call.id = call_id,
+        error.type = %kind,
+        exception.message = message,
+        "video helper error"
+    );
 }

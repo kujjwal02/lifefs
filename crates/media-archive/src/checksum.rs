@@ -30,7 +30,7 @@ pub(crate) async fn local_stamp(path: &Path) -> Result<LocalStamp, ArchiveError>
         if read == 0 {
             break;
         }
-        hasher.update(&block[..read]);
+        hasher.update(block.get(..read).unwrap_or_default());
         bytes += read as u64;
     }
     Ok(LocalStamp {
@@ -44,7 +44,8 @@ pub(crate) fn hex(digest: &[u8]) -> String {
     digest
         .iter()
         .fold(String::with_capacity(digest.len() * 2), |mut text, byte| {
-            let _ = write!(text, "{byte:02x}");
+            // Writing to a String cannot fail.
+            let _infallible = write!(text, "{byte:02x}");
             text
         })
 }

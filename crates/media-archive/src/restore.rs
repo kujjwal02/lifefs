@@ -96,14 +96,19 @@ async fn download_and_place(
     // appeared during the download is not ours to replace.
     tokio::fs::hard_link(staged, target)
         .await
-        .map_err(|source| match source.kind() {
-            std::io::ErrorKind::AlreadyExists => ArchiveError::LocalFileDiffers {
-                path: target.to_owned(),
-            },
-            _ => ArchiveError::LocalFile {
-                path: target.to_owned(),
-                source,
-            },
+        .map_err(|source| {
+            // Only an existing target means "differs"; every other kind is an I/O failure,
+            // including kinds std adds later.
+            if source.kind() == std::io::ErrorKind::AlreadyExists {
+                ArchiveError::LocalFileDiffers {
+                    path: target.to_owned(),
+                }
+            } else {
+                ArchiveError::LocalFile {
+                    path: target.to_owned(),
+                    source,
+                }
+            }
         })
 }
 
