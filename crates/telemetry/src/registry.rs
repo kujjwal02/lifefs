@@ -148,6 +148,7 @@ static FIELDS: &[FieldSpec] = &[
     field("note.bytes_written", FieldClass::Bytes, "Bytes a note render wrote, 0 when the note was unchanged"),
     field("note.status", FieldClass::Code, "Whether a written note is complete or partial"),
     field("observation.id", FieldClass::Id, "Outbox and observation id"),
+    field("outbox.pruned_count", FieldClass::Count, "Sent outbox rows a retention sweep deleted"),
     field("permission.preflight_code", FieldClass::Code, "Code the screen recording preflight returned"),
     field("permission.service", FieldClass::Code, "macOS permission a check read, such as microphone"),
     field("permission.state", FieldClass::Code, "State of a macOS permission, such as granted or denied"),

@@ -97,7 +97,6 @@ fn settings_document(record: &SettingsRecord) -> Result<Settings> {
             language: record.transcription.language.clone(),
         },
         drive: DriveSettings {
-            enabled: record.drive.enabled,
             account: record.drive.account.clone(),
             root_folder: record.drive.root_folder.clone(),
         },

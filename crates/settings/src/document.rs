@@ -169,8 +169,7 @@ impl TranscriptionProvider {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields, default)]
 pub struct DriveSettings {
-    pub enabled: bool,
-    /// Written by the Drive sign-in.
+    /// Written by the Drive sign-in. `media.archive_enabled` needs it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub account: Option<String>,
     /// The top folder in My Drive for everything lifefs uploads.
@@ -180,7 +179,6 @@ pub struct DriveSettings {
 impl Default for DriveSettings {
     fn default() -> Self {
         Self {
-            enabled: false,
             account: None,
             // meeting-capture's name, so imported media and new uploads share one folder.
             root_folder: "Meeting capture".to_owned(),

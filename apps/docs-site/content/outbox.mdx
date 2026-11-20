@@ -55,4 +55,9 @@ Every other pair is an `InvalidTransition` error and changes nothing.
   is written during a pause (decision 54).
 - `stop_requested_at(session)` is the first open stop request's time. The host refuses content
   captured at or after it until the extension confirms the stop.
-- Sent and rejected rows stay. The file is a ledger of what left the machine.
+- A sent row stays 48 h, so a producer that restarts can read what it handed over (a huddle
+  resume, the first Meet read). The drainer runs `prune_sent` each hour. Rejected rows stay.
+- A second upload under a stored key with other bytes is not stored. `enqueue` returns the first
+  row's id and logs `outbox.key_taken`.
+- A switch's server sync is one enum with a pure `step`: `owed` moves to `told` when the server
+  stores it, or to `superseded` when a resume came first.

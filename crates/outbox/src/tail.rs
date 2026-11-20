@@ -10,8 +10,9 @@ use lifefs_core::SourceKind;
 /// Where a tail read starts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TailFrom {
-    /// Rows enqueued at or after this time, for the first read after a start.
-    EnqueuedSince(Timestamp),
+    /// Every row of each stream that has a row enqueued at or after this time, for the first
+    /// read after a start: a stream live then is read from its first line, however old.
+    StreamsActiveSince(Timestamp),
     /// Rows enqueued after this row.
     After(OutboxId),
 }
@@ -37,8 +38,8 @@ impl std::fmt::Debug for TailRow {
 }
 
 impl Outbox {
-    /// Up to `max` rows of `source` from `from` on, oldest first. Rows stay after they are sent,
-    /// so a reader sees every line whatever the drainer did with it.
+    /// Up to `max` rows of `source` from `from` on, oldest first. Sent rows stay for `KEPT_SENT`,
+    /// so a reader sees every line of a live stream whatever the drainer did with it.
     ///
     /// # Errors
     ///
@@ -61,10 +62,13 @@ impl Outbox {
             };
             let rows = match from {
                 // The stored text varies in fraction digits, so this bound is good to a second.
-                TailFrom::EnqueuedSince(since) => transaction
+                TailFrom::StreamsActiveSince(since) => transaction
                     .prepare(
                         "SELECT id, stream_key, body FROM outbox
-                         WHERE source = ?1 AND enqueued_at >= ?2 ORDER BY id LIMIT ?3",
+                         WHERE source = ?1 AND stream_key IN (
+                             SELECT stream_key FROM outbox
+                             WHERE source = ?1 AND enqueued_at >= ?2)
+                         ORDER BY id LIMIT ?3",
                     )?
                     .query_map(params![source, since.to_string(), limit], read)?
                     .collect::<Result<Vec<_>, _>>()?,

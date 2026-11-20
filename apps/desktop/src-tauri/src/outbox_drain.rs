@@ -20,6 +20,8 @@ const FIRST_BACKOFF: Duration = Duration::from_secs(1);
 const MAX_BACKOFF: Duration = Duration::from_mins(1);
 /// A paused drainer checks again this often, so a server fixed outside the app resumes it.
 const PAUSE_RECHECK: Duration = Duration::from_mins(1);
+/// Sent rows age out in days, so an hourly sweep keeps the file small.
+const PRUNE_EVERY: Duration = Duration::from_hours(1);
 
 /// Why the drainer stopped sending. Each needs the user, so rows wait `Pending` meanwhile.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
@@ -152,7 +154,12 @@ pub async fn run(
             "could not requeue interrupted outbox rows",
         );
     }
+    let mut pruned_at: Option<std::time::Instant> = None;
     loop {
+        if pruned_at.is_none_or(|at| at.elapsed() >= PRUNE_EVERY) {
+            prune_sent(&outbox).await;
+            pruned_at = Some(std::time::Instant::now());
+        }
         let drain = control.drain();
         let end = drain_batch(&outbox, &server()).await;
         let next = drain.step(end);
@@ -165,6 +172,17 @@ pub async fn run(
             () = tokio::time::sleep(next.wait()) => {}
             () = control.wake.notified() => {}
         }
+    }
+}
+
+async fn prune_sent(outbox: &Arc<Outbox>) {
+    match on_outbox(outbox, |outbox| outbox.prune_sent(Timestamp::now())).await {
+        Some(0) => {}
+        Some(count) => tracing::info!(outbox.pruned_count = count, "pruned old sent outbox rows"),
+        None => log::warn(
+            "outbox.prune_failed",
+            "could not prune old sent outbox rows",
+        ),
     }
 }
 

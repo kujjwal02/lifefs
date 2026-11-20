@@ -69,7 +69,8 @@ The `ArchiveReceipt` is the only proof of a verified archive. `restore_call` dow
 of a receipt, checks its size and SHA-256, then renames it into place. A local file with the
 right content stays. A local file with other content stops the restore.
 
-The setting `media.archive_enabled` gates the archive. It starts off.
+The setting `media.archive_enabled` gates the archive. It starts off, and a settings write that
+turns it on with no `drive.account` is refused.
 
 The archive step gets its Google token from `POST /google/drive/token`, with the device token.
 The server answers with one of three replies. `granted` holds a short-lived `drive.file` access

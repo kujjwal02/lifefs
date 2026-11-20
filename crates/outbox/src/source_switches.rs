@@ -5,8 +5,9 @@
 
 use jiff::{SignedDuration, Timestamp};
 use lifefs_core::SourceKind;
-use rusqlite::params;
+use rusqlite::{OptionalExtension as _, params};
 
+use crate::entry::InvalidTransition;
 use crate::{Outbox, OutboxError};
 
 // The longest a captured line can wait upstream (a tab queue, the worker's unacked store, the
@@ -63,6 +64,42 @@ impl ServerSync {
             "told" => Some(Self::Told),
             "superseded" => Some(Self::Superseded),
             _ => None,
+        }
+    }
+
+    /// The next sync state. Only an owed switch moves; `Told` and `Superseded` are final.
+    ///
+    /// # Errors
+    ///
+    /// Returns `InvalidTransition` for an event the state does not accept.
+    pub(crate) const fn step(self, event: SyncEvent) -> Result<Self, InvalidTransition> {
+        match (self, event) {
+            (Self::Owed, SyncEvent::ServerHeard) => Ok(Self::Told),
+            (Self::Owed, SyncEvent::ResumedFirst) => Ok(Self::Superseded),
+            (Self::Told | Self::Superseded, SyncEvent::ServerHeard | SyncEvent::ResumedFirst) => {
+                Err(InvalidTransition {
+                    state: self.name(),
+                    event: event.name(),
+                })
+            }
+        }
+    }
+}
+
+/// What happens to a switch the server has not heard yet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SyncEvent {
+    /// The server stored the switch.
+    ServerHeard,
+    /// The user resumed the source before the server heard its pause.
+    ResumedFirst,
+}
+
+impl SyncEvent {
+    const fn name(self) -> &'static str {
+        match self {
+            Self::ServerHeard => "server_heard",
+            Self::ResumedFirst => "resumed_first",
         }
     }
 }
@@ -153,11 +190,15 @@ impl Outbox {
                 ],
             )?;
             if switched_to == SwitchedTo::Recording {
-                transaction.execute(
-                    "UPDATE source_switches SET server_sync = 'superseded'
-                     WHERE source = ?1 AND server_sync = 'owed'",
-                    params![name],
-                )?;
+                let owed_ids = transaction
+                    .prepare(
+                        "SELECT id FROM source_switches WHERE source = ?1 AND server_sync = 'owed'",
+                    )?
+                    .query_map(params![name], |row| row.get::<_, i64>(0))?
+                    .collect::<Result<Vec<_>, _>>()?;
+                for id in owed_ids {
+                    step_sync(transaction, id, SyncEvent::ResumedFirst)?;
+                }
             }
             transaction.execute(
                 "DELETE FROM source_switches AS old WHERE old.at_ms < ?1 AND EXISTS (
@@ -174,15 +215,10 @@ impl Outbox {
     ///
     /// # Errors
     ///
-    /// Returns the database error.
+    /// Returns the database error, `CorruptSwitch` for an unknown id or an unreadable state, or
+    /// `InvalidTransition` for a switch that is not owed.
     pub fn mark_switch_told(&self, id: i64) -> Result<(), OutboxError> {
-        self.write(|transaction| {
-            transaction.execute(
-                "UPDATE source_switches SET server_sync = 'told' WHERE id = ?1",
-                params![id],
-            )?;
-            Ok(())
-        })
+        self.write(|transaction| step_sync(transaction, id, SyncEvent::ServerHeard))
     }
 
     /// The kept switch log.
@@ -224,4 +260,30 @@ impl Outbox {
                 .map(SwitchLog)
         })
     }
+}
+
+/// Reads switch `id`'s sync state, steps it and writes the result, inside the caller's
+/// transaction.
+fn step_sync(
+    transaction: &rusqlite::Transaction<'_>,
+    id: i64,
+    event: SyncEvent,
+) -> Result<(), OutboxError> {
+    let corrupt = |field| OutboxError::CorruptSwitch { id, field };
+    let stored: String = transaction
+        .query_row(
+            "SELECT server_sync FROM source_switches WHERE id = ?1",
+            params![id],
+            |row| row.get(0),
+        )
+        .optional()?
+        .ok_or_else(|| corrupt("id"))?;
+    let next = ServerSync::parse(&stored)
+        .ok_or_else(|| corrupt("server_sync"))?
+        .step(event)?;
+    transaction.execute(
+        "UPDATE source_switches SET server_sync = ?2 WHERE id = ?1",
+        params![id, next.name()],
+    )?;
+    Ok(())
 }
