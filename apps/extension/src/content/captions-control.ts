@@ -1,6 +1,8 @@
 // Reads Meet's captions control and the caption region, with no text sent anywhere but codes.
 // Meet refuses captions at times: it disables the button, or says so in the button's own label.
 // A hover tooltip shows only under the pointer, so it is kept for the page snapshot only.
+import type { HealthReading } from "../shared/call-events";
+import type { CaptionSourceState } from "./caption-source";
 import { captionsTextCode, captionsUnavailableText, findIconButton, selectors } from "./selectors";
 
 export type ControlKind = "button" | "menu" | "none";
@@ -79,7 +81,7 @@ export class CaptionsControlReader {
 }
 
 /** Whether Meet's caption box takes up space on screen. */
-export function isCaptionBoxShown(): boolean {
+function isCaptionBoxShown(): boolean {
   const region = document.querySelector(selectors.captionRegion);
   if (!region) return false;
   const box = region.getBoundingClientRect();
@@ -123,4 +125,17 @@ export function describeCaptionRegion(): RegionShape | null {
     return children.length > 0 ? { ...base, hidden_children: children.length } : base;
   };
   return describe(region, 0);
+}
+
+/** The tab's caption health as a `health` line reports it. */
+export function healthReading(source: CaptionSourceState, control: CaptionsControl): HealthReading {
+  return {
+    source: source.source,
+    captionsOn: control.isOn,
+    captionBoxShown: isCaptionBoxShown(),
+    captionsUnavailable: control.isUnavailable,
+    captionFramesFailing: source.frames === "failing",
+    parseFailures: source.parseFailures,
+    detail: source.detail,
+  };
 }

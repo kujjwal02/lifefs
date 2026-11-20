@@ -10,6 +10,7 @@ import {
   heartbeat,
   roster,
   type RosterParticipant,
+  rosterParticipants,
   titled,
 } from "../shared/call-events";
 import type { Reading } from "../shared/page-messages";
@@ -22,7 +23,7 @@ import {
   initialCaptionSource,
 } from "./caption-source";
 import { type CallExit, type ClickTarget, type ExitFact, inCall, stepExit } from "./call-exit";
-import { CaptionsControlReader, isCaptionBoxShown } from "./captions-control";
+import { CaptionsControlReader, healthReading } from "./captions-control";
 import { CaptionsPresser, type HeldTelemetry } from "./captions-press";
 import { DomCaptions, readDomRoster } from "./dom-readers";
 import { captionsTextCode, findIconButton, selectors } from "./selectors";
@@ -155,11 +156,7 @@ export class CallTracker {
 
   onReading(origin: "channel" | "dom", reading: Reading): void {
     if (reading.kind === "roster") {
-      const participants = reading.participants.map((p) => ({
-        device_id: p.deviceId,
-        name: p.name,
-        is_self: p.isSelf,
-      }));
+      const participants = rosterParticipants(reading.participants);
       this.#rosterSource = "channel";
       this.#selfName = participants.find((p) => p.is_self)?.name ?? this.#selfName;
       this.#channelRoster = participants;
@@ -178,7 +175,9 @@ export class CallTracker {
       session.send(captionLine(reading));
       return;
     }
-    if (this.recording !== "capturing") return;
+    // Meet replays a call's chat after a reload, some of it maybe with no sent time, so a chat
+    // this session saw before, sent or held back, is never judged again by when it came.
+    if (!session.noteChat(reading.messageId) || this.recording !== "capturing") return;
     session.send(chatLine(reading));
   }
 
@@ -221,17 +220,7 @@ export class CallTracker {
   reportHealth(): void {
     const session = this.session;
     if (!session) return;
-    const source = this.captionSource;
-    const control = this.controlReader.read();
-    const reading = {
-      source: source.source,
-      captionsOn: control.isOn,
-      captionBoxShown: isCaptionBoxShown(),
-      captionsUnavailable: control.isUnavailable,
-      captionFramesFailing: source.frames === "failing",
-      parseFailures: source.parseFailures,
-      detail: source.detail,
-    };
+    const reading = healthReading(this.captionSource, this.controlReader.read());
     const key = JSON.stringify(reading);
     if (key === this.#lastHealthKey) return;
     this.#lastHealthKey = key;
