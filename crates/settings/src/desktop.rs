@@ -1,6 +1,6 @@
-//! Settings that belong to one Mac, not to the server: the theme, the notifications and the
-//! language of the calls this Mac records. The desktop app writes them to a file in its data
-//! folder. The native messaging host reads the same file to tell the extension popup the theme,
+//! Settings that belong to one Mac, not to the server: the theme, the notifications, the
+//! language of the calls this Mac records and how long their media stays on this Mac. The
+//! desktop app writes them to a file in its data folder. The native messaging host reads the same file to tell the extension popup the theme,
 //! so it works while the server is down. The job host reads it for the call language.
 
 use std::io::Write as _;
@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{CallLanguage, SettingsError};
+use crate::{CallLanguage, MediaRetention, SettingsError};
 
 const FILE_NAME: &str = "settings.json";
 
@@ -44,6 +44,10 @@ pub struct DesktopSettings {
     pub remind_calendar_events: bool,
     /// The language of this Mac's calls. The job host reads it when a call's job starts.
     pub call_language: CallLanguage,
+    /// How long a call's media stays on this Mac (decision 84). The server marks records due
+    /// for purge with the number in the body of `POST /media/purge-due`. The desktop does not
+    /// send it yet.
+    pub media_retention_days: MediaRetention,
 }
 
 impl Default for DesktopSettings {
@@ -53,6 +57,7 @@ impl Default for DesktopSettings {
             notify_note_ready: true,
             remind_calendar_events: false,
             call_language: CallLanguage::English,
+            media_retention_days: MediaRetention::DEFAULT,
         }
     }
 }
