@@ -77,10 +77,10 @@ pub const fn video_step(
 ) -> Result<VideoTrack, VideoTrackError> {
     match (current, event) {
         (S::Off | S::Failed, E::StartSent) => Ok(S::Starting),
-        (S::Off | S::Failed, E::StartFailed) => Ok(S::Failed),
         (S::Starting | S::Recording | S::Stalled, E::FramesFlowing) => Ok(S::Recording),
         (S::Starting | S::Recording | S::Stalled, E::StreamLost) => Ok(S::Stalled),
-        (S::Starting | S::Recording | S::Stalled, E::HelperFailed) => Ok(S::Failed),
+        (S::Off | S::Failed, E::StartFailed)
+        | (S::Starting | S::Recording | S::Stalled, E::HelperFailed) => Ok(S::Failed),
         (S::Off | S::Starting | S::Recording | S::Stalled | S::Failed, E::Stopped) => Ok(S::Off),
         (S::Starting | S::Recording | S::Stalled, E::StartSent | E::StartFailed)
         | (S::Off | S::Failed, E::FramesFlowing | E::StreamLost | E::HelperFailed) => {
@@ -130,18 +130,20 @@ impl VideoRun {
 
     fn apply(&mut self, event: VideoTrackEvent) {
         match video_step(self.track, event) {
-            Ok(next) => {
-                if next != self.track {
-                    tracing::info!(
-                        lifecycle.from = ?self.track,
-                        lifecycle.to = ?next,
-                        "video track moved"
-                    );
-                }
-                self.track = next;
-            }
+            Ok(next) => self.move_to(next),
             Err(error) => tracing::debug!(exception.message = %error, "video event refused"),
         }
+    }
+
+    fn move_to(&mut self, next: VideoTrack) {
+        if next != self.track {
+            tracing::info!(
+                lifecycle.from = ?self.track,
+                lifecycle.to = ?next,
+                "video track moved"
+            );
+        }
+        self.track = next;
     }
 }
 
@@ -183,16 +185,18 @@ impl CallRun {
             VideoTrack::Starting | VideoTrack::Recording | VideoTrack::Stalled => return,
         }
         match self.spawn_video(number, window_hint) {
-            Ok(helper) => {
-                tracing::info!(process.pid = helper.pid(), "video helper spawned");
-                self.video.helper = Some(helper);
-                self.video.apply(VideoTrackEvent::StartSent);
-            }
+            Ok(helper) => self.video_started(helper),
             Err(error) => {
                 tracing::warn!(exception.message = %error, "video helper did not start");
                 self.video.apply(VideoTrackEvent::StartFailed);
             }
         }
+    }
+
+    fn video_started(&mut self, helper: Helper) {
+        tracing::info!(process.pid = helper.pid(), "video helper spawned");
+        self.video.helper = Some(helper);
+        self.video.apply(VideoTrackEvent::StartSent);
     }
 
     fn spawn_video(

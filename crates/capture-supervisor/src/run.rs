@@ -142,7 +142,7 @@ impl CallRun {
                     }
                 }
                 Ok(Input::Video { generation, output }) => {
-                    self.take_video_output(generation, output)
+                    self.take_video_output(generation, output);
                 }
                 Ok(Input::Window(window_hint)) => self.window_seen(window_hint),
                 Err(RecvTimeoutError::Timeout) => {}
