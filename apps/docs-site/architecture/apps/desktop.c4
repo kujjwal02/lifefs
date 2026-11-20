@@ -22,7 +22,7 @@ model {
       }
       main-window = module 'Main window' {
         technology 'React, TanStack Query'
-        description 'The library: Today, Meetings and People, one meeting or one call at a time, and the Ask panel beside the screen. Opened from the tray menu, the popover and lifefs://call links. It loads only the app pages, because the media protocol trusts it by label. Its server calls use the device token.'
+        description 'The library: Today, Meetings and People, one meeting or one call at a time, and the Ask panel beside the screen. Opened from the menu bar menu (Open lifefs, Recent notes), a note notification and lifefs://call links. It loads only the app pages, because the media protocol trusts it by label. Its server calls use the device token.'
         summary 'Library, meeting, call and Ask'
       }
       media-protocol = module 'Media protocol' {

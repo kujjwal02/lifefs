@@ -79,13 +79,15 @@ fn alert(found: Announcement, title: String) -> NoteAlert {
         Announcement::SummaryFailed { meeting_id } => NoteAlert {
             title: "Summary failed".to_owned(),
             body: format!(
-                "{title}: the note has the transcript. Open the inspector (⌥⌘I) to retry it."
+                "{title}: the note has the transcript. Choose Inspector in the lifefs menu to retry it."
             ),
             click_target: meeting_id,
         },
         Announcement::NoteFailed { meeting_id } => NoteAlert {
             title: "Note failed".to_owned(),
-            body: format!("{title}: no note was written. Open the inspector (⌥⌘I) to retry it."),
+            body: format!(
+                "{title}: no note was written. Choose Inspector in the lifefs menu to retry it."
+            ),
             click_target: meeting_id,
         },
     }

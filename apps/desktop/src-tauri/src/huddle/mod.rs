@@ -210,7 +210,7 @@ pub fn start(
     held
 }
 
-/// Loads the channel secret, and while it cannot, waits for the tray's next status poll to try
+/// Loads the channel secret, and while it cannot, waits for the menu's next status poll to try
 /// again. The menu shows the unreadable file, so the user knows capture is off and what to fix.
 async fn load_channel_keys(control: &HuddleControl, data_dir: &std::path::Path) -> ChannelKeys {
     let mut failures: u32 = 0;
@@ -222,7 +222,7 @@ async fn load_channel_keys(control: &HuddleControl, data_dir: &std::path::Path) 
                 }
                 return keys;
             }
-            // The first failure is the fault; the retries on each tray poll only repeat it.
+            // The first failure is the fault; the retries on each menu poll only repeat it.
             Err(error) if failures == 0 => note_key_unreadable(control, data_dir, &error),
             Err(_) => {}
         }

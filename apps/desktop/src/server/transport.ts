@@ -26,7 +26,7 @@ async function connection(): Promise<Connection> {
     case "token_file_exposed":
       throw new ServerFailure(
         "token_file_exposed",
-        `The device token file is readable by other users or owned by another user. Make it yours with mode 600: chmod 600 ${known.path}`,
+        `The device token file is readable by other users or owned by another user. Make it yours with mode 600: chmod 600 ${known.path}, then choose Reconnect to server in the lifefs menu.`,
       );
     case "ready":
       return { baseUrl: known.base_url, token: known.token };

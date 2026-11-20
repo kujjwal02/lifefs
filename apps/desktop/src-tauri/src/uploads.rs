@@ -42,6 +42,11 @@ pub enum UploadsNow {
 
 /// The outbox's state now. `None` when the outbox did not open or could not be read.
 pub async fn status(app: &AppHandle) -> Option<UploadsStatus> {
+    // First, because each call also retries an unreadable huddle secret, even when the outbox
+    // read below fails.
+    let huddle_key = app
+        .try_state::<Arc<HuddleControl>>()
+        .map_or(HuddleKey::Usable, |control| control.key_status());
     let shared = app.try_state::<SharedOutbox>()?;
     let (pending, refused, stuck) = on_outbox(&shared.outbox, |outbox| {
         Ok((
@@ -64,9 +69,6 @@ pub async fn status(app: &AppHandle) -> Option<UploadsStatus> {
         }
         Drain::Draining | Drain::Idle | Drain::BackingOff { .. } => UploadsNow::Flowing,
     };
-    let huddle_key = app
-        .try_state::<Arc<HuddleControl>>()
-        .map_or(HuddleKey::Usable, |control| control.key_status());
     Some(UploadsStatus {
         now,
         rejected_rows: clamp(refused.iter().map(|group| group.rows).sum()),
