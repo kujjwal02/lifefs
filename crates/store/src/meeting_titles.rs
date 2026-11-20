@@ -1,5 +1,6 @@
 //! Titles a meeting gets after capture: a generated one for an untitled call, and the owner's.
 //! A failed title call is tried again later, with a growing wait, up to [`MAX_TITLE_ATTEMPTS`].
+//! The owner's titles are append-only in `meeting_title_edits`; the meeting's title is the newest.
 //! A title stored after the note was rendered queues the render again, so the note shows it.
 
 use lifefs_core::MeetingId;
@@ -109,8 +110,9 @@ impl Store {
         Ok(GeneratedTitleOutcome::Stored)
     }
 
-    /// Stores the owner's title, which no later step replaces, indexes it for search and ends
-    /// the meeting's title retries. The same title again changes nothing.
+    /// Appends the owner's title to the meeting's title edits and derives the meeting's title
+    /// from the newest edit. No later step replaces it. Indexes it for search and ends the
+    /// meeting's title retries. The newest title again changes nothing.
     ///
     /// # Errors
     /// [`crate::Error::Corrupt`] and a refused job transition from the render it queues again,
@@ -129,17 +131,20 @@ impl Store {
         if !is_live {
             return Ok(UserTitleOutcome::NoMeeting);
         }
-        let updated = sqlx::query!(
-            "UPDATE meetings SET title = $2, title_source = 'user'
-             WHERE id = $1 AND (title IS DISTINCT FROM $2 OR title_source <> 'user')",
+        let appended = sqlx::query!(
+            "INSERT INTO meeting_title_edits (meeting_id, title)
+             SELECT $1, $2
+             WHERE (SELECT e.title FROM meeting_title_edits e
+                    WHERE e.meeting_id = $1 ORDER BY e.id DESC LIMIT 1) IS DISTINCT FROM $2",
             meeting.as_uuid(),
             title,
         )
         .execute(&mut *transaction)
         .await?;
-        if updated.rows_affected() > 0 {
+        if appended.rows_affected() > 0 {
+            let derived = derive_user_title(&mut transaction, meeting).await?;
             end_title_retries_in(&mut transaction, meeting).await?;
-            crate::meetings::index_title(&mut transaction, meeting.as_uuid(), title).await?;
+            crate::meetings::index_title(&mut transaction, meeting.as_uuid(), &derived).await?;
             rerender_note_in(&mut transaction, meeting).await?;
         }
         transaction.commit().await?;
@@ -221,6 +226,22 @@ async fn lock_live_meeting(connection: &mut PgConnection, meeting: MeetingId) ->
     .fetch_one(&mut *connection)
     .await?;
     Ok(!is_deleted)
+}
+
+/// Sets the meeting's title from its newest title edit and returns it. The edits are the one
+/// source of an owner title: any code that writes a meeting's title again calls this.
+async fn derive_user_title(connection: &mut PgConnection, meeting: MeetingId) -> Result<String> {
+    let title = sqlx::query_scalar!(
+        "UPDATE meetings m SET title = e.title, title_source = 'user'
+         FROM (SELECT title FROM meeting_title_edits
+               WHERE meeting_id = $1 ORDER BY id DESC LIMIT 1) e
+         WHERE m.id = $1
+         RETURNING e.title",
+        meeting.as_uuid()
+    )
+    .fetch_one(connection)
+    .await?;
+    Ok(title)
 }
 
 async fn end_title_retries_in(connection: &mut PgConnection, meeting: MeetingId) -> Result<()> {

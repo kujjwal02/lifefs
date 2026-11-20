@@ -34,10 +34,12 @@ A meeting can get a title after capture. When the extract step ran and the meeti
 the model names it. A failed title call is counted in `meeting_title_retries`, and the pipeline
 sweep tries it again, up to 3 meetings a sweep, after a wait that starts at 30 minutes and
 doubles up to 8 hours, for at most 5 tries. The title step logs each failure once; the last
-warning says no tries are left. `PATCH /meetings/{meeting_id}` with `{"title": ...}` stores the
-owner's title, 1 to 256 characters, which no later step replaces. Main window and
-`agent_control` tokens may set it. The rendered note's title is the owner's title, else the
-calendar event's, else the call app's, else the generated one.
+warning says no tries are left. `PATCH /meetings/{meeting_id}` with `{"title": ...}` appends the
+owner's title, 1 to 256 characters, to `meeting_title_edits` with its time. The edits are the
+only source of an owner title: the meeting's title is the newest edit's, and older edits stay. No
+later step replaces it. No route reads the history yet. Main window and `agent_control` tokens
+may set it. The rendered note's title is the owner's title, else the calendar event's, else the
+call app's, else the generated one.
 
 A title stored after the note was rendered reaches the note at the next render, which the store
 queues. In the title's transaction, the store steps the render job on the current revision from
@@ -69,9 +71,10 @@ steps tried longest ago first, so a step that fails on every sweep holds back no
   `~/knowledge`). An imported note file is deleted only when its hash is one mc recorded; the
   owner's changed file stays. Then the store erases the transcript, its echo judgements and merged
   audio list, extraction, calendar match, note revisions and corrections, export records, imported
-  note records, search rows, the meeting and call titles, the call's speakers, speaker aliases and
-  voices (decision 67), the imported note's tombstone, job error texts, the chat steps that cite the
-  meeting and an mc-imported meeting's extraction and calendar match, in one transaction.
+  note records, search rows, the owner's title edits, the meeting and call titles, the call's
+  speakers, speaker aliases and voices (decision 67), the imported note's tombstone, job error
+  texts, the chat steps that cite the meeting and an mc-imported meeting's extraction and calendar
+  match, in one transaction.
 - Observations follow the redaction pattern of decision 58. Each row keeps its id, times and
   keys. A Meet or huddle line becomes `{"erased":true}`. A call audio line keeps its shape
   without its words and voice vectors, because every call of one Meet code reads every line of
