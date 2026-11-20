@@ -8,7 +8,6 @@ use super::state::{AudioSegment, CallWindow, VideoFailure, VideoState};
 use super::{VideoTrack, VideoTrackEvent};
 use crate::helper::{Helper, HelperExit, HelperOutput, VIDEO_SUBCOMMAND};
 use crate::helper_slot::{HelperRole, SlotSpawn};
-use crate::restart_backoff::RestartBackoff;
 use crate::run::{CallRun, Input, PAUSE_LIMIT, STOP_LIMIT};
 
 /// A close mid-call blocks the call thread, which must get back to the audio reports.
@@ -46,14 +45,15 @@ impl VideoClose {
 
 /// Proof that the video process got its `stop`, so `close_video` only waits. Only
 /// `ask_video_to_stop` makes one.
+#[must_use = "close_video takes the proof; a dropped one leaves the process to a second stop"]
 pub(crate) struct VideoStopSent(());
 
 impl CallRun {
     /// The audio helper has its `start` for `segment`. Video starts beside it when the call's
-    /// window is known. A new audio segment gives video a fresh restart count.
+    /// window is known. The restart count spans the call: only a steady run resets it, so a
+    /// video process that always fails gives up once, not at every audio segment.
     pub(crate) fn audio_segment_opened(&mut self, segment: u32) {
         self.video.audio_segment = AudioSegment::Open { number: segment };
-        self.video.backoff = RestartBackoff::default();
         self.start_video();
     }
 
@@ -102,6 +102,7 @@ impl CallRun {
         else {
             return;
         };
+        // `Failed` waits for the audio segment to close, which moves video to `Off`.
         match self.video.state {
             VideoState::Off | VideoState::Restarting { .. } => {}
             VideoState::Failed | VideoState::Live { .. } => return,

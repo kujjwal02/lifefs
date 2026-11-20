@@ -76,7 +76,10 @@ pub(crate) const fn segment_step(
             SegmentEvent::Ended(SegmentEnd::Interrupted),
         ) => Some(SegmentState::Interrupted),
         (SegmentState::Open, SegmentEvent::FirstBuffer)
-        | (SegmentState::Closed | SegmentState::Interrupted, _) => None,
+        | (
+            SegmentState::Closed | SegmentState::Interrupted,
+            SegmentEvent::FirstBuffer | SegmentEvent::Ended(_),
+        ) => None,
     }
 }
 

@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 /// A helper whose counters and files both stand still for this long is hung.
-pub(crate) const HANG_LIMIT: Duration = Duration::from_secs(15);
+const HANG_LIMIT: Duration = Duration::from_secs(15);
 
 pub(crate) struct Liveness {
     pub(crate) segment: u32,

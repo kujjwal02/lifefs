@@ -1,5 +1,7 @@
 //! When a failed capture helper restarts, and when the capture gives up. Std only, and the
-//! caller passes the time, so the policy runs the same on any clock.
+//! caller passes the time, so the policy runs the same on any clock. Hand-written: `backon` and
+//! `backoff` run the retries themselves and grow delays by a factor. This table is fixed, resets
+//! after a steady run, and the call thread must keep handling reports between tries.
 
 use std::time::{Duration, Instant};
 

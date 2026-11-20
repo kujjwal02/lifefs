@@ -9,7 +9,7 @@ use super::VideoTrack;
 const START_LIMIT: Duration = Duration::from_secs(30);
 /// A recording process whose frame and fragment counts stand still this long is hung. The
 /// process repeats the last frame of a still window, so its output count moves while it works.
-const HANG_LIMIT: Duration = Duration::from_secs(15);
+const VIDEO_HANG_LIMIT: Duration = Duration::from_secs(15);
 
 /// The heartbeat counters of one video process.
 #[derive(Debug, Clone, Copy)]
@@ -45,7 +45,7 @@ impl VideoLiveness {
         let limit = match track {
             // A rebuild has its own limit in the process, which then reports an error.
             VideoTrack::Starting | VideoTrack::Stalled => START_LIMIT,
-            VideoTrack::Recording => HANG_LIMIT,
+            VideoTrack::Recording => VIDEO_HANG_LIMIT,
             VideoTrack::Off | VideoTrack::Restarting { .. } | VideoTrack::Failed => return false,
         };
         now.duration_since(self.progressed_at) >= limit

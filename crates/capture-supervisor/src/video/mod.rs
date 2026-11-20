@@ -21,8 +21,8 @@ use VideoTrackEvent as E;
 ///
 /// | From | Event | To |
 /// |---|---|---|
-/// | `Off`, `Restarting`, `Failed` | `StartSent` | `Starting` |
-/// | `Off`, `Restarting`, `Failed` | `StartFailed { retry }` | `Restarting` or `Failed` |
+/// | `Off`, `Restarting` | `StartSent` | `Starting` |
+/// | `Off`, `Restarting` | `StartFailed { retry }` | `Restarting` or `Failed` |
 /// | `Starting`, `Recording`, `Stalled` | `FramesFlowing` | `Recording` |
 /// | `Starting`, `Recording`, `Stalled` | `StreamLost` | `Stalled` |
 /// | `Starting`, `Recording`, `Stalled` | `HelperFailed { retry }` | `Restarting` or `Failed` |
@@ -31,7 +31,7 @@ use VideoTrackEvent as E;
 /// `retry` is `After { attempt }` for `Restarting { attempt }` and `GiveUp` for `Failed`. Every
 /// other pair is an error and leaves the state as it was.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum VideoTrack {
+pub(crate) enum VideoTrack {
     /// No video process. The call has no window yet, or its audio is not recording.
     Off,
     /// The process was told to start a segment and has encoded no frame yet.
@@ -43,13 +43,13 @@ pub enum VideoTrack {
     /// The process failed. The next one starts when the delay of `attempt` has passed.
     Restarting { attempt: u8 },
     /// The process failed in a way a restart does not mend, or too often. Video stays off until
-    /// the next audio segment opens.
+    /// the audio segment closes and moves it to `Off`.
     Failed,
 }
 
 /// Whether a failed video process gets another try.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum VideoRetry {
+pub(crate) enum VideoRetry {
     /// Start again after the delay of `attempt`, from 1.
     After { attempt: u8 },
     /// No restart within this audio segment.
@@ -57,7 +57,7 @@ pub enum VideoRetry {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum VideoTrackEvent {
+pub(crate) enum VideoTrackEvent {
     /// The process runs and has its `start` command.
     StartSent,
     /// The process did not spawn or did not take `start`.
@@ -78,7 +78,7 @@ pub enum VideoTrackEvent {
 impl VideoTrack {
     /// The name in logs.
     #[must_use]
-    pub const fn name(self) -> &'static str {
+    pub(crate) const fn name(self) -> &'static str {
         match self {
             Self::Off => "off",
             Self::Starting => "starting",
@@ -93,7 +93,7 @@ impl VideoTrack {
 impl VideoTrackEvent {
     /// The name in logs.
     #[must_use]
-    pub const fn name(self) -> &'static str {
+    pub(crate) const fn name(self) -> &'static str {
         match self {
             Self::StartSent => "start_sent",
             Self::StartFailed { .. } => "start_failed",
@@ -107,9 +107,9 @@ impl VideoTrackEvent {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[error("video in state {state:?} has no rule for event {event:?}")]
-pub struct VideoTrackError {
-    pub state: VideoTrack,
-    pub event: VideoTrackEvent,
+pub(crate) struct VideoTrackError {
+    pub(crate) state: VideoTrack,
+    pub(crate) event: VideoTrackEvent,
 }
 
 const fn after_failure(retry: VideoRetry) -> VideoTrack {
@@ -124,13 +124,13 @@ const fn after_failure(retry: VideoRetry) -> VideoTrack {
 /// # Errors
 ///
 /// Returns `VideoTrackError` when the state has no rule for the event.
-pub const fn video_step(
+pub(crate) const fn video_step(
     current: VideoTrack,
     event: VideoTrackEvent,
 ) -> Result<VideoTrack, VideoTrackError> {
     match (current, event) {
-        (S::Off | S::Restarting { .. } | S::Failed, E::StartSent) => Ok(S::Starting),
-        (S::Off | S::Restarting { .. } | S::Failed, E::StartFailed { retry })
+        (S::Off | S::Restarting { .. }, E::StartSent) => Ok(S::Starting),
+        (S::Off | S::Restarting { .. }, E::StartFailed { retry })
         | (S::Starting | S::Recording | S::Stalled, E::HelperFailed { retry }) => {
             Ok(after_failure(retry))
         }
@@ -140,7 +140,10 @@ pub const fn video_step(
             S::Off | S::Starting | S::Recording | S::Stalled | S::Restarting { .. } | S::Failed,
             E::Stopped,
         ) => Ok(S::Off),
-        (S::Starting | S::Recording | S::Stalled, E::StartSent | E::StartFailed { .. })
+        (
+            S::Starting | S::Recording | S::Stalled | S::Failed,
+            E::StartSent | E::StartFailed { .. },
+        )
         | (
             S::Off | S::Restarting { .. } | S::Failed,
             E::FramesFlowing | E::StreamLost | E::HelperFailed { .. },
