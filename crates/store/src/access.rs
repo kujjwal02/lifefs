@@ -24,7 +24,7 @@ impl TokenGrant {
         if scopes.is_empty() {
             return Err(Error::Invalid {
                 field: "scopes",
-                reason: "empty; valid options: device, admin, agent_read, agent_control",
+                reason: "empty; valid options: device, admin, agent_read, agent_control, main_window",
             });
         }
         if scopes.contains(&TokenScope::Device) != device.is_some() {
@@ -44,11 +44,6 @@ impl TokenGrant {
     #[must_use]
     pub fn device(&self) -> Option<DeviceId> {
         self.device
-    }
-
-    #[must_use]
-    pub fn allows(&self, scope: TokenScope) -> bool {
-        self.scopes.contains(&scope)
     }
 }
 

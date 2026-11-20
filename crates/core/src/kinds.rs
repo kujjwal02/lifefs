@@ -48,6 +48,9 @@ pub enum TokenScope {
     AgentRead,
     /// Read, and start or stop agent runs.
     AgentControl,
+    /// The desktop's main window: the library, people, speakers and Ask, writes included
+    /// (decision 68). It holds no device and uploads nothing.
+    MainWindow,
 }
 
 impl ClosedSet for TokenScope {

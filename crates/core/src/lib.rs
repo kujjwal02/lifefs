@@ -41,8 +41,8 @@ pub use connection::{
     SourceConnectionTransitionRule,
 };
 pub use ids::{
-    CallId, DeviceId, InputRevision, InvalidId, JobId, LeaseToken, MeetingId, ObservationId,
-    TokenId,
+    CallId, ChatId, DeviceId, InputRevision, InvalidId, JobId, LeaseToken, MeetingId,
+    ObservationId, TokenId,
 };
 pub use job::{
     FailureKind, JOB_TRANSITIONS, Job, JobEvent, JobEventKind, JobProgress, JobState,
