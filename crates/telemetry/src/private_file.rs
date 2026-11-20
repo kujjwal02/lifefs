@@ -49,7 +49,7 @@ pub(crate) fn open_append(path: &Path) -> std::io::Result<File> {
 
 /// The path with the home folder written as `~`, as a `PathRedacted` field holds it.
 #[must_use]
-pub fn redacted_path(path: &Path) -> String {
+pub(crate) fn redacted_path(path: &Path) -> String {
     let home = std::env::var_os("HOME").filter(|home| !home.is_empty());
     match home.and_then(|home| path.strip_prefix(home).ok().map(Path::to_path_buf)) {
         Some(rest) if rest.as_os_str().is_empty() => "~".to_owned(),

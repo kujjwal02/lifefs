@@ -18,6 +18,8 @@ const buttonVariants = cva(
         primary: "bg-accent text-on-accent hover:bg-accent/90",
         secondary: "border border-line bg-surface text-ink shadow-control hover:bg-subtle",
         ghost: "text-ink hover:bg-tint-strong",
+        /** A ghost with a resting tint, for actions that sit on the page with no frame. */
+        tinted: "bg-tint text-ink hover:bg-tint-strong",
         quiet: "text-muted hover:bg-tint-strong hover:text-ink",
         danger: "bg-danger text-on-danger hover:bg-danger/90",
       },

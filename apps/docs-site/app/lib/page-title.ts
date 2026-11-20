@@ -5,7 +5,7 @@ import { pageSchema } from "fumadocs-core/source/schema";
 import { z } from "zod";
 
 /** The text of the first level-one heading outside a code fence. */
-export function titleFromFirstHeading(markdown: string): string | undefined {
+function titleFromFirstHeading(markdown: string): string | undefined {
   let isInFence = false;
   for (const line of markdown.split("\n")) {
     if (/^\s*(```|~~~)/.test(line)) {

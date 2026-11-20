@@ -17,7 +17,8 @@ command tree.
 | `lifefs search <words>` | Searches imported observations and meeting titles. `"a phrase"` keeps word order; `road*` matches a prefix. Matches print in `[ ]` |
 | `lifefs debug journey <meeting id or call id>` | Prints a call's meetings, its observations per source, and every job's transitions with IST times |
 | `lifefs debug timeline` | Prints log lines of every service on one clock, in IST |
-| `lifefs tokens issue --scope <s>... --name <n>` | Issues an API token and prints it once. The store keeps only the SHA-256 of its secret. The `device` scope also adds a device with that name |
+| `lifefs tokens issue --scope <s>... --name <n> [--write-to <file>]` | Issues an API token and prints it once. `--write-to` writes it to a new 0600 file in a 0700 folder instead, and refuses a file that exists. The store keeps only the SHA-256 of its secret. The `device` scope also adds a device with that name |
+| `lifefs mcp` | Relays MCP JSON-RPC from stdin to the server's `POST /mcp` and prints each reply on stdout. 30 s per request |
 | `lifefs tokens list` | Lists every token: id, label, scopes, device, creation time in IST, and active or revoked with the IST revoke time. Never the hash |
 | `lifefs tokens revoke <token id>` | Revokes a token, so its next request gets 401. A second revoke keeps the first time. Exits 1 for an unknown id |
 | `lifefs secrets init-key <path>` | Creates the 0600 key file that seals stored secrets. It never overwrites a file |
@@ -42,12 +43,14 @@ command tree.
 
 ## Settings
 
-The CLI reads two environment variables once at start. A value that is not valid stops it with
+The CLI reads these environment variables once at start. A value that is not valid stops it with
 an error that names the variable.
 
 | Variable | Use | Default |
 |---|---|---|
 | `DATABASE_URL` | The Postgres database for `jobs`, `retry`, `search`, `debug journey`, `tokens` and `import mc`. `postgres://` or `postgresql://`. The CLI does not migrate it | Unset. Only those commands need it |
+| `LIFEFS_SERVER_URL` | The server `lifefs mcp` talks to. http only to a loopback host; https to any host | `http://127.0.0.1:7420` |
+| `LIFEFS_TOKEN_FILE` | The owner-only file holding the token for `lifefs mcp`. `LIFEFS_TOKEN` is refused, so the token stays out of the environment | Unset. `mcp` needs it |
 | `LIFEFS_LOG_DIR` | Where every service writes its daily log files | The desktop app's dev log folder, as `just logs` reads it |
 
 ## Logs

@@ -4,11 +4,12 @@
 // Chrome registers listeners only from the worker's first run, so they all register at load.
 import { MEET_ORIGIN, MEET_TABS, POPUP_PORT_NAME, TAB_PORT_NAME } from "../shared/names";
 import { tabToWorkerSchema } from "../shared/tab-messages";
+import { VIDEO_CAPTURE_KEY } from "../tab-video/capture-driver";
 import { createTabVideo } from "../tab-video/tab-video";
 import { DEBUG_MODE_KEY, popupToWorkerSchema } from "../shared/worker-state";
 import { closeIfIdle, onAppMessage } from "./app-messages";
 import { NativeConnection } from "./native-port";
-import type { Session } from "./session-book";
+import { isCapturing, type Session } from "./session-book";
 import { apply, PENDING_END_ALARM } from "./session-runner";
 import { relayTelemetry, tellDebugMode } from "./telemetry-relay";
 import { hasWork, refreshLooks, serially, TabPorts, type WorkerContext } from "./worker-context";
@@ -51,10 +52,13 @@ function connectTab(port: chrome.runtime.Port): void {
     if (!parsed.success) return;
     const message = parsed.data;
     switch (message.type) {
-      // Debug material: sent when the app listens, dropped otherwise.
+      // Debug material: raw page frames can hold content, so they go only for a session that
+      // captures, and only when the app listens.
       case "frame_failed":
       case "page_snapshot":
-        native.send(message);
+        serially(async () => {
+          if (isCapturing(await readBook(), message.session_id)) native.send(message);
+        });
         return;
       // On the chain, so telemetry never overtakes the call_started it belongs to.
       case "telemetry":
@@ -139,8 +143,10 @@ chrome.tabs.onUpdated.addListener((_tabId, change, tab) => {
 });
 
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area !== "session" || !(DEBUG_MODE_KEY in changes)) return;
-  for (const port of tabs.ports()) void tellDebugMode(port);
+  if (area !== "session") return;
+  if (DEBUG_MODE_KEY in changes) for (const port of tabs.ports()) void tellDebugMode(port);
+  // A tab video that waits for a click shows on the toolbar until the click comes.
+  if (VIDEO_CAPTURE_KEY in changes) serially(refreshLooks);
 });
 
 chrome.alarms.onAlarm.addListener((alarm) => {

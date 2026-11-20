@@ -13,10 +13,10 @@ export const SCRIPT_PARTS: readonly (readonly string[])[] = [
   ],
 ];
 
-export const SCRIPT_SENTENCES: readonly string[] = SCRIPT_PARTS.flat();
+const SCRIPT_SENTENCES: readonly string[] = SCRIPT_PARTS.flat();
 
 // Captions drop case and punctuation, so both sides are compared in this form.
-export function normaliseSpeech(text: string): string {
+function normaliseSpeech(text: string): string {
   return text
     .toLowerCase()
     .replace(/[^\p{L}\p{N}\s]/gu, " ")

@@ -96,6 +96,7 @@ struct McTranscription {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, default)]
 struct McDrive {
+    // mc's switch for its own uploads. It is no consent for lifefs, so it is read and dropped.
     enabled: bool,
     account: Option<String>,
     refresh_token: Option<String>,
@@ -106,7 +107,7 @@ impl Default for McDrive {
     fn default() -> Self {
         let drive = DriveSettings::default();
         Self {
-            enabled: drive.enabled,
+            enabled: false,
             account: drive.account,
             refresh_token: None,
             root_folder: drive.root_folder,
@@ -211,7 +212,6 @@ impl McFile {
                 language: self.transcription.language,
             },
             drive: DriveSettings {
-                enabled: self.drive.enabled,
                 account: self.drive.account,
                 root_folder: self.drive.root_folder,
             },

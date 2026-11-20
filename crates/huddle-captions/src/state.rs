@@ -30,6 +30,17 @@ impl HuddleId {
     pub fn external_id(&self, seq: u64) -> String {
         format!("{}:{seq}", self.0)
     }
+
+    /// The seq of an `external_id` that `external_id` wrote for this huddle, or `None` for
+    /// another huddle's id or any other text.
+    #[must_use]
+    pub fn seq_of(&self, external_id: &str) -> Option<u64> {
+        external_id
+            .strip_prefix(self.0.as_str())?
+            .strip_prefix(':')?
+            .parse()
+            .ok()
+    }
 }
 
 /// Where the reader stopped in one huddle. The reader reports a new value after each batch the

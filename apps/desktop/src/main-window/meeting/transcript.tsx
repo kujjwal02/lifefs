@@ -1,12 +1,14 @@
-import { AsyncView, Button, cn } from "@lifefs/ui";
-import { useEffect, useMemo, useRef } from "react";
-import { failureMessage } from "../../server/api";
-import { useTranscript } from "../client/queries";
+import { type AsyncState, AsyncView, cn } from "@lifefs/ui";
+import { type ReactNode, type RefObject, useEffect, useMemo, useRef } from "react";
+import type { WholeTranscript } from "../client/queries";
 import type { TranscriptLine } from "../client/schema";
 import { type Playback, useCurrentLineIndex } from "./playback";
 
 /** After the owner scrolls, the transcript stops following the player for this long. */
 const FOLLOW_PAUSE_MS = 3_000;
+
+/** Keys that scroll a focused list: arrows, page keys, Home, End and Space. */
+const scrollKeys = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]);
 
 const speakerClasses = [
   "text-speaker-1",
@@ -17,18 +19,18 @@ const speakerClasses = [
   "text-speaker-6",
 ] as const;
 
-function speakerLabel(line: TranscriptLine): string {
-  if (line.speaker_name !== null) return line.speaker_name;
-  return line.speaker === null ? "Unknown speaker" : `Speaker ${String(line.speaker + 1)}`;
-}
-
-function speakerClass(line: TranscriptLine): string {
-  if (line.speaker === null) return "text-muted";
-  return speakerClasses[line.speaker % speakerClasses.length] ?? "text-muted";
+/** Each speaker's colour, in the order they first speak, so two labels never share one. */
+function speakerColours(lines: readonly TranscriptLine[]): ReadonlyMap<string, string> {
+  const colours = new Map<string, string>();
+  for (const line of lines) {
+    if (line.speaker === null || colours.has(line.speaker)) continue;
+    colours.set(line.speaker, speakerClasses[colours.size % speakerClasses.length] ?? "text-muted");
+  }
+  return colours;
 }
 
 /** A position as m:ss, or h:mm:ss past an hour. */
-export function clockOf(positionMs: number): string {
+function clockOf(positionMs: number): string {
   const totalSeconds = Math.floor(positionMs / 1000);
   const seconds = String(totalSeconds % 60).padStart(2, "0");
   const minutes = Math.floor(totalSeconds / 60) % 60;
@@ -40,21 +42,22 @@ export function clockOf(positionMs: number): string {
 
 function LineRow({
   line,
-  previous,
+  startsTurn,
+  speakerClass,
   isCurrent,
   onSeek,
 }: {
   readonly line: TranscriptLine;
-  readonly previous: TranscriptLine | undefined;
+  readonly startsTurn: boolean;
+  readonly speakerClass: string;
   readonly isCurrent: boolean;
   readonly onSeek: () => void;
 }) {
-  const startsTurn = previous?.speaker !== line.speaker;
   return (
     <li>
       {startsTurn ? (
-        <p className={cn("mt-3 px-2 text-caption font-semibold", speakerClass(line))}>
-          {speakerLabel(line)}
+        <p className={cn("mt-3 px-2 text-caption font-semibold", speakerClass)}>
+          {line.speaker ?? "Unknown speaker"}
         </p>
       ) : null}
       <button
@@ -76,38 +79,67 @@ function LineRow({
   );
 }
 
+/**
+ * Follows the current line unless the owner scrolled in the last few seconds. Every way a
+ * person scrolls (wheel, touch, keys, a scrollbar drag) counts; the follow's own scroll does not.
+ */
+function useFollow(scroller: RefObject<HTMLDivElement | null>, currentSeq: number | undefined) {
+  const ownScrollAtMs = useRef(0);
+  useEffect(() => {
+    const element = scroller.current;
+    if (element === null) return undefined;
+    const pause = () => {
+      ownScrollAtMs.current = performance.now();
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (scrollKeys.has(event.key)) pause();
+    };
+    // A press on the scrollbar lands on the scroller itself, not on a line inside it.
+    const onPointer = (event: PointerEvent) => {
+      if (event.target === element) pause();
+    };
+    element.addEventListener("wheel", pause, { passive: true });
+    element.addEventListener("touchmove", pause, { passive: true });
+    element.addEventListener("keydown", onKey);
+    element.addEventListener("pointerdown", onPointer);
+    return () => {
+      element.removeEventListener("wheel", pause);
+      element.removeEventListener("touchmove", pause);
+      element.removeEventListener("keydown", onKey);
+      element.removeEventListener("pointerdown", onPointer);
+    };
+  }, [scroller]);
+  useEffect(() => {
+    if (currentSeq === undefined) return;
+    if (performance.now() - ownScrollAtMs.current < FOLLOW_PAUSE_MS) return;
+    const isReduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    scroller.current
+      ?.querySelector(`[data-seq="${String(currentSeq)}"]`)
+      ?.scrollIntoView({ block: "nearest", behavior: isReduced ? "auto" : "smooth" });
+  }, [scroller, currentSeq]);
+}
+
 function Lines({
   lines,
   playback,
+  scroller,
 }: {
   readonly lines: readonly TranscriptLine[];
   readonly playback: Playback;
+  readonly scroller: RefObject<HTMLDivElement | null>;
 }) {
-  const startsMs = useMemo(() => lines.map((line) => line.start_ms), [lines]);
-  const currentIndex = useCurrentLineIndex(playback, startsMs);
-  const list = useRef<HTMLOListElement | null>(null);
-  const lastScrolledAtMs = useRef(0);
-  const currentSeq = lines[currentIndex]?.seq;
-  useEffect(() => {
-    if (currentSeq === undefined) return;
-    if (Date.now() - lastScrolledAtMs.current < FOLLOW_PAUSE_MS) return;
-    list.current
-      ?.querySelector(`[data-seq="${String(currentSeq)}"]`)
-      ?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-  }, [currentSeq]);
+  const currentIndex = useCurrentLineIndex(playback, lines);
+  const colours = useMemo(() => speakerColours(lines), [lines]);
+  useFollow(scroller, lines[currentIndex]?.seq);
   return (
-    <ol
-      ref={list}
-      onWheel={() => {
-        lastScrolledAtMs.current = Date.now();
-      }}
-      className="flex flex-col pb-6"
-    >
+    <ol className="flex flex-col pb-6">
       {lines.map((line, index) => (
         <LineRow
           key={line.seq}
           line={line}
-          previous={lines[index - 1]}
+          // A turn starts where the label changes; labels, not numbers, name the speaker.
+          startsTurn={index === 0 || lines[index - 1]?.speaker !== line.speaker}
+          speakerClass={line.speaker === null ? "text-muted" : (colours.get(line.speaker) ?? "")}
           isCurrent={index === currentIndex}
           onSeek={() => {
             playback.seek(line.start_ms);
@@ -120,50 +152,39 @@ function Lines({
 
 /** The transcript. The current line follows the player; a click on a line seeks the player. */
 export function Transcript({
-  meetingId,
+  transcript,
   playback,
 }: {
-  readonly meetingId: string;
+  readonly transcript: WholeTranscript;
   readonly playback: Playback;
-}) {
-  const transcript = useTranscript(meetingId);
-  const { hasNextPage, isFetchingNextPage, fetchNextPage } = transcript;
-  useEffect(() => {
-    // The synced scroll and a citation's line need the whole transcript, so read every page.
-    if (hasNextPage && !isFetchingNextPage) void fetchNextPage();
-  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
-  const lines = useMemo(
-    () => transcript.data?.pages.flatMap((page) => page.lines) ?? [],
-    [transcript.data],
-  );
-  if (transcript.status === "error") {
-    return (
-      <div className="flex items-center gap-3 py-3">
-        <p role="alert" className="text-danger">
-          {failureMessage(transcript.error)}
-        </p>
-        <Button size="sm" variant="ghost" onClick={() => void transcript.refetch()}>
-          Try again
-        </Button>
-      </div>
-    );
-  }
+}): ReactNode {
+  const scroller = useRef<HTMLDivElement | null>(null);
   return (
-    <AsyncView
-      state={
-        transcript.status === "pending"
-          ? { status: "loading" }
-          : lines.length === 0
-            ? { status: "empty" }
-            : { status: "ready", value: lines }
-      }
-      loadingLabel="Reading the transcript"
-      empty={{
-        title: "No transcript yet",
-        children: "It appears here when the call is transcribed.",
-      }}
-    >
-      {(shown) => <Lines lines={shown} playback={playback} />}
-    </AsyncView>
+    <div ref={scroller} className="h-full overflow-y-auto">
+      <AsyncView
+        state={transcriptState(transcript)}
+        loadingLabel="Reading the transcript"
+        empty={{
+          title: "No transcript yet",
+          children: "It appears here when the call is transcribed.",
+        }}
+      >
+        {(shown) => <Lines lines={shown} playback={playback} scroller={scroller} />}
+      </AsyncView>
+    </div>
   );
+}
+
+function transcriptState(transcript: WholeTranscript): AsyncState<readonly TranscriptLine[]> {
+  switch (transcript.status) {
+    case "loading":
+      return { status: "loading" };
+    case "failed":
+      return { status: "error", message: transcript.message, retry: transcript.retry };
+    case "reading":
+    case "complete":
+      return transcript.lines.length === 0
+        ? { status: "empty" }
+        : { status: "ready", value: transcript.lines };
+  }
 }

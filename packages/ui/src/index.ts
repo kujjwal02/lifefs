@@ -36,8 +36,15 @@ export {
   Tooltip,
   type TooltipProps,
 } from "./overlays";
+export {
+  ListboxOption,
+  type ListboxOptionProps,
+  NavItem,
+  type NavItemProps,
+} from "./nav";
 export { Page, type PageProps, Section, type SectionProps } from "./page";
 export { UiProvider } from "./provider";
+export { Notice, type NoticeProps, RowList, type RowListProps } from "./rows";
 export { Select, type SelectOption, type SelectProps } from "./select";
 export { applyShell, type ShellState, type ThemePreference, type WindowKind } from "./shell";
 export { Badge, type BadgeProps, type BadgeTone, Kbd, Skeleton } from "./status";

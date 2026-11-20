@@ -1,0 +1,65 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  // Agent skills and the oracle's separate workspace hold no lifefs app code.
+  "ignore": [".claude/**", "tools/oracle/**"],
+  "ignoreExportsUsedInFile": false,
+  // Generators write every type of their source, used or not. Unused generated files still fail.
+  "ignoreIssues": {
+    "apps/desktop/src/gen/**": ["exports", "types"],
+    "apps/extension/src/gen/**": ["exports", "types"],
+    "packages/api-client/src/gen/**": ["exports", "types"]
+  },
+  "workspaces": {
+    ".": {
+      "entry": ["scripts/*.ts", "tools/e2e/src/main.ts"],
+      "project": ["scripts/**/*.ts", "tools/e2e/src/**/*.ts"]
+    },
+    "apps/desktop": {
+      "entry": ["src/main.tsx"],
+      "project": ["src/**/*.{ts,tsx}"]
+    },
+    "apps/extension": {
+      // The bundles scripts/build.ts makes, one per manifest.json entry.
+      "entry": [
+        "scripts/build.ts",
+        "src/worker/background.ts",
+        "src/content/content-main.ts",
+        "src/page/page-hook.ts",
+        "src/popup/main.tsx",
+        "src/tab-video/offscreen.ts"
+      ],
+      "project": ["src/**/*.{ts,tsx}", "scripts/**/*.ts"]
+    },
+    "apps/docs-site": {
+      // The React Router plugin loads react-router.config.ts, and app/lib/site-pages.ts reads
+      // the content folder from the working directory at import, so the plugin fails from the
+      // repo root. The entries below are the ones the plugin would add.
+      "react-router": false,
+      "entry": [
+        "react-router.config.ts",
+        "vite.config.ts",
+        "source.config.ts",
+        "app/root.tsx",
+        "app/routes.ts",
+        "app/routes/*.{ts,tsx}",
+        // diagrams-plugin.ts runs this file by path in a child process.
+        "app/architecture/render-diagrams.tsx",
+        "scripts/*.ts"
+      ],
+      "project": ["app/**/*.{ts,tsx}", "scripts/**/*.ts", "*.ts"],
+      "ignoreDependencies": [
+        // React Router's default entry.server imports it; the plugin is off (above).
+        "isbot",
+        // Imported from app/app.css with @import; knip reads no CSS.
+        "@fontsource-variable/newsreader"
+      ]
+    },
+    "packages/*": {
+      "project": ["src/**/*.{ts,tsx}"]
+    },
+    "tools/live/chrome": {
+      "entry": ["drive.ts"],
+      "project": ["*.ts"]
+    }
+  }
+}

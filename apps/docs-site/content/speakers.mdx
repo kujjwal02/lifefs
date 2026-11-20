@@ -66,7 +66,14 @@ the check writes nothing. A suggestion is never a confirmation and never saves a
 | `POST /meetings/{id}/speakers/merge` | Joins two speakers of one meeting |
 | `DELETE /people/{id}/voice` | Deletes the saved voice of a person |
 
-Every route needs the Admin scope.
+`GET /people` and `GET /meetings/{id}/speakers` accept the device scope, for the main window.
+Every other route needs the Admin scope.
+
+`DELETE /people/{id}/voice` deletes the person's `voiceprints` and `voice_enrollments` rows. It
+also erases the voice vectors of the person's speakers from the stored `Diarization` lines
+(decision 58). `redact_voice_vectors` in `lifefs-store` is the one function that changes a stored
+observation. It keeps the line, its speaker turns and the speaker names. It records each erased
+vector in `observation_voice_redactions` with a UTC time and no content.
 
 A voice vector reaches the `voiceprints` table through one path only: the owner assigns a
 speaker with remember voice.
@@ -85,3 +92,8 @@ No vector, name or transcript text reaches a log.
 - When the speaker models are not installed, the job ends as failed after it writes the
   transcript and `call.mp4`.
 - `diarization.json` in the call folder holds voice vectors on the Mac disk.
+- A forget erases the vectors from the live tables only. Backup dumps taken before it still
+  hold them, and nothing deletes those dumps.
+- The redaction is an `UPDATE`, so Postgres keeps the old row versions as dead tuples until
+  autovacuum clears them. The WAL holds the old values until its segments are recycled.
+- A forget leaves the Mac's outbox row with the vectors.

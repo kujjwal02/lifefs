@@ -1,6 +1,24 @@
 // The synthetic meetings, people and transcript of `?scenario=populated`. Every name is an
 // example.
-import type { CallMedia, MeetingDetail, MeetingSpeaker, Person, TranscriptLine } from "./schema";
+import type {
+  CallMedia,
+  LocalFiles,
+  MeetingDetail,
+  Note,
+  MeetingSpeaker,
+  Person,
+  TranscriptLine,
+} from "./schema";
+
+/** Mock ids are UUIDs, as the server's are, so citation marks parse the same. */
+export const mockMeetingIds = {
+  weeklySync: "5f0c7a52-3b1e-4c8e-9a41-0d6f2b7c9e11",
+  vendorRenewal: "8a2d4e61-7c3f-4b5a-8e92-1f4c6d8b0a22",
+  oneOnOne: "c3e5f7a9-1b2d-4e6f-8a0c-2e4f6a8c0b33",
+  designReview: "0e2a4c6e-8f1b-4d3f-9b5d-3a5c7e9f1c44",
+  hiringDebrief: "7b9d1f3a-5c7e-4a9b-8d1f-4b6d8f0a2d55",
+  standup: "e4f6a8c0-2d4f-4b6a-9c8e-5c7e9a1b3e66",
+} as const;
 
 function minutesAgo(minutes: number): string {
   return new Date(Date.now() - minutes * 60_000).toISOString();
@@ -10,12 +28,12 @@ const DAY_MINUTES = 24 * 60;
 
 function meeting(
   id: string,
-  title: string,
+  title: string | null,
   startedMinutesAgo: number,
   lengthMinutes: number,
   attendees: string[],
   media: MeetingDetail["media"],
-): MeetingDetail {
+): MockMeeting {
   return {
     id,
     title,
@@ -24,36 +42,34 @@ function meeting(
     attendees,
     media,
     call_id: media === "none" ? null : `call-${id}`,
-    call_folder: media === "none" ? null : `2026-11-19-${id}`,
+    call_folder: media === "none" ? null : `2026-11-19-1030-${id.slice(0, 8)}`,
     note: {
       revision: 3,
-      markdown: `# ${title}\n\n## Summary\n\nThe group agreed the release date and split the open work.\n\n## Actions\n\n- Priya sends the revised plan by Friday.\n- Arjun checks the vendor quote.\n`,
+      markdown: `# ${title ?? "Design review"}\n\n## Summary\n\nThe group agreed the release date and split the open work.\n\n## Actions\n\n- Priya sends the revised plan by Friday.\n- Arjun checks the vendor quote.\n`,
     },
   };
 }
 
-export function mockMeetings(): MeetingDetail[] {
+/** A meeting with its note: the server keeps them apart, the mock world keeps them together. */
+export type MockMeeting = MeetingDetail & { readonly note: Note | null };
+
+export function mockMeetings(): MockMeeting[] {
+  const ids = mockMeetingIds;
+  const [priya, arjun, meera, kabir] = ["Priya", "Arjun", "Meera", "Kabir"];
   return [
-    meeting("weekly-sync", "Weekly sync", 90, 42, ["Priya", "Arjun", "Meera"], "finalized"),
-    meeting("vendor-renewal", "Vendor call · renewal", 200, 25, ["Arjun"], "finalizing"),
-    meeting("one-on-one", "1:1 Priya", DAY_MINUTES + 60, 30, ["Priya"], "archived"),
+    meeting(ids.weeklySync, "Weekly sync", 90, 42, [priya, arjun, meera], "finalized"),
+    meeting(ids.vendorRenewal, "Vendor call · renewal", 200, 25, [arjun], "finalizing"),
+    meeting(ids.oneOnOne, "1:1 Priya", DAY_MINUTES + 60, 30, [priya], "archived"),
+    meeting(ids.designReview, null, 2 * DAY_MINUTES + 120, 55, [meera, kabir], "finalized"),
     meeting(
-      "design-review",
-      "Design review",
-      2 * DAY_MINUTES + 120,
-      55,
-      ["Meera", "Kabir"],
-      "finalized",
-    ),
-    meeting(
-      "hiring-debrief",
+      ids.hiringDebrief,
       "Hiring loop debrief",
       3 * DAY_MINUTES,
       35,
-      ["Kabir", "Priya"],
+      [kabir, priya],
       "purged",
     ),
-    meeting("standup", "Standup", 9 * DAY_MINUTES, 9, [], "none"),
+    meeting(ids.standup, "Standup", 9 * DAY_MINUTES, 9, [], "none"),
   ];
 }
 
@@ -73,16 +89,14 @@ export function mockSpeakers(): MeetingSpeaker[] {
       identity: "confirmed",
       person_id: "person-priya",
       name: "Priya",
-      spoken_ms: 612_000,
     },
     {
       speaker: 1,
       identity: "suggested",
       person_id: "person-arjun",
       name: "Arjun",
-      spoken_ms: 431_000,
     },
-    { speaker: 2, identity: "unassigned", person_id: null, name: null, spoken_ms: 96_000 },
+    { speaker: 2, identity: "unassigned", person_id: null, name: null },
   ];
 }
 
@@ -95,34 +109,46 @@ const SPOKEN = [
   "Two tables, and the backfill needs a dry run.",
 ];
 
-/** 120 lines, one each 6 s, so paging and the synced scroll both show. */
+const LABELS = ["Priya", "Arjun", "Speaker 3"];
+
+/** 120 lines, one each 6 s with a 1 s gap, so paging, silence and the synced scroll all show. */
 export function mockTranscript(): TranscriptLine[] {
-  const speakers = mockSpeakers();
-  return Array.from({ length: 120 }, (_unused, seq): TranscriptLine => {
-    const speaker = speakers[seq % speakers.length];
-    return {
+  return Array.from(
+    { length: 120 },
+    (_unused, seq): TranscriptLine => ({
       seq,
-      speaker: speaker?.speaker ?? null,
-      speaker_name: speaker?.name ?? null,
+      speaker: LABELS[Math.floor(seq / 2) % LABELS.length] ?? null,
       start_ms: seq * 6_000,
+      end_ms: seq * 6_000 + 5_000,
       text: SPOKEN[seq % SPOKEN.length] ?? "",
-    };
-  });
+    }),
+  );
+}
+
+/** Where the files are for each state: one archived record is marked for purge, one is gone. */
+function mockLocalFiles(state: CallMedia["state"]): LocalFiles {
+  switch (state) {
+    case "stems":
+    case "finalizing":
+    case "finalized":
+    case "finalize_failed":
+      return { local_files: "on_disk" };
+    case "archived":
+      return { local_files: "delete_due", marked_at: minutesAgo(30) };
+    case "purged":
+      return { local_files: "deleted", deleted_at: minutesAgo(DAY_MINUTES) };
+  }
 }
 
 export function mockCallMedia(state: CallMedia["state"]): CallMedia {
   return {
     state,
-    manifest:
-      state === "finalized"
-        ? {
-            files: [
-              { role: "call_video", relative_path: "call.mp4", bytes: 48_000_000, sha256: "" },
-              { role: "mixed_audio", relative_path: "call.m4a", bytes: 6_000_000, sha256: "" },
-            ],
-            duration_ms: 720_000,
-            video: "window",
-          }
-        : null,
+    local_files: mockLocalFiles(state),
+    manifest: {
+      files: [
+        { role: "call_video", relative_path: "call.mp4" },
+        { role: "mixed_audio", relative_path: "call.m4a" },
+      ],
+    },
   };
 }

@@ -15,6 +15,7 @@ export type WorkerToOffscreen =
       readonly type: "start";
       readonly stream_id: string;
       readonly session_id: string;
+      readonly meeting_code: string;
       readonly capture_id: string;
     }
   | { readonly target: "offscreen"; readonly type: "stop"; readonly reason: StopReason }
@@ -26,6 +27,7 @@ export const workerToOffscreenSchema = z.discriminatedUnion("type", [
     type: z.literal("start"),
     stream_id: z.string(),
     session_id: z.string(),
+    meeting_code: z.string(),
     capture_id: z.string(),
   }),
   z.object({
@@ -50,6 +52,7 @@ export type StatusReply = z.infer<typeof statusReplySchema>;
 
 const fragmentSchema = z.object({
   session_id: z.string(),
+  meeting_code: z.string(),
   capture_id: z.string(),
   part: z.number(),
   codec: z.enum(["hevc", "h264"]),
@@ -66,7 +69,10 @@ const fragmentSchema = z.object({
   playback_base_latency_ms: z.number().nullable(),
   bytes_base64: z.string(),
 });
-/** A fragment as the offscreen document sends it. The worker adds the meeting code. */
+/**
+ * A fragment as the offscreen document sends it, with the meeting code its start named, so the
+ * worker forwards it at once and never behind the state that ends its capture.
+ */
 export type OffscreenFragment = z.infer<typeof fragmentSchema>;
 
 export const offscreenToWorkerSchema = z.discriminatedUnion("type", [

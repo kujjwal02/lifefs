@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "lifefs",
-    "description": "The lifefs server API. Every route needs `Authorization: Bearer lfs_<token>`. A route lists the token scopes it accepts; `admin` opens every route and `agent_control` includes `agent_read`.",
+    "description": "The lifefs server API. Every route needs `Authorization: Bearer lfs_<token>`. A route lists the token scopes it accepts; `admin` opens every route, `agent_control` includes `agent_read`, and `main_window` opens the routes the desktop's main window calls.",
     "license": {
       "name": "MIT",
       "identifier": "MIT"
@@ -808,9 +808,54 @@
       }
     },
     "/chats": {
+      "get": {
+        "tags": ["ask"],
+        "summary": "The calling token's chats, newest first, at most 200. An admin token sees every chat.",
+        "operationId": "list_chats",
+        "responses": {
+          "200": {
+            "description": "The chats",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ChatSummaryView"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token has no device or main_window scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
       "post": {
         "tags": ["ask"],
-        "summary": "Creates an empty chat.",
+        "summary": "Creates an empty chat that the calling token owns.",
         "operationId": "create_chat",
         "responses": {
           "201": {
@@ -834,7 +879,158 @@
             }
           },
           "403": {
-            "description": "The token's scopes do not open this route",
+            "description": "The token has no device or main_window scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/chats/{chat_id}": {
+      "get": {
+        "tags": ["ask"],
+        "summary": "One chat's turn state and steps in order.",
+        "operationId": "chat_history",
+        "parameters": [
+          {
+            "name": "chat_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The chat's history",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatHistoryView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token has no device or main_window scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No chat of this token has this id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "chat_id is not a UUID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": ["ask"],
+        "summary": "Deletes a chat and its steps. A chat whose turn runs or is stopping is kept.",
+        "operationId": "delete_chat",
+        "parameters": [
+          {
+            "name": "chat_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The chat is deleted"
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token has no device or main_window scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No chat of this token has this id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The chat's turn runs; stop it first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "chat_id is not a UUID",
             "content": {
               "application/json": {
                 "schema": {
@@ -854,7 +1050,7 @@
     "/chats/{chat_id}/turns": {
       "post": {
         "tags": ["ask"],
-        "summary": "Asks a question. The reply is an SSE stream of `delta`, `tool_start`, `tool_end`,\n`message_end` and `error` events; each event's data is an `AskEvent` as JSON.",
+        "summary": "Asks a question. The reply is an SSE stream of `delta`, `tool_start`, `tool_end`,\n`message_end` and `error` events; each event's data is an `AskEvent` as JSON. Closing the\nstream stops the turn.",
         "operationId": "start_turn",
         "parameters": [
           {
@@ -899,7 +1095,7 @@
             }
           },
           "403": {
-            "description": "The token's scopes do not open this route",
+            "description": "The token has no device or main_window scope",
             "content": {
               "application/json": {
                 "schema": {
@@ -909,7 +1105,7 @@
             }
           },
           "404": {
-            "description": "No chat has this id",
+            "description": "No chat of this token has this id",
             "content": {
               "application/json": {
                 "schema": {
@@ -930,6 +1126,16 @@
           },
           "422": {
             "description": "chat_id or the question is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Two turns already run; ask again later",
             "content": {
               "application/json": {
                 "schema": {
@@ -984,7 +1190,7 @@
             }
           },
           "403": {
-            "description": "The token's scopes do not open this route",
+            "description": "The token has no device or main_window scope",
             "content": {
               "application/json": {
                 "schema": {
@@ -994,7 +1200,7 @@
             }
           },
           "404": {
-            "description": "No chat has this id",
+            "description": "No chat of this token has this id",
             "content": {
               "application/json": {
                 "schema": {
@@ -1544,7 +1750,7 @@
     "/mcp": {
       "post": {
         "tags": ["mcp"],
-        "summary": "The MCP endpoint for agents. One JSON-RPC message per request; a notification gets 202.\n`tools/list` shows only the tools the token's scopes open, and `tools/call` refuses the\nothers with error -32001.",
+        "summary": "The MCP endpoint for agents. One JSON-RPC message per request; a notification gets 202.\nAny agent token opens the route: `agent_read` opens the read tools, `agent_control` adds\n`edit_note`, and `stop_recording` needs `admin` (decision 56). `tools/list` shows only the tools\nthe token's scopes open, and `tools/call` refuses the others with error -32001. A body that is\nnot JSON gets -32700; JSON that is not one request, such as a batch, gets -32600.",
         "operationId": "mcp",
         "requestBody": {
           "description": "One JSON-RPC 2.0 message",
@@ -1565,7 +1771,10 @@
             }
           },
           "202": {
-            "description": "A notification was accepted"
+            "description": "A notification or a response was accepted"
+          },
+          "400": {
+            "description": "The MCP-Protocol-Version header names a version this server does not speak"
           },
           "401": {
             "description": "No token, or an unknown one",
@@ -1578,7 +1787,7 @@
             }
           },
           "403": {
-            "description": "The token's scopes do not open this route",
+            "description": "The token has no agent scope",
             "content": {
               "application/json": {
                 "schema": {
@@ -4074,6 +4283,7 @@
           },
           {
             "type": "object",
+            "description": "`tool` is a tool name from `tools/list`, or `unknown` for a name the model made up.",
             "required": ["tool", "type"],
             "properties": {
               "tool": {
@@ -4741,6 +4951,156 @@
           }
         }
       },
+      "ChatHistoryView": {
+        "type": "object",
+        "required": ["id", "turn", "steps"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChatStepView"
+            },
+            "description": "In order. A step that copied text from a deleted meeting is left out."
+          },
+          "turn": {
+            "type": "string"
+          }
+        }
+      },
+      "ChatStepView": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": ["seq", "text", "kind"],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["question"]
+              },
+              "seq": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "text": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["seq", "tool", "kind"],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["tool_call"]
+              },
+              "seq": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "tool": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["seq", "tool", "outcome", "truncated", "kind"],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["tool_result"]
+              },
+              "outcome": {
+                "$ref": "#/components/schemas/ToolOutcome"
+              },
+              "seq": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "tool": {
+                "type": "string"
+              },
+              "truncated": {
+                "type": "boolean",
+                "description": "The result was cut to the stored size cap."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["seq", "text", "citations", "kind"],
+            "properties": {
+              "citations": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Citation"
+                }
+              },
+              "kind": {
+                "type": "string",
+                "enum": ["answer"]
+              },
+              "seq": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "text": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["seq", "code", "kind"],
+            "properties": {
+              "code": {
+                "type": "string",
+                "description": "The `AskEvent::Error` code the turn ended with."
+              },
+              "kind": {
+                "type": "string",
+                "enum": ["failure"]
+              },
+              "seq": {
+                "type": "integer",
+                "format": "int64"
+              }
+            }
+          }
+        ],
+        "description": "One stored step. Tool steps carry the tool name and outcome only, not the data they read."
+      },
+      "ChatSummaryView": {
+        "type": "object",
+        "required": ["id", "turn", "title", "created_at", "updated_at"],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string",
+            "description": "The chat's first question, up to 120 characters. Empty before the first question."
+          },
+          "turn": {
+            "type": "string",
+            "description": "`idle`, `running`, `cancelling` or `failed`."
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "ChatView": {
         "type": "object",
         "required": ["id"],
@@ -5065,6 +5425,7 @@
           "unavailable",
           "timeout",
           "cancelled",
+          "busy",
           "internal"
         ]
       },

@@ -41,8 +41,8 @@ pub use connection::{
     SourceConnectionTransitionRule,
 };
 pub use ids::{
-    CallId, DeviceId, InputRevision, InvalidId, JobId, LeaseToken, MeetingId, ObservationId,
-    TokenId,
+    CallId, ChatId, DeviceId, InputRevision, InvalidId, JobId, LeaseToken, MeetingId,
+    ObservationId, TokenId,
 };
 pub use job::{
     FailureKind, JOB_TRANSITIONS, Job, JobEvent, JobEventKind, JobProgress, JobState,
@@ -52,9 +52,7 @@ pub use job::{
     RunProgress, SWEEP_INTERVAL, StepFailure, TRANSIENT_SCHEDULE, WaitKind, step,
 };
 pub use kinds::{InvalidPipelineVersion, JobKind, PipelineVersion, SourceKind, TokenScope};
-pub use media_link::{
-    MediaLink, MediaLinkError, MediaLinkScheme, MediaTarget, VIDEO_FILE_NAME, stem_file_name,
-};
+pub use media_link::{MediaLink, MediaLinkError, MediaTarget};
 pub use speaker::{Separation, SpeakerIdentity, SpeakerTurn, VOICE_EMBEDDING_DIMS, VoiceEmbedding};
 pub use transcript::{
     Attendee, ChatMessage, HuddleHealth, Platform, Segment, SlackHuddle, SpeakerNaming, Transcript,

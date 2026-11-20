@@ -29,10 +29,18 @@ impl Node {
     }
 }
 
-/// Every node of `root`, breadth first. `None` when Slack is too busy to answer, or the tree is
-/// not built yet. The caption list's rows are not walked: they grow without limit, and the list
-/// is read on its own.
-pub(super) fn walk(root: &Element, profiles: &[Rc<LayoutProfile>]) -> Option<Vec<Node>> {
+/// What a walk of a window gave.
+pub(super) enum Walk {
+    Read(Vec<Node>),
+    /// Slack did not answer in time. A huddle's health counts this as a busy read.
+    Busy,
+    /// The window's tree is not built yet.
+    Unbuilt,
+}
+
+/// Every node of `root`, breadth first. The caption list's rows are not walked: they grow
+/// without limit, and the list is read on its own.
+pub(super) fn walk(root: &Element, profiles: &[Rc<LayoutProfile>]) -> Walk {
     let is_caption_list = |node: &Node| {
         profiles.iter().any(|profile| {
             node.role.as_deref() == Some(profile.transcript_list.role.as_str())
@@ -63,13 +71,17 @@ pub(super) fn walk(root: &Element, profiles: &[Rc<LayoutProfile>]) -> Option<Vec
                             .map(|child| (child, Some(index), depth + 1)),
                     );
                 }
-                Err(failure) if failure.is_busy() => return None,
+                Err(failure) if failure.is_busy() => return Walk::Busy,
                 Err(_) => {}
             }
         }
         nodes.push(node);
     }
-    (nodes.len() > 1).then_some(nodes)
+    if nodes.len() > 1 {
+        Walk::Read(nodes)
+    } else {
+        Walk::Unbuilt
+    }
 }
 
 pub(super) fn is_child_window(window: &Element, profiles: &[Rc<LayoutProfile>]) -> bool {

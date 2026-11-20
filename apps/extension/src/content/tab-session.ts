@@ -6,8 +6,12 @@
 // tab's sessionStorage keeps across a reload.
 import { z } from "zod";
 import { type CallEvent, callEnded, callStarted, type CallEndReason } from "../shared/call-events";
+import { meetingCodeOfPath } from "../shared/meeting-code";
 import { RESUME_WINDOW_MS, TAB_SESSION_KEY } from "../shared/names";
 import type { WorkerPort } from "./worker-port";
+
+// Chat ids a session keeps, oldest dropped first. A call has far fewer messages.
+const MAX_CHAT_IDS = 1000;
 
 const storedSessionSchema = z.object({
   session_id: z.string(),
@@ -18,17 +22,10 @@ const storedSessionSchema = z.object({
   last_seen_ms: z.number(),
   caption_lines: z.number(),
   chat_lines: z.number(),
+  // A session stored before chat ids were kept has seen none.
+  chat_ids: z.array(z.string()).default([]),
 });
 export type StoredSession = z.infer<typeof storedSessionSchema>;
-
-// Meet serves calls at /<code> and at /meet/<code>.
-const MEETING_CODE_PATTERN = /^(?:\/meet)?\/([a-z]{3}-[a-z]{4}-[a-z]{3})(?:\/|$)/;
-
-export function meetingCode(): string {
-  const match = MEETING_CODE_PATTERN.exec(location.pathname);
-  if (match?.[1]) return match[1];
-  return location.pathname.replace(/^\/+|\/+$/g, "") || "unknown";
-}
 
 export function meetingTitle(code: string): string {
   const fromAttribute = document
@@ -74,7 +71,6 @@ export class TabSession {
   readonly isResumed: boolean;
   readonly #port: WorkerPort;
   readonly #captionKeys = new Set<string>();
-  readonly #chatIds = new Set<string>();
   people = 0;
 
   private constructor(session: StoredSession, port: WorkerPort, isResumed: boolean) {
@@ -86,7 +82,7 @@ export class TabSession {
 
   /** Resumes the stored session of this meeting, or starts a new one with a call_started. */
   static begin(port: WorkerPort, nowMs: number): TabSession {
-    const code = meetingCode();
+    const code = meetingCodeOfPath(location.pathname);
     const stored = readStored();
     if (stored?.meeting_code === code && nowMs - stored.last_seen_ms < RESUME_WINDOW_MS) {
       // The kept outbox goes out again with its numbers, so the next event follows the highest.
@@ -106,6 +102,7 @@ export class TabSession {
       last_seen_ms: nowMs,
       caption_lines: 0,
       chat_lines: 0,
+      chat_ids: [],
     };
     const started = new TabSession(session, port, false);
     started.send(callStarted(nowMs, code, title));
@@ -127,6 +124,18 @@ export class TabSession {
     } catch {
       // Storage off for the site: a reload then starts a new session.
     }
+  }
+
+  /**
+   * Notes a chat message this session reads. Returns whether it is new: Meet replays the chat
+   * after a reload, and the ids live in sessionStorage so the replay is known.
+   */
+  noteChat(messageId: string): boolean {
+    const ids = this.#session.chat_ids;
+    if (ids.includes(messageId)) return false;
+    this.#session.chat_ids = [...ids, messageId].slice(-MAX_CHAT_IDS);
+    this.store(Date.now());
+    return true;
   }
 
   send(event: CallEvent): void {
@@ -158,8 +167,7 @@ export class TabSession {
         return;
       }
       case "chat":
-        if (this.#chatIds.has(event.message_id)) return;
-        this.#chatIds.add(event.message_id);
+        // `noteChat` lets each message through once.
         this.#session.chat_lines += 1;
         return;
       case "roster":

@@ -24,7 +24,12 @@ call folder, with the manifest `video.json`. Each frame carries its mach host ti
 stems do.
 
 The video of a Meet call comes from the tab capture of the extension. `TabVideoWriter` writes
-those fragments into the same folder layout.
+those fragments into the same folder layout. The native host takes the newest call folder for
+the meeting code that started at or after the call's `call_started`, less 1 min. Until that folder
+exists it holds up to 30 fragments per session, oldest dropped first, and writes them in order
+when the folder shows. A capture that ends first drops what it held. The host logs the first lost
+fragment of a session once. Each fragment names its meeting code, so the worker forwards it at
+once, ahead of the state that ends its capture.
 
 Video follows the audio. The supervisor runs one `lifefs-capture video` process beside the audio
 helper. It starts the process when an audio segment is open and the huddle reader has named the
@@ -89,7 +94,16 @@ content stops the restore.
 call's Drive folder, which must sit directly in the archive root folder, and then the local call
 folder by its name under the calls folder. A copy that is gone already counts as erased.
 
-The setting `media.archive_enabled` gates the archive. It starts off.
+The setting `media.archive_enabled` gates the archive. It starts off, and a settings write that
+turns it on with no `drive.account` is refused.
+
+The archive step gets its Google token from `POST /google/drive/token`, with the device token.
+The server answers with one of three replies. `granted` holds a short-lived `drive.file` access
+token and the Drive root folder. `archive_off` means the archive setting is off. `needs_consent`
+holds the reason. The refresh token and the client secret
+stay on the server. The route stores nothing, logs nothing and sends `Cache-Control: no-store`.
+It answers 409 when the OAuth client is not set and 503 when Google cannot be reached. The step
+skips the call on `archive_off` and fails with `DriveNeedsConsent` on `needs_consent`.
 
 ## Purge
 
@@ -117,3 +131,7 @@ went (decision 60).
 - A failed finalize stays in the job queue row and `finalize.json`. The server record does not
   show it.
 - The database backup crate is not in the workspace.
+- A native host started after the call's `call_started` (a worker restart) does not know the
+  call's start, and takes the newest folder for the code. Its folder exists by then.
+- Tab video for a Meet lookup path (`/lookup/...`) is not recorded: the path is no call key, so
+  the desktop records no audio folder for it either.

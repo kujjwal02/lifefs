@@ -2,12 +2,14 @@
 //! and authorizes the bearer token against [`ApiRoute::permits`]. Handlers read the [`Caller`]
 //! it leaves in the request extensions.
 
+use std::collections::BTreeSet;
+
 use axum::Extension;
 use axum::extract::{Request, State};
 use axum::http::HeaderMap;
 use axum::middleware::Next;
 use axum::response::{IntoResponse as _, Response};
-use lifefs_core::{DeviceId, TokenId};
+use lifefs_core::{DeviceId, TokenId, TokenScope};
 use telemetry::trace::TraceId;
 use tracing::Instrument as _;
 
@@ -17,11 +19,20 @@ use crate::app::AppState;
 use crate::bearer::presented_hash;
 use crate::store_port::StoreError;
 
-/// Who called: the token that opened the route.
-#[derive(Debug, Clone, Copy)]
+/// Who called: the token that opened the route, read once per request.
+#[derive(Debug, Clone)]
 pub struct Caller {
     pub token: TokenId,
     pub device: Option<DeviceId>,
+    /// The token's scopes, for the checks inside one route: an MCP tool, a chat's owner.
+    pub scopes: BTreeSet<TokenScope>,
+}
+
+impl Caller {
+    #[must_use]
+    pub fn is_admin(&self) -> bool {
+        self.scopes.contains(&TokenScope::Admin)
+    }
 }
 
 const TRACEPARENT: &str = "traceparent";
@@ -79,6 +90,7 @@ async fn authorize(
     Ok(Caller {
         token: token.id,
         device: token.device,
+        scopes: token.scopes,
     })
 }
 

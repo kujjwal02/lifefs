@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-permission-rows"
+description = "Enables the permission_rows command without any pre-configured scope."
+commands.allow = ["permission_rows"]
+
+[[permission]]
+identifier = "deny-permission-rows"
+description = "Denies the permission_rows command without any pre-configured scope."
+commands.deny = ["permission_rows"]

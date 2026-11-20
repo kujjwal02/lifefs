@@ -1,7 +1,7 @@
 // What the worker does with each message from the desktop app.
 import { z } from "zod";
 import type { ExtensionMessage } from "../gen/ExtensionMessage";
-import { type AppMessage, type RejectionCause, rejectionCause } from "../shared/native-messages";
+import type { AppMessage, RejectionReason } from "../shared/native-messages";
 import { APPEARANCE_KEY, DEBUG_MODE_KEY } from "../shared/worker-state";
 import { noteError } from "./error-log";
 import { apply } from "./session-runner";
@@ -19,17 +19,34 @@ async function resendUnacked(context: WorkerContext): Promise<void> {
 }
 
 /** The host's answer to one event. */
-type Verdict = "acked" | RejectionCause;
+type Verdict = "acked" | RejectionReason;
 
-// A title refused as invalid would be refused again, so only a pause refusal asks for a resend.
+// A title refused as invalid would be refused again, and a stopped session records no title, so
+// only a pause refusal asks for a resend.
 function titleVerdictOf(verdict: Verdict): "acked" | "refused" | undefined {
   switch (verdict) {
     case "acked":
       return "acked";
     case "paused":
       return "refused";
+    case "stopped":
     case "invalid":
       return undefined;
+  }
+}
+
+// A pause or a Stop refusal is the host's gate doing its job: every call that starts paused has
+// its `titled` refused. Only an event the host can never store is a fault.
+function noteRejection(message: Extract<AppMessage, { type: "rejected" }>): void {
+  switch (message.reason) {
+    case "paused":
+    case "stopped":
+      console.debug("lifefs-meet: the app held back event", message.seq, message.reason);
+      return;
+    case "invalid":
+      console.error("lifefs-meet: the app rejected event", message.seq, message.reason);
+      void noteError({ kind: "event_rejected", seq: message.seq, session_id: message.session_id });
+      return;
   }
 }
 
@@ -98,15 +115,8 @@ export function onAppMessage(context: WorkerContext, message: AppMessage): void 
       serially(() => onAck(context, message.session_id, message.seq, "acked"));
       return;
     case "rejected":
-      console.error("lifefs-meet: the app rejected event", message.seq, message.reason);
-      void noteError({
-        kind: "event_rejected",
-        seq: message.seq,
-        session_id: message.session_id,
-      });
-      serially(() =>
-        onAck(context, message.session_id, message.seq, rejectionCause(message.reason)),
-      );
+      noteRejection(message);
+      serially(() => onAck(context, message.session_id, message.seq, message.reason));
       return;
     case "settings":
       void chrome.storage.local.set({ [SETTINGS_KEY]: message.settings });

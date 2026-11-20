@@ -30,7 +30,7 @@ export async function closeOffscreen(): Promise<void> {
 
 export async function startOffscreen(
   streamId: string,
-  sessionId: string,
+  target: { readonly sessionId: string; readonly meetingCode: string },
   captureId: string,
 ): Promise<StartReply> {
   await ensureOffscreen();
@@ -38,7 +38,8 @@ export async function startOffscreen(
     target: "offscreen",
     type: "start",
     stream_id: streamId,
-    session_id: sessionId,
+    session_id: target.sessionId,
+    meeting_code: target.meetingCode,
     capture_id: captureId,
   }).catch(() => undefined);
   const parsed = startReplySchema.safeParse(reply);

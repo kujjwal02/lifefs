@@ -7,6 +7,7 @@
 //! starts a new one.
 
 mod error;
+mod folder_name;
 mod helper;
 mod helper_slot;
 mod lifecycle;
@@ -33,6 +34,7 @@ use tokio::sync::broadcast;
 
 pub use capture_protocol::WindowHint;
 pub use error::CaptureError;
+pub use folder_name::{call_folder_name, call_key_of_folder};
 pub use helper::HelperLogFolders;
 pub use lifecycle::{CaptureEvent, CaptureProcess, step};
 pub use video::{VideoTrack, VideoTrackError, VideoTrackEvent, video_step};
@@ -138,8 +140,9 @@ impl Supervisor {
         if calls.contains_key(&call_key) {
             return Err(CaptureError::AlreadyCapturing);
         }
-        let started_at = Timestamp::now().strftime("%Y%m%dT%H%M%SZ");
-        let folder = self.media_root.join(format!("{call_key}-{started_at}"));
+        let folder = self
+            .media_root
+            .join(call_folder_name(&call_key, Timestamp::now()));
         std::fs::create_dir_all(&folder).map_err(|source| CaptureError::CreateFolder {
             folder: folder.clone(),
             source,

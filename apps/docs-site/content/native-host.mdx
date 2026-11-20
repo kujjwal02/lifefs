@@ -15,7 +15,10 @@ A frame of a known type whose fields do not decode is skipped; an `event` that s
 
 ## Protocol version
 
-`PROTOCOL_VERSION` is 4. The host and the extension must match. Each drops a frame type it does
+`PROTOCOL_VERSION` is 5. The host and the extension must match. The export example writes it
+into the extension's generated `ProtocolVersion.ts`, so the two ends share one number. Version 5
+adds the tab video frames, and `rejected` names its reason from a closed set: `paused`, `stopped`
+or `invalid`. Each drops a frame type it does
 not know: stop is a `stop_session` and `stop_applied` pair with a request id, which version 1 has
 not. Version 4 also rests on the tab's `titled` event: while Meet is paused, the host stores the
 start without its title, and an extension on version 3 never sends the title again. Version 3 rests

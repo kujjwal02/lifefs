@@ -2,27 +2,34 @@
 // `ShowMainView` to move an open window; both use the names below.
 import { createContext, useContext } from "react";
 
+/**
+ * Where a meeting opens: at a position on the recording, or at a transcript line, which the
+ * meeting page resolves once its transcript is read. Each navigation makes a new object, so the
+ * page can tell a second request for the same place from the one it served.
+ */
+export type MeetingAt =
+  | { readonly kind: "position"; readonly atMs: number }
+  | { readonly kind: "line"; readonly seq: number };
+
 /** A meeting is named by its id, or by its call folder when a media link opened the window. */
 export type MainView =
   | { readonly view: "today" }
   | { readonly view: "meetings" }
   | { readonly view: "people" }
-  | { readonly view: "meeting"; readonly meetingId: string; readonly atMs: number }
-  | { readonly view: "call"; readonly folderName: string; readonly atMs: number };
+  | { readonly view: "meeting"; readonly meetingId: string; readonly at: MeetingAt }
+  | { readonly view: "call"; readonly folderName: string; readonly at: MeetingAt };
 
-export type MainViewName = MainView["view"];
+type MainViewName = MainView["view"];
 
-export const mainViewNames: readonly MainViewName[] = [
-  "today",
-  "meetings",
-  "people",
-  "meeting",
-  "call",
-];
+const mainViewNames: readonly MainViewName[] = ["today", "meetings", "people", "meeting", "call"];
 
-function offsetMs(params: URLSearchParams): number {
-  const at = Number(params.get("at") ?? "0");
-  return Number.isFinite(at) && at >= 0 ? Math.floor(at) : 0;
+export function atPosition(atMs: number): MeetingAt {
+  return { kind: "position", atMs };
+}
+
+function atFrom(params: URLSearchParams): MeetingAt {
+  const atMs = Number(params.get("at") ?? "0");
+  return atPosition(Number.isFinite(atMs) && atMs >= 0 ? Math.floor(atMs) : 0);
 }
 
 function required(params: URLSearchParams, name: string): string {
@@ -44,9 +51,9 @@ export function mainViewFrom(params: URLSearchParams): MainView {
     case "people":
       return { view };
     case "meeting":
-      return { view, meetingId: required(params, "meeting"), atMs: offsetMs(params) };
+      return { view, meetingId: required(params, "meeting"), at: atFrom(params) };
     case "call":
-      return { view, folderName: required(params, "folder"), atMs: offsetMs(params) };
+      return { view, folderName: required(params, "folder"), at: atFrom(params) };
   }
 }
 
@@ -66,6 +73,11 @@ export function useNavigation(): Navigation {
 }
 
 /** The view that opens a meeting at the start of its recording. */
-export function meetingView(meetingId: string, atMs = 0): MainView {
-  return { view: "meeting", meetingId, atMs };
+export function meetingView(meetingId: string): MainView {
+  return { view: "meeting", meetingId, at: atPosition(0) };
+}
+
+/** The view that opens a meeting at one transcript line, as a citation does. */
+export function meetingLineView(meetingId: string, seq: number): MainView {
+  return { view: "meeting", meetingId, at: { kind: "line", seq } };
 }

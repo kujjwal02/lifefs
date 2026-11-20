@@ -16,7 +16,7 @@
 //! - The log file, `logs/<service>-<UTC date>.jsonl`, 0600, at INFO. A service keeps 14 days and
 //!   at most 1 GB. Debug mode turns the level to DEBUG through [`debug_mode::DebugModeSwitch`].
 //! - The flight recorder: the last 10 minutes or 8 MB of DEBUG lines, in memory, written out by
-//!   [`dump_recorder_into`].
+//!   [`dump_recorder`].
 //! - A panic writes one fsynced FATAL line, then dumps the recorder.
 //!
 //! [`timeline::Timeline`] reads the files back for `lifefs debug timeline`. See
@@ -37,18 +37,13 @@ mod registry;
 mod resource;
 mod span_context;
 pub mod spans;
-mod tap;
 pub mod timeline;
 pub mod trace;
 
 pub use drop_count::{DropCounts, drop_counts};
 pub use init::{
-    FileLevel, FileLevelHandle, InitError, LogSink, TelemetryConfig, dump_recorder,
-    dump_recorder_into, init,
+    FileLevel, FileLevelHandle, InitError, LogSink, TelemetryConfig, dump_recorder, init,
 };
-pub use log_file::daily_log_files;
-pub use private_file::redacted_path;
 pub use recorder::{DumpError, DumpReason};
 pub use registry::{FieldClass, FieldSpec, KeyCheck, check_key, fields, lookup};
 pub use resource::{Service, ServiceError};
-pub use tap::{LineTap, install_line_tap};

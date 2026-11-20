@@ -3,45 +3,51 @@
 //! on. This module asks the server for the marked records, deletes the local files of each,
 //! and writes a `media_purged` line.
 //!
-//! This is the only code in the app that deletes a media file, and [`delete_media_file`] is its
-//! only delete call. A file is deleted only when all of these hold:
+//! This is the only code in the app that deletes a media file, and [`delete_media`] is its only
+//! delete call. A file is deleted only when all of these hold:
 //!
 //! - The server listed the record in `GET /media/purge-due`, in state `Purged` with the delete
 //!   still due, and `core::call_media::step` gives that state for `Archived` + `PurgeDue`.
+//! - The record's `media_at` is at least 90 days ago by this Mac's clock too.
 //! - The record names the Drive folder of its verified archive.
-//! - Every path in the manifest is a plain relative path, so nothing outside the call folder
-//!   is named.
-//! - Exactly one call folder of the record's call key holds every manifest file as a regular
-//!   file with the manifest's size and SHA-256. The archive was verified against the same
-//!   sizes and checksums, so the bytes deleted here are the bytes Drive holds.
+//! - Every path in the manifest is a plain relative path, and no component of it on disk is a
+//!   symlink, so nothing outside the call folder is named.
+//! - Exactly one call folder of the record's call key holds every manifest file still there as
+//!   a regular file with the manifest's size and SHA-256. The server verified the archive in
+//!   `drive_folder_id` against the same sizes and checksums; this module trusts that the server
+//!   joined the right archive to the record and checks only that the folder id is present.
+//! - The file's name still names the file that was hashed, unchanged, just before the delete.
 //!
-//! Anything else skips the record and deletes nothing. The finalize record stays in the folder:
-//! it is small, and it lets a run that was killed between the delete and the outbox write find
-//! the folder again and write the line. No folder is removed.
+//! Anything else skips the record and deletes nothing. A folder where some media files are gone
+//! and the rest match, after a run killed mid-delete, has the rest deleted. The finalize record
+//! stays in the folder: it is small, it is written only by the finalize run that made the
+//! manifest, and it lets a run that was killed between the delete and the outbox write find the
+//! folder again and write the line. No folder is removed.
 
-use std::fmt::Write as _;
-use std::io::Read as _;
-use std::path::{Component, Path, PathBuf};
+mod folder_match;
+
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use jiff::Timestamp;
+use jiff::{SignedDuration, Timestamp};
 use lifefs_core::call_media::step;
-use lifefs_core::{
-    CallAudioLine, CallKey, CallMedia, CallMediaEvent, MediaFile, MediaManifest, MediaRole,
-    SourceKind,
-};
+use lifefs_core::{CallAudioLine, CallKey, CallMedia, CallMediaEvent, MediaManifest, SourceKind};
 use lifefs_outbox::{Outbox, PendingUpload};
 use serde::Deserialize;
-use sha2::{Digest as _, Sha256};
 
+use crate::call_folder_file::{CallFolderFile, RemoveOutcome};
 use crate::server::{ServerClient, ServerError};
+use folder_match::{FolderMatch, folder_match, folders_of_key, is_deleted_role, is_plain_path};
 
 /// The retention is counted in days, so a check every six hours is soon enough.
 const PURGE_CHECK_INTERVAL: Duration = Duration::from_hours(6);
 /// The first check waits until the app has started and the server is likely up.
 const FIRST_CHECK_DELAY: Duration = Duration::from_secs(120);
-const HASH_BUFFER_BYTES: usize = 64 * 1024;
+/// The server's `MEDIA_RETENTION_DAYS`. The desktop checks it again, so a server bug or a wrong
+/// server clock cannot delete media early.
+const MEDIA_RETENTION: SignedDuration = SignedDuration::from_hours(90 * 24);
 
 /// Whether the server still waits for this Mac to delete the files: the `local_files` tag of
 /// the server's `CallMediaView`.
@@ -70,9 +76,15 @@ struct PurgeDueRecord {
 enum Kept {
     /// The record is not in the state `step` gives for a purge, or the delete is not due.
     NotMarked,
+    /// The call ended less than 90 days ago by this Mac's clock.
+    TooRecent,
     NoVerifiedArchive,
     /// A manifest path is absolute or leaves the call folder.
     UnsafePath,
+    /// Two manifest entries name the same path.
+    DuplicatePath,
+    /// The manifest lists no media file.
+    NoMedia,
     /// No folder of the call key holds the manifest's files, or more than one does.
     NoMatchingFolder,
 }
@@ -81,50 +93,29 @@ impl Kept {
     const fn kind(self) -> &'static str {
         match self {
             Self::NotMarked => "media_purge.not_marked",
+            Self::TooRecent => "media_purge.too_recent",
             Self::NoVerifiedArchive => "media_purge.no_verified_archive",
             Self::UnsafePath => "media_purge.unsafe_path",
+            Self::DuplicatePath => "media_purge.duplicate_path",
+            Self::NoMedia => "media_purge.no_media",
             Self::NoMatchingFolder => "media_purge.no_matching_folder",
         }
     }
 }
 
-/// What a call folder holds of a manifest.
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum FolderMatch {
-    /// Every manifest file is present with the manifest's size and checksum. `media` lists the
-    /// files to delete.
-    Complete { media: Vec<PathBuf> },
-    /// The finalize record matches and every media file is gone: an earlier run deleted them.
-    MediaGone,
-    /// A file differs, is no regular file, or only some files are gone.
-    Different,
-}
-
 /// What the purge does with one record.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
 enum PurgePlan {
     Delete {
-        media: Vec<PathBuf>,
+        media: Vec<CallFolderFile>,
     },
     /// The files are gone; only the `media_purged` line is left to write.
     ReportOnly,
     Keep(Kept),
 }
 
-/// Whether the purge deletes this role's file. The finalize record stays as the folder's proof
-/// of which call it held.
-const fn is_deleted_role(role: MediaRole) -> bool {
-    match role {
-        MediaRole::CallVideo
-        | MediaRole::MixedAudio
-        | MediaRole::LocalStem
-        | MediaRole::RemoteStem => true,
-        MediaRole::FinalizeRecord => false,
-    }
-}
-
-/// The record-only checks: the server's mark, the archive, and the manifest paths.
-fn record_refusal(record: &PurgeDueRecord) -> Option<Kept> {
+/// The record-only checks: the server's mark, the 90 days, the archive, and the manifest paths.
+fn record_refusal(record: &PurgeDueRecord, now: Timestamp) -> Option<Kept> {
     let marked = step(&CallMedia::Archived, &CallMediaEvent::PurgeDue);
     let is_due = match record.local_files {
         LocalFiles::DeleteDue => true,
@@ -133,6 +124,9 @@ fn record_refusal(record: &PurgeDueRecord) -> Option<Kept> {
     if marked != Ok(record.state) || !is_due {
         return Some(Kept::NotMarked);
     }
+    if now.duration_since(record.media_at) < MEDIA_RETENTION {
+        return Some(Kept::TooRecent);
+    }
     let has_archive = record
         .drive_folder_id
         .as_deref()
@@ -140,130 +134,75 @@ fn record_refusal(record: &PurgeDueRecord) -> Option<Kept> {
     if !has_archive {
         return Some(Kept::NoVerifiedArchive);
     }
-    let is_plain = |file: &MediaFile| {
-        let mut parts = Path::new(&file.relative_path).components().peekable();
-        parts.peek().is_some() && parts.all(|part| matches!(part, Component::Normal(_)))
-    };
-    let has_media = record
-        .manifest
-        .files
-        .iter()
-        .any(|file| is_deleted_role(file.role));
-    if !has_media || !record.manifest.files.iter().all(is_plain) {
+    let files = &record.manifest.files;
+    if !files.iter().any(|file| is_deleted_role(file.role)) {
+        return Some(Kept::NoMedia);
+    }
+    if !files.iter().all(is_plain_path) {
         return Some(Kept::UnsafePath);
+    }
+    // A path listed twice opens one file twice; the second delete would find it gone.
+    let paths: BTreeSet<&str> = files
+        .iter()
+        .map(|file| file.relative_path.as_str())
+        .collect();
+    if paths.len() != files.len() {
+        return Some(Kept::DuplicatePath);
     }
     None
 }
 
-fn sha256_hex(path: &Path) -> std::io::Result<String> {
-    let mut file = std::fs::File::open(path)?;
-    let mut hasher = Sha256::new();
-    let mut buffer = vec![0_u8; HASH_BUFFER_BYTES];
-    loop {
-        let read_bytes = file.read(&mut buffer)?;
-        if read_bytes == 0 {
-            break;
-        }
-        hasher.update(buffer.get(..read_bytes).unwrap_or_default());
-    }
-    let mut hex = String::with_capacity(64);
-    for byte in hasher.finalize() {
-        write!(hex, "{byte:02x}").map_err(std::io::Error::other)?;
-    }
-    Ok(hex)
-}
-
-/// One manifest file on disk.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum OnDisk {
-    Matches,
-    Missing,
-    Different,
-}
-
-/// A symlink is `Different`: the purge never follows a link out of the call folder.
-fn file_on_disk(folder: &Path, file: &MediaFile) -> OnDisk {
-    let path = folder.join(&file.relative_path);
-    let Ok(metadata) = std::fs::symlink_metadata(&path) else {
-        return OnDisk::Missing;
-    };
-    if !metadata.file_type().is_file() || metadata.len() != file.bytes {
-        return OnDisk::Different;
-    }
-    match sha256_hex(&path) {
-        Ok(found) if found.eq_ignore_ascii_case(&file.sha256) => OnDisk::Matches,
-        Ok(_) | Err(_) => OnDisk::Different,
-    }
-}
-
-fn folder_match(folder: &Path, manifest: &MediaManifest) -> FolderMatch {
-    let checked: Vec<(&MediaFile, OnDisk)> = manifest
-        .files
-        .iter()
-        .map(|file| (file, file_on_disk(folder, file)))
-        .collect();
-    let all_match = checked.iter().all(|(_, found)| *found == OnDisk::Matches);
-    if all_match {
-        let media = checked
-            .iter()
-            .filter(|(file, _)| is_deleted_role(file.role))
-            .map(|(file, _)| folder.join(&file.relative_path))
-            .collect();
-        return FolderMatch::Complete { media };
-    }
-    let has_record = checked
-        .iter()
-        .any(|(file, found)| !is_deleted_role(file.role) && *found == OnDisk::Matches);
-    let media_gone = checked.iter().all(|(file, found)| match found {
-        OnDisk::Missing => is_deleted_role(file.role),
-        OnDisk::Matches => !is_deleted_role(file.role),
-        OnDisk::Different => false,
-    });
-    if has_record && media_gone {
-        FolderMatch::MediaGone
-    } else {
-        FolderMatch::Different
-    }
-}
-
-/// The folders of the record's call key under `calls_dir`. The supervisor names a call folder
-/// `<call_key>-<started_at>`, and one key names every call of a recurring meeting, so the
-/// manifest's checksums pick the folder.
-fn folders_of_key(calls_dir: &Path, key: &CallKey) -> Vec<PathBuf> {
-    let prefix = format!("{key}-");
-    let Ok(entries) = std::fs::read_dir(calls_dir) else {
-        return Vec::new();
-    };
-    entries
-        .filter_map(Result::ok)
-        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
-        .filter(|entry| entry.file_name().to_string_lossy().starts_with(&prefix))
-        .map(|entry| entry.path())
-        .collect()
-}
-
 fn plan(calls_dir: &Path, record: &PurgeDueRecord) -> PurgePlan {
-    if let Some(kept) = record_refusal(record) {
+    if let Some(kept) = record_refusal(record, Timestamp::now()) {
         return PurgePlan::Keep(kept);
     }
     let mut matches: Vec<FolderMatch> = folders_of_key(calls_dir, &record.call_key)
         .iter()
-        .map(|folder| folder_match(folder, &record.manifest))
-        .filter(|found| *found != FolderMatch::Different)
+        .map(|folder_name| folder_match(calls_dir, folder_name, &record.manifest))
+        .filter(|found| !matches!(found, FolderMatch::Different))
         .collect();
-    match (matches.pop(), matches.is_empty()) {
-        (Some(FolderMatch::Complete { media }), true) => PurgePlan::Delete { media },
-        (Some(FolderMatch::MediaGone), true) => PurgePlan::ReportOnly,
-        (Some(FolderMatch::Different) | None, _) | (Some(_), false) => {
-            PurgePlan::Keep(Kept::NoMatchingFolder)
+    let only_match = matches.pop().filter(|_| matches.is_empty());
+    match only_match {
+        Some(FolderMatch::Complete { media } | FolderMatch::Partial { media }) => {
+            PurgePlan::Delete { media }
+        }
+        Some(FolderMatch::MediaGone) => PurgePlan::ReportOnly,
+        Some(FolderMatch::Different) | None => PurgePlan::Keep(Kept::NoMatchingFolder),
+    }
+}
+
+/// The one place the app deletes a media file. `file` comes from a [`PurgePlan::Delete`], so it
+/// passed every check in the module doc but the last, which runs here.
+fn delete_media(file: CallFolderFile) -> bool {
+    match file.remove_if_unchanged() {
+        Ok(RemoveOutcome::Removed) => true,
+        Ok(RemoveOutcome::Replaced) => {
+            crate::log::warn(
+                "media_purge.file_replaced",
+                "a media file changed after its checksum was read; it stays",
+            );
+            false
+        }
+        Err(error) => {
+            crate::log::warn(
+                delete_error_kind(&error),
+                "a media file could not be deleted; it stays",
+            );
+            false
         }
     }
 }
 
-/// The one place the app deletes a media file. `path` comes from a [`PurgePlan::Delete`], so
-/// it passed every check in the module doc.
-fn delete_media_file(path: &Path) -> std::io::Result<()> {
-    std::fs::remove_file(path)
+fn delete_error_kind(error: &std::io::Error) -> &'static str {
+    // `ErrorKind` is open-ended, so the two kinds worth their own line are picked out by value.
+    let kind = error.kind();
+    if kind == std::io::ErrorKind::NotFound {
+        "media_purge.delete_not_found"
+    } else if kind == std::io::ErrorKind::PermissionDenied {
+        "media_purge.delete_denied"
+    } else {
+        "media_purge.delete_io_error"
+    }
 }
 
 /// Queues the `media_purged` line, with the record's capture end time so the server joins it
@@ -274,8 +213,13 @@ fn report_purged(outbox: &Outbox, record: &PurgeDueRecord) -> bool {
         at: record.media_at,
     };
     let Ok(body) = serde_json::to_string(&line) else {
+        crate::log::error(
+            "media_purge.line_not_serialized",
+            "the media_purged line did not serialize",
+        );
         return false;
     };
+    // The caller logs `media_purge.report_failed`; `OutboxError` has no fixed kind to add.
     outbox
         .enqueue(PendingUpload {
             source: SourceKind::CallAudio,
@@ -291,7 +235,15 @@ fn report_purged(outbox: &Outbox, record: &PurgeDueRecord) -> bool {
 /// never reads "deleted" for files still on disk.
 fn purge_record(calls_dir: &Path, outbox: &Outbox, record: &PurgeDueRecord) {
     let is_deleted = match plan(calls_dir, record) {
-        PurgePlan::Delete { media } => media.iter().all(|path| delete_media_file(path).is_ok()),
+        // Every file is tried, so one failure leaves no more files than it must.
+        PurgePlan::Delete { media } => {
+            media
+                .into_iter()
+                .map(delete_media)
+                .filter(|is_deleted| !is_deleted)
+                .count()
+                == 0
+        }
         PurgePlan::ReportOnly => true,
         PurgePlan::Keep(kept) => {
             crate::log::warn(kept.kind(), "a call's media is not purged; its files stay");
@@ -331,6 +283,11 @@ async fn purge_due(server: &ServerClient) -> Result<Vec<PurgeDueRecord>, ServerE
 async fn check_once(calls_dir: &Path, outbox: &Arc<Outbox>, server: &ServerClient) {
     let records = match purge_due(server).await {
         Ok(records) => records,
+        // A reply that does not parse would stop every purge with no other sign.
+        Err(error @ ServerError::Reply(_)) => {
+            crate::log::warn(error.kind(), "the media purge list did not parse");
+            return;
+        }
         Err(error) => {
             crate::log::debug(error.kind(), "the media purge list could not be read");
             return;

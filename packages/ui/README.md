@@ -21,7 +21,9 @@ Wrap the app root in `UiProvider` and call `applyShell` once before the first re
 - Colour roles (`ground`, `surface`, `subtle`, `ink`, `muted`, `line`, `control`, `tint`, `accent`,
   status and `rec` families, six speaker colours) for light and dark through `light-dark()`.
 - Type steps `text-caption`, `text-body`, `text-title`, `text-heading`, `text-display`; radius
-  ladder 6/8/12/16 px.
+  ladder 6/8/12/16 px. `text-heading` carries its own tracking, so every screen title matches.
+- Layout widths `max-w-field` (320 px), `max-w-panel` (640 px), `max-w-note` (72ch), and the
+  shell columns `grid-cols-shell` and `grid-cols-shell-ask` (sidebar 180 px, Ask panel 380 px).
 - Motion tokens `--ease-out`, `--ease-sheet`, `--duration-press|change|panel|reveal`
   (120/200/320/400 ms).
 - Base element styles, themed selection, caret, focus ring and scrollbars, popup and dialog
@@ -34,7 +36,7 @@ Wrap the app root in `UiProvider` and call `applyShell` once before the first re
 | `UiProvider` | App root wrapper: Motion follows the OS reduced-motion setting, tooltips share one delay. |
 | `applyShell`, `ShellState`, `WindowKind`, `ThemePreference` | Writes window kind and theme onto `<html>` for the tokens to read. |
 | `cn` | Joins class names; later Tailwind utilities win, including lifefs text sizes. |
-| `Button`, `ButtonProps`, `ButtonVariant`, `ButtonSize` | Labelled action in five variants and three sizes; `asChild` styles a link. |
+| `Button`, `ButtonProps`, `ButtonVariant`, `ButtonSize` | Labelled action in six variants and three sizes; `tinted` is the quiet filled action. `asChild` styles a link. |
 | `IconButton`, `IconButtonProps` | Icon-only action that always has a name and a tooltip. |
 | `Field`, `FieldProps`, `FieldControlProps` | Label, control and hint or error, wired with ids for screen readers. |
 | `Input`, `Textarea` | Text controls styled for use inside `Field`. |
@@ -52,6 +54,10 @@ Wrap the app root in `UiProvider` and call `applyShell` once before the first re
 | `Confirm`, `ConfirmProps` | Asks before an action that cannot be undone; Cancel has focus. |
 | `Page`, `PageProps` | One screen: heading row with actions, then content. |
 | `Section`, `SectionProps` | Titled group inside a page. |
+| `RowList`, `RowListProps` | Bordered list of rows with hairlines between them. |
+| `Notice`, `NoticeProps` | Framed line that says why something is absent, or an alert for a failure, with one action. |
+| `NavItem`, `NavItemProps` | Sidebar entry: the current page, another page, or a pressed toggle. |
+| `ListboxOption`, `ListboxOptionProps` | Option row of a listbox driven by `aria-activedescendant`. |
 | `AsyncView`, `AsyncViewProps`, `AsyncState` | Renders loading, empty, error or ready from one discriminated union. |
 | `Empty`, `EmptyProps` | Empty state that says what appears here and how to get it. |
 | `presets`, `MotionPreset` | Enter and exit props for Motion: `fade`, `rise`, `sheet`, `pop`. |

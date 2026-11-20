@@ -21,7 +21,8 @@ A token holds a set of scopes. A route lists the scopes it accepts, and one matc
 | `device` | `/health`, `PUT /observations/...`, the call and source routes |
 | `admin` | every route |
 | `agent_read` | `/health`, `/search`, the call and source reads |
-| `agent_control` | every route `agent_read` opens |
+| `agent_control` | every route `agent_read` opens, and note edits |
+| `main_window` | the desktop main window: the library, notes, meeting delete and export, call media, people and speakers, and the chat routes (decision 68) |
 
 A request sends `Authorization: Bearer lfs_<token>`. The scheme name matches in any case, so
 `bearer` works too. A request with no token, a malformed one, or an unknown or revoked one gets

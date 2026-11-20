@@ -2,7 +2,10 @@
 // runs it, so a screen adds an action in one place.
 import { createContext, useContext, useEffect, useSyncExternalStore } from "react";
 
-export type CommandGroup = "go" | "meeting" | "ask" | "people" | "app";
+type CommandGroup = "go" | "today" | "meeting" | "people" | "ask" | "app";
+
+/** The palette lists groups in this order, whatever order the screens registered in. */
+const commandGroups: readonly CommandGroup[] = ["go", "today", "meeting", "people", "ask", "app"];
 
 export interface AppCommand {
   /** Stable and unique, for example `meeting.export`. */
@@ -16,7 +19,7 @@ export interface AppCommand {
   readonly run: () => void;
 }
 
-export interface CommandRegistry {
+interface CommandRegistry {
   readonly add: (commands: readonly AppCommand[]) => () => void;
   readonly list: () => readonly AppCommand[];
   readonly subscribe: (onChange: () => void) => () => void;
@@ -31,8 +34,12 @@ export function createCommandRegistry(): CommandRegistry {
   };
   return {
     add: (added) => {
-      const addedIds = new Set(added.map((command) => command.id));
-      publish([...commands.filter((command) => !addedIds.has(command.id)), ...added]);
+      // Two owners of one id would replace each other's command and remove it on unmount.
+      const taken = added.find((command) => commands.some((known) => known.id === command.id));
+      if (taken !== undefined) {
+        throw new Error(`command "${taken.id}": another screen already registered it`);
+      }
+      publish([...commands, ...added]);
       return () => {
         publish(commands.filter((command) => !added.includes(command)));
       };
@@ -69,11 +76,15 @@ export function useCommandList(): readonly AppCommand[] {
   return useSyncExternalStore(registry.subscribe, registry.list);
 }
 
-/** Commands whose title or keywords hold every word of the query. */
+/** Commands whose title or keywords hold every word of the query, in group order. */
 export function matchCommands(commands: readonly AppCommand[], query: string): AppCommand[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  return commands.filter((command) => {
+  const matches = commands.filter((command) => {
     const text = [command.title, ...command.keywords].join(" ").toLowerCase();
     return words.every((word) => text.includes(word));
   });
+  // A stable sort keeps registration order inside a group.
+  return matches.toSorted(
+    (left, right) => commandGroups.indexOf(left.group) - commandGroups.indexOf(right.group),
+  );
 }

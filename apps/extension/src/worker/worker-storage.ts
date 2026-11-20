@@ -16,7 +16,8 @@ import { callEventSchema, titleDeliverySchema } from "../shared/tab-messages";
 import { type QueuedEvent, type SessionBook, emptyBook } from "./session-book";
 
 const QUEUE_PREFIX = "q:";
-const BOOK_KEY = "sessions";
+/** The chrome.storage.local key of the session book. Tab video follows its changes. */
+export const BOOK_KEY = "sessions";
 
 const recordingSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("capturing") }),
@@ -30,12 +31,18 @@ const sessionSchema = z.discriminatedUnion("phase", [
     tabId: z.number(),
     // A book stored before the page was tracked: the tab showed the call.
     page: z
-      .discriminatedUnion("kind", [
+      .union([
         z.object({ kind: z.literal("shown") }),
-        z.object({ kind: z.literal("unloading") }),
+        z.object({ kind: z.literal("unloading"), callSeenAtMs: z.number() }),
+        // A book stored before the time was kept. A guessed time would move on every read and
+        // the end would never fall due, so the page reads as shown, with no due time.
+        z.object({ kind: z.literal("unloading") }).transform(() => ({ kind: "shown" as const })),
         z.object({ kind: z.literal("removed"), removedAtMs: z.number() }),
       ])
       .default({ kind: "shown" }),
+    // A book stored before the time was kept: the tab was heard about now. Only a missing tab
+    // reads it, and that step stores the book, so the guess is taken once.
+    lastHeardAtMs: z.number().default(() => Date.now()),
     lastSeq: z.number(),
     recording: recordingSchema,
     // A book stored before stop request ids has none applied.

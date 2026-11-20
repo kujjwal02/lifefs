@@ -44,7 +44,9 @@ allow = [
   "CC0-1.0",
   # webpki-roots ships the Mozilla CA list as data under CDLA-Permissive-2.0; sqlx TLS needs it.
   "CDLA-Permissive-2.0",
-  # libbz2-rs-sys, via zip in the sherpa-onnx build script: a permissive BSD-style licence.
+  # libbz2-rs-sys, the pure Rust libbz2 behind bzip2: lifefs-stt-local unpacks its .tar.bz2
+  # models with it, and zip in the sherpa-onnx build script uses it. A BSD-style licence: keep
+  # the notice and mark altered sources.
   "bzip2-1.0.6",
 ]
 

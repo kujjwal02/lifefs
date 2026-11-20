@@ -261,8 +261,10 @@ fn describe_mc(mc: &McSettings) -> anyhow::Result<()> {
         settings.google.client_id.is_some()
     ))?;
     say(&format!(
-        "drive enabled {}, root_folder {:?}, slack.min_huddle_seconds {}",
-        settings.drive.enabled, settings.drive.root_folder, settings.slack.min_huddle_seconds
+        "drive account set {}, root_folder {:?}, slack.min_huddle_seconds {}",
+        settings.drive.account.is_some(),
+        settings.drive.root_folder,
+        settings.slack.min_huddle_seconds
     ))?;
     say(&format!(
         "desktop switches for phase 2: {:?}",

@@ -12,9 +12,9 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
 use lifefs_huddle_captions::{
-    CHANNEL_SECRET_LEN, Capture, ChannelKeys, Enqueued, HuddleId, LineOutbox, Notice,
-    OutboxRefused, OutboxUnreadable, PendingUpload, ReaderState, StoredHuddle, WatchPaths,
-    WatchSettings,
+    CHANNEL_SECRET_LEN, ChannelKeys, Enqueued, HuddleId, LineOutbox, Notice, OutboxRefused,
+    OutboxUnreadable, PendingUpload, ReaderState, SourceCapture, StoppedHuddle, StoredHuddle,
+    WatchPaths, WatchSettings,
 };
 
 struct PrintOutbox;
@@ -78,7 +78,8 @@ fn start_watcher(state_file: &Path, resume: Option<ReaderState>, notices: Sender
         move || WatchSettings {
             read_captions: true,
             auto_start_captions,
-            capture: Capture::Recording,
+            source: SourceCapture::Recording,
+            stopped: StoppedHuddle::NoStop,
         },
         resume,
         PrintOutbox,

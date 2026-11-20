@@ -24,8 +24,13 @@ function iconPaths(icon: Icon): Record<number, string> {
   return { 16: `icons/${set}-16.png`, 32: `icons/${set}-32.png` };
 }
 
-/** Pure: the look of one tab. */
-export function lookOf(book: SessionBook, tabId: number, link: LinkStatus | undefined): Look {
+/** Pure: the look of one tab. `clickTabId` is the tab whose video waits for a click. */
+function lookOf(
+  book: SessionBook,
+  tabId: number,
+  link: LinkStatus | undefined,
+  clickTabId: number | undefined,
+): Look {
   if (link?.kind === "not_reachable") {
     return { icon: "off", badge: "OFF", title: "lifefs desktop app is not reachable" };
   }
@@ -42,20 +47,32 @@ export function lookOf(book: SessionBook, tabId: number, link: LinkStatus | unde
   switch (session.phase) {
     case "attached":
     case "away":
-      return session.recording.kind === "stopped"
-        ? { icon: "idle", badge: "", title: "lifefs: capture stopped" }
+      if (session.recording.kind === "stopped") {
+        return { icon: "idle", badge: "", title: "lifefs: capture stopped" };
+      }
+      // Chrome gives the tab's video only after the user invokes the extension on the tab.
+      return tabId === clickTabId
+        ? {
+            icon: "recording",
+            badge: "VID",
+            title: "lifefs: capturing this call; click to record its video too",
+          }
         : { icon: "recording", badge: "", title: "lifefs: capturing this call" };
     case "ended":
       return { icon: "idle", badge: "", title: "lifefs: call ended" };
   }
 }
 
-export async function showLooks(book: SessionBook, link: LinkStatus | undefined): Promise<void> {
+export async function showLooks(
+  book: SessionBook,
+  link: LinkStatus | undefined,
+  clickTabId: number | undefined,
+): Promise<void> {
   const tabs = await chrome.tabs.query({ url: MEET_TABS });
   for (const tab of tabs) {
     const tabId = tab.id;
     if (tabId === undefined) continue;
-    const look = lookOf(book, tabId, link);
+    const look = lookOf(book, tabId, link, clickTabId);
     const path = iconPaths(look.icon);
     await chrome.action.setIcon({ tabId, path }).catch(() => undefined);
     await chrome.action.setBadgeText({ tabId, text: look.badge }).catch(() => undefined);

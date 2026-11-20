@@ -1,0 +1,110 @@
+//! Checks an answer's citation marks against the store before any answer text is sent or
+//! stored. A mark that is malformed, names no stored line, or cannot be checked is removed.
+
+use std::collections::{HashMap, HashSet};
+
+use super::citations::{Citation, Mark, find_marks};
+use crate::mcp::meeting_port::MeetingPort;
+
+/// Distinct citations checked per answer. Later distinct marks are removed unchecked, so one
+/// answer costs at most this many store reads.
+const MAX_CHECKED_CITATIONS: usize = 32;
+
+/// An answer whose every citation mark names a stored transcript line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CheckedAnswer {
+    pub text: String,
+    /// Each cited line once, in order of first use.
+    pub citations: Vec<Citation>,
+    pub dropped_citation_count: u32,
+}
+
+/// Removes each mark that is malformed or names a line the store does not have. A store error
+/// on one check removes that mark only, so the answer is still sent.
+pub async fn check_citations(meetings: &dyn MeetingPort, answer: &str) -> CheckedAnswer {
+    let spans = find_marks(answer);
+    let stored = stored_citations(meetings, spans.iter().map(|span| span.mark)).await;
+    let mut checked = CheckedAnswer {
+        text: String::with_capacity(answer.len()),
+        citations: Vec::new(),
+        dropped_citation_count: 0,
+    };
+    let mut listed = HashSet::new();
+    let mut cursor = 0_usize;
+    for span in spans {
+        checked
+            .text
+            .push_str(answer.get(cursor..span.bytes.start).unwrap_or_default());
+        cursor = span.bytes.end;
+        let kept = match span.mark {
+            Mark::Malformed => None,
+            Mark::Cited(citation) => stored
+                .get(&citation)
+                .copied()
+                .unwrap_or(false)
+                .then_some(citation),
+        };
+        if let Some(citation) = kept {
+            checked
+                .text
+                .push_str(answer.get(span.bytes).unwrap_or_default());
+            if listed.insert(citation) {
+                checked.citations.push(citation);
+            }
+        } else {
+            checked.dropped_citation_count = checked.dropped_citation_count.saturating_add(1);
+            drop_space_before(&mut checked.text, answer.get(cursor..).unwrap_or_default());
+        }
+    }
+    checked
+        .text
+        .push_str(answer.get(cursor..).unwrap_or_default());
+    checked
+}
+
+/// Whether each distinct citation names a stored line, checked once per pair.
+async fn stored_citations(
+    meetings: &dyn MeetingPort,
+    marks: impl Iterator<Item = Mark>,
+) -> HashMap<Citation, bool> {
+    let mut distinct: Vec<Citation> = Vec::new();
+    for mark in marks {
+        match mark {
+            Mark::Cited(citation) if !distinct.contains(&citation) => distinct.push(citation),
+            Mark::Cited(_) | Mark::Malformed => {}
+        }
+    }
+    let mut stored = HashMap::with_capacity(distinct.len());
+    for citation in distinct.into_iter().take(MAX_CHECKED_CITATIONS) {
+        let is_stored = match meetings
+            .has_transcript_line(citation.meeting_id, citation.seq)
+            .await
+        {
+            Ok(is_stored) => is_stored,
+            Err(error) => {
+                log_check_failed(error.kind());
+                false
+            }
+        };
+        stored.insert(citation, is_stored);
+    }
+    stored
+}
+
+/// A removed mark leaves no doubled or dangling space: "claim [mark]." reads "claim.".
+fn drop_space_before(text: &mut String, after: &str) {
+    let is_closing = after
+        .chars()
+        .next()
+        .is_none_or(|next| next.is_whitespace() || matches!(next, '.' | ',' | ';' | ':' | ')'));
+    if is_closing && text.ends_with(' ') {
+        text.pop();
+    }
+}
+
+fn log_check_failed(kind: &'static str) {
+    tracing::warn!(
+        error.kind = kind,
+        "citation check failed; the mark is removed"
+    );
+}

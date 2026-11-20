@@ -19,7 +19,7 @@ function towards(from: Point, to: Point, distance: number): Point {
 const coords = ({ x, y }: Point): string => `${x.toFixed(1)} ${y.toFixed(1)}`;
 
 /** A polyline whose bends are quarter curves, so right angles read as one continuous line. */
-export function roundedPath(points: readonly Point[]): string {
+function roundedPath(points: readonly Point[]): string {
   const [first, ...rest] = points;
   if (first === undefined) {
     return "";

@@ -79,6 +79,11 @@ impl Judge {
         let quiet_for = now.duration_since(self.captions_seen.unwrap_or(self.started));
         let is_hidden_briefly = panel.is_hidden_briefly(now);
         match (sight.list, sight.has_overlay) {
+            // First: a Slack that answers nothing shows neither a list nor an overlay.
+            _ if !sight.is_slack_answering => Some(HealthChange::new(
+                HuddleHealth::Degraded,
+                "Slack stopped answering reads of the huddle window, so lines may be missed",
+            )),
             (None, _) if is_hidden_briefly => None,
             (None, _) if panel.has_shown() => Some(HealthChange::new(
                 HuddleHealth::Degraded,
@@ -92,10 +97,6 @@ impl Judge {
             (None, true) => Some(HealthChange::new(
                 HuddleHealth::Degraded,
                 "Only the caption overlay is visible, so lines may be missed. Open the Captions tab in the huddle",
-            )),
-            (Some(_), _) if !sight.is_list_answering => Some(HealthChange::new(
-                HuddleHealth::Degraded,
-                "Slack stopped answering reads of the caption panel, so lines may be missed",
             )),
             (Some(ListMatch::Structure), _) => Some(HealthChange::new(
                 HuddleHealth::Degraded,

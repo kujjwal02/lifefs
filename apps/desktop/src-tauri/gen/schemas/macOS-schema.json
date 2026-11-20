@@ -501,6 +501,12 @@
           "markdownDescription": "Enables the hide_tray command without any pre-configured scope."
         },
         {
+          "description": "Enables the install_speech_model command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-install-speech-model",
+          "markdownDescription": "Enables the install_speech_model command without any pre-configured scope."
+        },
+        {
           "description": "Enables the open_inspector command without any pre-configured scope.",
           "type": "string",
           "const": "allow-open-inspector",
@@ -537,6 +543,12 @@
           "markdownDescription": "Enables the outbox_status command without any pre-configured scope."
         },
         {
+          "description": "Enables the permission_rows command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-permission-rows",
+          "markdownDescription": "Enables the permission_rows command without any pre-configured scope."
+        },
+        {
           "description": "Enables the quit command without any pre-configured scope.",
           "type": "string",
           "const": "allow-quit",
@@ -559,6 +571,12 @@
           "type": "string",
           "const": "allow-request-huddle-stop",
           "markdownDescription": "Enables the request_huddle_stop command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the request_permission command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-request-permission",
+          "markdownDescription": "Enables the request_permission command without any pre-configured scope."
         },
         {
           "description": "Enables the request_tab_stop command without any pre-configured scope.",
@@ -597,6 +615,18 @@
           "markdownDescription": "Enables the set_open_at_login command without any pre-configured scope."
         },
         {
+          "description": "Enables the set_source_switch command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-source-switch",
+          "markdownDescription": "Enables the set_source_switch command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the speech_model command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-speech-model",
+          "markdownDescription": "Enables the speech_model command without any pre-configured scope."
+        },
+        {
           "description": "Enables the take_pending_main_view command without any pre-configured scope.",
           "type": "string",
           "const": "allow-take-pending-main-view",
@@ -625,6 +655,12 @@
           "type": "string",
           "const": "deny-hide-tray",
           "markdownDescription": "Denies the hide_tray command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the install_speech_model command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-install-speech-model",
+          "markdownDescription": "Denies the install_speech_model command without any pre-configured scope."
         },
         {
           "description": "Denies the open_inspector command without any pre-configured scope.",
@@ -663,6 +699,12 @@
           "markdownDescription": "Denies the outbox_status command without any pre-configured scope."
         },
         {
+          "description": "Denies the permission_rows command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-permission-rows",
+          "markdownDescription": "Denies the permission_rows command without any pre-configured scope."
+        },
+        {
           "description": "Denies the quit command without any pre-configured scope.",
           "type": "string",
           "const": "deny-quit",
@@ -685,6 +727,12 @@
           "type": "string",
           "const": "deny-request-huddle-stop",
           "markdownDescription": "Denies the request_huddle_stop command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the request_permission command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-request-permission",
+          "markdownDescription": "Denies the request_permission command without any pre-configured scope."
         },
         {
           "description": "Denies the request_tab_stop command without any pre-configured scope.",
@@ -721,6 +769,18 @@
           "type": "string",
           "const": "deny-set-open-at-login",
           "markdownDescription": "Denies the set_open_at_login command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_source_switch command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-source-switch",
+          "markdownDescription": "Denies the set_source_switch command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the speech_model command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-speech-model",
+          "markdownDescription": "Denies the speech_model command without any pre-configured scope."
         },
         {
           "description": "Denies the take_pending_main_view command without any pre-configured scope.",

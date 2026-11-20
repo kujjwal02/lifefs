@@ -4,7 +4,7 @@
 //! The truth table is lifted from mrec `crates/rpc/src/lib.rs` `authorize`, with mrec's
 //! callers and agent access setting replaced by token scopes (decision 29): a route accepts a
 //! token when any one scope matches, `Admin` opens every route, and `AgentControl` includes
-//! `AgentRead`.
+//! `AgentRead`. `MainWindow` opens the routes the desktop's main window calls (decision 68).
 
 use std::collections::BTreeSet;
 
@@ -41,6 +41,9 @@ pub enum ApiRoute {
     ReminderOutcome,
     Mcp,
     CreateChat,
+    ListChats,
+    ChatHistory,
+    DeleteChat,
     StartChatTurn,
     StopChatTurn,
     ListPeople,
@@ -68,11 +71,22 @@ pub enum ApiRoute {
 /// The desktop's tray and inspector read with its device token; agents read too.
 const DEVICE_OR_READER: &[TokenScope] = &[TokenScope::Device, TokenScope::AgentRead];
 
+/// The library reads: the tray's device token, agents and the main window.
+const LIBRARY_READER: &[TokenScope] = &[
+    TokenScope::Device,
+    TokenScope::AgentRead,
+    TokenScope::MainWindow,
+];
+
+/// What the main window shows and the device token opened before the window had its own token.
+const DEVICE_OR_WINDOW: &[TokenScope] = &[TokenScope::Device, TokenScope::MainWindow];
+
 const EVERY_SCOPE: &[TokenScope] = &[
     TokenScope::Device,
     TokenScope::Admin,
     TokenScope::AgentRead,
     TokenScope::AgentControl,
+    TokenScope::MainWindow,
 ];
 
 impl ApiRoute {
@@ -104,6 +118,8 @@ impl ApiRoute {
             | Self::GetMeetingNote
             | Self::ListPeople
             | Self::MeetingSpeakers
+            | Self::ListChats
+            | Self::ChatHistory
             | Self::ListBackups
             | Self::GetBackup => "GET",
             Self::PutObservation | Self::PutReaderState | Self::PutNotesSettings => "PUT",
@@ -125,7 +141,9 @@ impl ApiRoute {
             | Self::MergeSpeakers
             | Self::CreateBackup
             | Self::VerifyBackup => "POST",
-            Self::DeleteMeeting | Self::StopChatTurn | Self::ForgetVoice => "DELETE",
+            Self::DeleteMeeting | Self::StopChatTurn | Self::DeleteChat | Self::ForgetVoice => {
+                "DELETE"
+            }
         }
     }
 
@@ -158,7 +176,8 @@ impl ApiRoute {
             Self::ClaimReminder => "/reminders/claim",
             Self::ReminderOutcome => "/reminders/outcome",
             Self::Mcp => "/mcp",
-            Self::CreateChat => "/chats",
+            Self::CreateChat | Self::ListChats => "/chats",
+            Self::ChatHistory | Self::DeleteChat => "/chats/{chat_id}",
             Self::StartChatTurn => "/chats/{chat_id}/turns",
             Self::StopChatTurn => "/chats/{chat_id}/turns/current",
             Self::ListPeople | Self::CreatePerson => "/people",
@@ -204,30 +223,31 @@ impl ApiRoute {
             | Self::DriveToken
             // Server log lines: the owner's device and admin, never an agent.
             | Self::DebugBundle
-            // File names and the delete list: the owner's device and admin, never an agent.
-            | Self::CallMedia
-            | Self::MediaPurgeDue
-            // A chat turn spends the owner's model budget: the owner's device only. Agents
-            // read meetings through `/mcp`.
+            // The delete list: the owner's device and admin, never an agent.
+            | Self::MediaPurgeDue => &[TokenScope::Device],
+            // A chat turn spends the owner's model budget, and the main window shows file
+            // names, people and speaker names: the owner's device, the main window and admin,
+            // never an agent. Agents read meetings through `/mcp`.
+            Self::CallMedia
             | Self::CreateChat
+            | Self::ListChats
+            | Self::ChatHistory
+            | Self::DeleteChat
             | Self::StartChatTurn
             | Self::StopChatTurn
-            // The desktop's main window shows people and speaker names: the owner's device
-            // and admin, never an agent.
             | Self::ListPeople
-            | Self::MeetingSpeakers => &[TokenScope::Device],
+            | Self::MeetingSpeakers => DEVICE_OR_WINDOW,
             Self::Search
             // `/mcp` opens for any agent token; each tool then checks its own scope in
             // `crate::mcp::tool::MeetingTool::permits`.
             | Self::Mcp => &[TokenScope::AgentRead],
-            // The desktop's main window reads the library with its device token; agents read too.
             Self::ListMeetings
             | Self::GetMeeting
             | Self::MeetingTranscript
             | Self::GetMeetingNote
-            // A media link opens in the desktop's window: its device token, and readers.
-            | Self::MeetingByCallFolder
-            | Self::ListJobs
+            // A media link opens in the desktop's main window.
+            | Self::MeetingByCallFolder => LIBRARY_READER,
+            Self::ListJobs
             | Self::JobTransitions
             | Self::Journey
             | Self::SourceHealth
@@ -237,19 +257,21 @@ impl ApiRoute {
             | Self::SourceConnections
             | Self::GetNotesSettings
             | Self::AgentsHealth => DEVICE_OR_READER,
-            // A note edit changes what every later reader sees: control agents and admin.
-            Self::EditMeetingNote => &[TokenScope::AgentControl],
-            // Admin only: a delete hides the owner's meeting, an export writes a server file.
-            Self::DeleteMeeting | Self::ExportMeetingNote => &[],
-            // Changes to people, speaker names and stored voices: the owner's admin token only.
-            Self::CreatePerson
+            // A note edit changes what every later reader sees: control agents, the main window
+            // and admin.
+            Self::EditMeetingNote => &[TokenScope::AgentControl, TokenScope::MainWindow],
+            // A delete hides the owner's meeting, an export writes a server file, and the rest
+            // change people, speaker names and stored voices: the main window and admin.
+            Self::DeleteMeeting
+            | Self::ExportMeetingNote
+            | Self::CreatePerson
             | Self::AssignSpeaker
             | Self::MergeSpeakers
-            | Self::ForgetVoice
+            | Self::ForgetVoice => &[TokenScope::MainWindow],
             // A backup copies the whole store and a verification creates and drops a database:
             // admin only. A run's failure text can quote stored rows, so the reads are admin
             // only too. `permits` opens every route to admin, so no other scope is listed.
-            | Self::CreateBackup
+            Self::CreateBackup
             | Self::VerifyBackup
             | Self::ListBackups
             | Self::GetBackup => &[TokenScope::Admin],
@@ -266,7 +288,9 @@ impl ApiRoute {
                 accepts.contains(&TokenScope::AgentControl)
                     || accepts.contains(&TokenScope::AgentRead)
             }
-            TokenScope::Device | TokenScope::AgentRead => accepts.contains(held),
+            TokenScope::Device | TokenScope::AgentRead | TokenScope::MainWindow => {
+                accepts.contains(held)
+            }
         })
     }
 }

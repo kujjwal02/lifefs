@@ -7,7 +7,8 @@ import {
   type LinkStatus,
   linkStatusSchema,
 } from "../shared/native-messages";
-import { HOST_NAME, PROTOCOL_VERSION } from "../shared/names";
+import { PROTOCOL_VERSION } from "../gen/ProtocolVersion";
+import { HOST_NAME } from "../shared/names";
 import { LINK_KEY } from "../shared/worker-state";
 import { noteError } from "./error-log";
 import {

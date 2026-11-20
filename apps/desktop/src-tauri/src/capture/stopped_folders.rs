@@ -1,18 +1,38 @@
 //! Queues the transcription job of each stopped call folder, and keeps a folder the queue
 //! refused until a later try takes it.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::PoisonError;
 
 use lifefs_core::CallKey;
 
-use super::CaptureDriver;
+use super::{CaptureDriver, Driven};
 
 impl CaptureDriver {
-    /// Queues a job for every call folder on disk. A quit, a crash or a dropped report can leave
-    /// a stopped call with no job, and the queue ignores a folder it already has.
-    pub(super) fn enqueue_stopped_folders(&self, call_media: &Path) {
-        let Ok(folders) = std::fs::read_dir(call_media) else {
+    /// Queues a job for every call folder on disk, at the app's start before the first
+    /// reconcile: no capture runs yet, so every folder is a stopped one. A quit, a crash or a
+    /// dropped report can leave a stopped call with no job, and the queue ignores a folder it
+    /// already has.
+    pub(super) fn enqueue_stopped_folders(&self) {
+        self.enqueue_folders_except(&BTreeSet::new());
+    }
+
+    /// Queues a job for every call folder that no capture holds, after reports were dropped.
+    /// The lock is held over the scan, so a call that starts meanwhile is not taken for a
+    /// stopped one.
+    pub(super) fn enqueue_released_folders(&self) {
+        let driven = self.driven.lock().unwrap_or_else(PoisonError::into_inner);
+        let held: BTreeSet<PathBuf> = match &*driven {
+            Driven::Driving(driving) => driving.folders.values().cloned().collect(),
+            // The quit queues its own folders.
+            Driven::Closing | Driven::Closed => return,
+        };
+        self.enqueue_folders_except(&held);
+    }
+
+    fn enqueue_folders_except(&self, held: &BTreeSet<PathBuf>) {
+        let Ok(folders) = std::fs::read_dir(&self.call_media) else {
             crate::log::warn(
                 "capture.call_media_unread",
                 "could not list the call folders, so a stopped call may lack its job",
@@ -20,15 +40,24 @@ impl CaptureDriver {
             return;
         };
         for folder in folders.flatten().map(|entry| entry.path()) {
+            if held.contains(&folder) {
+                continue;
+            }
             let call_key = folder
                 .file_name()
                 .and_then(|name| name.to_str())
-                .and_then(call_key_of_folder);
-            match call_key {
-                // A folder with no WAV file has no audio to transcribe.
-                Some(call_key) if has_wav_file(&folder) => self.enqueue(call_key, folder),
-                Some(_) | None => {}
+                .and_then(lifefs_capture_supervisor::call_key_of_folder);
+            if let Some(call_key) = call_key {
+                self.enqueue_if_audio(call_key, folder);
             }
+        }
+    }
+
+    /// Queues the folder's job when it holds audio. A folder with no WAV file has none to
+    /// transcribe.
+    pub(super) fn enqueue_if_audio(&self, call_key: CallKey, folder: PathBuf) {
+        if has_wav_file(&folder) {
+            self.enqueue(call_key, folder);
         }
     }
 
@@ -61,25 +90,6 @@ impl CaptureDriver {
             !is_queued
         });
     }
-}
-
-/// The call key of a call folder. `Supervisor::start` names the folder `{call_key}-{started_at}`
-/// with the start as `%Y%m%dT%H%M%SZ`. A call key may hold `-`, so the split is at the last one.
-fn call_key_of_folder(folder_name: &str) -> Option<CallKey> {
-    let (call_key, started_at) = folder_name.rsplit_once('-')?;
-    let is_start_time = started_at.len() == 16
-        && started_at
-            .bytes()
-            .enumerate()
-            .all(|(index, byte)| match index {
-                8 => byte == b'T',
-                15 => byte == b'Z',
-                _ => byte.is_ascii_digit(),
-            });
-    if !is_start_time {
-        return None;
-    }
-    CallKey::parse(call_key).ok()
 }
 
 fn log_refused_folder(error: &dyn std::fmt::Display) {

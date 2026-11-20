@@ -3187,6 +3187,7 @@ dependencies = [
  "lifefs-telemetry",
  "open",
  "reqwest 0.13.5",
+ "rustix",
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
@@ -3464,6 +3465,7 @@ dependencies = [
  "rusqlite",
  "serde_json",
  "thiserror 2.0.21",
+ "tracing",
 ]
 
 [[package]]

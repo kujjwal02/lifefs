@@ -1,4 +1,4 @@
-import { Badge } from "@lifefs/ui";
+import { Badge, Notice, RowList, Section } from "@lifefs/ui";
 import type { ReactNode } from "react";
 import { useClockMs } from "../../clock";
 import { elapsed, istClock } from "../../format";
@@ -45,24 +45,18 @@ export function LiveCallRows(): ReactNode {
   const nowMs = useClockMs(CALL_CLOCK_TICK_MS);
   if (liveCalls.isError) {
     return (
-      <p role="alert" className="text-caption text-danger">
-        Live calls did not load. {failureMessage(liveCalls.error)}
-      </p>
+      <Notice tone="danger">Live calls did not load. {failureMessage(liveCalls.error)}</Notice>
     );
   }
   const calls = liveCalls.data ?? [];
   if (calls.length === 0) return null;
   return (
-    <section className="flex flex-col gap-2">
-      <h2 className="text-caption font-medium text-muted">Live now</h2>
-      <ul
-        aria-label="Live calls"
-        className="flex flex-col divide-y divide-line rounded-md border border-line bg-surface"
-      >
+    <Section title="Live now">
+      <RowList label="Live calls">
         {calls.map((call) => (
           <LiveCallRow key={call.id} call={call} nowMs={nowMs} />
         ))}
-      </ul>
-    </section>
+      </RowList>
+    </Section>
   );
 }

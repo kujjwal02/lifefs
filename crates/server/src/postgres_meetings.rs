@@ -54,20 +54,6 @@ fn page_offset(page: u32) -> u32 {
 
 #[async_trait::async_trait]
 impl MeetingPort for PostgresStore {
-    async fn search_meetings(
-        &self,
-        text: &str,
-        limit: u32,
-    ) -> Result<Vec<MeetingSummary>, MeetingPortError> {
-        let query = MeetingListQuery {
-            title_text: Some(text.to_owned()),
-            limit,
-            offset: 0,
-        };
-        let page = self.0.list_meetings(&query).await?;
-        Ok(page.meetings.into_iter().map(summary).collect())
-    }
-
     async fn list_meetings(&self, page: u32) -> Result<Vec<MeetingSummary>, MeetingPortError> {
         let query = MeetingListQuery {
             title_text: None,

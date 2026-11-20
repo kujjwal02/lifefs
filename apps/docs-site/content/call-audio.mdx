@@ -30,6 +30,24 @@ writes to the outbox, and it reads them with the Meet parser crate. It finds a h
 app's huddle reader. Audio never opens a call. A call exists because Meet or the huddle reader
 opened it.
 
+A Meet session is live while its tab sends a line at least every 180 s (a heartbeat comes each
+minute). A held session (stopped in the popup or the tray, Meet paused, or a line the app could not
+read) stays known for 4 h of silence, so a resume after a quiet spell still finds it. A line the
+app cannot read holds its session until the tab says it records again. Two sessions of one meeting
+share a call: any live session that holds holds the call. At start the app reads every Meet
+stream that had a line in the last 4 h from its first line, so a call that began any time before a
+restart is found.
+
+`CallAudio` is one enum with a pure `step`: `Absent`, `Recording`, `Held`, `StartDue`,
+`ResumeDue` and `GaveUp`. A start or resume the supervisor refuses is tried again after 5 s, 30 s,
+then every 2 min while the call wants to record. A pause the call thread did not answer in time
+counts as a pause: the supervisor killed the helper, and the next resume writes into the same
+folder. `GaveUp` follows a helper that failed after the supervisor's restarts.
+
+The first huddle that records reads Screen Recording. When the user never answered, the app asks
+macOS once. With it denied, no huddle video starts and the app logs
+`capture.screen_recording_denied`.
+
 ## Capture
 
 The supervisor spawns `lifefs-capture record` for a call. The app and the helper exchange JSON
@@ -66,11 +84,21 @@ the only caller of `Supervisor::pause`.
 
 When a call ends, the app enqueues its call folder in the desktop job queue. The queue is a
 SQLite file that `lifefs-desktop-jobs` owns. The app keeps the `lifefs-jobs` process running and
-starts it again when it exits. `DesktopJob` is one enum with a pure `step`.
+starts it again when it exits. `DesktopJob` is one enum with a pure `step`. The app records the
+host's pid next to the queue; after a crash, the next start ends the host it left before it spawns
+a new one. The host's stdin is a pipe that closes when the app dies.
+
+At start the app queues every call folder with audio. When the supervisor's reports were dropped,
+it queues every folder no capture holds. The queue ignores a folder it already has.
+
+At quit the app stays open while every capture stops at once, each on its own thread. Each
+stopped folder is queued before the app exits.
 
 A job cuts each stem into 5-minute windows. It runs every window through Parakeet with Silero
-VAD, in process, on the Mac. Settings has a Speech model pane that installs the Parakeet set. The
-installer verifies each download before it publishes it.
+VAD, in process, on the Mac. Settings has a Speech model pane that installs the Parakeet set and
+shows the download as a progress bar. The installer verifies each download before it publishes
+it. The same pane lists failed transcription jobs; Try again calls `requeue_call_job`, and the
+job skips the steps it already finished.
 
 A window goes to Deepgram only when the local VAD found speech and Parakeet returned no words.
 Loud audio alone is not a reason. The job host posts that window as Ogg Opus to

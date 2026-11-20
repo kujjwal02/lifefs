@@ -23,11 +23,13 @@ The field registry lists every key a line may carry, and each key's class. The c
 where a value may go.
 
 - A key that is not in the registry is dropped and counted. A debug build stops on it, so it is
-  fixed before release. `just check` also scans every `tracing` macro for unknown keys.
+  fixed before release. `just check` also scans every `tracing` macro in `crates/` and
+  `apps/desktop/src-tauri/` for unknown keys.
 - A key that names a token, secret, key or authorization is dropped. One exception: a number
   under a registered `Count` key, such as `gen_ai.usage.input_tokens`, is kept.
 - A `Text` value, such as a panic message, goes only to the text file. It never reaches the
   daily log or the recorder.
+- `device.uid` is `Text`: a Core Audio UID can hold a product name, so it stays on the Mac.
 - A value holds at most 4 KiB, and a line at most 64 fields and 16 KiB. A longer line is
   replaced by a short line with its size.
 

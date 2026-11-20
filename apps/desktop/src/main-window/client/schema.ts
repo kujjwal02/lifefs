@@ -1,152 +1,109 @@
-// Replies of the library, people and ask routes, parsed with Zod at the edge. They follow the
-// phase 4 route contract; a field the server adds is ignored, a field it drops fails loudly.
-import { z } from "zod";
+// What the main window's screens read. `wire.ts` builds these from the generated API types, and
+// the mock engine builds them directly. Where a screen type is the server's own, it is an alias.
+import type { components } from "@lifefs/api-client";
 
-const timestamp = z.iso.datetime({ offset: true });
+type Schemas = components["schemas"];
 
 /** The server's `CallMedia` state, and `none` for a meeting with no recording. */
-export const mediaState = z.enum([
-  "none",
-  "stems",
-  "finalizing",
-  "finalized",
-  "archived",
-  "purged",
-  "finalize_failed",
-]);
-export type MediaState = z.infer<typeof mediaState>;
+export type MediaState = "none" | Exclude<Schemas["MediaStateView"], "untracked">;
 
-export const meetingSummary = z.object({
-  id: z.string().min(1),
-  title: z.string(),
-  started_at: timestamp,
-  ended_at: timestamp.nullable(),
-  attendees: z.array(z.string()),
-  media: mediaState,
-});
-export type MeetingSummary = z.infer<typeof meetingSummary>;
+export interface MeetingSummary {
+  readonly id: string;
+  /** `null` for an untitled meeting. Show it through `meetingTitle`. */
+  readonly title: string | null;
+  readonly started_at: string;
+  readonly ended_at: string | null;
+  readonly attendees: readonly string[];
+  readonly media: MediaState;
+}
 
-export const meetingPage = z.object({
-  meetings: z.array(meetingSummary),
-  /** The page to ask for next; null on the last page. */
-  next_page: z.int().positive().nullable(),
-});
-export type MeetingPage = z.infer<typeof meetingPage>;
+export interface MeetingPage {
+  readonly meetings: readonly MeetingSummary[];
+  /** The page to ask for next; `null` on the last page. */
+  readonly next_page: number | null;
+}
 
-export const note = z.object({
-  revision: z.int().nonnegative(),
-  markdown: z.string(),
-});
-export type Note = z.infer<typeof note>;
+export interface Note {
+  readonly revision: number;
+  readonly markdown: string;
+}
 
-export const meetingDetail = meetingSummary.extend({
-  call_id: z.string().nullable(),
+export interface MeetingDetail extends MeetingSummary {
+  readonly call_id: string | null;
   /** The call folder's name on this Mac, as media links carry it. */
-  call_folder: z.string().nullable(),
-  note: note.nullable(),
-});
-export type MeetingDetail = z.infer<typeof meetingDetail>;
+  readonly call_folder: string | null;
+}
 
-export const transcriptLine = z.object({
-  seq: z.int().nonnegative(),
-  /** The diarised speaker number; null for a line no speaker turn covers. */
-  speaker: z.int().nonnegative().nullable(),
-  /** The speaker's name when one is assigned. */
-  speaker_name: z.string().nullable(),
+export interface TranscriptLine {
+  readonly seq: number;
+  /** The speaker's label as the server names it; `null` for a line no speaker turn covers. */
+  readonly speaker: string | null;
   /** From the start of the recording. */
-  start_ms: z.int().nonnegative(),
-  text: z.string(),
-});
-export type TranscriptLine = z.infer<typeof transcriptLine>;
+  readonly start_ms: number;
+  readonly end_ms: number;
+  readonly text: string;
+}
 
-export const transcriptPage = z.object({
-  lines: z.array(transcriptLine),
-  /** Ask again with this `after_seq`; null on the last page. */
-  next_after_seq: z.int().nonnegative().nullable(),
-});
-export type TranscriptPage = z.infer<typeof transcriptPage>;
+export interface TranscriptPage {
+  readonly lines: readonly TranscriptLine[];
+  /** Ask again with this `afterSeq`; `null` on the last page. */
+  readonly next_after_seq: number | null;
+}
 
-export const exportedNote = z.object({ path: z.string().min(1) });
-export type ExportedNote = z.infer<typeof exportedNote>;
+export interface ExportedNote {
+  readonly path: string;
+}
 
-export const voiceEnrollment = z.enum(["enrolled", "none"]);
-export type VoiceEnrollment = z.infer<typeof voiceEnrollment>;
+type VoiceEnrollment = "enrolled" | "none";
 
-export const person = z.object({
-  id: z.string().min(1),
-  name: z.string().min(1),
-  voice: voiceEnrollment,
-  /** Null until the people route counts a person's meetings. */
-  meeting_count: z.int().nonnegative().nullable(),
-});
-export type Person = z.infer<typeof person>;
+export interface Person {
+  readonly id: string;
+  readonly name: string;
+  readonly voice: VoiceEnrollment;
+  /** Calls in which a speaker is confirmed or matched by voice as this person. */
+  readonly meeting_count: number;
+}
 
-/** The server's `SpeakerIdentity`. */
-export const speakerIdentity = z.enum([
-  "unassigned",
-  "suggested",
-  "auto_labelled",
-  "confirmed",
-  "marked_unknown",
-]);
-export type SpeakerIdentity = z.infer<typeof speakerIdentity>;
+export type SpeakerIdentity =
+  | "unassigned"
+  | "suggested"
+  | "auto_labelled"
+  | "confirmed"
+  | "marked_unknown";
 
-export const meetingSpeaker = z.object({
-  speaker: z.int().nonnegative(),
-  identity: speakerIdentity,
-  /** The assigned or suggested person; null while unassigned or marked unknown. */
-  person_id: z.string().nullable(),
-  name: z.string().nullable(),
-  /** Null until the speakers route reports talk time. */
-  spoken_ms: z.int().nonnegative().nullable(),
-});
-export type MeetingSpeaker = z.infer<typeof meetingSpeaker>;
+export interface MeetingSpeaker {
+  readonly speaker: number;
+  readonly identity: SpeakerIdentity;
+  /** The assigned or suggested person; `null` while unassigned or marked unknown. */
+  readonly person_id: string | null;
+  readonly name: string | null;
+}
 
-export const mediaRole = z.enum([
-  "call_video",
-  "mixed_audio",
-  "local_stem",
-  "remote_stem",
-  "finalize_record",
-]);
-export type MediaRole = z.infer<typeof mediaRole>;
+type MediaRole = "call_video" | "mixed_audio" | "local_stem" | "remote_stem" | "finalize_record";
 
-export const mediaFile = z.object({
-  role: mediaRole,
-  relative_path: z.string().min(1),
-  bytes: z.int().nonnegative(),
-  sha256: z.string(),
-});
-export type MediaFile = z.infer<typeof mediaFile>;
+export interface MediaFile {
+  readonly role: MediaRole;
+  readonly relative_path: string;
+}
 
-export const callMedia = z.object({
-  state: mediaState,
-  manifest: z
-    .object({
-      files: z.array(mediaFile),
-      duration_ms: z.int().nonnegative(),
-      video: z.enum(["none", "window", "tab"]),
-    })
-    .nullable(),
-});
-export type CallMedia = z.infer<typeof callMedia>;
+export interface MediaManifest {
+  readonly files: readonly MediaFile[];
+}
 
-export const chat = z.object({ id: z.string().min(1) });
-export type Chat = z.infer<typeof chat>;
+/** Whether the call's files are on this Mac. It is the fact the player shows. */
+export type LocalFiles = Schemas["LocalFilesView"];
+
+export interface CallMedia {
+  readonly state: Exclude<MediaState, "none">;
+  readonly local_files: LocalFiles;
+  readonly manifest: MediaManifest;
+}
+
+export interface Chat {
+  readonly id: string;
+}
 
 /** One server-sent event of a chat turn. */
-export const chatEvent = z.discriminatedUnion("event", [
-  z.object({ event: z.literal("delta"), text: z.string() }),
-  z.object({ event: z.literal("tool_start"), tool: z.string() }),
-  z.object({ event: z.literal("tool_end"), tool: z.string() }),
-  z.object({ event: z.literal("message_end") }),
-  // The server answers a failed encode with an empty object, so the message may be absent.
-  z.object({
-    event: z.literal("error"),
-    message: z.string().default("The answer stopped. Ask again."),
-  }),
-]);
-export type ChatEvent = z.infer<typeof chatEvent>;
+export type ChatEvent = Schemas["AskEvent"];
 
-export const meetingSpeakers = z.array(meetingSpeaker);
-export const people = z.array(person);
+export type Citation = Schemas["Citation"];

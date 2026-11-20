@@ -49,7 +49,7 @@ members that use it. `just check-arch` writes this page from `cargo metadata` an
 | `rtrb` | 0.4.1 | MIT OR Apache-2.0 | `lifefs-capture-audio` |
 | `rubato` | 5.1.0 | MIT OR Apache-2.0 | `lifefs-stem-writer` |
 | `rusqlite` | 0.42.0 | MIT | `lifefs-capture-supervisor`, `lifefs-desktop-jobs`, `lifefs-import-mc`, `lifefs-outbox` |
-| `rustix` | 1.1.6 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | `lifefs-desktop`, `lifefs-live` |
+| `rustix` | 1.1.6 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | `lifefs-cli`, `lifefs-desktop`, `lifefs-live` |
 | `schemars` | 1.2.3 | MIT | `lifefs-agents`, `lifefs-core`, `lifefs-extraction`, `lifefs-meetings`, `lifefs-server`, `lifefs-settings`, `lifefs-speakers` |
 | `serde` | 1.0.229 | MIT OR Apache-2.0 | `lifefs-agents`, `lifefs-call-finalize`, `lifefs-capture-audio`, `lifefs-capture-helper`, `lifefs-capture-protocol`, `lifefs-capture-supervisor`, `lifefs-core`, `lifefs-desktop`, `lifefs-desktop-jobs`, `lifefs-extraction`, `lifefs-huddle-captions`, `lifefs-import-mc`, `lifefs-live`, `lifefs-media-archive`, `lifefs-meetings`, `lifefs-native-host`, `lifefs-permissions`, `lifefs-projector`, `lifefs-server`, `lifefs-settings`, `lifefs-source-google-calendar`, `lifefs-source-meet`, `lifefs-source-sdk`, `lifefs-source-slack-huddle`, `lifefs-speakers`, `lifefs-stem-timing`, `lifefs-stem-writer`, `lifefs-stt`, `lifefs-stt-local`, `lifefs-telemetry`, `lifefs-video-capture` |
 | `serde_json` | 1.0.154 | MIT OR Apache-2.0 | `lifefs-agents`, `lifefs-call-finalize`, `lifefs-capture-helper`, `lifefs-capture-protocol`, `lifefs-capture-supervisor`, `lifefs-cli`, `lifefs-desktop`, `lifefs-desktop-jobs`, `lifefs-extraction`, `lifefs-huddle-captions`, `lifefs-import-mc`, `lifefs-live`, `lifefs-media-archive`, `lifefs-meetings`, `lifefs-native-host`, `lifefs-outbox`, `lifefs-permissions`, `lifefs-projector`, `lifefs-server`, `lifefs-settings`, `lifefs-source-google-calendar`, `lifefs-source-meet`, `lifefs-source-sdk`, `lifefs-source-slack-huddle`, `lifefs-speakers`, `lifefs-stem-writer`, `lifefs-store`, `lifefs-store-import-mc`, `lifefs-stt`, `lifefs-stt-local`, `lifefs-telemetry`, `lifefs-video-capture` |
@@ -81,7 +81,7 @@ members that use it. `just check-arch` writes this page from `cargo metadata` an
 | `tokio` | 1.54.1 | MIT | `lifefs-agents`, `lifefs-backup`, `lifefs-capture-supervisor`, `lifefs-cli`, `lifefs-desktop`, `lifefs-desktop-jobs`, `lifefs-desktop-macos`, `lifefs-extraction`, `lifefs-import-mc`, `lifefs-live`, `lifefs-media-archive`, `lifefs-meetings`, `lifefs-permissions`, `lifefs-server`, `lifefs-settings`, `lifefs-source-google-calendar`, `lifefs-speakers`, `lifefs-store`, `lifefs-store-import-mc`, `lifefs-stt-local` |
 | `tokio-util` | 0.7.20 | MIT | `lifefs-agents`, `lifefs-live`, `lifefs-server`, `lifefs-stt-local` |
 | `toml` | 1.2.1+spec-1.1.0 | MIT OR Apache-2.0 | `lifefs-huddle-captions`, `lifefs-import-mc`, `lifefs-live`, `lifefs-server`, `lifefs-settings` |
-| `tracing` | 0.1.44 | MIT | `lifefs-agents`, `lifefs-backup`, `lifefs-call-finalize`, `lifefs-capture-audio`, `lifefs-capture-helper`, `lifefs-capture-protocol`, `lifefs-capture-supervisor`, `lifefs-cli`, `lifefs-desktop`, `lifefs-desktop-jobs`, `lifefs-desktop-macos`, `lifefs-extraction`, `lifefs-huddle-captions`, `lifefs-media-archive`, `lifefs-meetings`, `lifefs-native-host`, `lifefs-server`, `lifefs-stem-writer`, `lifefs-telemetry`, `lifefs-video-capture` |
+| `tracing` | 0.1.44 | MIT | `lifefs-agents`, `lifefs-backup`, `lifefs-call-finalize`, `lifefs-capture-audio`, `lifefs-capture-helper`, `lifefs-capture-protocol`, `lifefs-capture-supervisor`, `lifefs-cli`, `lifefs-desktop`, `lifefs-desktop-jobs`, `lifefs-desktop-macos`, `lifefs-extraction`, `lifefs-huddle-captions`, `lifefs-media-archive`, `lifefs-meetings`, `lifefs-native-host`, `lifefs-outbox`, `lifefs-server`, `lifefs-stem-writer`, `lifefs-telemetry`, `lifefs-video-capture` |
 | `tracing-subscriber` | 0.3.23 | MIT | `lifefs-huddle-captions`, `lifefs-telemetry` |
 | `ts-rs` | 12.0.1 | MIT | `lifefs-native-host`, `lifefs-source-meet` |
 | `url` | 2.5.8 | MIT OR Apache-2.0 | `lifefs-backup`, `lifefs-cli`, `lifefs-desktop`, `lifefs-desktop-jobs`, `lifefs-import-mc`, `lifefs-live`, `lifefs-server`, `lifefs-settings`, `lifefs-source-google-calendar`, `lifefs-stt` |
@@ -125,16 +125,18 @@ members that use it. `just check-arch` writes this page from `cargo metadata` an
 | `fumadocs-mdx` | 15.6.3 | MIT | `@lifefs/docs-site` |
 | `globals` | 16.5.0 | MIT | `lifefs` |
 | `isbot` | 5.2.3 | Unlicense | `@lifefs/docs-site` |
+| `knip` | 6.46.1 | ISC | `lifefs` |
 | `likec4` | 1.61.0 | MIT | `@lifefs/docs-site` |
 | `mdast-util-mdx` | 3.0.0 | MIT | `@lifefs/docs-site` |
 | `mdast-util-to-string` | 4.0.0 | MIT | `@lifefs/docs-site` |
 | `motion` | 12.43.0 | MIT | `@lifefs/desktop`, `@lifefs/docs-site`, `@lifefs/ui` |
 | `next-validate-link` | 1.6.7 | MIT | `@lifefs/docs-site` |
-| `openapi-fetch` | 0.17.0 | MIT | `@lifefs/api-client` |
+| `openapi-fetch` | 0.17.0 | MIT | `@lifefs/api-client`, `@lifefs/desktop` |
 | `openapi-typescript` | 7.13.0 | MIT | `@lifefs/api-client` |
 | `radix-ui` | 1.8.1 | MIT | `@lifefs/ui` |
 | `react` | 19.3.1 | MIT | `@lifefs/desktop`, `@lifefs/docs-site`, `@lifefs/extension`, `@lifefs/ui` |
 | `react-dom` | 19.3.1 | MIT | `@lifefs/desktop`, `@lifefs/docs-site`, `@lifefs/extension`, `@lifefs/ui` |
+| `react-markdown` | 10.1.0 | MIT | `@lifefs/desktop` |
 | `react-router` | 8.5.1 | MIT | `@lifefs/docs-site` |
 | `tailwind-merge` | 3.7.0 | MIT | `@lifefs/ui` |
 | `tailwindcss` | 4.3.5 | MIT | `@lifefs/desktop`, `@lifefs/docs-site`, `@lifefs/extension`, `@lifefs/ui` |

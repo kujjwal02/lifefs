@@ -65,7 +65,14 @@ impl Settings {
         self.google.validate()?;
         self.llm.validate()?;
         self.transcription.validate()?;
-        self.drive.validate()
+        self.drive.validate()?;
+        if self.media.archive_enabled && self.drive.account.is_none() {
+            return Err(invalid(
+                "media.archive_enabled",
+                "needs drive.account: sign in to Drive before the archive is turned on",
+            ));
+        }
+        Ok(())
     }
 }
 

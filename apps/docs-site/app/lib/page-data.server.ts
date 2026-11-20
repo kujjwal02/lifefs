@@ -7,7 +7,7 @@ import { type DocPage, source } from "./source.server";
 
 export type PageCollection = "engineering" | "site" | "generated";
 
-export interface NavLink {
+interface NavLink {
   readonly url: string;
   readonly title: string;
 }

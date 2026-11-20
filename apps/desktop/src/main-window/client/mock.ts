@@ -1,5 +1,5 @@
-// The library over the mock engine, for `?scenario=` and for screens whose routes are not on the
-// server yet.
+// The library over the mock engine, for `?scenario=` in a dev build. Only `mock-backends.ts`
+// imports it.
 import {
   createMockEngine,
   type DataScenario,
@@ -7,22 +7,25 @@ import {
   type MockHandlers,
   type Scenario,
 } from "@lifefs/ui/mock";
+import { ServerFailure } from "../../server/api";
 import type { LibraryApi, LibraryClient, LibraryOperations, SendTurn } from "./api";
 import {
   mockCallMedia,
+  mockMeetingIds,
+  type MockMeeting,
   mockMeetings,
   mockPeople,
   mockSpeakers,
   mockTranscript,
 } from "./mock-world";
-import type { MeetingDetail, MeetingSpeaker, Person, TranscriptLine } from "./schema";
+import type { MeetingSpeaker, Person, TranscriptLine } from "./schema";
 
 const PAGE_MEETINGS = 4;
 const PAGE_LINES = 50;
 
 /** The library one mock engine holds. Handlers replace its lists; the transcript never changes. */
 interface MockLibrary {
-  meetings: MeetingDetail[];
+  meetings: MockMeeting[];
   people: Person[];
   speakers: MeetingSpeaker[];
   readonly transcript: readonly TranscriptLine[];
@@ -34,16 +37,44 @@ type MeetingOperation =
   | "meetingForCall"
   | "transcript"
   | "deleteMeeting"
-  | "note"
-  | "editNote"
-  | "exportNote"
   | "callMedia";
+
+type NoteOperation = "note" | "editNote" | "exportNote";
+
+function noteHandlers(library: MockLibrary): Pick<MockHandlers<LibraryOperations>, NoteOperation> {
+  const found = (matches: (meeting: MockMeeting) => boolean): MockMeeting => {
+    const meeting = library.meetings.find(matches);
+    if (meeting === undefined) throw new MockError("not_found", "No such meeting.");
+    return meeting;
+  };
+  return {
+    note: ({ meetingId }) => {
+      const { note } = found((meeting) => meeting.id === meetingId);
+      if (note === null) throw new MockError("not_found", "This meeting has no note yet.");
+      return note;
+    },
+    editNote: ({ meetingId, expectedRevision, newText }) => {
+      const meeting = found((candidate) => candidate.id === meetingId);
+      if (meeting.note?.revision !== expectedRevision) {
+        throw new MockError("conflict", "The note changed since you opened it. Read it again.");
+      }
+      const saved = { revision: expectedRevision + 1, markdown: newText };
+      library.meetings = library.meetings.map((candidate) =>
+        candidate.id === meetingId ? { ...candidate, note: saved } : candidate,
+      );
+      return saved;
+    },
+    exportNote: ({ meetingId }) => ({
+      path: `/Users/you/Documents/lifefs/Meetings/2026/11/${meetingId}.md`,
+    }),
+  };
+}
 
 function meetingHandlers(
   library: MockLibrary,
 ): Pick<MockHandlers<LibraryOperations>, MeetingOperation> {
   const { transcript } = library;
-  const found = (matches: (meeting: MeetingDetail) => boolean): MeetingDetail => {
+  const found = (matches: (meeting: MockMeeting) => boolean): MockMeeting => {
     const meeting = library.meetings.find(matches);
     if (meeting === undefined) throw new MockError("not_found", "No such meeting.");
     return meeting;
@@ -51,7 +82,7 @@ function meetingHandlers(
   return {
     meetings: ({ page, query }) => {
       const matching = library.meetings.filter((meeting) =>
-        meeting.title.toLowerCase().includes(query.toLowerCase()),
+        (meeting.title ?? "").toLowerCase().includes(query.toLowerCase()),
       );
       const start = (page - 1) * PAGE_MEETINGS;
       return {
@@ -75,26 +106,11 @@ function meetingHandlers(
       library.meetings = library.meetings.filter((meeting) => meeting.id !== meetingId);
       return null;
     },
-    note: ({ meetingId }) => {
-      const { note } = found((meeting) => meeting.id === meetingId);
-      if (note === null) throw new MockError("not_found", "This meeting has no note yet.");
-      return note;
+    callMedia: ({ callId }) => {
+      const { media } = found((meeting) => meeting.call_id === callId);
+      if (media === "none") throw new MockError("not_found", "This call has no media record.");
+      return mockCallMedia(media);
     },
-    editNote: ({ meetingId, expectedRevision, newText }) => {
-      const meeting = found((candidate) => candidate.id === meetingId);
-      if (meeting.note?.revision !== expectedRevision) {
-        throw new MockError("conflict", "The note changed since you opened it. Read it again.");
-      }
-      const saved = { revision: expectedRevision + 1, markdown: newText };
-      library.meetings = library.meetings.map((candidate) =>
-        candidate.id === meetingId ? { ...candidate, note: saved } : candidate,
-      );
-      return saved;
-    },
-    exportNote: ({ meetingId }) => ({
-      path: `/Users/you/Documents/lifefs/Meetings/2026/11/${meetingId}.md`,
-    }),
-    callMedia: ({ callId }) => mockCallMedia(found((meeting) => meeting.call_id === callId).media),
   };
 }
 
@@ -113,7 +129,7 @@ function peopleHandlers(
     people: () => library.people,
     createPerson: ({ name }) => {
       const created = {
-        id: `person-${String(library.people.length + 1)}`,
+        id: crypto.randomUUID(),
         name,
         voice: "none" as const,
         meeting_count: 0,
@@ -149,6 +165,9 @@ function peopleHandlers(
   };
 }
 
+/** Chats whose turn was asked to stop. The stream ends such a turn as the server does. */
+const stoppedChats = new Set<string>();
+
 function handlers(scenario: DataScenario): MockHandlers<LibraryOperations> {
   const isPopulated = scenario === "populated";
   const library: MockLibrary = {
@@ -159,57 +178,92 @@ function handlers(scenario: DataScenario): MockHandlers<LibraryOperations> {
   };
   return {
     ...meetingHandlers(library),
+    ...noteHandlers(library),
     ...peopleHandlers(library),
-    createChat: () => ({ id: "chat-mock" }),
-    cancelTurn: () => null,
+    createChat: () => ({ id: crypto.randomUUID() }),
+    cancelTurn: ({ chatId }) => {
+      stoppedChats.add(chatId);
+      return "stopping" as const;
+    },
   };
 }
 
+const CITED = mockMeetingIds.weeklySync;
 const MOCK_ANSWER = [
   "The release moved to Thursday ",
-  "[meeting:weekly-sync:seq:2]. ",
+  `[meeting:${CITED}:seq:2]. `,
   "Arjun took the vendor quote ",
-  "[meeting:weekly-sync:seq:3].",
+  `[meeting:${CITED}:seq:3].`,
 ];
 const MOCK_DELTA_MS = 180;
 
 /** Streams a fixed answer with two citations, slowly enough to show the running state. */
-const mockSendTurn: SendTurn = async (_turn, onEvent, signal) => {
+const mockSendTurn: SendTurn = async ({ chatId }, onEvent, signal) => {
   const wait = () =>
     new Promise<void>((resolve) => {
       setTimeout(resolve, MOCK_DELTA_MS);
     });
-  onEvent({ event: "tool_start", tool: "search_meetings" });
+  onEvent({ type: "tool_start", tool: "search_meetings" });
   await wait();
-  onEvent({ event: "tool_end", tool: "search_meetings" });
+  onEvent({ type: "tool_end", tool: "search_meetings", outcome: "succeeded" });
   for (const text of MOCK_ANSWER) {
     if (signal.aborted) return;
-    onEvent({ event: "delta", text });
+    if (stoppedChats.delete(chatId)) {
+      onEvent({ type: "error", code: "cancelled", message: "The turn was stopped." });
+      return;
+    }
+    onEvent({ type: "delta", text });
     await wait();
   }
-  if (!signal.aborted) onEvent({ event: "message_end" });
+  if (signal.aborted) return;
+  onEvent({
+    type: "message_end",
+    citations: [
+      { meeting_id: CITED, seq: 2 },
+      { meeting_id: CITED, seq: 3 },
+    ],
+    dropped_citation_count: 0,
+  });
 };
+
+/** The screens read `ServerFailure`, so the engine's failures arrive as the HTTP client's do. */
+function asServerFailure(error: unknown): never {
+  if (!(error instanceof MockError)) throw error;
+  switch (error.code) {
+    case "not_found":
+      throw new ServerFailure("not_found", error.message);
+    case "unavailable":
+      throw new ServerFailure("unreachable", error.message);
+    case "conflict":
+    case "invalid":
+      throw new ServerFailure("bad_reply", error.message);
+  }
+}
 
 function mockLibraryApi(scenario: Scenario): LibraryApi {
   const engine = createMockEngine<LibraryOperations>({ scenario, handlers, latencyMs: 120 });
+  const call =
+    <Name extends keyof LibraryOperations>(name: Name) =>
+    (params: LibraryOperations[Name]["params"], signal?: AbortSignal) =>
+      engine.call(name, params, signal).catch(asServerFailure);
   return {
-    meetings: (params, signal) => engine.call("meetings", params, signal),
-    meeting: (params, signal) => engine.call("meeting", params, signal),
-    meetingForCall: (params, signal) => engine.call("meetingForCall", params, signal),
-    transcript: (params, signal) => engine.call("transcript", params, signal),
-    deleteMeeting: (params, signal) => engine.call("deleteMeeting", params, signal),
-    note: (params, signal) => engine.call("note", params, signal),
-    editNote: (params, signal) => engine.call("editNote", params, signal),
-    exportNote: (params, signal) => engine.call("exportNote", params, signal),
-    callMedia: (params, signal) => engine.call("callMedia", params, signal),
-    people: (params, signal) => engine.call("people", params, signal),
-    createPerson: (params, signal) => engine.call("createPerson", params, signal),
-    forgetVoice: (params, signal) => engine.call("forgetVoice", params, signal),
-    meetingSpeakers: (params, signal) => engine.call("meetingSpeakers", params, signal),
-    assignSpeaker: (params, signal) => engine.call("assignSpeaker", params, signal),
-    mergeSpeakers: (params, signal) => engine.call("mergeSpeakers", params, signal),
-    createChat: (params, signal) => engine.call("createChat", params, signal),
-    cancelTurn: (params, signal) => engine.call("cancelTurn", params, signal),
+    meetings: call("meetings"),
+    meeting: call("meeting"),
+    meetingForCall: call("meetingForCall"),
+    transcript: call("transcript"),
+    deleteMeeting: call("deleteMeeting"),
+    note: call("note"),
+    editNote: call("editNote"),
+    exportNote: call("exportNote"),
+    callMedia: call("callMedia"),
+    people: call("people"),
+    createPerson: call("createPerson"),
+    forgetVoice: call("forgetVoice"),
+    meetingSpeakers: call("meetingSpeakers"),
+    assignSpeaker: call("assignSpeaker"),
+    mergeSpeakers: call("mergeSpeakers"),
+    createChat: call("createChat"),
+    cancelTurn: call("cancelTurn"),
   };
 }
 

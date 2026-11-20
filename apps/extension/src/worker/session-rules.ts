@@ -105,7 +105,11 @@ function onEvent(
   } else {
     const current = outcome.book.sessions[sessionId];
     if (current?.phase === "attached") {
-      outcome.book = withSession(outcome.book, sessionId, { ...current, lastSeq: message.n });
+      outcome.book = withSession(outcome.book, sessionId, {
+        ...current,
+        lastSeq: message.n,
+        lastHeardAtMs: nowMs,
+      });
     }
   }
   queueEvent(outcome, sessionId, message.n, event);
@@ -137,7 +141,7 @@ function apply(outcome: Outcome, input: SessionInput, nowMs: number): void {
       else if (input.message.type === "resume")
         onResume(outcome, input.tabId, input.message.session_id, nowMs);
       else if (input.message.type === "unloading")
-        onUnloading(outcome, input.tabId, input.message.session_id);
+        onUnloading(outcome, input.tabId, input.message.session_id, input.message.call_seen_at_ms);
       return;
     case "tab_gone":
       onTabGone(outcome, input.tabId, input.atMs);

@@ -1,6 +1,8 @@
 //! The audio of one call as the app drives it. The call sources say what they wish; `step`
 //! turns a wish into at most one order for the capture supervisor.
 
+use jiff::{SignedDuration, Timestamp};
+
 /// What a call's source wants for the call's audio now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CaptureWish {
@@ -14,53 +16,132 @@ pub enum CaptureWish {
 
 /// Where the app has driven one call's audio.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CallAudio {
+pub(super) enum CallAudio {
     /// The supervisor holds nothing for the call.
     Absent,
     Recording,
     /// Paused: the helper is stopped and the next `Record` wish starts a new segment.
     Held,
-    /// The supervisor refused a start or a resume, or gave up after its restarts. The call's
-    /// audio stays off until the call ends.
-    Refused,
+    /// The supervisor holds nothing for the call: it refused a start, or a pause it refused was
+    /// turned into a stop. A `Record` wish at or after `retry_at` starts a new folder.
+    StartDue {
+        retry_at: Timestamp,
+        refusals: u8,
+    },
+    /// The supervisor refused a resume and still holds the paused capture. A `Record` wish at or
+    /// after `retry_at` resumes it.
+    ResumeDue {
+        retry_at: Timestamp,
+        refusals: u8,
+    },
+    /// The helper failed after the supervisor's own restarts. The call's audio stays off until
+    /// the call ends.
+    GaveUp,
 }
 
 /// What the app asks of the supervisor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CaptureOrder {
+pub(super) enum CaptureOrder {
     Start,
     Pause,
     Resume,
     Stop,
 }
 
+/// The waits after the first, second and later refusals. A refusal is the supervisor's own
+/// answer (a folder it cannot make, a busy call thread), which clears in seconds or not soon.
+const RETRY_AFTER_S: [i64; 3] = [5, 30, 120];
+
 impl CallAudio {
     /// The next state and the order that reaches it. A call that starts held gets no capture
-    /// until it is first allowed to record.
+    /// until it is first allowed to record. A held wish always sends a pause to a call the
+    /// supervisor may hold, so a resume it took late never records a held call.
     #[must_use]
-    pub const fn step(self, wish: CaptureWish) -> (Self, Option<CaptureOrder>) {
+    pub(super) fn step(self, wish: CaptureWish, now: Timestamp) -> (Self, Option<CaptureOrder>) {
         match (self, wish) {
             (Self::Absent, CaptureWish::Record) => (Self::Recording, Some(CaptureOrder::Start)),
-            (Self::Recording, CaptureWish::Hold) => (Self::Held, Some(CaptureOrder::Pause)),
+            (Self::StartDue { retry_at, .. }, CaptureWish::Record) if now >= retry_at => {
+                (Self::Recording, Some(CaptureOrder::Start))
+            }
+            (Self::Recording | Self::ResumeDue { .. }, CaptureWish::Hold) => {
+                (Self::Held, Some(CaptureOrder::Pause))
+            }
             (Self::Held, CaptureWish::Record) => (Self::Recording, Some(CaptureOrder::Resume)),
-            (Self::Recording | Self::Held, CaptureWish::Ended) => {
+            (Self::ResumeDue { retry_at, .. }, CaptureWish::Record) if now >= retry_at => {
+                (Self::Recording, Some(CaptureOrder::Resume))
+            }
+            (Self::Recording | Self::Held | Self::ResumeDue { .. }, CaptureWish::Ended) => {
                 (Self::Absent, Some(CaptureOrder::Stop))
             }
-            (Self::Refused, CaptureWish::Ended) => (Self::Absent, None),
+            (Self::StartDue { .. } | Self::GaveUp, CaptureWish::Ended) => (Self::Absent, None),
             (Self::Absent, CaptureWish::Hold | CaptureWish::Ended)
-            | (Self::Recording, CaptureWish::Record)
+            | (Self::Recording | Self::ResumeDue { .. }, CaptureWish::Record)
             | (Self::Held, CaptureWish::Hold)
-            | (Self::Refused, CaptureWish::Record | CaptureWish::Hold) => (self, None),
+            | (Self::StartDue { .. } | Self::GaveUp, CaptureWish::Record | CaptureWish::Hold) => {
+                (self, None)
+            }
+        }
+    }
+
+    /// The state after the supervisor refused a start, from `self`, the state the start was
+    /// sent from. Each refusal in a row waits longer.
+    #[must_use]
+    pub(super) fn start_refused(self, now: Timestamp) -> Self {
+        let refusals = match self {
+            Self::StartDue { refusals, .. } => refusals.saturating_add(1),
+            Self::Absent | Self::Recording | Self::Held | Self::ResumeDue { .. } | Self::GaveUp => {
+                1
+            }
+        };
+        Self::StartDue {
+            retry_at: retry_at(now, refusals),
+            refusals,
+        }
+    }
+
+    /// The state after the supervisor refused a resume, from `self`, the state the resume was
+    /// sent from.
+    #[must_use]
+    pub(super) fn resume_refused(self, now: Timestamp) -> Self {
+        let refusals = match self {
+            Self::ResumeDue { refusals, .. } => refusals.saturating_add(1),
+            Self::Absent | Self::Recording | Self::Held | Self::StartDue { .. } | Self::GaveUp => 1,
+        };
+        Self::ResumeDue {
+            retry_at: retry_at(now, refusals),
+            refusals,
+        }
+    }
+
+    /// Whether the supervisor holds a capture and a folder for the call in this state.
+    #[must_use]
+    pub(super) const fn holds_capture(self) -> bool {
+        match self {
+            Self::Recording | Self::Held | Self::ResumeDue { .. } => true,
+            Self::Absent | Self::StartDue { .. } | Self::GaveUp => false,
         }
     }
 
     #[must_use]
-    pub const fn name(self) -> &'static str {
+    pub(super) const fn name(self) -> &'static str {
         match self {
             Self::Absent => "absent",
             Self::Recording => "recording",
             Self::Held => "held",
-            Self::Refused => "refused",
+            Self::StartDue { .. } => "start_due",
+            Self::ResumeDue { .. } => "resume_due",
+            Self::GaveUp => "gave_up",
         }
     }
+}
+
+fn retry_at(now: Timestamp, refusals: u8) -> Timestamp {
+    let index = usize::from(refusals.saturating_sub(1));
+    let wait_s = RETRY_AFTER_S
+        .get(index)
+        .or(RETRY_AFTER_S.last())
+        .copied()
+        .unwrap_or_default();
+    now.checked_add(SignedDuration::from_secs(wait_s))
+        .unwrap_or(Timestamp::MAX)
 }

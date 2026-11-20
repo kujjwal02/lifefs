@@ -117,14 +117,15 @@ function titleAfter(verdict: "acked" | "refused"): TitleDelivery {
 }
 
 // Resume within the window continues the session. Later, the stopped session ends and the tab
-// starts a new one on its next check.
+// starts a new one on its next check. The session ended when its window closed, not at the late
+// Resume press, so the call's end does not take in the time it sat stopped.
 export function onResumeRecording(outcome: Outcome, tabId: number, nowMs: number) {
   const held = sessionOfTab(outcome.book, tabId);
   if (held?.[1].phase !== "attached" || held[1].recording.kind !== "stopped") return;
   const [sessionId, session] = held;
-  const stoppedAtMs = held[1].recording.stoppedAtMs;
-  if (nowMs - stoppedAtMs > RESUME_WINDOW_MS) {
-    endSession(outcome, sessionId, "stopped", nowMs);
+  const windowEndMs = held[1].recording.stoppedAtMs + RESUME_WINDOW_MS;
+  if (nowMs > windowEndMs) {
+    endSession(outcome, sessionId, "stopped", windowEndMs);
     outcome.effects.push({ kind: "session_ended", tabId, sessionId });
     return;
   }

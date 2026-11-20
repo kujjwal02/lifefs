@@ -86,12 +86,6 @@ impl ClaudeCode {
         }
     }
 
-    /// Captures the login shell environment again on the next call. Call it after the user
-    /// installs `claude` or edits shell startup files.
-    pub async fn refresh_environment(&self) {
-        self.environment.refresh().await;
-    }
-
     fn command(
         &self,
         environment: &LoginEnvironment,

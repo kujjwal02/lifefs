@@ -1,15 +1,10 @@
-import { cn, Kbd } from "@lifefs/ui";
-import {
-  IconCalendarEvent,
-  IconMessageCircle,
-  IconNotes,
-  IconSearch,
-  IconUsers,
-} from "@tabler/icons-react";
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { cn } from "@lifefs/ui";
+import { useEffect, useMemo, useState } from "react";
 import { commands as appCommands } from "../gen/bindings";
 import { AskPanel } from "./ask/ask-panel";
-import { LibraryProvider } from "./client/provider";
+import { ChatSessionContext, createChatSession } from "./ask/chat-session";
+import type { LibraryClient } from "./client/api";
+import { LibraryClientContext } from "./client/queries";
 import { CommandPalette } from "./command-palette";
 import {
   type AppCommand,
@@ -22,46 +17,12 @@ import { CallScreen, MeetingScreen } from "./meeting/meeting-screen";
 import { MeetingsScreen } from "./meetings/meetings-screen";
 import { PeopleScreen } from "./people/people-screen";
 import { useShownView } from "./shown-view";
+import { type AskPanelState, Sidebar, sections } from "./sidebar";
 import { TodayScreen } from "./today/today-screen";
 import { type MainView, type Navigation, NavigationContext } from "./view";
 
-/** The side panel and the palette: at most one overlay state each, never two flags that disagree. */
-type AskPanelState = "closed" | "open";
+/** The palette is one state, never two flags that disagree. */
 type PaletteState = "closed" | "open";
-
-const sections = [
-  {
-    view: "today",
-    title: "Today",
-    commandKey: "1",
-    icon: <IconCalendarEvent size={16} aria-hidden />,
-  },
-  {
-    view: "meetings",
-    title: "Meetings",
-    commandKey: "2",
-    icon: <IconNotes size={16} aria-hidden />,
-  },
-  { view: "people", title: "People", commandKey: "3", icon: <IconUsers size={16} aria-hidden /> },
-] as const satisfies readonly {
-  view: MainView["view"];
-  title: string;
-  commandKey: string;
-  icon: ReactNode;
-}[];
-
-/** The section a view belongs to, for the sidebar highlight. A meeting sits under Meetings. */
-function sectionOf(view: MainView): (typeof sections)[number]["view"] {
-  switch (view.view) {
-    case "today":
-    case "people":
-      return view.view;
-    case "meetings":
-    case "meeting":
-    case "call":
-      return "meetings";
-  }
-}
 
 function Screen({ view }: { readonly view: MainView }) {
   switch (view.view) {
@@ -73,67 +34,21 @@ function Screen({ view }: { readonly view: MainView }) {
       return <PeopleScreen />;
     case "meeting":
       // The key remounts the page for another meeting, so no playback state crosses over.
-      return <MeetingScreen key={view.meetingId} meetingId={view.meetingId} opening={view} />;
+      return <MeetingScreen key={view.meetingId} meetingId={view.meetingId} at={view.at} />;
     case "call":
-      return <CallScreen key={view.folderName} folderName={view.folderName} opening={view} />;
+      return <CallScreen key={view.folderName} folderName={view.folderName} at={view.at} />;
   }
 }
 
-const navButtonClass =
-  "flex h-8 items-center gap-2 rounded-sm px-2 text-left text-muted transition-colors duration-(--duration-press) hover:bg-tint-strong hover:text-ink";
-const navCurrentClass =
-  "bg-accent-soft font-semibold text-accent hover:bg-accent-soft hover:text-accent";
-
-function Sidebar({
-  navigation,
-  askPanel,
-  onOpenPalette,
-}: {
-  readonly navigation: Navigation;
-  readonly askPanel: AskPanelState;
-  readonly onOpenPalette: () => void;
-}) {
-  const current = sectionOf(navigation.current);
-  return (
-    <nav
-      aria-label="lifefs"
-      className="flex flex-col gap-0.5 border-r border-line bg-subtle/60 px-2 pt-10 pb-3"
-    >
-      <button type="button" onClick={onOpenPalette} className={cn(navButtonClass, "mb-2 bg-tint")}>
-        <IconSearch size={16} aria-hidden />
-        <span className="flex-1">Commands</span>
-        <Kbd>⌘K</Kbd>
-      </button>
-      {sections.map((section) => (
-        <button
-          key={section.view}
-          type="button"
-          aria-current={section.view === current ? "page" : undefined}
-          onClick={() => {
-            navigation.show({ view: section.view });
-          }}
-          className={cn(navButtonClass, section.view === current && navCurrentClass)}
-        >
-          {section.icon}
-          {section.title}
-        </button>
-      ))}
-      <div className="flex-1" />
-      <button
-        type="button"
-        aria-pressed={askPanel === "open"}
-        onClick={navigation.toggleAsk}
-        className={cn(navButtonClass, askPanel === "open" && navCurrentClass)}
-      >
-        <IconMessageCircle size={16} aria-hidden />
-        <span className="flex-1">Ask</span>
-        <Kbd>⌘J</Kbd>
-      </button>
-    </nav>
-  );
+/** The shell's own controls. Each one changes state through a stable setter. */
+interface ShellControls {
+  readonly show: (view: MainView) => void;
+  readonly toggleAsk: () => void;
+  readonly togglePalette: () => void;
 }
 
-function shellCommands(navigation: Navigation, openPalette: () => void): AppCommand[] {
+/** The commands every screen has. They depend on stable setters only, so they never re-register. */
+function shellCommands({ show, toggleAsk, togglePalette }: ShellControls): AppCommand[] {
   const go = sections.map(
     (section): AppCommand => ({
       id: `go.${section.view}`,
@@ -142,7 +57,7 @@ function shellCommands(navigation: Navigation, openPalette: () => void): AppComm
       keywords: ["open", "show"],
       commandKey: section.commandKey,
       run: () => {
-        navigation.show({ view: section.view });
+        show({ view: section.view });
       },
     }),
   );
@@ -154,7 +69,7 @@ function shellCommands(navigation: Navigation, openPalette: () => void): AppComm
       group: "ask",
       keywords: ["chat", "question", "panel"],
       commandKey: "j",
-      run: navigation.toggleAsk,
+      run: toggleAsk,
     },
     {
       id: "app.commands",
@@ -162,7 +77,7 @@ function shellCommands(navigation: Navigation, openPalette: () => void): AppComm
       group: "app",
       keywords: ["palette"],
       commandKey: "k",
-      run: openPalette,
+      run: togglePalette,
     },
     {
       id: "app.settings",
@@ -175,13 +90,24 @@ function shellCommands(navigation: Navigation, openPalette: () => void): AppComm
   ];
 }
 
-/** Runs the command whose key is pressed with Cmd. One listener serves every screen. */
-function useCommandKeys(): void {
+/** The one key that works while the palette is open: Cmd+K closes it. */
+const PALETTE_KEY = "k";
+
+/**
+ * Runs the command whose key is pressed with Cmd alone. One listener serves every screen. While
+ * the palette is open, the screen behind it takes no keys.
+ */
+function useCommandKeys(palette: PaletteState): void {
   const commands = useCommandList();
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (!event.metaKey || event.altKey || event.ctrlKey) return;
-      const command = commands.find((known) => known.commandKey === event.key.toLowerCase());
+      // A held key repeats; a toggle such as Cmd+K would flicker.
+      if (event.repeat || !event.metaKey || event.altKey || event.ctrlKey || event.shiftKey) {
+        return;
+      }
+      const key = event.key.toLowerCase();
+      if (palette === "open" && key !== PALETTE_KEY) return;
+      const command = commands.find((known) => known.commandKey === key);
       if (command === undefined) return;
       event.preventDefault();
       command.run();
@@ -190,7 +116,7 @@ function useCommandKeys(): void {
     return () => {
       window.removeEventListener("keydown", onKey);
     };
-  }, [commands]);
+  }, [commands, palette]);
 }
 
 /** The shell's state: the shown view, the Ask panel, the palette, and the commands over them. */
@@ -198,43 +124,43 @@ function useShell(initialView: MainView) {
   const [view, setView] = useShownView(initialView);
   const [askPanel, setAskPanel] = useState<AskPanelState>("closed");
   const [palette, setPalette] = useState<PaletteState>("closed");
-  const navigation = useMemo(
-    (): Navigation => ({
-      current: view,
+  const controls = useMemo(
+    (): ShellControls => ({
       show: setView,
       toggleAsk: () => {
         setAskPanel((shown) => (shown === "open" ? "closed" : "open"));
       },
+      togglePalette: () => {
+        setPalette((shown) => (shown === "open" ? "closed" : "open"));
+      },
     }),
-    [view, setView],
+    [setView],
   );
-  const registered = useMemo(
-    () =>
-      shellCommands(navigation, () => {
-        setPalette("open");
-      }),
-    [navigation],
+  const navigation = useMemo(
+    (): Navigation => ({ current: view, show: controls.show, toggleAsk: controls.toggleAsk }),
+    [view, controls],
   );
-  useCommands(registered);
-  useCommandKeys();
-  return { view, navigation, askPanel, setAskPanel, palette, setPalette };
+  useCommands(useMemo(() => shellCommands(controls), [controls]));
+  useCommandKeys(palette);
+  return { view, navigation, controls, askPanel, setAskPanel, palette, setPalette };
 }
 
 function Shell({ initialView }: { readonly initialView: MainView }) {
-  const { view, navigation, askPanel, setAskPanel, palette, setPalette } = useShell(initialView);
+  const { view, navigation, controls, askPanel, setAskPanel, palette, setPalette } =
+    useShell(initialView);
   return (
     <NavigationContext value={navigation}>
       <div
         className={cn(
           "grid h-dvh overflow-hidden bg-ground text-body text-ink",
-          askPanel === "open"
-            ? "grid-cols-[180px_minmax(0,1fr)_380px]"
-            : "grid-cols-[180px_minmax(0,1fr)]",
+          askPanel === "open" ? "grid-cols-shell-ask" : "grid-cols-shell",
         )}
       >
         <Sidebar
-          navigation={navigation}
+          current={view}
           askPanel={askPanel}
+          onShow={controls.show}
+          onToggleAsk={controls.toggleAsk}
           onOpenPalette={() => {
             setPalette("open");
           }}
@@ -242,7 +168,7 @@ function Shell({ initialView }: { readonly initialView: MainView }) {
         <main className="min-h-0 min-w-0 overflow-hidden">
           <Screen view={view} />
         </main>
-        {/* The panel stays mounted only while open: closing it ends its chat. */}
+        {/* The chat lives in the window, so closing the panel keeps the conversation. */}
         {askPanel === "open" ? (
           <AskPanel
             onClose={() => {
@@ -263,13 +189,22 @@ function Shell({ initialView }: { readonly initialView: MainView }) {
 }
 
 /** The main window: Today, meetings, a meeting page, People, the Ask panel and Cmd+K. */
-export function MainWindow({ initialView }: { readonly initialView: MainView }) {
+export function MainWindow({
+  initialView,
+  library,
+}: {
+  readonly initialView: MainView;
+  readonly library: LibraryClient;
+}) {
   const [registry] = useState(createCommandRegistry);
+  const [chat] = useState(() => createChatSession(library));
   return (
-    <LibraryProvider>
-      <CommandRegistryContext value={registry}>
-        <Shell initialView={initialView} />
-      </CommandRegistryContext>
-    </LibraryProvider>
+    <LibraryClientContext value={library}>
+      <ChatSessionContext value={chat}>
+        <CommandRegistryContext value={registry}>
+          <Shell initialView={initialView} />
+        </CommandRegistryContext>
+      </ChatSessionContext>
+    </LibraryClientContext>
   );
 }

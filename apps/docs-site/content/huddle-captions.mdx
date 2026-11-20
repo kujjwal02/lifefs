@@ -8,15 +8,17 @@ Slack desktop app. It uses the macOS accessibility API, so it runs on macOS only
 
 ## What it does
 
-Every 0.5 s the watcher reads the huddle window's caption list. Walking the window costs one
-call per node, so it walks every 2 s and reads the cached list in between. Each walk finds the
-list again and replaces the cached one when it differs, since Slack can replace the list node
-while the old node keeps answering with rows that no longer change. Slack can also miss the 0.5 s
-read timeout. After 20 such reads in a row (10 s), health turns `degraded`, so the tray shows that
-lines may be missed. A new or grown row becomes a line. Slack rewrites the newest overlay line
-while a person talks, so the reader sends an overlay line only once a newer line shows below it.
-Each line is one observation of source kind `slack-huddle`, with `external_id`
-`<huddle id>:<seq>` and the huddle id as its stream key.
+Every 0.5 s the watcher reads the huddle window's caption list. Walking the window costs one call
+per node, so it walks every 2 s and reads the cached list in between. Each walk finds the list again
+and replaces the cached one when it differs, since Slack can replace the list node while the old
+node keeps answering with rows that no longer change. Slack can also miss the 0.5 s read timeout. A
+busy read makes the window's sight busy at once, and the health judge's 10 s warning settle lets a
+short run pass. Slack still busy after it turns health `degraded`, so the tray shows that lines may
+be missed. A walk that times out counts as a busy read only while no list is cached, since a walk
+makes many reads. A new or grown row becomes a line. Slack rewrites the newest overlay line while a
+person talks, so the reader sends an overlay line only once a newer line shows below it. Each line
+is one observation of source kind `slack-huddle`, with `external_id` `<huddle id>:<seq>` and the
+huddle id as its stream key.
 
 The reader takes a layout profile, a TOML file that names the classes and roles Slack's window
 uses. Profiles are built in. A file in the override folder replaces a built-in one of the same id,
@@ -31,8 +33,10 @@ after 5 min with no line, and a huddle where nobody speaks sends no captions. Th
 while the user has closed the huddle window and the huddle runs in the sidebar, and while the
 huddle is stopped or paused.
 
-`WatchSettings.capture` says whether the reader sends the huddle's content: `Recording`, `Stopped`
-(the user's Stop on this huddle) or `Paused` (the user paused the `slack-huddle` source). A pause
+`WatchSettings::capture_of` says whether the reader sends a huddle's content: `Recording`,
+`Stopped` (the user's Stop names this huddle in `WatchSettings.stopped`) or `Paused` (the user
+paused the `slack-huddle` source in `WatchSettings.source`). A Stop outranks a pause. The reader
+presses the Captions tab only for a huddle it records. A pause
 stops content, not the call's life (decision 54). While stopped or paused, the reader reads caption
 rows so they count as seen and drops every content line (`HuddleLine::is_content`: rows, overlay
 lines, tiles, titles). The tracker starts in the capture state the watcher passes, so a huddle that
@@ -79,7 +83,9 @@ The reader keeps no state in statics. After each batch the outbox accepts, it re
 under a random secret that stays on the Mac, so the cursor holds no name), the last seq and the
 time it was last seen. The app stores that value on the server and passes it to `spawn` after a
 restart. The cursor only names the huddle to continue: the app stores it every 2 s at most, so it
-can lag the outbox.
+can lag the outbox. The cursor also holds the user's Stop: `HuddleCursor::Stopped` names the
+stopped huddle and when the Stop came, so a restart keeps the Stop. It lasts until the huddle ends.
+A fixed channel secret file loads on the tray's next status poll, with no restart.
 
 On a restart the reader waits for a huddle window in the same channel until Slack lists its
 windows without one. When it finds one it keeps the huddle id and reads the outbox through
@@ -98,8 +104,9 @@ highest seq.
 
 `LineOutbox::enqueue` matches `Outbox::enqueue` in the outbox crate: it commits before it
 returns. It answers `Enqueued::Stored`, or `Enqueued::Withheld` when the app keeps the line on this
-Mac because the source was paused when the line was seen. The app asks its switch log, once per
-line in `enqueue`, whether the source was paused at the line's `seen_at`. A
+Mac because the source was paused, or the huddle stopped, when the line was seen. The app asks
+its switch log and the cursor's Stop, once per line in `enqueue`, whether the source was paused or
+the huddle stopped at the line's `seen_at`. A
 withheld line gets no seq and is dropped. A `started` line that still has its names goes out without
 them, and its names wait as a `titled` line for the resume. A withheld outcome is expected and is
 not logged as a failure.
@@ -116,3 +123,8 @@ app implements the trait over the real outbox and stores each `StateAdvanced` va
 - The reader needs the Accessibility permission. Without it the watcher shows the system prompt
   once and reports `PermissionMissing`.
 - A row's last text can differ from what was said if Slack edits a row after the reader stopped.
+- A row said just before a pause or a Stop and not yet read when it starts is judged by when the
+  reader sees it, so up to one row at the edge is dropped.
+- A cursor stored before the e6 format does not parse. A huddle open across that upgrade starts a
+  new call, and the old one ends by idle after 5 min. No line is lost.
+- Slack busy on every read turns the health `Degraded` after the 10 s warning settle.

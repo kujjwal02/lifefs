@@ -19,24 +19,6 @@ pub enum FieldClass {
     Text,
 }
 
-impl FieldClass {
-    /// Whether a value of this class may leave the device once upload exists.
-    #[must_use]
-    pub const fn is_shippable(self) -> bool {
-        match self {
-            Self::Id
-            | Self::Code
-            | Self::Count
-            | Self::DurationMs
-            | Self::Bytes
-            | Self::Version
-            | Self::Timestamp
-            | Self::PathRedacted => true,
-            Self::Text => false,
-        }
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct FieldSpec {
     pub key: &'static str,
@@ -71,7 +53,10 @@ static FIELDS: &[FieldSpec] = &[
     field("caption.overlay_lines", FieldClass::Count, "Overlay caption lines a huddle sent"),
     field("caption.row_edits", FieldClass::Count, "Times a caption row grew after it was first read"),
     field("caption.rows", FieldClass::Count, "Caption rows a huddle sent"),
+    field("capture.order", FieldClass::Code, "Order the desktop sent the capture supervisor: start, pause, resume or stop"),
     field("capture.stem", FieldClass::Code, "Stem a line is about: mic or remote"),
+    field("chat.count", FieldClass::Count, "Ask chats a server start ended a turn for"),
+    field("chat.id", FieldClass::Id, "Ask chat id, a UUID v7"),
     field("cli.command", FieldClass::Code, "CLI subcommand path, such as tokens issue"),
     field("code.column", FieldClass::Count, "Source column of a panic"),
     field("code.filepath", FieldClass::PathRedacted, "Source file of a panic"),
@@ -82,7 +67,7 @@ static FIELDS: &[FieldSpec] = &[
     field("device.is_alive", FieldClass::Code, "Whether the HAL reports an audio device as alive"),
     field("device.open_ms", FieldClass::DurationMs, "Time an audio device took to open"),
     field("device.settle_ms", FieldClass::DurationMs, "Wait after a device change before the helper acts on it"),
-    field("device.uid", FieldClass::Text, "Core Audio UID of an audio device, which can hold a product name"),
+    field("device.uid", FieldClass::Text, "Core Audio UID of an audio device. It can hold a product name, so it stays local (decision 63)"),
     field("display.id", FieldClass::Id, "Core Graphics id of a display"),
     field("duration_ms", FieldClass::DurationMs, "Duration of the operation the line closes"),
     field("error.kind", FieldClass::Code, "Closed error kind of a failure"),
@@ -128,9 +113,11 @@ static FIELDS: &[FieldSpec] = &[
     field("job.count", FieldClass::Count, "Jobs a deploy or a lease sweep moved"),
     field("job.id", FieldClass::Id, "Job row id"),
     field("job.kind", FieldClass::Code, "Job kind"),
+    field("lifecycle.event", FieldClass::Code, "Event a lifecycle step was given"),
     field("lifecycle.from", FieldClass::Code, "State before a transition"),
     field("lifecycle.name", FieldClass::Code, "Lifecycle enum name, such as call or job"),
     field("lifecycle.to", FieldClass::Code, "State after a transition"),
+    field("log.held_count", FieldClass::Count, "Lines of one error kind a rate limit held back since its last line"),
     field("log.line_bytes", FieldClass::Bytes, "Size of a line dropped for the line cap"),
     field("media.line_count", FieldClass::Count, "Stored call media lines a replay applied to their records"),
     field("meet.caption.channel.age_ms", FieldClass::DurationMs, "Age of a caption channel when it was first read"),
@@ -157,7 +144,6 @@ static FIELDS: &[FieldSpec] = &[
     field("meet.caption.press.kind", FieldClass::Code, "Click or shortcut"),
     field("meet.caption.press.number", FieldClass::Count, "Captions presses so far in the call"),
     field("meet.caption.press.reason", FieldClass::Code, "Why the extension pressed the captions control"),
-    field("meet.session.id", FieldClass::Id, "Extension session id per Meet tab"),
     field("meeting.id", FieldClass::Id, "Meeting id written to note frontmatter"),
     field("message.id", FieldClass::Count, "Seq of a command the capture helper read"),
     field("mic.default_input_transport", FieldClass::Code, "Transport of the default input at a mic pick"),
@@ -170,6 +156,7 @@ static FIELDS: &[FieldSpec] = &[
     field("note.bytes_written", FieldClass::Bytes, "Bytes a note render wrote, 0 when the note was unchanged"),
     field("note.status", FieldClass::Code, "Whether a written note is complete or partial"),
     field("observation.id", FieldClass::Id, "Outbox and observation id"),
+    field("outbox.pruned_count", FieldClass::Count, "Sent outbox rows a retention sweep deleted"),
     field("permission.preflight_code", FieldClass::Code, "Code the screen recording preflight returned"),
     field("permission.service", FieldClass::Code, "macOS permission a check read, such as microphone"),
     field("permission.state", FieldClass::Code, "State of a macOS permission, such as granted or denied"),

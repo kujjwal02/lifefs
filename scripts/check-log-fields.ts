@@ -31,7 +31,17 @@ const matchSchema = z.array(
 );
 
 const registryJson = await $`cargo run --quiet -p lifefs-telemetry --bin telemetry-fields`.text();
-const knownKeys = new Set(registrySchema.parse(JSON.parse(registryJson)).map((field) => field.key));
+const registryKeys = registrySchema.parse(JSON.parse(registryJson)).map((field) => field.key);
+const knownKeys = new Set(registryKeys);
+
+const failures: string[] = [];
+// `lookup` binary-searches the registry, so a key out of order would be dropped as unknown.
+for (const [index, key] of registryKeys.entries()) {
+  const previous = registryKeys[index - 1];
+  if (previous !== undefined && previous >= key) {
+    failures.push(`crates/telemetry/src/registry.rs: \`${key}\` must sort after \`${previous}\``);
+  }
+}
 
 const rule = {
   id: "tracing-macro",
@@ -42,13 +52,12 @@ const rule = {
   },
 };
 const matchesJson =
-  await $`bun x --bun ast-grep scan --inline-rules ${JSON.stringify(rule)} --json=compact crates`.text();
+  await $`bun x --bun ast-grep scan --inline-rules ${JSON.stringify(rule)} --json=compact crates apps/desktop/src-tauri`.text();
 const matches = matchSchema.parse(JSON.parse(matchesJson === "" ? "[]" : matchesJson));
 
 // A field is `key = value`, `key = %value`, `key = ?value`, `%key` or `?key` at argument level.
 const FIELD_PATTERN = /(?:^|[,(])\s*([%?]?)([a-z_][a-z0-9_.]*)\s*(=(?!=)|(?=[,)]))/g;
 
-const failures: string[] = [];
 for (const match of matches) {
   const argumentsText = match.text.replace(/"(?:[^"\\]|\\.)*"/g, '""');
   for (const found of argumentsText.matchAll(FIELD_PATTERN)) {

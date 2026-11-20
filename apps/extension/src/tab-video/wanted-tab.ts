@@ -1,15 +1,8 @@
 // Which Meet tab the worker should record: one whose session captures now.
+import { meetingCodeOfPath } from "../shared/meeting-code";
 import { MEET_ORIGIN } from "../shared/names";
 import type { SessionBook } from "../worker/session-book";
 import type { CaptureTarget, Wanted } from "./capture-rules";
-
-// Meet serves calls at /<code> and at /meet/<code>, as content/tab-session.ts reads it. The code
-// is the call key the desktop names the call folder by.
-const MEETING_CODE_PATTERN = /^(?:\/meet)?\/([a-z]{3}-[a-z]{4}-[a-z]{3})(?:\/|$)/;
-
-function meetingCodeOf(url: string): string | undefined {
-  return MEETING_CODE_PATTERN.exec(new URL(url).pathname)?.[1];
-}
 
 interface Candidate {
   readonly target: CaptureTarget;
@@ -24,8 +17,8 @@ export async function wantedTab(book: SessionBook): Promise<Wanted> {
     const tab = await chrome.tabs.get(session.tabId).catch(() => undefined);
     const url = tab?.url;
     if (tab === undefined || url?.startsWith(MEET_ORIGIN) !== true) continue;
-    const meetingCode = meetingCodeOf(url);
-    if (meetingCode === undefined) continue;
+    // The host checks the code is a call key, as the desktop does for the call's audio.
+    const meetingCode = meetingCodeOfPath(new URL(url).pathname);
     candidates.push({
       target: { tabId: session.tabId, sessionId, meetingCode },
       activeRank: tab.active ? 1 : 0,

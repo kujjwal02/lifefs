@@ -1,11 +1,10 @@
 //! The `lifefs-media` URI scheme: the webview's player reads call media through it, one byte
-//! range at a time; a request with no `Range` gets the whole file. A request names a call folder and a path inside it; nothing outside the call
+//! range at a time. A request names a call folder and a path inside it; nothing outside the call
 //! media folder is ever read, and nothing is written or deleted here.
 
 mod media_file;
 mod range_header;
 
-use std::fs::File;
 use std::io::{Read as _, Seek as _, SeekFrom};
 
 use tauri::http::header::{
@@ -15,14 +14,12 @@ use tauri::http::{HeaderValue, Method, Request, Response, StatusCode};
 use tauri::{AppHandle, Manager as _};
 
 use crate::DesktopState;
-use media_file::{MediaKind, resolve};
-use range_header::{ByteRange, byte_range};
+use crate::call_folder_file::CallFolderFile;
+use media_file::{MediaKind, RequestedFile};
+use range_header::{ByteRange, Reply, byte_range};
 
 /// The scheme name the frontend passes to `convertFileSrc`.
 const SCHEME: &str = "lifefs-media";
-
-/// The bytes one read call asks for when a request with no `Range` gets the whole file.
-const WHOLE_READ_CHUNK_BYTES: usize = 1024 * 1024;
 
 /// Why a media request got no bytes. The message never holds the path.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -35,12 +32,18 @@ pub enum MediaRequestError {
     BadPath,
     #[error("the file type is not one of mp4, m4a, wav, webm, mov, ogg, opus, flac, mp3")]
     TypeNotAllowed,
-    #[error("the path leaves its call folder")]
-    OutsideCallMedia,
+    #[error("a component of the path is a symlink")]
+    SymlinkInPath,
     #[error("no regular file is at the path")]
     NotFound,
-    #[error("the Range header is not one satisfiable bytes range")]
+    #[error("the Range header starts past the end of the file")]
     RangeNotSatisfiable,
+    #[error("a GET of a file over the part cap needs a Range header")]
+    RangeRequired,
+    #[error("the file could not be read")]
+    ReadFailed,
+    #[error("the app's state is not set up yet")]
+    AppNotReady,
 }
 
 impl MediaRequestError {
@@ -48,11 +51,12 @@ impl MediaRequestError {
         match self {
             Self::MethodNotAllowed => StatusCode::METHOD_NOT_ALLOWED,
             Self::BadPath => StatusCode::BAD_REQUEST,
-            Self::WindowNotAllowed | Self::TypeNotAllowed | Self::OutsideCallMedia => {
-                StatusCode::FORBIDDEN
-            }
-            Self::NotFound => StatusCode::NOT_FOUND,
-            Self::RangeNotSatisfiable => StatusCode::RANGE_NOT_SATISFIABLE,
+            Self::WindowNotAllowed | Self::TypeNotAllowed => StatusCode::FORBIDDEN,
+            // One status for both, so a page cannot tell a symlink from a missing file.
+            Self::SymlinkInPath | Self::NotFound => StatusCode::NOT_FOUND,
+            Self::RangeNotSatisfiable | Self::RangeRequired => StatusCode::RANGE_NOT_SATISFIABLE,
+            Self::ReadFailed => StatusCode::INTERNAL_SERVER_ERROR,
+            Self::AppNotReady => StatusCode::SERVICE_UNAVAILABLE,
         }
     }
 
@@ -64,10 +68,35 @@ impl MediaRequestError {
                 Some("media_protocol.refused")
             }
             Self::WindowNotAllowed => Some("media_protocol.window_not_allowed"),
-            Self::OutsideCallMedia => Some("media_protocol.outside_call_media"),
-            Self::NotFound | Self::RangeNotSatisfiable => None,
+            Self::SymlinkInPath => Some("media_protocol.symlink_in_path"),
+            Self::ReadFailed => Some("media_protocol.read_failed"),
+            Self::AppNotReady => Some("media_protocol.app_not_ready"),
+            Self::NotFound | Self::RangeNotSatisfiable | Self::RangeRequired => None,
         }
     }
+}
+
+/// A refused request, with the file's length when it is known, for the 416 `Content-Range`.
+struct Refusal {
+    error: MediaRequestError,
+    file_bytes: Option<u64>,
+}
+
+impl From<MediaRequestError> for Refusal {
+    fn from(error: MediaRequestError) -> Self {
+        Self {
+            error,
+            file_bytes: None,
+        }
+    }
+}
+
+/// The bytes one answer carries and the length of the file they come from.
+struct Sent {
+    range: ByteRange,
+    content_bytes: u64,
+    file_bytes: u64,
+    body: Vec<u8>,
 }
 
 /// Adds the `lifefs-media` scheme to the app.
@@ -76,16 +105,16 @@ pub fn register(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wr
     builder.register_asynchronous_uri_scheme_protocol(SCHEME, |context, request, responder| {
         // Only the main window has a player. The tray, Settings and the inspector get no media.
         if context.webview_label() != crate::windows::MAIN {
-            crate::log::warn(
-                "media_protocol.window_not_allowed",
+            refuse_window(
+                responder,
                 "a media request came from a window with no player",
             );
-            responder.respond(refusal(MediaRequestError::WindowNotAllowed, None));
             return;
         }
         let app = context.app_handle().clone();
         // The label belongs to the webview, not to the page in it. A page from another origin in
-        // the main webview gets no media.
+        // the main webview gets no media. A media element sends no `Origin`; the main window's
+        // navigation guard keeps such a page out.
         if let Some(origin) = request.headers().get(ORIGIN) {
             let is_app_page = origin
                 .to_str()
@@ -93,11 +122,10 @@ pub fn register(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wr
                 .and_then(|origin| url::Url::parse(origin).ok())
                 .is_some_and(|origin| crate::windows::is_app_origin(&app, &origin));
             if !is_app_page {
-                crate::log::warn(
-                    "media_protocol.window_not_allowed",
+                refuse_window(
+                    responder,
                     "a media request came from a page that is not the app's",
                 );
-                responder.respond(refusal(MediaRequestError::WindowNotAllowed, None));
                 return;
             }
         }
@@ -108,59 +136,57 @@ pub fn register(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wr
     })
 }
 
+fn refuse_window(responder: tauri::UriSchemeResponder, what: &str) {
+    crate::warn_limit::warn("media_protocol.window_not_allowed", what);
+    responder.respond(refusal(&MediaRequestError::WindowNotAllowed.into()));
+}
+
 fn answer(app: &AppHandle, request: &Request<Vec<u8>>) -> Response<Vec<u8>> {
     match serve(app, request) {
         Ok(response) => response,
-        Err((error, file_bytes)) => {
-            if let Some(kind) = error.log_kind() {
-                crate::log::warn(kind, "a media request was refused");
+        Err(refused) => {
+            if let Some(kind) = refused.error.log_kind() {
+                crate::warn_limit::warn(kind, "a media request was refused");
             }
-            refusal(error, file_bytes)
+            refusal(&refused)
         }
     }
 }
 
-/// The error side carries the file's length when it is known, for the 416 `Content-Range`.
-fn serve(
-    app: &AppHandle,
-    request: &Request<Vec<u8>>,
-) -> Result<Response<Vec<u8>>, (MediaRequestError, Option<u64>)> {
-    let has_body = request.method() == Method::GET;
-    if !has_body && request.method() != Method::HEAD {
-        return Err((MediaRequestError::MethodNotAllowed, None));
-    }
+fn serve(app: &AppHandle, request: &Request<Vec<u8>>) -> Result<Response<Vec<u8>>, Refusal> {
+    let reply = if request.method() == Method::GET {
+        Reply::Body
+    } else if request.method() == Method::HEAD {
+        Reply::Headers
+    } else {
+        return Err(MediaRequestError::MethodNotAllowed.into());
+    };
     let state = app
         .try_state::<DesktopState>()
-        .ok_or((MediaRequestError::NotFound, None))?;
-    let calls_dir = state.dirs().call_media();
-    let request_path = decoded_path(request.uri().path()).map_err(|error| (error, None))?;
-    let file_path = resolve(&calls_dir, &request_path).map_err(|error| (error, None))?;
-    let kind = MediaKind::of(&file_path).map_err(|error| (error, None))?;
-    let mut file = File::open(&file_path).map_err(|_| (MediaRequestError::NotFound, None))?;
-    let file_bytes = file
-        .metadata()
-        .map_err(|_| (MediaRequestError::NotFound, None))?
-        .len();
-    // A header that is not text is malformed; the empty text fails the parse the same way.
+        .ok_or(MediaRequestError::AppNotReady)?;
+    let request_path = decoded_path(request.uri().path())?;
+    let requested = RequestedFile::parse(&request_path)?;
+    let mut file = requested.open(&state.dirs().call_media())?;
+    let file_bytes = file.opened_bytes();
+    // A header that is not text is ignored, like any header the range parser does not read.
     let range_header = request
         .headers()
         .get(RANGE)
-        .map(|value| value.to_str().unwrap_or_default());
-    let range = byte_range(range_header, file_bytes).map_err(|error| (error, Some(file_bytes)))?;
-    let (first, part_bytes) = match range {
-        ByteRange::Whole => (0, file_bytes),
-        ByteRange::Part { first, last } => (first, last - first + 1),
+        .and_then(|value| value.to_str().ok());
+    let range = byte_range(range_header, file_bytes, reply).map_err(|error| Refusal {
+        error,
+        file_bytes: Some(file_bytes),
+    })?;
+    let sent = match reply {
+        Reply::Headers => Sent {
+            range,
+            content_bytes: part_bytes(range, file_bytes),
+            file_bytes,
+            body: Vec::new(),
+        },
+        Reply::Body => read_range(&mut file, range, file_bytes)?,
     };
-    let body = match (has_body, range) {
-        (false, ByteRange::Whole | ByteRange::Part { .. }) => Vec::new(),
-        (true, ByteRange::Whole) => {
-            read_whole(&mut file, file_bytes).map_err(|error| (error, Some(file_bytes)))?
-        }
-        (true, ByteRange::Part { .. }) => {
-            read_part(&mut file, first, part_bytes).map_err(|error| (error, Some(file_bytes)))?
-        }
-    };
-    Ok(media_response(kind, range, part_bytes, file_bytes, body))
+    Ok(media_response(requested.kind(), sent))
 }
 
 /// The request path with its percent-encoding removed and no leading `/`.
@@ -172,59 +198,73 @@ fn decoded_path(uri_path: &str) -> Result<String, MediaRequestError> {
         .map_err(|_| MediaRequestError::BadPath)
 }
 
-fn read_part(file: &mut File, first: u64, part_bytes: u64) -> Result<Vec<u8>, MediaRequestError> {
-    let buffer_bytes = usize::try_from(part_bytes).map_err(|_| MediaRequestError::NotFound)?;
-    let mut part = vec![0; buffer_bytes];
-    file.seek(SeekFrom::Start(first))
-        .and_then(|_| file.read_exact(&mut part))
-        // The file shrank or went away after the length was read.
-        .map_err(|_| MediaRequestError::NotFound)?;
-    Ok(part)
-}
-
-/// The whole file, read one chunk at a time so no single read call spans a long video.
-fn read_whole(file: &mut File, file_bytes: u64) -> Result<Vec<u8>, MediaRequestError> {
-    let body_bytes = usize::try_from(file_bytes).map_err(|_| MediaRequestError::NotFound)?;
-    let mut body = Vec::new();
-    body.try_reserve_exact(body_bytes)
-        .map_err(|_| MediaRequestError::NotFound)?;
-    let mut chunk = vec![0; WHOLE_READ_CHUNK_BYTES];
-    file.seek(SeekFrom::Start(0))
-        .map_err(|_| MediaRequestError::NotFound)?;
-    // `take` stops at the length the headers state, even when the file grew after it was read.
-    let mut rest = file.take(file_bytes);
-    loop {
-        let read_bytes = rest
-            .read(&mut chunk)
-            .map_err(|_| MediaRequestError::NotFound)?;
-        if read_bytes == 0 {
-            break;
-        }
-        body.extend_from_slice(chunk.get(..read_bytes).unwrap_or_default());
-    }
-    // The file shrank after the length was read; the stated `Content-Length` would be wrong.
-    if body.len() == body_bytes {
-        Ok(body)
-    } else {
-        Err(MediaRequestError::NotFound)
+fn part_bytes(range: ByteRange, file_bytes: u64) -> u64 {
+    match range {
+        ByteRange::Whole => file_bytes,
+        ByteRange::Part { first, last } => last - first + 1,
     }
 }
 
-fn media_response(
-    kind: MediaKind,
+/// Reads the range. A file that shrank after it was opened gives the bytes still there, with
+/// its length now, so the player reads a short part instead of an error.
+fn read_range(
+    file: &mut CallFolderFile,
     range: ByteRange,
-    part_bytes: u64,
     file_bytes: u64,
-    body: Vec<u8>,
-) -> Response<Vec<u8>> {
-    let mut response = Response::new(body);
+) -> Result<Sent, Refusal> {
+    let first = match range {
+        ByteRange::Whole => 0,
+        ByteRange::Part { first, .. } => first,
+    };
+    let wanted_bytes = part_bytes(range, file_bytes);
+    let mut body = Vec::new();
+    body.try_reserve_exact(usize::try_from(wanted_bytes).unwrap_or(usize::MAX))
+        .map_err(|_| MediaRequestError::ReadFailed)?;
+    let read = file.file();
+    read.seek(SeekFrom::Start(first))
+        .and_then(|_| read.take(wanted_bytes).read_to_end(&mut body))
+        .map_err(|_| MediaRequestError::ReadFailed)?;
+    let body_bytes = u64::try_from(body.len()).unwrap_or(wanted_bytes);
+    if body_bytes == wanted_bytes {
+        return Ok(Sent {
+            range,
+            content_bytes: body_bytes,
+            file_bytes,
+            body,
+        });
+    }
+    let file_bytes_now = file.current_bytes().unwrap_or(first + body_bytes);
+    let sent_range = match (range, body_bytes.checked_sub(1)) {
+        (_, None) => {
+            return Err(Refusal {
+                error: MediaRequestError::RangeNotSatisfiable,
+                file_bytes: Some(file_bytes_now),
+            });
+        }
+        (ByteRange::Whole, Some(_)) => ByteRange::Whole,
+        (ByteRange::Part { .. }, Some(last_offset)) => ByteRange::Part {
+            first,
+            last: first + last_offset,
+        },
+    };
+    Ok(Sent {
+        range: sent_range,
+        content_bytes: body_bytes,
+        file_bytes: file_bytes_now.max(first + body_bytes),
+        body,
+    })
+}
+
+fn media_response(kind: MediaKind, sent: Sent) -> Response<Vec<u8>> {
+    let mut response = Response::new(sent.body);
     let headers = response.headers_mut();
     headers.insert(CONTENT_TYPE, HeaderValue::from_static(kind.content_type()));
     headers.insert(ACCEPT_RANGES, HeaderValue::from_static("bytes"));
-    headers.insert(CONTENT_LENGTH, HeaderValue::from(part_bytes));
-    match range {
+    headers.insert(CONTENT_LENGTH, HeaderValue::from(sent.content_bytes));
+    match sent.range {
         ByteRange::Whole => {}
         ByteRange::Part { first, last } => {
+            let file_bytes = sent.file_bytes;
             if let Ok(content_range) =
                 HeaderValue::from_str(&format!("bytes {first}-{last}/{file_bytes}"))
             {
@@ -236,16 +276,16 @@ fn media_response(
     response
 }
 
-fn refusal(error: MediaRequestError, file_bytes: Option<u64>) -> Response<Vec<u8>> {
+fn refusal(refused: &Refusal) -> Response<Vec<u8>> {
     let mut response = Response::new(Vec::new());
-    *response.status_mut() = error.status();
+    *response.status_mut() = refused.error.status();
     let headers = response.headers_mut();
-    match error {
+    match refused.error {
         MediaRequestError::MethodNotAllowed => {
             headers.insert(ALLOW, HeaderValue::from_static("GET, HEAD"));
         }
-        MediaRequestError::RangeNotSatisfiable => {
-            let content_range = file_bytes.and_then(|file_bytes| {
+        MediaRequestError::RangeNotSatisfiable | MediaRequestError::RangeRequired => {
+            let content_range = refused.file_bytes.and_then(|file_bytes| {
                 HeaderValue::from_str(&format!("bytes */{file_bytes}")).ok()
             });
             if let Some(content_range) = content_range {
@@ -255,8 +295,10 @@ fn refusal(error: MediaRequestError, file_bytes: Option<u64>) -> Response<Vec<u8
         MediaRequestError::WindowNotAllowed
         | MediaRequestError::BadPath
         | MediaRequestError::TypeNotAllowed
-        | MediaRequestError::OutsideCallMedia
-        | MediaRequestError::NotFound => {}
+        | MediaRequestError::SymlinkInPath
+        | MediaRequestError::NotFound
+        | MediaRequestError::ReadFailed
+        | MediaRequestError::AppNotReady => {}
     }
     response
 }
