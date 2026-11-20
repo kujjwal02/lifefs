@@ -133,21 +133,12 @@ pub fn stem_file_name(number: u32, stem: Stem) -> String {
 
 /// The call's stem for a writer stem. The writer names its files `mic` and `remote`; the rest of
 /// lifefs calls the mic side `local`. The orphan rule keeps a `From` impl out of this crate, which
-/// owns neither type, so the pair lives here as functions.
+/// owns neither type, so the mapping lives here as a function.
 #[must_use]
 pub const fn core_stem(stem: Stem) -> lifefs_core::Stem {
     match stem {
         Stem::Mic => lifefs_core::Stem::Local,
         Stem::Remote => lifefs_core::Stem::Remote,
-    }
-}
-
-/// The writer stem for a call's stem. The inverse of `core_stem`.
-#[must_use]
-pub const fn writer_stem(stem: lifefs_core::Stem) -> Stem {
-    match stem {
-        lifefs_core::Stem::Local => Stem::Mic,
-        lifefs_core::Stem::Remote => Stem::Remote,
     }
 }
 
