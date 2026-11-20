@@ -4,8 +4,9 @@
 //! verify, each checked by checksum, with errors that hold no content.
 //!
 //! One operation runs at a time per database, under a Postgres advisory lock that the server
-//! and the CLI share. Each operation first sweeps what a dead one left, then runs its slow part
-//! on a task it owns, so a dropped request cannot stop a dump or a verification halfway.
+//! and the CLI share. Each operation first sweeps what a dead one left, within the request, then
+//! runs its slow part on a task it owns, so a dropped request cannot stop a dump or a
+//! verification halfway.
 
 mod connection;
 mod folder;
@@ -18,11 +19,12 @@ mod scratch;
 mod sweep;
 mod tools;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use lifefs_store::Store;
 use tokio::task::JoinHandle;
+use tracing::Instrument as _;
 
 pub use connection::DatabaseUrlError;
 use connection::PgTarget;
@@ -95,10 +97,10 @@ impl BackupError {
 }
 
 /// An operation that has started: the run as it stood when the task took over, and the task.
-/// Dropping `finished` detaches the task; it still runs to the end.
+/// Dropping it detaches the task; the task still runs to the end.
 pub struct BackupOperation {
     pub started: BackupRunRecord,
-    pub finished: JoinHandle<Result<BackupRunRecord, BackupError>>,
+    finished: JoinHandle<Result<BackupRunRecord, BackupError>>,
 }
 
 impl BackupOperation {
@@ -114,8 +116,8 @@ impl BackupOperation {
 pub(crate) struct Backups {
     store: Store,
     target: PgTarget,
-    folder: Result<BackupFolder, FolderError>,
-    tools: Result<PgTools, ToolMissing>,
+    backup_dir: PathBuf,
+    tool_dir: Option<PathBuf>,
 }
 
 /// Creates, verifies and lists backups of the one configured database.
@@ -125,10 +127,11 @@ pub struct BackupService {
 }
 
 impl BackupService {
-    /// Parses the URL, prepares `backup_dir` (created 0700 when missing, canonical), and looks
-    /// up the four Postgres tools in `tool_dir`, or on `PATH` when it is `None`. An unusable
-    /// folder or a missing tool is logged here and fails each operation by name; listing still
-    /// works, and the server still starts.
+    /// Parses the URL, prepares `backup_dir` (created 0700 when missing), and looks up the four
+    /// Postgres tools in `tool_dir`, or on `PATH` when it is `None`. An unusable folder or a
+    /// missing tool is logged here so a start shows it at once. Each operation prepares the
+    /// folder and looks up the tools again, so a fix takes effect without a restart. Listing
+    /// works either way, and the server still starts.
     ///
     /// # Errors
     /// [`BackupError::DatabaseUrl`] for an unusable URL.
@@ -146,8 +149,8 @@ impl BackupService {
             backups: Arc::new(Backups {
                 store,
                 target,
-                folder,
-                tools,
+                backup_dir: backup_dir.to_path_buf(),
+                tool_dir: tool_dir.map(Path::to_path_buf),
             }),
         })
     }
@@ -198,10 +201,22 @@ impl BackupService {
             .store
             .recent_backup_runs(RECENT_RUNS_LIMIT)
             .await?;
+        // One bad row must not hide the others from the admin who has to inspect it.
         Ok(rows
             .into_iter()
-            .map(BackupRunRecord::parse)
-            .collect::<Result<_, _>>()?)
+            .filter_map(|row| {
+                let id = row.id;
+                BackupRunRecord::parse(row)
+                    .inspect_err(|_| {
+                        tracing::warn!(
+                            backup.id = %id,
+                            error.kind = "stored_run",
+                            "a stored backup run could not be read; the list leaves it out"
+                        );
+                    })
+                    .ok()
+            })
+            .collect())
     }
 }
 
@@ -217,7 +232,7 @@ fn log_unusable(folder: Option<FolderError>, tool: Option<&ToolMissing>) {
 fn warn_folder(error: FolderError) {
     tracing::warn!(
         error.kind = error.kind(),
-        "the backup folder cannot be used; backups fail until it is fixed and the service restarts"
+        "the backup folder cannot be used; backups fail until it is fixed"
     );
 }
 
@@ -225,7 +240,7 @@ fn warn_tool(missing: &ToolMissing) {
     tracing::warn!(
         backup.tool = missing.tool,
         error.kind = "tool_missing",
-        "a Postgres client tool is missing; backups fail until it is installed and the service restarts"
+        "a Postgres client tool is missing; backups fail until it is installed"
     );
 }
 
@@ -233,20 +248,24 @@ fn spawn_logged(
     id: BackupRunId,
     work: impl Future<Output = Result<BackupRunRecord, BackupError>> + Send + 'static,
 ) -> JoinHandle<Result<BackupRunRecord, BackupError>> {
-    tokio::spawn(async move {
-        let outcome = work.await;
-        match &outcome {
-            Ok(record) => tracing::info!(
-                backup.id = %id,
-                backup.state = record.run.state().as_str(),
-                "backup operation ended"
-            ),
-            Err(error) => tracing::warn!(
-                backup.id = %id,
-                error.kind = error.kind(),
-                "backup operation did not record its end; the next operation sweeps the run"
-            ),
+    // The task outlives the request; it keeps the request's span so its logs stay correlated.
+    tokio::spawn(
+        async move {
+            let outcome = work.await;
+            match &outcome {
+                Ok(record) => tracing::info!(
+                    backup.id = %id,
+                    backup.state = record.run.state().as_str(),
+                    "backup operation ended"
+                ),
+                Err(error) => tracing::warn!(
+                    backup.id = %id,
+                    error.kind = error.kind(),
+                    "backup operation did not record its end; the next operation sweeps the run"
+                ),
+            }
+            outcome
         }
-        outcome
-    })
+        .in_current_span(),
+    )
 }

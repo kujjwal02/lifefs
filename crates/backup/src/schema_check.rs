@@ -5,6 +5,7 @@
 //! stopped early or a dump of another database.
 
 use std::collections::BTreeSet;
+use std::time::Duration;
 
 use sqlx::{ConnectOptions as _, Connection as _, PgConnection};
 
@@ -59,6 +60,9 @@ async fn schema_facts(connection: &mut PgConnection) -> Result<SchemaFacts, sqlx
     })
 }
 
+/// A connect and two catalog reads; a server that takes longer is stuck, not slow.
+const READ_FACTS_TIMEOUT: Duration = Duration::from_secs(60);
+
 /// Reads the facts of one database and closes the connection, since `dropdb` refuses a database
 /// that still has a session.
 async fn read_facts(
@@ -70,6 +74,16 @@ async fn read_facts(
     } else {
         "live"
     };
+    tokio::time::timeout(READ_FACTS_TIMEOUT, read_facts_now(target, scratch, which))
+        .await
+        .map_err(|_| SchemaMismatch::Unreadable(which))?
+}
+
+async fn read_facts_now(
+    target: &PgTarget,
+    scratch: Option<&ScratchDatabase>,
+    which: &'static str,
+) -> Result<SchemaFacts, SchemaMismatch> {
     let unreadable = |_: sqlx::Error| SchemaMismatch::Unreadable(which);
     let mut connection = target
         .connect_options(scratch)

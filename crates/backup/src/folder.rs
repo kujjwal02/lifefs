@@ -117,9 +117,8 @@ impl BackupFolder {
 }
 
 impl DumpPath {
-    /// The stored path of run `id`, checked to name that run's file. A relative path, which an
-    /// earlier CLI stored, parses but lies in no [`BackupFolder`], so it is never verified or
-    /// pruned.
+    /// The stored path of run `id`, checked to name that run's file. A relative path parses but
+    /// lies in no [`BackupFolder`], so it is never verified or pruned.
     ///
     /// # Errors
     /// [`ForeignDumpPath`] when the path names another file.

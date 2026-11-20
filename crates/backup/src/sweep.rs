@@ -3,7 +3,7 @@
 //! partial files, and scratch databases. Retention runs here too.
 
 use crate::BackupError;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use crate::folder::{DumpPath, hash_file, remove_if_present};
 use crate::operation::Operation;
@@ -21,7 +21,7 @@ const ABANDONED_VERIFY: &str = "the run stopped before the verification finished
 impl Operation {
     pub(crate) async fn sweep(&self) -> Result<(), BackupError> {
         self.recover_runs().await?;
-        self.remove_dead_files().await?;
+        self.remove_partial_files().await?;
         self.drop_leaked_scratch().await?;
         self.prune().await
     }
@@ -51,11 +51,16 @@ impl Operation {
         record: &BackupRunRecord,
     ) -> Result<Option<BackupRunEvent>, BackupError> {
         match &record.run {
-            BackupRun::Running { path } => self.recover_dump(record.id, path).await,
+            // A file outside this folder may sit on another host or an unmounted disk, where
+            // its absence proves nothing; the operation that owns that folder recovers it.
+            BackupRun::Running { path } if self.folder.holds(path) => {
+                self.recover_dump(record.id, path).await
+            }
             BackupRun::Verifying { .. } => Ok(Some(BackupRunEvent::StepFailed {
                 failure: ABANDONED_VERIFY.to_owned(),
             })),
-            BackupRun::Created { .. }
+            BackupRun::Running { .. }
+            | BackupRun::Created { .. }
             | BackupRun::Verified { .. }
             | BackupRun::VerifyFailed { .. }
             | BackupRun::DumpFailed { .. }
@@ -79,8 +84,6 @@ impl Operation {
                 at: self.backups.store.backup_clock().await?,
             })),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                // The folder scan covers this folder; this covers a run the CLI made elsewhere.
-                remove_logged(&path.partial_path()).await;
                 Ok(Some(BackupRunEvent::StepFailed {
                     failure: ABANDONED_DUMP.to_owned(),
                 }))
@@ -92,38 +95,23 @@ impl Operation {
         }
     }
 
-    /// Removes partial files of this database's runs, and the files an earlier version left
-    /// under the final name when a dump failed.
-    async fn remove_dead_files(&self) -> Result<(), BackupError> {
-        let mut dead = self.dead_partials().await?;
-        let states = [BackupRunState::DumpFailed.as_str()];
-        for row in self.backups.store.backup_runs_in_states(&states).await? {
-            let id = BackupRunId::from_uuid(row.id);
-            dead.push(self.folder.dump_path(id).as_path().to_path_buf());
-        }
-        for file in dead {
-            remove_logged(&file).await;
-        }
-        Ok(())
-    }
-
-    /// Partials whose run is in this database. A partial with no run here may belong to another
-    /// database that shares the folder, so it stays.
-    async fn dead_partials(&self) -> Result<Vec<PathBuf>, BackupError> {
+    /// Removes the partial files of this database's runs. A partial with no run here may belong
+    /// to another database that shares the folder, so it stays. Recovery has already failed
+    /// every run whose partial this removes, so no live dump loses its file.
+    async fn remove_partial_files(&self) -> Result<(), BackupError> {
         let Ok(partials) = self.folder.partial_files().await else {
             tracing::warn!(
                 error.kind = "folder_unreadable",
                 "the backup folder could not be listed"
             );
-            return Ok(Vec::new());
+            return Ok(());
         };
-        let mut dead = Vec::with_capacity(partials.len());
         for (id, partial) in partials {
             if self.backups.store.backup_run(id.as_uuid()).await?.is_some() {
-                dead.push(partial);
+                remove_logged(&partial).await;
             }
         }
-        Ok(dead)
+        Ok(())
     }
 
     async fn drop_leaked_scratch(&self) -> Result<(), BackupError> {
@@ -187,15 +175,21 @@ impl Operation {
     }
 
     async fn prune_one(&self, record: BackupRunRecord) -> Result<(), BackupError> {
-        let Some(path) = record.run.path() else {
+        let Some(path) = record.run.path().map(|path| path.as_path().to_path_buf()) else {
             return Ok(());
         };
-        if remove_if_present(path.as_path()).await.is_err() {
-            tracing::warn!(backup.id = %record.id, error.kind = "dump_file_kept", "an old dump file was not removed; the next sweep tries again");
-            return Ok(());
-        }
+        let id = record.id;
+        // The row moves first: a failed removal then leaks a file, never a verified row whose
+        // file is gone.
         let at = self.backups.store.backup_clock().await?;
         self.advance(record, BackupRunEvent::Pruned { at }).await?;
+        if remove_if_present(&path).await.is_err() {
+            tracing::warn!(
+                backup.id = %id,
+                error.kind = "dump_file_kept",
+                "a pruned dump file was not removed; remove it by hand"
+            );
+        }
         Ok(())
     }
 }
@@ -203,8 +197,8 @@ impl Operation {
 async fn remove_logged(file: &Path) {
     if remove_if_present(file).await.is_err() {
         tracing::warn!(
-            error.kind = "dead_file_kept",
-            "a partial or failed dump file was not removed; the next sweep tries again"
+            error.kind = "partial_file_kept",
+            "a partial dump file was not removed; the next sweep tries again"
         );
     }
 }

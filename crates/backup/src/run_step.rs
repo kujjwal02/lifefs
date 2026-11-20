@@ -69,8 +69,8 @@ impl BackupRunEvent {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[error("a backup run that is {} does not take {event:?}", .current.as_str())]
 pub struct BackupRunError {
-    pub current: BackupRunState,
-    pub event: BackupRunEventKind,
+    pub(crate) current: BackupRunState,
+    pub(crate) event: BackupRunEventKind,
 }
 
 /// The next state, or the refusal that names the state and the event.

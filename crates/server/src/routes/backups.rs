@@ -194,13 +194,13 @@ fn backup_failure(error: &BackupError) -> ApiError {
         BackupError::ToolMissing(missing) => ApiError::new(
             ErrorCode::Unavailable,
             format!(
-                "{} was not found on the server. Install the Postgres client tools and restart the server.",
+                "{} was not found on the server. Install the Postgres client tools and try again.",
                 missing.tool
             ),
         ),
         BackupError::Folder(folder) => ApiError::new(
             ErrorCode::Unavailable,
-            format!("The backup folder cannot be used: {folder}. Fix it and restart the server."),
+            format!("The backup folder cannot be used: {folder}. Fix it and try again."),
         ),
         BackupError::Store(lifefs_store::Error::Unreachable(_)) => {
             ApiError::new(ErrorCode::Unavailable, "The database cannot be reached.")

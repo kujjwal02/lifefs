@@ -47,8 +47,8 @@ pub(crate) struct Operation {
 impl Operation {
     /// Takes the lock and sweeps what a dead operation left.
     pub(crate) async fn begin(backups: Arc<Backups>) -> Result<Self, BackupError> {
-        let tools = backups.tools.clone()?;
-        let folder = backups.folder.clone()?;
+        let tools = PgTools::find_all(backups.tool_dir.as_deref())?;
+        let folder = BackupFolder::prepare(&backups.backup_dir)?;
         let lock = backups
             .store
             .try_lock_backups()
@@ -155,8 +155,13 @@ impl Operation {
         create_partial(&partial).await?;
         self.tool_run().dump(&partial).await?;
         let written = hash_file(&partial).await?;
-        // The rename is the commit point: a file with the final name is a complete dump.
+        // The rename is the commit point: a file with the final name is a complete dump. The
+        // syncs keep that true after a power loss: the data before the rename, the name after.
+        tokio::fs::File::open(&partial).await?.sync_all().await?;
         tokio::fs::rename(&partial, path.as_path()).await?;
+        if let Some(folder) = path.as_path().parent() {
+            tokio::fs::File::open(folder).await?.sync_all().await?;
+        }
         Ok(written)
     }
 
@@ -177,13 +182,22 @@ impl Operation {
         {
             return Err(BackupError::OutsideFolder(id));
         }
-        let dump = stored.run.dump().cloned();
         let verifying = self.advance(stored, BackupRunEvent::VerifyStarted).await?;
-        // `step` takes VerifyStarted only from a state that has a dump file.
-        let dump = dump.ok_or(BackupError::StoredRun(crate::StoredRunError {
-            field: "file_path",
-        }))?;
-        Ok((verifying, dump))
+        match &verifying.run {
+            BackupRun::Verifying { dump, .. } => {
+                let dump = dump.clone();
+                Ok((verifying, dump))
+            }
+            // `step` answers VerifyStarted with Verifying or an error, so these never arrive.
+            BackupRun::Running { .. }
+            | BackupRun::Created { .. }
+            | BackupRun::Verified { .. }
+            | BackupRun::VerifyFailed { .. }
+            | BackupRun::DumpFailed { .. }
+            | BackupRun::Pruned { .. } => Err(BackupError::StoredRun(crate::StoredRunError {
+                field: "state",
+            })),
+        }
     }
 
     /// The spawned half of a verification. A passing check stays `verified` even when the

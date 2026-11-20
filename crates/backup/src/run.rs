@@ -81,7 +81,7 @@ pub enum BackupRun {
     },
     /// The dump failed and left no file.
     DumpFailed { failure: String },
-    /// Retention deleted the file. The row keeps its facts.
+    /// Retention deleted the file. The row keeps the dump's facts and its creation time.
     Pruned {
         dump: DumpFile,
         created_at: Timestamp,

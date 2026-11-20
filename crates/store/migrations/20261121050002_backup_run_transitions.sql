@@ -1,5 +1,6 @@
--- Every state change of a backup run, so a re-verification that overwrites verified_at or
--- failure on the row still leaves the earlier outcome readable. A first row has no from_state.
+-- Every state change of a backup run. A re-verification or a prune overwrites verified_at and
+-- failure on the row; the earlier outcomes and their times stay readable here, their failure
+-- texts do not. A first row has no from_state.
 CREATE TABLE backup_run_transitions (
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   backup_run_id uuid NOT NULL REFERENCES backup_runs (id),

@@ -18,10 +18,6 @@ pub(crate) const SCRATCH_PREFIX: &str = "lifefs_backup_verify_";
 /// Postgres's 63-byte limit.
 const SCRATCH_SUFFIX_CHARS: usize = 24;
 
-/// Hex characters of the names an earlier version made, with no oid. Only an old binary makes
-/// them, so the sweep drops them too.
-const UNOWNED_SUFFIX_CHARS: usize = 32;
-
 /// The configured database: the one a scratch database must never be, and the one whose
 /// scratch databases a sweep may drop.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -89,7 +85,7 @@ fn droppable<'name>(name: &'name str, owner: &ScratchOwner) -> Result<&'name str
     let is_owned = suffix
         .strip_prefix(&format!("{}_", owner.oid))
         .is_some_and(|random| is_lower_hex(random, SCRATCH_SUFFIX_CHARS));
-    if is_owned || is_lower_hex(suffix, UNOWNED_SUFFIX_CHARS) {
+    if is_owned {
         Ok(name)
     } else {
         Err(DropRefused::NotScratchName)

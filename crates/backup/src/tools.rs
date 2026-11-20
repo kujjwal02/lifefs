@@ -49,7 +49,7 @@ impl PgTool {
 /// A tool that is not in the tool folder, or not on `PATH` when no folder is set.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[error(
-    "{tool} was not found {where_looked}; install the Postgres client tools or set the tool folder, then restart"
+    "{tool} was not found {where_looked}; install the Postgres client tools or set the tool folder"
 )]
 pub struct ToolMissing {
     pub tool: &'static str,
