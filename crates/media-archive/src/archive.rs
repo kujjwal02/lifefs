@@ -54,6 +54,7 @@ pub async fn archive_call(
     for file in &manifest.files {
         files.push(run.archive_file(file).await?);
     }
+    run.sessions.clear()?;
     let receipt = ArchiveReceipt {
         drive_folder_id,
         files,
@@ -100,6 +101,7 @@ impl ArchiveRun<'_> {
             })
             .map(|held| held.id.clone());
         let drive_file_id = if let Some(id) = reused {
+            self.sessions.finish(&file.relative_path)?;
             id
         } else {
             let upload = UploadFile {

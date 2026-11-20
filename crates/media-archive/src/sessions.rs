@@ -1,7 +1,7 @@
 //! Upload sessions kept across runs, so a killed archive run goes on where Drive stands. A
 //! session URI is a credential for one upload, so the book is a file of mode 0600 in the call
-//! folder, read and written only under the folder's `archive.lock`, and removed when the last
-//! upload finishes.
+//! folder, read and written only under the folder's `archive.lock`, and removed once every file
+//! of a run is at Drive. A failed run keeps it, so the next run resumes.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -10,15 +10,26 @@ use reqwest::Url;
 use serde::{Deserialize, Serialize};
 
 use crate::error::{ArchiveError, DriveError};
+use crate::upload::UploadFile;
 
 const SESSION_BOOK_FILE_NAME: &str = ".archive-sessions.json";
 /// Drive's upload host. A session URI anywhere else would receive the call's media.
 const UPLOAD_HOST: &str = "www.googleapis.com";
 
 /// A resumable upload session URI that points at Drive over HTTPS.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub(crate) struct SessionUri(Url);
+
+/// The upload id in the query is the credential, so only the host is printed.
+impl std::fmt::Debug for SessionUri {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_tuple("SessionUri")
+            .field(&self.0.host_str())
+            .finish()
+    }
+}
 
 impl SessionUri {
     pub(crate) fn parse(raw: &str) -> Result<Self, DriveError> {
@@ -51,11 +62,13 @@ impl From<SessionUri> for String {
     }
 }
 
-/// One started upload: its session and the file it was started for.
+/// One started upload: its session, the Drive folder it uploads into and the file it was
+/// started for.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SavedSession {
     pub session_uri: SessionUri,
+    pub parent: String,
     pub bytes: u64,
     pub sha256: String,
 }
@@ -79,16 +92,16 @@ impl SessionBook {
         Self { path, sessions }
     }
 
-    /// The session started for this exact file, when there is one.
-    pub(crate) fn saved(
-        &self,
-        relative_path: &str,
-        bytes: u64,
-        sha256: &str,
-    ) -> Option<SessionUri> {
+    /// The session started for this exact file in the same Drive folder, when there is one. A
+    /// session started under an older call folder would finish the file in the wrong place.
+    pub(crate) fn saved(&self, upload: &UploadFile<'_>) -> Option<SessionUri> {
         self.sessions
-            .get(relative_path)
-            .filter(|saved| saved.bytes == bytes && saved.sha256 == sha256)
+            .get(upload.relative_path)
+            .filter(|saved| {
+                saved.parent == upload.parent
+                    && saved.bytes == upload.bytes
+                    && saved.sha256 == upload.sha256
+            })
             .map(|saved| saved.session_uri.clone())
     }
 
@@ -105,6 +118,13 @@ impl SessionBook {
         if self.sessions.remove(relative_path).is_none() {
             return Ok(());
         }
+        self.write()
+    }
+
+    /// Drops every saved session, after a run whose every file is at Drive. A file reused from
+    /// the folder listing never finishes its session, so this is what removes the book.
+    pub(crate) fn clear(&mut self) -> Result<(), ArchiveError> {
+        self.sessions.clear();
         self.write()
     }
 

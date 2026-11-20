@@ -8,8 +8,8 @@ use std::path::Path;
 use jiff::Timestamp;
 use lifefs_call_finalize::OUTPUT_FILE_NAME;
 use lifefs_core::{Stem, VariantArray as _};
-use stem_writer::stem_file_name;
 use serde::{Deserialize, Serialize};
+use stem_writer::stem_file_name;
 
 /// In each purged call folder.
 pub const PURGE_RECORD_FILE_NAME: &str = "media-purge.json";

@@ -3,7 +3,6 @@
 //! local mismatch. A session outlives a killed run through the [`SessionBook`], so the next run
 //! goes on from the bytes Drive holds.
 
-use std::io::SeekFrom;
 use std::path::Path;
 use std::time::Duration;
 
@@ -11,14 +10,15 @@ use backon::BackoffBuilder as _;
 use lifefs_core::MediaRole;
 use reqwest::StatusCode;
 use reqwest::header::{CONTENT_RANGE, LOCATION, RANGE};
-use sha2::{Digest as _, Sha256};
-use tokio::io::{AsyncReadExt as _, AsyncSeekExt as _};
 
-use crate::checksum::hex;
 use crate::drive::{DriveClient, METADATA_TIMEOUT, is_transient, log_retry, refusal, retry_policy};
 use crate::drive_files::{FILE_FIELDS, RemoteFile, read_file};
 use crate::error::{ArchiveError, DriveError};
 use crate::sessions::{SavedSession, SessionBook, SessionUri};
+
+mod local_source;
+
+use local_source::LocalSource;
 
 const UPLOAD_URL: &str = "https://www.googleapis.com/upload/drive/v3/files";
 /// Drive takes chunks in multiples of 256 KiB; 8 MiB keeps one chunk in memory.
@@ -26,9 +26,13 @@ const CHUNK_BYTES: u64 = 32 * 256 * 1024;
 const TRANSFER_BASE_TIMEOUT: Duration = Duration::from_secs(60);
 /// A slower link than this fails the chunk, so a stalled send cannot hang the job.
 const MIN_TRANSFER_BYTES_PER_SEC: u64 = 64 * 1024;
-/// Drive may report a lower range once after a fault. More chunks than this with no new byte held
-/// means the session is stuck, and the job must end.
+/// Drive may report a lower range once after a fault. More sent chunks than this with no new
+/// byte held means the session is stuck, and the job must end. Faults with no chunk reply are
+/// bounded by the retry policy instead.
 const MAX_CHUNKS_WITHOUT_PROGRESS: u32 = 3;
+/// Each new session sends the file from byte 0, so a Drive that keeps dropping sessions ends the
+/// run after this many; the next run starts again.
+const MAX_SESSION_RESTARTS: u32 = 2;
 
 /// One manifest file to send.
 pub(crate) struct UploadFile<'a> {
@@ -43,6 +47,16 @@ pub(crate) struct UploadFile<'a> {
     pub sha256: &'a str,
 }
 
+/// Where an upload starts.
+enum Resume {
+    /// A killed run's session finished with the manifest's bytes in the right folder.
+    Finished(RemoteFile),
+    At {
+        session: SessionUri,
+        offset: u64,
+    },
+}
+
 /// What Drive said to one request on a session.
 enum SessionReply {
     Finished(RemoteFile),
@@ -50,13 +64,6 @@ enum SessionReply {
     Holds(u64),
     /// Drive dropped the session (404 or 410); a new one starts from byte 0.
     Gone,
-}
-
-/// The local file, read in order and hashed once per byte.
-struct LocalSource {
-    file: tokio::fs::File,
-    hasher: Sha256,
-    hashed_bytes: u64,
 }
 
 impl DriveClient {
@@ -74,8 +81,17 @@ impl DriveClient {
         if on_disk.len() != upload.bytes {
             return Err(local_mismatch(upload, "size"));
         }
+        let (session, offset) = match self.resume_or_start(upload, sessions).await? {
+            Resume::Finished(stored) => {
+                sessions.finish(upload.relative_path)?;
+                return Ok(stored);
+            }
+            Resume::At { session, offset } => (session, offset),
+        };
         let mut source = LocalSource::open(upload.local_path).await?;
-        let stored = self.send_file(upload, sessions, &mut source).await?;
+        let stored = self
+            .send_file(upload, sessions, &mut source, session, offset)
+            .await?;
         sessions.finish(upload.relative_path)?;
         if source.sha256() != upload.sha256 {
             // The bytes sent are not the manifest's file; a copy of them is no archive.
@@ -90,28 +106,31 @@ impl DriveClient {
         upload: &UploadFile<'_>,
         sessions: &mut SessionBook,
         source: &mut LocalSource,
+        mut session: SessionUri,
+        mut offset: u64,
     ) -> Result<RemoteFile, ArchiveError> {
-        let (mut session, mut offset) = self.resume_or_start(upload, sessions).await?;
         let mut progress = UploadProgress::default();
         let mut backoff = retry_policy().build();
+        let mut session_restarts = 0;
         loop {
-            let reply = match self.send_chunk(&session, source, upload, offset).await {
-                Ok(reply) => reply,
-                Err(ArchiveError::Drive(error)) if is_transient(&error) => {
-                    let Some(wait) = backoff.next() else {
-                        return Err(error.into());
-                    };
-                    log_retry(&error, wait);
-                    tokio::time::sleep(wait).await;
-                    self.session_status(&session, upload.bytes).await?
-                }
-                Err(error) => return Err(error),
-            };
+            let (reply, is_chunk_reply) =
+                match self.send_chunk(&session, source, upload, offset).await {
+                    Ok(reply) => (reply, true),
+                    Err(ArchiveError::Drive(error)) if is_transient(&error) => {
+                        let Some(wait) = backoff.next() else {
+                            return Err(error.into());
+                        };
+                        log_retry(&error, wait);
+                        tokio::time::sleep(wait).await;
+                        (self.session_status(&session, upload.bytes).await?, false)
+                    }
+                    Err(error) => return Err(error),
+                };
             match reply {
                 SessionReply::Finished(stored) => return Ok(stored),
                 SessionReply::Holds(held) => {
                     offset = held;
-                    if progress.record(offset)? {
+                    if progress.record(offset, is_chunk_reply)? {
                         backoff = retry_policy().build();
                     }
                     if offset >= upload.bytes {
@@ -123,6 +142,14 @@ impl DriveClient {
                     }
                 }
                 SessionReply::Gone => {
+                    session_restarts += 1;
+                    if session_restarts > MAX_SESSION_RESTARTS {
+                        // Retryable: the next run starts a new session.
+                        return Err(DriveError::Network {
+                            message: "Drive kept dropping the upload session".to_owned(),
+                        }
+                        .into());
+                    }
                     session = self.start_session(upload, sessions).await?;
                     offset = 0;
                     progress = UploadProgress::default();
@@ -131,20 +158,36 @@ impl DriveClient {
         }
     }
 
-    /// The saved session of this file and the bytes Drive holds of it, or a new session.
+    /// The saved session of this file and the bytes Drive holds of it, the file a killed run
+    /// finished, or a new session.
     async fn resume_or_start(
         &self,
         upload: &UploadFile<'_>,
         sessions: &mut SessionBook,
-    ) -> Result<(SessionUri, u64), ArchiveError> {
-        if let Some(saved) = sessions.saved(upload.relative_path, upload.bytes, upload.sha256) {
+    ) -> Result<Resume, ArchiveError> {
+        if let Some(saved) = sessions.saved(upload) {
             match self.session_status(&saved, upload.bytes).await? {
-                SessionReply::Holds(held) if held < upload.bytes => return Ok((saved, held)),
-                // A finished or stuck session is not resumed: a new one sends the file again.
+                SessionReply::Holds(held) if held < upload.bytes => {
+                    return Ok(Resume::At {
+                        session: saved,
+                        offset: held,
+                    });
+                }
+                SessionReply::Finished(stored)
+                    if stored.has_content(upload.bytes, upload.sha256)
+                        && stored.parents.iter().any(|parent| parent == upload.parent) =>
+                {
+                    return Ok(Resume::Finished(stored));
+                }
+                // A stuck session, or a finished one with other bytes or in another folder, is
+                // not resumed: a new one sends the file again.
                 SessionReply::Finished(_) | SessionReply::Holds(_) | SessionReply::Gone => {}
             }
         }
-        Ok((self.start_session(upload, sessions).await?, 0))
+        Ok(Resume::At {
+            session: self.start_session(upload, sessions).await?,
+            offset: 0,
+        })
     }
 
     async fn start_session(
@@ -177,6 +220,7 @@ impl DriveClient {
             upload.relative_path,
             SavedSession {
                 session_uri: session.clone(),
+                parent: upload.parent.to_owned(),
                 bytes: upload.bytes,
                 sha256: upload.sha256.to_owned(),
             },
@@ -252,70 +296,6 @@ async fn session_reply(response: reqwest::Response) -> Result<SessionReply, Driv
     }
 }
 
-impl LocalSource {
-    async fn open(path: &Path) -> Result<Self, ArchiveError> {
-        let file = tokio::fs::File::open(path)
-            .await
-            .map_err(ArchiveError::local_file(path))?;
-        Ok(Self {
-            file,
-            hasher: Sha256::new(),
-            hashed_bytes: 0,
-        })
-    }
-
-    /// The bytes at `offset`. Bytes past the hashed end go into the hash; a resumed session
-    /// first hashes the bytes Drive already holds.
-    async fn read_chunk(
-        &mut self,
-        path: &Path,
-        offset: u64,
-        chunk_bytes: u64,
-    ) -> Result<Vec<u8>, ArchiveError> {
-        while self.hashed_bytes < offset {
-            let prefix_bytes = CHUNK_BYTES.min(offset - self.hashed_bytes);
-            let start = self.hashed_bytes;
-            let prefix = self.read_at(path, start, prefix_bytes).await?;
-            self.absorb(start, &prefix);
-        }
-        let chunk = self.read_at(path, offset, chunk_bytes).await?;
-        self.absorb(offset, &chunk);
-        Ok(chunk)
-    }
-
-    async fn read_at(
-        &mut self,
-        path: &Path,
-        offset: u64,
-        bytes: u64,
-    ) -> Result<Vec<u8>, ArchiveError> {
-        let mut block = vec![0; usize::try_from(bytes).unwrap_or(usize::MAX)];
-        self.file
-            .seek(SeekFrom::Start(offset))
-            .await
-            .map_err(ArchiveError::local_file(path))?;
-        self.file
-            .read_exact(&mut block)
-            .await
-            .map_err(ArchiveError::local_file(path))?;
-        Ok(block)
-    }
-
-    /// Hashes the part of `block` (read at `offset`) past the hashed end. Drive never reports
-    /// more than was sent, so `offset` is never past the hashed end.
-    fn absorb(&mut self, offset: u64, block: &[u8]) {
-        let skip = usize::try_from(self.hashed_bytes.saturating_sub(offset)).unwrap_or(usize::MAX);
-        if let Some(fresh) = block.get(skip..) {
-            self.hasher.update(fresh);
-            self.hashed_bytes += fresh.len() as u64;
-        }
-    }
-
-    fn sha256(&self) -> String {
-        hex(&self.hasher.clone().finalize())
-    }
-}
-
 /// How far one upload session has come, to end a session that Drive does not advance.
 #[derive(Default)]
 struct UploadProgress {
@@ -324,12 +304,17 @@ struct UploadProgress {
 }
 
 impl UploadProgress {
-    /// `true` for a new highest byte, so a range that moves back and forth still ends.
-    fn record(&mut self, offset: u64) -> Result<bool, DriveError> {
+    /// `true` for a new highest byte, so a range that moves back and forth still ends. Only a
+    /// reply to a sent chunk counts against the session: a status read after a fault sent
+    /// nothing.
+    fn record(&mut self, offset: u64, is_chunk_reply: bool) -> Result<bool, DriveError> {
         if offset > self.highest_offset {
             self.highest_offset = offset;
             self.chunks_without_progress = 0;
             return Ok(true);
+        }
+        if !is_chunk_reply {
+            return Ok(false);
         }
         self.chunks_without_progress += 1;
         if self.chunks_without_progress < MAX_CHUNKS_WITHOUT_PROGRESS {
@@ -375,10 +360,7 @@ fn media_type_for(name: &str) -> &'static str {
         .map(|extension| extension.to_string_lossy().to_ascii_lowercase());
     match extension.as_deref() {
         Some("mp4") => "video/mp4",
-        Some("flac") => "audio/flac",
-        Some("m4a") => "audio/mp4",
         Some("wav") => "audio/wav",
-        Some("ogg" | "opus") => "audio/ogg",
         Some("json") => "application/json",
         Some(_) | None => "application/octet-stream",
     }
