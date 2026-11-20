@@ -38,6 +38,11 @@ pub(crate) fn failure_event(error: &DesktopJobError, at: Timestamp) -> DesktopJo
     }
 }
 
+/// Whether `error` fails the job for good, with no retry of its own.
+pub(crate) fn is_for_good(error: &DesktopJobError) -> bool {
+    matches!(outcome_of(error), RunOutcome::ForGood(_))
+}
+
 fn outcome_of(error: &DesktopJobError) -> RunOutcome {
     match error {
         DesktopJobError::Speech(speech_error) => match speech_error.class() {

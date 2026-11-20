@@ -5,7 +5,7 @@
 use std::path::Path;
 
 use lifefs_core::CallKey;
-use lifefs_core::MediaManifest;
+use lifefs_core::{MediaManifest, PurgeKept};
 use lifefs_device_token::DeviceTokenFile;
 use lifefs_media_archive::{
     ArchiveError, ArchiveReceipt, DriveClient, rebuild_receipt, verify_call,
@@ -50,6 +50,20 @@ impl PurgeRefusal {
             Self::Drive(error) => error.log_fields().error_kind,
             Self::JobNotDone => "media_purge.job_not_done",
             Self::Job(error) => error.kind(),
+        }
+    }
+
+    /// The reason the `media_purge_kept` line gives. A job queue that cannot be read gives
+    /// none: it is a fault of this Mac, logged with its kind, and the next pass tries again.
+    #[must_use]
+    pub const fn kept_reason(&self) -> Option<PurgeKept> {
+        match self {
+            Self::OtherDriveFolder
+            | Self::ArchiveOff
+            | Self::DriveNeedsConsent
+            | Self::Drive(_) => Some(PurgeKept::ArchiveNotVerified),
+            Self::JobNotDone => Some(PurgeKept::JobOpen),
+            Self::Job(_) => None,
         }
     }
 }

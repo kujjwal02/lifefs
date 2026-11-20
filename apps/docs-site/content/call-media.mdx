@@ -199,6 +199,16 @@ transcript record, the diarisation, the pinned language and the saved replies, e
 The `media_purged` line goes out only when every delete succeeded. The finalize record stays, so a
 run killed before the line finds the folder again.
 
+A marked record the desktop keeps gets a `media_purge_kept` line with the reason: `too_recent`
+by the Mac's clock, `no_archive_folder`, `duplicate_path`, `no_media`, `no_matching_folder`,
+`archive_not_verified` when the Drive check or the grant fails, `job_open`, or `delete_failed`.
+A busy `archive.lock`, a purge record that cannot be written and a job queue that cannot be read
+give no line: each is a fault of the Mac, logged with its kind, and the next pass tries again.
+
+A finalize that fails for good writes a `media_finalize_failed` line with the call folder name and
+the `at` the `media_finalized` line would have had. A finalize that is busy or still recording
+tries again, and gives no line.
+
 `PurgeRecord` in `lifefs-media-archive` says when the media went (decision 60).
 `PurgeRecord::write` writes the record under a staged name and renames it, so a crash leaves no
 half record.

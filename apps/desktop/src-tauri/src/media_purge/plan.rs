@@ -7,17 +7,12 @@ use std::path::{Path, PathBuf};
 
 use jiff::{SignedDuration, Timestamp};
 use lifefs_core::call_media::step;
-use lifefs_core::{CallKey, CallMedia, CallMediaEvent, MediaManifest};
+use lifefs_core::{CallKey, CallMedia, CallMediaEvent, CaptureEnd, MediaManifest, PurgeKept};
+use lifefs_settings::MediaRetention;
 use serde::Deserialize;
 
-use super::folder_match::{
-    FolderMatch, folder_match, folders_of_key, is_deleted_role, is_plain_path,
-};
+use super::folder_match::{FolderMatch, folder_match, folders_of_key, is_deleted_role};
 use crate::call_folder_file::CallFolderFile;
-
-/// The server's `MEDIA_RETENTION_DAYS`. The desktop checks it again, so a server bug or a wrong
-/// server clock cannot delete media early.
-const MEDIA_RETENTION: SignedDuration = SignedDuration::from_hours(90 * 24);
 
 /// Whether the server still waits for this Mac to delete the files: the `local_files` tag of
 /// the server's `CallMediaView`.
@@ -26,6 +21,8 @@ const MEDIA_RETENTION: SignedDuration = SignedDuration::from_hours(90 * 24);
 enum LocalFiles {
     OnDisk,
     DeleteDue,
+    /// Due, and an earlier pass kept the files; this pass tries again.
+    Kept,
     Deleted,
 }
 
@@ -33,7 +30,7 @@ enum LocalFiles {
 #[derive(Debug, Clone, Deserialize)]
 pub(super) struct PurgeDueRecord {
     pub(super) call_key: CallKey,
-    pub(super) media_at: Timestamp,
+    pub(super) media_at: CaptureEnd,
     pub(super) state: CallMedia,
     pub(super) manifest: MediaManifest,
     pub(super) drive_folder_id: Option<String>,
@@ -46,12 +43,10 @@ pub(super) struct PurgeDueRecord {
 pub(super) enum Kept {
     /// The record is not in the state `step` gives for a purge, or the delete is not due.
     NotMarked,
-    /// The call ended less than 90 days ago by this Mac's clock.
+    /// The call ended less than the retention period ago by this Mac's clock.
     TooRecent,
     /// The record names no Drive folder, so no archive can be checked.
     NoArchiveFolder,
-    /// A manifest path is absolute or leaves the call folder.
-    UnsafePath,
     /// Two manifest entries name the same path.
     DuplicatePath,
     /// The manifest lists no media file.
@@ -66,10 +61,22 @@ impl Kept {
             Self::NotMarked => "media_purge.not_marked",
             Self::TooRecent => "media_purge.too_recent",
             Self::NoArchiveFolder => "media_purge.no_archive_folder",
-            Self::UnsafePath => "media_purge.unsafe_path",
             Self::DuplicatePath => "media_purge.duplicate_path",
             Self::NoMedia => "media_purge.no_media",
             Self::NoMatchingFolder => "media_purge.no_matching_folder",
+        }
+    }
+
+    /// The reason the `media_purge_kept` line gives. A record the server has not marked gets
+    /// no line: there is no purge to report on.
+    pub(super) const fn reported(self) -> Option<PurgeKept> {
+        match self {
+            Self::NotMarked => None,
+            Self::TooRecent => Some(PurgeKept::TooRecent),
+            Self::NoArchiveFolder => Some(PurgeKept::NoArchiveFolder),
+            Self::DuplicatePath => Some(PurgeKept::DuplicatePath),
+            Self::NoMedia => Some(PurgeKept::NoMedia),
+            Self::NoMatchingFolder => Some(PurgeKept::NoMatchingFolder),
         }
     }
 }
@@ -90,18 +97,26 @@ pub(super) enum PurgePlan {
     Keep(Kept),
 }
 
-/// The record-only checks: the server's mark, the 90 days, the archive, and the manifest paths.
-/// Gives the record's Drive folder id when every check passes.
-fn record_refusal(record: &PurgeDueRecord, now: Timestamp) -> Result<&str, Kept> {
+/// The record-only checks: the server's mark, the retention, the archive, and the manifest
+/// paths. Gives the record's Drive folder id when every check passes.
+///
+/// The retention is checked again here, so a server bug or a wrong server clock cannot delete
+/// media early.
+fn record_refusal(
+    record: &PurgeDueRecord,
+    now: Timestamp,
+    retention: MediaRetention,
+) -> Result<&str, Kept> {
     let marked = step(&CallMedia::Archived, &CallMediaEvent::PurgeDue);
     let is_due = match record.local_files {
-        LocalFiles::DeleteDue => true,
+        LocalFiles::DeleteDue | LocalFiles::Kept => true,
         LocalFiles::OnDisk | LocalFiles::Deleted => false,
     };
     if marked != Ok(record.state) || !is_due {
         return Err(Kept::NotMarked);
     }
-    if now.duration_since(record.media_at) < MEDIA_RETENTION {
+    let retention = SignedDuration::from_hours(i64::from(retention.days()) * 24);
+    if now.duration_since(record.media_at.timestamp()) < retention {
         return Err(Kept::TooRecent);
     }
     let Some(drive_folder_id) = record
@@ -115,9 +130,6 @@ fn record_refusal(record: &PurgeDueRecord, now: Timestamp) -> Result<&str, Kept>
     if !files.iter().any(|file| is_deleted_role(file.role)) {
         return Err(Kept::NoMedia);
     }
-    if !files.iter().all(is_plain_path) {
-        return Err(Kept::UnsafePath);
-    }
     // A path listed twice opens one file twice; the second delete would find it gone.
     let paths: BTreeSet<&str> = files
         .iter()
@@ -129,8 +141,12 @@ fn record_refusal(record: &PurgeDueRecord, now: Timestamp) -> Result<&str, Kept>
     Ok(drive_folder_id)
 }
 
-pub(super) fn plan(calls_dir: &Path, record: &PurgeDueRecord) -> PurgePlan {
-    let drive_folder_id = match record_refusal(record, Timestamp::now()) {
+pub(super) fn plan(
+    calls_dir: &Path,
+    record: &PurgeDueRecord,
+    retention: MediaRetention,
+) -> PurgePlan {
+    let drive_folder_id = match record_refusal(record, Timestamp::now(), retention) {
         Ok(drive_folder_id) => drive_folder_id.to_owned(),
         Err(kept) => return PurgePlan::Keep(kept),
     };

@@ -1,14 +1,15 @@
 //! The desktop half of the media purge (decision D2). The server marks a call's media due for
-//! purge 90 days after the call, only from `Archived` and only while `media.purge_enabled` is
-//! on. This module asks the server for the marked records, deletes the local files of each,
-//! and writes a `media_purged` line.
+//! purge once the desktop setting `media_retention_days` has passed after the call (decision
+//! 84), only from `Archived` and only while `media.purge_enabled` is on. This module sends the
+//! retention, gets the marked records, deletes the local files of each, and writes a
+//! `media_purged` line. A record it keeps gets a `media_purge_kept` line with the reason.
 //!
 //! This is the only code in the app that deletes a media file, and [`delete_media`] is its only
 //! media delete call. A file is deleted only when all of these hold:
 //!
-//! - The server listed the record in `GET /media/purge-due`, in state `Purged` with the delete
+//! - The server listed the record in `POST /media/purge-due`, in state `Purged` with the delete
 //!   still due, and `core::call_media::step` gives that state for `Archived` + `PurgeDue`.
-//! - The record's `media_at` is at least 90 days ago by this Mac's clock too.
+//! - The record's `media_at` is at least the retention period ago by this Mac's clock too.
 //! - The record names the Drive folder of its verified archive.
 //! - Every path in the manifest is a plain relative path, and no component of it on disk is a
 //!   symlink, so nothing outside the call folder is named.
@@ -43,11 +44,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use jiff::Timestamp;
-use lifefs_core::{CallAudioLine, SourceKind};
+use lifefs_core::{CallAudioLine, PurgeKept, SourceKind};
 use lifefs_desktop_jobs::{ArchiveCheck, DesktopJobQueue, delete_job_records};
 use lifefs_device_token::DeviceTokenFile;
 use lifefs_media_archive::{ArchiveLock, PurgeRecord};
 use lifefs_outbox::{Outbox, PendingUpload};
+use lifefs_settings::MediaRetention;
+use serde::Serialize;
 
 use crate::call_folder_file::{CallFolderFile, RemoveOutcome};
 use crate::server::{ServerClient, ServerError};
@@ -117,19 +120,43 @@ fn report_purged(outbox: &Outbox, record: &PurgeDueRecord) -> bool {
         call_key: record.call_key.clone(),
         at: record.media_at,
     };
-    let Ok(body) = serde_json::to_string(&line) else {
+    enqueue_line(outbox, &line)
+}
+
+/// Queues the `media_purge_kept` line for a record the pass keeps, when `reason` has one. A
+/// line that is not queued only hides the reason; the next pass reports again.
+fn report_kept(outbox: &Outbox, record: &PurgeDueRecord, reason: Option<PurgeKept>) {
+    let Some(reason) = reason else {
+        return;
+    };
+    let line = CallAudioLine::MediaPurgeKept {
+        call_key: record.call_key.clone(),
+        at: record.media_at,
+        reported_at: Timestamp::now(),
+        reason,
+    };
+    if !enqueue_line(outbox, &line) {
+        crate::log::warn(
+            "media_purge.kept_report_failed",
+            "the media_purge_kept line was not queued; the next check writes it",
+        );
+    }
+}
+
+fn enqueue_line(outbox: &Outbox, line: &CallAudioLine) -> bool {
+    let Ok(body) = serde_json::to_string(line) else {
         crate::log::error(
             "media_purge.line_not_serialized",
-            "the media_purged line did not serialize",
+            "a media purge line did not serialize",
         );
         return false;
     };
-    // The caller logs `media_purge.report_failed`; `OutboxError` has no fixed kind to add.
+    // The caller logs a fixed kind; `OutboxError` has no fixed kind to add.
     outbox
         .enqueue(PendingUpload {
             source: SourceKind::CallAudio,
             external_id: line.external_id(),
-            stream_key: record.call_key.as_str().to_owned(),
+            stream_key: line.call_key().as_str().to_owned(),
             observed_at: Timestamp::now(),
             body,
         })
@@ -156,7 +183,13 @@ enum FolderLeft {
 impl PurgeGate {
     /// Whether the folder's files may go: the job has finished, Drive holds the archive (when
     /// media is left), and the job is closed.
-    fn opens(&self, folder: &Path, record: &PurgeDueRecord, left: &FolderLeft) -> bool {
+    /// Gives the reason the files stay when it does not open.
+    fn opens(
+        &self,
+        folder: &Path,
+        record: &PurgeDueRecord,
+        left: &FolderLeft,
+    ) -> Result<(), Option<PurgeKept>> {
         let verify = || match left {
             FolderLeft::Media { drive_folder_id } => self.runtime.block_on(self.archive.verify(
                 folder,
@@ -170,24 +203,52 @@ impl PurgeGate {
             .refuse_unfinished_job(folder)
             .and_then(|()| verify())
             .and_then(|()| self.queue.close_for_purge(&record.call_key, folder));
-        match gate {
-            Ok(()) => true,
-            Err(refusal) => {
-                crate::log::warn(
-                    refusal.kind(),
-                    "a call's media is not purged; its files stay",
-                );
-                false
-            }
-        }
+        gate.map_err(|refusal| {
+            crate::log::warn(
+                refusal.kind(),
+                "a call's media is not purged; its files stay",
+            );
+            refusal.kept_reason()
+        })
     }
+}
+
+/// Deletes the media files, then the job records. Gives whether every delete succeeded.
+fn delete_folder_media(folder: &Path, media: Vec<CallFolderFile>) -> bool {
+    // Every file is tried, so one failure leaves no more files than it must.
+    let failed_count = media
+        .into_iter()
+        .map(delete_media)
+        .filter(|is_deleted| !is_deleted)
+        .count();
+    if failed_count > 0 {
+        crate::log::warn(
+            "media_purge.delete_failed",
+            "a media file could not be deleted; the purge of its call is not reported",
+        );
+        return false;
+    }
+    if let Err(error) = delete_job_records(folder) {
+        crate::log::warn(
+            error.kind(),
+            "a job record could not be deleted; the purge of its call is not reported",
+        );
+        return false;
+    }
+    true
 }
 
 /// Purges one record. The line is written only after every delete succeeded, so the server
 /// never reads "deleted" for files still on disk, and a failed delete is tried again at the next
 /// check.
-fn purge_record(calls_dir: &Path, outbox: &Outbox, gate: &PurgeGate, record: &PurgeDueRecord) {
-    let (folder, media, left) = match plan(calls_dir, record) {
+fn purge_record(
+    calls_dir: &Path,
+    outbox: &Outbox,
+    gate: &PurgeGate,
+    record: &PurgeDueRecord,
+    retention: MediaRetention,
+) {
+    let (folder, media, left) = match plan(calls_dir, record, retention) {
         PurgePlan::Delete {
             folder,
             media,
@@ -196,6 +257,7 @@ fn purge_record(calls_dir: &Path, outbox: &Outbox, gate: &PurgeGate, record: &Pu
         PurgePlan::ReportOnly { folder } => (folder, Vec::new(), FolderLeft::RecordsOnly),
         PurgePlan::Keep(kept) => {
             crate::log::warn(kept.kind(), "a call's media is not purged; its files stay");
+            report_kept(outbox, record, kept.reported());
             return;
         }
     };
@@ -210,27 +272,16 @@ fn purge_record(calls_dir: &Path, outbox: &Outbox, gate: &PurgeGate, record: &Pu
             return;
         }
     };
-    if !gate.opens(&folder, record, &left) || !has_purge_record(&folder, record) {
+    if let Err(reason) = gate.opens(&folder, record, &left) {
+        report_kept(outbox, record, reason);
         return;
     }
-    // Every file is tried, so one failure leaves no more files than it must.
-    let failed_count = media
-        .into_iter()
-        .map(delete_media)
-        .filter(|is_deleted| !is_deleted)
-        .count();
-    if failed_count > 0 {
-        crate::log::warn(
-            "media_purge.delete_failed",
-            "a media file could not be deleted; the purge of its call is not reported",
-        );
+    // A purge record that cannot be written is a fault of this Mac with its own warning.
+    if !has_purge_record(&folder, record) {
         return;
     }
-    if let Err(error) = delete_job_records(&folder) {
-        crate::log::warn(
-            error.kind(),
-            "a job record could not be deleted; the purge of its call is not reported",
-        );
+    if !delete_folder_media(&folder, media) {
+        report_kept(outbox, record, Some(PurgeKept::DeleteFailed));
         return;
     }
     if report_purged(outbox, record) {
@@ -247,8 +298,21 @@ fn purge_record(calls_dir: &Path, outbox: &Outbox, gate: &PurgeGate, record: &Pu
     }
 }
 
-async fn purge_due(server: &ServerClient) -> Result<Vec<PurgeDueRecord>, ServerError> {
-    let request = server.request(reqwest::Method::GET, "/media/purge-due")?;
+/// The body of `POST /media/purge-due`.
+#[derive(Serialize)]
+struct PurgeDueRequest {
+    retention_days: MediaRetention,
+}
+
+async fn purge_due(
+    server: &ServerClient,
+    retention: MediaRetention,
+) -> Result<Vec<PurgeDueRecord>, ServerError> {
+    let request = server
+        .request(reqwest::Method::POST, "/media/purge-due")?
+        .json(&PurgeDueRequest {
+            retention_days: retention,
+        });
     ServerClient::send(request)
         .await?
         .json()
@@ -287,8 +351,9 @@ async fn check_once(
     queue_file: &Path,
     outbox: &Arc<Outbox>,
     server: &ServerClient,
+    retention: MediaRetention,
 ) {
-    let records = match purge_due(server).await {
+    let records = match purge_due(server, retention).await {
         Ok(records) => records,
         // A reply that does not parse would stop every purge with no other sign.
         Err(error @ ServerError::Reply(_)) => {
@@ -310,7 +375,7 @@ async fn check_once(
     // Hashing a call's video blocks for seconds.
     let purged = tokio::task::spawn_blocking(move || {
         for record in &records {
-            purge_record(&calls_dir, &outbox, &gate, record);
+            purge_record(&calls_dir, &outbox, &gate, record, retention);
         }
     })
     .await;
@@ -320,19 +385,21 @@ async fn check_once(
 }
 
 /// Checks the server's purge list after start and then every six hours, for as long as the app
-/// runs. `server` gives the current client, so a reconnect is followed. `queue_file` is the
-/// desktop job queue.
+/// runs. `server` gives the current client, so a reconnect is followed, and `retention` the
+/// current `media_retention_days`, so a changed setting counts at the next check. `queue_file`
+/// is the desktop job queue.
 pub async fn run(
     calls_dir: PathBuf,
     queue_file: PathBuf,
     outbox: Arc<Outbox>,
     server: impl Fn() -> ServerClient + Send + 'static,
+    retention: impl Fn() -> MediaRetention + Send + 'static,
 ) {
     tokio::time::sleep(FIRST_CHECK_DELAY).await;
     let mut tick = tokio::time::interval(PURGE_CHECK_INTERVAL);
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
         tick.tick().await;
-        check_once(&calls_dir, &queue_file, &outbox, &server()).await;
+        check_once(&calls_dir, &queue_file, &outbox, &server(), retention()).await;
     }
 }

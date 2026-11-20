@@ -2,7 +2,7 @@
 //! learns which files the call has. No stem is deleted here.
 
 use jiff::Timestamp;
-use lifefs_core::{CallAudioLine, CallFolderName, MediaManifest};
+use lifefs_core::{CallAudioLine, CallFolderName, CaptureEnd, MediaManifest};
 use lifefs_outbox::Outbox;
 
 use crate::error::DesktopJobError;
@@ -40,6 +40,37 @@ pub(crate) fn finalize_call(
             save_record(&job.folder, MANIFEST_FILE_NAME, &manifest)?;
             manifest
         };
+    let line = CallAudioLine::MediaFinalized {
+        call_key: job.call_key.clone(),
+        at: CaptureEnd::of_last_sample(capture_ended_at),
+        manifest: manifest.clone(),
+        call_folder: Some(call_folder_name(job)?),
+    };
+    enqueue_line(outbox, &line, capture_ended_at)?;
+    Ok(manifest)
+}
+
+/// Writes the `MediaFinalizeFailed` line (decision 88) for a finalize that failed for good, so
+/// the server shows the call's stems as kept in the folder. It has the `at` of the
+/// `MediaFinalized` line it stands in for.
+///
+/// # Errors
+///
+/// Returns `FolderNotUtf8` or `FolderName` for a folder with no usable name, or `Outbox`.
+pub(crate) fn report_finalize_failed(
+    job: &ClaimedJob,
+    outbox: &Outbox,
+    capture_ended_at: Timestamp,
+) -> Result<(), DesktopJobError> {
+    let line = CallAudioLine::MediaFinalizeFailed {
+        call_key: job.call_key.clone(),
+        at: CaptureEnd::of_last_sample(capture_ended_at),
+        call_folder: call_folder_name(job)?,
+    };
+    enqueue_line(outbox, &line, capture_ended_at)
+}
+
+fn call_folder_name(job: &ClaimedJob) -> Result<CallFolderName, DesktopJobError> {
     let folder_name = job
         .folder
         .file_name()
@@ -47,12 +78,5 @@ pub(crate) fn finalize_call(
         .ok_or_else(|| DesktopJobError::FolderNotUtf8 {
             path: job.folder.clone(),
         })?;
-    let line = CallAudioLine::MediaFinalized {
-        call_key: job.call_key.clone(),
-        at: capture_ended_at,
-        manifest: manifest.clone(),
-        call_folder: Some(CallFolderName::parse(folder_name)?),
-    };
-    enqueue_line(outbox, &line, capture_ended_at)?;
-    Ok(manifest)
+    Ok(CallFolderName::parse(folder_name)?)
 }

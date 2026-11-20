@@ -27,7 +27,8 @@ use crate::archive_step::archive_finalized_call;
 use crate::diarize_step::diarize_call;
 use crate::drive_grant::DriveGrantClient;
 use crate::error::DesktopJobError;
-use crate::finalize_step::finalize_call;
+use crate::failure::is_for_good;
+use crate::finalize_step::{finalize_call, report_finalize_failed};
 use crate::job::{DesktopJobEvent, DesktopJobId, JobStep};
 use crate::queue::{ClaimedJob, DesktopJobQueue};
 use crate::speaker_models::{SpeakerModels, SpeakerStep};
@@ -100,6 +101,13 @@ pub(crate) fn run_call_job(
         .started(JobStep::Finalize)
         .and_then(|()| finalize_call(job, context.outbox, capture.ended_at));
     log_failed_step(job.job_id, JobStep::Finalize.as_str(), &finalized);
+    if let Err(error) = &finalized
+        && is_for_good(error)
+    {
+        // The run still fails with the finalize error; a lost line only hides the stems.
+        let reported = report_finalize_failed(job, context.outbox, capture.ended_at);
+        log_failed_step(job.job_id, JobStep::Finalize.as_str(), &reported);
+    }
     let diarized = progress
         .started(JobStep::Diarize)
         .and_then(|()| diarize_call(job, speaker_models, context.outbox, &capture));
