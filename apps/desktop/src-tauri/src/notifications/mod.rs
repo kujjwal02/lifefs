@@ -3,6 +3,7 @@
 //! inspector on a failed job. Submission acceptance is not proof that a banner showed: Focus and
 //! the user's settings decide that.
 
+pub mod clicks;
 #[cfg(target_os = "macos")]
 mod mac;
 pub mod reminders;

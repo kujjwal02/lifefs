@@ -329,49 +329,6 @@ fn allow_server_http(app: &tauri::AppHandle, base_url: &url::Url) -> tauri::Resu
     )
 }
 
-fn route_notification_clicks(app: &tauri::AppHandle) {
-    let mut clicks = notifications::take_clicks(app);
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move {
-        loop {
-            match notifications::next_click(&mut clicks).await {
-                notifications::Click::Update
-                | notifications::Click::Reminder
-                | notifications::Click::Capture => tray::open_menu(&app),
-                notifications::Click::PermissionSettings => {
-                    windows::open_settings(&app, windows::SettingsPane::Permissions);
-                }
-                notifications::Click::SpeechSettings => {
-                    windows::open_settings(&app, windows::SettingsPane::Speech);
-                }
-                notifications::Click::Note { meeting_id } => open_meeting(&app, meeting_id),
-                notifications::Click::Job { job_id } => {
-                    windows::open_inspector(&app, Some(job_id));
-                }
-            }
-        }
-    });
-}
-
-/// Opens the main window on the meeting a note notification names. A click target that is not a
-/// meeting id opens Today instead.
-fn open_meeting(app: &tauri::AppHandle, meeting_id: String) {
-    let target = main_view_ids::MeetingId::try_from(meeting_id).map_or_else(
-        |_| {
-            log::warn(
-                "notification.click_target_invalid",
-                "a note notification named no meeting; opening Today",
-            );
-            windows::MainTarget::Today
-        },
-        |meeting_id| windows::MainTarget::Meeting {
-            meeting_id,
-            at_ms: 0,
-        },
-    );
-    windows::open_main(app, target);
-}
-
 fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(target_os = "macos")]
     app.set_activation_policy(tauri::ActivationPolicy::Accessory);
@@ -392,7 +349,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     } else {
         install_manifest();
     }
-    route_notification_clicks(&handle);
+    notifications::clicks::route(&handle);
     notifications::reminders::start(&handle);
     tauri::async_runtime::spawn(server_watch::run(handle.clone()));
     tauri::async_runtime::spawn(live_calls::run(handle.clone()));
