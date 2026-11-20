@@ -10,16 +10,9 @@ passes the notes folder, the meeting's facts, the hashes stored last time and th
 ## The note
 
 The path is `YYYY/MM/yyyy-mm-dd-hhmm-<title>.md` under the notes folder, in the user's time zone.
-The title becomes a slug of at most 60 characters. When a file already has the name, the meeting
-id is appended. A note keeps its path once written, since other notes link to it by file name,
-with one exception. `NoteModel.title_source` says whether the title is the call's own
-(`Captured`) or the neutral one of a call that started paused (`Withheld`, decision 54), and the
-store keeps the source each path was named from. A file lifefs named from a withheld title moves
-once to the captured title's name, before the write, so the note stays one file. The move is
-checked like a write: the file must still be one lifefs wrote or the edited note the plan read. A
-file already at the new name is never replaced. If the store update after a move is lost, the next
-run finds the note under its new name by the `lifefs_id` in its frontmatter. An imported note
-keeps meeting-capture's name.
+The title becomes a slug of at most 60 characters. When a file already has the name, the meeting id
+is appended. A note keeps its path once written, since other notes link to it by file name. An
+imported note keeps meeting-capture's name.
 
 Frontmatter holds 25 keys the app owns and 6 tags. The first 23 keys and all 6 tags are
 meeting-capture's. `lifefs_id` carries the lifefs meeting id. `status: partial` marks a note

@@ -48,7 +48,7 @@ without a matching scope gets 403.
 | `GET /agents/health` | 200 with the summary runner's last check (`ready`, `signed_out`, `missing`, `failing`), at most 5 min old; a settings change or a panicked check clears it. The check is one model call that runs in the background, one at a time; until the first one ends, the state is `checking` |
 | `GET /debug/bundle` | 200 with the inspector's debug bundle: every open call and the 20 newest, the jobs queued, leased, waiting or failed and every job of a listed call, each with its transitions, each source's state without its account, and the server's log lines of the last 30 min (at most 1000). One read-only database snapshot. Ids, states, counts, times and fault kinds only. Device or admin token; agents get 403 |
 | `GET /sources` | 200 with each source connection's state. A desktop source (`meet`, `slack-huddle`) with no stored connection is listed as healthy, so every switch shows |
-| `POST /sources/{source}/pause` | 204 after every connection of the source moves to `paused`, and the pause goes into the switch log. An optional body `{ at }` is when the user paused on the Mac; 422 when it is more than 5 min ahead of the server. A desktop source with no connection gets one. 404 when the source has none |
+| `POST /sources/{source}/pause` | 204 after every connection of the source moves to `paused`. 422 for `meet`, `slack-huddle` and `call-audio`: the Mac owns the pause of a call source (decision 72). 404 when the source has none |
 | `POST /sources/{source}/resume` | 204 after every paused connection of the source moves to `healthy`. 404 as for pause |
 | `PUT /sources/{source}/reader-state` | 204. Stores the JSON object a desktop reader resumes from (`meet`, `slack-huddle`) |
 | `GET /sources/{source}/reader-state` | 200 with the stored object, 404 when none is stored |
@@ -76,7 +76,7 @@ stores the observation. The upload answers only after both commit.
   rejoins it and the call keeps its id. After a deliberate end (`left`, `kicked`, `tab_closed`,
   `window_closed`, `user_stopped`; decision 55), or after that window, the session opens a new
   call, so back-to-back meetings in one Meet room make separate calls. A second tab on the same
-  meeting joins its open call during a pause too. A session that already has a call keeps it.
+  meeting joins its open call. A session that already has a call keeps it.
 - A late line, one that arrives after its call ended. Core's `LineClass` sorts line kinds:
   speech (caption, roster, chat), a session start, a resume, and every other line, a signal.
   Only speech, a session start or a resume reopens an ended call.
@@ -94,15 +94,16 @@ stores the observation. The upload answers only after both commit.
   so this happens only when the `call_started` never reached the server. Known limit: such a
   call never rejoins by Meet code, and its note has no title.
 - "Said before a source end or a Stop" compares the line's own time, from the tab's or the
-  Mac's clock, with the end time. A source end carries the tab's time too; a tray Stop takes
-  the database clock. Known limit: with Postgres on another host (`just dev afk-agents`), clock
+  Mac's clock, with the end time. A source end carries the tab's time too; a Stop through
+  `POST /calls/{id}/stop` takes the database clock. Known limit: with Postgres on another host
+  (`just dev afk-agents`), clock
   skew between the Mac and that host moves this edge by the skew. With Postgres on the Mac it is
   near 0.
 - Two tabs on one meeting share a call. One tab's `call_ended` ends the call only when no other
   session of the call is attached and sent a line within the idle timeout.
 - A Meet `call_ended` with reason `stopped` (popup Stop, not resumed within the extension's 5 min
-  resume window) ends the call `user_stopped`, as the tray's Stop does, unless another session still
-  holds the call. `recording_stopped` and `recording_resumed` pause and resume it.
+  resume window) ends the call `user_stopped`, as `POST /calls/{id}/stop` does, unless another
+  session still holds the call. `recording_stopped` and `recording_resumed` pause and resume it.
 - A call ends `idle` when its newest line is `calls.idle_timeout_ms` old (default 300000, 5 min)
   both by the line's own time and by the time the server received it. The Meet tab and the huddle
   reader each send a `heartbeat` line each minute, so a silent call stays open, and a backlog of old
@@ -119,29 +120,13 @@ stores the observation. The upload answers only after both commit.
   store classifies a sqlx error once, as `Error::Unreachable` (no connection, or SQLSTATE class 08,
   57P01 to 57P03, 57P05 or 53300) or `Error::Database`, so every route answers 503 for the first and
   500 for the second.
-- Intake is the second pause gate. The store keeps a switch log (`source_switches`) beside the
-  connection state. A Meet or huddle content line (caption, chat, roster, `titled`, a start with
-  a title or channel, overlay, tile, or a body the parser cannot read) whose own time falls in a
-  pause is not stored: the upload answers 200 with outcome `withheld_paused` and no observation
-  id, so the drainer drops the row. A line captured before the pause is stored.
-- A source Pause does not touch the call book. A pause stops content, not the call's life
-  (decision 54): the native host and the huddle reader drop caption, chat and roster lines, and
-  the call's start, end, health and heartbeat lines reach the server as usual. A paused call
-  stays open on its heartbeats, a meeting that ends during the pause ends with its real reason
-  and time, and a browser that dies during the pause ends its call `idle`. The outbox retries at
-  least once a minute, so a backlog starts within that grace at the default timeout. An outage
-  shorter than one sweep interval can go unseen; it costs at most one interval of quiet time.
-- A huddle that starts while paused sends `started` with no channel, window title or workspace
-  (`null`), and the call is titled "Slack huddle". The `titled` line sent at the first recording
-  carries the real channel and workspace. The call book sets it as the call's title
-  (`CallLine::Titled`), and the transcript takes it as its title too. If a pause begins just
-  before the reader sends `titled`, the reader holds the line and sends it at the resume.
-- A `titled` line sets the call's title unless a title said later is stored (`calls.title_at`),
-  so two tabs or a backlog cannot leave an older title. On an ended call it joins the input and
-  retitles the call whatever the end reason: it names what was recorded and adds no content. Each
-  end, and each late line said before the end, carries the call's stored title to its meeting row
-  and replaces the meeting's search title, so a title that arrives after the first end reaches
-  search too.
+  The outbox retries at least once a minute, so a backlog starts within that grace at the
+  default timeout. An outage shorter than one sweep interval can go unseen; it costs at most one
+  interval of quiet time.
+- Intake has no pause gate (decision 72). A source pause on the Mac stops a new call before any
+  of its lines leave the Mac, and a call that started before the pause records to its end. The
+  server stores every line it gets.
+- A huddle `started` line with no channel gets the call title "Slack huddle".
 - End reasons (decision 55). `left` comes from a vanish of the call controls after a click on
   Leave with no other click since. `tab_closed` is a removal of a tab whose page posted
   `unloading`, in either order; a crash posts nothing and ends as `page_unload`. Controls that

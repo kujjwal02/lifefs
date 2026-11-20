@@ -44,6 +44,7 @@ enum NoteWord {
     TooShort,
     SummaryFailed,
     NoteFailed,
+    Cancelled,
 }
 
 impl RecentCallReply {
@@ -62,6 +63,7 @@ impl RecentCallReply {
                 job_id: job_id?,
             },
             NoteWord::NoteFailed => NoteState::NoteFailed { job_id: job_id? },
+            NoteWord::Cancelled => NoteState::Cancelled,
         };
         let ended_at = match self.call.status {
             RecentCallStatus::Ended { ended_at } => ended_at,

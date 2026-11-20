@@ -21,7 +21,7 @@ const LOAD_TRIES: u32 = 3;
 const LOAD_PAUSE: Duration = Duration::from_secs(2);
 
 /// Where the reader stands. `Closed` after a huddle ended, so the next start does not resume it
-/// and send its `ended` line twice. `Stopped` holds a tray Stop until the huddle ends, so a
+/// and send its `ended` line twice. `Stopped` holds a menu Stop until the huddle ends, so a
 /// restart keeps it; content seen from `stopped_at` on is not sent. `Declined` holds a huddle
 /// that started while `slack-huddle` was paused, so a restart keeps it unrecorded.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -40,14 +40,14 @@ pub enum HuddleCursor {
     Closed,
 }
 
-/// What moves the cursor, in the order the reader and the tray gave it.
+/// What moves the cursor, in the order the reader and the menu gave it.
 #[derive(Debug)]
 pub enum CursorEvent {
     /// The outbox took lines; the reader stands here now.
     Moved(ReaderState),
     /// The reader declined the huddle `ReaderState` names.
     Declined(ReaderState),
-    /// The tray's Stop, for the call whose session id is the huddle id.
+    /// The menu's Stop, for the call whose session id is the huddle id.
     StopRequested {
         session_id: String,
         at: Timestamp,
@@ -122,7 +122,7 @@ impl HuddleCursor {
         }
     }
 
-    /// The huddle a tray Stop holds, for the reader's settings.
+    /// The huddle a menu Stop holds, for the reader's settings.
     #[must_use]
     pub fn stopped_huddle(&self) -> StoppedHuddle {
         match self {

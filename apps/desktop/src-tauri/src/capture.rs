@@ -71,12 +71,7 @@ pub struct CaptureDriver {
 
 /// Builds the supervisor and starts the reconcile loop and the report reader. With no helper
 /// binary or no supervisor, call audio is off and the rest of the app runs.
-pub fn start(
-    app: &AppHandle,
-    dirs: &AppDirs,
-    outbox: Arc<Outbox>,
-    huddle: Arc<HuddleControl>,
-) {
+pub fn start(app: &AppHandle, dirs: &AppDirs, outbox: Arc<Outbox>, huddle: Arc<HuddleControl>) {
     let Some(driver) = driver(app, dirs, outbox, huddle) else {
         return;
     };
@@ -180,20 +175,17 @@ impl CaptureDriver {
             Driven::Closing | Driven::Closed => return,
         };
         let known: Vec<CallKey> = driving.calls.keys().cloned().collect();
-        let mut wishes = driving
-            .meet
-            .wishes(&self.outbox, now)
-            .unwrap_or_else(|_| {
-                crate::log::warn(
-                    "capture.meet_lines_unread",
-                    "could not read the Meet lines, so every call's audio is held",
-                );
-                // Which calls are live is unknown, so none may record and none is ended.
-                known
-                    .iter()
-                    .map(|call_key| (call_key.clone(), CaptureWish::Hold))
-                    .collect()
-            });
+        let mut wishes = driving.meet.wishes(&self.outbox, now).unwrap_or_else(|_| {
+            crate::log::warn(
+                "capture.meet_lines_unread",
+                "could not read the Meet lines, so every call's audio is held",
+            );
+            // Which calls are live is unknown, so none may record and none is ended.
+            known
+                .iter()
+                .map(|call_key| (call_key.clone(), CaptureWish::Hold))
+                .collect()
+        });
         let huddle = self.huddle_wish();
         if let Some((call_key, wish)) = huddle.clone() {
             wishes.insert(call_key, wish);

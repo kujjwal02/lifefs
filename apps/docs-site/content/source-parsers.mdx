@@ -12,11 +12,10 @@ stored order and passes the raw bodies.
 Each body is one line the Meet extension sent, such as a caption, a chat message, a roster or a
 health report, or a line the desktop app wrote for a call it ended. Captions with the same device
 and utterance id merge, and the highest version wins. A caption sent before the roster named its
-device takes the roster name. The first `call_started` gives the meeting code and the title. A
-call that started while paused has no title there. The last `titled` event said gives the title
-when there is one, as it does for the call row. `clean_title` puts the title on one line and drops
-one that holds a meeting code (`abc-defg-hij`): Meet titles a call with no calendar event with its
-code. The server applies the same function when it sets the call's title.
+device takes the roster name. The first `call_started` gives the meeting code and the title.
+`clean_title` puts the title on one line and drops one that holds a meeting code (`abc-defg-hij`):
+Meet titles a call with no calendar event with its code. The server applies the same function when
+it sets the call's title.
 
 ## Slack huddle
 

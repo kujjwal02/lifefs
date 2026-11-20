@@ -51,8 +51,7 @@ impl CallStart {
 /// Meet's title on one line, so it reads the same in a heading, a file name and the tray menu.
 /// `None` when blank or when it holds a meeting code: Meet titles a call with no calendar event
 /// with its code, which says nothing about the meeting. The code is found by its shape, not by
-/// the call's code, so a `titled` line, which carries no code, is cleaned the same way, and a
-/// tab that misread the code from an odd URL cannot let one through.
+/// the call's code, so a tab that misread the code from an odd URL cannot let one through.
 #[must_use]
 pub fn clean_title(title: &str) -> Option<String> {
     let title = title.split_whitespace().collect::<Vec<_>>().join(" ");

@@ -1,6 +1,6 @@
-//! Polls the server for what the menu bar shows without the popover open: a notification when a
-//! note is written or its summary fails, the record glyph while a call is live, and the pause
-//! item's label. It keeps only which notes it has announced; the server holds the rest.
+//! Polls the server for what the menu bar shows: a notification when a note is written or its
+//! summary fails, and the menu's call status, recent notes, sources and pause item. It keeps only
+//! which notes it has announced; the server holds the rest.
 
 use std::collections::BTreeSet;
 use std::time::Duration;
@@ -8,10 +8,16 @@ use std::time::Duration;
 use tauri::{AppHandle, Manager as _};
 
 use crate::DesktopState;
+use crate::call_stop::StopTarget;
 use crate::job_watch::{self, JobWatch};
+use crate::main_view_ids::MeetingId;
 use crate::notifications::{self, NoteAlert};
-use crate::server::{NoteState, RecentNote, ServerClient};
-use crate::tray;
+use crate::server::LiveCall;
+use crate::server::{LiveCallStatus, NoteState, RecentNote, ServerClient, ServerError};
+use crate::tray::model::{
+    CallNow, CallPhase, Feed, LiveCallRow, NoteProgress, NoteRow, ReadFailure,
+};
+use crate::tray::{self, Rebuild};
 
 const POLL_INTERVAL: Duration = Duration::from_secs(10);
 const RECENT_NOTE_COUNT: u8 = 5;
@@ -37,7 +43,7 @@ fn announcement(note: &RecentNote) -> Option<Announcement> {
         NoteState::Ready { .. } => Some(Announcement::NoteReady { meeting_id }),
         NoteState::SummaryFailed { .. } => Some(Announcement::SummaryFailed { meeting_id }),
         NoteState::NoteFailed { .. } => Some(Announcement::NoteFailed { meeting_id }),
-        NoteState::Writing | NoteState::TooShort => None,
+        NoteState::Writing | NoteState::TooShort | NoteState::Cancelled => None,
     }
 }
 
@@ -72,12 +78,16 @@ fn alert(found: Announcement, title: String) -> NoteAlert {
         },
         Announcement::SummaryFailed { meeting_id } => NoteAlert {
             title: "Summary failed".to_owned(),
-            body: format!("{title}: the note has the transcript. Retry from the menu bar."),
+            body: format!(
+                "{title}: the note has the transcript. Choose Inspector in the lifefs menu to retry it."
+            ),
             click_target: meeting_id,
         },
         Announcement::NoteFailed { meeting_id } => NoteAlert {
             title: "Note failed".to_owned(),
-            body: format!("{title}: no note was written. Retry from the menu bar."),
+            body: format!(
+                "{title}: no note was written. Choose Inspector in the lifefs menu to retry it."
+            ),
             click_target: meeting_id,
         },
     }
@@ -89,22 +99,48 @@ pub async fn run(app: AppHandle) {
     let mut jobs = JobWatch::Unprimed;
     loop {
         let server = app.state::<DesktopState>().server();
-        watch = announce_notes(&app, &server, watch).await;
+        let notes = server.recent_notes(RECENT_NOTE_COUNT).await;
+        watch = announce_notes(&app, &notes, watch).await;
         jobs = job_watch::announce_failed_jobs(&app, &server, jobs).await;
-        refresh_menu_bar(&app, &server).await;
+        refresh_menu(&app, &server, notes).await;
         tokio::time::sleep(POLL_INTERVAL).await;
     }
 }
 
-async fn announce_notes(app: &AppHandle, server: &ServerClient, watch: NoteWatch) -> NoteWatch {
-    let notes = match server.recent_notes(RECENT_NOTE_COUNT).await {
+/// Reads the server and the outbox once and redraws the menu, after a menu action changed them.
+pub async fn refresh(app: &AppHandle) {
+    let server = app.state::<DesktopState>().server();
+    let notes = server.recent_notes(RECENT_NOTE_COUNT).await;
+    refresh_menu(app, &server, notes).await;
+}
+
+/// Reads the token file and the server address again after the user fixed them, wakes the
+/// drainer, and redraws the menu from the new server.
+pub async fn reconnect(app: &AppHandle) {
+    if let Err(error) = app.state::<DesktopState>().reconnect() {
+        crate::log::warn(
+            "server.reconnect_failed",
+            &format!("LIFEFS_SERVER_URL is not a URL: {error}"),
+        );
+        return;
+    }
+    crate::uploads::wake_drainer(app);
+    refresh(app).await;
+}
+
+async fn announce_notes(
+    app: &AppHandle,
+    notes: &Result<Vec<RecentNote>, ServerError>,
+    watch: NoteWatch,
+) -> NoteWatch {
+    let notes = match notes {
         Ok(notes) => notes,
         Err(error) => {
             crate::log::debug(error.kind(), "recent notes did not load");
             return watch;
         }
     };
-    let (next, fresh) = watch.step(&notes);
+    let (next, fresh) = watch.step(notes);
     if app.state::<DesktopState>().notifies_note_ready() {
         for (found, title) in fresh {
             // A failed submission is logged inside `send`; the next note still tries.
@@ -114,8 +150,87 @@ async fn announce_notes(app: &AppHandle, server: &ServerClient, watch: NoteWatch
     next
 }
 
-async fn refresh_menu_bar(app: &AppHandle, server: &ServerClient) {
-    if let Ok(calls) = server.live_calls().await {
-        tray::show_recording(app, !calls.is_empty());
+async fn refresh_menu(
+    app: &AppHandle,
+    server: &ServerClient,
+    notes: Result<Vec<RecentNote>, ServerError>,
+) {
+    let call = feed(server.live_calls().await, |calls| {
+        CallNow::of(calls.into_iter().map(live_call_row).collect())
+    });
+    let sources = feed(server.sources_health().await, |listed| {
+        listed
+            .into_iter()
+            .map(|health| (health.source, health.connection))
+            .collect()
+    });
+    let notes = feed(notes, |notes| {
+        notes.into_iter().filter_map(note_row).collect()
+    });
+    let uploads = crate::uploads::status(app)
+        .await
+        .map_or(Feed::Failed(ReadFailure::OutboxUnreadable), Feed::Read);
+    tray::update(app, Rebuild::WhenChanged, |state| {
+        state.call = call;
+        state.sources = sources;
+        state.notes = notes;
+        state.uploads = uploads;
+    });
+    crate::pause_menu::refresh(app);
+}
+
+/// A server read as the menu shows it: the reply through `row`, or why it failed.
+fn feed<T, R>(read: Result<T, ServerError>, row: impl FnOnce(T) -> R) -> Feed<R> {
+    match read {
+        Ok(reply) => Feed::Read(row(reply)),
+        Err(error) => Feed::Failed(match error {
+            ServerError::Transport(_) => ReadFailure::ServerUnreachable,
+            ServerError::Status(_) => ReadFailure::ServerFailed,
+            ServerError::Reply(_) => ReadFailure::ServerReplyUnknown,
+            ServerError::NoToken => ReadFailure::NoToken,
+            ServerError::TokenFileExposed => ReadFailure::TokenFileExposed,
+            ServerError::Refused(_) => ReadFailure::TokenRefused,
+        }),
     }
+}
+
+fn live_call_row(call: LiveCall) -> LiveCallRow {
+    LiveCallRow {
+        phase: match call.status {
+            LiveCallStatus::Detected { .. } => CallPhase::Detected,
+            LiveCallStatus::Recording { .. } => CallPhase::Recording,
+            LiveCallStatus::Paused { .. } => CallPhase::Paused,
+        },
+        title: call.title,
+        started_at: call.started_at,
+        stop: StopTarget {
+            call_id: call.id,
+            source: call.source,
+            session_ids: call.session_ids,
+        },
+    }
+}
+
+/// A note's menu row. The meeting id is checked here, once, so the row opens a valid view.
+fn note_row(note: RecentNote) -> Option<NoteRow> {
+    let Ok(meeting_id) = MeetingId::try_from(note.meeting_id) else {
+        crate::log::warn(
+            "tray.note_id_invalid",
+            "the server sent a recent note whose meeting id is not a UUID",
+        );
+        return None;
+    };
+    let progress = match note.note {
+        NoteState::Ready { .. } => NoteProgress::Ready,
+        NoteState::Writing => NoteProgress::Writing,
+        NoteState::TooShort => NoteProgress::TooShort,
+        NoteState::SummaryFailed { .. } => NoteProgress::SummaryFailed,
+        NoteState::NoteFailed { .. } => NoteProgress::NoteFailed,
+        NoteState::Cancelled => NoteProgress::Cancelled,
+    };
+    Some(NoteRow {
+        meeting_id,
+        title: note.title,
+        progress,
+    })
 }

@@ -36,6 +36,9 @@ pub enum Error {
     /// The call's state does not take the event, such as a Stop on an ended call.
     #[error(transparent)]
     CallTransition(#[from] CallTransitionError),
+    /// The call media record's state does not take the event.
+    #[error(transparent)]
+    CallMediaTransition(#[from] lifefs_core::call_media::CallMediaError),
     /// A stored closed-set value outside the set: the schema and the code disagree.
     #[error("stored value: {0}")]
     StoredVariant(#[from] UnknownVariant),

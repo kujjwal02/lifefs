@@ -14,7 +14,7 @@ model {
       }
       routes = module 'Routes' {
         technology 'axum, utoipa'
-        description 'GET /health, PUT /observations/{source}/{external_id} (201 inserted, 200 unchanged, 409 conflict), GET /search, GET /calls/live, GET /calls/recent, GET /calls/{call_id}/transitions, POST /calls/{call_id}/stop, GET /sources, GET /sources/health, POST /sources/{source}/pause and /resume, GET /settings/notes, PUT /settings/notes, GET /agents/health and GET or PUT /sources/{source}/reader-state. Each validates its input once and calls the store.'
+        description 'GET /health, PUT /observations/{source}/{external_id} (201 inserted, 200 unchanged, 409 conflict), GET /search, GET /calls/live, GET /calls/recent, GET /calls/{call_id}/transitions, POST /calls/{call_id}/stop, GET /sources, GET /sources/health, POST /sources/{source}/pause and /resume (422 for meet, slack-huddle and call-audio, whose pause the Mac owns), GET /settings/notes, PUT /settings/notes, GET /agents/health and GET or PUT /sources/{source}/reader-state. Each validates its input once and calls the store.'
         summary 'health, observations, calls, sources, settings, search'
       }
       worker = module 'Job worker' {
@@ -104,8 +104,7 @@ model {
   lifefs.server -> lifefs.agents 'GET /agents/health runs one check call in the background, at most every 5 min'
   lifefs.server -> lifefs.speakers 'people, speakers of a meeting, assign, merge, forget voice'
   lifefs.server -> lifefs.projector 'POST /meetings/{meeting_id}/export writes the export file'
-  lifefs.server -> lifefs.media-archive 'DRIVE_FILE_SCOPE for POST /google/drive/token'
-  lifefs.server -> lifefs.backup 'POST /backups and POST /backups/{backup_id}/verify'
+  lifefs.server -> lifefs.backup 'POST and GET /backups, POST /backups/{backup_id}/verify, GET /backups/{backup_id}'
   lifefs.server.routes -> lifefs.server.media 'GET /calls/{call_id}/media, GET /media/purge-due' { #runtime }
   lifefs.server.audio-intake -> lifefs.server.media 'media_finalized, media_archived and media_purged lines' { #runtime }
   lifefs.server.media -> lifefs.server.call-port 'steps the call media record' { #runtime }

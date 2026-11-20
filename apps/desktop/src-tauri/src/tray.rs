@@ -1,106 +1,47 @@
-//! The menu bar icon. A click opens the popover, an Option-click the inspector, and a right-click
-//! the menu: Pause all sources, Settings…, Inspector, an update when one is ready, and Quit.
+//! The menu bar item (decision 71). A left or right click opens a native menu built from one
+//! `TrayState`; an Option-click opens the inspector.
 
-use std::sync::{Arc, Mutex, PoisonError};
+mod icon;
+pub mod model;
+mod native;
+mod notes_folder;
+
+use std::collections::HashMap;
+use std::sync::{Mutex, PoisonError};
 
 use tauri::image::Image;
-use tauri::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
-use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager as _, Wry};
+use tauri::menu::MenuEvent;
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Manager as _};
 
-use crate::pause_menu::{PauseLabel, toggle_pause};
-use crate::updater;
-use crate::windows::{self, SettingsPane};
+use self::icon::{CallIndicator, IDLE_ICON, MenuBarPicture};
+use self::model::{CallNow, Feed, MenuEntry, TrayAction, TrayState};
+use crate::windows::{self, MainTarget, SettingsPane};
+use crate::{call_stop, pause_menu, server_watch, updater, uploads};
 
 const TRAY_ID: &str = "lifefs";
-const IDLE_ICON: &[u8] = include_bytes!("../icons/tray-idle.png");
-// The live icon is not a template, so macOS keeps the dot red and does not recolour the lines.
-// The lines carry the menu bar's text colour in the PNG, one file for each menu bar shade. The
-// shade comes from the status item's own appearance, so it follows the wallpaper too.
-const LIVE_ON_LIGHT_ICON: &[u8] = include_bytes!("../icons/tray-live-on-light.png");
-const LIVE_ON_DARK_ICON: &[u8] = include_bytes!("../icons/tray-live-on-dark.png");
 
+/// What the menu shows now, and the action behind each item of the menu built from it.
+struct Shown {
+    state: TrayState,
+    entries: Vec<MenuEntry>,
+    actions: HashMap<String, TrayAction>,
+}
+
+/// When `update` rebuilds the menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum CallIndicator {
-    Idle,
-    Live,
+pub enum Rebuild {
+    /// Only when the model changed. The 10 s poll mostly changes nothing.
+    WhenChanged,
+    /// Always. A click flips a check item's mark by itself, so after a source switch the menu
+    /// is drawn again from the model even when the model did not change.
+    Always,
 }
 
-/// The picture in the menu bar. `Idle` is a template image; the live ones are not.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum MenuBarIcon {
-    Idle,
-    LiveOnLight,
-    LiveOnDark,
-}
-
-/// The shade of the menu bar behind the icon, as the status item last reported it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(
-    not(target_os = "macos"),
-    expect(dead_code, reason = "only the macOS status item reports a shade")
-)]
-enum MenuBarShade {
-    Light,
-    Dark,
-}
-
-#[cfg_attr(
-    not(target_os = "macos"),
-    expect(dead_code, reason = "only the macOS shade watch logs the shade")
-)]
-impl MenuBarShade {
-    const fn name(self) -> &'static str {
-        match self {
-            Self::Light => "light",
-            Self::Dark => "dark",
-        }
-    }
-}
-
-impl MenuBarIcon {
-    fn pick(call: CallIndicator, shade: MenuBarShade) -> Self {
-        match (call, shade) {
-            (CallIndicator::Idle, _) => Self::Idle,
-            (CallIndicator::Live, MenuBarShade::Light) => Self::LiveOnLight,
-            (CallIndicator::Live, MenuBarShade::Dark) => Self::LiveOnDark,
-        }
-    }
-
-    fn png(self) -> &'static [u8] {
-        match self {
-            Self::Idle => IDLE_ICON,
-            Self::LiveOnLight => LIVE_ON_LIGHT_ICON,
-            Self::LiveOnDark => LIVE_ON_DARK_ICON,
-        }
-    }
-
-    fn is_template(self) -> bool {
-        self == Self::Idle
-    }
-}
-
-/// The menu items whose text changes, and the icon.
 pub struct TrayMenu {
-    icon: TrayIcon<Wry>,
-    pub(crate) pause: MenuItem<Wry>,
-    install_update: MenuItem<Wry>,
-    pub(crate) pause_label: Mutex<PauseLabel>,
-    call: Mutex<CallIndicator>,
-    /// Shared with the shade watch, which writes it from the main thread.
-    shade: Arc<Mutex<MenuBarShade>>,
-    /// `None` when macOS gave the status item no button: the shade then stays light.
-    #[cfg(target_os = "macos")]
-    _shade_watch: Option<lifefs_desktop_macos::MenuBarShadeWatch>,
-}
-
-mod item {
-    pub const PAUSE: &str = "pause";
-    pub const MAIN: &str = "main";
-    pub const SETTINGS: &str = "settings";
-    pub const INSPECTOR: &str = "inspector";
-    pub const INSTALL_UPDATE: &str = "install-update";
-    pub const QUIT: &str = "quit";
+    picture: MenuBarPicture,
+    shown: Mutex<Shown>,
+    rebuilding: Mutex<()>,
 }
 
 /// Builds the icon and its menu, and keeps their handles in app state.
@@ -109,93 +50,124 @@ mod item {
 ///
 /// When macOS refuses the status item or the icon bytes do not decode.
 pub fn install(app: &AppHandle) -> tauri::Result<()> {
-    let pause = MenuItem::with_id(app, item::PAUSE, "Pause new calls", true, None::<&str>)?;
-    let main = MenuItem::with_id(app, item::MAIN, "Open lifefs", true, Some("Cmd+O"))?;
-    let settings = MenuItem::with_id(app, item::SETTINGS, "Settings…", true, Some("Cmd+,"))?;
-    let inspector = MenuItem::with_id(app, item::INSPECTOR, "Inspector", true, Some("Alt+Cmd+I"))?;
-    let install_update = MenuItem::with_id(
-        app,
-        item::INSTALL_UPDATE,
-        "Install update",
-        false,
-        None::<&str>,
-    )?;
-    let quit = MenuItem::with_id(app, item::QUIT, "Quit lifefs", true, Some("Cmd+Q"))?;
-    let menu = Menu::with_items(
-        app,
-        &[
-            &pause,
-            &PredefinedMenuItem::separator(app)?,
-            &main,
-            &settings,
-            &inspector,
-            &PredefinedMenuItem::separator(app)?,
-            &install_update,
-            &quit,
-        ],
-    )?;
+    let state = TrayState::default();
+    let entries = model::menu(&state);
+    let built = native::build(app, &entries)?;
     let icon = TrayIconBuilder::with_id(TRAY_ID)
         .icon(Image::from_bytes(IDLE_ICON)?)
         .icon_as_template(true)
         .tooltip("lifefs")
-        .menu(&menu)
+        .menu(&built.menu)
+        // A left click opens the menu from `on_icon_event`, so an Option-click can open the
+        // inspector instead.
         .show_menu_on_left_click(false)
         .on_tray_icon_event(|icon, event| on_icon_event(icon.app_handle(), &event))
         .on_menu_event(on_menu_event)
         .build(app)?;
-    // Light until the watch reports a vibrant appearance, which can be after `watch_shade` returns.
-    let shade = Arc::new(Mutex::new(MenuBarShade::Light));
     app.manage(TrayMenu {
-        #[cfg(target_os = "macos")]
-        _shade_watch: watch_shade(app, &icon, &shade)?,
-        icon,
-        pause,
-        install_update,
-        pause_label: Mutex::new(PauseLabel::PauseNewCalls),
-        call: Mutex::new(CallIndicator::Idle),
-        shade,
+        picture: MenuBarPicture::new(app, icon)?,
+        shown: Mutex::new(Shown {
+            state,
+            entries,
+            actions: built.actions,
+        }),
+        rebuilding: Mutex::new(()),
     });
     Ok(())
 }
 
-/// Follows the shade of the menu bar behind the status item. The status item lives on the main
-/// thread, so the watch starts there through Tauri's handle to it.
-#[cfg(target_os = "macos")]
-fn watch_shade(
-    app: &AppHandle,
-    icon: &TrayIcon<Wry>,
-    shade: &Arc<Mutex<MenuBarShade>>,
-) -> tauri::Result<Option<lifefs_desktop_macos::MenuBarShadeWatch>> {
-    let app = app.clone();
-    let shade = Arc::clone(shade);
-    icon.with_inner_tray_icon(move |inner| {
-        let status_item = inner.ns_status_item()?;
-        lifefs_desktop_macos::MenuBarShadeWatch::start(&status_item, move |reported| {
-            let next = match reported {
-                lifefs_desktop_macos::MenuBarShade::Light => MenuBarShade::Light,
-                lifefs_desktop_macos::MenuBarShade::Dark => MenuBarShade::Dark,
-            };
-            let previous = std::mem::replace(
-                &mut *shade.lock().unwrap_or_else(PoisonError::into_inner),
-                next,
+/// The menu's state now.
+pub fn state(app: &AppHandle) -> Option<TrayState> {
+    let menu = app.try_state::<TrayMenu>()?;
+    let shown = menu.shown.lock().unwrap_or_else(PoisonError::into_inner);
+    Some(shown.state.clone())
+}
+
+/// Changes the menu's state, then redraws the icon and rebuilds the menu as `rebuild` says.
+///
+/// Building items waits for the main thread, and the main thread locks `shown` to route a click,
+/// so `shown` is never held while items are built. `rebuilding` keeps two rebuilds in order.
+/// Never call this on the main thread: a rebuild there would wait for itself.
+pub fn update(app: &AppHandle, rebuild: Rebuild, change: impl FnOnce(&mut TrayState)) {
+    let Some(menu) = app.try_state::<TrayMenu>() else {
+        return;
+    };
+    let _rebuilding = menu
+        .rebuilding
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    let (call, entries) = {
+        let mut shown = menu.shown.lock().unwrap_or_else(PoisonError::into_inner);
+        change(&mut shown.state);
+        let entries = model::menu(&shown.state);
+        let is_changed = entries != shown.entries;
+        // A failed read keeps the dot as it was: a server that goes down mid-call does not stop
+        // Meet capturing into the outbox.
+        let call = match &shown.state.call {
+            Feed::Read(CallNow::Live { .. }) => Some(CallIndicator::Live),
+            Feed::Loading | Feed::Read(CallNow::Idle) => Some(CallIndicator::Idle),
+            Feed::Failed(_) => None,
+        };
+        match rebuild {
+            Rebuild::WhenChanged if !is_changed => (call, None),
+            Rebuild::WhenChanged | Rebuild::Always => (call, Some(entries)),
+        }
+    };
+    if let Some(call) = call {
+        menu.picture.show_call(call);
+    }
+    let Some(entries) = entries else {
+        return;
+    };
+    let built = match native::build(app, &entries) {
+        Ok(built) => built,
+        Err(error) => {
+            crate::log::warn(
+                "tray.menu_update_failed",
+                &format!("could not build the menu, so it keeps its old rows: {error}"),
             );
-            // The watch repeats the shade it already reported, so only a change is logged and
-            // drawn.
-            if previous != next {
-                tracing::info!(
-                    lifecycle.name = "menu_bar_shade",
-                    lifecycle.from = previous.name(),
-                    lifecycle.to = next.name(),
-                    "the menu bar changed shade"
-                );
-                refresh_icon(&app);
-            }
-        })
-    })
+            return;
+        }
+    };
+    // The new ids join the map before the new menu shows, so a click on it always finds its
+    // action; ids name actions, so the old menu's clicks still resolve meanwhile.
+    menu.shown
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .actions
+        .extend(built.actions.clone());
+    if let Err(error) = menu.picture.icon.set_menu(Some(built.menu)) {
+        crate::log::warn(
+            "tray.menu_update_failed",
+            &format!("could not show the rebuilt menu, so it keeps its old rows: {error}"),
+        );
+        return;
+    }
+    let mut shown = menu.shown.lock().unwrap_or_else(PoisonError::into_inner);
+    shown.entries = entries;
+    shown.actions = built.actions;
+}
+
+/// Opens the menu under the icon, as a click on it does.
+#[expect(
+    clippy::redundant_closure_for_method_calls,
+    reason = "the inner icon type is tray-icon's, which Tauri does not re-export to name"
+)]
+pub fn open_menu(app: &AppHandle) {
+    let Some(menu) = app.try_state::<TrayMenu>() else {
+        return;
+    };
+    if menu
+        .picture
+        .icon
+        .with_inner_tray_icon(|inner| inner.show_menu())
+        .is_err()
+    {
+        crate::log::debug("tray.menu_open_failed", "could not open the menu");
+    }
 }
 
 fn on_icon_event(app: &AppHandle, event: &TrayIconEvent) {
-    tauri_plugin_positioner::on_tray_event(app, event);
     if let TrayIconEvent::Click {
         button: MouseButton::Left,
         button_state: MouseButtonState::Up,
@@ -205,7 +177,7 @@ fn on_icon_event(app: &AppHandle, event: &TrayIconEvent) {
         if is_option_held() {
             windows::open_inspector(app, None);
         } else {
-            windows::toggle_tray(app);
+            open_menu(app);
         }
     }
 }
@@ -220,73 +192,79 @@ fn is_option_held() -> bool {
     false
 }
 
-#[allow(clippy::needless_pass_by_value)] // Tauri's menu callback hands the event by value.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Tauri's menu callback hands the event by value"
+)]
 fn on_menu_event(app: &AppHandle, event: MenuEvent) {
-    match event.id().as_ref() {
-        item::PAUSE => {
-            let app = app.clone();
-            tauri::async_runtime::spawn(async move { toggle_pause(&app).await });
-        }
-        item::MAIN => windows::open_main(app, windows::MainTarget::Today),
-        item::SETTINGS => windows::open_settings(app, SettingsPane::General),
-        item::INSPECTOR => windows::open_inspector(app, None),
-        item::INSTALL_UPDATE => updater::install_from_menu(app),
-        item::QUIT => app.exit(0),
-        _ => {}
-    }
-}
-
-/// Shows the record dot while a call is live.
-pub fn show_recording(app: &AppHandle, is_live: bool) {
-    let Some(menu) = app.try_state::<TrayMenu>() else {
-        return;
-    };
-    *menu.call.lock().unwrap_or_else(PoisonError::into_inner) = if is_live {
-        CallIndicator::Live
-    } else {
-        CallIndicator::Idle
-    };
-    refresh_icon(app);
-}
-
-/// Draws the icon for the current call and menu bar shade. The image and its template flag are
-/// set in one call, so the bar never shows a live image tinted as a template.
-fn refresh_icon(app: &AppHandle) {
-    let Some(menu) = app.try_state::<TrayMenu>() else {
-        return;
-    };
-    let call = *menu.call.lock().unwrap_or_else(PoisonError::into_inner);
-    let shade = *menu.shade.lock().unwrap_or_else(PoisonError::into_inner);
-    let icon = MenuBarIcon::pick(call, shade);
-    let changed = Image::from_bytes(icon.png()).and_then(|image| {
-        menu.icon
-            .set_icon_with_as_template(Some(image), icon.is_template())
+    let action = app.try_state::<TrayMenu>().and_then(|menu| {
+        let shown = menu.shown.lock().unwrap_or_else(PoisonError::into_inner);
+        shown.actions.get(event.id().as_ref()).cloned()
     });
-    if changed.is_err() {
-        tracing::debug!(
-            error.kind = "tray.icon_update_failed",
-            "could not change the menu bar icon"
-        );
+    let Some(action) = action else {
+        return;
+    };
+    match action {
+        TrayAction::StopCall(target) => {
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move {
+                call_stop::stop(&app, &target).await;
+                server_watch::refresh(&app).await;
+            });
+        }
+        TrayAction::Reconnect => {
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move { server_watch::reconnect(&app).await });
+        }
+        TrayAction::RetryUploads => {
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move {
+                if uploads::requeue_rejected(&app).await.is_none() {
+                    crate::log::warn(
+                        "outbox.requeue_failed",
+                        "the rejected uploads could not be queued again",
+                    );
+                }
+                server_watch::refresh(&app).await;
+            });
+        }
+        TrayAction::OpenMain => windows::open_main(app, MainTarget::Today),
+        TrayAction::OpenMeeting(meeting_id) => windows::open_main(
+            app,
+            MainTarget::Meeting {
+                meeting_id,
+                at_ms: 0,
+            },
+        ),
+        TrayAction::OpenNotesFolder => {
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move { notes_folder::open(&app).await });
+        }
+        TrayAction::SwitchSource { source, to } => {
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move {
+                pause_menu::switch_source(&app, source, to).await;
+            });
+        }
+        TrayAction::OpenSourceSettings => windows::open_settings(app, SettingsPane::Sources),
+        TrayAction::SwitchAll(to) => {
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move { pause_menu::switch_all(&app, to).await });
+        }
+        TrayAction::OpenSettings => windows::open_settings(app, SettingsPane::General),
+        TrayAction::OpenInspector => windows::open_inspector(app, None),
+        TrayAction::InstallUpdate => updater::install_from_menu(app),
+        TrayAction::Quit => app.exit(0),
     }
 }
 
-/// Offers the downloaded version in the menu, or hides the item when none is ready.
+/// Offers the downloaded version in the menu, or drops the item when none is ready.
 pub fn show_update(app: &AppHandle, ready_version: Option<&str>) {
-    let Some(menu) = app.try_state::<TrayMenu>() else {
-        return;
-    };
-    let text = ready_version.map_or_else(
-        || "Install update".to_owned(),
-        |version| format!("Install update {version} and restart"),
-    );
-    let changed = menu
-        .install_update
-        .set_text(text)
-        .and_then(|()| menu.install_update.set_enabled(ready_version.is_some()));
-    if changed.is_err() {
-        tracing::debug!(
-            error.kind = "tray.menu_update_failed",
-            "could not change the update item"
-        );
-    }
+    update(app, Rebuild::WhenChanged, |state| {
+        state.update = ready_version.map_or(model::UpdateOffer::NoneReady, |version| {
+            model::UpdateOffer::Ready {
+                version: version.to_owned(),
+            }
+        });
+    });
 }

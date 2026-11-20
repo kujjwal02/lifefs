@@ -8,7 +8,6 @@ use std::time::Duration;
 
 use jiff::Timestamp;
 use lifefs_outbox::{ClaimedUpload, Outbox, OutboxError, OutboxId, RowFault};
-use serde::Serialize;
 
 use crate::log;
 use crate::server::{ServerClient, UploadOutcome};
@@ -24,8 +23,7 @@ const PAUSE_RECHECK: Duration = Duration::from_mins(1);
 const PRUNE_EVERY: Duration = Duration::from_hours(1);
 
 /// Why the drainer stopped sending. Each needs the user, so rows wait `Pending` meanwhile.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PauseCause {
     /// The device token file is missing or empty.
     NoToken,
@@ -39,8 +37,7 @@ pub enum PauseCause {
 }
 
 /// The drainer's lifecycle between batches.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
-#[serde(tag = "state", rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Drain {
     /// The last batch was full: more rows are waiting.
     Draining,

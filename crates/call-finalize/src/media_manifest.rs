@@ -107,7 +107,7 @@ fn media_file(
         if read_bytes == 0 {
             break;
         }
-        hasher.update(&block[..read_bytes]);
+        hasher.update(block.get(..read_bytes).unwrap_or_default());
         bytes += read_bytes as u64;
     }
     let sha256 = hasher

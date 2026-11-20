@@ -3,17 +3,17 @@ model {
     desktop = module 'desktop' {
       #crate #package
       technology 'Tauri 2, React, TanStack Query'
-      description 'The menu bar app. A tray popover shows the live call, source health and the last five notes; Settings holds the per-Mac switches and the notes folder. The Rust side owns the tray, windows, notifications, the updater, the login item, the native messaging manifest, the Slack huddle reader, the capture driver, the job host keeper and the outbox drainer. The webviews read the server over HTTP and hold no state of their own.'
+      description 'The menu bar app. A native menu bar menu shows the live call, the last five notes and source health, and pauses new calls; Settings holds the per-Mac switches and the notes folder. The Rust side owns the tray, windows, notifications, the updater, the login item, the native messaging manifest, the Slack huddle reader, the capture driver, the job host keeper and the outbox drainer. The webviews read the server over HTTP and hold no state of their own.'
       summary 'Menu bar app and Settings'
       metadata {
         cargo 'lifefs-desktop'
         npm '@lifefs/desktop'
       }
 
-      tray = module 'Tray popover' {
-        technology 'React, Motion'
-        description 'Now, Sources and Last notes, read from the server every 5 s while open. Stop ends the live call and asks the Meet tab (through the outbox) or the huddle reader to stop; Retry reruns a failed summary or a failed note. A notice shows when uploads are paused.'
-        summary 'One click to stop'
+      tray = module 'Menu bar menu' {
+        technology 'Rust, Tauri menu (NSMenu)'
+        description 'A native menu on a left or right click (decision 71). A disabled first row shows the live call or why there is none, with Stop recording under a live call and Reconnect to server when the server does not answer; upload rows and Retry rejected uploads show only when they apply; Recent notes opens a meeting in the main window or the notes folder; Sources pauses or resumes one source; Pause all sources; Settings, Inspector, an update when ready, and Quit. The menu is a pure function of one TrayState, rebuilt when the 10 s server poll or a pause on this Mac changes it.'
+        summary 'Native menu from one state'
       }
       settings-window = module 'Settings window' {
         technology 'React'
@@ -22,7 +22,7 @@ model {
       }
       main-window = module 'Main window' {
         technology 'React, TanStack Query'
-        description 'The library: Today, Meetings and People, one meeting or one call at a time, and the Ask panel beside the screen. Opened from the tray menu, the popover and lifefs://call links. It loads only the app pages, because the media protocol trusts it by label. Its server calls use the device token.'
+        description 'The library: Today, Meetings and People, one meeting or one call at a time, and the Ask panel beside the screen. Opened from the menu bar menu (Open lifefs, Recent notes), a note notification and lifefs://call links. It loads only the app pages, because the media protocol trusts it by label. Its server calls use the device token.'
         summary 'Library, meeting, call and Ask'
       }
       media-protocol = module 'Media protocol' {
@@ -47,18 +47,23 @@ model {
       }
       shell = module 'Shell' {
         technology 'Tauri, tauri-specta, objc2'
-        description 'Tray icon and menu, windows and the Dock icon, appearance on every window, single instance, notifications whose click opens the note, the updater that refuses to install during a call.'
+        description 'The menu bar icon and its record dot, windows and the Dock icon, appearance on every window, single instance, notifications whose click opens the note, the updater that refuses to install during a call.'
         summary 'Native side'
       }
       outbox-drain = module 'Outbox drainer' {
         technology 'Rust, reqwest'
-        description 'Sends due outbox rows to the server. 409, 413 and a 422 whose body code is invalid_params reject the row for good with a typed fault; a rejected row leaves its session order and stays in the outbox, and the tray lists the rejected rows by fault with a count. 401, 403 and any other 4xx pause the drainer with every row pending until the user fixes the setup. Any other failure asks GET /health: a server that is down backs the drainer off from 1 s to 60 s; a row that fails on a working server waits with the rest of its session, 1 s doubling to 5 min, while other sessions drain; the outbox owns that order and the tray shows the stuck calls. One enum with a pure step.'
+        description 'Sends due outbox rows to the server. 409, 413 and a 422 whose body code is invalid_params reject the row for good with a typed fault; a rejected row leaves its session order and stays in the outbox, and the menu offers Retry with their count. 401, 403 and any other 4xx pause the drainer with every row pending until the user fixes the setup. Any other failure asks GET /health: a server that is down backs the drainer off from 1 s to 60 s; a row that fails on a working server waits with the rest of its session, 1 s doubling to 5 min, while other sessions drain; the outbox owns that order and the menu shows the lines waiting. One enum with a pure step.'
         summary 'Uploads observations'
       }
       huddle-reader = module 'Huddle reader' {
         technology 'Rust, tokio'
-        description 'Runs the huddle-captions reader. While the slack-huddle source is paused or the huddle stopped, it sends start, end and heartbeat lines but no caption or tile line. Lines go into the outbox. The reader cursor is stored as the source reader state on the server and passed back at start, so a restart resumes the same huddle; an ended huddle stores a closed cursor.'
+        description 'Runs the huddle-captions reader. A huddle that started while the slack-huddle source was paused is declined and sends nothing (decision 72); a declined cursor keeps it so across a restart. While the user has stopped a recorded huddle, it sends end and heartbeat lines but no caption or tile line. Lines go into the outbox. The reader cursor is stored as the source reader state on the server and passed back at start, so a restart resumes the same huddle; an ended huddle stores a closed cursor.'
         summary 'Slack huddle captions'
+      }
+      device-pauses = module 'Device pauses' {
+        technology 'Rust, tokio'
+        description 'The pause of Meet and Slack huddles on this Mac (decision 72). It steps core SourcePause in the outbox, one write at a time, and never tells the server. The native host and the huddle reader read it once per call start; a call that started before the pause records to its end. An unread outbox counts both sources as paused.'
+        summary 'Pauses new calls on this Mac'
       }
       capture-driver = module 'Capture driver' {
         technology 'Rust, tokio'
@@ -87,13 +92,20 @@ model {
   lifefs.desktop -> lifefs.core 'source kinds'
   lifefs.desktop -> lifefs.desktop-macos 'notifications, activation, modifier keys'
   lifefs.desktop -> lifefs.native-host 'host mode, host name, extension origin'
-  lifefs.desktop -> lifefs.outbox 'drains rows, writes tray stop requests'
+  lifefs.desktop -> lifefs.outbox 'drains rows, writes stop requests and source pauses'
   lifefs.desktop -> lifefs.telemetry 'logs and crash dumps'
   lifefs.desktop -> lifefs.ui 'tokens and components'
   lifefs.desktop -> lifefs.api-client 'error shape'
   lifefs.check -> lifefs.desktop 'clippy, tsc, eslint' { #runtime }
   owner -> lifefs.desktop.tray 'clicks the menu bar icon' { #runtime }
   lifefs.desktop.tray -> lifefs.desktop.shell 'opens windows through' { #runtime }
+  lifefs.desktop.tray -> lifefs.outbox 'writes Meet stop requests, requeues rejected rows' { #runtime }
+  lifefs.desktop.tray -> lifefs.desktop.device-pauses 'pauses or resumes new calls' { #runtime }
+  lifefs.desktop.settings-window -> lifefs.desktop.device-pauses 'Sources switch for Meet and Slack huddles' { #runtime }
+  lifefs.desktop.device-pauses -> lifefs.outbox 'steps the source pause' { #runtime }
+  lifefs.desktop.huddle-reader -> lifefs.desktop.device-pauses 'judges a new huddle by the slack-huddle pause' { #runtime }
+  lifefs.desktop.tray -> lifefs.server 'Stop: POST /calls/{id}/stop' { #runtime }
+  lifefs.desktop.tray -> lifefs.desktop.huddle-reader 'Stop on a huddle call' { #runtime }
   lifefs.desktop.inspector -> lifefs.desktop.shell 'writes the debug bundle through' { #runtime }
   lifefs.desktop.inspector -> lifefs.server 'reads calls, jobs and transitions; retries a job' { #runtime }
   lifefs.desktop.shell -> lifefs.desktop.inspector 'opens it on a failed job' { #runtime }
@@ -105,8 +117,7 @@ model {
   lifefs.desktop.outbox-drain -> lifefs.server 'GET /health after an unexplained failure' { #runtime }
   lifefs.desktop -> lifefs.huddle-captions 'runs the reader, LineOutbox over the outbox'
   lifefs.desktop.huddle-reader -> lifefs.huddle-captions 'starts with the stored cursor' { #runtime }
-  lifefs.desktop.huddle-reader -> lifefs.server 'reader state of slack-huddle, source pause' { #runtime }
-  lifefs.desktop.tray -> lifefs.desktop.huddle-reader 'Stop on a huddle call' { #runtime }
+  lifefs.desktop.huddle-reader -> lifefs.server 'reader state of slack-huddle' { #runtime }
   lifefs.desktop.shell -> lifefs.server 'polls live calls and notes for alerts and the update guard' { #runtime }
   lifefs.desktop.tray -> lifefs.desktop.main-window 'open_main' { #runtime }
   lifefs.desktop.main-window -> lifefs.desktop.media-protocol 'plays call media' { #runtime }
@@ -121,7 +132,7 @@ model {
 views {
   view desktop of lifefs.desktop {
     title 'Desktop app'
-    description 'The tray popover, Settings, the main window and the dev inspector over the native shell, and what each reads from the server.'
+    description 'The menu bar menu, Settings, the main window and the dev inspector over the native shell, and what each reads from the server.'
     include *, lifefs.server
     autoLayout LeftRight
   }

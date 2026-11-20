@@ -104,16 +104,15 @@ pub(super) fn step(
         (S::Shown, E::Restored | E::ContentErased | E::MediaErased) => {
             Err(ErasureRefusal::NotDeleted)
         }
-        (S::ContentErased | S::Purged, E::Restored) => Err(ErasureRefusal::UndoWindowOver),
+        (S::ContentErased | S::Purged, E::Restored | E::ContentErased) => {
+            Err(ErasureRefusal::UndoWindowOver)
+        }
         (S::Hidden { purge_after }, E::ContentErased) => {
             if now < purge_after {
                 Err(ErasureRefusal::PurgeNotDue)
             } else {
                 Ok(S::ContentErased)
             }
-        }
-        (S::ContentErased | S::Purged, E::ContentErased) => {
-            Err(ErasureRefusal::UndoWindowOver)
         }
         (S::Hidden { .. }, E::MediaErased) => Err(ErasureRefusal::ContentNotErased),
         (S::ContentErased | S::Purged, E::MediaErased) => Ok(S::Purged),

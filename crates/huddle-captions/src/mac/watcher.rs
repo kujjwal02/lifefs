@@ -5,7 +5,6 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use jiff::Timestamp;
-use lifefs_core::CallAdmission;
 
 use crate::line::HuddleEndCause;
 
@@ -17,7 +16,6 @@ use crate::lifecycle::{DiscoveryEvent, HuddlePhase};
 use crate::line::split_window_title;
 use crate::outbox::LineOutbox;
 use crate::profile::{self, LayoutProfile};
-use crate::state::ReaderState;
 use crate::tracker::{HealthChange, Moment, WindowTitle};
 use crate::{ChannelKeys, HuddleStart, HuddleWindow, Notice, Resume, WatchPaths, WatchSettings};
 
@@ -25,13 +23,6 @@ use crate::{ChannelKeys, HuddleStart, HuddleWindow, Notice, Resume, WatchPaths, 
 // than the cached caption list is read.
 const DISCOVERY_INTERVAL: Duration = Duration::from_secs(2);
 const PERMISSION_CHECK_INTERVAL: Duration = Duration::from_secs(5);
-/// A huddle from an earlier run, or one the reader lost, waiting for its window to show again. It
-/// waits until Slack runs and gives a window list without it, never for a fixed time: after a
-/// reboot Slack can take minutes to start.
-pub(super) struct PendingResume {
-    pub(super) state: ReaderState,
-    pub(super) admission: CallAdmission,
-}
 
 pub(super) struct Watcher<O, N> {
     pub(super) profiles: Vec<Rc<LayoutProfile>>,
@@ -43,7 +34,10 @@ pub(super) struct Watcher<O, N> {
     discovered_at: Option<Instant>,
     /// A person is in one huddle at a time, so the watcher follows one.
     pub(super) huddle: Option<Huddle>,
-    pub(super) resume: Option<PendingResume>,
+    /// A huddle from an earlier run, or one the reader lost, waiting for its window to show
+    /// again. It waits until Slack runs and gives a window list without it, never for a fixed
+    /// time: after a reboot Slack can take minutes to start.
+    pub(super) resume: Option<Resume>,
     /// Ended huddles whose last lines the outbox has not taken yet.
     pub(super) draining: Vec<Emitter>,
     /// The outbox refused a line, and the app heard of it. Cleared when the outbox takes a line.
@@ -51,12 +45,7 @@ pub(super) struct Watcher<O, N> {
 }
 
 impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
-    pub(super) fn new(
-        paths: &WatchPaths,
-        resume: Option<Resume>,
-        outbox: O,
-        notify: N,
-    ) -> Self {
+    pub(super) fn new(paths: &WatchPaths, resume: Option<Resume>, outbox: O, notify: N) -> Self {
         let (profiles, errors) = profile::load(&paths.layout_override_dir);
         let mut watcher = Self {
             profiles: profiles.into_iter().map(Rc::new).collect(),
@@ -67,10 +56,7 @@ impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
             permission_checked_at: None,
             discovered_at: None,
             huddle: None,
-            resume: resume.map(|resume| PendingResume {
-                state: resume.reader,
-                admission: resume.admission,
-            }),
+            resume,
             draining: Vec::new(),
             has_reported_refusal: false,
         };

@@ -121,7 +121,8 @@ pub fn decode_event(
             body,
         },
         reading,
-        is_call_start: event.get("kind").and_then(serde_json::Value::as_str) == Some("call_started"),
+        is_call_start: event.get("kind").and_then(serde_json::Value::as_str)
+            == Some("call_started"),
         received_at,
     })
 }

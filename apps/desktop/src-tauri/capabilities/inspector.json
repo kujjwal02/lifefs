@@ -1,15 +1,13 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "inspector",
-  "description": "The inspector: hears app events, reads the server over HTTP for its one origin (granted at start, see lib.rs) with the token from server_connection, and reads the outbox state. It emits no event. The bundle folder and the clipboard stay behind typed commands.",
+  "description": "The inspector: hears app events, reads the server over HTTP for its one origin (granted at start, see lib.rs) with the token from server_connection. It emits no event. The bundle folder and the clipboard stay behind typed commands.",
   "windows": ["inspector"],
   "permissions": [
     "core:event:allow-listen",
     "core:event:allow-unlisten",
     "allow-server-connection",
     "allow-desktop-preferences",
-    "allow-write-debug-bundle",
-    "allow-outbox-status",
-    "allow-requeue-rejected-uploads"
+    "allow-write-debug-bundle"
   ]
 }

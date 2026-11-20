@@ -1,11 +1,24 @@
 import { AsyncView, Badge, Skeleton, Switch } from "@lifefs/ui";
 import { failureMessage } from "../server/api";
-import { asyncState, useSetSourcePaused, useSourcesHealth } from "../server/queries";
+import {
+  asyncState,
+  isDeviceSource,
+  useSetSourcePaused,
+  useSourcesHealth,
+} from "../server/queries";
 import type { SourceHealth } from "../server/schema";
 import { connectionBadge, sourceName, sourcePurpose } from "../sources";
 import { istClock } from "../format";
 import { NotesRows } from "./notes-rows";
 import { PaneHeading, SettingCell, SettingError, SettingList } from "./rows";
+
+/** What a pause of a device source does, so the user knows a call in progress goes on. */
+function pauseScope(health: SourceHealth): string {
+  if (!isDeviceSource(health.source)) return "";
+  return health.connection === "paused"
+    ? " · New calls are not recorded"
+    : " · Turning off stops new calls; a call in progress records to its end";
+}
 
 function SourceSwitch({ health }: { readonly health: SourceHealth }) {
   const setPaused = useSetSourcePaused();
@@ -21,7 +34,7 @@ function SourceSwitch({ health }: { readonly health: SourceHealth }) {
             <Badge tone={badge.tone}>{badge.word}</Badge>
           </span>
         }
-        hint={`${sourcePurpose(health.source)}${synced}`}
+        hint={`${sourcePurpose(health.source)}${synced}${pauseScope(health)}`}
         checked={health.connection !== "paused"}
         disabled={setPaused.isPending}
         onCheckedChange={(isOn) => {

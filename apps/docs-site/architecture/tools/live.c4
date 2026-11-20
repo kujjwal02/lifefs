@@ -16,8 +16,8 @@ model {
   lifefs.live -> lifefs.server 'lease drill worker; starts the built server'
   lifefs.live -> lifefs.source-google-calendar 'pull race against fake endpoints'
   lifefs.live -> lifefs.source-sdk 'pull race'
-  lifefs.live -> lifefs.native-host 'pause-gate runs the host on a scratch outbox'
-  lifefs.live -> lifefs.outbox 'pause-gate sets the paused list and uploads stored rows'
+  lifefs.live -> lifefs.native-host 'meet-chrome runs the host Chrome starts'
+  lifefs.live -> lifefs.outbox 'meet-chrome drains the host outbox to the server'
   lifefs.check -> lifefs.live 'clippy, cargo deny' { #runtime }
   owner -> lifefs.live 'runs a batch of live steps' { #runtime }
 }

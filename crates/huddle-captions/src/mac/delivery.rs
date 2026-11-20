@@ -4,18 +4,18 @@ use jiff::Timestamp;
 use lifefs_core::CallAdmission;
 
 use super::huddle::Huddle;
-use super::watcher::{PendingResume, Watcher};
-use crate::Notice;
+use super::watcher::Watcher;
 use crate::emitter::Emitter;
 use crate::line::{HuddleEndCause, HuddleLine};
 use crate::outbox::{LineOutbox, StoredHuddle};
+use crate::{Notice, Resume};
 
 impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
     /// The earlier run's huddle, when this window is its channel. A window for another channel
     /// means the earlier huddle is over.
     pub(super) fn take_resume(&mut self, channel: &str) -> Option<Emitter> {
         let pending = self.resume.take()?;
-        if pending.state.channel_key == self.channel_keys.key_of(channel) {
+        if pending.reader.channel_key == self.channel_keys.key_of(channel) {
             return Some(self.continue_huddle(pending));
         }
         self.resume = Some(pending);
@@ -27,8 +27,11 @@ impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
     /// seq. An unreadable outbox leaves the cursor's seq: the enqueue that follows fails the same
     /// way, and the reader keeps its lines until the outbox reads again. A declined huddle stays
     /// declined and reads nothing.
-    fn continue_huddle(&self, pending: PendingResume) -> Emitter {
-        let PendingResume { state, admission } = pending;
+    fn continue_huddle(&self, pending: Resume) -> Emitter {
+        let Resume {
+            reader: state,
+            admission,
+        } = pending;
         match admission {
             CallAdmission::Record => {}
             CallAdmission::Decline => return Emitter::new(state, admission),
@@ -49,7 +52,7 @@ impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
         let Some(pending) = self.resume.take() else {
             return;
         };
-        let ended_at = pending.state.last_seen_at;
+        let ended_at = pending.reader.last_seen_at;
         let mut emitter = self.continue_huddle(pending);
         emitter.push(vec![HuddleLine::Ended {
             seen_at: ended_at,
@@ -82,7 +85,10 @@ impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
         self.huddle = None;
         // One huddle waits at a time; an older waiting one is over.
         self.discard_resume();
-        self.resume = Some(PendingResume { state, admission });
+        self.resume = Some(Resume {
+            reader: state,
+            admission,
+        });
     }
 
     pub(super) fn send_lines(&mut self) {

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-paused-device-sources"
+description = "Enables the paused_device_sources command without any pre-configured scope."
+commands.allow = ["paused_device_sources"]
+
+[[permission]]
+identifier = "deny-paused-device-sources"
+description = "Denies the paused_device_sources command without any pre-configured scope."
+commands.deny = ["paused_device_sources"]

@@ -65,8 +65,7 @@ one of four states:
 - An idle check ends a call with reason `idle` when its newest line is `CallLimits::idle_timeout`
   old (5 minutes by default) both by the line's own time and by the time the server received it,
   and the server's `LineIntake` has been open that long too: its sweeps run, after its start or a
-  store outage. A source pause does not shut the intake. A pause stops content, not the call's
-  life (decision 54), so a paused call's heartbeats keep it open. The check carries the times and
+  store outage. The check carries the times and
   the intake, so `step` stays pure and names the refusal: `NotIdleYet`, `IntakeInterrupted` or
   `IntakeRecentlyOpened`.
 - A rejoin within `CallLimits::rejoin_window` of the end (twice the idle timeout) opens the call
@@ -78,7 +77,7 @@ one of four states:
   the desktop went away) or `EndKind::Deliberate` (`left`, `kicked`, `tab_closed`, `window_closed`,
   `user_stopped`). `step` refuses a rejoin after a deliberate end with `EndedDeliberately`, and
   the next join starts a new call. The call book reads `end_kind` and names no reason.
-- Stop on the tray ends the call with `user_stopped`. A server restart ends no call.
+- `POST /calls/{id}/stop` ends the call with `user_stopped`. A server restart ends no call.
 - The source reports the other ends: `left`, `tab_closed`, `kicked`, `page_unload` and
   `window_closed`. The source end reasons are a separate enum, so a source cannot claim an
   end only the app decides.
@@ -87,16 +86,32 @@ Which call an event belongs to (the session, the meeting code) is the server's c
 `step` decides only what the event does to that call.
 
 A `CallLine` is what one source line says about its call. `CallLine::class` sorts it into one
-`LineClass`, the single rule for a line that reaches an ended call: `Speech` (caption, roster, chat,
-a title update), `SessionStart`, `Resume`, or `Signal` (heartbeat, health, pause, Stop, end,
-unknown). Only the first three may reopen an ended call; a `Signal` joins its record only. `Titled`
-carries a huddle's real title after a start that had a neutral one, and the call book writes it to
-the call.
+`LineClass`, the single rule for a line that reaches an ended call: `Speech` (caption, roster,
+chat), `SessionStart`, `Resume`, or `Signal` (heartbeat, health, pause, Stop, end,
+unknown). Only the first three may reopen an ended call; a `Signal` joins its record only.
+
+## The source pause
+
+A `SourcePause` says whether lifefs may start a new call from a device source (`meet`,
+`slack-huddle`) on this Mac (decision 72). A pause never reaches inside a call.
+
+| State | Meaning |
+|---|---|
+| `NeverPaused` | The user never paused the source on this Mac |
+| `Paused { since }` | New calls do not start from `since` on |
+| `Resumed { paused_at, resumed_at }` | New calls start again. A call that started in the last pause stays unrecorded |
+
+`step` takes a `SourcePauseEvent` (`Pause { at }` or `Resume { at }`) and refuses a pause of a
+paused source and a resume of one that is not paused. `admits(started_at)` is the one check at a
+call's start: it returns `CallAdmission::Record` or `Decline`, and the answer holds for the
+call's whole life. The state keeps the last pause span after a resume, so a call start that
+reaches the check late, such as a tab queue across a host outage, is judged by when the call
+started.
 
 ## The source connection lifecycle
 
-A `SourceConnection` says whether one source can deliver observations now. The tray's Sources rows
-show it.
+A `SourceConnection` says whether one source can deliver observations now. The Sources submenu of
+the menu bar menu shows it.
 
 | State | Meaning |
 |---|---|

@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager as _, WebviewWindowBuilder};
 use tauri_specta::Event as _;
 
-use super::{MAIN, focus, hide_tray, page};
+use super::{MAIN, focus, page};
 use crate::main_view_ids::{CallFolderName, MeetingId, PlayedMedia, StemSide};
 
 /// What the main window shows. A media link names a call folder; the page finds its meeting.
@@ -100,7 +100,6 @@ fn append_media<'query, 'encoding>(
 
 /// Opens the main window on a view, or brings the open window forward on it.
 pub fn open_main(app: &AppHandle, target: MainTarget) {
-    hide_tray(app);
     // Stored before the event: a page that is still loading reads it when it mounts.
     app.state::<PendingMainView>().set(target.clone());
     if let Some(window) = app.get_webview_window(MAIN) {

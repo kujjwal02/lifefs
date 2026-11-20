@@ -31,12 +31,11 @@ app's huddle reader. Audio never opens a call. A call exists because Meet or the
 opened it.
 
 A Meet session is live while its tab sends a line at least every 180 s (a heartbeat comes each
-minute). A held session (stopped in the popup or the tray, Meet paused, or a line the app could not
-read) stays known for 4 h of silence, so a resume after a quiet spell still finds it. A line the
-app cannot read holds its session until the tab says it records again. Two sessions of one meeting
-share a call: any live session that holds holds the call. At start the app reads every Meet
-stream that had a line in the last 4 h from its first line, so a call that began any time before a
-restart is found.
+minute). A held session (stopped in the popup or the menu, or a line the app could not read) stays
+known for 4 h of silence, so a resume after a quiet spell still finds it. A line the app cannot read
+holds its session until the tab says it records again. Two sessions of one meeting share a call: any
+live session that holds holds the call. At start the app reads every Meet stream that had a line in
+the last 4 h from its first line, so a call that began any time before a restart is found.
 
 `CallAudio` is one enum with a pure `step`: `Absent`, `Recording`, `Held`, `StartDue`,
 `ResumeDue` and `GaveUp`. A start or resume the supervisor refuses is tried again after 5 s, 30 s,
@@ -93,9 +92,10 @@ new spawn until the thread has handled the pause.
 A stop that gets no answer keeps the call key taken until the call's thread has ended, so two
 threads never run for one call.
 
-Every pause path ends in the same call: the popup's Stop, the tray's Stop, the tray's pause item,
-a source switch in Settings and a switch the app adopts from the server. The capture driver is
-the only caller of `Supervisor::pause`.
+Every pause path ends in the same call: the popup's Stop and the menu's Stop. A source pause
+never reaches a call that records (decision 72): it only stops a new call from starting, so the
+app never opens audio for a declined call. The capture driver is the only caller of
+`Supervisor::pause`.
 
 ## Speech-to-text
 
@@ -157,10 +157,9 @@ key and the time of the line. The store rebuilds the link on every read.
 A capture counts once its `capture_started` and `capture_ended` lines are both stored. A read
 parses only the lines whose time can fall in the call.
 
-Call audio has no pause switch of its own (decision 61). It follows the pause of its call's
-source, Meet or `slack-huddle`. The intake withholds a transcript window that starts in a pause
-of that source, and answers `withheld_paused`. A line with no call yet is judged by both sources.
-`POST /sources/call-audio/pause` and `/resume` answer 422.
+Call audio has no pause switch of its own. A call records its audio when its source admitted the
+call at its start, and the intake stores every line it gets. `POST /sources/call-audio/pause` and
+`/resume` answer 422.
 
 | The line arrives | What happens |
 |---|---|

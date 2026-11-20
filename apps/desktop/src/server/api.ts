@@ -9,23 +9,11 @@ import type {
   JobView,
   Journey,
 } from "./inspector-schema";
-import type {
-  AgentHealth,
-  LiveCall,
-  NotesSettings,
-  RecentNote,
-  SourceHealth,
-  SourceKind,
-} from "./schema";
+import type { AgentHealth, LiveCall, NotesSettings, SourceHealth, SourceKind } from "./schema";
 
 /** Each operation's input and reply. The mock engine and the HTTP client both implement it. */
 export interface ServerOperations {
   readonly liveCalls: { readonly params: null; readonly output: LiveCall[] };
-  readonly stopCall: { readonly params: { readonly callId: string }; readonly output: null };
-  readonly recentNotes: {
-    readonly params: { readonly limit: number };
-    readonly output: RecentNote[];
-  };
   readonly sourcesHealth: { readonly params: null; readonly output: SourceHealth[] };
   readonly setSourcePaused: {
     readonly params: { readonly source: SourceKind; readonly isPaused: boolean };

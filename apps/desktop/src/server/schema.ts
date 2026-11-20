@@ -33,30 +33,11 @@ export const liveCall = z.strictObject({
   updated_at: timestamp,
   /** The capture session linked to the call last. */
   session_id: z.string().min(1),
-  /** Every capture session still attached to the call. The tray's Stop relays to each. */
+  /** Every capture session still attached to the call. The menu's Stop relays to each. */
   session_ids: z.array(z.string().min(1)),
   observation_count: z.int().nonnegative(),
 });
 export type LiveCall = z.infer<typeof liveCall>;
-
-export const noteState = z.discriminatedUnion("state", [
-  z.strictObject({ state: z.literal("ready"), path: z.string() }),
-  z.strictObject({ state: z.literal("writing") }),
-  z.strictObject({ state: z.literal("too_short") }),
-  z.strictObject({ state: z.literal("summary_failed"), path: z.string(), job_id: z.string() }),
-  z.strictObject({ state: z.literal("note_failed"), job_id: z.string() }),
-  /** The person cancelled a job of the note. `job_id` is the cancelled job Retry queues again. */
-  z.strictObject({ state: z.literal("cancelled"), job_id: z.string() }),
-]);
-export type NoteState = z.infer<typeof noteState>;
-
-export const recentNote = z.strictObject({
-  meeting_id: z.string().min(1),
-  title: z.string(),
-  ended_at: timestamp,
-  note: noteState,
-});
-export type RecentNote = z.infer<typeof recentNote>;
 
 export const sourceConnection = z.enum(["needs_auth", "healthy", "degraded", "paused"]);
 export type SourceConnection = z.infer<typeof sourceConnection>;

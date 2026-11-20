@@ -97,7 +97,6 @@ function identityOf(
       return { identity: "suggested", person_id: null };
     case "suggested_person":
       return { identity: "suggested", person_id: assignment.person_id };
-    case "auto_labelled":
     case "confirmed":
       return { identity: assignment.identity, person_id: assignment.person_id };
   }

@@ -11,8 +11,7 @@ import { isTauri } from "@tauri-apps/api/core";
 import { createContext, useContext } from "react";
 import { commands } from "../gen/bindings";
 import { failureMessage, type ServerApi } from "./api";
-import type { LiveCall, SourceKind } from "./schema";
-import { relayStop } from "./stop-relay";
+import type { SourceHealth, SourceKind } from "./schema";
 
 export const ServerApiContext = createContext<ServerApi | null>(null);
 
@@ -24,11 +23,9 @@ export function useServerApi(): ServerApi {
 
 /** How often an open window rereads the server. The menu bar icon polls on its own. */
 const REFRESH_MS = 5_000;
-export const RECENT_NOTE_LIMIT = 5;
 
 const keys = {
   liveCalls: ["calls", "live"],
-  recentNotes: ["notes", "recent"],
   sourcesHealth: ["sources", "health"],
   notesSettings: ["settings", "notes"],
   agentHealth: ["agents", "health"],
@@ -43,20 +40,36 @@ export function useLiveCalls() {
   });
 }
 
-export function useRecentNotes() {
-  const api = useServerApi();
-  return useQuery({
-    queryKey: keys.recentNotes,
-    queryFn: ({ signal }) => api.recentNotes({ limit: RECENT_NOTE_LIMIT }, signal),
-    refetchInterval: REFRESH_MS,
-  });
+/** The sources whose calls start on this Mac. The app owns their pause; the server never holds it. */
+const DEVICE_SOURCES: ReadonlySet<SourceKind> = new Set<SourceKind>(["meet", "slack-huddle"]);
+
+export function isDeviceSource(source: SourceKind): boolean {
+  return DEVICE_SOURCES.has(source);
+}
+
+/** The server's source rows, with the pauses this Mac holds for Meet and Slack huddles. */
+async function sourcesWithDevicePauses(
+  api: ServerApi,
+  signal: AbortSignal,
+): Promise<SourceHealth[]> {
+  const [listed, pausedHere] = await Promise.all([
+    api.sourcesHealth(null, signal),
+    commands.pausedDeviceSources(),
+  ]);
+  const paused = new Set(pausedHere);
+  return listed.map((health) =>
+    isDeviceSource(health.source) && paused.has(health.source)
+      ? { ...health, connection: "paused" }
+      : health,
+  );
 }
 
 export function useSourcesHealth() {
   const api = useServerApi();
   return useQuery({
     queryKey: keys.sourcesHealth,
-    queryFn: ({ signal }) => api.sourcesHealth(null, signal),
+    queryFn: ({ signal }) =>
+      isTauri() ? sourcesWithDevicePauses(api, signal) : api.sourcesHealth(null, signal),
     refetchInterval: REFRESH_MS,
   });
 }
@@ -86,28 +99,15 @@ function refresh(client: QueryClient, key: readonly string[]): Promise<void> {
   return client.invalidateQueries({ queryKey: key });
 }
 
-export function useStopCall() {
-  const api = useServerApi();
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: async (call: LiveCall) => {
-      await api.stopCall({ callId: call.id });
-      await relayStop(call);
-    },
-    onSettled: () =>
-      Promise.all([refresh(client, keys.liveCalls), refresh(client, keys.recentNotes)]),
-  });
-}
-
 export function useSetSourcePaused() {
   const api = useServerApi();
   const client = useQueryClient();
   return useMutation({
-    // In the app the switch goes through its own pause log first, so the Meet tab and the huddle
-    // reader stop before the server hears, and a pause holds with the server down.
+    // The app owns the pause of Meet and Slack huddles: it stops new calls on this Mac, and a
+    // call already recording goes on. The server owns the pause of cloud sources.
     mutationFn: (change: { readonly source: SourceKind; readonly isPaused: boolean }) =>
-      isTauri()
-        ? commands.setSourceSwitch(change.source, change.isPaused)
+      isTauri() && isDeviceSource(change.source)
+        ? commands.setDevicePause(change.source, change.isPaused)
         : api.setSourcePaused(change),
     onSettled: () => refresh(client, keys.sourcesHealth),
   });
@@ -119,7 +119,7 @@ export function useRetryJob() {
   return useMutation({
     mutationFn: (jobId: string) => api.retryJob({ jobId }),
     // The inspector's job and event queries start with "jobs".
-    onSettled: () => Promise.all([refresh(client, keys.recentNotes), refresh(client, ["jobs"])]),
+    onSettled: () => refresh(client, ["jobs"]),
   });
 }
 
