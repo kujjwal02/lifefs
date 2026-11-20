@@ -11,6 +11,7 @@ use crate::line::HuddleEndCause;
 use super::ax::{self, Element, SlackProcess};
 use super::huddle::Huddle;
 use super::tree;
+use super::waiting::WaitingHuddle;
 use crate::emitter::Emitter;
 use crate::lifecycle::{DiscoveryEvent, HuddlePhase};
 use crate::line::split_window_title;
@@ -18,31 +19,6 @@ use crate::outbox::LineOutbox;
 use crate::profile::{self, LayoutProfile};
 use crate::tracker::{HealthChange, Moment, WindowTitle};
 use crate::{ChannelKeys, HuddleStart, HuddleWindow, Notice, Resume, WatchPaths, WatchSettings};
-
-/// A huddle that waits for its window to show again.
-pub(super) enum WaitingHuddle {
-    /// The cursor an earlier run stored.
-    Stored(Resume),
-    /// A huddle this run lost while the outbox still refused some of its lines. The emitter keeps
-    /// them, so the huddle continues with its id when its window shows again.
-    Held(Emitter),
-}
-
-impl WaitingHuddle {
-    pub(super) fn reader(&self) -> &crate::ReaderState {
-        match self {
-            Self::Stored(resume) => &resume.reader,
-            Self::Held(emitter) => emitter.state(),
-        }
-    }
-
-    pub(super) fn admission(&self) -> lifefs_core::CallAdmission {
-        match self {
-            Self::Stored(resume) => resume.admission,
-            Self::Held(emitter) => emitter.admission(),
-        }
-    }
-}
 
 // Walking a window costs one IPC call per attribute per node, so windows are walked less often
 // than the cached caption list is read.

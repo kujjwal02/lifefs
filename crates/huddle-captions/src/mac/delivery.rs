@@ -4,7 +4,8 @@ use jiff::{SignedDuration, Timestamp};
 use lifefs_core::{CallAdmission, CallLimits};
 
 use super::huddle::Huddle;
-use super::watcher::{WaitingHuddle, Watcher};
+use super::waiting::WaitingHuddle;
+use super::watcher::Watcher;
 use crate::emitter::Emitter;
 use crate::line::{HuddleEndCause, HuddleLine};
 use crate::outbox::{LineOutbox, StoredHuddle};

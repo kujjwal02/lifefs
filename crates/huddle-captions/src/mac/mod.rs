@@ -5,6 +5,7 @@ mod ax;
 mod delivery;
 mod huddle;
 mod tree;
+mod waiting;
 mod watcher;
 
 use std::time::Duration;
