@@ -21,7 +21,26 @@ import type {
 type Schemas = components["schemas"];
 
 function mediaStateOf(view: Schemas["MediaStateView"]): MediaState {
-  return view === "untracked" ? "none" : view;
+  return view === "untracked" ? "none" : shownState(view);
+}
+
+/** The screens have no view of the purge and erase steps yet; see `MediaState`. */
+function shownState(state: Schemas["CallMediaView"]["state"]): CallMedia["state"] {
+  switch (state) {
+    case "purge_due":
+    case "purge_kept":
+      return "archived";
+    case "erase_due":
+    case "erased":
+      return "purged";
+    case "stems":
+    case "finalizing":
+    case "finalized":
+    case "archived":
+    case "purged":
+    case "finalize_failed":
+      return state;
+  }
 }
 
 function summaryOf(view: Schemas["MeetingSummaryView"]): MeetingSummary {
@@ -130,7 +149,11 @@ export function callMediaOf(view: Schemas["CallMediaView"]): CallMedia {
   if (!parsed.success) {
     throw new ServerFailure("bad_reply", "The call's media manifest is not one this app reads.");
   }
-  return { state: view.state, local_files: localFilesOf(view), manifest: parsed.data };
+  return {
+    state: shownState(view.state),
+    local_files: localFilesOf(view),
+    manifest: parsed.data,
+  };
 }
 
 function localFilesOf(view: Schemas["LocalFilesView"]): CallMedia["local_files"] {
@@ -144,6 +167,11 @@ function localFilesOf(view: Schemas["LocalFilesView"]): CallMedia["local_files"]
       return { local_files: "delete_due", marked_at: view.marked_at };
     case "deleted":
       return { local_files: "deleted", deleted_at: view.deleted_at };
+    // A purged meeting's media is still on this Mac until the desktop erases it.
+    case "erase_due":
+      return { local_files: "delete_due", marked_at: view.requested_at };
+    case "erased":
+      return { local_files: "deleted", deleted_at: view.erased_at };
   }
 }
 

@@ -202,7 +202,8 @@ pub(super) fn without_content(line: CallAudioLine) -> Option<CallAudioLine> {
         | CallAudioLine::MediaPurged { .. }
         | CallAudioLine::MediaFinalizeFailed { .. }
         | CallAudioLine::MediaPurgeKept { .. }
-        | CallAudioLine::MediaRestored { .. } => None,
+        | CallAudioLine::MediaRestored { .. }
+        | CallAudioLine::MediaErased { .. } => None,
     }
 }
 

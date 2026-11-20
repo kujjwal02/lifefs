@@ -542,7 +542,7 @@
     "/calls/{call_id}/media": {
       "get": {
         "tags": ["media"],
-        "summary": "The call's media record and manifest.",
+        "summary": "The call's media record, manifest and history.",
         "operationId": "call_media",
         "parameters": [
           {
@@ -561,7 +561,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CallMediaView"
+                  "$ref": "#/components/schemas/CallMediaDetailView"
                 }
               }
             }
@@ -1895,7 +1895,7 @@
     "/media/purge-due": {
       "post": {
         "tags": ["media"],
-        "summary": "Marks every `archived` record whose capture ended, and whose last restore happened,\n`retention_days` ago or longer as due for purge, then lists the records marked due whose\ndelete the desktop has not reported, oldest first. Each is in state `purged` with a verified\nDrive copy. Marks nothing and lists nothing while `media.purge_enabled` is off, also for a\nrecord marked before the switch went off: off means no file is deleted. A repeat with the\nsame days marks nothing new. It is a POST because the mark moves records.",
+        "summary": "Marks every `archived` record whose capture ended, and whose last restore happened,\n`retention_days` ago or longer as due for purge, then lists the records due whose delete the\ndesktop has not reported, and the copies the desktop must erase. Marks nothing and lists no\nrecord while `media.purge_enabled` is off, also for a record marked before the switch went\noff: off means no file is deleted for the retention. A repeat with the same days marks nothing\nnew. It is a POST because the mark moves records.",
         "operationId": "media_purge_due",
         "requestBody": {
           "content": {
@@ -1909,14 +1909,11 @@
         },
         "responses": {
           "200": {
-            "description": "Records the desktop may delete files for",
+            "description": "Records the desktop may delete files for, and copies it must erase",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/CallMediaView"
-                  }
+                  "$ref": "#/components/schemas/PurgeDueReply"
                 }
               }
             }
@@ -5155,6 +5152,83 @@
           }
         }
       },
+      "CallMediaDetailView": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/CallMediaView"
+          },
+          {
+            "type": "object",
+            "required": ["transitions"],
+            "properties": {
+              "transitions": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/CallMediaTransitionView"
+                }
+              }
+            }
+          }
+        ],
+        "description": "A call's media record with every move it made, oldest first."
+      },
+      "CallMediaTransitionView": {
+        "type": "object",
+        "description": "One move of a media record.",
+        "required": ["at", "from", "to", "event"],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "event": {
+            "type": "string",
+            "enum": [
+              "finalize_started",
+              "finalize_succeeded",
+              "finalize_failed",
+              "archive_verified",
+              "restored",
+              "purge_due",
+              "purge_kept",
+              "local_files_deleted",
+              "erase_requested",
+              "erased",
+              "archive_id_repaired"
+            ]
+          },
+          "from": {
+            "type": "string",
+            "enum": [
+              "stems",
+              "finalizing",
+              "finalized",
+              "archived",
+              "purge_due",
+              "purge_kept",
+              "purged",
+              "finalize_failed",
+              "erase_due",
+              "erased"
+            ]
+          },
+          "to": {
+            "type": "string",
+            "enum": [
+              "stems",
+              "finalizing",
+              "finalized",
+              "archived",
+              "purge_due",
+              "purge_kept",
+              "purged",
+              "finalize_failed",
+              "erase_due",
+              "erased"
+            ]
+          }
+        }
+      },
       "CallMediaView": {
         "allOf": [
           {
@@ -5198,6 +5272,11 @@
                 "format": "date-time",
                 "description": "The end of the capture's last sample: the `at` of the call's media lines."
               },
+              "restored_at": {
+                "type": ["string", "null"],
+                "format": "date-time",
+                "description": "When the desktop last put the files back from Drive, by the Mac's clock. The retention\ncounts from the later of this and `media_at`. Absent when no restore ran."
+              },
               "state": {
                 "type": "string",
                 "enum": [
@@ -5205,8 +5284,12 @@
                   "finalizing",
                   "finalized",
                   "archived",
+                  "purge_due",
+                  "purge_kept",
                   "purged",
-                  "finalize_failed"
+                  "finalize_failed",
+                  "erase_due",
+                  "erased"
                 ]
               }
             }
@@ -5905,6 +5988,62 @@
           }
         }
       },
+      "EraseOrder": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "Every copy of a purged meeting's media (decision 93): the call folder on the Mac and the\nDrive folder. The desktop sends `media_erased` with `call_key` and `media_at` once both\nare gone. Listed until then.",
+            "required": ["call_key", "media_at", "kind"],
+            "properties": {
+              "call_folder": {
+                "type": ["string", "null"],
+                "description": "Absent for a record whose finalize line did not carry the folder name."
+              },
+              "call_key": {
+                "type": "string"
+              },
+              "drive_folder_id": {
+                "type": ["string", "null"],
+                "description": "Absent when the call was never archived."
+              },
+              "kind": {
+                "type": "string",
+                "enum": ["meeting_media"]
+              },
+              "media_at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The voice vectors of `speakers` in the `diarization` line `external_id`, which the server\nerased from its copy (decision 58). The desktop's copies lose them too. The erase is\nidempotent and needs no report, so every redaction is listed on every poll.",
+            "required": ["call_key", "external_id", "speakers", "kind"],
+            "properties": {
+              "call_key": {
+                "type": "string"
+              },
+              "external_id": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "enum": ["voice"]
+              },
+              "speakers": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                }
+              }
+            }
+          }
+        ],
+        "description": "One copy the desktop must erase (decision 87)."
+      },
       "ErrorCode": {
         "type": "string",
         "description": "Failure kinds. Clients decide wording and retry behaviour from these.",
@@ -6245,6 +6384,36 @@
                 "enum": ["deleted"]
               }
             }
+          },
+          {
+            "type": "object",
+            "description": "The meeting was purged, and every copy of its media is to go (decision 93). The files\nmay still be on the Mac.",
+            "required": ["requested_at", "local_files"],
+            "properties": {
+              "local_files": {
+                "type": "string",
+                "enum": ["erase_due"]
+              },
+              "requested_at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The desktop erased the call folder and the Drive folder.",
+            "required": ["erased_at", "local_files"],
+            "properties": {
+              "erased_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "local_files": {
+                "type": "string",
+                "enum": ["erased"]
+              }
+            }
           }
         ],
         "description": "Whether the call's media files are on the Mac."
@@ -6258,8 +6427,12 @@
           "finalizing",
           "finalized",
           "archived",
+          "purge_due",
+          "purge_kept",
           "purged",
-          "finalize_failed"
+          "finalize_failed",
+          "erase_due",
+          "erased"
         ]
       },
       "MeetingDetailView": {
@@ -6588,6 +6761,27 @@
         "description": "A pull failure that clears by itself.",
         "enum": ["network", "rate_limited", "service", "unreadable"]
       },
+      "PurgeDueReply": {
+        "type": "object",
+        "description": "`POST /media/purge-due` reply.",
+        "required": ["records", "erase"],
+        "properties": {
+          "erase": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EraseOrder"
+            },
+            "description": "The copies the desktop must erase: purged meetings' media first, then voice vectors.\nSent whatever `media.purge_enabled` says: it is the owner's delete, not the retention."
+          },
+          "records": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CallMediaView"
+            },
+            "description": "The records the desktop may delete local files for, oldest first: state `purge_due` or\n`purge_kept`, each with a verified Drive copy. Empty while `media.purge_enabled` is off."
+          }
+        }
+      },
       "PurgeDueRequest": {
         "type": "object",
         "description": "`POST /media/purge-due` body: the desktop's retention setting.",
@@ -6622,7 +6816,11 @@
               "no_matching_folder",
               "archive_not_verified",
               "job_open",
-              "delete_failed"
+              "delete_failed",
+              "archive_off",
+              "drive_needs_consent",
+              "other_drive_folder",
+              "local_fault"
             ]
           }
         }

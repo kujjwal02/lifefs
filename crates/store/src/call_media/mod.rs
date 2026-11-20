@@ -10,51 +10,65 @@
 //! `Stems -> Finalizing -> FinalizeFailed` (decision 88).
 //!
 //! The purge has two halves. [`Store::mark_media_purge_due`] moves a record
-//! `Archived -> Purged` with the `PurgeDue` event, counting the desktop's retention days
-//! (decision 84) from the capture end or the last restore: from then on Drive is the copy of
-//! record and the desktop may delete the local files. The desktop then deletes them and sends
-//! `media_purged`, or keeps them and sends `media_purge_kept` with the reason (decision 79). A
+//! `Archived -> PurgeDue`, counting the desktop's retention days (decision 84) from the capture
+//! end or the last restore: from then on Drive is the copy of record and the desktop may delete
+//! the local files. The desktop then deletes them and sends `media_purged` (`-> Purged`), or
+//! keeps them and sends `media_purge_kept` with the reason (`-> PurgeKept`, decision 79). A
 //! `media_restored` line puts a record back to `Archived` with the files on disk.
-//! [`LocalFiles`] names the cases, so no reader compares a state with a null time.
+//!
+//! The meeting purge asks for the erase of a purged meeting's media through
+//! [`Store::request_media_erase`] (`-> EraseDue`, decision 93); the purge-due poll lists the
+//! record, and the desktop's `media_erased` line moves it to `Erased`. [`LocalFiles`] reads the
+//! times that belong to each state, so no reader compares a state with a null time.
 
 mod drive_connection;
+mod erase;
 mod lines;
 mod local_files;
+mod purge_mark;
 mod replay;
+mod transitions;
 
 use jiff::Timestamp;
-use lifefs_core::call_media::{CallMediaError, step};
+use lifefs_core::call_media::CallMediaError;
 use lifefs_core::{
     CallFolderName, CallId, CallMedia, CallMediaEvent, CaptureEnd, DriveFileId, MediaManifest,
     PurgeKept,
 };
-use lifefs_settings::MediaRetention;
 use sqlx::PgConnection;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
 pub use drive_connection::{DriveConnection, DriveConnectionWrite};
+pub use erase::MediaErase;
 pub(crate) use lines::apply_line_in;
+pub use purge_mark::PurgeSweep;
 pub use replay::MediaReplay;
+pub use transitions::{CallMediaCause, CallMediaTransition};
 
-use crate::{Error, Result, Store, calls, clock};
+use crate::{Error, Result, Store, clock};
 
-/// Whether the call's media files are on the Mac.
+/// Whether the call's media files are on the Mac, with the times of the record's state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LocalFiles {
     /// The files are in the call folder.
     OnDisk,
-    /// The server marked the record due for purge. The desktop has not reported the delete.
+    /// `PurgeDue`: the server marked the record. The desktop has not reported the delete.
     DeleteDue { marked_at: Timestamp },
-    /// The server marked the record due for purge, and the desktop's last purge pass kept the
-    /// files for `reason`.
+    /// `PurgeKept`: the desktop's last purge pass kept the files for `reason`, at `kept_at` by
+    /// the Mac's clock.
     Kept {
         marked_at: Timestamp,
         reason: PurgeKept,
         kept_at: Timestamp,
     },
-    /// The desktop reported that it deleted the files.
+    /// `Purged`: the desktop deleted the files at `deleted_at`, by the Mac's clock for a line
+    /// that carries its report time.
     Deleted { deleted_at: Timestamp },
+    /// `EraseDue`: the meeting purge asked for every copy to go. The files may still be there.
+    EraseDue { requested_at: Timestamp },
+    /// `Erased`: the desktop erased the call folder and the Drive folder.
+    Erased { erased_at: Timestamp },
 }
 
 /// What the finalize left: the manifest of the written files, or nothing after a failure.
@@ -83,6 +97,9 @@ pub struct CallMediaRecord {
     /// carry it.
     pub call_folder: Option<CallFolderName>,
     pub archived_at: Option<Timestamp>,
+    /// When the desktop last put the files back from Drive, by the Mac's clock. The retention
+    /// counts from the later of this and `media_at`.
+    pub restored_at: Option<Timestamp>,
     pub local_files: LocalFiles,
 }
 
@@ -97,8 +114,8 @@ pub enum MediaLineChange {
     /// No call owns a `media_finalized` or `media_finalize_failed` line yet. The observation is
     /// stored; no record is made.
     NoCall,
-    /// A `media_archived`, `media_purged`, `media_purge_kept` or `media_restored` line names a
-    /// call key with no media record.
+    /// A `media_archived`, `media_purged`, `media_purge_kept`, `media_restored` or
+    /// `media_erased` line names a call key with no media record.
     NoRecord,
     /// The record's state does not take the line's event. The record is unchanged.
     Refused(CallMediaError),
@@ -113,12 +130,8 @@ pub enum MediaLineChange {
     DeleteReported,
     /// A `media_purge_kept` line recorded why the desktop kept the files.
     KeptReported(PurgeKept),
-}
-
-/// What one purge sweep marked.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PurgeSweep {
-    pub marked: Vec<CallId>,
+    /// A `media_erased` line recorded that every copy of a purged meeting's media is gone.
+    EraseReported,
 }
 
 /// Writes one state change of `call`'s record to `call_media_transitions`.
@@ -157,6 +170,9 @@ struct RecordRow {
     purge_kept_reason: Option<String>,
     purge_kept_at: Option<OffsetDateTime>,
     purged_at: Option<OffsetDateTime>,
+    restored_at: Option<OffsetDateTime>,
+    erase_requested_at: Option<OffsetDateTime>,
+    erased_at: Option<OffsetDateTime>,
 }
 
 fn optional_time(at: Option<OffsetDateTime>, field: &'static str) -> Result<Option<Timestamp>> {
@@ -167,34 +183,40 @@ const fn corrupt(field: &'static str) -> Error {
     Error::Corrupt { field }
 }
 
+/// The time a state needs. The table's CHECK constraints set each one exactly in its states.
+fn required_time(at: Option<OffsetDateTime>, field: &'static str) -> Result<Timestamp> {
+    clock::from_db(at.ok_or(corrupt(field))?, field)
+}
+
 fn read_local_files(state: CallMedia, row: &RecordRow) -> Result<LocalFiles> {
-    let marked_at = optional_time(row.purge_marked_at, "purge_marked_at")?;
-    let purged_at = optional_time(row.purged_at, "purged_at")?;
-    let kept_at = optional_time(row.purge_kept_at, "purge_kept_at")?;
-    let reason = row
-        .purge_kept_reason
-        .as_deref()
-        .map(str::parse::<PurgeKept>)
-        .transpose()?;
-    Ok(match (state, marked_at, purged_at, reason.zip(kept_at)) {
-        (CallMedia::Purged, _, Some(deleted_at), _) => LocalFiles::Deleted { deleted_at },
-        (CallMedia::Purged, Some(marked_at), None, None) => LocalFiles::DeleteDue { marked_at },
-        (CallMedia::Purged, Some(marked_at), None, Some((reason, kept_at))) => LocalFiles::Kept {
-            marked_at,
-            reason,
-            kept_at,
+    let marked_at = || required_time(row.purge_marked_at, "call_media.purge_marked_at");
+    Ok(match state {
+        CallMedia::Stems
+        | CallMedia::Finalizing
+        | CallMedia::Finalized
+        | CallMedia::Archived
+        | CallMedia::FinalizeFailed => LocalFiles::OnDisk,
+        CallMedia::PurgeDue => LocalFiles::DeleteDue {
+            marked_at: marked_at()?,
         },
-        (CallMedia::Purged, None, None, _) => return Err(corrupt("call_media.purge_marked_at")),
-        (
-            CallMedia::Stems
-            | CallMedia::Finalizing
-            | CallMedia::Finalized
-            | CallMedia::Archived
-            | CallMedia::FinalizeFailed,
-            _,
-            _,
-            _,
-        ) => LocalFiles::OnDisk,
+        CallMedia::PurgeKept => LocalFiles::Kept {
+            marked_at: marked_at()?,
+            reason: row
+                .purge_kept_reason
+                .as_deref()
+                .ok_or(corrupt("call_media.purge_kept_reason"))?
+                .parse::<PurgeKept>()?,
+            kept_at: required_time(row.purge_kept_at, "call_media.purge_kept_at")?,
+        },
+        CallMedia::Purged => LocalFiles::Deleted {
+            deleted_at: required_time(row.purged_at, "call_media.purged_at")?,
+        },
+        CallMedia::EraseDue => LocalFiles::EraseDue {
+            requested_at: required_time(row.erase_requested_at, "call_media.erase_requested_at")?,
+        },
+        CallMedia::Erased => LocalFiles::Erased {
+            erased_at: required_time(row.erased_at, "call_media.erased_at")?,
+        },
     })
 }
 
@@ -206,13 +228,20 @@ fn read_files(state: CallMedia, row: &RecordRow) -> Result<FinalizedFiles> {
         (Some(_), None) | (None, Some(_)) => return Err(corrupt("call_media.finalized_at")),
     };
     match (state, written) {
-        (CallMedia::FinalizeFailed, None) => Ok(FinalizedFiles::Failed),
+        // An erase can follow a failed finalize, which wrote no manifest.
+        (CallMedia::FinalizeFailed | CallMedia::EraseDue | CallMedia::Erased, None) => {
+            Ok(FinalizedFiles::Failed)
+        }
         (
             CallMedia::Stems
             | CallMedia::Finalizing
             | CallMedia::Finalized
             | CallMedia::Archived
-            | CallMedia::Purged,
+            | CallMedia::PurgeDue
+            | CallMedia::PurgeKept
+            | CallMedia::Purged
+            | CallMedia::EraseDue
+            | CallMedia::Erased,
             Some((manifest, finalized_at)),
         ) => Ok(FinalizedFiles::Written {
             manifest: serde_json::from_value(manifest)?,
@@ -224,6 +253,8 @@ fn read_files(state: CallMedia, row: &RecordRow) -> Result<FinalizedFiles> {
             | CallMedia::Finalizing
             | CallMedia::Finalized
             | CallMedia::Archived
+            | CallMedia::PurgeDue
+            | CallMedia::PurgeKept
             | CallMedia::Purged,
             None,
         ) => Err(corrupt("call_media.manifest")),
@@ -251,6 +282,7 @@ fn read_record(row: RecordRow) -> Result<CallMediaRecord> {
             .transpose()
             .map_err(|_| corrupt("call_media.call_folder"))?,
         archived_at: optional_time(row.archived_at, "archived_at")?,
+        restored_at: optional_time(row.restored_at, "restored_at")?,
         local_files,
     })
 }
@@ -274,7 +306,7 @@ impl Store {
             RecordRow,
             "SELECT call_id, call_key, media_at, state, manifest, drive_folder_id, call_folder,
                     finalized_at, archived_at, purge_marked_at, purge_kept_reason, purge_kept_at,
-                    purged_at
+                    purged_at, restored_at, erase_requested_at, erased_at
              FROM call_media WHERE call_id = $1",
             call.as_uuid(),
         )
@@ -283,68 +315,16 @@ impl Store {
         row.map(read_record).transpose()
     }
 
-    /// Moves every record that is `Archived`, and whose capture ended and whose last restore
-    /// happened `retention` ago or longer, to `Purged`, through `step` with `PurgeDue`. A record
-    /// in any other state is not read, and `step` would refuse it. A restore starts the
-    /// retention again, so restored files are not deleted on the next purge pass.
-    ///
-    /// # Errors
-    /// [`Error::StoredVariant`] or [`Error::Database`].
-    pub async fn mark_media_purge_due(&self, retention: MediaRetention) -> Result<PurgeSweep> {
-        let mut transaction = self.pool.begin().await?;
-        calls::lock(&mut transaction).await?;
-        let rows = sqlx::query!(
-            "SELECT call_id, state FROM call_media
-             WHERE state = $1
-               AND GREATEST(media_at, restored_at) <= now() - make_interval(days => $2)
-             FOR UPDATE",
-            <&'static str>::from(CallMedia::Archived),
-            i32::from(retention.days()),
-        )
-        .fetch_all(&mut *transaction)
-        .await?;
-        let mut marked = Vec::new();
-        for row in rows {
-            let call = CallId::from_uuid(row.call_id);
-            let current = row.state.parse::<CallMedia>()?;
-            // Only `Archived` rows are read, which `step` takes; a refusal means the table and the
-            // lifecycle disagree, so the sweep fails and marks nothing.
-            let next = step(&current, &CallMediaEvent::PurgeDue)?;
-            sqlx::query!(
-                "UPDATE call_media SET state = $2, purge_marked_at = now() WHERE call_id = $1",
-                call.as_uuid(),
-                <&'static str>::from(next),
-            )
-            .execute(&mut *transaction)
-            .await?;
-            record_transition(
-                &mut transaction,
-                call,
-                current,
-                CallMediaEvent::PurgeDue,
-                next,
-            )
-            .await?;
-            marked.push(call);
-        }
-        transaction.commit().await?;
-        Ok(PurgeSweep { marked })
-    }
-
-    /// The records marked due for purge whose delete the desktop has not reported, oldest
-    /// capture first. A record whose files the desktop kept is among them: the next purge pass
-    /// tries again.
-    ///
-    /// # Errors
-    /// [`Error::StoredVariant`] or [`Error::Database`].
-    pub async fn media_purge_due(&self) -> Result<Vec<CallMediaRecord>> {
+    /// The records in `states`, oldest capture first.
+    pub(super) async fn records_in(&self, states: &[CallMedia]) -> Result<Vec<CallMediaRecord>> {
+        let states: Vec<&'static str> = states.iter().map(|&state| state.into()).collect();
         let rows = sqlx::query_as!(
             RecordRow,
             "SELECT call_id, call_key, media_at, state, manifest, drive_folder_id, call_folder,
                     finalized_at, archived_at, purge_marked_at, purge_kept_reason, purge_kept_at,
-                    purged_at
-             FROM call_media WHERE state = $1 AND purged_at IS NULL ORDER BY media_at",
-            <&'static str>::from(CallMedia::Purged),
+                    purged_at, restored_at, erase_requested_at, erased_at
+             FROM call_media WHERE state = ANY($1) ORDER BY media_at",
+            &states as &[&str],
         )
         .fetch_all(&self.pool)
         .await?;

@@ -110,6 +110,7 @@ const fn call_book_for(line: &CallAudioLine) -> CallBook {
         | CallAudioLine::MediaFinalizeFailed { .. }
         | CallAudioLine::MediaPurgeKept { .. }
         | CallAudioLine::MediaRestored { .. }
+        | CallAudioLine::MediaErased { .. }
         | CallAudioLine::Diarization { .. }
         | CallAudioLine::CaptureStarted { .. }
         | CallAudioLine::CaptureEnded { .. } => CallBook::Locked,
@@ -155,7 +156,8 @@ pub async fn put_line(
             | CallAudioLine::MediaPurged { .. }
             | CallAudioLine::MediaFinalizeFailed { .. }
             | CallAudioLine::MediaPurgeKept { .. }
-            | CallAudioLine::MediaRestored { .. },
+            | CallAudioLine::MediaRestored { .. }
+            | CallAudioLine::MediaErased { .. },
         )
         | (ObservationWrite::Unchanged(_) | ObservationWrite::Conflict(_), _) => {}
     }

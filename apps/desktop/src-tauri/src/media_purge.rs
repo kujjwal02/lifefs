@@ -2,14 +2,17 @@
 //! purge once the desktop setting `media_retention_days` has passed after the call (decision
 //! 84), only from `Archived` and only while `media.purge_enabled` is on. This module sends the
 //! retention, gets the marked records, deletes the local files of each, and writes a
-//! `media_purged` line. A record it keeps gets a `media_purge_kept` line with the reason.
+//! `media_purged` line. A record it keeps gets a `media_purge_kept` line with the reason. The
+//! same reply lists the copies to erase, which [`erase`] handles.
 //!
-//! This is the only code in the app that deletes a media file, and [`delete_media`] is its only
-//! media delete call. A file is deleted only when all of these hold:
+//! This module and [`erase`] are the only code in the app that deletes a media file. For the
+//! retention, [`delete_media`] is the only media delete call, and a file is deleted only when
+//! all of these hold:
 //!
-//! - The server listed the record in `POST /media/purge-due`, in state `Purged` with the delete
-//!   still due, and `core::call_media::step` gives that state for `Archived` + `PurgeDue`.
-//! - The record's `media_at` is at least the retention period ago by this Mac's clock too.
+//! - The server listed the record in `POST /media/purge-due`'s `records`, in state `purge_due`
+//!   or `purge_kept` with the delete still due.
+//! - The record's `media_at` and its last restore are at least the retention period ago by this
+//!   Mac's clock too.
 //! - The record names the Drive folder of its verified archive.
 //! - Every path in the manifest is a plain relative path, and no component of it on disk is a
 //!   symlink, so nothing outside the call folder is named.
@@ -36,6 +39,7 @@
 //! job left in the folder go too, through `lifefs_desktop_jobs::delete_job_records`: they hold
 //! words, voice vectors and the call language. The line is written only after both deletes.
 
+mod erase;
 mod folder_match;
 mod plan;
 mod report;
@@ -51,10 +55,11 @@ use lifefs_device_token::DeviceTokenFile;
 use lifefs_media_archive::{ArchiveLock, PurgeRecord};
 use lifefs_outbox::Outbox;
 use lifefs_settings::MediaRetention;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::call_folder_file::{CallFolderFile, RemoveOutcome};
 use crate::server::{ServerClient, ServerError};
+use erase::{EraseOrder, erase_meetings, erase_voices};
 use plan::{Kept, PurgeDueRecord, PurgePlan, plan};
 use report::{report_kept, report_purged};
 
@@ -245,7 +250,7 @@ fn purge_record(
     if report_purged(outbox, record) {
         tracing::info!(
             lifecycle.name = "call_media",
-            lifecycle.to = "purged",
+            lifecycle.to = <&'static str>::from(lifefs_core::CallMedia::Purged),
             "deleted a call's local media files after its verified archive"
         );
     } else {
@@ -262,10 +267,17 @@ struct PurgeDueRequest {
     retention_days: MediaRetention,
 }
 
+/// The reply of `POST /media/purge-due`: the server's `PurgeDueReply`.
+#[derive(Deserialize)]
+struct PurgeDueReply {
+    records: Vec<PurgeDueRecord>,
+    erase: Vec<EraseOrder>,
+}
+
 async fn purge_due(
     server: &ServerClient,
     retention: MediaRetention,
-) -> Result<Vec<PurgeDueRecord>, ServerError> {
+) -> Result<PurgeDueReply, ServerError> {
     let request = server
         .request(reqwest::Method::POST, "/media/purge-due")?
         .json(&PurgeDueRequest {
@@ -311,8 +323,8 @@ async fn check_once(
     server: &ServerClient,
     retention: MediaRetention,
 ) {
-    let records = match purge_due(server, retention).await {
-        Ok(records) => records,
+    let PurgeDueReply { records, erase } = match purge_due(server, retention).await {
+        Ok(reply) => reply,
         // A reply that does not parse would stop every purge with no other sign.
         Err(error @ ServerError::Reply(_)) => {
             crate::log::warn(error.kind(), "the media purge list did not parse");
@@ -323,15 +335,18 @@ async fn check_once(
             return;
         }
     };
-    if records.is_empty() {
+    if records.is_empty() && erase.is_empty() {
         return;
     }
     let Some(gate) = purge_gate(server, queue_file) else {
         return;
     };
+    // The erase goes first: it is the owner's delete, and the retention can wait.
+    erase_meetings(calls_dir, outbox, &gate, &erase).await;
     let (calls_dir, outbox) = (calls_dir.to_path_buf(), Arc::clone(outbox));
     // Hashing a call's video blocks for seconds.
     let purged = tokio::task::spawn_blocking(move || {
+        erase_voices(&calls_dir, &erase);
         for record in &records {
             purge_record(&calls_dir, &outbox, &gate, record, retention);
         }

@@ -1,9 +1,12 @@
 //! Media lines applied again after their first arrival changed nothing: the call or the record
 //! did not exist yet, or the record was not in the state the line needs. The replay also
 //! rebuilds a lost record, up to `Archived` with its newest restore, and `lifefs media replay`
-//! runs it on demand. The purge mark and a keep reason live only in `call_media`, so a rebuilt
-//! record that was `Purged` comes back `Archived`. The next purge-due poll marks it again, and
-//! the desktop's next purge pass sends the `media_purged` line again.
+//! runs it on demand. The purge mark lives only in `call_media`, so a rebuilt record that was
+//! `PurgeDue`, `PurgeKept` or `Purged` comes back `Archived`. The next purge-due poll marks it
+//! again, and the desktop's next purge pass sends the `media_purged` line again. A rebuilt record
+//! of a purged meeting moves to `EraseDue` as its finalize line applies, and a stored
+//! `media_erased` line then moves it to `Erased`: an erase report is final, so replaying it can
+//! undo nothing.
 
 use jiff::Timestamp;
 use lifefs_core::{CallAudioLine, CallMedia, ObservationId};
@@ -42,7 +45,8 @@ impl Store {
     /// microseconds, so the two agree for every capture time after 2000. A time in a body is cut
     /// to microseconds before the cast, as sqlx cuts a bound time; the cast alone would round it.
     /// The query leaves out lines their record took already, restores no newer than the
-    /// record's, and archive lines whose Drive folder id intake refuses for good. A line that still waits is one whose call
+    /// record's last report, restores of a record being erased, and archive lines whose Drive
+    /// folder id intake refuses for good. A line that still waits is one whose call
     /// or record does not exist, or a finalize line of a second capture of a call.
     /// The apply runs under the call book lock; a line that intake applied between the query and
     /// the lock is refused by `step` and counts as waiting.
@@ -68,7 +72,7 @@ impl Store {
              WHERE o.source_id = 'call-audio'
                AND o.body ->> 'type' IN
                    ('media_finalize_failed', 'media_finalized', 'media_archived',
-                    'media_restored')
+                    'media_restored', 'media_erased')
                AND NOT EXISTS (SELECT 1 FROM taken WHERE taken.external_id = o.external_id)
                AND NOT (o.body ->> 'type' = 'media_archived'
                         AND o.body ->> 'drive_folder_id' !~ '^[A-Za-z0-9_-]+$')
@@ -77,11 +81,19 @@ impl Store {
                    WHERE cm.call_key = o.body ->> 'call_key'
                      AND cm.media_at = regexp_replace(o.body ->> 'at', '(\\.\\d{6})\\d+', '\\1')
                                        ::timestamptz
-                     AND GREATEST(cm.restored_at, cm.purged_at)
-                         >= regexp_replace(o.body ->> 'reported_at', '(\\.\\d{6})\\d+', '\\1')
-                            ::timestamptz))",
+                     AND (cm.state IN ($3, $4)
+                          OR GREATEST(cm.restored_at, cm.purged_at, cm.purge_kept_at)
+                             >= regexp_replace(o.body ->> 'reported_at', '(\\.\\d{6})\\d+',
+                                               '\\1')::timestamptz)))
+               AND NOT (o.body ->> 'type' = 'media_erased' AND EXISTS (
+                   SELECT 1 FROM call_media cm
+                   WHERE cm.call_key = o.body ->> 'call_key' AND cm.state = $4
+                     AND cm.media_at = regexp_replace(o.body ->> 'at', '(\\.\\d{6})\\d+', '\\1')
+                                       ::timestamptz))",
             <&'static str>::from(CallMedia::FinalizeFailed),
             <&'static str>::from(CallMedia::Finalized),
+            <&'static str>::from(CallMedia::EraseDue),
+            <&'static str>::from(CallMedia::Erased),
         )
         .fetch_all(&self.pool)
         .await?;
@@ -91,11 +103,21 @@ impl Store {
             return Ok(replay);
         }
         lines.sort_by_key(capture_order);
+        self.apply_in_order(&lines, &mut replay).await?;
+        Ok(replay)
+    }
+
+    /// Applies `lines` in their order under the call book lock, and counts each.
+    async fn apply_in_order(
+        &self,
+        lines: &[CallAudioLine],
+        replay: &mut MediaReplay,
+    ) -> Result<()> {
         let mut transaction = self.pool.begin().await?;
         calls::lock(&mut transaction).await?;
-        for line in &lines {
+        for line in lines {
             match apply_media_line(&mut transaction, line).await? {
-                MediaLineChange::Moved(_) => replay.applied += 1,
+                MediaLineChange::Moved(_) | MediaLineChange::EraseReported => replay.applied += 1,
                 // The replay applies no delete or keep report; the arm keeps the match closed.
                 MediaLineChange::DeleteReported
                 | MediaLineChange::KeptReported(_)
@@ -108,7 +130,7 @@ impl Store {
             }
         }
         transaction.commit().await?;
-        Ok(replay)
+        Ok(())
     }
 }
 
@@ -137,9 +159,11 @@ fn capture_order(line: &CallAudioLine) -> (Option<Timestamp>, u8) {
         CallAudioLine::MediaArchived { at, .. } => (Some(at.timestamp()), 2),
         // After the archive. The store keeps the newest restore, so restores need no order.
         CallAudioLine::MediaRestored { at, .. } => (Some(at.timestamp()), 3),
+        // Last: the erase report needs the record the earlier lines rebuilt.
+        CallAudioLine::MediaErased { at, .. } => (Some(at.timestamp()), 4),
         // The query selects none of these kinds.
         CallAudioLine::MediaPurged { at, .. } | CallAudioLine::MediaPurgeKept { at, .. } => {
-            (Some(at.timestamp()), 4)
+            (Some(at.timestamp()), 5)
         }
         CallAudioLine::CaptureStarted { .. }
         | CallAudioLine::CaptureEnded { .. }

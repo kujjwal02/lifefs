@@ -7,15 +7,15 @@ use lifefs_core::{
 };
 use sqlx::PgConnection;
 
-use super::{MediaLineChange, local_files, record_transition};
+use super::{MediaLineChange, erase, local_files, record_transition};
 use crate::{ObservationWrite, Result, call_audio, clock};
 
 /// Applies a media line to its call's record, in the caller's transaction.
 ///
 /// A new finalize or archive line applies. A resend of one does not: its first send applied,
 /// or [`super::Store::replay_media_lines`] applies the stored line once its call or record
-/// exists. A `media_purged`, `media_purge_kept` or `media_restored` line applies on every send of
-/// the stored body. A body that differs from the stored one under the same id applies nothing:
+/// exists. A `media_purged`, `media_purge_kept`, `media_restored` or `media_erased` line applies
+/// on every send of the stored body. A body that differs from the stored one under the same id applies nothing:
 /// the record must hold only facts that a stored observation holds. The store keeps only the
 /// newest keep and restore report, by its `reported_at`.
 pub(crate) async fn apply_line_in(
@@ -28,7 +28,8 @@ pub(crate) async fn apply_line_in(
             ObservationWrite::Inserted(_) | ObservationWrite::Unchanged(_),
             CallAudioLine::MediaPurged { .. }
             | CallAudioLine::MediaPurgeKept { .. }
-            | CallAudioLine::MediaRestored { .. },
+            | CallAudioLine::MediaRestored { .. }
+            | CallAudioLine::MediaErased { .. },
         )
         | (ObservationWrite::Inserted(_), _) => apply_media_line(connection, line).await,
         (ObservationWrite::Unchanged(_) | ObservationWrite::Conflict(_), _) => {
@@ -74,9 +75,11 @@ pub(crate) async fn apply_media_line(
             at,
             drive_folder_id,
         } => archive_in(connection, call_key, *at, drive_folder_id).await,
-        CallAudioLine::MediaPurged { call_key, at } => {
-            local_files::confirm_purge_in(connection, call_key, *at).await
-        }
+        CallAudioLine::MediaPurged {
+            call_key,
+            at,
+            reported_at,
+        } => local_files::confirm_purge_in(connection, call_key, *at, *reported_at).await,
         CallAudioLine::MediaPurgeKept {
             call_key,
             at,
@@ -88,6 +91,11 @@ pub(crate) async fn apply_media_line(
             at,
             reported_at,
         } => local_files::restore_in(connection, call_key, *at, *reported_at).await,
+        CallAudioLine::MediaErased {
+            call_key,
+            at,
+            reported_at,
+        } => erase::erased_in(connection, call_key, *at, *reported_at).await,
         CallAudioLine::CaptureStarted { .. }
         | CallAudioLine::CaptureEnded { .. }
         | CallAudioLine::TranscriptWindow { .. }
@@ -193,7 +201,10 @@ async fn finalize_in(
     )
     .await?;
     record_transition(connection, call, finalizing, outcome.event(), ended).await?;
-    Ok(MediaLineChange::Moved(ended))
+    // A meeting purge that found no record took the media as absent; this record is its media.
+    Ok(MediaLineChange::Moved(
+        erase::erase_for_purged_meeting_in(connection, call, ended).await?,
+    ))
 }
 
 /// A record is `Archived` only with the Drive folder its receipt names. An id that is no Drive
@@ -213,7 +224,12 @@ async fn archive_in(
     };
     let next = match step(&current, &CallMediaEvent::ArchiveVerified) {
         Ok(next) => next,
-        Err(refusal) => return Ok(MediaLineChange::Refused(refusal)),
+        Err(refusal) => {
+            // An archive that ended after the erase was asked still made a Drive copy, and the
+            // desktop's erase must find it.
+            erase::note_drive_copy_in(connection, call, current, &drive_folder_id).await?;
+            return Ok(MediaLineChange::Refused(refusal));
+        }
     };
     sqlx::query!(
         "UPDATE call_media SET state = $2, drive_folder_id = $3, archived_at = now()

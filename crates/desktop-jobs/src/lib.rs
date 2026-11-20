@@ -15,6 +15,7 @@ mod call_job;
 mod diarize_step;
 mod drive_grant;
 mod engines;
+mod erase_gate;
 mod error;
 mod failure;
 mod finalize_step;
@@ -34,7 +35,9 @@ mod stems;
 mod step_record;
 mod transcribe;
 
+pub use diarize_step::{VoiceErase, erase_diarized_voices};
 pub use drive_grant::DriveConsentProblem;
+pub use erase_gate::{EraseRefusal, JobRow};
 pub use error::DesktopJobError;
 pub use host::{AppLink, HostOptions, run_host};
 pub use job::{DesktopJob, DesktopJobId, InvalidJobStep, JobFailure, JobStep, OwnerAction};

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE call_media\n         SET state = $2, restored_at = $3, purge_marked_at = NULL, purged_at = NULL,\n             purge_kept_reason = NULL, purge_kept_at = NULL\n         WHERE call_id = $1 AND (restored_at IS NULL OR restored_at < $3)\n           AND (purged_at IS NULL OR purged_at < $3)\n           AND (purge_kept_at IS NULL OR purge_kept_at < $3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7dd990e249a6c2a79f55f12100ef2251019ef470d0ca1cc9c697984cd70cfed8"
+}

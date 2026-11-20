@@ -261,8 +261,14 @@ pub enum CallAudioLine {
         at: CaptureEnd,
         drive_folder_id: String,
     },
-    /// The desktop deleted the call's local media files.
-    MediaPurged { call_key: CallKey, at: CaptureEnd },
+    /// The desktop deleted the call's local media files at `reported_at`, by the Mac's clock,
+    /// the clock of a restore report. Absent on a line written before the desktop sent it.
+    MediaPurged {
+        call_key: CallKey,
+        at: CaptureEnd,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reported_at: Option<Timestamp>,
+    },
     /// The desktop kept the local files of a record the server marked due for purge, for
     /// `reason` (decision 79). The next purge pass tries again. `reported_at` is when the pass
     /// ran; the store keeps the newest report.
@@ -275,6 +281,13 @@ pub enum CallAudioLine {
     /// The files came back from Drive to the call folder at `reported_at`. The retention counts
     /// again from that time.
     MediaRestored {
+        call_key: CallKey,
+        at: CaptureEnd,
+        reported_at: Timestamp,
+    },
+    /// The desktop erased the call folder and the Drive folder of a purged meeting's media at
+    /// `reported_at` (decision 93).
+    MediaErased {
         call_key: CallKey,
         at: CaptureEnd,
         reported_at: Timestamp,
@@ -295,7 +308,8 @@ impl CallAudioLine {
             | Self::MediaArchived { call_key, .. }
             | Self::MediaPurged { call_key, .. }
             | Self::MediaPurgeKept { call_key, .. }
-            | Self::MediaRestored { call_key, .. } => call_key,
+            | Self::MediaRestored { call_key, .. }
+            | Self::MediaErased { call_key, .. } => call_key,
         }
     }
 
@@ -306,10 +320,12 @@ impl CallAudioLine {
     /// times: the writer of `TranscriptsComplete` sets `at` to the end of the capture's last
     /// sample, never to the time of writing, and every media line carries that time as a
     /// [`CaptureEnd`]. The store also places a line in a call by this time, so a later time would
-    /// tie an archive or a purge of a recurring meeting to the wrong call. A `MediaPurgeKept` or
-    /// `MediaRestored` line reports what happened at `reported_at`, and a capture can have many
-    /// such reports, so `n` is `<at>-<reported_at>` for those two. Both times are needed: one
-    /// purge pass can report on two captures of one call key in one millisecond.
+    /// tie an archive or a purge of a recurring meeting to the wrong call. A `MediaPurgeKept`,
+    /// `MediaRestored`, `MediaErased` or `MediaPurged` line reports what happened at
+    /// `reported_at`, and a capture can have many such reports (a restore and a second purge),
+    /// so `n` is `<at>-<reported_at>` for those. Both times are needed: one purge pass can report
+    /// on two captures of one call key in one millisecond. A `MediaPurged` line written before it
+    /// carried `reported_at` keeps its old id.
     #[must_use]
     pub fn external_id(&self) -> String {
         match self {
@@ -339,7 +355,16 @@ impl CallAudioLine {
                 format!("{call_key}:diarization:-:{}", at.as_millisecond())
             }
             Self::MediaArchived { call_key, at, .. } => media_id(call_key, "media_archived", *at),
-            Self::MediaPurged { call_key, at } => media_id(call_key, "media_purged", *at),
+            Self::MediaPurged {
+                call_key,
+                at,
+                reported_at: None,
+            } => media_id(call_key, "media_purged", *at),
+            Self::MediaPurged {
+                call_key,
+                at,
+                reported_at: Some(reported_at),
+            } => report_id(call_key, "media_purged", *at, *reported_at),
             Self::MediaPurgeKept {
                 call_key,
                 at,
@@ -351,6 +376,11 @@ impl CallAudioLine {
                 at,
                 reported_at,
             } => report_id(call_key, "media_restored", *at, *reported_at),
+            Self::MediaErased {
+                call_key,
+                at,
+                reported_at,
+            } => report_id(call_key, "media_erased", *at, *reported_at),
         }
     }
 }

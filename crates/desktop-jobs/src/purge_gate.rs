@@ -15,6 +15,7 @@ use tokio::sync::OnceCell;
 
 use crate::drive_grant::{DriveAccess, DriveGrantClient};
 use crate::error::DesktopJobError;
+use crate::failure::may_pass;
 use crate::job::{DesktopJob, DesktopJobEvent, DesktopJobId};
 use crate::job_history::{NewJob, store_new_job, store_step};
 use crate::queue::{DesktopJobQueue, parse_state};
@@ -53,28 +54,29 @@ impl PurgeRefusal {
         }
     }
 
-    /// The reason the `media_purge_kept` line gives. A Drive fault that clears by itself gives
-    /// none, and so does `Job`: a queue, receipt or grant fault of this Mac, logged with its
-    /// kind. The next pass tries again.
+    /// The reason the `media_purge_kept` line gives. A fault that may pass by itself gives
+    /// none, so a passing network fault reads as nothing on the meeting page; the next pass
+    /// tries again.
     #[must_use]
-    pub const fn kept_reason(&self) -> Option<PurgeKept> {
+    pub fn kept_reason(&self) -> Option<PurgeKept> {
         match self {
             Self::Drive(ArchiveError::Drive(
                 DriveError::Network { .. } | DriveError::AccessTokenExpired,
-            ))
-            | Self::Job(_) => None,
-            Self::OtherDriveFolder
-            | Self::ArchiveOff
-            | Self::DriveNeedsConsent
-            | Self::Drive(_) => Some(PurgeKept::ArchiveNotVerified),
+            )) => None,
+            Self::Job(error) if may_pass(error) => None,
+            Self::OtherDriveFolder => Some(PurgeKept::OtherDriveFolder),
+            Self::ArchiveOff => Some(PurgeKept::ArchiveOff),
+            Self::DriveNeedsConsent => Some(PurgeKept::DriveNeedsConsent),
+            Self::Drive(_) => Some(PurgeKept::ArchiveNotVerified),
             Self::JobNotDone => Some(PurgeKept::JobOpen),
+            Self::Job(_) => Some(PurgeKept::LocalFault),
         }
     }
 }
 
-/// Checks the archive of call folders against Drive, for one purge run. The run asks the server
-/// for one Drive grant, at its first check, and the client renews the token when Drive refuses
-/// it.
+/// Checks the archive of call folders against Drive, and erases a purged meeting's copies, for
+/// one purge run. The run asks the server for one Drive grant, at its first use, and the client
+/// renews the token when Drive refuses it.
 #[derive(Debug)]
 pub struct ArchiveCheck {
     grants: DriveGrantClient,
@@ -132,7 +134,7 @@ impl ArchiveCheck {
     }
 
     /// The run's Drive client.
-    async fn drive(&self) -> Result<&DriveClient, PurgeRefusal> {
+    pub(crate) async fn drive(&self) -> Result<&DriveClient, PurgeRefusal> {
         match self.drive.get_or_try_init(|| self.grants.drive()).await? {
             DriveAccess::Granted(drive) => Ok(drive),
             DriveAccess::ArchiveOff => Err(PurgeRefusal::ArchiveOff),
@@ -233,7 +235,7 @@ const fn job_is_done(state: &DesktopJob) -> Result<(), PurgeRefusal> {
 
 /// The id and stored state of the job of `folder`. Paths compare by component, as
 /// `requeue_failed` does, so a trailing slash still finds the row.
-fn stored_job(
+pub(crate) fn stored_job(
     connection: &rusqlite::Connection,
     folder: &Path,
 ) -> Result<Option<(DesktopJobId, String)>, DesktopJobError> {

@@ -3,17 +3,21 @@
 //! The media files stay on the Mac. The server holds the record
 //! (`lifefs_store::call_media`), which moves only through `lifefs_core::call_media::step`:
 //! the desktop's media lines move it at intake, and `POST /media/purge-due` marks a record due
-//! for purge with the retention the desktop sends (decision 84). [`replay_job`] applies stored
-//! lines that came before their call or record. The server never deletes a file; the desktop
-//! deletes only what `POST /media/purge-due` lists.
+//! for purge with the retention the desktop sends (decision 84). The meeting purge asks for the
+//! erase of a purged meeting's media through [`meeting_erase`] (decision 93). [`replay_job`]
+//! applies stored lines that came before their call or record. The server never deletes a file;
+//! the desktop deletes only what `POST /media/purge-due` lists, in its records or its erase list.
 
+mod erase_list;
+mod meeting_erase;
 pub mod replay_job;
 pub(crate) mod routes;
 
 pub use lifefs_store::call_media::{
-    CallMediaRecord, DriveConnection, DriveConnectionWrite, FinalizedFiles, LocalFiles,
-    MediaLineChange, MediaReplay, PurgeSweep,
+    CallMediaCause, CallMediaRecord, CallMediaTransition, DriveConnection, DriveConnectionWrite,
+    FinalizedFiles, LocalFiles, MediaErase, MediaLineChange, MediaReplay, PurgeSweep,
 };
+pub use lifefs_store::voice_redaction::DesktopVoiceErase;
 
 use lifefs_core::call_media::{CallMedia, CallMediaError};
 use lifefs_core::{PurgeKept, SourceConnectionEvent};
@@ -37,6 +41,21 @@ pub trait MediaStore: Send + Sync + 'static {
 
     /// The records marked due whose delete the desktop has not reported.
     async fn media_purge_due(&self) -> Result<Vec<CallMediaRecord>, CallStoreError>;
+
+    /// The records whose files the desktop kept at its last purge pass.
+    async fn media_purge_kept(&self) -> Result<Vec<CallMediaRecord>, CallStoreError>;
+
+    /// The records of purged meetings whose erase the desktop has not reported.
+    async fn media_erase_due(&self) -> Result<Vec<CallMediaRecord>, CallStoreError>;
+
+    /// Every redacted line whose vectors the desktop's copies must lose (decision 58).
+    async fn desktop_voice_erases(&self) -> Result<Vec<DesktopVoiceErase>, CallStoreError>;
+
+    /// Every move of the call's media record, oldest first.
+    async fn call_media_transitions(
+        &self,
+        id: CallId,
+    ) -> Result<Vec<CallMediaTransition>, CallStoreError>;
 
     /// Applies again every stored media line its record has not taken.
     async fn replay_media_lines(&self) -> Result<MediaReplay, CallStoreError>;
@@ -71,6 +90,33 @@ impl MediaStore for PostgresStore {
 
     async fn media_purge_due(&self) -> Result<Vec<CallMediaRecord>, CallStoreError> {
         self.0.media_purge_due().await.map_err(CallStoreError::from)
+    }
+
+    async fn media_purge_kept(&self) -> Result<Vec<CallMediaRecord>, CallStoreError> {
+        self.0
+            .media_purge_kept()
+            .await
+            .map_err(CallStoreError::from)
+    }
+
+    async fn media_erase_due(&self) -> Result<Vec<CallMediaRecord>, CallStoreError> {
+        self.0.media_erase_due().await.map_err(CallStoreError::from)
+    }
+
+    async fn desktop_voice_erases(&self) -> Result<Vec<DesktopVoiceErase>, CallStoreError> {
+        lifefs_store::voice_redaction::desktop_voice_erases(&self.0)
+            .await
+            .map_err(CallStoreError::from)
+    }
+
+    async fn call_media_transitions(
+        &self,
+        id: CallId,
+    ) -> Result<Vec<CallMediaTransition>, CallStoreError> {
+        self.0
+            .call_media_transitions(id)
+            .await
+            .map_err(CallStoreError::from)
     }
 
     async fn replay_media_lines(&self) -> Result<MediaReplay, CallStoreError> {
@@ -114,6 +160,7 @@ pub fn log_line_change(change: MediaLineChange) {
         MediaLineChange::BadDriveFolderId => log_bad_drive_folder_id(),
         MediaLineChange::DeleteNotDue(state) => log_delete_not_due(state),
         MediaLineChange::KeptReported(reason) => log_kept_reported(reason),
+        MediaLineChange::EraseReported => log_erase_reported(),
     }
 }
 
@@ -128,7 +175,11 @@ fn log_kept_reported(reason: PurgeKept) {
         | PurgeKept::NoMatchingFolder
         | PurgeKept::ArchiveNotVerified
         | PurgeKept::JobOpen
-        | PurgeKept::DeleteFailed => log_kept_for_owner(reason),
+        | PurgeKept::DeleteFailed
+        | PurgeKept::ArchiveOff
+        | PurgeKept::DriveNeedsConsent
+        | PurgeKept::OtherDriveFolder
+        | PurgeKept::LocalFault => log_kept_for_owner(reason),
     }
 }
 
@@ -152,6 +203,14 @@ fn log_delete_reported() {
         lifecycle.name = "call_media",
         lifecycle.to = <&'static str>::from(CallMedia::Purged),
         "the desktop reported that it deleted a call's local media files"
+    );
+}
+
+fn log_erase_reported() {
+    tracing::info!(
+        lifecycle.name = "call_media",
+        lifecycle.to = <&'static str>::from(CallMedia::Erased),
+        "the desktop reported a purged meeting's media erased on the Mac and on Drive"
     );
 }
 

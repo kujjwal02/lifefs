@@ -6,10 +6,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use jiff::{SignedDuration, Timestamp};
-use lifefs_core::call_media::step;
-use lifefs_core::{
-    CallKey, CallMedia, CallMediaEvent, CaptureEnd, DriveFileId, MediaManifest, PurgeKept,
-};
+use lifefs_core::{CallKey, CallMedia, CaptureEnd, DriveFileId, MediaManifest, PurgeKept};
 use lifefs_settings::MediaRetention;
 use serde::Deserialize;
 
@@ -28,6 +25,8 @@ enum LocalFiles {
         reason: PurgeKept,
     },
     Deleted,
+    EraseDue,
+    Erased,
 }
 
 /// One entry of `POST /media/purge-due`: the server's `CallMediaView`.
@@ -38,6 +37,8 @@ pub(super) struct PurgeDueRecord {
     pub(super) state: CallMedia,
     pub(super) manifest: MediaManifest,
     pub(super) drive_folder_id: Option<DriveFileId>,
+    /// The last restore from Drive, by this Mac's clock. The retention counts from it too.
+    restored_at: Option<Timestamp>,
     #[serde(flatten)]
     local_files: LocalFiles,
 }
@@ -72,6 +73,10 @@ impl Kept {
             Self::Refused(PurgeKept::ArchiveNotVerified) => "media_purge.archive_not_verified",
             Self::Refused(PurgeKept::JobOpen) => "media_purge.job_not_done",
             Self::Refused(PurgeKept::DeleteFailed) => "media_purge.delete_failed",
+            Self::Refused(PurgeKept::ArchiveOff) => "media_purge.archive_off",
+            Self::Refused(PurgeKept::DriveNeedsConsent) => "media_purge.drive_needs_consent",
+            Self::Refused(PurgeKept::OtherDriveFolder) => "media_purge.other_drive_folder",
+            Self::Refused(PurgeKept::LocalFault) => "media_purge.local_fault",
         }
     }
 }
@@ -95,24 +100,40 @@ pub(super) enum PurgePlan {
 /// The record-only checks: the server's mark, the retention, the archive, and the manifest
 /// paths. Gives the record's Drive folder id when every check passes.
 ///
-/// The retention is checked again here from the capture end, so a server bug or a wrong server
-/// clock cannot delete media early. The server also counts from the last restore, which the
-/// record does not carry; no restore runs yet.
+/// The retention is checked again here from the capture end and the last restore, so a server
+/// bug or a wrong server clock cannot delete media early.
 fn record_refusal(
     record: &PurgeDueRecord,
     now: Timestamp,
     retention: MediaRetention,
 ) -> Result<&DriveFileId, Kept> {
-    let marked = step(&CallMedia::Archived, &CallMediaEvent::PurgeDue);
+    let is_marked = match record.state {
+        CallMedia::PurgeDue | CallMedia::PurgeKept => true,
+        CallMedia::Stems
+        | CallMedia::Finalizing
+        | CallMedia::Finalized
+        | CallMedia::Archived
+        | CallMedia::Purged
+        | CallMedia::FinalizeFailed
+        | CallMedia::EraseDue
+        | CallMedia::Erased => false,
+    };
     let is_due = match record.local_files {
         LocalFiles::DeleteDue | LocalFiles::Kept { .. } => true,
-        LocalFiles::OnDisk | LocalFiles::Deleted => false,
+        LocalFiles::OnDisk | LocalFiles::Deleted | LocalFiles::EraseDue | LocalFiles::Erased => {
+            false
+        }
     };
-    if marked != Ok(record.state) || !is_due {
+    if !is_marked || !is_due {
         return Err(Kept::NotMarked);
     }
     let retention = SignedDuration::from_hours(i64::from(retention.days()) * 24);
-    if now.duration_since(record.media_at.timestamp()) < retention {
+    let kept_since = record
+        .restored_at
+        .map_or(record.media_at.timestamp(), |restored_at| {
+            restored_at.max(record.media_at.timestamp())
+        });
+    if now.duration_since(kept_since) < retention {
         return Err(Kept::Refused(PurgeKept::TooRecent));
     }
     let Some(drive_folder_id) = &record.drive_folder_id else {
