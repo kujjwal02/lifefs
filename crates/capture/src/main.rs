@@ -95,7 +95,7 @@ enum Command {
         mic: MicChoice,
     },
     /// Serve the app's video: JSON line commands on stdin (`start` with a window hint, `stop`),
-    /// reports on stdout. Records one window through ScreenCaptureKit. Exits when stdin closes.
+    /// reports on stdout. Records one window through `ScreenCaptureKit`. Exits when stdin closes.
     Video,
     /// Print every Core Audio device this process can see, and the mic the rule would record,
     /// as one JSON object. Opens no device. Private aggregates of other processes are not listed.

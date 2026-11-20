@@ -3,7 +3,6 @@
 
 use std::path::PathBuf;
 
-use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 /// What one run under the folder lock did.
@@ -14,7 +13,7 @@ pub(crate) enum FinalizeOutcome {
         skipped: Vec<SkippedInput>,
     },
     Written(Mp4Summary),
-    /// A manifest, a stem or a fragment could not be read, or AVFoundation refused the file.
+    /// A manifest, a stem or a fragment could not be read, or `AVFoundation` refused the file.
     /// The folder's finalize record keeps the message, so the launch run does not retry it
     /// until a manifest changes.
     Failed {
@@ -25,18 +24,7 @@ pub(crate) enum FinalizeOutcome {
 #[derive(Debug, Clone)]
 pub(crate) struct Mp4Summary {
     pub file: PathBuf,
-    /// UTC at the file's 0 s.
-    pub started_at: Timestamp,
     pub length_ms: f64,
-    pub video_part_count: usize,
-    pub stem_count: usize,
-    pub video_frame_count: u64,
-    /// Parts whose clock reading put their first frame at or before the previous part's last,
-    /// moved to one frame after it so the track's times only rise.
-    pub parts_shifted: u64,
-    /// Parts whose codec or size differed from the first part's, decoded and encoded again in
-    /// its codec at its size, letterboxed. The rest are copied as they are.
-    pub parts_reencoded: u64,
     pub skipped: Vec<SkippedInput>,
 }
 

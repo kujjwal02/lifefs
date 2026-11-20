@@ -4,13 +4,12 @@
 //! fragments stay as they are: this crate deletes no input.
 //!
 //! Placing and mixing are portable, in `plan` and `mix`, so a Windows capture can reuse them.
-//! Writing the MP4 is macOS only, in `mac`, through AVFoundation: the video passes through as it
+//! Writing the MP4 is macOS only, in `mac`, through `AVFoundation`: the video passes through as it
 //! was encoded, and only the mix is encoded.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use jiff::Timestamp;
 use lifefs_core::call_media::MediaManifest;
 
 use crate::folder_lock::FolderLock;
@@ -181,12 +180,12 @@ fn write_timeline(
     timeline: &CallTimeline,
 ) -> Result<FinalizeOutcome, FinalizeError> {
     let is_empty = timeline.parts.is_empty() && timeline.stems.is_empty();
-    let Some(started_at) = timeline.started_at.filter(|_| !is_empty) else {
+    if is_empty || timeline.started_at.is_none() {
         return Ok(FinalizeOutcome::NoMedia {
             skipped: timeline.skipped.clone(),
         });
-    };
-    write_mp4(folder, timeline, started_at)
+    }
+    write_mp4(folder, timeline)
 }
 
 /// What a run killed mid-write left: the partial file and joined parts.
@@ -227,11 +226,7 @@ pub(crate) fn remove_if_present(path: &Path) -> Result<(), FinalizeError> {
 }
 
 #[cfg(target_os = "macos")]
-fn write_mp4(
-    folder: &Path,
-    timeline: &CallTimeline,
-    started_at: Timestamp,
-) -> Result<FinalizeOutcome, FinalizeError> {
+fn write_mp4(folder: &Path, timeline: &CallTimeline) -> Result<FinalizeOutcome, FinalizeError> {
     let output = folder.join(OUTPUT_FILE_NAME);
     let written = mac::write_call_mp4(folder, &output, timeline)?;
     #[expect(
@@ -241,22 +236,12 @@ fn write_mp4(
     let length_ms = written.length_ns as f64 / 1e6;
     Ok(FinalizeOutcome::Written(outcome::Mp4Summary {
         file: output,
-        started_at,
         length_ms,
-        video_part_count: timeline.parts.len(),
-        stem_count: timeline.stems.len(),
-        video_frame_count: written.video_frame_count,
-        parts_shifted: written.parts_shifted,
-        parts_reencoded: written.parts_reencoded,
         skipped: timeline.skipped.clone(),
     }))
 }
 
 #[cfg(not(target_os = "macos"))]
-fn write_mp4(
-    _folder: &Path,
-    _timeline: &CallTimeline,
-    _started_at: Timestamp,
-) -> Result<FinalizeOutcome, FinalizeError> {
+fn write_mp4(_folder: &Path, _timeline: &CallTimeline) -> Result<FinalizeOutcome, FinalizeError> {
     Err(FinalizeError::Unsupported)
 }
