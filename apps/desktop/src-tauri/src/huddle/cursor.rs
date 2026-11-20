@@ -51,7 +51,10 @@ pub enum CursorEvent {
     /// The reader declined the huddle `ReaderState` names.
     Declined(ReaderState),
     /// The menu's Stop, for the call whose session id is the huddle id.
-    StopRequested { huddle_id: HuddleId, at: Timestamp },
+    StopRequested {
+        huddle_id: HuddleId,
+        at: Timestamp,
+    },
     Ended,
 }
 

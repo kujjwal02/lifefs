@@ -43,6 +43,33 @@ export interface Decision {
   readonly effects: readonly Effect[];
 }
 
+/**
+ * Kept events of a session the worker already ended (a reload after the resume window) are sent
+ * as late lines after the worker's own end. The server rejoins them to the call, settles the end
+ * with them or files them, by their capture time.
+ */
+function onLateEvent(
+  outcome: Outcome,
+  tabId: number,
+  message: Extract<TabToWorker, { type: "event" }>,
+  known: Extract<Session, { phase: "ended" }>,
+) {
+  const sessionId = message.session_id;
+  const stored: Effect = { kind: "stored", tabId, sessionId, n: message.n };
+  if (known.lastTabN >= message.n) {
+    outcome.effects.push(stored);
+    return;
+  }
+  const seq = known.lastSeq + 1;
+  outcome.book = withSession(outcome.book, sessionId, {
+    ...known,
+    lastSeq: seq,
+    lastTabN: message.n,
+  });
+  queueEvent(outcome, sessionId, seq, message.event);
+  outcome.effects.push(stored, { kind: "session_ended", tabId, sessionId });
+}
+
 function onEvent(
   outcome: Outcome,
   tabId: number,
@@ -53,21 +80,7 @@ function onEvent(
   const stored: Effect = { kind: "stored", tabId, sessionId, n: message.n };
   const known = outcome.book.sessions[sessionId];
   if (known?.phase === "ended") {
-    if (known.lastTabN >= message.n) {
-      outcome.effects.push(stored);
-      return;
-    }
-    // Kept events of a session the worker already ended (a reload after the resume window) are
-    // sent as late lines after the worker's own end. The server rejoins them to the call, settles
-    // the end with them or files them, by their capture time.
-    const seq = known.lastSeq + 1;
-    outcome.book = withSession(outcome.book, sessionId, {
-      ...known,
-      lastSeq: seq,
-      lastTabN: message.n,
-    });
-    queueEvent(outcome, sessionId, seq, message.event);
-    outcome.effects.push(stored, { kind: "session_ended", tabId, sessionId });
+    onLateEvent(outcome, tabId, message, known);
     return;
   }
   if (known && known.lastSeq >= message.n) {

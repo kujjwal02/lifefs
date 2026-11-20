@@ -114,7 +114,9 @@ impl HuddleControl {
     /// What the menu shows about huddle capture.
     pub fn notice(&self) -> HuddleNotice {
         match &*self.view.lock().unwrap_or_else(PoisonError::into_inner) {
-            ReaderView::KeyUnreadable { path } => HuddleNotice::KeyUnreadable { path: path.clone() },
+            ReaderView::KeyUnreadable { path } => {
+                HuddleNotice::KeyUnreadable { path: path.clone() }
+            }
             ReaderView::Declined { .. } => HuddleNotice::Declined,
             ReaderView::CursorUnreadable => HuddleNotice::OutboxUnreadable,
             ReaderView::Starting

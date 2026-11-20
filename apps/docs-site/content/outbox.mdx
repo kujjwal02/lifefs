@@ -55,13 +55,13 @@ Every other pair is an `InvalidTransition` error and changes nothing.
   judged by the span it fell in. A step drops closed spans that ended over 7 days ago, the same
   age past which a call start is never judged.
 - Session judgements: the host writes `judge_session(session_id, meeting_code, admission)` when a
-  Meet session's `call_started` arrives, and lists `recorded_sessions_of_meeting` and reads each one's
-  `meet_session_marks_until` (its ends, stops, resumes and newest line up to the start) to tell a
-  rejoin from a new call, and asks `session_judgement` for every later event of the
-  session. The first judgement holds, and each is kept 7 days. A judgement past that reads as
-  none, and the host never judges a start older than that, so a late event the extension no
-  longer knows the session of is refused, not stored under a key a stored line holds. The upgrade to this table judges
-  each Meet session in the outbox, since the build before stored it unjudged: a session whose
+  Meet session's `call_started` arrives, and lists `recorded_sessions_of_meeting` and reads each
+  one's `meet_session_marks_until` (its ends, stops, resumes and newest line up to the start) to
+  tell a rejoin from a new call, and asks `session_judgement` for every later event of the session.
+  The first judgement holds, and each is kept 7 days. A judgement past that reads as none, and the
+  host never judges a start older than that, so a late event the extension no longer knows the
+  session of is refused, not stored under a key a stored line holds. The upgrade to this table
+  judges each Meet session in the outbox, since the build before stored it unjudged: a session whose
   stored `call_started` falls in a pause span is declined and its rows are deleted, and any other
   records. A session whose start row was already pruned records, even if it started in a pause.
 - Reader states: `reader_state(source)` and `put_reader_state(source, value)` keep the cursor a
