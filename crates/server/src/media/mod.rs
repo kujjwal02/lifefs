@@ -7,9 +7,11 @@
 //! the desktop deletes only what `GET /media/purge-due` lists.
 
 pub mod purge_job;
-pub mod routes;
+pub(crate) mod routes;
 
 pub use lifefs_store::call_media::{CallMediaRecord, LocalFiles, MediaLineChange, PurgeSweep};
+
+use lifefs_core::call_media::{CallMedia, CallMediaError};
 
 use crate::call_port::{CallId, CallStoreError};
 use crate::postgres_store::PostgresStore;
@@ -52,26 +54,44 @@ impl MediaStore for PostgresStore {
 /// Logs what a stored call-audio line did to its call's media record. No field holds a file
 /// name or a call key.
 pub fn log_line_change(change: MediaLineChange) {
+    // One tracing call per function: each macro expansion counts toward the cognitive
+    // complexity lint.
     match change {
         MediaLineChange::NotDue => {}
-        MediaLineChange::Moved(state) => tracing::info!(
-            lifecycle.name = "call_media",
-            lifecycle.to = <&'static str>::from(state),
-            "call media record moved"
-        ),
-        MediaLineChange::NoCall => tracing::warn!(
-            error.kind = "call_media_without_call",
-            "a media_finalized line has no call; the line is stored and no record is made"
-        ),
-        MediaLineChange::NoRecord => tracing::warn!(
-            error.kind = "call_media_without_record",
-            "a media line names a call with no media record; the line is stored"
-        ),
-        MediaLineChange::Refused(refusal) => tracing::warn!(
-            error.kind = "call_media_transition_refused",
-            lifecycle.name = "call_media",
-            lifecycle.from = <&'static str>::from(refusal.current),
-            "the media record does not take the line's event; the record is unchanged"
-        ),
+        MediaLineChange::Moved(state) => log_moved(state),
+        MediaLineChange::NoCall => log_no_call(),
+        MediaLineChange::NoRecord => log_no_record(),
+        MediaLineChange::Refused(refusal) => log_refused(refusal),
     }
+}
+
+fn log_moved(state: CallMedia) {
+    tracing::info!(
+        lifecycle.name = "call_media",
+        lifecycle.to = <&'static str>::from(state),
+        "call media record moved"
+    );
+}
+
+fn log_no_call() {
+    tracing::warn!(
+        error.kind = "call_media_without_call",
+        "a media_finalized line has no call; the line is stored and no record is made"
+    );
+}
+
+fn log_no_record() {
+    tracing::warn!(
+        error.kind = "call_media_without_record",
+        "a media line names a call with no media record; the line is stored"
+    );
+}
+
+fn log_refused(refusal: CallMediaError) {
+    tracing::warn!(
+        error.kind = "call_media_transition_refused",
+        lifecycle.name = "call_media",
+        lifecycle.from = <&'static str>::from(refusal.current),
+        "the media record does not take the line's event; the record is unchanged"
+    );
 }
