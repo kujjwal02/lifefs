@@ -60,7 +60,8 @@ export function isDeviceSource(source: SourceKind): source is DeviceSource {
 }
 
 /** What a window outside the app answers to a device source switch: only the app holds it. */
-const DEVICE_PAUSE_OUTSIDE_APP = "Pause this source in the lifefs app on the Mac that records it.";
+export const DEVICE_PAUSE_OUTSIDE_APP =
+  "Pause this source in the lifefs app on the Mac that records it.";
 
 /** The server's source rows, with the pauses this Mac holds for Meet and Slack huddles. */
 async function sourcesWithDevicePauses(

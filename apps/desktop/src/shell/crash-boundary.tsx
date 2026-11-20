@@ -16,7 +16,8 @@ export function CrashBoundary({ subject, children }: CrashBoundaryProps) {
 
 function CrashNotice({ subject }: { readonly subject: string }) {
   return (
-    <div className="px-6">
+    // An alert, so a screen reader hears that the screen it was in is gone.
+    <div role="alert" className="px-6">
       <Empty
         icon={<IconAlertTriangle aria-hidden />}
         title={`${subject} stopped working`}
