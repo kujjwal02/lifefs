@@ -148,8 +148,8 @@ impl MeetingTool {
     pub const fn description(self) -> &'static str {
         match self {
             Self::SearchMeetings => {
-                "Search meeting titles and transcript text. Returns matching meetings, each with \
-                 a snippet around its best match."
+                "Search meeting titles, transcript text and notes. Returns matching meetings, \
+                 each with a snippet around its best match."
             }
             Self::ListMeetings => "List meetings, newest first, one page at a time.",
             Self::GetMeeting => "Get one meeting: title, times, attendees and media state.",
