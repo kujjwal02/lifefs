@@ -22,9 +22,14 @@ use crate::trace::SpanIds;
 /// The folder under the log folder that holds `Text` fields, never uploaded.
 const TEXT_FOLDER: &str = "text";
 
+/// Dependencies kept only at or above their own level. rmcp writes two INFO lines per stateless
+/// MCP request, and WARN lines whose fields (`host`, `origin`, `id`, `error`) are not in the
+/// registry; its ERROR lines still matter.
+const DEPENDENCY_FLOORS: [(&str, Level); 1] = [("rmcp", Level::ERROR)];
+
 /// What a layer keeps: INFO and above from every crate, and DEBUG from the workspace's own
 /// crates when `is_workspace_debug`. Dependencies' DEBUG output (HTTP, TLS, SQL) would fill the
-/// ring in seconds.
+/// ring in seconds. A dependency in [`DEPENDENCY_FLOORS`] keeps its floor and above only.
 #[derive(Debug, Clone, Copy)]
 struct LevelRule {
     is_workspace_debug: bool,
@@ -33,11 +38,23 @@ struct LevelRule {
 impl LevelRule {
     fn keeps(self, metadata: &Metadata<'_>) -> bool {
         let level = *metadata.level();
+        if let Some(floor) = dependency_floor(metadata.target()) {
+            return level <= floor;
+        }
         level <= Level::INFO
             || (self.is_workspace_debug
                 && level == Level::DEBUG
                 && Origin::of(metadata) == Origin::Workspace)
     }
+}
+
+fn dependency_floor(target: &str) -> Option<Level> {
+    DEPENDENCY_FLOORS.iter().find_map(|(crate_name, floor)| {
+        let is_in_crate = target
+            .strip_prefix(crate_name)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with("::"));
+        is_in_crate.then_some(*floor)
+    })
 }
 
 impl<S> Filter<S> for LevelRule {
