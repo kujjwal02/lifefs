@@ -150,5 +150,6 @@ const fn finalize_kind(error: &call_finalize::FinalizeError) -> &'static str {
         FinalizeError::Busy => "finalize_busy",
         FinalizeError::Recording => "finalize_recording",
         FinalizeError::NoMedia => "finalize_no_media",
+        FinalizeError::MediaPath(_) => "finalize_bad_media_path",
     }
 }

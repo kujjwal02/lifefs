@@ -3,11 +3,10 @@
 //! goes through the same descriptor's name, so the bytes checked are the bytes deleted.
 
 use std::ffi::OsStr;
-use std::fmt::Write as _;
 use std::io::Read as _;
 use std::path::{Component, Path};
 
-use lifefs_core::{CallKey, MediaFile, MediaManifest, MediaRole};
+use lifefs_core::{CallKey, MediaFile, MediaManifest, MediaRole, Sha256Hex};
 use sha2::{Digest as _, Sha256};
 
 use crate::call_folder_file::{CallFolderFile, OpenRefusal};
@@ -31,21 +30,16 @@ pub(super) enum FolderMatch {
 }
 
 /// Whether the purge deletes this role's file. The finalize record stays as the folder's proof
-/// of which call it held.
+/// of which call it held, and the two manifests stay: they hold names and times only.
 pub(super) const fn is_deleted_role(role: MediaRole) -> bool {
     match role {
         MediaRole::CallVideo
         | MediaRole::MixedAudio
         | MediaRole::LocalStem
-        | MediaRole::RemoteStem => true,
-        MediaRole::FinalizeRecord => false,
+        | MediaRole::RemoteStem
+        | MediaRole::VideoFragment => true,
+        MediaRole::FinalizeRecord | MediaRole::AudioManifest | MediaRole::VideoManifest => false,
     }
-}
-
-/// Whether a manifest path is relative and made of plain names only.
-pub(super) fn is_plain_path(file: &MediaFile) -> bool {
-    let mut parts = Path::new(&file.relative_path).components().peekable();
-    parts.peek().is_some() && parts.all(|part| matches!(part, Component::Normal(_)))
 }
 
 /// One manifest file on disk.
@@ -56,7 +50,7 @@ enum OnDisk {
     Different,
 }
 
-fn sha256_hex(file: &mut CallFolderFile) -> std::io::Result<String> {
+fn sha256_hex(file: &mut CallFolderFile) -> std::io::Result<Sha256Hex> {
     let mut hasher = Sha256::new();
     let mut buffer = vec![0_u8; HASH_BUFFER_BYTES];
     loop {
@@ -66,18 +60,14 @@ fn sha256_hex(file: &mut CallFolderFile) -> std::io::Result<String> {
         }
         hasher.update(buffer.get(..read_bytes).unwrap_or_default());
     }
-    let mut hex = String::with_capacity(64);
-    for byte in hasher.finalize() {
-        write!(hex, "{byte:02x}").map_err(std::io::Error::other)?;
-    }
-    Ok(hex)
+    Ok(Sha256Hex::of_digest(&hasher.finalize().into()))
 }
 
-/// `relative_path` passed [`is_plain_path`], so its components are plain names.
+/// `relative_path` is a `MediaPath`, so its components are plain names.
 fn file_on_disk(calls_dir: &Path, folder_name: &OsStr, file: &MediaFile) -> OnDisk {
     let components: Vec<&OsStr> = std::iter::once(folder_name)
         .chain(
-            Path::new(&file.relative_path)
+            Path::new(file.relative_path.as_str())
                 .components()
                 .map(Component::as_os_str),
         )
@@ -91,7 +81,7 @@ fn file_on_disk(calls_dir: &Path, folder_name: &OsStr, file: &MediaFile) -> OnDi
         return OnDisk::Different;
     }
     match sha256_hex(&mut opened) {
-        Ok(found) if found.eq_ignore_ascii_case(&file.sha256) => OnDisk::Matches(opened),
+        Ok(found) if found == file.sha256 => OnDisk::Matches(opened),
         Ok(_) | Err(_) => OnDisk::Different,
     }
 }

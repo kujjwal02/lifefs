@@ -138,6 +138,9 @@ function localFilesOf(view: Schemas["LocalFilesView"]): CallMedia["local_files"]
       return { local_files: "on_disk" };
     case "delete_due":
       return { local_files: "delete_due", marked_at: view.marked_at };
+    // The meeting page has no "kept" view yet; the files are still due for delete.
+    case "kept":
+      return { local_files: "delete_due", marked_at: view.marked_at };
     case "deleted":
       return { local_files: "deleted", deleted_at: view.deleted_at };
   }

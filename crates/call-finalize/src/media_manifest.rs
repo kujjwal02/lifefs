@@ -2,12 +2,13 @@
 //! finalize record, each with its length and SHA-256, so the archive and the server can verify
 //! a copy without the files.
 
-use std::fmt::Write as _;
 use std::fs::File;
 use std::io::Read as _;
 use std::path::Path;
 
-use lifefs_core::call_media::{MediaFile, MediaManifest, MediaRole, VideoPresence};
+use lifefs_core::call_media::{
+    MediaFile, MediaManifest, MediaPath, MediaRole, Sha256Hex, VideoPresence,
+};
 use sha2::{Digest as _, Sha256};
 use stem_timing::Stem;
 use stem_writer::AudioManifest;
@@ -110,18 +111,10 @@ fn media_file(
         hasher.update(block.get(..read_bytes).unwrap_or_default());
         bytes += read_bytes as u64;
     }
-    let sha256 = hasher
-        .finalize()
-        .iter()
-        .fold(String::new(), |mut hex, byte| {
-            // Writing to a `String` cannot fail.
-            let _infallible = write!(hex, "{byte:02x}");
-            hex
-        });
     Ok(MediaFile {
         role,
-        relative_path: relative_path.to_owned(),
+        relative_path: MediaPath::parse(relative_path)?,
         bytes,
-        sha256,
+        sha256: Sha256Hex::of_digest(&hasher.finalize().into()),
     })
 }

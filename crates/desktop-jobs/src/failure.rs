@@ -100,7 +100,8 @@ fn finalize_outcome(error: &FinalizeError) -> RunOutcome {
         | FinalizeError::PartRead { .. }
         | FinalizeError::Record { .. }
         | FinalizeError::Unsupported
-        | FinalizeError::NoMedia => RunOutcome::ForGood(JobFailure::Local),
+        | FinalizeError::NoMedia
+        | FinalizeError::MediaPath(_) => RunOutcome::ForGood(JobFailure::Local),
     }
 }
 

@@ -95,6 +95,9 @@ pub(super) const fn kind(line: &CallAudioLine) -> &'static str {
         CallAudioLine::MediaFinalized { .. } => "media_finalized",
         CallAudioLine::Diarization { .. } => "diarization",
         CallAudioLine::MediaArchived { .. } => "media_archived",
+        CallAudioLine::MediaFinalizeFailed { .. } => "media_finalize_failed",
         CallAudioLine::MediaPurged { .. } => "media_purged",
+        CallAudioLine::MediaPurgeKept { .. } => "media_purge_kept",
+        CallAudioLine::MediaRestored { .. } => "media_restored",
     }
 }

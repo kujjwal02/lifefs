@@ -7,16 +7,14 @@ use std::path::{Path, PathBuf};
 
 use jiff::{SignedDuration, Timestamp};
 use lifefs_core::call_media::step;
-use lifefs_core::{CallKey, CallMedia, CallMediaEvent, MediaManifest};
+use lifefs_core::{CallKey, CallMedia, CallMediaEvent, CaptureEnd, MediaManifest};
 use serde::Deserialize;
 
-use super::folder_match::{
-    FolderMatch, folder_match, folders_of_key, is_deleted_role, is_plain_path,
-};
+use super::folder_match::{FolderMatch, folder_match, folders_of_key, is_deleted_role};
 use crate::call_folder_file::CallFolderFile;
 
-/// The server's `MEDIA_RETENTION_DAYS`. The desktop checks it again, so a server bug or a wrong
-/// server clock cannot delete media early.
+/// The retention the desktop checks again, so a server bug or a wrong server clock cannot delete
+/// media early. The server marks records due with the retention the desktop sends.
 const MEDIA_RETENTION: SignedDuration = SignedDuration::from_hours(90 * 24);
 
 /// Whether the server still waits for this Mac to delete the files: the `local_files` tag of
@@ -26,6 +24,8 @@ const MEDIA_RETENTION: SignedDuration = SignedDuration::from_hours(90 * 24);
 enum LocalFiles {
     OnDisk,
     DeleteDue,
+    /// Due, and an earlier pass kept the files; this pass tries again.
+    Kept,
     Deleted,
 }
 
@@ -33,7 +33,7 @@ enum LocalFiles {
 #[derive(Debug, Clone, Deserialize)]
 pub(super) struct PurgeDueRecord {
     pub(super) call_key: CallKey,
-    pub(super) media_at: Timestamp,
+    pub(super) media_at: CaptureEnd,
     pub(super) state: CallMedia,
     pub(super) manifest: MediaManifest,
     pub(super) drive_folder_id: Option<String>,
@@ -50,8 +50,6 @@ pub(super) enum Kept {
     TooRecent,
     /// The record names no Drive folder, so no archive can be checked.
     NoArchiveFolder,
-    /// A manifest path is absolute or leaves the call folder.
-    UnsafePath,
     /// Two manifest entries name the same path.
     DuplicatePath,
     /// The manifest lists no media file.
@@ -66,7 +64,6 @@ impl Kept {
             Self::NotMarked => "media_purge.not_marked",
             Self::TooRecent => "media_purge.too_recent",
             Self::NoArchiveFolder => "media_purge.no_archive_folder",
-            Self::UnsafePath => "media_purge.unsafe_path",
             Self::DuplicatePath => "media_purge.duplicate_path",
             Self::NoMedia => "media_purge.no_media",
             Self::NoMatchingFolder => "media_purge.no_matching_folder",
@@ -95,13 +92,13 @@ pub(super) enum PurgePlan {
 fn record_refusal(record: &PurgeDueRecord, now: Timestamp) -> Result<&str, Kept> {
     let marked = step(&CallMedia::Archived, &CallMediaEvent::PurgeDue);
     let is_due = match record.local_files {
-        LocalFiles::DeleteDue => true,
+        LocalFiles::DeleteDue | LocalFiles::Kept => true,
         LocalFiles::OnDisk | LocalFiles::Deleted => false,
     };
     if marked != Ok(record.state) || !is_due {
         return Err(Kept::NotMarked);
     }
-    if now.duration_since(record.media_at) < MEDIA_RETENTION {
+    if now.duration_since(record.media_at.timestamp()) < MEDIA_RETENTION {
         return Err(Kept::TooRecent);
     }
     let Some(drive_folder_id) = record
@@ -114,9 +111,6 @@ fn record_refusal(record: &PurgeDueRecord, now: Timestamp) -> Result<&str, Kept>
     let files = &record.manifest.files;
     if !files.iter().any(|file| is_deleted_role(file.role)) {
         return Err(Kept::NoMedia);
-    }
-    if !files.iter().all(is_plain_path) {
-        return Err(Kept::UnsafePath);
     }
     // A path listed twice opens one file twice; the second delete would find it gone.
     let paths: BTreeSet<&str> = files

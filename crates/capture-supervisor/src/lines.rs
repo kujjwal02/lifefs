@@ -26,10 +26,13 @@ pub(crate) fn store_line(
         CallAudioLine::CaptureStarted { at, .. }
         | CallAudioLine::CaptureEnded { at, .. }
         | CallAudioLine::TranscriptsComplete { at, .. }
-        | CallAudioLine::MediaFinalized { at, .. }
-        | CallAudioLine::Diarization { at, .. }
+        | CallAudioLine::Diarization { at, .. } => *at,
+        CallAudioLine::MediaFinalized { at, .. }
+        | CallAudioLine::MediaFinalizeFailed { at, .. }
         | CallAudioLine::MediaArchived { at, .. }
-        | CallAudioLine::MediaPurged { at, .. } => *at,
+        | CallAudioLine::MediaPurged { at, .. }
+        | CallAudioLine::MediaPurgeKept { at, .. }
+        | CallAudioLine::MediaRestored { at, .. } => at.timestamp(),
         CallAudioLine::TranscriptWindow {
             window_started_at, ..
         } => *window_started_at,

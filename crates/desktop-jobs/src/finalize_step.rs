@@ -2,7 +2,7 @@
 //! learns which files the call has. No stem is deleted here.
 
 use jiff::Timestamp;
-use lifefs_core::{CallAudioLine, CallFolderName, MediaManifest};
+use lifefs_core::{CallAudioLine, CallFolderName, CaptureEnd, MediaManifest};
 use lifefs_outbox::Outbox;
 
 use crate::error::DesktopJobError;
@@ -49,7 +49,7 @@ pub(crate) fn finalize_call(
         })?;
     let line = CallAudioLine::MediaFinalized {
         call_key: job.call_key.clone(),
-        at: capture_ended_at,
+        at: CaptureEnd::of_last_sample(capture_ended_at),
         manifest: manifest.clone(),
         call_folder: Some(CallFolderName::parse(folder_name)?),
     };

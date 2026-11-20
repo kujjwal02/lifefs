@@ -95,7 +95,7 @@ fn has_purge_record(folder: &Path, record: &PurgeDueRecord) -> bool {
     if PurgeRecord::read(folder).is_some() {
         return true;
     }
-    match PurgeRecord::new(Timestamp::now(), record.media_at).write(folder) {
+    match PurgeRecord::new(Timestamp::now(), record.media_at.timestamp()).write(folder) {
         Ok(()) => true,
         Err(error) => {
             crate::log::warn(
