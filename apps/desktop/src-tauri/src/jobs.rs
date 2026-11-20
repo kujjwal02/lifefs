@@ -1,5 +1,5 @@
 //! Keeps the desktop job host running: spawns `lifefs-jobs`, starts it again when it exits, and
-//! kills it when the app quits. The host transcribes finished calls; a crash there must not take
+//! kills it when the app quits. A host an earlier run left after a crash is ended first. The host transcribes finished calls; a crash there must not take
 //! the app down, which is why it is its own process (decision D3).
 
 use std::path::PathBuf;
@@ -13,6 +13,7 @@ use tauri::{AppHandle, Manager as _};
 
 use crate::DesktopState;
 use crate::commands::CommandError;
+use crate::job_host_pid;
 use crate::sibling_binary::{self, SiblingBinary};
 
 const EXIT_CHECK_EVERY: Duration = Duration::from_secs(1);
@@ -112,6 +113,7 @@ struct Held {
 
 struct HostArguments {
     binary: PathBuf,
+    pid_file: PathBuf,
     queue: PathBuf,
     outbox: PathBuf,
     models: PathBuf,
@@ -137,6 +139,7 @@ pub fn start(app: &AppHandle) {
     let spawned = std::thread::Builder::new()
         .name("job-host-keeper".to_owned())
         .spawn(move || {
+            job_host_pid::end_left_over(&arguments.pid_file, &arguments.binary);
             let process = keeper.state::<JobHostProcess>();
             while process.advance(&arguments) {
                 std::thread::sleep(EXIT_CHECK_EVERY);
@@ -163,6 +166,7 @@ fn host_arguments(app: &AppHandle) -> Option<HostArguments> {
     let dirs = state.dirs();
     Some(HostArguments {
         binary,
+        pid_file: job_host_pid::pid_file(&dirs.desktop_jobs()),
         queue: dirs.desktop_jobs(),
         outbox: dirs.outbox(),
         models: dirs.speech_models(),
@@ -182,6 +186,7 @@ impl JobHostProcess {
             JobHost::Closed => return false,
             JobHost::Due { .. } => {
                 if let Ok(child) = spawn(arguments) {
+                    job_host_pid::record(&arguments.pid_file, child.id());
                     held.child = Some(child);
                     Some(JobHostEvent::Spawned { at: now })
                 } else {
@@ -238,7 +243,9 @@ fn spawn(arguments: &HostArguments) -> std::io::Result<Child> {
         .arg(&arguments.logs)
         .arg("--debug-dir")
         .arg(&arguments.crash_dumps)
-        .stdin(Stdio::null())
+        // The pipe closes when this process dies, crash included, so the host can see its
+        // parent is gone.
+        .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
