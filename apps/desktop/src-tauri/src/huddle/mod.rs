@@ -11,26 +11,25 @@ mod reader_view;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use jiff::Timestamp;
 use lifefs_core::SourceKind;
 use lifefs_huddle_captions::{
-    Capture, HuddleId, HuddleWindow, Notice, ReaderState, WatchPaths, WatchSettings,
+    ChannelKeys, HuddleId, HuddleWindow, Notice, ReaderState, SourceCapture, WatchPaths,
+    WatchSettings,
 };
 use lifefs_outbox::Outbox;
 use tauri::{AppHandle, Manager as _};
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{Notify, mpsc, watch};
 
 use crate::DesktopState;
 use crate::capture::CaptureWish;
 use crate::commands::outbox::HuddleKey;
-use crate::server::ServerClient;
 use crate::source_switches::SourceSwitches;
-use cursor::HuddleCursor;
+use cursor::{CursorEvent, HuddleCursor};
 use reader_view::{ReaderEvent, ReaderView};
 
 /// The example's wait before it says no huddle is open, kept for the same live check.
 const NO_WINDOW_AFTER: Duration = Duration::from_secs(5);
-const CURSOR_LOAD_TRIES: u32 = 3;
-const CURSOR_LOAD_PAUSE: Duration = Duration::from_secs(2);
 
 /// What reaches the notice task, in the reader's order.
 enum ReaderMessage {
@@ -58,18 +57,28 @@ pub enum HuddleWindowSeen {
 pub struct HuddleControl {
     view: Mutex<ReaderView>,
     window: Mutex<HuddleWindowSeen>,
+    /// The newest cursor, with the tray's Stop in it. The server stores it.
+    cursor: watch::Sender<HuddleCursor>,
+    /// Wakes the start task to load an unreadable channel secret again.
+    key_retry: Notify,
     switches: Arc<SourceSwitches>,
     messages: mpsc::UnboundedSender<ReaderMessage>,
 }
 
 impl HuddleControl {
     /// The tray's Stop on a huddle call: the reader keeps reading but sends nothing more.
+    /// The cursor steps here, not on the notice task, so no line seen after the Stop's time
+    /// passes the outbox gate while the step waits in a queue.
     pub fn stop(&self, session_id: String) {
-        self.messages
-            .send(ReaderMessage::View(ReaderEvent::StopRequested {
-                session_id,
-            }))
-            .ok();
+        let event = CursorEvent::StopRequested {
+            session_id,
+            at: Timestamp::now(),
+        };
+        self.cursor
+            .send_modify(|cursor| *cursor = cursor.clone().step(event));
+        if !matches!(*self.cursor.borrow(), HuddleCursor::Stopped { .. }) {
+            tracing::info!("the tray stopped a huddle the reader no longer follows");
+        }
     }
 
     /// The window the watcher last confirmed as a huddle's. The capture driver checks that the
@@ -81,15 +90,18 @@ impl HuddleControl {
             .clone()
     }
 
-    /// Whether capture is off because the channel secret file cannot be used.
+    /// Whether capture is off because the channel secret file cannot be used. The tray polls
+    /// this, so each poll also tries the file again: a fixed file needs no restart.
     pub fn key_status(&self) -> HuddleKey {
         match &*self.view.lock().unwrap_or_else(PoisonError::into_inner) {
-            ReaderView::KeyUnreadable { path } => HuddleKey::Unreadable { path: path.clone() },
+            ReaderView::KeyUnreadable { path } => {
+                self.key_retry.notify_one();
+                HuddleKey::Unreadable { path: path.clone() }
+            }
             ReaderView::Starting
             | ReaderView::PermissionMissing
             | ReaderView::NoHuddle
-            | ReaderView::Recording { .. }
-            | ReaderView::Stopped { .. } => HuddleKey::Usable,
+            | ReaderView::Recording { .. } => HuddleKey::Usable,
         }
     }
 
@@ -97,15 +109,16 @@ impl HuddleControl {
     pub fn capture_wish(&self) -> Option<(HuddleId, CaptureWish)> {
         match &*self.view.lock().unwrap_or_else(PoisonError::into_inner) {
             ReaderView::Recording { huddle_id } => {
-                let wish = if self.switches.is_paused(SourceKind::SlackHuddle) {
+                // The tray's Stop or a pause: the huddle goes on, and nothing more is recorded.
+                let wish = if self.cursor.borrow().is_huddle_stopped(huddle_id)
+                    || self.switches.is_paused(SourceKind::SlackHuddle)
+                {
                     CaptureWish::Hold
                 } else {
                     CaptureWish::Record
                 };
                 Some((huddle_id.clone(), wish))
             }
-            // The tray's Stop: the huddle goes on, and nothing more of it is recorded.
-            ReaderView::Stopped { huddle_id } => Some((huddle_id.clone(), CaptureWish::Hold)),
             ReaderView::Starting
             | ReaderView::PermissionMissing
             | ReaderView::KeyUnreadable { .. }
@@ -114,19 +127,16 @@ impl HuddleControl {
     }
 
     fn settings(&self) -> WatchSettings {
-        let view = self.view.lock().unwrap_or_else(PoisonError::into_inner);
-        let capture = if view.is_recording_stopped() {
-            Capture::Stopped
-        } else if self.switches.is_paused(SourceKind::SlackHuddle) {
-            Capture::Paused
+        let source = if self.switches.is_paused(SourceKind::SlackHuddle) {
+            SourceCapture::Paused
         } else {
-            Capture::Recording
+            SourceCapture::Recording
         };
         WatchSettings {
             read_captions: true,
-            // A pause or a Stop touches nothing in Slack, so the reader presses no tab then.
-            auto_start_captions: capture == Capture::Recording,
-            capture,
+            auto_start_captions: true,
+            source,
+            stopped: self.cursor.borrow().stopped_huddle(),
         }
     }
 
@@ -163,6 +173,8 @@ pub fn start(
     let control = Arc::new(HuddleControl {
         view: Mutex::new(ReaderView::Starting),
         window: Mutex::new(HuddleWindowSeen::Unseen),
+        cursor: watch::Sender::new(HuddleCursor::Closed),
+        key_retry: Notify::new(),
         switches,
         messages,
     });
@@ -171,69 +183,60 @@ pub fn start(
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let server = || app.state::<DesktopState>().server();
-        let loaded = load_cursor(&server()).await;
+        let loaded = cursor::load_with_retries(&server()).await;
         control.switches.refresh(&server()).await;
-        let (cursors, newest) = watch::channel(loaded.clone());
+        // Set before the store task subscribes, so the loaded cursor is not stored again.
+        control.cursor.send_replace(loaded.clone());
+        let newest = control.cursor.subscribe();
         let data_dir = app.state::<DesktopState>().dirs().data_dir().to_path_buf();
-        let channel_keys = match channel_secret::load_or_create(&data_dir) {
-            Ok(keys) => keys,
-            Err(error) => {
-                tracing::error!(exception.message = %error, "no huddle channel secret");
-                crate::log::error(
-                    "huddle.channel_secret_unavailable",
-                    "the huddle reader does not start without its channel secret",
-                );
-                // The tray shows this, so the user knows capture is off and what to fix.
-                control.apply(ReaderEvent::KeyUnreadable {
-                    path: channel_secret::secret_path(&data_dir).display().to_string(),
-                });
-                return;
-            }
-        };
         let paths = WatchPaths {
             layout_override_dir: data_dir.join("huddle-layouts"),
-            channel_keys,
+            channel_keys: load_channel_keys(&control, &data_dir).await,
         };
         if !spawn_reader(&control, paths, loaded.resume(), outbox) {
             return;
         }
-        let notices = follow_notices(Arc::clone(&control), received, cursors);
+        let notices = follow_notices(Arc::clone(&control), received);
         let cursor_writes = cursor::store_newest(server, newest);
         tokio::join!(notices, cursor_writes);
     });
     held
 }
 
-/// Restart evidence (E6): whether the reader resumes a huddle, and from which seq.
-fn log_cursor_read(stored: &HuddleCursor) {
-    let last_seq = match stored {
-        HuddleCursor::Open { reader } => Some(reader.last_seq),
-        HuddleCursor::Closed => None,
-    };
-    tracing::info!(
-        huddle.is_resumed = last_seq.is_some(),
-        huddle.last_seq = last_seq,
-        "read the huddle cursor from the server"
-    );
+/// Loads the channel secret, and while it cannot, waits for the tray's next status poll to try
+/// again. The tray shows the unreadable file, so the user knows capture is off and what to fix.
+async fn load_channel_keys(control: &HuddleControl, data_dir: &std::path::Path) -> ChannelKeys {
+    let mut failures: u32 = 0;
+    loop {
+        match channel_secret::load_or_create(data_dir) {
+            Ok(keys) => {
+                if failures > 0 {
+                    control.apply(ReaderEvent::KeyLoaded);
+                }
+                return keys;
+            }
+            // The first failure is the fault; the retries on each tray poll only repeat it.
+            Err(error) if failures == 0 => note_key_unreadable(control, data_dir, &error),
+            Err(_) => {}
+        }
+        failures = failures.saturating_add(1);
+        control.key_retry.notified().await;
+    }
 }
 
-async fn load_cursor(server: &ServerClient) -> HuddleCursor {
-    for _ in 0..CURSOR_LOAD_TRIES {
-        match cursor::load(server).await {
-            Ok(stored) => {
-                log_cursor_read(&stored);
-                return stored;
-            }
-            Err(error) => crate::log::warn(error.kind(), "could not load the huddle cursor"),
-        }
-        tokio::time::sleep(CURSOR_LOAD_PAUSE).await;
-    }
-    // A huddle open before the restart then gets a new id; its call ends on the idle sweep.
-    crate::log::warn(
-        "huddle.cursor_missing",
-        "the huddle reader starts without its stored cursor",
+fn note_key_unreadable(
+    control: &HuddleControl,
+    data_dir: &std::path::Path,
+    error: &channel_secret::ChannelSecretError,
+) {
+    tracing::error!(
+        error.kind = "huddle.channel_secret_unavailable",
+        exception.message = %error,
+        "the huddle reader does not start without its channel secret"
     );
-    HuddleCursor::Closed
+    control.apply(ReaderEvent::KeyUnreadable {
+        path: channel_secret::secret_path(data_dir).display().to_string(),
+    });
 }
 
 fn spawn_reader(
@@ -251,6 +254,7 @@ fn spawn_reader(
         lines::OutboxLines {
             outbox,
             switches: Arc::clone(&control.switches),
+            cursor: control.cursor.subscribe(),
         },
         move |notice| {
             // The receiver closes only when the app quits.
@@ -318,24 +322,26 @@ fn reader_message(notice: Notice) -> Option<ReaderMessage> {
     Some(ReaderMessage::View(event))
 }
 
-/// Applies events to the view and turns reader moves into cursors. An ended huddle's cursor is
-/// `Closed`, and a late move of that huddle (its last lines drained after the end) keeps it so.
+/// Applies events to the view and the cursor. An ended huddle's cursor is `Closed`, and a late
+/// move of that huddle (its last lines drained after the end) keeps it so.
 async fn follow_notices(
     control: Arc<HuddleControl>,
     mut received: mpsc::UnboundedReceiver<ReaderMessage>,
-    cursors: watch::Sender<HuddleCursor>,
 ) {
+    let step_cursor = |event: CursorEvent| {
+        control
+            .cursor
+            .send_modify(|cursor| *cursor = cursor.clone().step(event));
+    };
     let mut ended: Vec<HuddleId> = Vec::new();
     while let Some(message) = received.recv().await {
         match message {
             ReaderMessage::CursorMoved(state) if ended.contains(&state.huddle_id) => {}
-            ReaderMessage::CursorMoved(state) => {
-                cursors.send_replace(HuddleCursor::Open { reader: *state });
-            }
+            ReaderMessage::CursorMoved(state) => step_cursor(CursorEvent::Moved(*state)),
             ReaderMessage::View(event) => {
                 if let ReaderEvent::HuddleEnded { huddle_id } = &event {
                     ended.push(huddle_id.clone());
-                    cursors.send_replace(HuddleCursor::Closed);
+                    step_cursor(CursorEvent::Ended);
                 }
                 control.apply(event);
             }

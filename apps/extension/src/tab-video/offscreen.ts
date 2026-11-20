@@ -10,7 +10,12 @@ chrome.runtime.onMessage.addListener((raw: unknown, sender, reply: (answer: unkn
   const message = parsed.data;
   switch (message.type) {
     case "start":
-      start(message.stream_id, message.session_id, message.capture_id).then(
+      start({
+        streamId: message.stream_id,
+        sessionId: message.session_id,
+        meetingCode: message.meeting_code,
+        captureId: message.capture_id,
+      }).then(
         () => {
           reply({ kind: "started" } satisfies StartReply);
         },

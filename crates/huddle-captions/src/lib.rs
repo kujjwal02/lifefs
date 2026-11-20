@@ -33,16 +33,56 @@ pub use state::{BadChannelSecret, CHANNEL_SECRET_LEN, ChannelKeys, HuddleId, Rea
 #[derive(Debug, Clone)]
 pub struct WatchSettings {
     pub read_captions: bool,
-    /// Press Slack's Captions tab when captions are on but the caption panel is hidden.
+    /// Press Slack's Captions tab when captions are on but the caption panel is hidden. The
+    /// reader presses it only for a huddle it records: a pause or a Stop touches nothing in Slack.
     pub auto_start_captions: bool,
-    pub capture: Capture,
+    /// Whether the `slack-huddle` source records or is paused.
+    pub source: SourceCapture,
+    /// The huddle the user stopped, which may not be the one open now.
+    pub stopped: StoppedHuddle,
+}
+
+impl WatchSettings {
+    /// What the reader does with this huddle's content. A Stop outranks a pause, since it sends
+    /// its own line when it ends.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn capture_of(&self, huddle_id: &HuddleId) -> Capture {
+        let is_stopped = match &self.stopped {
+            StoppedHuddle::Stopped { huddle_id: stopped } => stopped == huddle_id,
+            StoppedHuddle::NoStop => false,
+        };
+        match (is_stopped, self.source) {
+            (true, SourceCapture::Recording | SourceCapture::Paused) => Capture::Stopped,
+            (false, SourceCapture::Paused) => Capture::Paused,
+            (false, SourceCapture::Recording) => Capture::Recording,
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn presses_captions_of(&self, huddle_id: &HuddleId) -> bool {
+        self.auto_start_captions && self.capture_of(huddle_id) == Capture::Recording
+    }
+}
+
+/// Whether the user paused the `slack-huddle` source.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SourceCapture {
+    Recording,
+    Paused,
+}
+
+/// The huddle a tray Stop holds, if any. It lasts until that huddle ends.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StoppedHuddle {
+    NoStop,
+    Stopped { huddle_id: HuddleId },
 }
 
 /// Whether the reader sends the huddle's content. Stopped and paused rows are read but not sent,
 /// so a resume does not send what was said meanwhile. Lines with no content (start, end,
 /// heartbeat, health) are sent in every state, so the server keeps the call open (decision 54).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Capture {
+pub(crate) enum Capture {
     Recording,
     /// The user stopped recording this huddle. The change is sent as a `recording_stopped` or
     /// `recording_resumed` line.

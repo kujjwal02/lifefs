@@ -11,8 +11,10 @@ use crate::video::{VideoFragmentFrame, VideoStateFrame};
 /// host relies on a tab to send. Version 3: the host reads liveness during a pause from the
 /// tab's heartbeat, which an extension on version 2 does not send while paused. Version 4: the
 /// host stores a paused `call_started` with no title, and the tab sends the title as `titled`
-/// when capture records; a version 3 tab would leave the call untitled.
-pub const PROTOCOL_VERSION: u32 = 4;
+/// when capture records; a version 3 tab would leave the call untitled. Version 5 (decision 69):
+/// the `video_fragment` and `video_state` frames, and `rejected` names its reason from the
+/// closed set `RejectionReason` instead of free text.
+pub const PROTOCOL_VERSION: u32 = 5;
 
 /// A frame from the extension.
 #[derive(Deserialize, TS)]
@@ -104,12 +106,12 @@ pub enum HostMessage {
         #[ts(type = "number")]
         seq: u64,
     },
-    /// The event can never be stored, so the extension drops it instead of resending it.
+    /// The host did not store the event, so the extension drops it instead of resending it.
     Rejected {
         session_id: String,
         #[ts(type = "number")]
         seq: u64,
-        reason: String,
+        reason: RejectionReason,
     },
     Appearance {
         appearance: Appearance,
@@ -133,6 +135,21 @@ pub enum HostMessage {
         #[ts(type = "number")]
         request_id: i64,
     },
+}
+
+/// Why the host refused an event. The worker acts on it: a `paused` refusal of a title asks
+/// for a resend once Meet records again, and only `invalid` is a fault.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum RejectionReason {
+    /// Content captured while the user had Meet paused.
+    Paused,
+    /// Content captured after the user stopped the session in the desktop app.
+    Stopped,
+    /// An event that can never become an observation: its frame does not decode, or its session
+    /// id cannot name one.
+    Invalid,
 }
 
 /// The Meet switch in the desktop. `paused` stops the content of every Meet session while the

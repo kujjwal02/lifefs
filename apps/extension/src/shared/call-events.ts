@@ -133,6 +133,17 @@ export function chatLine(reading: ChatReading): ChatLine {
   };
 }
 
+/** A participant as the page reader reads it. */
+interface ParticipantReading {
+  readonly deviceId: string;
+  readonly name: string;
+  readonly isSelf: boolean;
+}
+
+export function rosterParticipants(readings: readonly ParticipantReading[]): RosterParticipant[] {
+  return readings.map((p) => ({ device_id: p.deviceId, name: p.name, is_self: p.isSelf }));
+}
+
 export function roster(atMs: number, participants: readonly RosterParticipant[]): Roster {
   return { kind: "roster", at: iso(atMs), participants: [...participants] };
 }

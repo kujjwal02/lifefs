@@ -12,9 +12,12 @@ type Controls = { readonly kind: "shown" } | { readonly kind: "vanished"; readon
 /**
  * Whether the person asked to leave, as an order of clicks: a click on Leave sets it, and clicks
  * inside the "End call for everyone" dialog keep it (its buttons carry no leave icon). Any other
- * click means the person is still in the call, and clears it.
+ * click means the person is still in the call, and clears it. `confirming` is a press whose
+ * dialog showed. After "Just leave" the dialog closes a moment before the controls go, so one
+ * check with the dialog gone gives `dialog_closed`, still a leave. A second check with the controls
+ * still shown means a Cancel or Escape, and clears it.
  */
-type LeaveIntent = "none" | "pressed";
+type LeaveIntent = "none" | "pressed" | "confirming" | "dialog_closed";
 
 /** Whether Meet said it removed this person. */
 type Removal = "none" | "removed";
@@ -29,7 +32,7 @@ export interface CallExit {
 }
 
 export type ExitFact =
-  | { readonly kind: "controls_seen" }
+  | { readonly kind: "controls_seen"; readonly isDialogShown: boolean }
   | { readonly kind: "controls_missing"; readonly nowMs: number }
   | { readonly kind: "click"; readonly target: ClickTarget }
   | { readonly kind: "self_removed" }
@@ -42,8 +45,11 @@ export type ExitDecision =
       readonly reason: "left" | "kicked" | "page_unload";
       readonly atMs: number;
     }
-  /** The page unloads with no end decided: the worker learns it so a close reads as a close. */
-  | { readonly kind: "unloading" };
+  /**
+   * The page unloads with no end decided: the worker learns it so a close reads as a close.
+   * `callSeenAtMs` is when the page last showed the call.
+   */
+  | { readonly kind: "unloading"; readonly callSeenAtMs: number };
 
 export const inCall: CallExit = { controls: { kind: "shown" }, leave: "none", removal: "none" };
 
@@ -54,6 +60,8 @@ function endOfVanish(exit: CallExit, atMs: number, nowMs: number): ExitDecision 
   if (exit.removal === "removed") return { kind: "end", reason: "kicked", atMs };
   switch (exit.leave) {
     case "pressed":
+    case "confirming":
+    case "dialog_closed":
       return { kind: "end", reason: "left", atMs };
     case "none":
       // A drop. After the window the worker gives a reloaded page, it is not coming back.
@@ -72,13 +80,29 @@ function leaveAfterClick(leave: LeaveIntent, target: ClickTarget): LeaveIntent {
   }
 }
 
+// The controls still show, so a dialog that closed after a Leave press was not a leave.
+function leaveWhileShown(leave: LeaveIntent, isDialogShown: boolean): LeaveIntent {
+  switch (leave) {
+    case "none":
+      return "none";
+    case "pressed":
+      return isDialogShown ? "confirming" : "pressed";
+    case "confirming":
+      return isDialogShown ? "confirming" : "dialog_closed";
+    case "dialog_closed":
+      return isDialogShown ? "confirming" : "none";
+  }
+}
+
 export function stepExit(
   exit: CallExit,
   fact: ExitFact,
 ): { readonly exit: CallExit; readonly decision: ExitDecision } {
   switch (fact.kind) {
-    case "controls_seen":
-      return { exit: { ...exit, controls: { kind: "shown" } }, decision: stay };
+    case "controls_seen": {
+      const leave = leaveWhileShown(exit.leave, fact.isDialogShown);
+      return { exit: { ...exit, controls: { kind: "shown" }, leave }, decision: stay };
+    }
     case "controls_missing": {
       const atMs = exit.controls.kind === "vanished" ? exit.controls.atMs : fact.nowMs;
       const next: CallExit = { ...exit, controls: { kind: "vanished", atMs } };
@@ -96,13 +120,21 @@ export function stepExit(
       return { exit: next, decision };
     }
     case "unloading":
-      // A Leave press whose vanish no tick saw yet is still a leave.
+      return { exit, decision: decideUnloading(exit, fact.nowMs) };
+  }
+}
+
+// A Leave press whose vanish no tick saw yet is still a leave.
+function decideUnloading(exit: CallExit, nowMs: number): ExitDecision {
+  switch (exit.leave) {
+    case "pressed":
+    case "confirming":
+    case "dialog_closed":
+      return { kind: "end", reason: "left", atMs: nowMs };
+    case "none":
       return {
-        exit,
-        decision:
-          exit.leave === "pressed"
-            ? { kind: "end", reason: "left", atMs: fact.nowMs }
-            : { kind: "unloading" },
+        kind: "unloading",
+        callSeenAtMs: exit.controls.kind === "vanished" ? exit.controls.atMs : nowMs,
       };
   }
 }

@@ -11,7 +11,9 @@ use lifefs_outbox::{Outbox, OutboxError, StopRequest};
 use crate::event::decode_event;
 use crate::frames::{FrameFlow, read_frame, write_frame};
 use crate::gate::{Admission, Refusal, admit};
-use crate::message::{CallStatusState, ExtensionMessage, HostMessage, PROTOCOL_VERSION};
+use crate::message::{
+    CallStatusState, ExtensionMessage, HostMessage, PROTOCOL_VERSION, RejectionReason,
+};
 use crate::settings::read_appearance;
 use crate::switch_notice::SwitchNotice;
 use crate::video::TabVideos;
@@ -327,34 +329,44 @@ fn take_event(
     let decoded = match decode_event(&session_id, seq, event, Timestamp::now()) {
         Ok(decoded) => decoded,
         Err(error) => {
+            // The reason is a static description of the id's shape, never the id itself.
+            tracing::warn!(
+                error.kind = "native_host.event_invalid",
+                exception.message = %error,
+                "refused a Meet event whose session id cannot name an observation"
+            );
             return Ok(HostMessage::Rejected {
                 session_id,
                 seq,
-                reason: error.to_string(),
+                reason: RejectionReason::Invalid,
             });
         }
     };
     port.hold(&session_id);
+    let call_started_at = decoded.call_started_at();
     let reason = match admit(outbox, &session_id, decoded)? {
         Admission::Store(upload) => {
             outbox.enqueue(upload)?;
+            if let Some(at) = call_started_at {
+                port.tab_videos.note_call_started(&session_id, at);
+            }
             return Ok(HostMessage::Ack { session_id, seq });
         }
-        Admission::Refused(Refusal::Stopped) => "stopped",
+        Admission::Refused(Refusal::Stopped) => RejectionReason::Stopped,
         Admission::Refused(Refusal::PausedContent) => {
             // A tab that sends content while paused has not applied the pause, whatever it
             // confirmed before (a popup Resume, a reload, a relay it never heard). Forgetting its
             // notice makes the next relay tell it the current state again; the worker resends
             // `titled` on that edge.
             port.switch_notices.remove(&session_id);
-            "paused"
+            RejectionReason::Paused
         }
-        Admission::Refused(Refusal::PausedUnread) => "paused",
+        Admission::Refused(Refusal::PausedUnread) => RejectionReason::Paused,
     };
     Ok(HostMessage::Rejected {
         session_id,
         seq,
-        reason: reason.to_owned(),
+        reason,
     })
 }
 
@@ -373,6 +385,6 @@ fn undecodable(frame: &[u8], kind: &str) -> Option<HostMessage> {
     Some(HostMessage::Rejected {
         session_id: fields.get("session_id")?.as_str()?.to_owned(),
         seq: fields.get("seq")?.as_u64()?,
-        reason: "the event frame does not match the native messaging protocol".to_owned(),
+        reason: RejectionReason::Invalid,
     })
 }
