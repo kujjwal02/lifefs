@@ -17,7 +17,6 @@ jiff = { workspace = true }
 lifefs-agents = { path = "../agents" }
 lifefs-backup = { path = "../backup" }
 lifefs-core = { path = "../core" }
-lifefs-media-archive = { path = "../media-archive" }
 lifefs-meetings = { path = "../pipelines/meetings" }
 lifefs-projector = { path = "../projector" }
 lifefs-settings = { path = "../settings" }

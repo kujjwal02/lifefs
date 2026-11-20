@@ -3549,7 +3549,6 @@ dependencies = [
  "lifefs-agents",
  "lifefs-backup",
  "lifefs-core",
- "lifefs-media-archive",
  "lifefs-meetings",
  "lifefs-projector",
  "lifefs-settings",

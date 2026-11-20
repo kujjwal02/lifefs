@@ -11,9 +11,6 @@ use serde::Deserialize;
 
 use crate::error::DriveError;
 
-/// The app sees only the files it created. The Drive sign-in must ask for this scope.
-pub const DRIVE_FILE_SCOPE: &str = "https://www.googleapis.com/auth/drive.file";
-
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 /// A read that waits longer than this for the next byte fails, so a stalled transfer ends.
 const READ_TIMEOUT: Duration = Duration::from_secs(60);

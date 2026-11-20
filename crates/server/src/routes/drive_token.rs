@@ -12,7 +12,6 @@ use axum::http::header::CACHE_CONTROL;
 use axum::response::{IntoResponse as _, Response};
 use governor::{DefaultDirectRateLimiter, Quota};
 use lifefs_core::AuthProblem;
-use lifefs_media_archive::DRIVE_FILE_SCOPE;
 use lifefs_settings::{SecretSlot, SecretValue, Settings};
 use lifefs_source_google_calendar::OAuthClient;
 use lifefs_source_sdk::SourceError;
@@ -22,10 +21,14 @@ use utoipa::ToSchema;
 use crate::api_error::{ApiError, ErrorCode};
 use crate::app::AppState;
 
+/// The token sees only the files the app created. The server narrows each token to this scope,
+/// so the archive step needs no other sign-in.
+const DRIVE_FILE_SCOPE: &str = "https://www.googleapis.com/auth/drive.file";
+
 /// Token requests per minute, all callers together. An archive run asks once per call, and a
 /// token lasts an hour, so this is far above real use. It stops a leaked device token from
 /// turning the route into a loop against Google's token endpoint.
-const TOKENS_PER_MINUTE: NonZeroU32 = NonZeroU32::new(6).expect("6 is not zero");
+const TOKENS_PER_MINUTE: NonZeroU32 = NonZeroU32::MIN.saturating_add(5);
 
 /// The shared rate limit of the route.
 pub struct DriveTokenLimit(DefaultDirectRateLimiter);
