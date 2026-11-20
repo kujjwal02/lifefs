@@ -61,7 +61,6 @@ impl DesktopJobQueue {
         connection.busy_timeout(BUSY_TIMEOUT)?;
         connection.pragma_update(None, "journal_mode", "WAL")?;
         connection.execute_batch(SCHEMA)?;
-        connection.execute_batch(crate::receipt_store::RECEIPT_SCHEMA)?;
         Ok(Self {
             connection: Mutex::new(connection),
         })
@@ -352,7 +351,7 @@ pub(crate) fn parse_state(job_id: i64, text: &str) -> Result<DesktopJob, Desktop
     serde_json::from_str(text).map_err(|source| DesktopJobError::UnreadableState { job_id, source })
 }
 
-fn state_json(state: &DesktopJob) -> Result<String, DesktopJobError> {
+pub(crate) fn state_json(state: &DesktopJob) -> Result<String, DesktopJobError> {
     serde_json::to_string(state).map_err(DesktopJobError::LineJson)
 }
 

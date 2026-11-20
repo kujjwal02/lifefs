@@ -157,6 +157,8 @@ export type CallRoute =
 "on_mac_only" | 
 /**  Deepgram hears every stretch of speech. Silence is not sent. */
 "deepgram" | 
+/**  No speech model is installed; every call waits for it. */
+"needs_speech_model" | 
 /**  No installed model covers the language and Deepgram does not take it. */
 "needs_multilingual_model";
 

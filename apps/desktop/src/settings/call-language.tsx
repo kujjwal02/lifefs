@@ -66,6 +66,8 @@ function routeText(route: CallRoute): string {
       return "Heard on this Mac only. Deepgram does not take this language.";
     case "deepgram":
       return "Speech goes to Deepgram through your server. Silence is not sent.";
+    case "needs_speech_model":
+      return "Install the speech model above. Calls wait until it is on this Mac.";
     case "needs_multilingual_model":
       return "Install the speech model above to transcribe this language.";
   }

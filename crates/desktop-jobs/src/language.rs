@@ -5,7 +5,7 @@
 use std::path::Path;
 
 use lifefs_settings::{CallLanguage, DesktopSettings};
-use lifefs_stt_local::{ModelCatalogue, ModelId, ModelInstall, Parakeet, installed_model};
+use lifefs_stt_local::{ModelCatalogue, Parakeet, parakeet_to_load};
 use serde::{Deserialize, Serialize};
 
 use crate::error::DesktopJobError;
@@ -109,27 +109,30 @@ const fn route_of(language: CallLanguage, is_covered_on_mac: bool) -> Option<Spe
     }
 }
 
-/// The route the next call in `language` takes with the models installed in `models_dir` now,
-/// for the Settings pane. The host loads the same model `Parakeet::load` picks: the wide one
-/// when both are installed. `None` when the call cannot be heard until a model is installed.
+/// Where the next call in a language is heard, for the Settings pane.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NextCallRoute {
+    Route(SpeechRoute),
+    /// No Parakeet model is installed, so the host cannot hear any call: it needs the VAD
+    /// even for a Deepgram route.
+    NeedsSpeechModel,
+    /// The installed model does not cover the language and Deepgram does not take it.
+    NeedsMultilingualModel,
+}
+
+/// The route the next call in `language` takes with the models in `models_dir`, by the rule
+/// `pinned_speech` pins: the model `Parakeet::load` picks, then `route_of`. A host that loaded
+/// its model before an install keeps that model until the app starts again.
 #[must_use]
-pub fn next_call_route(language: CallLanguage, models_dir: &Path) -> Option<SpeechRoute> {
-    let loaded = [ModelId::ParakeetTdtV3, ModelId::ParakeetTdt110mEn]
-        .into_iter()
-        .find(|id| match installed_model(models_dir, *id) {
-            ModelInstall::Installed => true,
-            ModelInstall::NotInstalled
-            | ModelInstall::Downloading { .. }
-            | ModelInstall::Verifying
-            | ModelInstall::Failed { .. }
-            | ModelInstall::Cancelled => false,
-        });
-    let is_covered_on_mac = loaded.is_some_and(|id| {
-        ModelCatalogue::pinned().is_ok_and(|catalogue| {
-            catalogue
-                .model(id)
-                .is_some_and(|model| model.languages.iter().any(|code| code == language.code()))
-        })
+pub fn next_call_route(language: CallLanguage, models_dir: &Path) -> NextCallRoute {
+    let Ok(Some(model)) = parakeet_to_load(models_dir) else {
+        return NextCallRoute::NeedsSpeechModel;
+    };
+    let is_covered_on_mac = ModelCatalogue::pinned().is_ok_and(|catalogue| {
+        catalogue
+            .model(model)
+            .is_some_and(|entry| entry.languages.iter().any(|code| code == language.code()))
     });
     route_of(language, is_covered_on_mac)
+        .map_or(NextCallRoute::NeedsMultilingualModel, NextCallRoute::Route)
 }

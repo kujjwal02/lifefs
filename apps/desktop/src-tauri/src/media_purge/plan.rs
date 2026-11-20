@@ -48,7 +48,8 @@ pub(super) enum Kept {
     NotMarked,
     /// The call ended less than 90 days ago by this Mac's clock.
     TooRecent,
-    NoVerifiedArchive,
+    /// The record names no Drive folder, so no archive can be checked.
+    NoArchiveFolder,
     /// A manifest path is absolute or leaves the call folder.
     UnsafePath,
     /// Two manifest entries name the same path.
@@ -64,7 +65,7 @@ impl Kept {
         match self {
             Self::NotMarked => "media_purge.not_marked",
             Self::TooRecent => "media_purge.too_recent",
-            Self::NoVerifiedArchive => "media_purge.no_verified_archive",
+            Self::NoArchiveFolder => "media_purge.no_archive_folder",
             Self::UnsafePath => "media_purge.unsafe_path",
             Self::DuplicatePath => "media_purge.duplicate_path",
             Self::NoMedia => "media_purge.no_media",
@@ -79,6 +80,8 @@ pub(super) enum PurgePlan {
     Delete {
         folder: PathBuf,
         media: Vec<CallFolderFile>,
+        /// The record's Drive folder, which the archive check compares with the receipt.
+        drive_folder_id: String,
     },
     /// The media files are gone; the job records and the `media_purged` line are left.
     ReportOnly {
@@ -88,31 +91,32 @@ pub(super) enum PurgePlan {
 }
 
 /// The record-only checks: the server's mark, the 90 days, the archive, and the manifest paths.
-fn record_refusal(record: &PurgeDueRecord, now: Timestamp) -> Option<Kept> {
+/// Gives the record's Drive folder id when every check passes.
+fn record_refusal(record: &PurgeDueRecord, now: Timestamp) -> Result<&str, Kept> {
     let marked = step(&CallMedia::Archived, &CallMediaEvent::PurgeDue);
     let is_due = match record.local_files {
         LocalFiles::DeleteDue => true,
         LocalFiles::OnDisk | LocalFiles::Deleted => false,
     };
     if marked != Ok(record.state) || !is_due {
-        return Some(Kept::NotMarked);
+        return Err(Kept::NotMarked);
     }
     if now.duration_since(record.media_at) < MEDIA_RETENTION {
-        return Some(Kept::TooRecent);
+        return Err(Kept::TooRecent);
     }
-    let has_archive = record
+    let Some(drive_folder_id) = record
         .drive_folder_id
         .as_deref()
-        .is_some_and(|folder_id| !folder_id.is_empty());
-    if !has_archive {
-        return Some(Kept::NoVerifiedArchive);
-    }
+        .filter(|folder_id| !folder_id.is_empty())
+    else {
+        return Err(Kept::NoArchiveFolder);
+    };
     let files = &record.manifest.files;
     if !files.iter().any(|file| is_deleted_role(file.role)) {
-        return Some(Kept::NoMedia);
+        return Err(Kept::NoMedia);
     }
     if !files.iter().all(is_plain_path) {
-        return Some(Kept::UnsafePath);
+        return Err(Kept::UnsafePath);
     }
     // A path listed twice opens one file twice; the second delete would find it gone.
     let paths: BTreeSet<&str> = files
@@ -120,15 +124,16 @@ fn record_refusal(record: &PurgeDueRecord, now: Timestamp) -> Option<Kept> {
         .map(|file| file.relative_path.as_str())
         .collect();
     if paths.len() != files.len() {
-        return Some(Kept::DuplicatePath);
+        return Err(Kept::DuplicatePath);
     }
-    None
+    Ok(drive_folder_id)
 }
 
 pub(super) fn plan(calls_dir: &Path, record: &PurgeDueRecord) -> PurgePlan {
-    if let Some(kept) = record_refusal(record, Timestamp::now()) {
-        return PurgePlan::Keep(kept);
-    }
+    let drive_folder_id = match record_refusal(record, Timestamp::now()) {
+        Ok(drive_folder_id) => drive_folder_id.to_owned(),
+        Err(kept) => return PurgePlan::Keep(kept),
+    };
     let mut matches: Vec<(OsString, FolderMatch)> = folders_of_key(calls_dir, &record.call_key)
         .into_iter()
         .map(|folder_name| {
@@ -143,6 +148,7 @@ pub(super) fn plan(calls_dir: &Path, record: &PurgeDueRecord) -> PurgePlan {
             PurgePlan::Delete {
                 folder: calls_dir.join(folder_name),
                 media,
+                drive_folder_id,
             }
         }
         Some((folder_name, FolderMatch::MediaGone)) => PurgePlan::ReportOnly {

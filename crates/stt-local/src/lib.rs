@@ -15,7 +15,7 @@ pub use crate::download::{InstallError, InstallProgress, Installer, install, uni
 pub use crate::install_state::{
     InstallEvent, InstallFailure, InstallStepError, ModelInstall, installed, installed_model, step,
 };
-pub use crate::speech::{Parakeet, SpeechLoadError};
+pub use crate::speech::{Parakeet, SpeechLoadError, parakeet_to_load};
 
 /// The sample rate every model here takes.
 pub const SAMPLE_RATE_HZ: usize = 16_000;

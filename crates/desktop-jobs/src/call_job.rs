@@ -107,7 +107,6 @@ pub(crate) fn run_call_job(
                 job,
                 manifest,
                 context.drive_grants,
-                context.queue,
                 context.outbox,
                 &capture,
             )

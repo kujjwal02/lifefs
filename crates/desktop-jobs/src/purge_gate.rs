@@ -4,16 +4,18 @@
 
 use std::path::Path;
 
+use jiff::Timestamp;
+use lifefs_core::CallKey;
 use lifefs_core::MediaManifest;
 use lifefs_device_token::DeviceTokenFile;
 use lifefs_media_archive::{ArchiveError, ArchiveReceipt, DriveClient, verify_call};
-use rusqlite::TransactionBehavior;
+use rusqlite::{TransactionBehavior, params};
 
 use crate::drive_grant::{DriveGrant, DriveGrantClient};
 use crate::error::DesktopJobError;
 use crate::job::{DesktopJob, DesktopJobEvent};
 use crate::job_transitions::step;
-use crate::queue::{DesktopJobQueue, parse_state, write_state};
+use crate::queue::{DesktopJobQueue, parse_state, state_json, write_state};
 use crate::speaker_models::{SpeakerStep, SpeakerStepSkip};
 use crate::step_record::{RECEIPT_FILE_NAME, saved_record};
 
@@ -106,31 +108,27 @@ impl ArchiveCheck {
 impl DesktopJobQueue {
     /// Closes the job of `folder` for the purge, in one transaction: a done job whose diarise
     /// step waits for its models is marked media gone, so no run starts after the delete. A
-    /// folder with no job passes.
+    /// folder with no job gets a done row with its media gone, so the app's start, which
+    /// queues every folder the queue lacks, does not run a job on the purged folder.
     ///
     /// # Errors
     ///
     /// Returns `JobNotDone` when the job is in any state but done, `Job` with
-    /// `UnreadableState` when a newer build wrote it, or the database error.
-    pub fn close_for_purge(&self, folder: &Path) -> Result<(), PurgeRefusal> {
+    /// `FolderNotUtf8`, or with `UnreadableState` when a newer build wrote the row, or the
+    /// database error.
+    pub fn close_for_purge(&self, call_key: &CallKey, folder: &Path) -> Result<(), PurgeRefusal> {
+        let folder_text = folder
+            .to_str()
+            .ok_or_else(|| DesktopJobError::FolderNotUtf8 {
+                path: folder.to_path_buf(),
+            })?;
         let mut connection = self.lock();
         let transaction = connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(DesktopJobError::from)?;
-        // Paths compare by component, as `requeue_failed` does, so a trailing slash still
-        // finds the row.
-        let stored: Vec<(i64, String, String)> = transaction
-            .prepare("SELECT id, folder, state FROM call_media_jobs")
-            .and_then(|mut statement| {
-                statement
-                    .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
-                    .collect()
-            })
-            .map_err(DesktopJobError::from)?;
-        let Some((job_id, _, state_text)) = stored
-            .into_iter()
-            .find(|(_, stored_folder, _)| Path::new(stored_folder) == folder)
-        else {
+        let Some((job_id, state_text)) = stored_job(&transaction, folder)? else {
+            insert_closed(&transaction, call_key, folder_text)?;
+            transaction.commit().map_err(DesktopJobError::from)?;
             return Ok(());
         };
         let state = parse_state(job_id, &state_text)?;
@@ -161,4 +159,46 @@ impl DesktopJobQueue {
         transaction.commit().map_err(DesktopJobError::from)?;
         Ok(())
     }
+}
+
+/// The id and stored state of the job of `folder`. Paths compare by component, as
+/// `requeue_failed` does, so a trailing slash still finds the row.
+fn stored_job(
+    connection: &rusqlite::Connection,
+    folder: &Path,
+) -> Result<Option<(i64, String)>, DesktopJobError> {
+    let mut statement = connection.prepare("SELECT id, folder, state FROM call_media_jobs")?;
+    let rows = statement
+        .query_map([], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+            ))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(rows
+        .into_iter()
+        .find(|(_, stored_folder, _)| Path::new(stored_folder) == folder)
+        .map(|(job_id, _, state_text)| (job_id, state_text)))
+}
+
+/// A done row with its media gone, for a purged folder the queue never held.
+fn insert_closed(
+    connection: &rusqlite::Connection,
+    call_key: &CallKey,
+    folder_text: &str,
+) -> Result<(), DesktopJobError> {
+    let closed = DesktopJob::Done {
+        speakers: SpeakerStep::Skipped {
+            reason: SpeakerStepSkip::MediaGone,
+        },
+    };
+    let now = Timestamp::now().to_string();
+    connection.execute(
+        "INSERT INTO call_media_jobs (call_key, folder, state, enqueued_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?4)",
+        params![call_key.as_str(), folder_text, state_json(&closed)?, now],
+    )?;
+    Ok(())
 }

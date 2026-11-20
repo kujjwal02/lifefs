@@ -2,7 +2,7 @@
 //! `lifefs_desktop_jobs::next_call_route`, the one the job host pins a call's route with, so
 //! the pane cannot promise a route the host does not take.
 
-use lifefs_desktop_jobs::{SpeechRoute, next_call_route};
+use lifefs_desktop_jobs::{NextCallRoute, SpeechRoute, next_call_route};
 use lifefs_settings::CallLanguage;
 use serde::Serialize;
 use tauri::State;
@@ -19,6 +19,8 @@ pub enum CallRoute {
     OnMacOnly,
     /// Deepgram hears every stretch of speech. Silence is not sent.
     Deepgram,
+    /// No speech model is installed; every call waits for it.
+    NeedsSpeechModel,
     /// No installed model covers the language and Deepgram does not take it.
     NeedsMultilingualModel,
 }
@@ -29,9 +31,10 @@ pub enum CallRoute {
 #[allow(clippy::needless_pass_by_value)] // Tauri hands commands their arguments by value.
 pub fn call_language_route(state: State<'_, DesktopState>, language: CallLanguage) -> CallRoute {
     match next_call_route(language, &state.dirs().speech_models()) {
-        Some(SpeechRoute::OnMac) => CallRoute::OnMac,
-        Some(SpeechRoute::OnMacOnly) => CallRoute::OnMacOnly,
-        Some(SpeechRoute::Deepgram) => CallRoute::Deepgram,
-        None => CallRoute::NeedsMultilingualModel,
+        NextCallRoute::Route(SpeechRoute::OnMac) => CallRoute::OnMac,
+        NextCallRoute::Route(SpeechRoute::OnMacOnly) => CallRoute::OnMacOnly,
+        NextCallRoute::Route(SpeechRoute::Deepgram) => CallRoute::Deepgram,
+        NextCallRoute::NeedsSpeechModel => CallRoute::NeedsSpeechModel,
+        NextCallRoute::NeedsMultilingualModel => CallRoute::NeedsMultilingualModel,
     }
 }

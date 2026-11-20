@@ -141,20 +141,27 @@ struct PurgeGate {
     runtime: tokio::runtime::Handle,
 }
 
+/// What a matched folder still holds for the purge.
+enum FolderLeft {
+    /// Media files, archived in the record's Drive folder.
+    Media { drive_folder_id: String },
+    /// The media went in an earlier run; the job records and the line are left.
+    RecordsOnly,
+}
+
 impl PurgeGate {
-    /// Whether the folder's media may go: Drive holds the archive (when media is left to
-    /// delete), and the job is closed.
-    fn opens(&self, folder: &Path, record: &PurgeDueRecord, has_media: bool) -> bool {
-        let verified = if has_media {
-            let drive_folder_id = record.drive_folder_id.as_deref().unwrap_or_default();
-            self.runtime.block_on(
-                self.archive
-                    .verify(folder, &record.manifest, drive_folder_id),
-            )
-        } else {
-            Ok(())
+    /// Whether the folder's files may go: Drive holds the archive (when media is left), and
+    /// the job is closed.
+    fn opens(&self, folder: &Path, record: &PurgeDueRecord, left: &FolderLeft) -> bool {
+        let verified = match left {
+            FolderLeft::Media { drive_folder_id } => self.runtime.block_on(self.archive.verify(
+                folder,
+                &record.manifest,
+                drive_folder_id,
+            )),
+            FolderLeft::RecordsOnly => Ok(()),
         };
-        match verified.and_then(|()| self.queue.close_for_purge(folder)) {
+        match verified.and_then(|()| self.queue.close_for_purge(&record.call_key, folder)) {
             Ok(()) => true,
             Err(refusal) => {
                 crate::log::warn(
@@ -171,15 +178,19 @@ impl PurgeGate {
 /// never reads "deleted" for files still on disk, and a failed delete is tried again at the next
 /// check.
 fn purge_record(calls_dir: &Path, outbox: &Outbox, gate: &PurgeGate, record: &PurgeDueRecord) {
-    let (folder, media) = match plan(calls_dir, record) {
-        PurgePlan::Delete { folder, media } => (folder, media),
-        PurgePlan::ReportOnly { folder } => (folder, Vec::new()),
+    let (folder, media, left) = match plan(calls_dir, record) {
+        PurgePlan::Delete {
+            folder,
+            media,
+            drive_folder_id,
+        } => (folder, media, FolderLeft::Media { drive_folder_id }),
+        PurgePlan::ReportOnly { folder } => (folder, Vec::new(), FolderLeft::RecordsOnly),
         PurgePlan::Keep(kept) => {
             crate::log::warn(kept.kind(), "a call's media is not purged; its files stay");
             return;
         }
     };
-    if !gate.opens(&folder, record, !media.is_empty()) || !has_purge_record(&folder, record) {
+    if !gate.opens(&folder, record, &left) || !has_purge_record(&folder, record) {
         return;
     }
     // Every file is tried, so one failure leaves no more files than it must.

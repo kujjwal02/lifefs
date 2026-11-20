@@ -10,7 +10,7 @@ use lifefs_outbox::Outbox;
 
 use crate::drive_grant::{DriveGrant, DriveGrantClient};
 use crate::error::DesktopJobError;
-use crate::queue::{ClaimedJob, DesktopJobQueue};
+use crate::queue::ClaimedJob;
 use crate::stems::CaptureSpan;
 use crate::step_record::{RECEIPT_FILE_NAME, save_record, saved_record};
 use crate::transcribe::enqueue_line;
@@ -18,19 +18,18 @@ use crate::transcribe::enqueue_line;
 /// Archives the finalized call once and writes the `MediaArchived` line. With the archive off
 /// it does nothing. A folder that holds the receipt is not uploaded again.
 ///
-/// The receipt is kept twice: in the call folder, so a run that starts over skips the upload,
-/// and in the queue file, so a restore can read it after the purge emptied the folder.
+/// The receipt is kept in the call folder, so a run that starts over skips the upload. The
+/// media purge leaves it there, so a restore can read it after the media is gone.
 ///
 /// # Errors
 ///
 /// Returns `DriveGrant` or `DriveNeedsConsent` when the server gives no token, `Archive` when
-/// an upload or its check fails, `ArchiveRuntime`, `UnreadableRecord`, `WriteFile` or `Queue` for
-/// the receipt, or `Outbox`.
+/// an upload or its check fails, `ArchiveRuntime`, `UnreadableRecord`, or `WriteFile` for the
+/// receipt, or `Outbox`.
 pub(crate) fn archive_finalized_call(
     job: &ClaimedJob,
     manifest: &MediaManifest,
     grants: &DriveGrantClient,
-    queue: &DesktopJobQueue,
     outbox: &Outbox,
     capture: &CaptureSpan,
 ) -> Result<(), DesktopJobError> {
@@ -49,7 +48,6 @@ pub(crate) fn archive_finalized_call(
             save_record(&job.folder, RECEIPT_FILE_NAME, &receipt)?;
             receipt
         };
-    queue.save_archive_receipt(&job.call_key, &receipt)?;
     let line = CallAudioLine::MediaArchived {
         call_key: job.call_key.clone(),
         at: capture.ended_at,

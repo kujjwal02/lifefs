@@ -32,6 +32,26 @@ pub enum SpeechLoadError {
     ModelFailed,
 }
 
+/// The Parakeet model `Parakeet::load` loads from the models directory `dir`: the
+/// wide-coverage one when both are installed. `None` when neither is.
+///
+/// # Errors
+///
+/// Returns `ModelFailed` when the pinned catalogue does not read, or `UnreadableModels`.
+pub fn parakeet_to_load(dir: &Path) -> Result<Option<ModelId>, SpeechLoadError> {
+    let catalogue = ModelCatalogue::pinned().map_err(|_| SpeechLoadError::ModelFailed)?;
+    for id in [ModelId::ParakeetTdtV3, ModelId::ParakeetTdt110mEn] {
+        let model = catalogue.model(id).ok_or(SpeechLoadError::ModelFailed)?;
+        if installed_folder(dir, model)
+            .map_err(|_| SpeechLoadError::UnreadableModels)?
+            .is_some()
+        {
+            return Ok(Some(id));
+        }
+    }
+    Ok(None)
+}
+
 /// Warm Parakeet and Silero VAD. One window at a time: a second caller waits.
 pub struct Parakeet {
     model: ModelId,
@@ -59,14 +79,8 @@ impl Parakeet {
             installed_folder(dir, model).map_err(|_| SpeechLoadError::UnreadableModels)
         };
         let vad_folder = folder_of(ModelId::SileroVad)?.ok_or(SpeechLoadError::VadNotInstalled)?;
-        let (model, parakeet_folder) = match folder_of(ModelId::ParakeetTdtV3)? {
-            Some(folder) => (ModelId::ParakeetTdtV3, folder),
-            None => (
-                ModelId::ParakeetTdt110mEn,
-                folder_of(ModelId::ParakeetTdt110mEn)?
-                    .ok_or(SpeechLoadError::ParakeetNotInstalled)?,
-            ),
-        };
+        let model = parakeet_to_load(dir)?.ok_or(SpeechLoadError::ParakeetNotInstalled)?;
+        let parakeet_folder = folder_of(model)?.ok_or(SpeechLoadError::ParakeetNotInstalled)?;
         let languages = catalogue
             .model(model)
             .map(|entry| entry.languages.clone())
