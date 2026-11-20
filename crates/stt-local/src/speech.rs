@@ -74,7 +74,7 @@ impl Parakeet {
             let model = catalogue.model(id).ok_or(SpeechLoadError::ModelFailed)?;
             installed_folder(dir, model).map_err(|_| SpeechLoadError::UnreadableModels)
         };
-        let detector = SpeechDetector::load(dir)?;
+        let detector = SpeechDetector::load_from(&catalogue, dir)?;
         let model = parakeet_to_load(dir)?.ok_or(SpeechLoadError::ParakeetNotInstalled)?;
         let parakeet_folder = folder_of(model)?.ok_or(SpeechLoadError::ParakeetNotInstalled)?;
         let languages = catalogue
@@ -111,7 +111,12 @@ impl Parakeet {
     ///
     /// Returns `SttError::UnreadableReply` when the detector fails; its class is `Local`.
     pub fn speech_spans(&self, samples: &[i16]) -> Result<Vec<SpeechSpan>, SttError> {
-        self.detector.speech_spans(samples)
+        // The Parakeet label, as `heard` reports the same VAD failure.
+        let regions = self
+            .detector
+            .regions(&normalized(samples))
+            .map_err(|error| self.failed(&error))?;
+        Ok(regions.iter().map(span_of).collect())
     }
 
     /// Transcribes one stretch of 16 kHz mono samples. Times count from its first sample.

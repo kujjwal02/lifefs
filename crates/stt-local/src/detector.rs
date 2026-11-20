@@ -28,6 +28,14 @@ impl SpeechDetector {
     /// Returns `VadNotInstalled`, `UnreadableModels` or `ModelFailed`.
     pub fn load(dir: &Path) -> Result<Self, SpeechLoadError> {
         let catalogue = ModelCatalogue::pinned().map_err(|_| SpeechLoadError::ModelFailed)?;
+        Self::load_from(&catalogue, dir)
+    }
+
+    /// Loads Silero VAD with a catalogue the caller has already read.
+    pub(crate) fn load_from(
+        catalogue: &ModelCatalogue,
+        dir: &Path,
+    ) -> Result<Self, SpeechLoadError> {
         let model = catalogue
             .model(ModelId::SileroVad)
             .ok_or(SpeechLoadError::ModelFailed)?;
