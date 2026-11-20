@@ -1,6 +1,7 @@
 //! `lifefs note export <meeting>`: writes the note's newest revision as a markdown file in the
 //! `exports` folder under the notes folder, and records the file.
 
+use std::io::Write as _;
 use std::process::ExitCode;
 
 use anyhow::Context as _;
@@ -25,17 +26,16 @@ impl RunCommand for NoteExport {
             .meeting_detail(self.meeting)
             .await?
             .with_context(|| format!("no meeting {}", self.meeting))?;
-        let note = match store.current_note_revision(self.meeting).await? {
-            Some(note) => note,
-            None => {
-                let note_path = detail
-                    .note_path
-                    .as_deref()
-                    .context("the meeting has no note")?;
-                let rendered = std::fs::read_to_string(note_path)
-                    .with_context(|| format!("could not read {note_path}"))?;
-                store.seed_note_revision(self.meeting, &rendered).await?
-            }
+        let note = if let Some(note) = store.current_note_revision(self.meeting).await? {
+            note
+        } else {
+            let note_path = detail
+                .note_path
+                .as_deref()
+                .context("the meeting has no note")?;
+            let rendered = std::fs::read_to_string(note_path)
+                .with_context(|| format!("could not read {note_path}"))?;
+            store.seed_note_revision(self.meeting, &rendered).await?
         };
         let settings = match store.settings_row().await? {
             Some(row) => Settings::parse(row.document)?,
@@ -60,7 +60,7 @@ impl RunCommand for NoteExport {
                 file_bytes: exported.bytes,
             })
             .await?;
-        println!("{file_path}");
+        writeln!(std::io::stdout().lock(), "{file_path}")?;
         Ok(ExitCode::SUCCESS)
     }
 }

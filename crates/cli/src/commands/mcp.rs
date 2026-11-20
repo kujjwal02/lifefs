@@ -191,18 +191,16 @@ fn failure_line(request: &str, failure: &RelayFailure) -> Option<Value> {
     let id = serde_json::from_str::<Value>(request)
         .ok()
         .and_then(|message| message.get("id").cloned());
-    match id {
-        Some(id) => Some(json!({
-            "jsonrpc": "2.0",
-            "id": id,
-            "error": { "code": RELAY_FAILED, "message": failure.message() },
-        })),
-        None => {
-            // A full stderr must not stop the relay.
-            let _ignored = writeln!(std::io::stderr(), "lifefs mcp: {}", failure.message());
-            None
-        }
-    }
+    let Some(id) = id else {
+        // A full stderr must not stop the relay.
+        let _ignored = writeln!(std::io::stderr(), "lifefs mcp: {}", failure.message());
+        return None;
+    };
+    Some(json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "error": { "code": RELAY_FAILED, "message": failure.message() },
+    }))
 }
 
 /// One answer per line, flushed, because the client reads stdout as a stream.
