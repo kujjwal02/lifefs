@@ -2,6 +2,8 @@
 // the server can copy them to Google Drive (decision 77), and the calls the last removal check
 // kept here, with why and a way to check again (decision 79).
 import { Badge, type BadgeTone, Button, Select, type SelectOption, Skeleton } from "@lifefs/ui";
+import { isTauri } from "@tauri-apps/api/core";
+import type { ReactNode } from "react";
 import { istStamp } from "../format";
 import type { DesktopPreferences } from "../gen/bindings";
 import { keptReasonText } from "../media-kept";
@@ -44,16 +46,34 @@ function RetentionControl({ preferences }: { readonly preferences: DesktopPrefer
   );
 }
 
+const retentionText =
+  "After this long, a call's files leave this Mac once Google Drive holds a copy.";
+
 function RetentionRow() {
+  // The number is a setting of each Mac, kept by the app; a browser page has none to show.
+  if (!isTauri()) {
+    return (
+      <SettingRow
+        title="Keep recordings on this Mac"
+        subtitle={
+          <span className="whitespace-normal">
+            {retentionText} Set it in the lifefs app on the Mac that records.
+          </span>
+        }
+      />
+    );
+  }
+  return <RetentionRowInApp />;
+}
+
+function RetentionRowInApp() {
   const preferences = usePreferences();
   return (
     <SettingRow
       title="Keep recordings on this Mac"
       subtitle={
         <span className="whitespace-normal">
-          {preferences.isError
-            ? failureMessage(preferences.error)
-            : "After this long, a call's files leave this Mac once Google Drive holds a copy."}
+          {preferences.isError ? failureMessage(preferences.error) : retentionText}
         </span>
       }
       control={
@@ -83,13 +103,18 @@ function driveProblemText(problem: AuthProblem): string {
 }
 
 /** To sign in again, the owner runs the server's sign-in; the app has no sign-in of its own. */
-const reconnectText =
-  "To reconnect Google Drive, run lifefs sources sign-in google-calendar on the server's Mac.";
+const reconnectText = (
+  <>
+    To reconnect Google Drive, run{" "}
+    <code className="font-mono text-ink">lifefs sources sign-in google-calendar</code> on the
+    server's Mac.
+  </>
+);
 
 function driveView(reply: DriveConnection): {
   readonly tone: BadgeTone;
   readonly word: string;
-  readonly text: string;
+  readonly text: ReactNode;
 } {
   if (reply.drive === "not_checked") {
     return {
@@ -108,7 +133,12 @@ function driveView(reply: DriveConnection): {
       return {
         tone: "warning",
         word: "Sign in needed",
-        text: `${who}${driveProblemText(connection.problem)} ${reconnectText}`,
+        text: (
+          <>
+            {who}
+            {driveProblemText(connection.problem)} {reconnectText}
+          </>
+        ),
       };
     case "degraded":
       return {
@@ -175,7 +205,8 @@ function KeptList({ kept }: { readonly kept: readonly KeptRecording[] }) {
         <div className="flex min-w-0 flex-col gap-0.5">
           <h3 className="font-medium">Kept on this Mac</h3>
           <p className="text-caption text-muted">
-            The last removal check kept these recordings. Fix what each one says, then try again.
+            The last removal check kept these recordings. lifefs checks again every six hours; Try
+            again checks now.
           </p>
         </div>
         <Button
