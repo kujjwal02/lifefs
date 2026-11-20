@@ -8,7 +8,7 @@ import { createTabVideo } from "../tab-video/tab-video";
 import { DEBUG_MODE_KEY, popupToWorkerSchema } from "../shared/worker-state";
 import { closeIfIdle, onAppMessage } from "./app-messages";
 import { NativeConnection } from "./native-port";
-import type { Session } from "./session-book";
+import { isCapturing, type Session } from "./session-book";
 import { apply, PENDING_END_ALARM } from "./session-runner";
 import { relayTelemetry, tellDebugMode } from "./telemetry-relay";
 import { hasWork, refreshLooks, serially, TabPorts, type WorkerContext } from "./worker-context";
@@ -51,10 +51,13 @@ function connectTab(port: chrome.runtime.Port): void {
     if (!parsed.success) return;
     const message = parsed.data;
     switch (message.type) {
-      // Debug material: sent when the app listens, dropped otherwise.
+      // Debug material: raw page frames can hold content, so they go only for a session that
+      // captures, and only when the app listens.
       case "frame_failed":
       case "page_snapshot":
-        native.send(message);
+        serially(async () => {
+          if (isCapturing(await readBook(), message.session_id)) native.send(message);
+        });
         return;
       // On the chain, so telemetry never overtakes the call_started it belongs to.
       case "telemetry":

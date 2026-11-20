@@ -143,6 +143,13 @@ export function isOpen(session: Session): boolean {
   return session.phase !== "ended";
 }
 
+/** Whether the session records content now: not stopped, not paused, not ended. */
+export function isCapturing(book: SessionBook, sessionId: string): boolean {
+  const session = book.sessions[sessionId];
+  if (session === undefined || session.phase === "ended") return false;
+  return session.recording.kind === "capturing";
+}
+
 export function hasOpenSessions(book: SessionBook): boolean {
   return Object.values(book.sessions).some(isOpen);
 }

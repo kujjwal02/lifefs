@@ -88,8 +88,9 @@ function forwardTelemetry(message: PageTelemetry): void {
     at_ms: message.at_ms,
     channels: message.channels,
     events: telemetry.take(),
-    // Raw frames hold the call's speech, which a stopped call must not send.
-    frames: tracker.recording === "stopped" ? [] : message.frames,
+    // Raw frames hold the call's speech, which a stopped or paused call must not send. The
+    // worker checks again when it relays them.
+    frames: tracker.recording === "capturing" ? message.frames : [],
   });
 }
 
