@@ -114,7 +114,9 @@ fn bindings() -> tauri_specta::Builder<tauri::Wry> {
         ])
 }
 
-/// Writes `apps/desktop/src/gen/bindings.ts`. `just check` runs it and fails on a diff.
+/// Writes the TypeScript bindings to `path`. `just check` writes them to
+/// `.scratch/check-gen/bindings/` and fails on a diff with the committed
+/// `apps/desktop/src/gen/bindings.ts`.
 ///
 /// # Errors
 ///
