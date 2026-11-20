@@ -22,32 +22,14 @@ pub(crate) fn state(service: PermissionService) -> PermissionState {
     let state = match service {
         PermissionService::Microphone => microphone_state(),
         PermissionService::AudioCapture => audio_capture_state(),
-        // The preflight never prompts. Only `request_screen_recording` does, and the app runs it
-        // at launch alone, never mid-call.
+        // The preflight never prompts. The app asks for Screen Recording itself, and macOS files
+        // the helper's grant under the app.
         PermissionService::ScreenRecording => screen_recording_state(),
     };
     tracing::info!(
         permission.service = %service,
         permission.state = %state,
         "permission.checked"
-    );
-    state
-}
-
-/// Asks macOS for Screen Recording through `CGRequestScreenCaptureAccess`. The system shows its
-/// dialog once per app and files the answer; later calls return the filed state and show nothing.
-/// The first call returns before the user answers, so its state reads denied until the next ask.
-pub(crate) fn request_screen_recording() -> PermissionState {
-    let is_granted = cidre::cg::screen_capture_access::request();
-    let state = if is_granted {
-        PermissionState::Granted
-    } else {
-        screen_recording_state()
-    };
-    tracing::info!(
-        permission.service = %PermissionService::ScreenRecording,
-        permission.state = %state,
-        "permission.requested"
     );
     state
 }
@@ -102,19 +84,27 @@ fn preflight() -> Option<Preflight> {
         // stays loaded for the process's life.
         let handle = unsafe { dlopen(TCC_FRAMEWORK.as_ptr(), RTLD_LAZY) };
         if handle.is_null() {
-            tracing::warn!("permission.tcc_missing");
+            log_tcc_missing();
             return None;
         }
         // SAFETY: the handle is live and the name is a valid C string.
         let symbol = unsafe { dlsym(handle, PREFLIGHT_SYMBOL.as_ptr()) };
         if symbol.is_null() {
-            tracing::warn!("permission.preflight_missing");
+            log_preflight_missing();
             return None;
         }
         // SAFETY: a non-null dlsym result for this symbol is its function, with the signature
         // `Preflight` names.
         Some(unsafe { std::mem::transmute::<*mut c_void, Preflight>(symbol) })
     })
+}
+
+fn log_tcc_missing() {
+    tracing::warn!("permission.tcc_missing");
+}
+
+fn log_preflight_missing() {
+    tracing::warn!("permission.preflight_missing");
 }
 
 unsafe extern "C" {

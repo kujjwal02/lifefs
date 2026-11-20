@@ -58,23 +58,14 @@ pub enum PowerEvent {
 
 /// Holds a sleep until the segment is closed.
 pub struct SleepAck {
-    allowed: Option<mpsc::SyncSender<()>>,
+    allowed: mpsc::SyncSender<()>,
 }
 
 impl SleepAck {
-    /// An ack no sleep waits on. For debug builds' injected events.
-    #[cfg(debug_assertions)]
-    #[must_use]
-    pub fn detached() -> Self {
-        Self { allowed: None }
-    }
-
     /// Lets the Mac sleep now.
     pub fn allow(self) {
-        if let Some(allowed) = self.allowed {
-            // The callback may have given up waiting; the sleep goes ahead either way.
-            let _late = allowed.send(());
-        }
+        // The callback may have given up waiting; the sleep goes ahead either way.
+        self.allowed.send(()).ok();
     }
 }
 
@@ -155,27 +146,7 @@ extern "C" fn power_changed(
     match message_type {
         MESSAGE_CAN_SYSTEM_SLEEP => allow_power_change(notification_id),
         MESSAGE_SYSTEM_WILL_SLEEP => {
-            tracing::info!("power.will_sleep");
-            IS_DARK_WAKE.store(false, Ordering::Release);
-            let (allowed, is_allowed) = mpsc::sync_channel(1);
-            if let Some(on_event) = ON_EVENT.get() {
-                on_event(PowerEvent::WillSleep(SleepAck {
-                    allowed: Some(allowed),
-                }));
-            }
-            match is_allowed.recv_timeout(SLEEP_ACK_LIMIT) {
-                Ok(()) => tracing::info!("power.sleep_allowed"),
-                Err(mpsc::RecvTimeoutError::Disconnected) => {
-                    tracing::info!("power.sleep_ack_dropped");
-                }
-                Err(mpsc::RecvTimeoutError::Timeout) => {
-                    tracing::warn!(
-                        power.ack_limit_ms =
-                            u64::try_from(SLEEP_ACK_LIMIT.as_millis()).unwrap_or(0),
-                        "power.sleep_ack_timed_out"
-                    );
-                }
-            }
+            announce_sleep_and_wait_for_ack();
             allow_power_change(notification_id);
         }
         MESSAGE_SYSTEM_HAS_POWERED_ON => powered_on(system_capabilities()),
@@ -184,16 +155,45 @@ extern "C" fn power_changed(
     }
 }
 
+fn announce_sleep_and_wait_for_ack() {
+    tracing::info!("power.will_sleep");
+    IS_DARK_WAKE.store(false, Ordering::Release);
+    let (allowed, is_allowed) = mpsc::sync_channel(1);
+    if let Some(on_event) = ON_EVENT.get() {
+        on_event(PowerEvent::WillSleep(SleepAck { allowed }));
+    }
+    wait_for_sleep_ack(&is_allowed);
+}
+
+fn wait_for_sleep_ack(is_allowed: &mpsc::Receiver<()>) {
+    match is_allowed.recv_timeout(SLEEP_ACK_LIMIT) {
+        Ok(()) => log_sleep_allowed(),
+        Err(mpsc::RecvTimeoutError::Disconnected) => log_sleep_ack_dropped(),
+        Err(mpsc::RecvTimeoutError::Timeout) => log_sleep_ack_timed_out(),
+    }
+}
+
+fn log_sleep_allowed() {
+    tracing::info!("power.sleep_allowed");
+}
+
+fn log_sleep_ack_dropped() {
+    tracing::info!("power.sleep_ack_dropped");
+}
+
+fn log_sleep_ack_timed_out() {
+    tracing::warn!(
+        power.ack_limit_ms = u64::try_from(SLEEP_ACK_LIMIT.as_millis()).unwrap_or(0),
+        "power.sleep_ack_timed_out"
+    );
+}
+
 /// Reports a full wake at once. A dark wake waits on its own thread until the graphics come
 /// on, or until a sleep ends it.
 fn powered_on(capabilities: Option<u32>) {
     // An unreadable capability set counts as a full wake: missing one costs a segment.
     let is_full_wake = capabilities.is_none_or(|bits| bits & CAPABILITY_GRAPHICS != 0);
-    tracing::info!(
-        power.capabilities = capabilities,
-        power.is_full_wake = is_full_wake,
-        "power.woke"
-    );
+    log_woke(capabilities, is_full_wake);
     if is_full_wake {
         // A dark wake's watch thread must not report this wake a second time.
         IS_DARK_WAKE.store(false, Ordering::Release);
@@ -205,36 +205,41 @@ fn powered_on(capabilities: Option<u32>) {
     }
     let spawned = std::thread::Builder::new()
         .name("dark-wake".to_owned())
-        .spawn(|| {
-            while IS_DARK_WAKE.load(Ordering::Acquire) {
-                std::thread::sleep(FULL_WAKE_CHECK);
-                let has_graphics =
-                    system_capabilities().is_none_or(|bits| bits & CAPABILITY_GRAPHICS != 0);
-                if has_graphics && IS_DARK_WAKE.swap(false, Ordering::AcqRel) {
-                    tracing::info!("power.full_wake");
-                    report_woke();
-                }
-            }
-        });
+        .spawn(wait_for_full_wake);
     if let Err(error) = spawned {
-        tracing::warn!(exception.message = %error, "power.dark_wake_thread_failed");
+        log_dark_wake_thread_failed(&error);
         IS_DARK_WAKE.store(false, Ordering::Release);
         report_woke();
     }
+}
+
+fn wait_for_full_wake() {
+    while IS_DARK_WAKE.load(Ordering::Acquire) {
+        std::thread::sleep(FULL_WAKE_CHECK);
+        let has_graphics = system_capabilities().is_none_or(|bits| bits & CAPABILITY_GRAPHICS != 0);
+        if has_graphics && IS_DARK_WAKE.swap(false, Ordering::AcqRel) {
+            tracing::info!("power.full_wake");
+            report_woke();
+        }
+    }
+}
+
+fn log_woke(capabilities: Option<u32>, is_full_wake: bool) {
+    tracing::info!(
+        power.capabilities = capabilities,
+        power.is_full_wake = is_full_wake,
+        "power.woke"
+    );
+}
+
+fn log_dark_wake_thread_failed(error: &std::io::Error) {
+    tracing::warn!(exception.message = %error, "power.dark_wake_thread_failed");
 }
 
 fn report_woke() {
     if let Some(on_event) = ON_EVENT.get() {
         on_event(PowerEvent::Woke);
     }
-}
-
-/// Runs the wake path as if `IOKit` had sent one, with the graphics on or off. For debug
-/// builds' injected events: a dark wake then waits for the real capabilities, which are on.
-#[cfg(debug_assertions)]
-pub fn inject_powered_on(has_graphics: bool) {
-    let graphics = if has_graphics { CAPABILITY_GRAPHICS } else { 0 };
-    powered_on(Some(1 | graphics));
 }
 
 /// The system's power capabilities, through a private call. `None` when it is missing.

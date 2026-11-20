@@ -1,6 +1,8 @@
 //! Whether macOS lets this process record the mic, the system audio and a window. The checks
-//! read the state only and run at a segment start and after a failure, never on a timer. The one
-//! prompt is `request_screen_recording`, which the app runs once at launch.
+//! read the state only and run at a segment start and after a failure, never on a timer. They
+//! never prompt. The one prompt here is `request_system_audio`, which the app runs on a request.
+
+use std::time::Duration;
 
 use stem_timing::{PermissionService, PermissionState};
 
@@ -17,13 +19,25 @@ pub fn permission_state(service: PermissionService) -> PermissionState {
     }
 }
 
-/// Asks macOS for Screen Recording, with the system dialog when the app has never been asked,
-/// and returns the state afterwards. The dialog is the only way the app ever gets on the Screen
-/// Recording list: the preflight never adds it. Elsewhere than macOS nothing is asked.
+/// Opens the system-audio tap alone for `hold`, so macOS shows its prompt when the app was never
+/// asked, then reads the privacy record. The mic stays closed. The prompt outlives the tap, and
+/// macOS files the answer when the user gives it, so a caller reads the record again later.
 #[must_use]
-pub fn request_screen_recording() -> PermissionState {
+pub fn request_system_audio(hold: Duration) -> PermissionState {
     #[cfg(target_os = "macos")]
-    return crate::mac::permission::request_screen_recording();
+    {
+        // The tap's only job is the prompt, so whether it opened is not the answer.
+        let tap = crate::mac::tap::RemoteSource::start();
+        if let Err(error) = &tap {
+            tracing::warn!(exception.message = %error, "the system audio tap did not open");
+        }
+        std::thread::sleep(hold);
+        drop(tap);
+        permission_state(PermissionService::AudioCapture)
+    }
     #[cfg(not(target_os = "macos"))]
-    PermissionState::Unknown
+    {
+        let _ = hold;
+        PermissionState::Unknown
+    }
 }

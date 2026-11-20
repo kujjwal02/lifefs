@@ -3,7 +3,7 @@ model {
     capture = module 'capture' {
       #crate
       technology 'Rust, Core Audio'
-      description 'The capture helper process, binary lifefs-capture. The app spawns it, so a crash or a hung Core Audio call never takes the tray down. record is the supervised mode: it reads commands on stdin, drains the two audio rings into the stem writer, and prints reports on stdout. probe, record-segment, devices, await-device-change and repair are runs by hand or by the permission probe.'
+      description 'The capture helper process, binary lifefs-capture. The app spawns it, so a crash or a hung Core Audio call never takes the tray down. record is the supervised mode: it reads commands on stdin, drains the two audio rings into the stem writer, and prints reports on stdout. request-system-audio opens the tap alone so macOS asks for System Audio Recording; the permissions crate runs it. probe, record-segment, devices, await-device-change and repair are runs by hand.'
       summary 'Helper process lifefs-capture'
       metadata { cargo 'lifefs-capture-helper' }
     }

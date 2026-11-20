@@ -1,7 +1,7 @@
 //! The call's lines in the outbox, and the platform a call key names.
 
 use lifefs_core::{CallAudioLine, CallKey, Platform, SourceKind};
-use lifefs_outbox::PendingUpload;
+use lifefs_outbox::{Outbox, PendingUpload};
 
 use crate::run::CallRun;
 
@@ -10,34 +10,43 @@ use crate::run::CallRun;
 pub(crate) struct LineNotStored;
 
 impl CallRun {
-    /// Puts one line of the call into the outbox. `at` of the line is its observation time.
+    /// Puts one line of the call into the outbox.
     pub(crate) fn write_line(&self, line: &CallAudioLine) -> Result<(), LineNotStored> {
-        let observed_at = match line {
-            CallAudioLine::CaptureStarted { at, .. }
-            | CallAudioLine::CaptureEnded { at, .. }
-            | CallAudioLine::TranscriptsComplete { at, .. }
-            | CallAudioLine::MediaFinalized { at, .. }
-            | CallAudioLine::Diarization { at, .. }
-            | CallAudioLine::MediaArchived { at, .. }
-            | CallAudioLine::MediaPurged { at, .. } => *at,
-            CallAudioLine::TranscriptWindow {
-                window_started_at, ..
-            } => *window_started_at,
-        };
-        let body = encoded(line)?;
-        let upload = PendingUpload {
-            source: SourceKind::CallAudio,
-            external_id: line.external_id(),
-            stream_key: self.call_key.as_str().to_owned(),
-            observed_at,
-            body,
-        };
-        match self.shared.outbox.enqueue(upload) {
-            Ok(_) => Ok(()),
-            Err(error) => {
-                tracing::error!(exception.message = %error, "call audio line was not stored");
-                Err(LineNotStored)
-            }
+        store_line(&self.shared.outbox, &self.call_key, line)
+    }
+}
+
+/// Puts one line of `call_key` into the outbox. `at` of the line is its observation time.
+pub(crate) fn store_line(
+    outbox: &Outbox,
+    call_key: &CallKey,
+    line: &CallAudioLine,
+) -> Result<(), LineNotStored> {
+    let observed_at = match line {
+        CallAudioLine::CaptureStarted { at, .. }
+        | CallAudioLine::CaptureEnded { at, .. }
+        | CallAudioLine::TranscriptsComplete { at, .. }
+        | CallAudioLine::MediaFinalized { at, .. }
+        | CallAudioLine::Diarization { at, .. }
+        | CallAudioLine::MediaArchived { at, .. }
+        | CallAudioLine::MediaPurged { at, .. } => *at,
+        CallAudioLine::TranscriptWindow {
+            window_started_at, ..
+        } => *window_started_at,
+    };
+    let body = encoded(line)?;
+    let upload = PendingUpload {
+        source: SourceKind::CallAudio,
+        external_id: line.external_id(),
+        stream_key: call_key.as_str().to_owned(),
+        observed_at,
+        body,
+    };
+    match outbox.enqueue(upload) {
+        Ok(_) => Ok(()),
+        Err(error) => {
+            tracing::error!(exception.message = %error, "call audio line was not stored");
+            Err(LineNotStored)
         }
     }
 }

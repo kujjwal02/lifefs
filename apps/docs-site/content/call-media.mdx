@@ -33,9 +33,15 @@ once, ahead of the state that ends its capture.
 
 Video follows the audio. The supervisor runs one `lifefs-capture video` process beside the audio
 helper. It starts the process when an audio segment is open and the huddle reader has named the
-call window. It stops the process whenever the audio helper stops, so a pause leaves no process
-that writes frames. `VideoTrack` is one enum with a pure step: off, starting, recording, stalled
-or failed.
+call window. It stops the process whenever the audio segment closes: at a pause, a stop, a sleep, a
+rotation and an audio failure. A pause leaves no process that writes frames. Each process gets one
+`stop`, then its stdin closes. `VideoTrack` is one enum with a pure step: off, starting,
+recording, stalled, restarting or failed.
+
+A video process that exits, hangs or reports a stream, encoder or disk error restarts on the
+backoff the audio uses, beside the same audio segment. A process with no first frame after 30 s,
+or whose heartbeat counts stand still for 15 s, has hung. A Screen Recording refusal or a stop by
+the user is not restarted: video stays off until the next audio segment.
 
 ## Finalize
 
@@ -104,8 +110,9 @@ deletes no file. `GET /media/purge-due` lists the marked records for the desktop
 - A restore needs the stored receipt. A lost receipt needs a new archive run.
 - A failed finalize stays in the job queue row and `finalize.json`. The server record does not
   show it.
-- The database backup crate is not in the workspace.
 - A native host started after the call's `call_started` (a worker restart) does not know the
   call's start, and takes the newest folder for the code. Its folder exists by then.
 - Tab video for a Meet lookup path (`/lookup/...`) is not recorded: the path is no call key, so
   the desktop records no audio folder for it either.
+- A video process that fails is restarted with no message to the user. After the restart count
+  of the call runs out, each new audio segment tries video once.

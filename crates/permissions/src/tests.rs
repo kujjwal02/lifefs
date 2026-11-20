@@ -231,7 +231,13 @@ async fn statuses_never_request_and_audio_is_unknown_until_probe() {
             .all(|value| ["status", "audio_status"].contains(value))
     );
     permissions.request(Permission::SystemAudio).await.unwrap();
-    assert_eq!(fake.calls.lock().unwrap().last(), Some(&"audio_request"));
+    // The helper's run shows the prompt, then the privacy record gives the answer.
+    assert!(
+        fake.calls
+            .lock()
+            .unwrap()
+            .ends_with(&["audio_request", "status"])
+    );
 }
 
 #[tokio::test]

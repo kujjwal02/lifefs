@@ -12,7 +12,7 @@ mod marker;
 mod native_backend;
 pub mod status;
 
-pub use crate::capture_probe::{CaptureProbe, summary_state};
+pub use crate::capture_probe::CaptureProbe;
 pub use crate::login_item::{LoginItemStatus, login_item_status, set_login_item};
 pub use crate::native_backend::{NativeBackend, settings_url};
 pub use crate::status::{Permission, PermissionState, PermissionStatus};
@@ -237,7 +237,7 @@ impl Permissions {
             .map_err(|_| Error::Worker)??;
         let asked = previous.contains(&permission);
         let result = if permission == Permission::SystemAudio {
-            self.audio.request().await
+            self.request_system_audio().await
         } else {
             self.backend.request(permission).await
         };
@@ -249,6 +249,19 @@ impl Permissions {
             self.backend.open_settings(permission).await?;
         }
         result
+    }
+}
+
+impl Permissions {
+    /// The tap's run shows the prompt. The privacy record, read by a fresh process, gives the
+    /// answer: a tap opens and stays silent before the user answers, so the run cannot tell.
+    async fn request_system_audio(&self) -> Result<PermissionState, Error> {
+        let helper_answer = self.audio.request().await?;
+        match self.backend.status(Permission::SystemAudio).await {
+            // The crate logs nothing; the caller sees the helper's answer either way.
+            Ok(PermissionState::Unknown) | Err(_) => Ok(helper_answer),
+            recorded => recorded,
+        }
     }
 }
 

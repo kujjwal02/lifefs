@@ -85,18 +85,26 @@ fn device_with_uid(uid: &str) -> Option<ca::Device> {
     match ca::Device::with_uid(&cf::String::from_str(uid)) {
         Ok(device) if !device.is_unknown() => Some(device),
         Ok(_) => {
-            tracing::warn!(device.uid = uid, "hal.uid_unknown");
+            log_uid_unknown(uid);
             None
         }
         Err(error) => {
-            tracing::warn!(
-                coreaudio.os_status = error.0.get(),
-                device.uid = uid,
-                "hal.uid_lookup_failed"
-            );
+            log_uid_lookup_failed(uid, error.0.get());
             None
         }
     }
+}
+
+fn log_uid_unknown(uid: &str) {
+    tracing::warn!(device.uid = uid, "hal.uid_unknown");
+}
+
+fn log_uid_lookup_failed(uid: &str, os_status: i32) {
+    tracing::warn!(
+        coreaudio.os_status = os_status,
+        device.uid = uid,
+        "hal.uid_lookup_failed"
+    );
 }
 
 /// The transport of the device with this UID, or `None` when the HAL cannot say.
@@ -135,21 +143,6 @@ impl HalChanges {
     #[must_use]
     pub fn any(self) -> bool {
         self.default_input || self.default_output || self.device_list
-    }
-
-    #[cfg(debug_assertions)]
-    fn bits(self) -> u32 {
-        let mut bits = 0;
-        if self.default_input {
-            bits |= DEFAULT_INPUT_CHANGED;
-        }
-        if self.default_output {
-            bits |= DEFAULT_OUTPUT_CHANGED;
-        }
-        if self.device_list {
-            bits |= DEVICE_LIST_CHANGED;
-        }
-        bits
     }
 }
 
@@ -202,12 +195,6 @@ pub fn take_hal_changes() -> HalChanges {
         default_output: bits & DEFAULT_OUTPUT_CHANGED != 0,
         device_list: bits & DEVICE_LIST_CHANGED != 0,
     }
-}
-
-/// Adds changes as if the listeners had seen them. For debug builds' injected events.
-#[cfg(debug_assertions)]
-pub fn inject_hal_changes(changes: HalChanges) {
-    HAL_CHANGES.fetch_or(changes.bits(), Ordering::AcqRel);
 }
 
 fn note_change(bit: u32, name: &'static str) -> os::Status {

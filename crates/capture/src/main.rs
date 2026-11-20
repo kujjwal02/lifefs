@@ -75,6 +75,14 @@ enum Command {
         #[arg(long, value_enum, default_value_t = MicChoice::AvoidBluetooth)]
         mic: MicChoice,
     },
+    /// Open the system-audio tap alone, so macOS asks for System Audio Recording when the app
+    /// was never asked. Prints the privacy record afterwards as `{"state":"granted"}` or another
+    /// state. Opens no mic and writes no file.
+    RequestSystemAudio {
+        /// How long the tap stays open.
+        #[arg(long, default_value_t = 1)]
+        seconds: u64,
+    },
     /// Record the folder's next segment as 16 kHz stems placed by host time, with
     /// `audio.json`. Prints one status line per second and a summary.
     RecordSegment {
@@ -160,6 +168,7 @@ fn main() -> anyhow::Result<()> {
                 anyhow::bail!("probe records system audio on macOS only")
             }
         }
+        Command::RequestSystemAudio { seconds } => request_system_audio(seconds),
         Command::RecordSegment {
             folder,
             segment,
@@ -220,6 +229,11 @@ fn record_fixed_length(
         let _ = (folder, segment, call_id, platform, seconds, mic);
         anyhow::bail!("record-segment needs system audio, which only macOS has yet")
     }
+}
+
+fn request_system_audio(seconds: u64) -> anyhow::Result<()> {
+    let state = capture::request_system_audio(Duration::from_secs(seconds));
+    print_json_line(&serde_json::json!({ "state": state }))
 }
 
 fn repair(folder: &Path) -> anyhow::Result<()> {

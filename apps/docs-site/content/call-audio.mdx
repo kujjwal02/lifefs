@@ -64,17 +64,34 @@ host time, so the two stems line up with each other and with UTC. The stems stay
 No step converts or joins them after the call.
 
 The helper is its own process, so a crash or a hung Core Audio call does not stop the tray. The
-supervisor restarts a failed helper after a backoff and records each segment in its
-`capture_segments` table. `CaptureProcess` is one enum with a pure `step`.
+supervisor restarts a failed helper after 1, 2, 4 and 30 s, then every 5 minutes. After about an
+hour of failures it reports the capture failed. A helper that recorded for 60 s before it failed
+starts a new count. `CaptureProcess` is one enum with a pure `step`.
+
+The supervisor records each segment in its `capture_segments` table, one row per stem. A row goes
+from `requested` to `open` to `closed` or `interrupted`, through a pure `segment_step`. Final rows
+never change.
+
+At a sleep the helper closes its segment and the capture moves to `Asleep`. No time limit runs
+while asleep, so a dark wake does not count as a failure. At the wake the supervisor sends `start`
+for the next segment, unless the helper still holds one from before the sleep.
 
 The supervisor writes a `capture_started` line and a `capture_ended` line for the call into the
-outbox. If no sample arrived, it writes neither.
+outbox. If no sample arrived, it writes neither. A `capture_ended` the outbox refused stays owed in
+the segments database. When the app starts, the supervisor writes each owed line. A capture the app
+died in ends at the last write of its stem files. The same start ends its segment rows as
+`interrupted`.
 
 ## Pause
 
 A pause stops the helper. The protocol has no pause command. `Supervisor::pause` returns only
 when the helper process has exited or was killed, so no sample reaches disk while a call is
-paused. A resume spawns a new helper, which writes the next segment.
+paused. A resume spawns a new helper, which writes the next segment. When the call thread does not
+answer a pause within 3 s, the supervisor kills the audio and the video process itself and bars a
+new spawn until the thread has handled the pause.
+
+A stop that gets no answer keeps the call key taken until the call's thread has ended, so two
+threads never run for one call.
 
 Every pause path ends in the same call: the popup's Stop, the tray's Stop, the tray's pause item,
 a source switch in Settings and a switch the app adopts from the server. The capture driver is
@@ -178,3 +195,11 @@ transcript changed: an equal transcript reuses the extraction and writes no note
   one line and one name.
 - A job that fails as `RetriesSpent` or `Refused` writes no closing line, so the server does not
   queue `transcribe` again for that call.
+- `Asleep` has no time limit. If the helper's wake report is lost, the call records nothing
+  until it is paused, resumed or stopped. The log shows "capture process moved" to `asleep` with
+  no move out.
+- If the app dies after `capture_started` reaches the outbox and before its end-line row is
+  stored, no `capture_ended` is written for that folder.
+- A failing capture retries for about an hour before it reports `Failed`. The tray shows nothing
+  in that hour.
+- Two calls with the same key that start within one second share a call folder.

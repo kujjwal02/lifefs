@@ -90,6 +90,18 @@ pub struct EncoderReadback {
     pub encoder_id: Option<String>,
 }
 
+fn log_hevc_unsuitable(readback: &EncoderReadback) {
+    tracing::warn!(
+        video.is_hardware = readback.is_hardware,
+        video.is_open_gop_allowed = readback.is_open_gop_allowed,
+        "video.hevc_unsuitable"
+    );
+}
+
+fn log_hevc_unavailable(error: &EncoderError) {
+    tracing::warn!(exception.message = %error, "video.hevc_unavailable");
+}
+
 pub struct Encoder {
     session: arc::R<vt::CompressionSession>,
     pub size: OutputSize,
@@ -117,14 +129,8 @@ impl Encoder {
             {
                 return Ok(encoder);
             }
-            Ok(encoder) => tracing::warn!(
-                video.is_hardware = encoder.readback.is_hardware,
-                video.is_open_gop_allowed = encoder.readback.is_open_gop_allowed,
-                "video.hevc_unsuitable"
-            ),
-            Err(error) => {
-                tracing::warn!(exception.message = %error, "video.hevc_unavailable");
-            }
+            Ok(encoder) => log_hevc_unsuitable(&encoder.readback),
+            Err(error) => log_hevc_unavailable(&error),
         }
         Self::with_codec(VideoCodec::H264, size, EncoderPace::RealTime, sink)
     }

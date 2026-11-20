@@ -12,12 +12,13 @@ use lifefs_core::CallKey;
 use lifefs_outbox::Outbox;
 use tokio::sync::broadcast;
 
-use crate::helper::{AUDIO_SUBCOMMAND, Helper, HelperExit, HelperLogFolders, HelperOutput};
-use crate::helper_slot::{HelperSlot, SharedHelperSlot};
+use crate::closing::HelperClose;
+use crate::helper::{AUDIO_SUBCOMMAND, Helper, HelperLogFolders, HelperOutput};
+use crate::helper_slot::{HelperRole, PauseId, SharedHelperSlot, SlotSpawn};
 use crate::lifecycle::{CaptureEvent, CaptureProcess, step};
 use crate::liveness::Liveness;
 use crate::restart_backoff::{Restart, RestartBackoff};
-use crate::segments::{SegmentEnd, SegmentStore};
+use crate::segments::SegmentStore;
 use crate::silence::Silence;
 use crate::video::VideoRun;
 use crate::{CaptureError, CaptureReport};
@@ -27,7 +28,7 @@ pub(crate) const STOP_LIMIT: Duration = Duration::from_secs(12);
 /// A pause waits this long, then kills: no audio may reach disk long after the user's click.
 pub(crate) const PAUSE_LIMIT: Duration = Duration::from_secs(2);
 /// A helper that delivers no sample this long after its start command has failed.
-const SPAWN_LIMIT: Duration = Duration::from_secs(30);
+pub(crate) const SPAWN_LIMIT: Duration = Duration::from_secs(30);
 /// How often the thread checks its deadlines with no event.
 const TICK: Duration = Duration::from_secs(1);
 
@@ -43,7 +44,7 @@ pub(crate) struct Shared {
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Request {
-    Pause,
+    Pause { pause: PauseId },
     Resume,
     Stop,
 }
@@ -105,7 +106,8 @@ pub(crate) struct CallRun {
     /// For the stdout thread of each helper.
     pub(crate) inputs_from_helper: Sender<Input>,
     pub(crate) state: CaptureProcess,
-    /// `Some` in `Spawning` and `Recording` only.
+    /// `Some` while a helper process runs: in `Spawning`, `Recording` and `Asleep`, unless a pause
+    /// barred the spawn or the spawn failed.
     pub(crate) helper: Option<Helper>,
     pub(crate) helper_slot: SharedHelperSlot,
     /// Counts helpers, so a line of a closed helper is dropped.
@@ -113,7 +115,7 @@ pub(crate) struct CallRun {
     pub(crate) liveness: Liveness,
     pub(crate) backoff: RestartBackoff,
     pub(crate) silence: Silence,
-    /// When `Spawning` fails or `Restarting` ends.
+    /// When `Spawning` fails or `Restarting` ends. No other state reads it.
     pub(crate) deadline: Instant,
     pub(crate) thread_started_at: Instant,
     pub(crate) started_line: StartedLine,
@@ -153,7 +155,7 @@ impl CallRun {
     }
 
     pub(crate) fn apply(&mut self, event: CaptureEvent) -> Result<(), CaptureError> {
-        match step(&self.state, &event) {
+        match step(self.state, event) {
             Ok(next) => {
                 log_moved(self.state, next, event);
                 self.state = next;
@@ -179,36 +181,27 @@ impl CallRun {
         let generation = self.generation;
         let inputs = self.inputs_from_helper.clone();
         let helper_slot = self.helper_slot.clone();
-        // Held over the spawn, so a pause either bars this spawn or finds its process.
-        let mut slot = helper_slot.slot();
-        match &*slot {
-            HelperSlot::Barred => {
-                // The queued pause moves this call to `Paused` within a few inputs.
-                tracing::info!("capture helper not spawned: a pause waits to be handled");
-                return;
-            }
-            HelperSlot::Empty | HelperSlot::Running(_) => {}
-        }
-        let spawned = Helper::spawn(
-            &self.shared.helper,
-            AUDIO_SUBCOMMAND,
-            &self.shared.helper_log_folders,
-            &self.shared.stderr_log,
-            move |output| {
-                // The call thread is gone when the call ended.
-                inputs.send(Input::Helper { generation, output }).ok();
-            },
-        );
+        let spawned = helper_slot.spawn(HelperRole::Audio, || {
+            Helper::spawn(
+                &self.shared.helper,
+                AUDIO_SUBCOMMAND,
+                &self.shared.helper_log_folders,
+                &self.shared.stderr_log,
+                move |output| {
+                    // The call thread is gone when the call ended.
+                    inputs.send(Input::Helper { generation, output }).ok();
+                },
+            )
+        });
         match spawned {
-            Ok(helper) => {
+            SlotSpawn::Spawned(helper) => {
                 log_spawned(&helper);
-                *slot = HelperSlot::Running(helper.process());
-                drop(slot);
                 self.start_spawned(helper);
             }
-            Err(error) => {
-                drop(slot);
-                self.spawn_failed(&error);
+            SlotSpawn::Failed(error) => self.spawn_failed(&error),
+            // The queued pause moves this call to `Paused` within a few inputs.
+            SlotSpawn::Barred => {
+                tracing::info!("capture helper not spawned: a pause waits to be handled");
             }
         }
     }
@@ -234,14 +227,14 @@ impl CallRun {
             .shared
             .segments
             .next_segment(&self.folder)
-            .map_err(|_| Failure::SegmentsFailed)?;
-        let from_files =
-            stem_writer::next_segment_number(&self.folder).map_err(|_| Failure::SegmentsFailed)?;
+            .map_err(logged(Failure::SegmentsFailed))?;
+        let from_files = stem_writer::next_segment_number(&self.folder)
+            .map_err(logged(Failure::SegmentsFailed))?;
         let segment = from_rows.max(from_files);
         self.shared
             .segments
             .request(&self.call_key, &self.folder, segment, Timestamp::now())
-            .map_err(|_| Failure::SegmentsFailed)?;
+            .map_err(logged(Failure::SegmentsFailed))?;
         let mic_moment = match self.started_line {
             StartedLine::Owed => MicMoment::CallStart,
             StartedLine::Written => MicMoment::MidCall,
@@ -254,7 +247,7 @@ impl CallRun {
                 platform: crate::lines::platform_of(&self.call_key),
                 mic_moment,
             })
-            .map_err(|_| Failure::StartFailed)?;
+            .map_err(logged(Failure::StartFailed))?;
         self.liveness = Liveness::new(segment);
         self.deadline = Instant::now() + SPAWN_LIMIT;
         self.audio_segment_opened(segment);
@@ -263,7 +256,7 @@ impl CallRun {
 
     /// Ends the helper after a failure and picks the restart.
     pub(crate) fn fail(&mut self, failure: Failure) {
-        self.drop_helper(Duration::ZERO);
+        self.drop_helper(HelperClose::Failed);
         let now = Instant::now();
         match self.backoff.note_failure(now) {
             Restart::After { delay, attempt } => {
@@ -293,43 +286,6 @@ impl CallRun {
         }
     }
 
-    /// Closes the helper, if one runs, within `limit`, and ends its segment rows. When this
-    /// returns no process writes to the folder.
-    pub(crate) fn drop_helper(&mut self, limit: Duration) {
-        self.silence.reset();
-        // Lines the closed helper already queued are stale.
-        self.generation += 1;
-        // Video hears its stop first, so it closes its segment while the audio helper closes.
-        self.ask_video_to_stop();
-        let end = match self.helper.take() {
-            Some(helper) if limit.is_zero() => {
-                helper.kill();
-                SegmentEnd::Interrupted
-            }
-            Some(helper) => match helper.close(&AudioCommand::Stop, limit) {
-                HelperExit::Clean => SegmentEnd::Closed,
-                HelperExit::Forced => SegmentEnd::Interrupted,
-            },
-            None => SegmentEnd::Interrupted,
-        };
-        self.close_video(limit);
-        self.helper_slot.note_helper_gone();
-        match end {
-            SegmentEnd::Closed => {}
-            // A killed writer leaves a WAV header that does not match the file.
-            SegmentEnd::Interrupted => self.repair_folder(),
-        }
-        if let Err(error) = self.shared.segments.end_all(&self.folder, end) {
-            tracing::warn!(exception.message = %error, "segment rows were not ended");
-        }
-    }
-
-    fn repair_folder(&self) {
-        if let Err(error) = stem_writer::repair_folder(&self.folder) {
-            tracing::warn!(exception.message = %error, "call folder repair failed");
-        }
-    }
-
     fn check_clock(&mut self) {
         let now = Instant::now();
         match self.state {
@@ -342,7 +298,7 @@ impl CallRun {
                     self.fail(Failure::Hung);
                 }
             }
-            CaptureProcess::Spawning => {
+            CaptureProcess::Spawning { .. } => {
                 if now >= self.deadline {
                     self.fail(Failure::NoSamples);
                 }
@@ -353,10 +309,13 @@ impl CallRun {
                 }
             }
             CaptureProcess::Idle
+            | CaptureProcess::Asleep { .. }
+            | CaptureProcess::Pausing
             | CaptureProcess::Paused
             | CaptureProcess::Stopping
             | CaptureProcess::Failed => {}
         }
+        self.check_video_clock(now);
     }
 }
 
@@ -381,4 +340,12 @@ fn log_refused(from: CaptureProcess, event: CaptureEvent) {
 
 fn log_spawned(helper: &Helper) {
     tracing::info!(process.pid = helper.pid(), "capture helper spawned");
+}
+
+/// Logs the source error, which the restart line does not carry, and names the failure.
+fn logged<E: std::fmt::Display>(failure: Failure) -> impl FnOnce(E) -> Failure {
+    move |error| {
+        tracing::warn!(exception.message = %error, "segment start failed");
+        failure
+    }
 }

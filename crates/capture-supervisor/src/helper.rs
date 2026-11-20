@@ -1,5 +1,5 @@
-//! One running `lifefs-capture record` or `lifefs-capture video` process: its stdin for commands, a thread that reads
-//! its stdout, and a bounded close.
+//! One running `lifefs-capture record` or `lifefs-capture video` process: its stdin for commands,
+//! a thread that reads its stdout, and a bounded close.
 
 use std::fs::{File, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
@@ -142,16 +142,21 @@ impl Helper {
         self.stdin.flush()
     }
 
-    /// Sends `stop`, the process's own stop command, closes stdin and waits up to `limit` for the exit, then kills. When this
-    /// returns the process is gone, so it writes nothing more.
-    pub(crate) fn close<C: Serialize>(mut self, stop: &C, limit: Duration) -> HelperExit {
+    /// Sends `stop`, the process's own stop command, then closes as `wait_closed` does.
+    pub(crate) fn close<C: Serialize>(mut self, stop: &C, deadline: Instant) -> HelperExit {
         // A helper that cannot read the stop still sees its stdin close.
         if let Err(error) = self.send(stop) {
             tracing::debug!(exception.message = %error, "the helper took no stop command");
         }
+        self.wait_closed(deadline)
+    }
+
+    /// Closes stdin and waits until `deadline` for the exit, then kills. For a helper that already
+    /// has its stop, or has no segment to stop: a second stop is a bad command to it. When this
+    /// returns the process is gone, so it writes nothing more.
+    pub(crate) fn wait_closed(self, deadline: Instant) -> HelperExit {
         let Self { process, stdin, .. } = self;
         drop(stdin);
-        let deadline = Instant::now() + limit;
         loop {
             // The lock is held per poll only, so a pause can kill between two polls.
             match process.try_wait() {
