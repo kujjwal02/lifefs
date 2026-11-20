@@ -52,6 +52,11 @@ syncs it to disk. A record that exists and does not read stops the job as `Local
 muxes or uploads twice. Finalize also stops when the archive receipt exists and the manifest
 does not. The queue row names the step that runs now.
 
+The archive waits while a capture records a call on this Mac, so an upload never competes with a
+live call for the uplink. The job checks every call folder beside its own for a held audio lock.
+When it finds one, the job waits 5 minutes in `waiting_retry` and spends no attempt. The run that
+follows repeats no finished step.
+
 A folder with video and no stamped stem still runs. The job takes the call's times from the
 video, writes an empty `transcripts_complete` line, and finalizes and archives the video.
 

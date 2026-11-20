@@ -202,6 +202,10 @@ fn finished_event(job: &ClaimedJob, run: Result<SpeakerStep, DesktopJobError>) -
             }
             DesktopJobEvent::RunSucceeded { speakers }
         }
+        Err(DesktopJobError::LiveCallHold) => {
+            log_held_for_live_call(job.job_id);
+            failure_event(&DesktopJobError::LiveCallHold, Timestamp::now())
+        }
         Err(error) => {
             log_failed_run(job.job_id, &error);
             let event = failure_event(&error, Timestamp::now());
@@ -221,6 +225,13 @@ fn log_job_done(job_id: i64) {
 
 fn log_diarize_skipped(job_id: i64) {
     tracing::info!(job.id = job_id, "call media job done; diarise skipped");
+}
+
+fn log_held_for_live_call(job_id: i64) {
+    tracing::info!(
+        job.id = job_id,
+        "call media job waits for a live call to end before its archive"
+    );
 }
 
 fn log_awaiting_owner(job_id: i64, action: OwnerAction) {

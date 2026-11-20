@@ -1,5 +1,6 @@
 //! The desktop job queue and the work its host runs. One job per finished call folder: repair,
-//! speech-to-text, finalize, diarise, then the archive when the server says it is on. Each step
+//! speech-to-text, finalize, diarise, then the archive when the server says it is on and no
+//! call records on this Mac. Each step
 //! writes one kind of line to the outbox and leaves a record in the call folder.
 //!
 //! The speech-to-text step picks its route from the call language: Parakeet on the Mac with
@@ -22,6 +23,7 @@ mod host_lock;
 mod job;
 mod job_transitions;
 mod language;
+mod live_call;
 mod purge_gate;
 mod queue;
 mod queue_read;

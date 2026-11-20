@@ -7,7 +7,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use lifefs_device_token::DeviceTokenFile;
-use lifefs_media_archive::{AccessTokenSource, ArchiveError, DriveClient, DriveError, TokenRenewal};
+use lifefs_media_archive::{
+    AccessTokenSource, ArchiveError, DriveClient, DriveError, TokenRenewal,
+};
 use serde::Deserialize;
 
 use crate::error::DesktopJobError;
@@ -46,7 +48,9 @@ pub(crate) enum DriveAccess {
     Granted(DriveClient),
     /// The setting `media.archive_enabled` is off.
     ArchiveOff,
-    NeedsConsent { reason: DriveConsentProblem },
+    NeedsConsent {
+        reason: DriveConsentProblem,
+    },
 }
 
 /// Why the server's Google grant gives no Drive token. Only a sign-in by the owner clears it.

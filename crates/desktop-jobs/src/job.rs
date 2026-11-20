@@ -171,6 +171,11 @@ pub enum DesktopJobEvent {
         at: Timestamp,
         action: OwnerAction,
     },
+    /// Every step but the archive ran, and a call records on this Mac now. The job waits and
+    /// spends no attempt.
+    ArchiveHeldForLiveCall {
+        at: Timestamp,
+    },
     RunFailedForGood {
         failure: JobFailure,
     },

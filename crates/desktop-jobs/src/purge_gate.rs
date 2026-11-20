@@ -8,7 +8,9 @@ use jiff::Timestamp;
 use lifefs_core::CallKey;
 use lifefs_core::MediaManifest;
 use lifefs_device_token::DeviceTokenFile;
-use lifefs_media_archive::{ArchiveError, ArchiveReceipt, DriveClient, rebuild_receipt, verify_call};
+use lifefs_media_archive::{
+    ArchiveError, ArchiveReceipt, DriveClient, rebuild_receipt, verify_call,
+};
 use rusqlite::{TransactionBehavior, params};
 use tokio::sync::OnceCell;
 

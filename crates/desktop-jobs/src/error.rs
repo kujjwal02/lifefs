@@ -96,6 +96,9 @@ pub enum DesktopJobError {
     QuitWatch(#[source] std::io::Error),
     #[error("could not read the desktop settings: {0}")]
     Settings(#[from] lifefs_settings::SettingsError),
+    /// A capture records a call on this Mac now, so the archive waits for its end.
+    #[error("a call records now; the archive waits for it to end")]
+    LiveCallHold,
 }
 
 impl DesktopJobError {
@@ -133,6 +136,7 @@ impl DesktopJobError {
             Self::LanguageNeedsLocalModel { .. } => "language_needs_local_model",
             Self::QuitWatch(_) => "quit_watch",
             Self::Settings(_) => "settings",
+            Self::LiveCallHold => "live_call_hold",
         }
     }
 }

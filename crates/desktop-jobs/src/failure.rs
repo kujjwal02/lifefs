@@ -20,6 +20,8 @@ enum RunOutcome {
     },
     /// Only the owner clears it, by the action. It costs no attempt.
     AwaitingOwner(OwnerAction),
+    /// The archive waits for a live call to end. It costs no attempt.
+    LiveCall,
     ForGood(JobFailure),
 }
 
@@ -31,6 +33,7 @@ pub(crate) fn failure_event(error: &DesktopJobError, at: Timestamp) -> DesktopJo
             DesktopJobEvent::RunFailedOverBudget { at, retry_after_s }
         }
         RunOutcome::AwaitingOwner(action) => DesktopJobEvent::RunFailedAwaitingOwner { at, action },
+        RunOutcome::LiveCall => DesktopJobEvent::ArchiveHeldForLiveCall { at },
         RunOutcome::ForGood(failure) => DesktopJobEvent::RunFailedForGood { failure },
     }
 }
@@ -59,6 +62,7 @@ fn outcome_of(error: &DesktopJobError) -> RunOutcome {
         DesktopJobError::DeviceToken { .. } | DesktopJobError::DeviceTokenRefused => {
             RunOutcome::AwaitingOwner(OwnerAction::PairDevice)
         }
+        DesktopJobError::LiveCallHold => RunOutcome::LiveCall,
         // A settings file that does not read is fixed in the app, not by a retry.
         DesktopJobError::Settings(_) => RunOutcome::AwaitingOwner(OwnerAction::FixSettingsFile),
         DesktopJobError::LanguageNeedsLocalModel { .. } => {
