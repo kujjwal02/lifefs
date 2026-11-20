@@ -29,7 +29,7 @@ pub use call::{
 };
 pub use call_audio::{
     CallAudioLine, CallFolderName, CallFolderNameError, CallKey, CallKeyError, Stem, SttProvider,
-    TRANSCRIPT_WINDOW_MS, TimedWord,
+    TRANSCRIPT_WINDOW_MS, TimedWord, WindowAudio, WindowSpan,
 };
 pub use call_media::{
     CallMedia, CallMediaError, CallMediaEvent, MediaFile, MediaManifest, MediaRole, VideoPresence,

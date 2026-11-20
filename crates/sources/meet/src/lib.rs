@@ -92,6 +92,8 @@ pub struct ParsedCall {
     /// Bodies skipped as unreadable. The host stores a body it could not parse as raw, so one
     /// bad body must not stop the readable captions from becoming a transcript.
     pub unreadable_bodies: usize,
+    /// How long Meet reported captions unavailable, from the health lines.
+    pub caption_refusal: CaptionRefusal,
 }
 
 /// Parses the bodies of one call into a transcript. An unreadable body is skipped and counted.
@@ -137,6 +139,7 @@ pub fn parse<B: AsRef<[u8]>>(bodies: &[B]) -> Result<ParsedCall, ParseError> {
         slack_huddle: None,
     };
     Ok(ParsedCall {
+        caption_refusal: caption_refusal(&lines),
         transcript,
         unreadable_bodies,
     })

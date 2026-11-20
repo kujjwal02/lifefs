@@ -185,6 +185,23 @@ impl std::fmt::Debug for TimedWord {
     }
 }
 
+/// A stretch of one window's audio, in milliseconds from the window's `window_started_at`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct WindowSpan {
+    pub start_ms: u32,
+    pub end_ms: u32,
+}
+
+/// What the desktop measured on one window's audio, beside the words.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct WindowAudio {
+    /// The window's audio length: its sample count at the stem's sample rate. The last window
+    /// of a capture segment is shorter than [`TRANSCRIPT_WINDOW_MS`].
+    pub length_ms: u32,
+    /// The stretches the voice detector marked as speech, in start order.
+    pub speech: Vec<WindowSpan>,
+}
+
 /// One line the desktop writes to the outbox for source `call-audio`. It is not `Eq`: a
 /// `Diarization` line holds voice vectors of `f32`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -204,6 +221,10 @@ pub enum CallAudioLine {
         window_started_at: Timestamp,
         provider: SttProvider,
         words: Vec<TimedWord>,
+        /// Absent on a line written before the desktop measured the audio. Left out of the JSON
+        /// when absent, so such a line keeps its bytes and its id.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        audio: Option<WindowAudio>,
     },
     /// Every window of both stems is written.
     TranscriptsComplete { call_key: CallKey, at: Timestamp },

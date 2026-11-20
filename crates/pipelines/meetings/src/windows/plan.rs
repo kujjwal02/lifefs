@@ -1,13 +1,13 @@
 //! Which 5-minute windows of the call take their lines from speech-to-text. A window whose
 //! captions are sparse or in another language does. A call-level flag sends every window except
-//! those with dense captions. From mc `transcribe/windows.rs`; mc measured speech with a voice
-//! detector over the audio, and the server has only the speech words, so the time they cover
-//! stands in for it.
+//! those with dense captions. From mc `transcribe/windows.rs`. Speech is measured, as in mc, by
+//! the voice detector the desktop ran over the window's audio. A window with a line from a
+//! desktop that did not send that measure falls back to the time its speech words cover.
 
 use lifefs_core::Transcript;
 
 use super::checks;
-use super::{CallSpan, SpeechReason, SpeechWindow, SpokenWord};
+use super::{AudioMeasure, CallSpan, SpeechReason, SpeechWindow, SpokenWord};
 
 /// Fewer caption words than this per minute of speech means the captions dropped speech.
 /// Calls with working captions measured 42 to 216.
@@ -92,8 +92,30 @@ fn decide(
     (!is_trusted).then_some(flag)
 }
 
-/// The minutes the window's words cover on either stem, with short pauses counted as speech.
+/// The minutes of the window the voice detector heard speech in on either stem, or without
+/// that measure, the minutes its words cover.
 fn voiced_minutes(window: &SpeechWindow) -> f64 {
+    match &window.measure {
+        AudioMeasure::Audio { speech, .. } => detected_minutes(speech),
+        AudioMeasure::Words => worded_minutes(window),
+    }
+}
+
+/// The length of the union of `speech`: two stems speaking at once count once.
+fn detected_minutes(speech: &[CallSpan]) -> f64 {
+    let mut spans = speech.to_vec();
+    spans.sort_by(|first, second| first.from_s.total_cmp(&second.from_s));
+    let mut voiced_s = 0.0;
+    let mut covered_until_s = f64::NEG_INFINITY;
+    for span in spans {
+        voiced_s += (span.to_s - span.from_s.max(covered_until_s)).max(0.0);
+        covered_until_s = covered_until_s.max(span.to_s);
+    }
+    voiced_s / 60.0
+}
+
+/// The minutes the window's words cover on either stem, with short pauses counted as speech.
+fn worded_minutes(window: &SpeechWindow) -> f64 {
     let mut words: Vec<&SpokenWord> = window.local.iter().chain(&window.remote).collect();
     words.sort_by(|first, second| first.start_s.total_cmp(&second.start_s));
     let mut voiced_s = 0.0;

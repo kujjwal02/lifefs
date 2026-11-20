@@ -14,7 +14,7 @@ use crate::echo;
 use crate::fault::StepFault;
 use crate::short_call;
 use crate::speaker_labels;
-use crate::windows;
+use crate::windows::{self, CaptionReport};
 
 pub(crate) async fn run(
     store: &Store,
@@ -32,7 +32,11 @@ pub(crate) async fn run(
         .iter()
         .map(|observation| observation.raw.as_slice())
         .collect();
-    let (captions, unreadable_bodies) = parse(source_kind, &bodies)?;
+    let Parsed {
+        captions,
+        report,
+        unreadable_bodies,
+    } = parse(source_kind, &bodies)?;
     let speech_lines = store
         .call_audio_lines(meeting)
         .await
@@ -40,6 +44,7 @@ pub(crate) async fn run(
     let diarized = speaker_labels::diarized(store, meeting).await?;
     let merged = windows::merged_transcript(
         &captions,
+        &report,
         &speech_lines,
         diarized.as_ref().map(speaker_labels::Diarized::turns),
     );
@@ -91,20 +96,35 @@ pub fn unreadable_count(observations: &[InputObservation]) -> u32 {
         .map(|observation| observation.raw.as_slice())
         .collect();
     match parse(source_kind, &bodies) {
-        Ok((_, unreadable_bodies)) => u32::try_from(unreadable_bodies).unwrap_or(u32::MAX),
+        Ok(parsed) => u32::try_from(parsed.unreadable_bodies).unwrap_or(u32::MAX),
         Err(_) => u32::MAX,
     }
 }
 
+/// The captions of one call, what its source said of them, and the bodies the parser skipped.
+struct Parsed {
+    captions: Transcript,
+    report: CaptionReport,
+    unreadable_bodies: usize,
+}
+
 // A parse error names the body position and field, never content; it still stays out of logs
 // because the reason can quote a value.
-fn parse(source_kind: SourceKind, bodies: &[&[u8]]) -> Result<(Transcript, usize), StepFault> {
+fn parse(source_kind: SourceKind, bodies: &[&[u8]]) -> Result<Parsed, StepFault> {
     match source_kind {
         SourceKind::Meet => lifefs_source_meet::parse(bodies)
-            .map(|parsed| (parsed.transcript, parsed.unreadable_bodies))
+            .map(|parsed| Parsed {
+                captions: parsed.transcript,
+                report: CaptionReport::Meet(parsed.caption_refusal),
+                unreadable_bodies: parsed.unreadable_bodies,
+            })
             .map_err(|error| StepFault::needs_code_fix(error.to_string())),
         SourceKind::SlackHuddle => lifefs_source_slack_huddle::parse(bodies)
-            .map(|transcript| (transcript, 0))
+            .map(|captions| Parsed {
+                captions,
+                report: CaptionReport::InTranscript,
+                unreadable_bodies: 0,
+            })
             .map_err(|error| StepFault::needs_code_fix(error.to_string())),
         // A meeting belongs to the source that opened its call, never to call audio.
         SourceKind::GoogleCalendar | SourceKind::McLegacy | SourceKind::CallAudio => {

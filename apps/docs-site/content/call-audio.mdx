@@ -217,8 +217,15 @@ call at its start, and the intake stores every line it gets. `POST /sources/call
 
 The transcribe step parses the captions, reads the call's audio lines and calls
 `merged_transcript`, a pure function. It checks the captions of the call and of each 5-minute
-window: empty, too few, failed, sparse or another language. A window that fails takes its speech
-words. Caption lines stay outside those windows. Each remote speech word takes the speaker
+window: empty, too few, failed, sparse or another language. A huddle has failed captions when
+its health is off or broken. A Meet call has them when Meet reported captions unavailable for
+over 2 min with under 2 caption events per minute of it. Sparse compares the caption words with
+the minutes of speech in the window. A `TranscriptWindow` line carries `audio`: the window's
+length and the stretches the voice detector marked as speech. The speech minutes are the union
+of both stems' stretches. A window takes its speech words up to the end of its audio, clipped to
+the next window. A window with a line from an older desktop, which sends no `audio`, counts the
+time its words cover instead, with pauses under 1 s, and ends at its last word. A window that
+fails takes its speech words. Caption lines stay outside those windows. Each remote speech word takes the speaker
 number of the call's newest diarization turn that covers it most. A speech line ends at a pause
 over 0.8 s, at 60 words, and at a change of speaker number, and it carries that number as
 `speaker_number`. A word in no turn joins the line before it. A remote speech line takes the name
@@ -241,8 +248,6 @@ transcript changed: an equal transcript reuses the extraction and writes no note
 - The proxy's limits live in the server process and start full at each server start.
 - The Deepgram route still needs the Parakeet set installed: its VAD decides what is speech.
 - A window runs to its end. A hung model blocks the job host.
-- The failed check for refused captions works for a huddle only. A Meet call with refused
-  captions falls back only through the empty, too-few or sparse checks.
 - A call with no diarization has no speaker numbers. Two remote speakers with no pause between
   them share one line and one name.
 - A done job from before the diarise step reported a skip reads as diarised. A call such a host
