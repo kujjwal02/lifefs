@@ -1,5 +1,5 @@
 import { AsyncView, Button, Notice, Textarea } from "@lifefs/ui";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { failureMessage } from "../../server/api";
 import { asyncState } from "../../server/queries";
 import { useEditNote, useNote } from "../client/queries";
@@ -64,25 +64,50 @@ function ChangedUnderDraft({ onKeepDraft }: { readonly onKeepDraft: () => void }
   );
 }
 
+/** `blankHintId` names the line that says why a blank draft cannot be saved, while it shows. */
 function EditorActions({
   canSave,
+  isSaving,
+  blankHintId,
   onSave,
   onCancel,
 }: {
   readonly canSave: boolean;
+  readonly isSaving: boolean;
+  readonly blankHintId: string | null;
   readonly onSave: () => void;
   readonly onCancel: () => void;
 }) {
   return (
-    <div className="flex gap-2">
-      <Button size="sm" disabled={!canSave} onClick={onSave}>
-        Save
-      </Button>
-      <Button size="sm" variant="ghost" onClick={onCancel}>
-        Cancel
-      </Button>
-    </div>
+    <>
+      {blankHintId === null ? null : (
+        <p id={blankHintId} className="text-caption text-muted">
+          A note cannot be empty. Keep at least one line.
+        </p>
+      )}
+      <div className="flex gap-2">
+        <Button size="sm" disabled={!canSave} isPending={isSaving} onClick={onSave}>
+          Save
+        </Button>
+        {/* Leaving mid-save would drop the save's result while the server still writes it. */}
+        <Button size="sm" variant="ghost" isPending={isSaving} onClick={onCancel}>
+          Cancel
+        </Button>
+      </div>
+    </>
   );
+}
+
+/** Saves `draft` against the revision it started from; `onDone` runs once it is saved. */
+function useSaveDraft(meetingId: string, draft: Draft, onDone: () => void) {
+  const edit = useEditNote(meetingId);
+  const save = () => {
+    edit.mutate(
+      { expectedRevision: draft.fromRevision, oldText: draft.fromText, newText: draft.draft },
+      { onSuccess: onDone },
+    );
+  };
+  return { edit, save };
 }
 
 function NoteEditor({
@@ -98,21 +123,18 @@ function NoteEditor({
   readonly onDraft: (draft: Draft) => void;
   readonly onDone: () => void;
 }) {
-  const edit = useEditNote(meetingId);
+  const { edit, save } = useSaveDraft(meetingId, draft, onDone);
   useDraftHold(draft.draft === draft.fromText ? "none" : "unsaved");
   const editor = useFocusOnMount<HTMLTextAreaElement>();
   const isCurrent = note.revision === draft.fromRevision;
-  const save = () => {
-    edit.mutate(
-      { expectedRevision: draft.fromRevision, oldText: draft.fromText, newText: draft.draft },
-      { onSuccess: onDone },
-    );
-  };
+  const isEmpty = isBlankNote(draft.draft);
+  const emptyHintId = useId();
   return (
     <div className="flex flex-col gap-3 pb-6">
       <Textarea
         ref={editor}
         aria-label="Note"
+        aria-describedby={isEmpty ? emptyHintId : undefined}
         className="min-h-[40dvh] max-w-note font-mono"
         value={draft.draft}
         onChange={(event) => {
@@ -135,12 +157,22 @@ function NoteEditor({
         </p>
       ) : null}
       <EditorActions
-        canSave={!edit.isPending && isCurrent && draft.draft !== note.markdown}
+        canSave={isCurrent && !isEmpty && draft.draft !== note.markdown}
+        isSaving={edit.isPending}
+        blankHintId={isEmpty ? emptyHintId : null}
         onSave={save}
         onCancel={onDone}
       />
     </div>
   );
+}
+
+/**
+ * A blank note shows as "No note yet", which has no Edit button. So a blank draft cannot be
+ * saved: nothing could reopen it.
+ */
+function isBlankNote(markdown: string): boolean {
+  return markdown.trim() === "";
 }
 
 function NoteBody({ meetingId, note }: { readonly meetingId: string; readonly note: Note }) {
@@ -181,7 +213,7 @@ export function NotePane({ meetingId }: { readonly meetingId: string }) {
   const note = useNote(meetingId);
   return (
     <AsyncView
-      state={asyncState(note, (read) => read === null || read.markdown.trim() === "")}
+      state={asyncState(note, (read) => read === null || isBlankNote(read.markdown))}
       loadingLabel="Reading the note"
       empty={{ title: "No note yet", children: "It appears here when the summary is written." }}
     >
