@@ -35,6 +35,7 @@ check-rust:
     cargo deny --log-level error check
     bun scripts/check-unused-deps.ts
     bun scripts/check-log-fields.ts
+    bun scripts/check-sqlx-cache.ts
 
 # Write openapi.json from the server's routes and regenerate the TypeScript client from it.
 openapi:

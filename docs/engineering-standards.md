@@ -31,6 +31,11 @@ the VM, `scripts/vm.sh` stages the whole working tree first, so the diff there c
 tree you synced. It never rewrites tracked files. `just openapi`, `just extension-types` and
 `just bindings` write them in place.
 
+`just check-rust` also fails on a `.sqlx/` query file that no `sqlx::query*!` macro reads
+(`scripts/check-sqlx-cache.ts`). sqlx names each file by the SHA-256 of the query text, so the
+check hashes each macro's SQL and needs no database. `cargo sqlx prepare --workspace` against a
+database rewrites the folder.
+
 Rust rules:
 
 - IDs are newtypes. Units go in names. Closed sets are enums.
