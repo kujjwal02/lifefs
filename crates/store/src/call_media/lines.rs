@@ -5,7 +5,7 @@ use lifefs_core::call_media::step;
 use lifefs_core::{
     CallAudioLine, CallFolderName, CallId, CallKey, CallMedia, CallMediaEvent, MediaManifest,
 };
-use sqlx::{PgConnection, Row};
+use sqlx::PgConnection;
 
 use super::{MediaLineChange, record_transition};
 use crate::{ObservationWrite, Result, call_audio, clock};
@@ -69,10 +69,10 @@ async fn finalize_in(
     let Some(call) = call_audio::owning_call_in(connection, key, at).await? else {
         return Ok(MediaLineChange::NoCall);
     };
-    let current = sqlx::query_scalar::<_, String>(
+    let current = sqlx::query_scalar!(
         "SELECT state FROM call_media WHERE call_id = $1 FOR UPDATE",
+        call.as_uuid(),
     )
-    .bind(call.as_uuid())
     .fetch_optional(&mut *connection)
     .await?
     .map(|state| state.parse::<CallMedia>())
@@ -86,17 +86,17 @@ async fn finalize_in(
         Ok(finalized) => finalized,
         Err(refusal) => return Ok(MediaLineChange::Refused(refusal)),
     };
-    sqlx::query(
+    sqlx::query!(
         "INSERT INTO call_media (call_id, call_key, media_at, state, manifest, finalized_at,
                                  call_folder)
          VALUES ($1, $2, $3, $4, $5, now(), $6)",
+        call.as_uuid(),
+        key.as_str(),
+        clock::to_db(at, "at")?,
+        <&'static str>::from(finalized),
+        serde_json::to_value(manifest)?,
+        call_folder.map(CallFolderName::as_str),
     )
-    .bind(call.as_uuid())
-    .bind(key.as_str())
-    .bind(clock::to_db(at, "at")?)
-    .bind(<&'static str>::from(finalized))
-    .bind(serde_json::to_value(manifest)?)
-    .bind(call_folder.map(CallFolderName::as_str))
     .execute(&mut *connection)
     .await?;
     record_transition(
@@ -136,13 +136,13 @@ async fn archive_in(
         Ok(next) => next,
         Err(refusal) => return Ok(MediaLineChange::Refused(refusal)),
     };
-    sqlx::query(
+    sqlx::query!(
         "UPDATE call_media SET state = $2, drive_folder_id = $3, archived_at = now()
          WHERE call_id = $1",
+        call.as_uuid(),
+        <&'static str>::from(next),
+        drive_folder_id,
     )
-    .bind(call.as_uuid())
-    .bind(<&'static str>::from(next))
-    .bind(drive_folder_id)
     .execute(&mut *connection)
     .await?;
     record_transition(
@@ -176,10 +176,10 @@ async fn confirm_purge_in(
         | CallMedia::Archived
         | CallMedia::FinalizeFailed => return Ok(MediaLineChange::DeleteNotDue(current)),
     }
-    let reported = sqlx::query(
+    let reported = sqlx::query!(
         "UPDATE call_media SET purged_at = now() WHERE call_id = $1 AND purged_at IS NULL",
+        call.as_uuid(),
     )
-    .bind(call.as_uuid())
     .execute(connection)
     .await?;
     Ok(if reported.rows_affected() == 0 {
@@ -198,19 +198,18 @@ async fn record_of_line(
     key: &CallKey,
     at: Timestamp,
 ) -> Result<Option<(CallId, CallMedia)>> {
-    let row = sqlx::query(
+    let row = sqlx::query!(
         "SELECT call_id, state FROM call_media WHERE call_key = $1 AND media_at = $2
          FOR UPDATE",
+        key.as_str(),
+        clock::to_db(at, "at")?,
     )
-    .bind(key.as_str())
-    .bind(clock::to_db(at, "at")?)
     .fetch_optional(connection)
     .await?;
     row.map(|row| {
-        let state: String = row.try_get("state")?;
         Ok((
-            CallId::from_uuid(row.try_get("call_id")?),
-            state.parse::<CallMedia>()?,
+            CallId::from_uuid(row.call_id),
+            row.state.parse::<CallMedia>()?,
         ))
     })
     .transpose()

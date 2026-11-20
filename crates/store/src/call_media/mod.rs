@@ -20,9 +20,9 @@ mod replay;
 use jiff::Timestamp;
 use lifefs_core::call_media::{CallMediaError, step};
 use lifefs_core::{CallFolderName, CallId, CallMedia, CallMediaEvent, MediaManifest};
-use sqlx::postgres::PgRow;
-use sqlx::{PgConnection, Row};
+use sqlx::PgConnection;
 use time::OffsetDateTime;
+use uuid::Uuid;
 
 pub(crate) use lines::apply_line_in;
 pub use replay::MediaReplay;
@@ -97,27 +97,42 @@ pub(crate) async fn record_transition(
     event: CallMediaEvent,
     to: CallMedia,
 ) -> Result<()> {
-    sqlx::query(
+    sqlx::query!(
         "INSERT INTO call_media_transitions (call_id, from_state, to_state, event)
          VALUES ($1, $2, $3, $4)",
+        call.as_uuid(),
+        <&'static str>::from(from),
+        <&'static str>::from(to),
+        <&'static str>::from(event),
     )
-    .bind(call.as_uuid())
-    .bind(<&'static str>::from(from))
-    .bind(<&'static str>::from(to))
-    .bind(<&'static str>::from(event))
     .execute(connection)
     .await?;
     Ok(())
+}
+
+/// One `call_media` row as stored.
+struct RecordRow {
+    call_id: Uuid,
+    call_key: String,
+    media_at: OffsetDateTime,
+    state: String,
+    manifest: serde_json::Value,
+    drive_folder_id: Option<String>,
+    call_folder: Option<String>,
+    finalized_at: OffsetDateTime,
+    archived_at: Option<OffsetDateTime>,
+    purge_marked_at: Option<OffsetDateTime>,
+    purged_at: Option<OffsetDateTime>,
 }
 
 fn optional_time(at: Option<OffsetDateTime>, field: &'static str) -> Result<Option<Timestamp>> {
     at.map(|at| clock::from_db(at, field)).transpose()
 }
 
-fn read_record(row: &PgRow) -> Result<CallMediaRecord> {
-    let state = row.try_get::<String, _>("state")?.parse::<CallMedia>()?;
-    let marked_at = optional_time(row.try_get("purge_marked_at")?, "purge_marked_at")?;
-    let purged_at = optional_time(row.try_get("purged_at")?, "purged_at")?;
+fn read_record(row: RecordRow) -> Result<CallMediaRecord> {
+    let state = row.state.parse::<CallMedia>()?;
+    let marked_at = optional_time(row.purge_marked_at, "purge_marked_at")?;
+    let purged_at = optional_time(row.purged_at, "purged_at")?;
     let local_files = match (state, marked_at, purged_at) {
         (CallMedia::Purged, _, Some(deleted_at)) => LocalFiles::Deleted { deleted_at },
         (CallMedia::Purged, Some(marked_at), None) => LocalFiles::DeleteDue { marked_at },
@@ -137,21 +152,21 @@ fn read_record(row: &PgRow) -> Result<CallMediaRecord> {
         ) => LocalFiles::OnDisk,
     };
     Ok(CallMediaRecord {
-        call_id: CallId::from_uuid(row.try_get("call_id")?),
-        call_key: row.try_get("call_key")?,
-        media_at: clock::from_db(row.try_get("media_at")?, "media_at")?,
+        call_id: CallId::from_uuid(row.call_id),
+        call_key: row.call_key,
+        media_at: clock::from_db(row.media_at, "media_at")?,
         state,
-        manifest: serde_json::from_value(row.try_get("manifest")?)?,
-        drive_folder_id: row.try_get("drive_folder_id")?,
+        manifest: serde_json::from_value(row.manifest)?,
+        drive_folder_id: row.drive_folder_id,
         call_folder: row
-            .try_get::<Option<String>, _>("call_folder")?
+            .call_folder
             .map(|name| CallFolderName::parse(&name))
             .transpose()
             .map_err(|_| Error::Corrupt {
                 field: "call_media.call_folder",
             })?,
-        finalized_at: clock::from_db(row.try_get("finalized_at")?, "finalized_at")?,
-        archived_at: optional_time(row.try_get("archived_at")?, "archived_at")?,
+        finalized_at: clock::from_db(row.finalized_at, "finalized_at")?,
+        archived_at: optional_time(row.archived_at, "archived_at")?,
         local_files,
     })
 }
@@ -162,23 +177,25 @@ impl Store {
     /// # Errors
     /// [`Error::CallNotFound`], [`Error::StoredVariant`] or [`Error::Database`].
     pub async fn call_media(&self, call: CallId) -> Result<Option<CallMediaRecord>> {
-        let is_known: bool =
-            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM calls WHERE id = $1)")
-                .bind(call.as_uuid())
-                .fetch_one(&self.pool)
-                .await?;
+        let is_known = sqlx::query_scalar!(
+            r#"SELECT EXISTS (SELECT 1 FROM calls WHERE id = $1) AS "is_known!""#,
+            call.as_uuid(),
+        )
+        .fetch_one(&self.pool)
+        .await?;
         if !is_known {
             return Err(Error::CallNotFound(call));
         }
-        let row = sqlx::query(
+        let row = sqlx::query_as!(
+            RecordRow,
             "SELECT call_id, call_key, media_at, state, manifest, drive_folder_id, call_folder,
                     finalized_at, archived_at, purge_marked_at, purged_at
              FROM call_media WHERE call_id = $1",
+            call.as_uuid(),
         )
-        .bind(call.as_uuid())
         .fetch_optional(&self.pool)
         .await?;
-        row.as_ref().map(read_record).transpose()
+        row.map(read_record).transpose()
     }
 
     /// Moves every record that is `Archived` and whose call's capture ended at least
@@ -196,32 +213,33 @@ impl Store {
         }
         let mut transaction = self.pool.begin().await?;
         calls::lock(&mut transaction).await?;
-        let rows = sqlx::query(
+        let days = i32::try_from(retention_days).map_err(|_| Error::Invalid {
+            field: "retention_days",
+            reason: "is too large",
+        })?;
+        let rows = sqlx::query!(
             "SELECT call_id, state FROM call_media
              WHERE state = $1 AND media_at <= now() - make_interval(days => $2)
              FOR UPDATE",
+            <&'static str>::from(CallMedia::Archived),
+            days,
         )
-        .bind(<&'static str>::from(CallMedia::Archived))
-        .bind(i32::try_from(retention_days).map_err(|_| Error::Invalid {
-            field: "retention_days",
-            reason: "is too large",
-        })?)
         .fetch_all(&mut *transaction)
         .await?;
         let (mut marked, mut refused) = (Vec::new(), Vec::new());
-        for row in &rows {
-            let call = CallId::from_uuid(row.try_get("call_id")?);
-            let current = row.try_get::<String, _>("state")?.parse::<CallMedia>()?;
+        for row in rows {
+            let call = CallId::from_uuid(row.call_id);
+            let current = row.state.parse::<CallMedia>()?;
             // A refusal leaves the record as it is: the files stay.
             let Ok(next) = step(&current, &CallMediaEvent::PurgeDue) else {
                 refused.push(call);
                 continue;
             };
-            sqlx::query(
+            sqlx::query!(
                 "UPDATE call_media SET state = $2, purge_marked_at = now() WHERE call_id = $1",
+                call.as_uuid(),
+                <&'static str>::from(next),
             )
-            .bind(call.as_uuid())
-            .bind(<&'static str>::from(next))
             .execute(&mut *transaction)
             .await?;
             record_transition(
@@ -244,14 +262,15 @@ impl Store {
     /// # Errors
     /// [`Error::StoredVariant`] or [`Error::Database`].
     pub async fn media_purge_due(&self) -> Result<Vec<CallMediaRecord>> {
-        let rows = sqlx::query(
+        let rows = sqlx::query_as!(
+            RecordRow,
             "SELECT call_id, call_key, media_at, state, manifest, drive_folder_id, call_folder,
                     finalized_at, archived_at, purge_marked_at, purged_at
              FROM call_media WHERE state = $1 AND purged_at IS NULL ORDER BY media_at",
+            <&'static str>::from(CallMedia::Purged),
         )
-        .bind(<&'static str>::from(CallMedia::Purged))
         .fetch_all(&self.pool)
         .await?;
-        rows.iter().map(read_record).collect()
+        rows.into_iter().map(read_record).collect()
     }
 }

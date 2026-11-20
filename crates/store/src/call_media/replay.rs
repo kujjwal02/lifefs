@@ -6,7 +6,6 @@
 
 use jiff::Timestamp;
 use lifefs_core::{CallAudioLine, CallMedia, ClosedSet as _, ObservationId, SourceKind};
-use sqlx::Row as _;
 
 use super::MediaLineChange;
 use super::lines::apply_media_line;
@@ -41,7 +40,7 @@ impl Store {
     /// # Errors
     /// [`crate::Error::StoredVariant`] or [`crate::Error::Database`].
     pub async fn replay_media_lines(&self) -> Result<MediaReplay> {
-        let rows = sqlx::query(
+        let rows = sqlx::query!(
             "WITH taken AS (
                  SELECT call_key || ':media_finalized:-:'
                         || floor(extract(epoch FROM media_at) * 1000)::bigint AS external_id
@@ -54,22 +53,19 @@ impl Store {
              SELECT o.id, o.raw FROM observations o
              WHERE o.source_id = $1 AND o.external_id LIKE ANY ($2)
                AND NOT EXISTS (SELECT 1 FROM taken WHERE taken.external_id = o.external_id)",
+            SourceKind::CallAudio.as_str(),
+            &REPLAYED_LINE_PATTERNS.map(str::to_owned),
+            <&'static str>::from(CallMedia::Finalized),
         )
-        .bind(SourceKind::CallAudio.as_str())
-        .bind(REPLAYED_LINE_PATTERNS.as_slice())
-        .bind(<&'static str>::from(CallMedia::Finalized))
         .fetch_all(&self.pool)
         .await?;
         let mut replay = MediaReplay::default();
         let mut lines = Vec::with_capacity(rows.len());
-        for row in &rows {
-            let raw: Vec<u8> = row.try_get("raw")?;
-            match read_body(&raw) {
+        for row in rows {
+            match read_body(&row.raw) {
                 Ok(line) => lines.push(line),
                 Err(Error::Corrupt { .. }) => {
-                    replay
-                        .unreadable
-                        .push(ObservationId::from_uuid(row.try_get("id")?));
+                    replay.unreadable.push(ObservationId::from_uuid(row.id));
                 }
                 Err(error) => return Err(error),
             }
