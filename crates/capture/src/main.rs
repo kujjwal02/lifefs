@@ -92,7 +92,7 @@ enum Command {
         /// The segment number. Default: one past the folder's highest.
         #[arg(long)]
         segment: Option<u32>,
-        /// Default: the folder's name.
+        /// Default: `manual-record`. Never the folder's name, which holds a call key.
         #[arg(long)]
         call_id: Option<String>,
         #[arg(long, value_enum, default_value_t = PlatformChoice::Other)]

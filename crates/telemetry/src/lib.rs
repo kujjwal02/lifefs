@@ -22,6 +22,7 @@
 //! [`timeline::Timeline`] reads the files back for `lifefs debug timeline`. See
 //! `docs/telemetry.md`.
 
+mod call_log_key;
 pub mod debug_mode;
 mod drop_count;
 mod field_policy;
@@ -40,6 +41,7 @@ pub mod spans;
 pub mod timeline;
 pub mod trace;
 
+pub use call_log_key::{CallLogKey, CallLogKeyError};
 pub use drop_count::{DropCounts, drop_counts};
 pub use init::{
     FileLevel, FileLevelHandle, InitError, LogSink, TelemetryConfig, dump_recorder, init,

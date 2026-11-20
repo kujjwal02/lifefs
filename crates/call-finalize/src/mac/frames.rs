@@ -268,7 +268,8 @@ impl Drop for PartReader {
         self.reader.cancel_reading();
         if let Err(error) = std::fs::remove_file(&self.joined) {
             tracing::warn!(
-                file.path = %self.joined.display(),
+                // The part's name alone: the call folder's name holds the call key.
+                file.path = %self.joined.file_name().unwrap_or_default().display(),
                 exception.message = %error,
                 "finalize.joined_part_not_removed"
             );

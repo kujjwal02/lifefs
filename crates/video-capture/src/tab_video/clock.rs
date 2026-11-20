@@ -81,6 +81,7 @@ impl TabClock {
     }
 }
 
+// The log calls live apart because each `tracing` macro counts toward `place`'s complexity limit.
 fn log_clock_reanchored(fragment: &TabFragment, clock_step_ms: f64) {
     tracing::info!(
         video.capture_id = fragment.capture_id,

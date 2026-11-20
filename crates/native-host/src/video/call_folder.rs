@@ -1,19 +1,18 @@
 //! Which call folder a session's tab video goes into: the newest one the supervisor made for the
-//! meeting code, `<call key>-<UTC start as YYYYMMDDTHHMMSSZ>`, unless it predates the call.
+//! meeting code, `<call key>-<UTC start as YYYYMMDDTHHMMSSZ>`, unless it predates the call. The
+//! video pairs with the audio segment the folder's `audio.json` lists last, and logs the call
+//! under the id the audio logs it under, so no line names the meeting code.
 
 use std::path::{Path, PathBuf};
 
 use jiff::Timestamp;
 use lifefs_core::CallKey;
-use video_capture::{AudioPairing, TabVideoWriter};
+use video_capture::{AudioPairing, FolderAudio, TabVideoWriter};
 
 use super::TabVideoError;
 
 /// The length of the `YYYYMMDDTHHMMSSZ` stamp that ends a call folder's name.
 const START_STAMP_CHARS: usize = 16;
-
-/// The helper numbers a call folder's audio segments from 1.
-const FIRST_AUDIO_SEGMENT: u32 = 1;
 
 /// How much earlier than the call's start a call folder may start and still be the call's: the
 /// supervisor starts after the tab's `call_started`, so only clock steps put it earlier. A Meet
@@ -40,14 +39,14 @@ pub(super) fn open_writer(
     {
         return Err(TabVideoError::NoCallFolder);
     }
-    let audio = AudioPairing {
-        segment: FIRST_AUDIO_SEGMENT,
-        sleep_count: 0,
-        awake_since: started_at,
+    // Until the audio starts there is no segment to pair with, so the fragments wait as they do
+    // for a folder not made yet.
+    let Some(audio) = FolderAudio::read(&folder)? else {
+        return Err(TabVideoError::NoCallFolder);
     };
     Ok((
-        Box::new(TabVideoWriter::new(&folder, call_key.as_str())),
-        audio,
+        Box::new(TabVideoWriter::new(&folder, &audio.log_id)),
+        audio.pairing,
     ))
 }
 

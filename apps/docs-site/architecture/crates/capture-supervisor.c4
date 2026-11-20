@@ -3,7 +3,7 @@ model {
     capture-supervisor = module 'capture-supervisor' {
       #crate
       technology 'Rust, tokio, SQLite'
-      description 'Owns the capture helper process of each call. The app says when a call starts, pauses, resumes and ends. This crate spawns lifefs-capture record, speaks its JSON lines, restarts it after a failure with a backoff, and records each segment in the capture_segments table. It runs the window video process beside the audio and restarts it the same way. CaptureProcess, VideoTrack and the segment rows each move by a pure step. pause returns only when the helper process has exited or was killed, so no sample reaches disk while a call is paused. It writes the capture_started and capture_ended lines of the call into the outbox, and at app start writes each capture_ended a refused write or an app crash left owed.'
+      description 'Owns the capture helper process of each call. The app says when a call starts, pauses, resumes and ends. This crate spawns lifefs-capture record, speaks its JSON lines, restarts it after a failure with a backoff, and records each segment in the capture_segments table. It runs the window video process beside the audio and restarts it the same way. CaptureProcess, VideoTrack and the segment rows each move by a pure step. pause returns only when the helper process has exited or was killed, so no sample reaches disk while a call is paused. Its lines and the call_id of each helper command carry a per-install keyed hash of the call key, never the code. A silent call, a missing permission or mic and failed video each reach the app once as a CaptureReport, and a helper fault asks the helper to dump its flight recorder. It writes the capture_started and capture_ended lines of the call into the outbox, and at app start writes each capture_ended a refused write or an app crash left owed.'
       summary 'Spawns and supervises the helper'
       metadata { cargo 'lifefs-capture-supervisor' }
     }
@@ -15,6 +15,7 @@ model {
   lifefs.capture-supervisor -> lifefs.outbox 'enqueues capture_started and capture_ended'
   lifefs.capture-supervisor -> lifefs.stem-writer 'next segment number, stem file names, folder repair'
   lifefs.capture-supervisor -> lifefs.video-capture 'window hint, next video segment number, video repair'
+  lifefs.capture-supervisor -> lifefs.telemetry 'CallLogKey: the call log id in lines and helper commands'
   lifefs.capture-supervisor -> lifefs.capture 'spawns lifefs-capture record and lifefs-capture video' { #runtime }
   lifefs.capture-supervisor -> lifefs.call-audio 'produces capture lines for' { #runtime }
 }

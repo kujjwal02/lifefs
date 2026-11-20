@@ -14,6 +14,7 @@ mod helper_slot;
 mod lifecycle;
 mod lines;
 mod liveness;
+mod notices;
 mod recovery;
 mod reports;
 mod requests;
@@ -33,9 +34,10 @@ use std::time::{Duration, Instant};
 use jiff::Timestamp;
 use lifefs_core::CallKey;
 use lifefs_outbox::Outbox;
+use telemetry::CallLogKey;
 use tokio::sync::broadcast;
 
-pub use capture_protocol::WindowHint;
+pub use capture_protocol::{PermissionService, WindowHint};
 pub use error::CaptureError;
 pub use folder_name::{call_folder_name, call_key_of_folder, call_start_of_folder};
 pub use helper::HelperLogFolders;
@@ -84,6 +86,20 @@ pub enum CaptureReport {
     Failed { call_key: CallKey },
     /// Both stems were silent for five minutes. The capture goes on.
     BothStemsSilent { call_key: CallKey },
+    /// The call audio stem was silent for one minute, sent once per call. The capture goes on.
+    SystemAudioSilent { call_key: CallKey },
+    /// A helper read a permission the capture needs as denied or restricted. Sent when the
+    /// state changes, not at each segment start.
+    PermissionMissing {
+        call_key: CallKey,
+        service: PermissionService,
+    },
+    /// The mic has no safe input, so the mic stem records a gap until one comes back. Sent once
+    /// per loss.
+    MicUnavailable { call_key: CallKey },
+    /// Window video stopped until the next audio segment: macOS refused it or its restarts ran
+    /// out. Sent once per call. The audio goes on.
+    VideoFailed { call_key: CallKey },
 }
 
 /// The captures of every call in progress. Share it by reference or in an `Arc`.
@@ -95,7 +111,8 @@ pub struct Supervisor {
 
 impl Supervisor {
     /// `helper_log_folders` are the app's log and debug folders; each helper gets them as
-    /// `--log-dir` and `--debug-dir`, so its log is one of the telemetry files.
+    /// `--log-dir` and `--debug-dir`, so its log is one of the telemetry files. `call_log_key`
+    /// turns each call key into the id its lines carry, so no line names the call.
     ///
     /// Segment rows and `capture_ended` lines an app that died left open are settled here, before
     /// any capture starts.
@@ -110,6 +127,7 @@ impl Supervisor {
         outbox: Outbox,
         segments_db: &Path,
         media_root: &Path,
+        call_log_key: CallLogKey,
     ) -> Result<Self, CaptureError> {
         if !helper.is_file() {
             return Err(CaptureError::HelperMissing(helper.to_owned()));
@@ -127,6 +145,7 @@ impl Supervisor {
         let (reports, _) = broadcast::channel(REPORT_BACKLOG);
         let segments = segments::SegmentStore::open(segments_db)?;
         recovery::recover(&segments, &outbox);
+        notices::prune_recorder_dumps(&helper_log_folders.debug);
         Ok(Self {
             shared: Arc::new(Shared {
                 helper: helper.to_owned(),
@@ -135,6 +154,7 @@ impl Supervisor {
                 outbox,
                 segments,
                 reports,
+                call_log_key,
             }),
             media_root: media_root.to_owned(),
             calls: Mutex::new(HashMap::new()),
@@ -177,6 +197,7 @@ impl Supervisor {
         let helper_slot = SharedHelperSlot::new();
         let call_run = CallRun {
             shared: Arc::clone(&self.shared),
+            log_id: self.shared.call_log_key.log_id(call_key.as_str()),
             call_key: call_key.clone(),
             folder: folder.clone(),
             inputs,
@@ -188,6 +209,7 @@ impl Supervisor {
             liveness: liveness::Liveness::new(0),
             backoff: restart_backoff::RestartBackoff::default(),
             silence: silence::Silence::new(),
+            notices: notices::Notices::new(),
             deadline: now,
             thread_started_at: now,
             started_line: StartedLine::Owed,

@@ -4,22 +4,17 @@ use std::time::Instant;
 
 use capture_protocol::{AudioReport, StemLevel, StreamCounters};
 use jiff::Timestamp;
-use lifefs_core::{CallAudioLine, Stem};
+use lifefs_core::CallAudioLine;
+use stem_writer::core_stem;
 
 use crate::CaptureReport;
 use crate::helper::HelperOutput;
 use crate::lifecycle::{CaptureEvent, CaptureProcess, SegmentAtSleep, StartCommand};
 use crate::liveness::Liveness;
+use crate::notices::{DumpedHelper, MicInput};
 use crate::run::{CallRun, Failure, StartedLine};
 use crate::segments::SegmentEnd;
 use crate::video::VideoClose;
-
-const fn core_stem(stem: capture_protocol::Stem) -> Stem {
-    match stem {
-        capture_protocol::Stem::Mic => Stem::Local,
-        capture_protocol::Stem::Remote => Stem::Remote,
-    }
-}
 
 impl CallRun {
     /// Takes one output of the current helper.
@@ -47,11 +42,14 @@ impl CallRun {
     }
 
     fn take_report(&mut self, report: &AudioReport) {
-        capture_protocol::report_lines::log_audio_report(self.call_key.as_str(), report);
+        capture_protocol::report_lines::log_audio_report(&self.log_id, report);
         match *report {
             AudioReport::Recording {
                 segment, stream, ..
-            } => self.note_samples(segment, stream),
+            } => {
+                self.note_stream_input(stream);
+                self.note_samples(segment, stream);
+            }
             AudioReport::Heartbeat {
                 segment,
                 mic,
@@ -66,13 +64,23 @@ impl CallRun {
             AudioReport::Stopped { segment } => self.note_segment_stopped(segment),
             AudioReport::SystemSleep { segment } => self.note_sleep(segment),
             AudioReport::SystemWake => self.note_wake(),
-            // The helper handles these itself; `log_audio_report` logged them.
-            AudioReport::Error { .. }
-            | AudioReport::Gap { .. }
-            | AudioReport::DeviceChanged { .. }
-            | AudioReport::StreamLost { .. }
-            | AudioReport::MicUnavailable { .. }
-            | AudioReport::Permission { .. } => {}
+            AudioReport::DeviceChanged { stream, .. } => self.note_stream_input(stream),
+            AudioReport::MicUnavailable { .. } => self.note_mic(MicInput::Unavailable),
+            AudioReport::Permission { service, state } => self.note_permission(service, state),
+            // The helper replaces the stream itself; the recorder keeps what led to the loss.
+            AudioReport::Error { .. } | AudioReport::StreamLost { .. } => {
+                self.ask_recorder_dump(DumpedHelper::Audio);
+            }
+            // A gap is the helper's own record of a device switch; `log_audio_report` logged it.
+            AudioReport::Gap { .. } => {}
+        }
+    }
+
+    /// A stream delivers from a device. On the mic that ends a missing input.
+    fn note_stream_input(&mut self, stream: capture_protocol::Stem) {
+        match stream {
+            capture_protocol::Stem::Mic => self.note_mic(MicInput::Available),
+            capture_protocol::Stem::Remote => {}
         }
     }
 
@@ -149,15 +157,8 @@ impl CallRun {
             .fold(0_u64, u64::saturating_add);
         self.liveness.note_progress(segment, counter_total);
         let at_ms = u64::try_from(self.thread_started_at.elapsed().as_millis()).unwrap_or(u64::MAX);
-        if self
-            .silence
-            .observe(at_ms, mic_level, remote_level)
-            .is_some()
-        {
-            self.report(CaptureReport::BothStemsSilent {
-                call_key: self.call_key.clone(),
-            });
-        }
+        let warnings = self.silence.observe(at_ms, mic_level, remote_level);
+        self.note_silence(warnings);
     }
 
     /// The helper closed `from_segment` and opened `to_segment`. Video moves to the new pair.

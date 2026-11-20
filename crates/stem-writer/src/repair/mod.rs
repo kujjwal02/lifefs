@@ -45,13 +45,9 @@ pub enum FolderRepair {
 /// schema or cannot be stored. Then `audio.json` stays as it was, so the next run tries again. A
 /// stem file that cannot be repaired does not fail the folder: it is listed as skipped.
 pub fn repair_folder(folder: &Path) -> Result<FolderRepair, StemWriterError> {
-    let lock =
-        FolderLock::try_take(folder, LOCK_FILE_NAME).map_err(|source| StemWriterError::Io {
-            path: folder.join(LOCK_FILE_NAME),
-            source,
-        })?;
+    let lock = FolderLock::try_take(folder, LOCK_FILE_NAME)?;
     let Some(_lock) = lock else {
-        tracing::info!(file.directory = %folder.display(), "repair.folder_busy");
+        tracing::info!("repair.folder_busy");
         return Ok(FolderRepair::Busy);
     };
     repair_locked(folder)
@@ -95,11 +91,10 @@ pub(crate) fn repair_locked(folder: &Path) -> Result<FolderRepair, StemWriterErr
         .collect();
     for segment in &segments {
         tracing::info!(
-            file.directory = %folder.display(),
             segment.number = segment.number,
-            call.id = segment.call_id.as_deref(),
-            repair.is_rebuilt_from_files =
-                segment.repair.is_some_and(|repair| repair.is_rebuilt_from_files),
+            repair.is_rebuilt_from_files = segment
+                .repair
+                .is_some_and(|repair| repair.is_rebuilt_from_files),
             "segment.recovered"
         );
     }
@@ -228,13 +223,9 @@ fn unlisted_stem(stem: Stem, file: String) -> StemRecord {
 
 /// The folder's stem files by segment number: every `NNN-mic.wav` and `NNN-remote.wav`.
 fn stem_files(folder: &Path) -> Result<BTreeMap<u32, Vec<(Stem, String)>>, StemWriterError> {
-    let io_error = |source| StemWriterError::Io {
-        path: folder.to_owned(),
-        source,
-    };
     let mut files: BTreeMap<u32, Vec<(Stem, String)>> = BTreeMap::new();
-    for entry in std::fs::read_dir(folder).map_err(io_error)? {
-        let name = entry.map_err(io_error)?.file_name();
+    for entry in std::fs::read_dir(folder)? {
+        let name = entry?.file_name();
         let Some(name) = name.to_str() else {
             continue;
         };
