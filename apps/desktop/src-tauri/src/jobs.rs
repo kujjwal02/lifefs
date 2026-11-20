@@ -294,6 +294,7 @@ pub enum CallJobFailure {
 /// Every call job on this Mac, oldest first.
 #[tauri::command]
 #[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri hands commands their arguments by value.
 pub fn list_call_jobs(app: AppHandle) -> Result<Vec<CallJob>, CommandError> {
     let listed = open_queue(&app)?
         .list_jobs()
@@ -312,6 +313,7 @@ pub fn list_call_jobs(app: AppHandle) -> Result<Vec<CallJob>, CommandError> {
 /// Queues the failed job of `folder` again. Finished steps are not repeated.
 #[tauri::command]
 #[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri hands commands their arguments by value.
 pub fn requeue_call_job(app: AppHandle, folder: String) -> Result<(), CommandError> {
     open_queue(&app)?
         .requeue_failed(std::path::Path::new(&folder))

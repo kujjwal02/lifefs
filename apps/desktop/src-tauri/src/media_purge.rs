@@ -19,6 +19,7 @@
 //! it is small, and it lets a run that was killed between the delete and the outbox write find
 //! the folder again and write the line. No folder is removed.
 
+use std::fmt::Write as _;
 use std::io::Read as _;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
@@ -37,7 +38,7 @@ use sha2::{Digest as _, Sha256};
 use crate::server::{ServerClient, ServerError};
 
 /// The retention is counted in days, so a check every six hours is soon enough.
-const PURGE_CHECK_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
+const PURGE_CHECK_INTERVAL: Duration = Duration::from_hours(6);
 /// The first check waits until the app has started and the server is likely up.
 const FIRST_CHECK_DELAY: Duration = Duration::from_secs(120);
 const HASH_BUFFER_BYTES: usize = 64 * 1024;
@@ -163,13 +164,13 @@ fn sha256_hex(path: &Path) -> std::io::Result<String> {
         if read_bytes == 0 {
             break;
         }
-        hasher.update(&buffer[..read_bytes]);
+        hasher.update(buffer.get(..read_bytes).unwrap_or_default());
     }
-    Ok(hasher
-        .finalize()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect())
+    let mut hex = String::with_capacity(64);
+    for byte in hasher.finalize() {
+        write!(hex, "{byte:02x}").map_err(std::io::Error::other)?;
+    }
+    Ok(hex)
 }
 
 /// One manifest file on disk.
