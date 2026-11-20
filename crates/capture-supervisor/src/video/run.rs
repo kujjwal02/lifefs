@@ -160,7 +160,7 @@ impl CallRun {
             folder: self.folder.clone(),
             segment,
             audio_segment,
-            platform: crate::lines::platform_of(&self.call_key),
+            platform: self.call_key.platform(),
             window_hint,
         };
         if let Err(error) = helper.send(&start) {
