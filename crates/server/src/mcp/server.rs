@@ -20,7 +20,7 @@ use lifefs_core::TokenScope;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::calls::call_tool;
+use super::calls::{ToolFailure, call_tool};
 use super::tool::{MeetingTool, ToolAccess};
 use crate::api_error::{ApiError, ErrorCode};
 use crate::app::AppState;
@@ -31,7 +31,6 @@ use crate::guard::store_failure;
 const DEFAULT_PROTOCOL_VERSION: &str = "2025-06-18";
 
 const PARSE_ERROR: i32 = -32700;
-const INVALID_REQUEST: i32 = -32600;
 const METHOD_NOT_FOUND: i32 = -32601;
 const INVALID_PARAMS: i32 = -32602;
 /// In JSON-RPC's range for server-defined errors: the token lacks the tool's scope.
@@ -200,42 +199,57 @@ async fn tools_call(
         .ok_or_else(|| RpcError::new(INVALID_PARAMS, "Unknown tool."))?;
     // The scope check comes before any argument parsing or store call.
     if !tool.permits(scopes) {
-        tracing::warn!(
-            tool.name = tool.name(),
-            error.kind = "tool_scope_refused",
-            "tool call refused"
-        );
-        return Err(RpcError::new(
-            SCOPE_REFUSED,
-            format!(
-                "The tool {} needs a token with the {} scope.",
-                tool.name(),
-                needed_scope(tool)
-            ),
-        ));
+        return Err(scope_refused(tool));
     }
     let arguments = params.arguments.unwrap_or_else(|| json!({}));
-    match call_tool(app, tool, &arguments).await {
+    Ok(tool_reply(tool, call_tool(app, tool, &arguments).await))
+}
+
+fn scope_refused(tool: MeetingTool) -> RpcError {
+    tracing::warn!(
+        tool.name = tool.name(),
+        error.kind = "tool_scope_refused",
+        "tool call refused"
+    );
+    RpcError::new(
+        SCOPE_REFUSED,
+        format!(
+            "The tool {} needs a token with the {} scope.",
+            tool.name(),
+            needed_scope(tool)
+        ),
+    )
+}
+
+/// A tool's failure is a tool result with `isError`, not a JSON-RPC error, so the agent sees it.
+fn tool_reply(tool: MeetingTool, outcome: Result<Value, ToolFailure>) -> Value {
+    match outcome {
         Ok(view) => {
             tracing::info!(tool.name = tool.name(), "tool call done");
-            Ok(json!({
+            json!({
                 "content": [{ "type": "text", "text": view.to_string() }],
                 "structuredContent": view,
                 "isError": false,
-            }))
+            })
         }
         Err(failure) => {
-            tracing::warn!(
-                tool.name = tool.name(),
-                error.kind = failure.kind(),
-                "tool call failed"
-            );
-            Ok(json!({
+            log_tool_failed(tool, &failure);
+            json!({
                 "content": [{ "type": "text", "text": failure.message() }],
                 "isError": true,
-            }))
+            })
         }
     }
+}
+
+// Apart from `tool_reply`: each tracing macro expansion counts toward the cognitive complexity
+// lint.
+fn log_tool_failed(tool: MeetingTool, failure: &ToolFailure) {
+    tracing::warn!(
+        tool.name = tool.name(),
+        error.kind = failure.kind(),
+        "tool call failed"
+    );
 }
 
 /// The weakest scope that opens the tool, as the token commands spell it.

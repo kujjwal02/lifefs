@@ -1,22 +1,21 @@
 //! The meeting library: `GET /meetings`, `GET /meetings/{meeting_id}`, its transcript pages and
-//! `DELETE /meetings/{meeting_id}`.
+//! `DELETE /meetings/{meeting_id}`. The reply shapes are in [`super::meeting_views`].
 
 use axum::Json;
 use axum::extract::rejection::{PathRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use jiff::Timestamp;
-use lifefs_core::{CallFolderName, CallId, CallMedia, MeetingId, SourceKind};
-use lifefs_store::{
-    MeetingDeletion, MeetingListQuery, MeetingMedia, MeetingSummary, MeetingTitleSource,
-    TranscriptLine,
-};
-use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
+use lifefs_core::{CallFolderName, MeetingId};
+use lifefs_store::{MeetingDeletion, MeetingListQuery};
+use serde::Deserialize;
+use utoipa::IntoParams;
 use uuid::Uuid;
 
-use super::notes::{self, NoteView};
-use super::source_kind_schema;
+use super::meeting_views::{
+    MeetingDetailView, MeetingListView, MeetingSummaryView, TranscriptPageView, line_view,
+    summary_view,
+};
+use super::notes;
 use crate::api_error::{ApiError, ErrorCode};
 use crate::app::AppState;
 use crate::guard::store_failure;
@@ -60,91 +59,6 @@ pub struct TranscriptParams {
     pub offset: Option<u32>,
     /// Most lines to return, 1 to 1000. Default 200.
     pub limit: Option<u16>,
-}
-
-/// Who gave the meeting its title.
-#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum TitleSourceView {
-    Captured,
-    Generated,
-    User,
-}
-
-/// Where the call's media files are. `untracked`: the meeting has no media row.
-#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum MediaStateView {
-    Untracked,
-    Stems,
-    Finalizing,
-    Finalized,
-    Archived,
-    Purged,
-    FinalizeFailed,
-}
-
-#[derive(Debug, Clone, Serialize, ToSchema)]
-pub struct MeetingSummaryView {
-    #[schema(value_type = String, format = Uuid)]
-    pub meeting_id: MeetingId,
-    #[schema(schema_with = source_kind_schema)]
-    pub source: SourceKind,
-    /// Absent for an untitled meeting.
-    pub title: Option<String>,
-    pub title_source: TitleSourceView,
-    pub started_at: Timestamp,
-    /// Absent until a transcript exists.
-    pub duration_ms: Option<u64>,
-    pub line_count: Option<u32>,
-    /// The newest stored note revision, absent when the note has none.
-    pub note_revision: Option<u32>,
-    /// Start plus duration. Absent until a transcript exists.
-    pub ended_at: Option<Timestamp>,
-    pub attendees: Vec<String>,
-    pub media: MediaStateView,
-}
-
-#[derive(Debug, Clone, Serialize, ToSchema)]
-pub struct MeetingListView {
-    pub meetings: Vec<MeetingSummaryView>,
-    /// Meetings that match, over every page.
-    pub total_count: u64,
-}
-
-#[derive(Debug, Clone, Serialize, ToSchema)]
-pub struct MeetingDetailView {
-    pub meeting: MeetingSummaryView,
-    /// Start plus duration. Absent until a transcript exists.
-    pub ended_at: Option<Timestamp>,
-    pub attendees: Vec<String>,
-    /// Absent when the meeting has no note yet.
-    pub note: Option<NoteView>,
-    pub media: MediaStateView,
-    /// The call a captured meeting came from. Absent for an imported meeting.
-    #[schema(value_type = Option<String>, format = Uuid)]
-    pub call_id: Option<CallId>,
-    /// The name of the call's folder on the Mac. Absent until the finalize job reports it.
-    pub call_folder: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, ToSchema)]
-pub struct TranscriptLineView {
-    /// The line's index in the transcript, from 0. Citations name it.
-    pub seq: u32,
-    pub speaker: String,
-    /// From the start of the call.
-    pub start_ms: u64,
-    pub end_ms: u64,
-    pub text: String,
-}
-
-#[derive(Debug, Clone, Serialize, ToSchema)]
-pub struct TranscriptPageView {
-    pub lines: Vec<TranscriptLineView>,
-    pub offset: u32,
-    /// Lines in the whole transcript.
-    pub total_lines: u32,
 }
 
 pub(crate) fn invalid(message: impl Into<String>) -> ApiError {
@@ -379,51 +293,5 @@ pub async fn delete_meeting(
             ErrorCode::Conflict,
             "The call is live. Stop it, then delete the meeting.",
         )),
-    }
-}
-
-fn summary_view(summary: MeetingSummary) -> MeetingSummaryView {
-    let ended_at = summary.duration_ms.and_then(|duration_ms| {
-        let duration = jiff::SignedDuration::from_millis(i64::try_from(duration_ms).ok()?);
-        summary.started_at.checked_add(duration).ok()
-    });
-    MeetingSummaryView {
-        meeting_id: summary.id,
-        source: summary.source_kind,
-        title: summary.title,
-        title_source: match summary.title_source {
-            MeetingTitleSource::Captured => TitleSourceView::Captured,
-            MeetingTitleSource::Generated => TitleSourceView::Generated,
-            MeetingTitleSource::User => TitleSourceView::User,
-        },
-        started_at: summary.started_at,
-        duration_ms: summary.duration_ms,
-        line_count: summary.segment_count,
-        note_revision: summary.note_revision,
-        ended_at,
-        attendees: summary.attendee_names,
-        media: media_view(summary.media),
-    }
-}
-
-const fn media_view(media: MeetingMedia) -> MediaStateView {
-    match media {
-        MeetingMedia::Untracked => MediaStateView::Untracked,
-        MeetingMedia::Tracked(CallMedia::Stems) => MediaStateView::Stems,
-        MeetingMedia::Tracked(CallMedia::Finalizing) => MediaStateView::Finalizing,
-        MeetingMedia::Tracked(CallMedia::Finalized) => MediaStateView::Finalized,
-        MeetingMedia::Tracked(CallMedia::Archived) => MediaStateView::Archived,
-        MeetingMedia::Tracked(CallMedia::Purged) => MediaStateView::Purged,
-        MeetingMedia::Tracked(CallMedia::FinalizeFailed) => MediaStateView::FinalizeFailed,
-    }
-}
-
-fn line_view(line: TranscriptLine) -> TranscriptLineView {
-    TranscriptLineView {
-        seq: line.seq,
-        speaker: line.speaker,
-        start_ms: line.start_ms,
-        end_ms: line.end_ms,
-        text: line.text,
     }
 }

@@ -224,7 +224,7 @@ fn centroid(
         }
         let embedding = match embedder.embed(clip) {
             Err(DiarizeError::InsufficientSpeech) => continue,
-            embedded => embedded?,
+            attempt => attempt?,
         };
         if accumulated.is_empty() {
             accumulated.resize(embedding.len(), 0.0);

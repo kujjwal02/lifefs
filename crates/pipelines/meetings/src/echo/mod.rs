@@ -205,27 +205,35 @@ fn whole_ms(call_s: f64) -> u64 {
     (call_s.max(0.0) * 1000.0).round() as u64
 }
 
+// One tracing call per function: each macro expansion counts toward the cognitive complexity
+// lint.
 fn log_outcome(outcome: &EchoOutcome) {
     match outcome {
-        EchoOutcome::Off | EchoOutcome::NothingToJudge => {
-            tracing::info!(
-                pipeline.outcome = outcome.as_str(),
-                "echo reconciliation skipped"
-            );
-        }
-        EchoOutcome::Judged { muted_seqs } => {
-            tracing::info!(
-                pipeline.outcome = outcome.as_str(),
-                transcript.muted_echo_lines = muted_seqs.len(),
-                "echo reconciliation finished"
-            );
-        }
-        EchoOutcome::Failed(failure) => {
-            tracing::warn!(
-                pipeline.outcome = outcome.as_str(),
-                error.kind = failure.code(),
-                "echo reconciliation failed; the transcript keeps every mic line"
-            );
-        }
+        EchoOutcome::Off | EchoOutcome::NothingToJudge => log_skipped(outcome),
+        EchoOutcome::Judged { muted_seqs } => log_judged(outcome, muted_seqs.len()),
+        EchoOutcome::Failed(failure) => log_failed(outcome, *failure),
     }
+}
+
+fn log_skipped(outcome: &EchoOutcome) {
+    tracing::info!(
+        pipeline.outcome = outcome.as_str(),
+        "echo reconciliation skipped"
+    );
+}
+
+fn log_judged(outcome: &EchoOutcome, muted_lines: usize) {
+    tracing::info!(
+        pipeline.outcome = outcome.as_str(),
+        transcript.muted_echo_lines = muted_lines,
+        "echo reconciliation finished"
+    );
+}
+
+fn log_failed(outcome: &EchoOutcome, failure: EchoFailure) {
+    tracing::warn!(
+        pipeline.outcome = outcome.as_str(),
+        error.kind = failure.code(),
+        "echo reconciliation failed; the transcript keeps every mic line"
+    );
 }

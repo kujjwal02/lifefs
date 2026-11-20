@@ -2749,7 +2749,7 @@
     "/people/{id}/voice": {
       "delete": {
         "tags": ["people"],
-        "summary": "Deletes every stored voice of a person. The person and their confirmed speakers stay.",
+        "summary": "Deletes every stored voice of a person and erases the voice vectors of their speakers from\nthe stored diarization lines. The person, the speaker turns and the speaker names stay.",
         "operationId": "delete_person_voice",
         "parameters": [
           {
@@ -4198,7 +4198,7 @@
               },
               "manifest": {
                 "type": "object",
-                "description": "core's `MediaManifest`: `files` (role, relative_path, bytes, sha256), `duration_ms`,\n`video`."
+                "description": "core's `MediaManifest`: `files` (role, `relative_path`, bytes, sha256), `duration_ms`,\n`video`."
               },
               "media_at": {
                 "type": "string",
@@ -5704,12 +5704,18 @@
       },
       "VoiceForgotten": {
         "type": "object",
-        "required": ["deleted_samples"],
+        "required": ["deleted_samples", "erased_call_vectors"],
         "properties": {
           "deleted_samples": {
             "type": "integer",
             "format": "int64",
             "description": "Stored voices deleted.",
+            "minimum": 0
+          },
+          "erased_call_vectors": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Voice vectors erased from the stored diarization lines of the person's calls.",
             "minimum": 0
           }
         }

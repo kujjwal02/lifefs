@@ -179,7 +179,7 @@ fn runner_fault(failure: &AgentFailure) -> StepFault {
 
 /// The `error.kind` log value of a fault. The fault's text can quote stored content, so only
 /// the kind is logged.
-pub(crate) const fn fault_code(failure: &StepFailure) -> &'static str {
+pub(crate) const fn fault_code(failure: StepFailure) -> &'static str {
     match failure {
         StepFailure::Transient => "transient",
         StepFailure::Network { .. } => "network",

@@ -92,16 +92,16 @@ impl ApiRoute {
             | Self::GetReaderState
             | Self::GetNotesSettings
             | Self::DueReminders
-            | Self::AgentsHealth => "GET",
-            Self::AgentsHealth | Self::CallMedia | Self::MediaPurgeDue => "GET",
-            Self::AgentsHealth
+            | Self::AgentsHealth
+            | Self::CallMedia
+            | Self::MediaPurgeDue
             | Self::ListMeetings
             | Self::GetMeeting
             | Self::MeetingByCallFolder
             | Self::MeetingTranscript
-            | Self::GetMeetingNote => "GET",
-            Self::DeleteMeeting => "DELETE",
-            Self::EditMeetingNote | Self::ExportMeetingNote => "POST",
+            | Self::GetMeetingNote
+            | Self::ListPeople
+            | Self::MeetingSpeakers => "GET",
             Self::PutObservation | Self::PutReaderState | Self::PutNotesSettings => "PUT",
             Self::RetryJob
             | Self::StopCall
@@ -110,13 +110,18 @@ impl ApiRoute {
             | Self::ClaimReminder
             | Self::ReminderOutcome
             | Self::SttDeepgram
-            | Self::DriveToken => "POST",
-            Self::Mcp | Self::CreateChat | Self::StartChatTurn => "POST",
-            Self::StopChatTurn => "DELETE",
-            Self::ListPeople | Self::MeetingSpeakers => "GET",
-            Self::CreatePerson | Self::AssignSpeaker | Self::MergeSpeakers => "POST",
-            Self::ForgetVoice => "DELETE",
-            Self::CreateBackup | Self::VerifyBackup => "POST",
+            | Self::DriveToken
+            | Self::EditMeetingNote
+            | Self::ExportMeetingNote
+            | Self::Mcp
+            | Self::CreateChat
+            | Self::StartChatTurn
+            | Self::CreatePerson
+            | Self::AssignSpeaker
+            | Self::MergeSpeakers
+            | Self::CreateBackup
+            | Self::VerifyBackup => "POST",
+            Self::DeleteMeeting | Self::StopChatTurn | Self::ForgetVoice => "DELETE",
         }
     }
 
@@ -196,21 +201,28 @@ impl ApiRoute {
             | Self::DebugBundle
             // File names and the delete list: the owner's device and admin, never an agent.
             | Self::CallMedia
-            | Self::MediaPurgeDue => &[TokenScope::Device],
-            Self::Search => &[TokenScope::AgentRead],
-            | Self::DebugBundle => &[TokenScope::Device],
+            | Self::MediaPurgeDue
+            // A chat turn spends the owner's model budget: the owner's device only. Agents
+            // read meetings through `/mcp`.
+            | Self::CreateChat
+            | Self::StartChatTurn
+            | Self::StopChatTurn
+            // The desktop's main window shows people and speaker names: the owner's device
+            // and admin, never an agent.
+            | Self::ListPeople
+            | Self::MeetingSpeakers => &[TokenScope::Device],
+            Self::Search
+            // `/mcp` opens for any agent token; each tool then checks its own scope in
+            // `crate::mcp::tool::MeetingTool::permits`.
+            | Self::Mcp => &[TokenScope::AgentRead],
             // The desktop's main window reads the library with its device token; agents read too.
             Self::ListMeetings
             | Self::GetMeeting
             | Self::MeetingTranscript
             | Self::GetMeetingNote
             // A media link opens in the desktop's window: its device token, and readers.
-            | Self::MeetingByCallFolder => DEVICE_OR_READER,
-            // A note edit changes what every later reader sees: control agents and admin.
-            Self::EditMeetingNote => &[TokenScope::AgentControl],
-            // Admin only: a delete hides the owner's meeting, an export writes a server file.
-            Self::DeleteMeeting | Self::ExportMeetingNote => &[],
-            Self::ListJobs
+            | Self::MeetingByCallFolder
+            | Self::ListJobs
             | Self::JobTransitions
             | Self::Journey
             | Self::SourceHealth
@@ -220,23 +232,19 @@ impl ApiRoute {
             | Self::SourceConnections
             | Self::GetNotesSettings
             | Self::AgentsHealth => DEVICE_OR_READER,
-            // `/mcp` opens for any agent token; each tool then checks its own scope in
-            // `crate::mcp::tool::MeetingTool::permits`.
-            Self::Mcp => &[TokenScope::AgentRead],
-            // A chat turn spends the owner's model budget: the owner's device only. Agents
-            // read meetings through `/mcp`.
-            Self::CreateChat | Self::StartChatTurn | Self::StopChatTurn => &[TokenScope::Device],
-            // The desktop's main window shows people and speaker names: the owner's device
-            // and admin, never an agent.
-            Self::ListPeople | Self::MeetingSpeakers => &[TokenScope::Device],
+            // A note edit changes what every later reader sees: control agents and admin.
+            Self::EditMeetingNote => &[TokenScope::AgentControl],
+            // Admin only: a delete hides the owner's meeting, an export writes a server file.
+            Self::DeleteMeeting | Self::ExportMeetingNote => &[],
             // Changes to people, speaker names and stored voices: the owner's admin token only.
             Self::CreatePerson
             | Self::AssignSpeaker
             | Self::MergeSpeakers
-            | Self::ForgetVoice => &[TokenScope::Admin],
+            | Self::ForgetVoice
             // A backup copies the whole store and a verification creates and drops a database:
             // admin only. `permits` opens every route to admin, so no other scope is listed.
-            Self::CreateBackup | Self::VerifyBackup => &[TokenScope::Admin],
+            | Self::CreateBackup
+            | Self::VerifyBackup => &[TokenScope::Admin],
         }
     }
 

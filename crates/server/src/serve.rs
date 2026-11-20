@@ -83,29 +83,7 @@ pub async fn serve(
     let store = Arc::new(PostgresStore(store));
     let pipeline_version = PipelineVersion::parse(env!("CARGO_PKG_VERSION"))?;
     deploy(store.as_ref(), &pipeline_version).await?;
-    let app = AppState {
-        store: store.clone(),
-        jobs: store.clone(),
-        calls: store.clone(),
-        reminders: Arc::new(meetings.clone()),
-        media: store.clone(),
-        backups: Arc::new(crate::routes::backups::ServerBackups {
-            service: lifefs_backup::BackupService::new(
-                meetings.clone(),
-                config.database_url.as_str(),
-            )?,
-            backup_dir: backup_dir(&config),
-        }),
-        settings: settings.clone(),
-        library: meetings.clone(),
-        pipeline_version: pipeline_version.clone(),
-        started_at: Timestamp::now(),
-        agent_health: Arc::default(),
-        logs: config.logs.clone(),
-        meetings: store.clone(),
-        ask: Arc::new(crate::ask::AskService::new(meetings.clone())),
-        speaker_store: meetings.clone(),
-    };
+    let app = app_state(&config, &store, &meetings, &settings, &pipeline_version)?;
     let (stop, stopping) = watch::channel(false);
     let pipeline = MeetingPipeline::new(meetings.clone(), pipeline_version.clone());
     let sweeper_tasks = spawn_sweepers(
@@ -139,6 +117,39 @@ pub async fn serve(
     }
     log_stopped(is_clean_stop);
     served
+}
+
+/// The handlers' shared state. One Postgres store serves every port.
+fn app_state(
+    config: &ServerConfig,
+    store: &Arc<PostgresStore>,
+    meetings: &Store,
+    settings: &Arc<SettingsService<Store>>,
+    pipeline_version: &PipelineVersion,
+) -> Result<AppState, ServeError> {
+    Ok(AppState {
+        store: store.clone(),
+        jobs: store.clone(),
+        calls: store.clone(),
+        reminders: Arc::new(meetings.clone()),
+        media: store.clone(),
+        backups: Arc::new(crate::routes::backups::ServerBackups {
+            service: lifefs_backup::BackupService::new(
+                meetings.clone(),
+                config.database_url.as_str(),
+            )?,
+            backup_dir: backup_dir(config),
+        }),
+        settings: settings.clone(),
+        library: meetings.clone(),
+        pipeline_version: pipeline_version.clone(),
+        started_at: Timestamp::now(),
+        agent_health: Arc::default(),
+        logs: config.logs.clone(),
+        meetings: store.clone(),
+        ask: Arc::new(crate::ask::AskService::new(meetings.clone())),
+        speaker_store: meetings.clone(),
+    })
 }
 
 /// Dump files go beside the secrets key file: the one server folder the config already names

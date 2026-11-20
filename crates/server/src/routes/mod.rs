@@ -10,6 +10,7 @@ pub mod export;
 pub mod health;
 pub mod jobs;
 pub mod journey;
+pub mod meeting_views;
 pub mod meetings;
 pub mod notes;
 pub mod observations;
@@ -19,6 +20,7 @@ pub mod search;
 pub mod settings;
 pub mod source_switch;
 pub mod sources;
+pub mod speakers;
 pub mod stt_proxy;
 
 use lifefs_core::{ClosedSet, SourceKind};

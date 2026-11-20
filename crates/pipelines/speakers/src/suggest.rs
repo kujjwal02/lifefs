@@ -69,6 +69,10 @@ struct NamesReply {
 /// Asks the runner to name the call's unassigned speakers and stores each accepted name as
 /// `SuggestedName`. `known_names` are names the call's sources gave (roster, attendees).
 /// Returns how many suggestions it stored.
+///
+/// # Errors
+/// [`SpeakersError::AgentFailed`] when the runner gives no valid reply,
+/// [`SpeakersError::Invalid`] as [`validate_names`], or as [`speakers::set_assignment`].
 pub async fn suggest_names(
     pool: &PgPool,
     runner: &impl AgentRunner,
@@ -167,6 +171,9 @@ fn envelope(
 
 /// Checks every proposal against the evidence sent. Confidence is not proof: a name outside
 /// `known_names` needs a literal self-introduction in a cited line of that same speaker.
+///
+/// # Errors
+/// [`SpeakersError::Invalid`] with field `names` for the first proposal that fails a check.
 pub fn validate_names(
     names: &[NameProposal],
     unnamed: &[SpeakerLines],

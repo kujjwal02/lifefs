@@ -105,12 +105,12 @@ fn spares_kept_mic_lines(
         .map(|decision| (decision.start_ms, decision.end_ms))
         .collect();
     muted_spans.sort_unstable();
-    let mut latest_end_ms = 0;
+    let mut furthest_end_ms = 0;
     let latest_ends_ms: Vec<u64> = muted_spans
         .iter()
         .map(|span| {
-            latest_end_ms = latest_end_ms.max(span.1);
-            latest_end_ms
+            furthest_end_ms = furthest_end_ms.max(span.1);
+            furthest_end_ms
         })
         .collect();
     for line in lines
