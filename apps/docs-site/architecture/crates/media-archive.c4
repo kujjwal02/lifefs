@@ -20,7 +20,7 @@ views {
   view media-archive of lifefs.media-archive {
     title 'media-archive'
     description 'The Drive archive and the job host that calls it.'
-    include *, lifefs.core, lifefs.stem-writer, lifefs.call-finalize, lifefs.desktop-jobs
+    include *, lifefs.core, lifefs.stem-writer, lifefs.stem-timing, lifefs.call-finalize, lifefs.desktop-jobs
     autoLayout LeftRight
   }
 }

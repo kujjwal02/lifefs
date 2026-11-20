@@ -51,7 +51,8 @@ pub struct ErasedMedia {
 
 /// Deletes the call's Drive folder with every file in it, then the local call folder with
 /// everything in it: media, stems, video fragments, manifests and receipt. The folder lock is
-/// held across both deletes, so no archive run can make a new Drive copy between them. Drive
+/// held across both deletes, so no archive run can make a new Drive copy between them. With no
+/// local folder, the erase makes an empty one to hold the lock and removes it at the end. Drive
 /// goes first, so a failed run leaves the local copy and a retry finds the Drive copy gone. A copy
 /// that is gone already counts as erased, so the call can be repeated until it succeeds.
 ///
@@ -73,12 +74,21 @@ pub async fn erase_call_media(target: EraseTarget<'_>) -> Result<ErasedMedia, Ar
         return Err(ArchiveError::NotACallFolder);
     }
     let folder = target.calls_dir.join(target.call_folder.as_str());
-    let lock = match tokio::fs::symlink_metadata(&folder).await {
-        Ok(metadata) if metadata.file_type().is_dir() => Some(ArchiveLock::take(&folder)?),
+    let local = match tokio::fs::symlink_metadata(&folder).await {
+        Ok(metadata) if metadata.file_type().is_dir() => Erased::Deleted,
         Ok(_) => return Err(ArchiveError::NotACallFolder),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        // An empty folder carries the lock, so no restore brings files back while Drive is
+        // erased. A run that fails after this leaves the empty folder; the retry removes it.
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            tokio::fs::create_dir(&folder)
+                .await
+                .map_err(ArchiveError::local_file(&folder))?;
+            Erased::AlreadyGone
+        }
         Err(error) => return Err(ArchiveError::local_file(&folder)(error)),
     };
+    // The lock file goes with the folder; the guard is dropped after the remove.
+    let _lock = ArchiveLock::take(&folder)?;
     let drive = match target.archived {
         ArchivedCopy::NotArchived => Erased::NeverArchived,
         ArchivedCopy::Drive {
@@ -86,16 +96,9 @@ pub async fn erase_call_media(target: EraseTarget<'_>) -> Result<ErasedMedia, Ar
             drive,
         } => erase_drive_folder(drive_folder_id, target.call_folder, drive).await?,
     };
-    let local = match lock {
-        // The lock file goes with the folder; the guard is dropped after the remove.
-        Some(_lock) => {
-            tokio::fs::remove_dir_all(&folder)
-                .await
-                .map_err(ArchiveError::local_file(&folder))?;
-            Erased::Deleted
-        }
-        None => Erased::AlreadyGone,
-    };
+    tokio::fs::remove_dir_all(&folder)
+        .await
+        .map_err(ArchiveError::local_file(&folder))?;
     Ok(ErasedMedia { drive, local })
 }
 
