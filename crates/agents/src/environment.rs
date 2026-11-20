@@ -163,9 +163,9 @@ fn split_record(record: &[u8]) -> Option<(&[u8], &[u8])> {
     is_identifier.then_some((key, value))
 }
 
-/// Whether the login environment is known. Capture runs on the first call that needs it, and
-/// again after a refresh. A failure stays until a refresh, so a broken shell file costs one
-/// 30 s capture, not one per call.
+/// Whether the login environment is known. Capture runs on the first call that needs it. A
+/// failure stays for the runner's life, so a broken shell file costs one 30 s capture, not one
+/// per call; a server restart captures again.
 #[derive(Debug)]
 pub(crate) enum AgentEnvironment {
     Unknown,
@@ -177,7 +177,6 @@ pub(crate) enum AgentEnvironment {
 pub(crate) enum EnvironmentEvent {
     CaptureSucceeded(Arc<LoginEnvironment>),
     CaptureFailed(EnvironmentFailure),
-    RefreshRequested,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -194,17 +193,12 @@ impl AgentEnvironment {
     /// |---|---|---|
     /// | `Unknown` | `CaptureSucceeded` | `Captured` |
     /// | `Unknown` | `CaptureFailed` | `Failed` |
-    /// | any | `RefreshRequested` | `Unknown` |
     fn step(self, event: EnvironmentEvent) -> Result<Self, TransitionError> {
         match (self, event) {
             (Self::Unknown, EnvironmentEvent::CaptureSucceeded(environment)) => {
                 Ok(Self::Captured(environment))
             }
             (Self::Unknown, EnvironmentEvent::CaptureFailed(failure)) => Ok(Self::Failed(failure)),
-            (
-                Self::Unknown | Self::Captured(_) | Self::Failed(_),
-                EnvironmentEvent::RefreshRequested,
-            ) => Ok(Self::Unknown),
             (
                 from @ (Self::Captured(_) | Self::Failed(_)),
                 event
@@ -230,7 +224,6 @@ impl EnvironmentEvent {
         match self {
             Self::CaptureSucceeded(_) => "capture_succeeded",
             Self::CaptureFailed(_) => "capture_failed",
-            Self::RefreshRequested => "refresh_requested",
         }
     }
 }
@@ -264,14 +257,6 @@ impl EnvironmentCell {
             AgentEnvironment::Unknown => Err(EnvironmentFailure::ShellFailed),
         }
     }
-
-    /// Forgets the captured environment or its failure. The next call captures it again.
-    pub(crate) async fn refresh(&self) {
-        apply_event(
-            &mut *self.0.lock().await,
-            EnvironmentEvent::RefreshRequested,
-        );
-    }
 }
 
 fn apply_event(state: &mut AgentEnvironment, event: EnvironmentEvent) {
@@ -281,7 +266,7 @@ fn apply_event(state: &mut AgentEnvironment, event: EnvironmentEvent) {
             log_transition(from, next.name());
             *state = next;
         }
-        // `current` and `refresh` send only legal events, so this logs a bug in this module.
+        // `current` sends only legal events, so this logs a bug in this module.
         Err(_) => log_illegal_transition(from),
     }
 }
