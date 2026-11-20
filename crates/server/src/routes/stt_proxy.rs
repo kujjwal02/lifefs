@@ -4,10 +4,11 @@
 //! durations.
 //!
 //! Each device token has a request rate and a daily byte budget, so one token cannot spend the
-//! key without limit. Both live in this process and start full at each server start.
+//! key without limit. Both live in the router's [`SttProxyLimits`] and start full at each server
+//! start.
 
 use std::num::NonZeroU32;
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
 use axum::body::Bytes;
@@ -60,19 +61,27 @@ const BUDGET_REFILL: Duration = Duration::from_hours(24);
 /// 429 too, and each needs another fix.
 const UPSTREAM_HEADER: &str = "lifefs-upstream";
 
-// Next to the client below, for the same reason: one per process. A limit that starts full at a
-// server start is enough to bound the spend. Keys are device tokens, and `retain_recent` drops
-// each one whose limits are full again, so the maps stay as small as the active devices.
-static REQUEST_LIMITER: LazyLock<DefaultKeyedRateLimiter<TokenId>> =
-    LazyLock::new(|| RateLimiter::keyed(Quota::per_minute(REQUESTS_PER_MINUTE)));
-static BYTE_LIMITER: LazyLock<DefaultKeyedRateLimiter<TokenId>> = LazyLock::new(|| {
-    // One byte back every day / budget, so an empty budget is full again after a day.
-    let per_byte = BUDGET_REFILL / DAILY_BUDGET_BYTES.get();
-    let quota = Quota::with_period(per_byte)
-        .unwrap_or_else(|| Quota::per_second(DAILY_BUDGET_BYTES))
-        .allow_burst(DAILY_BUDGET_BYTES);
-    RateLimiter::keyed(quota)
-});
+/// The per-device limits of the proxy route. The router makes one and hands it to this route
+/// alone. Keys are device tokens, and `retain_recent` drops each one whose limits are full again,
+/// so the maps stay as small as the active devices.
+pub struct SttProxyLimits {
+    requests: DefaultKeyedRateLimiter<TokenId>,
+    bytes: DefaultKeyedRateLimiter<TokenId>,
+}
+
+impl Default for SttProxyLimits {
+    fn default() -> Self {
+        // One byte back every day / budget, so an empty budget is full again after a day.
+        let per_byte = BUDGET_REFILL / DAILY_BUDGET_BYTES.get();
+        let byte_quota = Quota::with_period(per_byte)
+            .unwrap_or_else(|| Quota::per_second(DAILY_BUDGET_BYTES))
+            .allow_burst(DAILY_BUDGET_BYTES);
+        Self {
+            requests: RateLimiter::keyed(Quota::per_minute(REQUESTS_PER_MINUTE)),
+            bytes: RateLimiter::keyed(byte_quota),
+        }
+    }
+}
 
 // One client for the process, so requests share its connection pool and TLS sessions.
 static DEEPGRAM_CLIENT: LazyLock<reqwest::Client> = LazyLock::new(reqwest::Client::new);
@@ -106,6 +115,7 @@ static DEEPGRAM_CLIENT: LazyLock<reqwest::Client> = LazyLock::new(reqwest::Clien
 pub async fn deepgram_listen(
     State(app): State<AppState>,
     Extension(caller): Extension<Caller>,
+    Extension(limits): Extension<Arc<SttProxyLimits>>,
     RawQuery(raw_query): RawQuery,
     headers: HeaderMap,
     audio: Bytes,
@@ -115,7 +125,7 @@ pub async fn deepgram_listen(
     let authorization = deepgram_authorization(&app).await?;
     // After the checks and the key read, so a request refused for its form or for a missing key
     // spends nothing.
-    if let Some(refusal) = limit_refusal_for(&caller, audio.len()) {
+    if let Some(refusal) = limits.refusal_for(&caller, audio.len()) {
         return Ok(refusal);
     }
     let started = std::time::Instant::now();
@@ -187,27 +197,29 @@ impl ProxyLimit {
     }
 }
 
-/// The refusal when `caller` is over a limit, or `None` when the request may go. The byte
-/// budget is charged here, before the upstream call.
-fn limit_refusal_for(caller: &Caller, audio_length: usize) -> Option<Response> {
-    REQUEST_LIMITER.retain_recent();
-    BYTE_LIMITER.retain_recent();
-    let now = governor::clock::DefaultClock::default().now();
-    if let Err(until) = REQUEST_LIMITER.check_key(&caller.token) {
-        return Some(limit_refusal(
-            ProxyLimit::Requests,
-            until.wait_time_from(now),
-        ));
-    }
-    let audio_bytes = u32::try_from(audio_length).unwrap_or(u32::MAX);
-    match BYTE_LIMITER.check_key_n(
-        &caller.token,
-        NonZeroU32::new(audio_bytes).unwrap_or(NonZeroU32::MIN),
-    ) {
-        Ok(Ok(())) => None,
-        Ok(Err(until)) => Some(limit_refusal(ProxyLimit::Bytes, until.wait_time_from(now))),
-        // A body past the whole budget; the body limit keeps this from happening.
-        Err(_capacity) => Some(limit_refusal(ProxyLimit::Bytes, BUDGET_REFILL)),
+impl SttProxyLimits {
+    /// The refusal when `caller` is over a limit, or `None` when the request may go. The byte
+    /// budget is charged here, before the upstream call.
+    fn refusal_for(&self, caller: &Caller, audio_length: usize) -> Option<Response> {
+        self.requests.retain_recent();
+        self.bytes.retain_recent();
+        let now = governor::clock::DefaultClock::default().now();
+        if let Err(until) = self.requests.check_key(&caller.token) {
+            return Some(limit_refusal(
+                ProxyLimit::Requests,
+                until.wait_time_from(now),
+            ));
+        }
+        let audio_bytes = u32::try_from(audio_length).unwrap_or(u32::MAX);
+        match self.bytes.check_key_n(
+            &caller.token,
+            NonZeroU32::new(audio_bytes).unwrap_or(NonZeroU32::MIN),
+        ) {
+            Ok(Ok(())) => None,
+            Ok(Err(until)) => Some(limit_refusal(ProxyLimit::Bytes, until.wait_time_from(now))),
+            // A body past the whole budget; the body limit keeps this from happening.
+            Err(_capacity) => Some(limit_refusal(ProxyLimit::Bytes, BUDGET_REFILL)),
+        }
     }
 }
 
