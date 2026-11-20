@@ -62,13 +62,6 @@ pub struct SleepAck {
 }
 
 impl SleepAck {
-    /// An ack no sleep waits on. For debug builds' injected events.
-    #[cfg(debug_assertions)]
-    #[must_use]
-    pub fn detached() -> Self {
-        Self { allowed: None }
-    }
-
     /// Lets the Mac sleep now.
     pub fn allow(self) {
         if let Some(allowed) = self.allowed {
@@ -251,14 +244,6 @@ fn report_woke() {
     if let Some(on_event) = ON_EVENT.get() {
         on_event(PowerEvent::Woke);
     }
-}
-
-/// Runs the wake path as if `IOKit` had sent one, with the graphics on or off. For debug
-/// builds' injected events: a dark wake then waits for the real capabilities, which are on.
-#[cfg(debug_assertions)]
-pub fn inject_powered_on(has_graphics: bool) {
-    let graphics = if has_graphics { CAPABILITY_GRAPHICS } else { 0 };
-    powered_on(Some(1 | graphics));
 }
 
 /// The system's power capabilities, through a private call. `None` when it is missing.

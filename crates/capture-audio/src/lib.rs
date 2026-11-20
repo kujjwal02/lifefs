@@ -13,7 +13,7 @@ mod ring;
 
 pub use call::{CallAudioSource, CallReaders, OpenedStem};
 pub use mic::{InputDevices, MicPick, MicRequest, MicRule, MicStream, default_devices, mic_pick};
-pub use permission::{permission_state, request_screen_recording};
+pub use permission::{permission_state, request_system_audio};
 pub use ring::StemReader;
 pub use stem_timing::{
     BufferStamp, MicMoment, MicPickReason, MicTransport, PermissionService, PermissionState, Stem,
@@ -22,8 +22,6 @@ pub use stem_timing::{
 
 #[cfg(target_os = "macos")]
 pub use mac::clock::{host_now_ns, utc_anchor};
-#[cfg(all(target_os = "macos", debug_assertions))]
-pub use mac::hal::inject_hal_changes;
 #[cfg(target_os = "macos")]
 pub use mac::hal::{
     BluetoothRoute, HalChanges, HalDevice, bluetooth_route, hal_devices, take_hal_changes,
@@ -31,12 +29,8 @@ pub use mac::hal::{
 };
 #[cfg(target_os = "macos")]
 pub use mac::power::IdleSleepBlock;
-#[cfg(all(target_os = "macos", debug_assertions))]
-pub use mac::sleep::inject_powered_on;
 #[cfg(target_os = "macos")]
 pub use mac::sleep::{PowerEvent, SleepAck, is_lid_closed, watch_system_power};
-#[cfg(all(target_os = "macos", debug_assertions))]
-pub use mac::tap::probe_device_list_listener;
 #[cfg(target_os = "macos")]
 pub use mac::tap::{RemoteSource, TapHealth};
 

@@ -19,8 +19,6 @@ mod io_proc;
 mod watch;
 
 pub(crate) use aggregate::AGGREGATE_DEVICE_NAME;
-#[cfg(debug_assertions)]
-pub use aggregate::probe_device_list_listener;
 use aggregate::{AGGREGATE_UIDS, LIVE_AGGREGATES, create_aggregate, destroy_stale_aggregates};
 use io_proc::io_proc;
 use watch::{alive_address, whole_hz};
@@ -178,41 +176,6 @@ impl RemoteSource {
         };
         if !is_alive && !self.watch.is_aggregate_dead.swap(true, Ordering::Relaxed) {
             log_aggregate_found_dead();
-        }
-    }
-
-    /// Counts a format change, as the format listener would. For debug builds' injected events.
-    #[cfg(debug_assertions)]
-    pub fn mark_format_changed(&self) {
-        self.watch.format_changes.fetch_add(1, Ordering::Relaxed);
-    }
-
-    /// Stops the device but keeps the IO proc, so callbacks go stale the way a broken route
-    /// leaves them. For debug builds' injected events.
-    #[cfg(debug_assertions)]
-    pub fn stall_for_test(&mut self) {
-        let (Some(aggregate), Some(proc_id)) = (self.aggregate, self.proc_id) else {
-            return;
-        };
-        if std::mem::take(&mut self.is_running) {
-            // SAFETY: the proc belongs to this aggregate; `stop_callbacks` destroys it later.
-            let status = unsafe { AudioDeviceStop(aggregate, Some(proc_id)) };
-            tracing::info!(coreaudio.os_status = status.0, "tap.stalled_for_test");
-        }
-    }
-
-    /// Destroys the aggregate under the running IO proc, the way a coreaudiod reset loses it.
-    /// The source keeps the dead ID, so teardown meets the same failures as after a real loss.
-    /// For debug builds' injected events.
-    #[cfg(debug_assertions)]
-    pub fn destroy_aggregate_for_test(&mut self) {
-        if let Some(aggregate) = self.aggregate {
-            // SAFETY: the call takes a plain object ID. Teardown tolerates the dead ID.
-            let status = unsafe { AudioHardwareDestroyAggregateDevice(aggregate) };
-            tracing::info!(
-                coreaudio.os_status = status.0,
-                "tap.aggregate_destroyed_for_test"
-            );
         }
     }
 

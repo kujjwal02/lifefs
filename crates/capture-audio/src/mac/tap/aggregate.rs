@@ -110,51 +110,6 @@ fn log_uid_lookup_failed(os_status: i32) {
     tracing::warn!(coreaudio.os_status = os_status, "tap.uid_lookup_failed");
 }
 
-/// Creates an empty private aggregate and destroys it 300 ms later, so this process's
-/// device-list listener fires twice. It touches no device the user has. For debug builds'
-/// injected events.
-#[cfg(debug_assertions)]
-pub fn probe_device_list_listener() {
-    const PROBE_UID: &str = "com.ujjwalkumar.meetingcapture.probe";
-    let uid = cf::String::from_str(PROBE_UID);
-    let name = cf::String::from_str("lifefs probe");
-    let desc = cf::DictionaryOf::with_keys_values(
-        &[agg_keys::is_private(), agg_keys::name(), agg_keys::uid()],
-        &[
-            cf::Boolean::value_true().as_type_ref(),
-            name.as_ref(),
-            uid.as_ref(),
-        ],
-    );
-    let device = match ca::AggregateDevice::with_desc(&desc) {
-        Ok(device) => into_device_id(device),
-        Err(error) => {
-            log_probe_create_failed(error.0.get());
-            return;
-        }
-    };
-    log_probe_created(device.0.0);
-    std::thread::sleep(std::time::Duration::from_millis(300));
-    // SAFETY: the call takes a plain object ID this function created and nothing else uses.
-    let status = unsafe { AudioHardwareDestroyAggregateDevice(device) };
-    log_probe_destroyed(status.0);
-}
-
-#[cfg(debug_assertions)]
-fn log_probe_created(device_id: u32) {
-    tracing::info!(device.id = device_id, "tap.probe_created");
-}
-
-#[cfg(debug_assertions)]
-fn log_probe_destroyed(os_status: i32) {
-    tracing::info!(coreaudio.os_status = os_status, "tap.probe_destroyed");
-}
-
-#[cfg(debug_assertions)]
-fn log_probe_create_failed(os_status: i32) {
-    tracing::warn!(coreaudio.os_status = os_status, "tap.probe_create_failed");
-}
-
 /// Creates the aggregate under the fixed UID, or under the fallback UID if the first create
 /// fails.
 pub(super) fn create_aggregate(
