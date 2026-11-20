@@ -211,7 +211,7 @@ impl MeetingPipeline {
         }
         if let Err(fault) = generate_title(&self.store, meeting, revision, settings).await {
             tracing::warn!(
-                error.kind = title::fault_code(&fault.failure),
+                error.kind = title::fault_code(fault.failure),
                 "meeting title not generated"
             );
         }
