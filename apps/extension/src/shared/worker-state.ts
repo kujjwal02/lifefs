@@ -8,7 +8,7 @@ export const ERROR_KINDS_KEY = "error_kinds";
 export const DEBUG_MODE_KEY = "debugModeUntil";
 
 /** The kinds of fault the debug report lists. A kind, a time and ids only: never text. */
-export const errorKindSchema = z.enum([
+const errorKindSchema = z.enum([
   "native_connect_failed",
   "native_port_closed",
   "app_unavailable",
@@ -22,7 +22,7 @@ export const errorKindSchema = z.enum([
 ]);
 export type ErrorKind = z.infer<typeof errorKindSchema>;
 
-export const errorRecordSchema = z.object({
+const errorRecordSchema = z.object({
   kind: errorKindSchema,
   at_ms: z.number(),
   session_id: z.string().optional(),

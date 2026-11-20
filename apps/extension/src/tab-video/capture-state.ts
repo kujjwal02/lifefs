@@ -10,9 +10,9 @@ export function held<T>(value: T): Slot<T> {
 }
 
 /** `stopping` sends what the encoder holds; `torn_down` released the stream and sends nothing. */
-export type CapturePhase = "running" | "stopping" | "torn_down";
+type CapturePhase = "running" | "stopping" | "torn_down";
 
-export interface OpenEncoder {
+interface OpenEncoder {
   readonly encoder: VideoEncoder;
   readonly config: VideoEncoderConfig;
   readonly codec: FragmentCodec;

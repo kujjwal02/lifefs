@@ -26,9 +26,7 @@ export type Recording =
 export type SessionRefusal = Extract<Recording["kind"], "declined" | "unjudged">;
 
 /** The tab of a session whose page went away. "lost" after a browser restart or crash. */
-export type AwayTab =
-  | { readonly kind: "known"; readonly tabId: number }
-  | { readonly kind: "lost" };
+type AwayTab = { readonly kind: "known"; readonly tabId: number } | { readonly kind: "lost" };
 
 /**
  * What the worker knows of an attached session's page. Chrome documents no order between a tab's
@@ -144,7 +142,7 @@ export function sessionOfTab(book: SessionBook, tabId: number): [string, Session
   });
 }
 
-export function isOpen(session: Session): boolean {
+function isOpen(session: Session): boolean {
   return session.phase !== "ended";
 }
 

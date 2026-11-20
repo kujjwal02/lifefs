@@ -99,7 +99,7 @@ export function isLeaveDialogShown(atLeave: ReadonlySet<Element>): boolean {
  * Whether a click landed on the Leave call button. Only a press is a person leaving: the button
  * also vanishes while Meet shows a lost connection or ends the meeting itself.
  */
-export function isLeaveCallPress(target: EventTarget | null): boolean {
+function isLeaveCallPress(target: EventTarget | null): boolean {
   if (!(target instanceof Element)) return false;
   const button = target.closest("button, [role='button']");
   if (!button) return false;

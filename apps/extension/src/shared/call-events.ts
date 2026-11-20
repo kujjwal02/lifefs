@@ -10,7 +10,7 @@ import type { RosterParticipant } from "../gen/RosterParticipant";
 export type { RosterParticipant };
 
 /** Which reader produced a caption or chat line. */
-export type LineSource = ReadSource;
+type LineSource = ReadSource;
 /** The caption source the policy picked. "none" until a reader delivers. */
 export type CaptionSource = HealthSource;
 

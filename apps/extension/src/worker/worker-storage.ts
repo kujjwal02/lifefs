@@ -83,12 +83,7 @@ const sessionSchema = z.discriminatedUnion("phase", [
 
 const bookSchema = z.object({ sessions: z.record(z.string(), sessionSchema) });
 
-// Compile-time check, both ways: every book the worker writes parses back, so a state added to
-// the book's types cannot be missing here and invalidate the stored book.
-export const bookParses = (book: SessionBook): z.infer<typeof bookSchema> => book;
-export const parsedBookFits = (book: z.infer<typeof bookSchema>): SessionBook => book;
-
-export const queuedEventSchema = z.object({
+const queuedEventSchema = z.object({
   type: z.literal("event"),
   seq: z.number(),
   session_id: z.string(),
@@ -111,7 +106,11 @@ export async function readBook(): Promise<SessionBook> {
 /** The book and its queued events land in one write, so a stop between them loses nothing. */
 export async function commit(book: SessionBook, queued: readonly QueuedEvent[]): Promise<void> {
   const messages = Object.fromEntries(queued.map((m) => [queueKey(m.session_id, m.seq), m]));
-  await chrome.storage.local.set({ [BOOK_KEY]: book, ...messages });
+  // Every book the worker writes parses back, or this fails to compile, so a state added to the
+  // book's types cannot be missing from the schema and invalidate the stored book. `readBook`
+  // checks the other way.
+  const stored: z.infer<typeof bookSchema> = book;
+  await chrome.storage.local.set({ [BOOK_KEY]: stored, ...messages });
 }
 
 /** Returns the acked event, or undefined when it was already gone. */

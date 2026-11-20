@@ -66,7 +66,7 @@ export async function hasWork(popups: ReadonlySet<chrome.runtime.Port>): Promise
   return hasOpenSessions(await readBook());
 }
 
-export async function readLink(): Promise<LinkStatus | undefined> {
+async function readLink(): Promise<LinkStatus | undefined> {
   return readSessionValue(LINK_KEY, linkStatusSchema);
 }
 

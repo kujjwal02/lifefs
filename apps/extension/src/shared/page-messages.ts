@@ -6,7 +6,7 @@ import { CONTENT_EVENT, PAGE_EVENT } from "./names";
 
 const lineSource = z.enum(["channel", "dom"]);
 
-export const captionReadingSchema = z.object({
+const captionReadingSchema = z.object({
   kind: z.literal("caption"),
   atMs: z.number(),
   deviceId: z.string(),
@@ -17,7 +17,7 @@ export const captionReadingSchema = z.object({
   source: lineSource,
 });
 
-export const chatReadingSchema = z.object({
+const chatReadingSchema = z.object({
   kind: z.literal("chat"),
   atMs: z.number(),
   messageId: z.string(),
@@ -27,24 +27,23 @@ export const chatReadingSchema = z.object({
   source: lineSource,
 });
 
-export const rosterReadingSchema = z.object({
+const rosterReadingSchema = z.object({
   kind: z.literal("roster"),
   atMs: z.number(),
   participants: z.array(z.object({ deviceId: z.string(), name: z.string(), isSelf: z.boolean() })),
 });
 
-export const readingSchema = z.discriminatedUnion("kind", [
+const readingSchema = z.discriminatedUnion("kind", [
   captionReadingSchema,
   chatReadingSchema,
   rosterReadingSchema,
 ]);
 export type Reading = z.infer<typeof readingSchema>;
 
-export const captionChannelLabel = z.enum(["captions", "captions_v2"]);
 export const readLabel = z.enum(["captions", "captions_v2", "collections", "meet_messages"]);
 export type ReadLabel = z.infer<typeof readLabel>;
 
-export const noticeSchema = z.discriminatedUnion("kind", [
+const noticeSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("frame_failed"),
     channel: readLabel,
@@ -98,7 +97,7 @@ export const rawFrameSchema = z.object({
 });
 export type RawFrame = z.infer<typeof rawFrameSchema>;
 
-export const pageTelemetrySchema = z.object({
+const pageTelemetrySchema = z.object({
   t: z.literal("telemetry"),
   at_ms: z.number(),
   channels: z.array(channelCountsSchema),

@@ -3,7 +3,7 @@
 // file adds the field map, the content-free skeleton and the captions_v2 ack.
 import { BinaryReader, BinaryWriter, WireType } from "@bufbuild/protobuf/wire";
 
-export type FieldValue =
+type FieldValue =
   | { readonly wire: "varint"; readonly value: bigint }
   | { readonly wire: "len"; readonly bytes: Uint8Array }
   | { readonly wire: "fixed"; readonly bytes: Uint8Array };

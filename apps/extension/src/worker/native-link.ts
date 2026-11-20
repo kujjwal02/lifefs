@@ -6,7 +6,7 @@
  * event in seq order; an event sent before that replay would reach the host ahead of older
  * ones, and the host stores rows in arrival order (a caption ahead of its `call_started`).
  */
-export type EventOrder = "replay_owed" | "in_order";
+type EventOrder = "replay_owed" | "in_order";
 
 const BACKOFF_MIN_MS = 1000;
 const BACKOFF_MAX_MS = 60_000;

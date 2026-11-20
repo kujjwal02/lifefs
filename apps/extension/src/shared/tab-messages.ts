@@ -114,7 +114,7 @@ export type TabTelemetry = Extract<TabToWorker, { type: "telemetry" }>;
  * call that started while Meet was paused. "unjudged" is the host's refusal of a call whose start
  * it never saw. After either refusal the tab sends nothing more for that session.
  */
-export const captureSchema = z.enum(["capturing", "stopped", "declined", "unjudged"]);
+const captureSchema = z.enum(["capturing", "stopped", "declined", "unjudged"]);
 export type Capture = z.infer<typeof captureSchema>;
 
 /** Whether the host refused the session for its whole life, so the tab sends none of it. */
@@ -151,7 +151,7 @@ export const workerToTabSchema = z.discriminatedUnion("type", [
 export type WorkerToTab = z.infer<typeof workerToTabSchema>;
 
 /** What the tab's caption readers are doing, for the popup. */
-export const captionStatusSchema = z.discriminatedUnion("kind", [
+const captionStatusSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("capturing"), source: lineSource }),
   z.object({
     kind: z.literal("waiting"),
