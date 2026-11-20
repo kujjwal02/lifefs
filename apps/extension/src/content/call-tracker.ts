@@ -22,6 +22,7 @@ import {
   initialCaptionSource,
 } from "./caption-source";
 import { type CallExit, type ClickTarget, type ExitFact, inCall, stepExit } from "./call-exit";
+import { SESSION_HEARTBEAT_MS } from "../gen/SessionHeartbeat";
 import { CaptionsControlReader, healthReading } from "./captions-control";
 import { CaptionsPresser, type HeldTelemetry } from "./captions-press";
 import { DomCaptions, readDomRoster } from "./dom-readers";
@@ -32,9 +33,6 @@ import type { WorkerPort } from "./worker-port";
 const ROSTER_WAIT_MS = 30_000;
 const DOM_ROSTER_EVERY_MS = 10_000;
 const STORE_SESSION_EVERY_MS = 5000;
-// The server ends a call that got no line for 5 min. A heartbeat each minute keeps a silent or
-// stopped meeting open while the tab is in it.
-const HEARTBEAT_EVERY_MS = 60_000;
 
 type TabCall =
   | { readonly kind: "idle" }
@@ -217,7 +215,7 @@ export class CallTracker {
       this.#sendRoster(readDomRoster());
     }
     this.reportHealth();
-    if (nowMs - this.#lastHeartbeatMs >= HEARTBEAT_EVERY_MS) {
+    if (nowMs - this.#lastHeartbeatMs >= SESSION_HEARTBEAT_MS) {
       this.#lastHeartbeatMs = nowMs;
       session.send(heartbeat(nowMs));
     }
