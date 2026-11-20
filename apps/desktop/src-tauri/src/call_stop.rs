@@ -63,7 +63,7 @@ pub async fn stop(app: &AppHandle, target: &StopTarget) -> Stopped {
                 return Stopped::Ended;
             };
             for session_id in session_ids {
-                control.stop(session_id);
+                control.stop(&session_id);
             }
         }
         // Nothing on this Mac captures calendar or import calls, so the server's stop is the whole

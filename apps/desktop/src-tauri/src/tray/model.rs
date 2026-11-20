@@ -22,7 +22,7 @@ pub use self::call_rows::{CallNow, CallPhase, LiveCallRow};
 pub use self::feed::{Feed, ReadFailure};
 pub use self::pause_label::PauseLabel;
 use crate::call_stop::StopTarget;
-pub use crate::server::NoteProgress;
+use crate::server::NoteProgress;
 
 /// macOS widens a menu to its longest row, so long titles are cut to keep the menu narrow.
 const STATUS_TITLE_CHARS: usize = 24;
@@ -47,7 +47,8 @@ pub enum UpdateOffer {
 /// and `pause` come from the pauses on this Mac, which judge each new call (decision 72).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TrayState {
-    pub call: Feed<CallNow>,
+    /// Written only through `show_calls`, so a stopped call stays hidden.
+    pub(in crate::tray) call: Feed<CallNow>,
     pub notes: Feed<Vec<NoteRow>>,
     pub sources: Feed<Vec<(SourceKind, ConnectionName)>>,
     pub uploads: Feed<UploadsStatus>,

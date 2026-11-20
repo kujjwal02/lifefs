@@ -2,6 +2,7 @@
 //! the server client. Everything the tray shows comes from the server, not from here.
 
 use std::sync::{Mutex, PoisonError, RwLock};
+use std::time::{Duration, Instant};
 
 use lifefs_settings::{Appearance, DesktopSettings, SettingsError};
 use serde::{Deserialize, Serialize};
@@ -15,7 +16,13 @@ pub struct DesktopState {
     dirs: AppDirs,
     settings: Mutex<DesktopSettings>,
     server: RwLock<ServerClient>,
+    /// When a window last made the app read the token files again; see `may_reread_tokens`.
+    last_token_reread: Mutex<Option<Instant>>,
 }
+
+/// The page asks for its connection before each request, so a missing token is read again at
+/// most this often rather than on every request.
+const TOKEN_REREAD_EVERY: Duration = Duration::from_secs(5);
 
 /// Tells every window the theme changed, so each sets `data-theme`.
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type, tauri_specta::Event)]
@@ -30,6 +37,7 @@ impl DesktopState {
             dirs,
             settings: Mutex::new(settings),
             server: RwLock::new(server),
+            last_token_reread: Mutex::new(None),
         }
     }
 
@@ -77,6 +85,20 @@ impl DesktopState {
             .read()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
+    }
+
+    /// Whether a window may make the app read the token files again now, and if so, counts this
+    /// as the read.
+    pub fn may_reread_tokens(&self) -> bool {
+        let mut last = self
+            .last_token_reread
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let is_due = last.is_none_or(|at| at.elapsed() >= TOKEN_REREAD_EVERY);
+        if is_due {
+            *last = Some(Instant::now());
+        }
+        is_due
     }
 
     /// Reads the token again, after the user added it to the token file.

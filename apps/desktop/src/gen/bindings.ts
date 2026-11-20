@@ -97,7 +97,10 @@ export const commands = {
 	callLanguageRoute: (language: CallLanguage, options?: InvokeOptions) => __TAURI_INVOKE<CallRoute>("call_language_route", { language }, options),
 	/**  Logs `failure` with its `error.kind`. */
 	reportWebviewFailure: (failure: WebviewFailure, options?: InvokeOptions) => __TAURI_INVOKE<void>("report_webview_failure", { failure }, options),
-	/**  The page reports its draft after each change, and `Clear` once it saves or drops it. */
+	/**
+	 *  The page reports its draft after each change, and `Clear` once it saves or drops it. A report
+	 *  while the prompt is open waits for the user's answer.
+	 */
 	setMainWindowDraft: (draft: DraftState, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_main_window_draft", { draft }, options),
 };
 
@@ -204,6 +207,7 @@ export type DesktopPreferences = {
  */
 export type DeviceSource = "meet" | "slack-huddle";
 
+/**  What the page says about its draft. */
 export type DraftState = "clear" | "unsaved";
 
 /**  What the main window shows. A media link names a call folder; the page finds its meeting. */

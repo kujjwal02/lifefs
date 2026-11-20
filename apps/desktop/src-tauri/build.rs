@@ -1,5 +1,8 @@
-// A build script reports a failure by panicking; there is no caller to return an error to.
-#![allow(clippy::expect_used, clippy::panic)]
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    reason = "a build script reports a failure by panicking; no caller takes an error"
+)]
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -40,6 +43,8 @@ const COMMANDS: &[&str] = &[
 const OPENAPI: &str = "../../../openapi.json";
 
 fn main() {
+    // `write-bindings` checks this list against the registered commands, so the two cannot drift.
+    println!("cargo:rustc-env=LIFEFS_ACL_COMMANDS={}", COMMANDS.join(","));
     write_server_replies();
     tauri_build::try_build(
         tauri_build::Attributes::new()

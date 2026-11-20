@@ -2,7 +2,7 @@
 //! Request button. A request is the only call here that can show a macOS prompt.
 
 use std::os::unix::fs::{DirBuilderExt as _, PermissionsExt as _};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use lifefs_permissions::{Permission, PermissionState, Permissions};
 use serde::{Deserialize, Serialize};
@@ -119,16 +119,55 @@ fn held(app: &AppHandle) -> Result<Arc<Permissions>, CommandError> {
         })
 }
 
-async fn rows(permissions: &Permissions) -> Result<Vec<PermissionRow>, CommandError> {
+/// What the capture helper last met for system audio. macOS reads that permission as Unknown,
+/// so a refusal the helper met is the one sign of a Denied.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum HelperAudio {
+    #[default]
+    NoneReported,
+    Refused,
+}
+
+#[derive(Debug, Default)]
+pub struct HelperAudioAnswer(Mutex<HelperAudio>);
+
+/// Called when a capture finds system audio refused, so the Permissions pane shows Denied.
+pub fn note_system_audio_refused(app: &AppHandle) {
+    if let Some(held) = app.try_state::<HelperAudioAnswer>() {
+        *held.0.lock().unwrap_or_else(PoisonError::into_inner) = HelperAudio::Refused;
+    }
+}
+
+fn helper_audio(app: &AppHandle) -> HelperAudio {
+    app.try_state::<HelperAudioAnswer>()
+        .map_or(HelperAudio::NoneReported, |held| {
+            *held.0.lock().unwrap_or_else(PoisonError::into_inner)
+        })
+}
+
+async fn rows(
+    app: &AppHandle,
+    permissions: &Permissions,
+) -> Result<Vec<PermissionRow>, CommandError> {
     let statuses = permissions
         .statuses()
         .await
         .map_err(|error| CommandError::new(format!("Permissions could not be read: {error}")))?;
+    let helper = helper_audio(app);
     Ok(statuses
         .into_iter()
-        .map(|status| PermissionRow {
-            permission: kind_of(status.permission),
-            answer: answer_of(status.state),
+        .map(|status| {
+            // macOS's answer wins whenever it gives one; the helper's refusal fills an Unknown.
+            let state = match (status.permission, status.state, helper) {
+                (Permission::SystemAudio, PermissionState::Unknown, HelperAudio::Refused) => {
+                    PermissionState::Denied
+                }
+                (_, state, _) => state,
+            };
+            PermissionRow {
+                permission: kind_of(status.permission),
+                answer: answer_of(state),
+            }
         })
         .collect())
 }
@@ -142,7 +181,7 @@ async fn rows(permissions: &Permissions) -> Result<Vec<PermissionRow>, CommandEr
 #[specta::specta]
 pub async fn permission_rows(app: AppHandle) -> Result<Vec<PermissionRow>, CommandError> {
     let permissions = held(&app)?;
-    rows(&permissions).await
+    rows(&app, &permissions).await
 }
 
 /// The Request button: asks macOS, which may prompt, or opens System Settings on a second ask.
@@ -163,7 +202,7 @@ pub async fn request_permission(
         .request(permission_of(permission))
         .await
         .map_err(|error| CommandError::new(format!("The request did not run: {error}")))?;
-    rows(&permissions).await
+    rows(&app, &permissions).await
 }
 
 /// One permission's answer for a background reader, with no prompt. `Unknown` when the

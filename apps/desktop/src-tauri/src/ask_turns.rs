@@ -5,6 +5,7 @@
 
 use lifefs_core::chat::ChatTurn;
 use tauri::{AppHandle, Manager as _};
+use tracing::Instrument as _;
 
 use crate::DesktopState;
 use crate::server::{ServerClient, ServerError, TokenFile};
@@ -14,16 +15,19 @@ use crate::server_replies::ChatSummaryView;
 /// closes at once.
 pub fn stop_on_close(app: &AppHandle) {
     let server = app.state::<DesktopState>().server();
-    tauri::async_runtime::spawn(async move {
-        match stop_running_turns(&server).await {
-            Ok(0) => {}
-            Ok(_) => tracing::info!("the main window closed, so its Ask turns were stopped"),
-            Err(error) => crate::log::warn(
-                error.kind(),
-                "the main window closed, but its Ask turns could not be stopped",
-            ),
+    tauri::async_runtime::spawn(
+        async move {
+            match stop_running_turns(&server).await {
+                Ok(0) => {}
+                Ok(_) => tracing::info!("the main window closed, so its Ask turns were stopped"),
+                Err(error) => crate::log::warn(
+                    error.kind(),
+                    "the main window closed, but its Ask turns could not be stopped",
+                ),
+            }
         }
-    });
+        .instrument(tracing::info_span!("main_window.stop_ask_turns")),
+    );
 }
 
 /// The window's chats come from its own token: a chat belongs to the token that made it.

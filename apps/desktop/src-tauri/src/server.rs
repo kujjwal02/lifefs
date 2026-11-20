@@ -33,15 +33,15 @@ pub const SERVER_URL_VARIABLE: &str = "LIFEFS_SERVER_URL";
 pub enum ServerError {
     #[error("the server could not be reached: {0}")]
     Transport(#[source] reqwest::Error),
-    #[error("the server refused the device token ({0})")]
+    #[error("the server refused the token ({0})")]
     Refused(StatusCode),
     #[error("the server answered {0}")]
     Status(StatusCode),
     #[error("the server's reply did not parse: {0}")]
     Reply(#[source] reqwest::Error),
-    #[error("no usable device token: the file is missing, empty, unreadable or malformed")]
+    #[error("no usable server token: the file is missing, empty, unreadable or malformed")]
     NoToken,
-    #[error("the device token file is readable by group or others, or owned by another user")]
+    #[error("a server token file is readable by group or others, or owned by another user")]
     TokenFileExposed,
 }
 

@@ -6,9 +6,6 @@ use tauri::AppHandle;
 
 use crate::notifications::{self, NoteAlert};
 
-/// A click opens the menu bar menu, whose first row shows the live call.
-const CLICK_TARGET: &str = notifications::REMINDER_ALERT_ID;
-
 /// What went wrong in a running capture.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum CaptureNotice {
@@ -28,6 +25,18 @@ impl CaptureNotice {
             Self::PermissionMissing(_) => "capture.permission_missing",
             Self::MicUnavailable => "capture.mic_unavailable",
             Self::VideoFailed => "capture.video_failed",
+        }
+    }
+
+    /// A missing permission opens Settings on the Permissions pane; the rest open the menu bar
+    /// menu, whose first row shows the live call.
+    const fn click_target(self) -> &'static str {
+        match self {
+            Self::PermissionMissing(_) => notifications::PERMISSIONS_ALERT_ID,
+            Self::BothStemsSilent
+            | Self::SystemAudioSilent
+            | Self::MicUnavailable
+            | Self::VideoFailed => notifications::CAPTURE_ALERT_ID,
         }
     }
 
@@ -70,7 +79,7 @@ impl CaptureNotice {
         NoteAlert {
             title: title.to_owned(),
             body: body.to_owned(),
-            click_target: CLICK_TARGET.to_owned(),
+            click_target: self.click_target().to_owned(),
         }
     }
 }
@@ -79,6 +88,9 @@ impl CaptureNotice {
 /// failure.
 pub(super) fn notify(app: &AppHandle, notice: CaptureNotice, log_id: &str) {
     log_notice(notice, log_id);
+    if notice == CaptureNotice::PermissionMissing(PermissionService::AudioCapture) {
+        crate::permission_rows::note_system_audio_refused(app);
+    }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         notifications::send(&app, notice.alert()).await.ok();

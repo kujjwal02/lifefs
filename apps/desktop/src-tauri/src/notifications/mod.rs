@@ -30,8 +30,17 @@ pub const REMINDER_ALERT_ID: &str = "lifefs-reminder";
 /// Speech pane, which lists the job.
 pub const SPEECH_SETTINGS_ALERT_ID: &str = "lifefs-speech-settings";
 
+/// The click target of a capture notice, such as a silent call. A click opens the menu bar menu,
+/// whose first row shows the live call.
+pub const CAPTURE_ALERT_ID: &str = "lifefs-capture";
+
+/// The click target of a missing-permission notice. A click opens Settings on the Permissions
+/// pane.
+pub const PERMISSIONS_ALERT_ID: &str = "lifefs-permissions";
+
 /// One notification. `click_target` is where a click goes: a meeting id, [`UPDATE_ALERT_ID`],
-/// [`REMINDER_ALERT_ID`], [`SPEECH_SETTINGS_ALERT_ID`] or [`job_target`].
+/// [`REMINDER_ALERT_ID`], [`SPEECH_SETTINGS_ALERT_ID`], [`CAPTURE_ALERT_ID`],
+/// [`PERMISSIONS_ALERT_ID`] or [`job_target`].
 #[derive(Debug, Clone)]
 pub struct NoteAlert {
     pub title: String,
@@ -48,6 +57,10 @@ pub enum Click {
     Reminder,
     /// Settings, on the Speech pane.
     SpeechSettings,
+    /// A capture notice: the menu bar menu, whose first row shows the live call.
+    Capture,
+    /// Settings, on the Permissions pane.
+    PermissionSettings,
     /// The main window, on this meeting.
     Note { meeting_id: String },
     /// The inspector, on this job.
@@ -65,6 +78,8 @@ fn parse_click(target: String) -> Click {
         UPDATE_ALERT_ID => return Click::Update,
         REMINDER_ALERT_ID => return Click::Reminder,
         SPEECH_SETTINGS_ALERT_ID => return Click::SpeechSettings,
+        CAPTURE_ALERT_ID => return Click::Capture,
+        PERMISSIONS_ALERT_ID => return Click::PermissionSettings,
         _ => {}
     }
     match target

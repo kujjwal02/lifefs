@@ -186,20 +186,23 @@ fn set_dock_icon(app: &AppHandle, is_shown: bool) {
 #[cfg(not(target_os = "macos"))]
 fn set_dock_icon(_app: &AppHandle, _is_shown: bool) {}
 
-/// Stops the main window's Ask turns when it closes, and hides the Dock icon when the last normal
-/// window closes.
+/// Asks before the main window closes with an unsaved draft, stops its Ask turns when it does
+/// close, and hides the Dock icon when the last normal window closes.
 pub fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
     let app = window.app_handle();
     let label = window.label();
     if label == MAIN
         && let WindowEvent::CloseRequested { api, .. } = event
     {
-        match main_draft::on_close_requested(app) {
-            main_draft::CloseAnswer::Close => crate::ask_turns::stop_on_close(app),
-            main_draft::CloseAnswer::Asking => api.prevent_close(),
+        match main_draft::on_leave(app, main_draft::Leave::CloseWindow) {
+            main_draft::LeaveAnswer::GoOn => crate::ask_turns::stop_on_close(app),
+            main_draft::LeaveAnswer::Asking => api.prevent_close(),
         }
     }
     if let WindowEvent::Destroyed = event {
+        if label == MAIN {
+            main_draft::forget(app);
+        }
         let is_other_open = [SETTINGS, INSPECTOR, MAIN]
             .into_iter()
             .filter(|other| *other != label)

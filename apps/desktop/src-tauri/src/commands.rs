@@ -63,6 +63,7 @@ pub enum ServerConnection {
 #[tauri::command]
 #[specta::specta]
 pub fn server_connection(
+    app: AppHandle,
     webview: tauri::Webview,
     state: State<'_, DesktopState>,
 ) -> ServerConnection {
@@ -72,15 +73,14 @@ pub fn server_connection(
         TokenFile::Device
     };
     let server = state.server();
-    let server = match server.token(file) {
-        Ok(_) => server,
-        Err(_) => state.reconnect().unwrap_or_else(|error| {
-            crate::log::warn(
-                "server.reconnect_failed",
-                &format!("LIFEFS_SERVER_URL is not a URL: {error}"),
-            );
-            server
-        }),
+    let is_reread = server.token(file).is_err() && state.may_reread_tokens();
+    let server = if is_reread {
+        let reread = crate::server_watch::reconnect_now(&app);
+        // The menu and the drainer read the same client, so the menu shows the fix too.
+        tauri::async_runtime::spawn(async move { crate::server_watch::refresh(&app).await });
+        reread.unwrap_or(server)
+    } else {
+        server
     };
     connection_of(&server, file)
 }

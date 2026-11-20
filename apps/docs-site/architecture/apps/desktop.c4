@@ -148,7 +148,8 @@ model {
   lifefs.desktop.settings-window -> lifefs.permissions 'reads and requests permissions' { #runtime }
   lifefs.desktop.tray -> lifefs.permissions 'reads Screen Recording once a minute' { #runtime }
   lifefs.desktop.reminders -> lifefs.permissions 'reads Notifications before each poll' { #runtime }
-  lifefs.desktop.shell -> lifefs.server 'DELETE /chats/{id}/turns/current when the main window closes' { #runtime }
+  lifefs.desktop.shell -> lifefs.server 'GET /chats, then DELETE /chats/{id}/turns/current for each running turn, when the main window closes' { #runtime }
+  lifefs.desktop.main-window -> lifefs.desktop.shell 'token, draft state, page failures, pending view' { #runtime }
   lifefs.desktop.settings-window -> lifefs.stt-local 'speech model state and install' { #runtime }
   lifefs.desktop.main-window -> lifefs.server 'reads the library, people and speakers; runs chat turns' { #runtime }
   lifefs.desktop.reminders -> lifefs.server 'GET /reminders/due, claim, outcome' { #runtime }
@@ -175,6 +176,17 @@ views {
     lifefs.desktop.media-purge -> lifefs.call-folders 'delete the media files'
     lifefs.desktop.media-purge -> lifefs.desktop-jobs 'delete the job content records'
     lifefs.desktop.media-purge -> lifefs.outbox 'queue media_purged'
+  }
+
+  dynamic view desktop-main-window-close {
+    title 'Main window close'
+    description 'A close of the main window: the unsaved-draft prompt, then the stop of its Ask turns.'
+    owner -> lifefs.desktop.main-window 'closes the window'
+    lifefs.desktop.main-window -> lifefs.desktop.shell 'CloseRequested; the draft is unsaved'
+    lifefs.desktop.shell -> owner 'Discard draft or Keep editing'
+    owner -> lifefs.desktop.shell 'Discard draft; the window closes'
+    lifefs.desktop.shell -> lifefs.server 'GET /chats with the main window token'
+    lifefs.desktop.shell -> lifefs.server 'DELETE /chats/{id}/turns/current for each running turn'
   }
 
   dynamic view desktop-owner-alert {
