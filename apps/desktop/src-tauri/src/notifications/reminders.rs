@@ -10,7 +10,7 @@ use lifefs_core::reminder::{POLL_INTERVAL_S, RecordingState, ReminderStage};
 use serde::{Deserialize, Serialize};
 use tauri::Manager as _;
 
-use super::{NoteAlert, NotifyError, UPDATE_ALERT_ID};
+use super::{NoteAlert, NotifyError, REMINDER_ALERT_ID};
 use crate::server::{ServerClient, ServerError};
 use crate::state::DesktopState;
 
@@ -153,15 +153,21 @@ async fn run(app: tauri::AppHandle) {
     }
 }
 
-/// One poll: every due reminder is claimed, submitted and reported, in the server's order.
+/// One poll: every due reminder is claimed, submitted and reported, in the server's order. A
+/// reminder that fails does not stop the ones after it; the poll returns the first failure.
 async fn remind(app: &tauri::AppHandle, server: &ServerClient) -> Result<(), ServerError> {
+    let mut first_failure = None;
     for reminder in server.due_reminders().await? {
-        match server.claim_reminder(&reminder).await? {
-            Claim::AlreadyHeld => {}
-            Claim::Claimed => deliver(app, server, &reminder).await?,
+        let delivered = match server.claim_reminder(&reminder).await {
+            Ok(Claim::AlreadyHeld) => Ok(()),
+            Ok(Claim::Claimed) => deliver(app, server, &reminder).await,
+            Err(error) => Err(error),
+        };
+        if let Err(error) = delivered {
+            first_failure.get_or_insert(error);
         }
     }
-    Ok(())
+    first_failure.map_or(Ok(()), Err)
 }
 
 async fn deliver(
@@ -172,8 +178,7 @@ async fn deliver(
     let alert = NoteAlert {
         title: reminder.heading.clone(),
         body: reminder.body.clone(),
-        // A click opens the tray popover, where the live call or its absence shows.
-        click_target: UPDATE_ALERT_ID.to_owned(),
+        click_target: REMINDER_ALERT_ID.to_owned(),
     };
     let outcome = Outcome::of(&super::send(app, alert).await);
     tracing::info!(
@@ -182,5 +187,10 @@ async fn deliver(
         reminder.outcome = outcome.name(),
         "calendar reminder submitted"
     );
-    server.report_reminder_outcome(reminder, outcome).await
+    // A reminder whose outcome never reaches the server stays claimed for good, so a failed
+    // report is sent once more.
+    match server.report_reminder_outcome(reminder, outcome).await {
+        Ok(()) => Ok(()),
+        Err(_) => server.report_reminder_outcome(reminder, outcome).await,
+    }
 }

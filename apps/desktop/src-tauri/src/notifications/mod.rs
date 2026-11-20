@@ -21,8 +21,12 @@ const JOB_TARGET_PREFIX: &str = "inspector-job-";
 /// without marking a row.
 pub const UPDATE_ALERT_ID: &str = "lifefs-update";
 
-/// One notification. `click_target` is where a click goes: a meeting id, [`UPDATE_ALERT_ID`] or
-/// [`job_target`].
+/// The click target of a calendar reminder. Each submission gets its own request identifier
+/// (`NotificationCenter::submit`), so two reminders never replace each other.
+pub const REMINDER_ALERT_ID: &str = "lifefs-reminder";
+
+/// One notification. `click_target` is where a click goes: a meeting id, [`UPDATE_ALERT_ID`],
+/// [`REMINDER_ALERT_ID`] or [`job_target`].
 #[derive(Debug, Clone)]
 pub struct NoteAlert {
     pub title: String,
@@ -35,6 +39,8 @@ pub struct NoteAlert {
 pub enum Click {
     /// The popover, with no row marked.
     Update,
+    /// A calendar reminder: the popover, where the live call or its absence shows.
+    Reminder,
     /// The popover, on this meeting's row.
     Note { meeting_id: String },
     /// The inspector, on this job.
@@ -48,8 +54,10 @@ pub fn job_target(job_id: i64) -> String {
 }
 
 fn parse_click(target: String) -> Click {
-    if target == UPDATE_ALERT_ID {
-        return Click::Update;
+    match target.as_str() {
+        UPDATE_ALERT_ID => return Click::Update,
+        REMINDER_ALERT_ID => return Click::Reminder,
+        _ => {}
     }
     match target
         .strip_prefix(JOB_TARGET_PREFIX)
