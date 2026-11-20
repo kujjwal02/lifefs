@@ -124,6 +124,7 @@ members that use it. `just check-arch` writes this page from `cargo metadata` an
 | `fumadocs-mdx` | 15.6.3 | MIT | `@lifefs/docs-site` |
 | `globals` | 16.5.0 | MIT | `lifefs` |
 | `isbot` | 5.2.3 | Unlicense | `@lifefs/docs-site` |
+| `knip` | 6.46.1 | ISC | `lifefs` |
 | `likec4` | 1.61.0 | MIT | `@lifefs/docs-site` |
 | `mdast-util-mdx` | 3.0.0 | MIT | `@lifefs/docs-site` |
 | `mdast-util-to-string` | 4.0.0 | MIT | `@lifefs/docs-site` |
