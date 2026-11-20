@@ -2,20 +2,17 @@
 
 use std::time::Instant;
 
-use capture_protocol::{AudioErrorKind, AudioReport, StemLevel, StreamCounters};
+use capture_protocol::{AudioReport, StemLevel, StreamCounters};
 use jiff::Timestamp;
 use lifefs_core::{CallAudioLine, Stem};
 
 use crate::CaptureReport;
 use crate::helper::HelperOutput;
-use crate::lifecycle::{CaptureEvent, CaptureProcess};
+use crate::lifecycle::{CaptureEvent, CaptureProcess, SegmentAtSleep, StartCommand};
 use crate::liveness::Liveness;
 use crate::run::{CallRun, Failure, StartedLine};
 use crate::segments::SegmentEnd;
-
-fn log_helper_error(kind: AudioErrorKind) {
-    tracing::warn!(error.kind = %kind, "capture helper reported an error");
-}
+use crate::video::VideoClose;
 
 const fn core_stem(stem: capture_protocol::Stem) -> Stem {
     match stem {
@@ -29,8 +26,11 @@ impl CallRun {
     pub(crate) fn take_output(&mut self, output: HelperOutput) {
         match output {
             HelperOutput::Closed => match self.state {
-                CaptureProcess::Spawning | CaptureProcess::Recording => self.fail(Failure::Exited),
+                CaptureProcess::Spawning
+                | CaptureProcess::Recording
+                | CaptureProcess::Asleep { .. } => self.fail(Failure::Exited),
                 CaptureProcess::Idle
+                | CaptureProcess::Pausing
                 | CaptureProcess::Paused
                 | CaptureProcess::Stopping
                 | CaptureProcess::Restarting { .. }
@@ -47,6 +47,7 @@ impl CallRun {
     }
 
     fn take_report(&mut self, report: &AudioReport) {
+        capture_protocol::report_lines::log_audio_report(self.call_key.as_str(), report);
         match *report {
             AudioReport::Recording {
                 segment, stream, ..
@@ -63,11 +64,11 @@ impl CallRun {
                 to_segment,
             } => self.note_rotation(from_segment, to_segment),
             AudioReport::Stopped { segment } => self.close_segment_row(segment),
-            AudioReport::SystemSleep { .. } => self.note_sleep(),
+            AudioReport::SystemSleep { segment } => self.note_sleep(segment),
             AudioReport::SystemWake => self.note_wake(),
-            AudioReport::Error { kind, .. } => log_helper_error(kind),
-            // The helper handles these itself; its own log has them.
-            AudioReport::Gap { .. }
+            // The helper handles these itself; `log_audio_report` logged them.
+            AudioReport::Error { .. }
+            | AudioReport::Gap { .. }
             | AudioReport::DeviceChanged { .. }
             | AudioReport::StreamLost { .. }
             | AudioReport::MicUnavailable { .. }
@@ -85,20 +86,46 @@ impl CallRun {
         }
     }
 
-    fn note_sleep(&mut self) {
-        if self.apply(CaptureEvent::Slept).is_ok() {
+    /// The helper closed its segment, if one was open, and the Mac sleeps. The rows of that
+    /// segment end here, whatever line came before, and video closes with the segment.
+    fn note_sleep(&mut self, closed_segment: Option<u32>) {
+        let segment = match closed_segment {
+            Some(number) => {
+                self.close_segment_row(number);
+                SegmentAtSleep::Closed
+            }
+            None => SegmentAtSleep::NoneOpen,
+        };
+        if self.apply(CaptureEvent::Slept { segment }).is_ok() {
             self.silence.reset();
-            // The wait for the wake is not a failed start.
-            self.deadline = Instant::now() + SLEEP_ENTRY_LIMIT;
+            self.close_video_mid_call();
         }
     }
 
+    /// The Mac woke. The helper waits for a `start`, unless it holds one from before the sleep.
     fn note_wake(&mut self) {
-        if self.apply(CaptureEvent::Woke).is_ok()
-            && let Err(failure) = self.send_start()
-        {
-            self.fail(failure);
+        let start = self.state.wake_start();
+        if self.apply(CaptureEvent::Woke).is_err() {
+            return;
         }
+        match start {
+            StartCommand::Owed => {
+                // An unannounced wake closed the open segment, video's pair included.
+                self.close_video_mid_call();
+                if let Err(failure) = self.send_start() {
+                    self.fail(failure);
+                }
+            }
+            StartCommand::Sent => {
+                self.deadline = Instant::now() + crate::run::SPAWN_LIMIT;
+                self.audio_segment_opened(self.liveness.segment);
+            }
+        }
+    }
+
+    fn close_video_mid_call(&mut self) {
+        let stop = self.ask_video_to_stop();
+        self.close_video(stop, VideoClose::MidCall, Instant::now());
     }
 
     fn note_heartbeat(
@@ -129,6 +156,7 @@ impl CallRun {
         }
     }
 
+    /// The helper closed `from_segment` and opened `to_segment`. Video moves to the new pair.
     fn note_rotation(&mut self, from_segment: u32, to_segment: u32) {
         let segments = &self.shared.segments;
         let rows = segments
@@ -140,6 +168,8 @@ impl CallRun {
             tracing::warn!(exception.message = %error, "segment rows missed a rotation");
         }
         self.liveness.note_progress(to_segment, 0);
+        self.close_video_mid_call();
+        self.audio_segment_opened(to_segment);
     }
 
     /// A stem delivered its first buffer into `segment`.
@@ -150,7 +180,7 @@ impl CallRun {
                 .segments
                 .open_stem(&self.folder, core_stem(stream), segment, at)
         {
-            tracing::warn!(exception.message = %error, "segment row was not opened");
+            log_store_failed(&error, "segment row was not opened");
         }
         let is_first_sample = self.state == CaptureProcess::Spawning;
         if self.apply(CaptureEvent::SamplesFlowing).is_err() {
@@ -175,17 +205,27 @@ impl CallRun {
                     return;
                 }
                 self.started_line = StartedLine::Written;
-                self.shared
-                    .reports
-                    .send(CaptureReport::Started {
-                        call_key: self.call_key.clone(),
-                        folder: self.folder.clone(),
-                    })
-                    .ok();
+                self.started_line_stored();
             }
         }
     }
+
+    /// `capture_started` is in the outbox: a `capture_ended` is owed from here on.
+    fn started_line_stored(&self) {
+        if let Err(error) = self
+            .shared
+            .segments
+            .note_started_line(&self.call_key, &self.folder)
+        {
+            log_store_failed(&error, "the owed end line was not recorded");
+        }
+        self.report(CaptureReport::Started {
+            call_key: self.call_key.clone(),
+            folder: self.folder.clone(),
+        });
+    }
 }
 
-/// macOS holds a sleep up to 20 s for the helper, and the clock stands still while asleep.
-const SLEEP_ENTRY_LIMIT: std::time::Duration = std::time::Duration::from_secs(60);
+fn log_store_failed(error: &rusqlite::Error, what: &'static str) {
+    tracing::warn!(exception.message = %error, "{what}");
+}

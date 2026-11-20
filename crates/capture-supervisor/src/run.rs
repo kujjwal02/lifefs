@@ -13,13 +13,13 @@ use lifefs_outbox::Outbox;
 use tokio::sync::broadcast;
 
 use crate::helper::{AUDIO_SUBCOMMAND, Helper, HelperExit, HelperLogFolders, HelperOutput};
-use crate::helper_slot::{HelperSlot, SharedHelperSlot};
+use crate::helper_slot::{HelperRole, SharedHelperSlot, SlotSpawn};
 use crate::lifecycle::{CaptureEvent, CaptureProcess, step};
 use crate::liveness::Liveness;
 use crate::restart_backoff::{Restart, RestartBackoff};
 use crate::segments::{SegmentEnd, SegmentStore};
 use crate::silence::Silence;
-use crate::video::VideoRun;
+use crate::video::{VideoClose, VideoRun};
 use crate::{CaptureError, CaptureReport};
 
 /// A stop waits this long for the helper to exit, then kills it.
@@ -27,7 +27,7 @@ pub(crate) const STOP_LIMIT: Duration = Duration::from_secs(12);
 /// A pause waits this long, then kills: no audio may reach disk long after the user's click.
 pub(crate) const PAUSE_LIMIT: Duration = Duration::from_secs(2);
 /// A helper that delivers no sample this long after its start command has failed.
-const SPAWN_LIMIT: Duration = Duration::from_secs(30);
+pub(crate) const SPAWN_LIMIT: Duration = Duration::from_secs(30);
 /// How often the thread checks its deadlines with no event.
 const TICK: Duration = Duration::from_secs(1);
 
@@ -105,7 +105,7 @@ pub(crate) struct CallRun {
     /// For the stdout thread of each helper.
     pub(crate) inputs_from_helper: Sender<Input>,
     pub(crate) state: CaptureProcess,
-    /// `Some` in `Spawning` and `Recording` only.
+    /// `Some` while a helper process runs: in `Spawning`, `Recording` and `Asleep`.
     pub(crate) helper: Option<Helper>,
     pub(crate) helper_slot: SharedHelperSlot,
     /// Counts helpers, so a line of a closed helper is dropped.
@@ -113,7 +113,7 @@ pub(crate) struct CallRun {
     pub(crate) liveness: Liveness,
     pub(crate) backoff: RestartBackoff,
     pub(crate) silence: Silence,
-    /// When `Spawning` fails or `Restarting` ends.
+    /// When `Spawning` fails or `Restarting` ends. No other state reads it.
     pub(crate) deadline: Instant,
     pub(crate) thread_started_at: Instant,
     pub(crate) started_line: StartedLine,
@@ -153,7 +153,7 @@ impl CallRun {
     }
 
     pub(crate) fn apply(&mut self, event: CaptureEvent) -> Result<(), CaptureError> {
-        match step(&self.state, &event) {
+        match step(self.state, event) {
             Ok(next) => {
                 log_moved(self.state, next, event);
                 self.state = next;
@@ -179,36 +179,27 @@ impl CallRun {
         let generation = self.generation;
         let inputs = self.inputs_from_helper.clone();
         let helper_slot = self.helper_slot.clone();
-        // Held over the spawn, so a pause either bars this spawn or finds its process.
-        let mut slot = helper_slot.slot();
-        match &*slot {
-            HelperSlot::Barred => {
-                // The queued pause moves this call to `Paused` within a few inputs.
-                tracing::info!("capture helper not spawned: a pause waits to be handled");
-                return;
-            }
-            HelperSlot::Empty | HelperSlot::Running(_) => {}
-        }
-        let spawned = Helper::spawn(
-            &self.shared.helper,
-            AUDIO_SUBCOMMAND,
-            &self.shared.helper_log_folders,
-            &self.shared.stderr_log,
-            move |output| {
-                // The call thread is gone when the call ended.
-                inputs.send(Input::Helper { generation, output }).ok();
-            },
-        );
+        let spawned = helper_slot.spawn(HelperRole::Audio, || {
+            Helper::spawn(
+                &self.shared.helper,
+                AUDIO_SUBCOMMAND,
+                &self.shared.helper_log_folders,
+                &self.shared.stderr_log,
+                move |output| {
+                    // The call thread is gone when the call ended.
+                    inputs.send(Input::Helper { generation, output }).ok();
+                },
+            )
+        });
         match spawned {
-            Ok(helper) => {
+            SlotSpawn::Spawned(helper) => {
                 log_spawned(&helper);
-                *slot = HelperSlot::Running(helper.process());
-                drop(slot);
                 self.start_spawned(helper);
             }
-            Err(error) => {
-                drop(slot);
-                self.spawn_failed(&error);
+            SlotSpawn::Failed(error) => self.spawn_failed(&error),
+            // The queued pause moves this call to `Paused` within a few inputs.
+            SlotSpawn::Barred => {
+                tracing::info!("capture helper not spawned: a pause waits to be handled");
             }
         }
     }
@@ -263,7 +254,7 @@ impl CallRun {
 
     /// Ends the helper after a failure and picks the restart.
     pub(crate) fn fail(&mut self, failure: Failure) {
-        self.drop_helper(Duration::ZERO);
+        self.drop_helper(HelperClose::Failed);
         let now = Instant::now();
         match self.backoff.note_failure(now) {
             Restart::After { delay, attempt } => {
@@ -293,27 +284,28 @@ impl CallRun {
         }
     }
 
-    /// Closes the helper, if one runs, within `limit`, and ends its segment rows. When this
-    /// returns no process writes to the folder.
-    pub(crate) fn drop_helper(&mut self, limit: Duration) {
+    /// Closes the helpers, if they run, by the limit of `close`, and ends the segment rows. Both
+    /// get their stop first and close side by side on one deadline. When this returns no process
+    /// writes to the folder.
+    pub(crate) fn drop_helper(&mut self, close: HelperClose) {
+        let began = Instant::now();
         self.silence.reset();
         // Lines the closed helper already queued are stale.
         self.generation += 1;
-        // Video hears its stop first, so it closes its segment while the audio helper closes.
-        self.ask_video_to_stop();
-        let end = match self.helper.take() {
-            Some(helper) if limit.is_zero() => {
+        let video_stop = self.ask_video_to_stop();
+        let end = match (self.helper.take(), close.audio_limit()) {
+            (Some(helper), None) => {
                 helper.kill();
                 SegmentEnd::Interrupted
             }
-            Some(helper) => match helper.close(&AudioCommand::Stop, limit) {
+            (Some(helper), Some(limit)) => match helper.close(&AudioCommand::Stop, began + limit) {
                 HelperExit::Clean => SegmentEnd::Closed,
                 HelperExit::Forced => SegmentEnd::Interrupted,
             },
-            None => SegmentEnd::Interrupted,
+            (None, _) => SegmentEnd::Interrupted,
         };
-        self.close_video(limit);
-        self.helper_slot.note_helper_gone();
+        self.close_video(video_stop, close.video(), began);
+        self.helper_slot.note_gone(HelperRole::Audio);
         match end {
             SegmentEnd::Closed => {}
             // A killed writer leaves a WAV header that does not match the file.
@@ -353,9 +345,40 @@ impl CallRun {
                 }
             }
             CaptureProcess::Idle
+            | CaptureProcess::Asleep { .. }
+            | CaptureProcess::Pausing
             | CaptureProcess::Paused
             | CaptureProcess::Stopping
             | CaptureProcess::Failed => {}
+        }
+        self.check_video_clock(now);
+    }
+}
+
+/// Why the call's helpers close, which sets how long each may take.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum HelperClose {
+    Pause,
+    Stop,
+    /// The audio helper failed: it is killed at once.
+    Failed,
+}
+
+impl HelperClose {
+    /// The audio helper's limit, or `None` for a kill at once.
+    const fn audio_limit(self) -> Option<Duration> {
+        match self {
+            Self::Pause => Some(PAUSE_LIMIT),
+            Self::Stop => Some(STOP_LIMIT),
+            Self::Failed => None,
+        }
+    }
+
+    const fn video(self) -> VideoClose {
+        match self {
+            Self::Pause => VideoClose::Pause,
+            Self::Stop => VideoClose::Stop,
+            Self::Failed => VideoClose::AudioFailed,
         }
     }
 }

@@ -1,12 +1,16 @@
 //! The `capture_segments` table: one row per stem of each segment the helper was told to record.
 
-use std::path::Path;
+mod capture_lines;
+
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use jiff::Timestamp;
 use lifefs_core::{CallKey, Stem};
 use rusqlite::{Connection, params};
+
+pub(crate) use capture_lines::{EndLine, UnendedCapture};
 
 const LOCK_WAIT: Duration = Duration::from_secs(5);
 
@@ -28,22 +32,75 @@ CREATE INDEX IF NOT EXISTS capture_segments_call_key ON capture_segments (call_k
 /// | From | Event | To |
 /// |---|---|---|
 /// | none | the helper is told to start the segment | `Requested` |
-/// | `Requested` | the stem delivers its first buffer | `Open` |
-/// | `Requested`, `Open` | the helper exits cleanly or reports the segment closed | `Closed` |
-/// | `Requested`, `Open` | the helper fails or is killed | `Interrupted` |
+/// | `Requested` | `FirstBuffer` | `Open` |
+/// | `Requested`, `Open` | `Ended(Closed)` | `Closed` |
+/// | `Requested`, `Open` | `Ended(Interrupted)` | `Interrupted` |
 ///
-/// `Closed` and `Interrupted` are final. The SQL of each write names the states it leaves.
+/// `Closed` and `Interrupted` are final: `segment_step` refuses every event there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum SegmentEnd {
+pub(crate) enum SegmentState {
+    Requested,
+    Open,
     Closed,
     Interrupted,
 }
 
-impl SegmentEnd {
+/// How a segment's helper let it go.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SegmentEnd {
+    /// The helper exited cleanly or reported the segment closed.
+    Closed,
+    /// The helper failed, was killed, or the app died while it ran.
+    Interrupted,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SegmentEvent {
+    /// The stem delivered its first buffer.
+    FirstBuffer,
+    Ended(SegmentEnd),
+}
+
+/// The state after `event`, or `None` when the table has no rule for it.
+pub(crate) const fn segment_step(
+    current: SegmentState,
+    event: SegmentEvent,
+) -> Option<SegmentState> {
+    match (current, event) {
+        (SegmentState::Requested, SegmentEvent::FirstBuffer) => Some(SegmentState::Open),
+        (SegmentState::Requested | SegmentState::Open, SegmentEvent::Ended(SegmentEnd::Closed)) => {
+            Some(SegmentState::Closed)
+        }
+        (
+            SegmentState::Requested | SegmentState::Open,
+            SegmentEvent::Ended(SegmentEnd::Interrupted),
+        ) => Some(SegmentState::Interrupted),
+        (SegmentState::Open, SegmentEvent::FirstBuffer)
+        | (SegmentState::Closed | SegmentState::Interrupted, _) => None,
+    }
+}
+
+impl SegmentState {
     const fn name(self) -> &'static str {
         match self {
+            Self::Requested => "requested",
+            Self::Open => "open",
             Self::Closed => "closed",
             Self::Interrupted => "interrupted",
+        }
+    }
+
+    fn parse(name: &str) -> Result<Self, rusqlite::Error> {
+        match name {
+            "requested" => Ok(Self::Requested),
+            "open" => Ok(Self::Open),
+            "closed" => Ok(Self::Closed),
+            "interrupted" => Ok(Self::Interrupted),
+            other => Err(rusqlite::Error::InvalidColumnType(
+                0,
+                format!("state {other:?}: use requested, open, closed or interrupted"),
+                rusqlite::types::Type::Text,
+            )),
         }
     }
 }
@@ -53,6 +110,15 @@ const fn stem_name(stem: Stem) -> &'static str {
         Stem::Local => "local",
         Stem::Remote => "remote",
     }
+}
+
+/// Which rows a write reads before it steps them.
+enum RowFilter<'a> {
+    Folder(&'a Path),
+    Segment(&'a Path, u32),
+    Stem(&'a Path, Stem, u32),
+    /// Every row of every folder, for the recovery at open.
+    All,
 }
 
 /// The SQLite file of segment rows. Safe to share between threads.
@@ -65,6 +131,7 @@ impl SegmentStore {
         let connection = Connection::open(path)?;
         connection.busy_timeout(LOCK_WAIT)?;
         connection.execute_batch(SCHEMA)?;
+        connection.execute_batch(capture_lines::SCHEMA)?;
         Ok(Self {
             connection: Mutex::new(connection),
         })
@@ -119,16 +186,22 @@ impl SegmentStore {
         segment: u32,
         at: Timestamp,
     ) -> Result<(), rusqlite::Error> {
-        self.lock().execute(
-            "UPDATE capture_segments SET state = 'open', started_at = ?4
-             WHERE folder = ?1 AND stem = ?2 AND segment = ?3 AND state = 'requested'",
-            params![
-                folder.to_string_lossy(),
-                stem_name(stem),
-                segment,
-                at.to_string()
-            ],
+        let opened = self.transition(
+            &RowFilter::Stem(folder, stem, segment),
+            SegmentEvent::FirstBuffer,
         )?;
+        if !opened.is_empty() {
+            self.lock().execute(
+                "UPDATE capture_segments SET started_at = ?4
+                 WHERE folder = ?1 AND stem = ?2 AND segment = ?3",
+                params![
+                    folder.to_string_lossy(),
+                    stem_name(stem),
+                    segment,
+                    at.to_string()
+                ],
+            )?;
+        }
         Ok(())
     }
 
@@ -139,21 +212,88 @@ impl SegmentStore {
         segment: u32,
         end: SegmentEnd,
     ) -> Result<(), rusqlite::Error> {
-        self.lock().execute(
-            "UPDATE capture_segments SET state = ?3
-             WHERE folder = ?1 AND segment = ?2 AND state IN ('requested', 'open')",
-            params![folder.to_string_lossy(), segment, end.name()],
+        self.transition(
+            &RowFilter::Segment(folder, segment),
+            SegmentEvent::Ended(end),
         )?;
         Ok(())
     }
 
     /// Ends every segment of the folder that is not final yet.
     pub(crate) fn end_all(&self, folder: &Path, end: SegmentEnd) -> Result<(), rusqlite::Error> {
-        self.lock().execute(
-            "UPDATE capture_segments SET state = ?2
-             WHERE folder = ?1 AND state IN ('requested', 'open')",
-            params![folder.to_string_lossy(), end.name()],
-        )?;
+        self.transition(&RowFilter::Folder(folder), SegmentEvent::Ended(end))?;
         Ok(())
+    }
+
+    /// Ends every row an app that died left open, since no helper of this app runs yet. Returns
+    /// the folders those rows were in.
+    pub(crate) fn interrupt_unfinished(&self) -> Result<Vec<PathBuf>, rusqlite::Error> {
+        let mut folders = self.transition(
+            &RowFilter::All,
+            SegmentEvent::Ended(SegmentEnd::Interrupted),
+        )?;
+        folders.sort();
+        folders.dedup();
+        Ok(folders)
+    }
+
+    /// Steps each row `filter` names through `segment_step` and writes the rows that move, in one
+    /// transaction. Returns the folder of each row that moved.
+    fn transition(
+        &self,
+        filter: &RowFilter<'_>,
+        event: SegmentEvent,
+    ) -> Result<Vec<PathBuf>, rusqlite::Error> {
+        let mut connection = self.lock();
+        let transaction = connection.transaction()?;
+        let rows = read_rows(&transaction, filter)?;
+        let mut moved = Vec::new();
+        for (folder, stem, segment, state) in rows {
+            let Some(next) = segment_step(SegmentState::parse(&state)?, event) else {
+                continue;
+            };
+            transaction.execute(
+                "UPDATE capture_segments SET state = ?4
+                 WHERE folder = ?1 AND stem = ?2 AND segment = ?3",
+                params![folder, stem, segment, next.name()],
+            )?;
+            moved.push(PathBuf::from(folder));
+        }
+        transaction.commit()?;
+        Ok(moved)
+    }
+}
+
+type SegmentRow = (String, String, u32, String);
+
+fn read_rows(
+    connection: &Connection,
+    filter: &RowFilter<'_>,
+) -> Result<Vec<SegmentRow>, rusqlite::Error> {
+    const COLUMNS: &str = "SELECT folder, stem, segment, state FROM capture_segments";
+    let read = |row: &rusqlite::Row<'_>| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?));
+    match filter {
+        RowFilter::Folder(folder) => connection
+            .prepare(&format!("{COLUMNS} WHERE folder = ?1"))?
+            .query_map(params![folder.to_string_lossy()], read)?
+            .collect(),
+        RowFilter::Segment(folder, segment) => connection
+            .prepare(&format!("{COLUMNS} WHERE folder = ?1 AND segment = ?2"))?
+            .query_map(params![folder.to_string_lossy(), segment], read)?
+            .collect(),
+        RowFilter::Stem(folder, stem, segment) => connection
+            .prepare(&format!(
+                "{COLUMNS} WHERE folder = ?1 AND stem = ?2 AND segment = ?3"
+            ))?
+            .query_map(
+                params![folder.to_string_lossy(), stem_name(*stem), segment],
+                read,
+            )?
+            .collect(),
+        // Final rows stay final, so only the two states `segment_step` moves are read.
+        RowFilter::All => connection
+            .prepare(&format!("{COLUMNS} WHERE state IN ('requested', 'open')"))?
+            .query_map([], read)?
+            .collect(),
     }
 }

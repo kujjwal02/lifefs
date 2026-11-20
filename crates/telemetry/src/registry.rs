@@ -97,6 +97,7 @@ static FIELDS: &[FieldSpec] = &[
     field("extraction.repair.error_count", FieldClass::Count, "Errors a repair turn sends back to the model"),
     field("extraction.repair_turns", FieldClass::Count, "Repair turns an extraction used, at most 2"),
     field("file.directory", FieldClass::PathRedacted, "Folder a line is about"),
+    field("file.directory_count", FieldClass::Count, "Call folders a recovery at app start settled"),
     field("file.name", FieldClass::Code, "Generated name of a media file, such as 00001.m4s, never a user file name"),
     field("file.path", FieldClass::PathRedacted, "File a line is about"),
     field("file.size", FieldClass::Bytes, "Size of a written file"),

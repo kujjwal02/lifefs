@@ -12,6 +12,7 @@ mod helper_slot;
 mod lifecycle;
 mod lines;
 mod liveness;
+mod recovery;
 mod reports;
 mod requests;
 mod restart_backoff;
@@ -24,6 +25,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Sender, channel, sync_channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use jiff::Timestamp;
@@ -34,10 +36,9 @@ use tokio::sync::broadcast;
 pub use capture_protocol::WindowHint;
 pub use error::CaptureError;
 pub use helper::HelperLogFolders;
-pub use lifecycle::{CaptureEvent, CaptureProcess, step};
-pub use video::{VideoTrack, VideoTrackError, VideoTrackEvent, video_step};
 
 use helper_slot::SharedHelperSlot;
+use lifecycle::CaptureProcess;
 use run::{CallRun, Input, PAUSE_LIMIT, Request, STOP_LIMIT, Shared, StartedLine};
 
 /// Reports a slow receiver has not read yet. Older ones are dropped.
@@ -51,6 +52,17 @@ const PAUSE_ANSWER_MARGIN: Duration = Duration::from_secs(1);
 struct CallHandle {
     inputs: Sender<Input>,
     helper_slot: SharedHelperSlot,
+    thread: JoinHandle<()>,
+    stop: StopAnswer,
+}
+
+/// Whether the thread answered a stop. The key stays taken until the thread has ended, so a
+/// second thread never runs for the same call.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum StopAnswer {
+    NotAsked,
+    /// The stop went unanswered, so the thread may still be closing.
+    Unanswered,
 }
 
 /// What the app hears about a capture.
@@ -82,6 +94,9 @@ impl Supervisor {
     /// `helper_log_folders` are the app's log and debug folders; each helper gets them as
     /// `--log-dir` and `--debug-dir`, so its log is one of the telemetry files.
     ///
+    /// Segment rows and `capture_ended` lines an app that died left open are settled here, before
+    /// any capture starts.
+    ///
     /// # Errors
     ///
     /// Returns `HelperMissing` when `helper` is not a file, `CreateFolder` when `media_root` or
@@ -107,13 +122,15 @@ impl Supervisor {
             })?;
         }
         let (reports, _) = broadcast::channel(REPORT_BACKLOG);
+        let segments = segments::SegmentStore::open(segments_db)?;
+        recovery::recover(&segments, &outbox);
         Ok(Self {
             shared: Arc::new(Shared {
                 helper: helper.to_owned(),
                 helper_log_folders,
                 stderr_log: state_folder.join(helper::STDERR_FILE_NAME),
                 outbox,
-                segments: segments::SegmentStore::open(segments_db)?,
+                segments,
                 reports,
             }),
             media_root: media_root.to_owned(),
@@ -131,12 +148,19 @@ impl Supervisor {
     ///
     /// # Errors
     ///
-    /// Returns `AlreadyCapturing` when the call key has a capture, `CreateFolder`, or
-    /// `SpawnThread`.
+    /// Returns `AlreadyCapturing` when the call key has a capture, or its thread is still
+    /// closing after an unanswered stop; `CreateFolder`, or `SpawnThread`.
     pub fn start(&self, call_key: CallKey) -> Result<PathBuf, CaptureError> {
         let mut calls = self.calls();
-        if calls.contains_key(&call_key) {
-            return Err(CaptureError::AlreadyCapturing);
+        if let Some(call) = calls.get(&call_key) {
+            match call.stop {
+                StopAnswer::Unanswered if call.thread.is_finished() => {
+                    calls.remove(&call_key);
+                }
+                StopAnswer::NotAsked | StopAnswer::Unanswered => {
+                    return Err(CaptureError::AlreadyCapturing);
+                }
+            }
         }
         let started_at = Timestamp::now().strftime("%Y%m%dT%H%M%SZ");
         let folder = self.media_root.join(format!("{call_key}-{started_at}"));
@@ -165,7 +189,7 @@ impl Supervisor {
             started_line: StartedLine::Owed,
             video: video::VideoRun::new(),
         };
-        std::thread::Builder::new()
+        let thread = std::thread::Builder::new()
             .name("capture-call".to_owned())
             .spawn(move || call_run.run())
             .map_err(CaptureError::SpawnThread)?;
@@ -174,6 +198,8 @@ impl Supervisor {
             CallHandle {
                 inputs: inputs_in,
                 helper_slot,
+                thread,
+                stop: StopAnswer::NotAsked,
             },
         );
         Ok(folder)
@@ -231,14 +257,23 @@ impl Supervisor {
     ///
     /// # Errors
     ///
-    /// Returns `NotCapturing` or `NoAnswer`.
+    /// Returns `NotCapturing` or `NoAnswer`. After `NoAnswer` the stop stays queued and the key
+    /// stays taken until the call's thread has ended.
     pub fn stop(&self, call_key: &CallKey) -> Result<(), CaptureError> {
         let outcome = self.ask(call_key, Request::Stop, STOP_LIMIT + ANSWER_MARGIN);
+        let mut calls = self.calls();
         match outcome {
-            // The thread ended, or is gone: the key is free for the next call.
-            Ok(()) | Err(CaptureError::NoAnswer) => {
-                self.calls().remove(call_key);
+            // The thread ended: the key is free for the next call.
+            Ok(()) => {
+                calls.remove(call_key);
             }
+            Err(CaptureError::NoAnswer) => match calls.get_mut(call_key) {
+                Some(call) if call.thread.is_finished() => {
+                    calls.remove(call_key);
+                }
+                Some(call) => call.stop = StopAnswer::Unanswered,
+                None => {}
+            },
             Err(
                 CaptureError::InvalidTransition { .. }
                 | CaptureError::AlreadyCapturing
@@ -252,10 +287,9 @@ impl Supervisor {
         outcome
     }
 
-    /// Every report from now on.
     /// Tells the call which window its video records. The first hint of an open audio segment
-    /// starts the video helper; a hint with another window id moves the recording to it. The
-    /// video stops with the audio, at a pause and at the stop.
+    /// starts the video helper; a hint with another window id moves the recording to it. A hint
+    /// equal to the last one changes nothing. The video stops with the audio segment.
     ///
     /// # Errors
     ///
@@ -275,6 +309,7 @@ impl Supervisor {
             .map_err(|_| CaptureError::NotCapturing)
     }
 
+    /// Every report from now on.
     #[must_use]
     pub fn reports(&self) -> broadcast::Receiver<CaptureReport> {
         self.shared.reports.subscribe()
