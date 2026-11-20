@@ -39,7 +39,7 @@ model {
       }
       stt-proxy = module 'Deepgram proxy' {
         technology 'axum, reqwest'
-        description 'POST /stt/deepgram with a device token: forwards an Ogg Opus body of up to 8 MiB and an allowed set of query keys to Deepgram with the key the server holds, and returns the status and JSON of Deepgram with the header lifefs-upstream: deepgram. Each device token gets 30 requests a minute and 512 MiB a day; over a limit it answers 503 with Retry-After. 409 when the key is unset, 503 when Deepgram is unreachable, 504 after 120 s. The log holds byte counts, statuses and durations.'
+        description 'POST /stt/deepgram with a device token: forwards an Ogg Opus body of up to 8 MiB and an allowed set of query keys to Deepgram with the key the server holds, and returns the status and JSON of Deepgram with the header lifefs-upstream: deepgram. Each device token gets 30 requests a minute and 512 MiB a day; over a limit it answers 429 with Retry-After. 409 when the key is unset, 503 when Deepgram is unreachable, 504 after 120 s. The log holds byte counts, statuses and durations.'
         summary 'Holds the Deepgram key'
       }
       media = module 'Call media' {

@@ -24,7 +24,7 @@ model {
       }
       search = module 'Search' {
         technology 'tsvector, GIN'
-        description 'Generated tsvector over observation strings and meeting titles, ranked with ts_rank_cd. Every term is quoted, so no user operator reaches to_tsquery. Snippets come from ts_headline, cropped to 200 characters with scalar offsets.'
+        description 'Generated tsvector over observation strings and meeting titles, and an expression GIN index over note_revisions markdown that serves the newest revision of each note, ranked with ts_rank_cd. Every term is quoted, so no user operator reaches to_tsquery. Snippets come from ts_headline, cropped to 200 characters with scalar offsets.'
         summary 'Ranked full-text search'
       }
       imports = module 'Import tables' {

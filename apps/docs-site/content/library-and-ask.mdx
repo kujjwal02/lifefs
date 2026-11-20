@@ -88,8 +88,9 @@ http goes only to a loopback host.
 
 A chat holds turns. `ChatTurn` is one enum with a pure `chat_step` in `lifefs-core`: idle,
 running, cancelling or failed. The store changes the turn of a chat only through `chat_step`,
-under a row lock. The steps of a chat are append-only. The meeting purge is the one exception:
-`Store::erase_meeting_chat_steps` erases every step that names the purged meeting.
+under a row lock. The steps of a chat are append-only, with one exception:
+`Store::erase_meeting_chat_steps` erases every step that names a deleted meeting. The meeting
+purge does not call it yet.
 
 The token that creates a chat owns it. Another token gets 404 for it; an admin token opens every
 chat. A chat from before owners existed opens for admin only.
