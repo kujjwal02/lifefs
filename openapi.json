@@ -1422,6 +1422,16 @@
               }
             }
           },
+          "429": {
+            "description": "Too many token requests in the last minute",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
           "503": {
             "description": "Google's token endpoint cannot be reached",
             "content": {
