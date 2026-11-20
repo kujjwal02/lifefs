@@ -20,6 +20,8 @@ enum RunOutcome {
     },
     /// Only the owner clears it, by the action. It costs no attempt.
     AwaitingOwner(OwnerAction),
+    /// The archive waits for a live call to end. It costs no attempt.
+    LiveCall,
     ForGood(JobFailure),
 }
 
@@ -31,8 +33,14 @@ pub(crate) fn failure_event(error: &DesktopJobError, at: Timestamp) -> DesktopJo
             DesktopJobEvent::RunFailedOverBudget { at, retry_after_s }
         }
         RunOutcome::AwaitingOwner(action) => DesktopJobEvent::RunFailedAwaitingOwner { at, action },
+        RunOutcome::LiveCall => DesktopJobEvent::ArchiveHeldForLiveCall { at },
         RunOutcome::ForGood(failure) => DesktopJobEvent::RunFailedForGood { failure },
     }
+}
+
+/// Whether `error` fails the job for good, with no retry of its own.
+pub(crate) fn is_for_good(error: &DesktopJobError) -> bool {
+    matches!(outcome_of(error), RunOutcome::ForGood(_))
 }
 
 fn outcome_of(error: &DesktopJobError) -> RunOutcome {
@@ -55,12 +63,20 @@ fn outcome_of(error: &DesktopJobError) -> RunOutcome {
         DesktopJobError::Queue(_)
         | DesktopJobError::Outbox(_)
         // The server is down; the next run asks again.
-        | DesktopJobError::DriveGrant { .. } => RunOutcome::Passing,
+        | DesktopJobError::DriveGrant { .. }
+        // A stray entry in the calls folder must not fail every archive for good; the next run
+        // probes again.
+        | DesktopJobError::LiveCallProbe { .. } => RunOutcome::Passing,
         DesktopJobError::DeviceToken { .. } | DesktopJobError::DeviceTokenRefused => {
             RunOutcome::AwaitingOwner(OwnerAction::PairDevice)
         }
+        DesktopJobError::LiveCallHold => RunOutcome::LiveCall,
         // A settings file that does not read is fixed in the app, not by a retry.
         DesktopJobError::Settings(_) => RunOutcome::AwaitingOwner(OwnerAction::FixSettingsFile),
+        // The host queues the job again once the speech set is on disk.
+        DesktopJobError::SpeechModelNotInstalled => {
+            RunOutcome::ForGood(JobFailure::ModelNotInstalled)
+        }
         DesktopJobError::LanguageNeedsLocalModel { .. } => {
             RunOutcome::AwaitingOwner(OwnerAction::InstallMultilingualModel)
         }
@@ -76,6 +92,9 @@ fn outcome_of(error: &DesktopJobError) -> RunOutcome {
         | DesktopJobError::Stems(_)
         | DesktopJobError::NoMedia { .. }
         | DesktopJobError::ReadFile { .. }
+        | DesktopJobError::ReplyCache(_)
+        // Only `lifefs-jobs history` meets it; a run never does.
+        | DesktopJobError::UnknownJob { .. }
         | DesktopJobError::WriteFile { .. }
         | DesktopJobError::LoadModel { .. }
         | DesktopJobError::Diarize(_)
@@ -116,11 +135,13 @@ fn archive_outcome(error: &ArchiveError) -> RunOutcome {
         }
         // A restore or erase of the same folder holds `archive.lock`; it ends soon.
         ArchiveError::Busy => RunOutcome::Passing,
-        // A full Drive, a missing or trashed folder, or Drive's refusal: a retry meets the same.
+        // A full Drive, a missing or trashed folder, an invalid id or hash from Drive, or Drive's
+        // refusal: a retry meets the same.
         ArchiveError::Drive(
             DriveError::QuotaExceeded
             | DriveError::NotFound { .. }
             | DriveError::Trashed
+            | DriveError::MalformedReply { .. }
             | DriveError::Other { .. },
         ) => RunOutcome::ForGood(JobFailure::Refused),
         // A checksum that does not match repeats on every run: the local file or Drive's copy

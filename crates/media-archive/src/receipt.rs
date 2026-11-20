@@ -1,17 +1,16 @@
 //! What a verified archive leaves behind: the Drive ids a restore needs.
 
+use lifefs_core::{DriveFileId, MediaPath, Sha256Hex};
 use serde::{Deserialize, Serialize};
 
 /// One file that Drive holds with the size and checksum of the manifest.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ArchivedFile {
-    /// Path inside the call folder, with `/` separators, as in the manifest.
-    pub relative_path: String,
-    pub drive_file_id: String,
+    pub relative_path: MediaPath,
+    pub drive_file_id: DriveFileId,
     pub bytes: u64,
-    /// Lowercase hex.
-    pub sha256: String,
+    pub sha256: Sha256Hex,
 }
 
 /// Every file of one call, verified at Drive. The caller stores it next to the call folder and
@@ -19,6 +18,6 @@ pub struct ArchivedFile {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ArchiveReceipt {
-    pub drive_folder_id: String,
+    pub drive_folder_id: DriveFileId,
     pub files: Vec<ArchivedFile>,
 }

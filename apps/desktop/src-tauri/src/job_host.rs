@@ -40,6 +40,7 @@ pub enum JobHostEvent {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RefusedHostEvent {
     pub from: JobHost,
+    pub event: JobHostEvent,
 }
 
 impl JobHost {
@@ -95,7 +96,7 @@ impl JobHost {
                 | JobHostEvent::Exited { .. }
                 | JobHostEvent::WaitEnded
                 | JobHostEvent::AppQuit,
-            ) => Err(RefusedHostEvent { from: self }),
+            ) => Err(RefusedHostEvent { from: self, event }),
         }
     }
 }
@@ -108,6 +109,17 @@ fn waiting(failed_starts: u8, at: Instant) -> JobHost {
     JobHost::Waiting {
         failed_starts: failed_starts.saturating_add(1),
         until: at + Duration::from_secs(wait_secs),
+    }
+}
+
+/// The event's name, for the `lifecycle.event` log field.
+pub const fn event_name(event: JobHostEvent) -> &'static str {
+    match event {
+        JobHostEvent::Spawned { .. } => "spawned",
+        JobHostEvent::SpawnFailed { .. } => "spawn_failed",
+        JobHostEvent::Exited { .. } => "exited",
+        JobHostEvent::WaitEnded => "wait_ended",
+        JobHostEvent::AppQuit => "app_quit",
     }
 }
 

@@ -7,7 +7,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use backon::BackoffBuilder as _;
-use lifefs_core::MediaRole;
+use lifefs_core::{DriveFileId, MediaPath, MediaRole, Sha256Hex};
 use reqwest::StatusCode;
 use reqwest::header::{CONTENT_RANGE, LOCATION, RANGE};
 
@@ -38,13 +38,13 @@ const MAX_SESSION_RESTARTS: u32 = 2;
 pub(crate) struct UploadFile<'a> {
     pub local_path: &'a Path,
     /// The path inside the call folder: the key of its saved session.
-    pub relative_path: &'a str,
+    pub relative_path: &'a MediaPath,
     pub name: &'a str,
-    pub parent: &'a str,
+    pub parent: &'a DriveFileId,
     pub role: MediaRole,
     pub bytes: u64,
-    /// Lowercase hex, from the manifest.
-    pub sha256: &'a str,
+    /// From the manifest.
+    pub sha256: &'a Sha256Hex,
 }
 
 /// Where an upload starts.
@@ -93,7 +93,7 @@ impl DriveClient {
             .send_file(upload, sessions, &mut source, session, offset)
             .await?;
         sessions.finish(upload.relative_path)?;
-        if source.sha256() != upload.sha256 {
+        if source.sha256() != *upload.sha256 {
             // The bytes sent are not the manifest's file; a copy of them is no archive.
             self.delete(&stored.id).await?;
             return Err(local_mismatch(upload, "SHA-256"));
@@ -175,7 +175,7 @@ impl DriveClient {
                 }
                 SessionReply::Finished(stored)
                     if stored.has_content(upload.bytes, upload.sha256)
-                        && stored.parents.iter().any(|parent| parent == upload.parent) =>
+                        && stored.parents.contains(upload.parent) =>
                 {
                     return Ok(Resume::Finished(stored));
                 }
@@ -220,9 +220,9 @@ impl DriveClient {
             upload.relative_path,
             SavedSession {
                 session_uri: session.clone(),
-                parent: upload.parent.to_owned(),
+                parent: upload.parent.clone(),
                 bytes: upload.bytes,
-                sha256: upload.sha256.to_owned(),
+                sha256: upload.sha256.clone(),
             },
         )?;
         Ok(session)

@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager as _};
 
 use crate::DesktopState;
-use crate::job_host::{JobHost, JobHostEvent, name};
+use crate::job_host::{JobHost, JobHostEvent, RefusedHostEvent, event_name, name};
 use crate::sibling_binary::{self, SiblingBinary};
 
 const EXIT_CHECK_EVERY: Duration = Duration::from_secs(1);
@@ -185,7 +185,7 @@ fn transition(from: JobHost, event: JobHostEvent) -> JobHost {
             to
         }
         Err(refused) => {
-            log_refused(refused.from);
+            log_refused(refused);
             from
         }
     }
@@ -200,10 +200,11 @@ fn log_changed(from: JobHost, to: JobHost) {
     );
 }
 
-fn log_refused(from: JobHost) {
+fn log_refused(refused: RefusedHostEvent) {
     tracing::warn!(
         lifecycle.name = "job_host",
-        lifecycle.from = name(from),
+        lifecycle.from = name(refused.from),
+        lifecycle.event = event_name(refused.event),
         error.kind = "lifecycle.refused",
         "the job host state refused an event"
     );

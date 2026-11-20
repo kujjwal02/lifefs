@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT call_id, state FROM call_media\n             WHERE state = $1 AND media_at <= now() - make_interval(days => $2)\n             FOR UPDATE",
+  "query": "SELECT call_id, state FROM call_media\n             WHERE state = $1\n               AND GREATEST(media_at, restored_at) <= now() - make_interval(days => $2)\n             FOR UPDATE",
   "describe": {
     "columns": [
       {
@@ -37,5 +37,5 @@
       false
     ]
   },
-  "hash": "3078636e9e33219ad4a647210de5fe239aee35cf6758c15b3c07178cb549be47"
+  "hash": "9db155eaf74f1162dd82fb178ecd1156432e102d132e17bcc573d177f6bfa682"
 }

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT call_id, call_key, media_at, state, manifest, drive_folder_id, call_folder,\n                    finalized_at, archived_at, purge_marked_at, purged_at\n             FROM call_media WHERE call_id = $1",
+  "query": "SELECT call_id, call_key, media_at, state, manifest, drive_folder_id, call_folder,\n                    finalized_at, archived_at, purge_marked_at, purge_kept_reason, purge_kept_at,\n                    purged_at\n             FROM call_media WHERE call_id = $1",
   "describe": {
     "columns": [
       {
@@ -115,6 +115,28 @@
       },
       {
         "ordinal": 10,
+        "name": "purge_kept_reason",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "call_media",
+            "name": "purge_kept_reason"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "purge_kept_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "call_media",
+            "name": "purge_kept_at"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
         "name": "purged_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -135,14 +157,16 @@
       false,
       false,
       false,
-      false,
       true,
       true,
-      false,
+      true,
+      true,
+      true,
+      true,
       true,
       true,
       true
     ]
   },
-  "hash": "b8894c762c735d2eb02b9e0089d5deb0bd6b9dd572a6040e59a79307705f16ab"
+  "hash": "c4aa69ba80105357086b86e6df74321707c1126aaf1407fd8f27f3e2175e3eee"
 }

@@ -135,16 +135,49 @@ export type CallJob = {
 	updated_at: string,
 };
 
-export type CallJobFailure = "refused" | "local" | "model_not_installed" | "retries_spent" | 
-/**  The owner signs in to Google with Drive access, then requeues. */
+/**  Why a job failed for good. */
+export type CallJobFailure = 
+/**  The provider refused the account or the request, or Drive refused the files. */
+"refused" | 
+/**
+ *  The call folder, its stems or a reply could not be read, or the run died with its host
+ *  three times.
+ */
+"local" | 
+/**  The speech model is not installed. The job is queued again once it is. */
+"model_not_installed" | 
+/**
+ *  Every one of `MAX_ATTEMPTS` runs met a failure that may pass, such as a server that is
+ *  down.
+ */
+"retries_spent" | 
+/**
+ *  The archive is on and the owner has not given Drive access. The owner signs in to Google
+ *  with Drive access, then requeues the job.
+ */
 "drive_needs_consent";
 
-/**  What the owner does so a waiting job can run. */
-export type CallJobOwnerAction = "pair_device" | "set_server_key" | "fix_settings_file" | "install_multilingual_model";
+/**  What the owner does so a job waiting on them can run. */
+export type CallJobOwnerAction = 
+/**  The device token is missing, exposed, unreadable or refused by the server. */
+"pair_device" | 
+/**  The server holds no Deepgram key, or Deepgram refused it. */
+"set_server_key" | 
+/**  The desktop settings file does not read. */
+"fix_settings_file" | 
+/**
+ *  The call language needs Parakeet v3 on this Mac: Deepgram does not take it, or the job
+ *  pinned the Mac route and the installed model no longer covers the language. The host
+ *  loads a new model at its next start.
+ */
+"install_multilingual_model";
 
 export type CallJobProgress = { state: "queued" } | { state: "running"; step: CallJobStep } | { state: "waiting_retry" } | 
-/**  Only the owner clears the wait, by `action`. A requeue runs the job at once. */
-{ state: "awaiting_owner"; action: CallJobOwnerAction } | { state: "done"; speakers: CallJobSpeakers } | { state: "failed"; reason: CallJobFailure } | 
+/**
+ *  Only the owner clears the wait, by `action`. A requeue runs the job at once.
+ *  `instruction` tells the owner what to do, in the words the notification uses.
+ */
+{ state: "awaiting_owner"; action: CallJobOwnerAction; instruction: string } | { state: "done"; speakers: CallJobSpeakers } | { state: "failed"; reason: CallJobFailure } | 
 /**  A newer build wrote the stored state. The host leaves the row as it is. */
 { state: "unreadable" };
 
@@ -155,8 +188,12 @@ export type CallJobSpeakers = "diarized" |
 /**  The models came after the stems were deleted. Nothing is left to diarise. */
 "skipped_media_gone";
 
-/**  The step a running job is at. `window` counts from 0. */
-export type CallJobStep = { name: "repair" } | { name: "transcribe"; window: number; windows: number } | { name: "finalize" } | { name: "diarize" } | { name: "archive" };
+/**  The step a running job is at, for the app's job list. `window` counts from 0. */
+export type CallJobStep = 
+/**  Repairs what a dead capture left open. A row written before steps existed reads as this. */
+{ name: "repair" } | 
+/**  Speech-to-text of `window` (from 0) out of `windows`. */
+{ name: "transcribe"; window: number; windows: number } | { name: "finalize" } | { name: "diarize" } | { name: "archive" };
 
 /**
  *  The 25 languages of Parakeet TDT 0.6B v3, then the languages only Deepgram takes. The serde

@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use lifefs_core::Sha256Hex;
 use sha2::{Digest as _, Sha256};
 use tokio::io::AsyncReadExt as _;
 
@@ -9,10 +10,10 @@ use crate::error::ArchiveError;
 
 const READ_BLOCK_BYTES: usize = 1024 * 1024;
 
-/// Size in bytes and lowercase hex SHA-256 of one local file.
+/// Size in bytes and SHA-256 of one local file.
 pub(crate) struct LocalStamp {
     pub bytes: u64,
-    pub sha256: String,
+    pub sha256: Sha256Hex,
 }
 
 pub(crate) async fn local_stamp(path: &Path) -> Result<LocalStamp, ArchiveError> {
@@ -35,17 +36,6 @@ pub(crate) async fn local_stamp(path: &Path) -> Result<LocalStamp, ArchiveError>
     }
     Ok(LocalStamp {
         bytes,
-        sha256: hex(&hasher.finalize()),
+        sha256: Sha256Hex::of_digest(&hasher.finalize().into()),
     })
-}
-
-pub(crate) fn hex(digest: &[u8]) -> String {
-    use std::fmt::Write as _;
-    digest
-        .iter()
-        .fold(String::with_capacity(digest.len() * 2), |mut text, byte| {
-            // Writing to a String cannot fail.
-            let _infallible = write!(text, "{byte:02x}");
-            text
-        })
 }

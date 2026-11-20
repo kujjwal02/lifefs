@@ -10,8 +10,8 @@ use lifefs_core::CallKey;
 use rusqlite::{Connection, TransactionBehavior, params};
 
 use crate::error::DesktopJobError;
-use crate::job::{DesktopJob, DesktopJobEvent, JobFailure};
-use crate::job_transitions::step;
+use crate::job::{DesktopJob, DesktopJobEvent, DesktopJobId, JobFailure};
+use crate::job_history::{NewJob, store_new_job, store_step};
 use crate::speaker_models::{SpeakerStep, SpeakerStepSkip};
 use crate::stems::has_stems;
 
@@ -26,12 +26,33 @@ CREATE TABLE IF NOT EXISTS call_media_jobs (
     enqueued_at  TEXT NOT NULL,
     updated_at   TEXT NOT NULL
 );
+-- Every state change of a job, in order, for `lifefs-jobs history`.
+-- `to_state` holds the state's JSON, as the job row does.
+CREATE TABLE IF NOT EXISTS call_media_job_transitions (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    job_id      INTEGER NOT NULL,
+    from_state  TEXT NOT NULL,
+    event       TEXT NOT NULL,
+    to_state    TEXT NOT NULL,
+    at          TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS call_media_job_transitions_job
+    ON call_media_job_transitions (job_id);
+-- The owner waits the app has announced, so an app start does not announce one again.
+CREATE TABLE IF NOT EXISTS owner_alerts (
+    job_id  INTEGER NOT NULL,
+    action  TEXT NOT NULL,
+    PRIMARY KEY (job_id, action)
+);
+-- Older hosts kept archive receipts here, and nothing reads them: the receipt lives in the call
+-- folder, and the purge builds a missing one again from Drive.
+DROP TABLE IF EXISTS archive_receipts;
 ";
 
 /// A job the host holds, in `DesktopJob::Running`.
 #[derive(Debug, Clone)]
 pub(crate) struct ClaimedJob {
-    pub job_id: i64,
+    pub job_id: DesktopJobId,
     pub call_key: CallKey,
     pub folder: PathBuf,
 }
@@ -82,17 +103,20 @@ impl DesktopJobQueue {
             .ok_or_else(|| DesktopJobError::FolderNotUtf8 {
                 path: folder.to_path_buf(),
             })?;
-        let state = state_json(&DesktopJob::Queued {
+        let queued = DesktopJob::Queued {
             attempts_done: 0,
             interrupted_runs: 0,
-        })?;
-        let now = Timestamp::now().to_string();
-        self.lock().execute(
-            "INSERT INTO call_media_jobs (call_key, folder, state, enqueued_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?4)
-             ON CONFLICT (folder) DO NOTHING",
-            params![call_key.as_str(), folder_text, state, now],
+        };
+        let mut connection = self.lock();
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        store_new_job(
+            &transaction,
+            call_key,
+            folder_text,
+            &queued,
+            NewJob::Enqueued,
         )?;
+        transaction.commit()?;
         Ok(())
     }
 
@@ -107,7 +131,7 @@ impl DesktopJobQueue {
         self.for_each_row(|row| match &row.state {
             DesktopJob::Running { .. } => {
                 requeued += 1;
-                Ok(Some(step(&row.state, DesktopJobEvent::HostRestarted)?))
+                Ok(Some(DesktopJobEvent::HostRestarted))
             }
             DesktopJob::Queued { .. }
             | DesktopJob::WaitingRetry { .. }
@@ -128,7 +152,7 @@ impl DesktopJobQueue {
         self.for_each_row(|row| match &row.state {
             DesktopJob::Failed {
                 failure: JobFailure::ModelNotInstalled,
-            } => Ok(Some(step(&row.state, DesktopJobEvent::ModelInstalled)?)),
+            } => Ok(Some(DesktopJobEvent::ModelInstalled)),
             DesktopJob::Failed {
                 failure:
                     JobFailure::Refused
@@ -165,7 +189,7 @@ impl DesktopJobQueue {
                     Ok(false) => DesktopJobEvent::SpeakerMediaGone,
                     Err(_) => return Ok(None),
                 };
-                Ok(Some(step(&row.state, event)?))
+                Ok(Some(event))
             }
             DesktopJob::Done {
                 speakers:
@@ -199,8 +223,12 @@ impl DesktopJobQueue {
                 DesktopJob::Failed { .. }
                 | DesktopJob::WaitingRetry { .. }
                 | DesktopJob::AwaitingOwner { .. } => {
-                    let next = step(&row.state, DesktopJobEvent::RequeueRequested)?;
-                    write_state(&transaction, row.job_id, &next)?;
+                    store_step(
+                        &transaction,
+                        row.job_id,
+                        &row.state,
+                        DesktopJobEvent::RequeueRequested,
+                    )?;
                 }
                 DesktopJob::Queued { .. }
                 | DesktopJob::Running { .. }
@@ -240,15 +268,18 @@ impl DesktopJobQueue {
             // claimed again by every later pass.
             let Ok(call_key) = CallKey::parse(&row.call_key) else {
                 tracing::warn!(
-                    job.id = row.job_id,
+                    job.id = row.job_id.as_i64(),
                     "a job row holds an unreadable call key"
                 );
-                let failed = step(&row.state, DesktopJobEvent::RowUnreadable)?;
-                write_state(&transaction, row.job_id, &failed)?;
+                store_step(
+                    &transaction,
+                    row.job_id,
+                    &row.state,
+                    DesktopJobEvent::RowUnreadable,
+                )?;
                 continue;
             };
-            let next = step(&row.state, event)?;
-            write_state(&transaction, row.job_id, &next)?;
+            store_step(&transaction, row.job_id, &row.state, event)?;
             transaction.commit()?;
             return Ok(Some(ClaimedJob {
                 job_id: row.job_id,
@@ -269,7 +300,7 @@ impl DesktopJobQueue {
     /// error.
     pub(crate) fn apply(
         &self,
-        job_id: i64,
+        job_id: DesktopJobId,
         event: DesktopJobEvent,
     ) -> Result<DesktopJob, DesktopJobError> {
         let mut connection = self.lock();
@@ -280,21 +311,20 @@ impl DesktopJobQueue {
             |row| row.get(0),
         )?;
         let current = parse_state(job_id, &text)?;
-        let next = step(&current, event)?;
-        write_state(&transaction, job_id, &next)?;
+        let next = store_step(&transaction, job_id, &current, event)?;
         transaction.commit()?;
         Ok(next)
     }
 
     fn for_each_row(
         &self,
-        mut next_state: impl FnMut(&JobRow) -> Result<Option<DesktopJob>, DesktopJobError>,
+        mut event_of: impl FnMut(&JobRow) -> Result<Option<DesktopJobEvent>, DesktopJobError>,
     ) -> Result<(), DesktopJobError> {
         let mut connection = self.lock();
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         for row in read_rows(&transaction)? {
-            if let Some(next) = next_state(&row)? {
-                write_state(&transaction, row.job_id, &next)?;
+            if let Some(event) = event_of(&row)? {
+                store_step(&transaction, row.job_id, &row.state, event)?;
             }
         }
         transaction.commit()?;
@@ -311,7 +341,7 @@ impl DesktopJobQueue {
 }
 
 struct JobRow {
-    job_id: i64,
+    job_id: DesktopJobId,
     call_key: String,
     folder: String,
     state: DesktopJob,
@@ -326,7 +356,7 @@ fn read_rows(connection: &Connection) -> Result<Vec<JobRow>, DesktopJobError> {
     let raw_rows = statement
         .query_map([], |row| {
             Ok((
-                row.get::<_, i64>(0)?,
+                row.get::<_, DesktopJobId>(0)?,
                 row.get::<_, String>(1)?,
                 row.get::<_, String>(2)?,
                 row.get::<_, String>(3)?,
@@ -347,22 +377,10 @@ fn read_rows(connection: &Connection) -> Result<Vec<JobRow>, DesktopJobError> {
     Ok(rows)
 }
 
-pub(crate) fn parse_state(job_id: i64, text: &str) -> Result<DesktopJob, DesktopJobError> {
+pub(crate) fn parse_state(job_id: DesktopJobId, text: &str) -> Result<DesktopJob, DesktopJobError> {
     serde_json::from_str(text).map_err(|source| DesktopJobError::UnreadableState { job_id, source })
 }
 
 pub(crate) fn state_json(state: &DesktopJob) -> Result<String, DesktopJobError> {
     serde_json::to_string(state).map_err(DesktopJobError::LineJson)
-}
-
-pub(crate) fn write_state(
-    connection: &Connection,
-    job_id: i64,
-    state: &DesktopJob,
-) -> Result<(), DesktopJobError> {
-    connection.execute(
-        "UPDATE call_media_jobs SET state = ?2, updated_at = ?3 WHERE id = ?1",
-        params![job_id, state_json(state)?, Timestamp::now().to_string()],
-    )?;
-    Ok(())
 }

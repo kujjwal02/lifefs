@@ -1,5 +1,6 @@
 //! One call folder's job: repair, speech-to-text, finalize, diarise, then the archive when it is
-//! on.
+//! on. The archive waits while a capture records a call on this Mac, so an upload never competes
+//! with a live call for the uplink.
 //!
 //! Each step leaves a record in the call folder (`transcript-record.json`,
 //! `media-manifest.json`, `diarization.json`, `archive-receipt.json`) and the outbox keeps one
@@ -20,14 +21,15 @@ use std::path::Path;
 
 use lifefs_outbox::Outbox;
 use lifefs_stt::DeepgramProxy;
-use lifefs_stt_local::Parakeet;
+use lifefs_stt_local::{Parakeet, SpeechDetector};
 
 use crate::archive_step::archive_finalized_call;
 use crate::diarize_step::diarize_call;
 use crate::drive_grant::DriveGrantClient;
 use crate::error::DesktopJobError;
-use crate::finalize_step::finalize_call;
-use crate::job::{DesktopJobEvent, JobStep};
+use crate::failure::is_for_good;
+use crate::finalize_step::{finalize_call, report_finalize_failed};
+use crate::job::{DesktopJobEvent, DesktopJobId, JobStep};
 use crate::queue::{ClaimedJob, DesktopJobQueue};
 use crate::speaker_models::{SpeakerModels, SpeakerStep};
 use crate::stems::capture_span;
@@ -35,7 +37,9 @@ use crate::transcribe::{CallEngines, transcribe_call};
 
 /// What a job runs with: the host's engines and stores.
 pub(crate) struct JobContext<'host> {
-    pub parakeet: &'host Parakeet,
+    /// `None` when only the voice detector is installed.
+    pub parakeet: Option<&'host Parakeet>,
+    pub detector: &'host SpeechDetector,
     pub deepgram: &'host DeepgramProxy,
     pub outbox: &'host Outbox,
     pub drive_grants: &'host DriveGrantClient,
@@ -47,7 +51,7 @@ pub(crate) struct JobContext<'host> {
 /// Writes the running job's step to its queue row, for the app's job list.
 pub(crate) struct JobProgress<'host> {
     queue: &'host DesktopJobQueue,
-    job_id: i64,
+    job_id: DesktopJobId,
 }
 
 impl JobProgress<'_> {
@@ -87,14 +91,23 @@ pub(crate) fn run_call_job(
     let capture = capture_span(&job.folder)?;
     let engines = CallEngines {
         parakeet: context.parakeet,
+        detector: context.detector,
         deepgram: context.deepgram,
         desktop_settings: context.desktop_settings,
     };
     let transcribed = transcribe_call(job, &engines, context.outbox, &capture, &progress);
     log_failed_step(job.job_id, "transcribe", &transcribed);
-    let finalized = progress
-        .started(JobStep::Finalize)
-        .and_then(|()| finalize_call(job, context.outbox, capture.ended_at));
+    let finalized = progress.started(JobStep::Finalize).and_then(|()| {
+        let finalized = finalize_call(job, context.outbox, capture.ended_at);
+        if let Err(error) = &finalized
+            && is_for_good(error)
+        {
+            // The run still fails with the finalize error; a lost line only hides the stems.
+            let reported = report_finalize_failed(job, context.outbox, capture.ended_at);
+            log_failed_step(job.job_id, JobStep::Finalize.as_str(), &reported);
+        }
+        finalized
+    });
     log_failed_step(job.job_id, JobStep::Finalize.as_str(), &finalized);
     let diarized = progress
         .started(JobStep::Diarize)
@@ -125,22 +138,25 @@ pub(crate) fn run_call_job(
 
 // One tracing macro per function: with `tracing/log` on, each macro adds enough branches to push
 // a caller over the cognitive complexity limit.
-fn log_step(job_id: i64, step: JobStep) {
+fn log_step(job_id: DesktopJobId, step: JobStep) {
     tracing::debug!(
-        job.id = job_id,
+        job.id = job_id.as_i64(),
         job.step = step.as_str(),
         "a job step started"
     );
 }
 
 fn log_failed_step<Output>(
-    job_id: i64,
+    job_id: DesktopJobId,
     step: &'static str,
     outcome: &Result<Output, DesktopJobError>,
 ) {
-    if let Err(error) = outcome {
+    // A hold is no failure; the host logs it once for the run.
+    if let Err(error) = outcome
+        && !matches!(error, DesktopJobError::LiveCallHold)
+    {
         tracing::warn!(
-            job.id = job_id,
+            job.id = job_id.as_i64(),
             job.step = step,
             error.kind = error.kind(),
             "a job step failed"
@@ -148,9 +164,9 @@ fn log_failed_step<Output>(
     }
 }
 
-fn log_window_count(job_id: i64, window_count: u32) {
+fn log_window_count(job_id: DesktopJobId, window_count: u32) {
     tracing::info!(
-        job.id = job_id,
+        job.id = job_id.as_i64(),
         job.window_count = window_count,
         "call transcribed"
     );

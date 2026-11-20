@@ -1,5 +1,6 @@
 //! The desktop job queue and the work its host runs. One job per finished call folder: repair,
-//! speech-to-text, finalize, diarise, then the archive when the server says it is on. Each step
+//! speech-to-text, finalize, diarise, then the archive when the server says it is on and no
+//! call records on this Mac. Each step
 //! writes one kind of line to the outbox and leaves a record in the call folder.
 //!
 //! The speech-to-text step picks its route from the call language: Parakeet on the Mac with
@@ -20,12 +21,14 @@ mod finalize_step;
 mod host;
 mod host_lock;
 mod job;
+mod job_history;
 mod job_transitions;
 mod language;
+mod live_call;
+mod owner_alerts;
 mod purge_gate;
 mod queue;
 mod queue_read;
-mod replies;
 mod speaker_models;
 mod stems;
 mod step_record;
@@ -34,8 +37,10 @@ mod transcribe;
 pub use drive_grant::DriveConsentProblem;
 pub use error::DesktopJobError;
 pub use host::{AppLink, HostOptions, run_host};
-pub use job::{DesktopJob, InvalidJobStep, JobFailure, JobStep, OwnerAction};
+pub use job::{DesktopJob, DesktopJobId, InvalidJobStep, JobFailure, JobStep, OwnerAction};
+pub use job_history::{JobTransition, read_job_history};
 pub use language::{NextCallRoute, SpeechRoute, next_call_route};
+pub use owner_alerts::AnnouncedWait;
 pub use purge_gate::{ArchiveCheck, PurgeRefusal};
 pub use queue::DesktopJobQueue;
 pub use queue_read::{ListedJob, ListedState};

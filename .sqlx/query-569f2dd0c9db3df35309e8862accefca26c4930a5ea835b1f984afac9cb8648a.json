@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO meetings (id, source_kind, source_id, stream_key, title, started_at,\n                                 input_revision, pipeline_version)\n           VALUES ($1, $2, $2, $3, (SELECT title FROM calls WHERE id = $6), $4, 1, $5)\n           ON CONFLICT (source_id, stream_key) DO UPDATE SET title = EXCLUDED.title\n           RETURNING id, title",
+  "query": "INSERT INTO meetings (id, source_kind, source_id, stream_key, title, started_at,\n                                 input_revision, pipeline_version)\n           VALUES ($1, $2, $2, $3, (SELECT title FROM calls WHERE id = $6), $4, 1, $5)\n           ON CONFLICT (source_id, stream_key) DO UPDATE\n             SET title = coalesce(meetings.title, EXCLUDED.title)\n           RETURNING id, title",
   "describe": {
     "columns": [
       {
@@ -41,5 +41,5 @@
       true
     ]
   },
-  "hash": "412a3795a6cd01cbb5d78338cd8a9387a18de9983ab421dd3565f705d622c532"
+  "hash": "569f2dd0c9db3df35309e8862accefca26c4930a5ea835b1f984afac9cb8648a"
 }

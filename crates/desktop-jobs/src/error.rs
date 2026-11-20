@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use crate::job::InvalidJobStep;
+use crate::job::{DesktopJobId, InvalidJobStep};
 
 #[derive(Debug, thiserror::Error)]
 pub enum DesktopJobError {
@@ -13,7 +13,7 @@ pub enum DesktopJobError {
     },
     #[error("the job row {job_id} holds a state this build cannot read: {source}")]
     UnreadableState {
-        job_id: i64,
+        job_id: DesktopJobId,
         source: serde_json::Error,
     },
     #[error("the call folder has no usable name: {0}")]
@@ -40,6 +40,12 @@ pub enum DesktopJobError {
     Speech(#[from] lifefs_stt::SttError),
     #[error("the local speech model could not be loaded: {detail}")]
     LoadModel { detail: String },
+    /// The call's route needs Parakeet, and only the voice detector is installed.
+    #[error("the call needs a Parakeet speech model, and none is installed")]
+    SpeechModelNotInstalled,
+    /// Its text holds the call folder's path, so only the kind is logged.
+    #[error("the saved speech-to-text replies failed: {0}")]
+    ReplyCache(#[from] lifefs_stt::ReplyCacheError),
     #[error("the outbox refused a line: {0}")]
     Outbox(#[from] lifefs_outbox::OutboxError),
     #[error("could not write a line as JSON: {0}")]
@@ -96,6 +102,17 @@ pub enum DesktopJobError {
     QuitWatch(#[source] std::io::Error),
     #[error("could not read the desktop settings: {0}")]
     Settings(#[from] lifefs_settings::SettingsError),
+    /// A capture records a call on this Mac now, so the archive waits for its end.
+    #[error("a call records now; the archive waits for it to end")]
+    LiveCallHold,
+    /// The calls folder or a lock file in it did not read, so whether a call records is unknown.
+    #[error("could not tell whether a call records, at {path}: {source}")]
+    LiveCallProbe {
+        path: PathBuf,
+        source: std::io::Error,
+    },
+    #[error("the queue holds no job {job_id}")]
+    UnknownJob { job_id: DesktopJobId },
 }
 
 impl DesktopJobError {
@@ -116,6 +133,12 @@ impl DesktopJobError {
             Self::WriteFile { .. } => "write_file",
             Self::Speech(error) => error.kind(),
             Self::LoadModel { .. } => "load_model",
+            Self::SpeechModelNotInstalled => "speech_model_not_installed",
+            Self::ReplyCache(error) => match error {
+                lifefs_stt::ReplyCacheError::ReadFile { .. } => "reply_cache.read_file",
+                lifefs_stt::ReplyCacheError::WriteFile { .. } => "reply_cache.write_file",
+                lifefs_stt::ReplyCacheError::Encode(_) => "reply_cache.encode",
+            },
             Self::Outbox(_) => "outbox",
             Self::LineJson(_) => "line_json",
             Self::Finalize(error) => finalize_kind(error),
@@ -133,6 +156,9 @@ impl DesktopJobError {
             Self::LanguageNeedsLocalModel { .. } => "language_needs_local_model",
             Self::QuitWatch(_) => "quit_watch",
             Self::Settings(_) => "settings",
+            Self::LiveCallHold => "live_call_hold",
+            Self::LiveCallProbe { .. } => "live_call_probe",
+            Self::UnknownJob { .. } => "unknown_job",
         }
     }
 }

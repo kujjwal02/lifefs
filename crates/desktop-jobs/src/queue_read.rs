@@ -3,20 +3,22 @@
 
 use std::path::PathBuf;
 
+use jiff::Timestamp;
+
 use crate::error::DesktopJobError;
-use crate::job::DesktopJob;
+use crate::job::{DesktopJob, DesktopJobId};
 use crate::queue::{DesktopJobQueue, parse_state};
 
 /// One job as the app lists it.
 #[derive(Debug, Clone)]
 pub struct ListedJob {
-    pub job_id: i64,
+    pub job_id: DesktopJobId,
     /// As stored. A row whose key does not parse is listed too.
     pub call_key: String,
     pub folder: PathBuf,
     pub state: ListedState,
-    /// UTC time of the state's last change, as RFC 3339 text.
-    pub updated_at: String,
+    /// When the state last changed.
+    pub updated_at: Timestamp,
 }
 
 /// The state of a listed job.
@@ -41,7 +43,7 @@ impl DesktopJobQueue {
         )?;
         let jobs = statement
             .query_map([], |row| {
-                let job_id = row.get::<_, i64>(0)?;
+                let job_id = row.get::<_, DesktopJobId>(0)?;
                 let state_text = row.get::<_, String>(3)?;
                 Ok(ListedJob {
                     job_id,
@@ -49,7 +51,13 @@ impl DesktopJobQueue {
                     folder: PathBuf::from(row.get::<_, String>(2)?),
                     state: parse_state(job_id, &state_text)
                         .map_or(ListedState::Unreadable, ListedState::Readable),
-                    updated_at: row.get(4)?,
+                    updated_at: row.get::<_, String>(4)?.parse().map_err(|error| {
+                        rusqlite::Error::FromSqlConversionFailure(
+                            4,
+                            rusqlite::types::Type::Text,
+                            Box::new(error),
+                        )
+                    })?,
                 })
             })?
             .collect::<Result<Vec<_>, _>>()?;

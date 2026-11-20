@@ -88,7 +88,10 @@ const fn line_cause(line: &CallAudioLine) -> Option<RerunCause> {
         | CallAudioLine::MediaFinalized { .. }
         | CallAudioLine::Diarization { .. }
         | CallAudioLine::MediaArchived { .. }
-        | CallAudioLine::MediaPurged { .. } => None,
+        | CallAudioLine::MediaPurged { .. }
+        | CallAudioLine::MediaFinalizeFailed { .. }
+        | CallAudioLine::MediaPurgeKept { .. }
+        | CallAudioLine::MediaRestored { .. } => None,
     }
 }
 

@@ -6,6 +6,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use lifefs_core::{DriveFileId, MediaPath, Sha256Hex};
 use reqwest::Url;
 use serde::{Deserialize, Serialize};
 
@@ -68,15 +69,15 @@ impl From<SessionUri> for String {
 #[serde(deny_unknown_fields)]
 pub(crate) struct SavedSession {
     pub session_uri: SessionUri,
-    pub parent: String,
+    pub parent: DriveFileId,
     pub bytes: u64,
-    pub sha256: String,
+    pub sha256: Sha256Hex,
 }
 
 /// The saved sessions of one call folder, by the file's relative path.
 pub(crate) struct SessionBook {
     path: PathBuf,
-    sessions: BTreeMap<String, SavedSession>,
+    sessions: BTreeMap<MediaPath, SavedSession>,
 }
 
 impl SessionBook {
@@ -98,23 +99,23 @@ impl SessionBook {
         self.sessions
             .get(upload.relative_path)
             .filter(|saved| {
-                saved.parent == upload.parent
+                saved.parent == *upload.parent
                     && saved.bytes == upload.bytes
-                    && saved.sha256 == upload.sha256
+                    && saved.sha256 == *upload.sha256
             })
             .map(|saved| saved.session_uri.clone())
     }
 
     pub(crate) fn save(
         &mut self,
-        relative_path: &str,
+        relative_path: &MediaPath,
         saved: SavedSession,
     ) -> Result<(), ArchiveError> {
-        self.sessions.insert(relative_path.to_owned(), saved);
+        self.sessions.insert(relative_path.clone(), saved);
         self.write()
     }
 
-    pub(crate) fn finish(&mut self, relative_path: &str) -> Result<(), ArchiveError> {
+    pub(crate) fn finish(&mut self, relative_path: &MediaPath) -> Result<(), ArchiveError> {
         if self.sessions.remove(relative_path).is_none() {
             return Ok(());
         }

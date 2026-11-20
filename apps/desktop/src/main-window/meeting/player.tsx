@@ -54,7 +54,8 @@ function fromCallMedia(
       };
     }
     case "on_disk":
-    case "delete_due": {
+    case "delete_due":
+    case "kept": {
       const choice = playedFile(media.manifest, played);
       if (meeting.call_folder === null) return { kind: "absent", reason: notListed };
       switch (choice.kind) {

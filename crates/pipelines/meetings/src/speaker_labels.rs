@@ -73,7 +73,10 @@ pub(crate) async fn diarized(
         | CallAudioLine::TranscriptsComplete { .. }
         | CallAudioLine::MediaFinalized { .. }
         | CallAudioLine::MediaArchived { .. }
-        | CallAudioLine::MediaPurged { .. } => None,
+        | CallAudioLine::MediaPurged { .. }
+        | CallAudioLine::MediaFinalizeFailed { .. }
+        | CallAudioLine::MediaPurgeKept { .. }
+        | CallAudioLine::MediaRestored { .. } => None,
     });
     Ok(newest.map(|(call_key, said_at, turns)| Diarized {
         call,

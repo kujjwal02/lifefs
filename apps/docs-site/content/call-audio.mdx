@@ -112,11 +112,15 @@ app never opens audio for a declined call. The capture driver is the only caller
 
 ## Speech-to-text
 
-When a call ends, the app enqueues its call folder in the desktop job queue. The queue is a
-SQLite file that `lifefs-desktop-jobs` owns. The app keeps the `lifefs-jobs` process running and
-starts it again when it exits. `DesktopJob` is one enum with a pure `step`. The host's stdin is a
-pipe that closes when the app quits or dies, and the host then queues its running job again and
-exits. One host holds the queue's lock at a time, so a new host waits until the old one is gone.
+When a call ends, the app enqueues its call folder in the desktop job queue. The queue is a SQLite
+file that `lifefs-desktop-jobs` owns. The app keeps the `lifefs-jobs` process running and starts it
+again when it exits. `DesktopJob` is one enum with a pure `step`. The host's stdin is a pipe that
+closes when the app quits or dies, and the host then queues its running job again and exits. One
+host holds the queue's lock at a time, so a new host waits until the old one is gone. Every state
+change writes the row and one line in `call_media_job_transitions`: the state before and after as
+JSON, the event and the UTC time. A new row's first line comes from `none`. The error behind a
+failure is in the host log under the same `job.id`. `lifefs-jobs history --queue <file> --job <id>`
+prints the lines of one job, oldest first.
 
 At start the app queues every call folder with audio. When the supervisor's reports were dropped,
 it queues every folder no capture holds. The queue ignores a folder it already has.
@@ -136,7 +140,10 @@ multilingual model. A failed job shows its reason. Both have Try again, which ca
 settings file, Try again first writes the file from the app's settings. Queued and running jobs
 follow, with the step and the window a running job is at. Each row names the call key and the
 call's start in IST. When a job starts to wait for the owner, the app sends one notification per
-job and action, and a click opens the pane.
+job and action, and a click opens the pane. The notification text comes from `owner_text`, and
+the job list gets the same text as `instruction`. The queue file keeps the announced waits in
+`owner_alerts`, so an app start does not announce a wait again. A notification that does not
+reach the system is not stored, so the next app start sends it.
 
 The desktop setting `call_language` names the language of this Mac's calls. The Speech model pane
 sets it and shows the route the next call takes, from `next_call_route`, the rule the host pins a
@@ -159,6 +166,9 @@ its language. The host loads a new model at its next start.
 On the Mac route, a window goes to Deepgram only when the local VAD found speech and Parakeet
 returned no words. Loud audio alone is not a reason. On the Deepgram route, the local VAD still
 decides which windows hold speech. A window with no speech gets an empty line and no request.
+The Deepgram route needs only the VAD, `SpeechDetector`, so it runs with no Parakeet model on
+disk. With no Parakeet model, a language Parakeet v3 covers waits for the model and never goes
+to Deepgram.
 
 Deepgram gets the window's speech only. The job cuts every silence longer than 1 s, sends the
 rest as Ogg Opus, and moves the reply's times back to the window. The request goes to
@@ -169,11 +179,12 @@ Deepgram key and forwards the request. It limits each device token to 30 request
 carries the header `lifefs-upstream: deepgram`, so the job tells Deepgram's status from the
 server's own.
 
-Each window becomes one `TranscriptWindow` line in the outbox. When every window has a line, the
-job writes one `transcripts_complete` line. The job saves each provider reply in the call folder.
-A killed run starts over from the first window, and the saved replies answer the windows it
-already did. The outbox keeps one row per line id, so no line is written twice. After the
-closing line, the job saves `transcript-record.json` and deletes the saved replies.
+Each window becomes one `TranscriptWindow` line in the outbox. Its `audio` holds the window's length
+from its sample count and the VAD's speech stretches, on every route. When every window has a line,
+the job writes one `transcripts_complete` line. The job saves each provider reply in the call
+folder. A killed run starts over from the first window, and the saved replies answer the windows it
+already did. The outbox keeps one row per line id, so no line is written twice. After the closing
+line, the job saves `transcript-record.json` and deletes the saved replies.
 
 When a Deepgram request fails, the run asks Deepgram for no later window. It still writes the
 lines Parakeet answers and ends without the closing line.
@@ -279,7 +290,9 @@ transcript changed: an equal transcript reuses the extraction and writes no note
 - Zoom, Teams and other call apps are not recorded.
 - The stems stay as 16 kHz WAV segments in the call folder. Nothing compresses them.
 - The proxy's limits live in the server process and start full at each server start.
-- The Deepgram route still needs the Parakeet set installed: its VAD decides what is speech.
+- The Speech model pane installs the VAD only as part of the speech set, with Parakeet v3. A Mac
+  that needs only the Deepgram route still downloads Parakeet; `lifefs-models` can install the
+  VAD alone.
 - A window runs to its end. A hung model blocks the job host.
 - A call with no diarization has no speaker numbers. Two remote speakers with no pause between
   them share one line and one name.

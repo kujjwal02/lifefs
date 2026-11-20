@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO call_media (call_id, call_key, media_at, state, manifest, finalized_at,\n                                 call_folder)\n         VALUES ($1, $2, $3, $4, $5, CASE WHEN $5::jsonb IS NULL THEN NULL ELSE now() END, $6)\n         ON CONFLICT (call_id) DO UPDATE\n         SET call_key = EXCLUDED.call_key, media_at = EXCLUDED.media_at, state = EXCLUDED.state,\n             manifest = EXCLUDED.manifest, finalized_at = EXCLUDED.finalized_at,\n             call_folder = COALESCE(EXCLUDED.call_folder, call_media.call_folder)\n         WHERE call_media.state = $7",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Timestamptz",
+        "Text",
+        "Jsonb",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "30a0d3c900c8714236a2a027e9fa79458ec3321078f6de26f0ad9874b04e1cb1"
+}

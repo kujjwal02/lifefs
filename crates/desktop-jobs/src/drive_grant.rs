@@ -1,10 +1,15 @@
 //! Asks the lifefs server for a short-lived Google Drive access token. The server holds the
 //! refresh token and the OAuth client secret; this process holds one access token in memory
-//! for one call's upload. Nothing here logs, and no error carries the token or a reply body.
+//! for one run, and asks again when Drive refuses it. Nothing here logs, and no error carries
+//! the token or a reply body.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use lifefs_device_token::DeviceTokenFile;
+use lifefs_media_archive::{
+    AccessTokenSource, ArchiveError, DriveClient, DriveError, TokenRenewal,
+};
 use serde::Deserialize;
 
 use crate::error::DesktopJobError;
@@ -24,11 +29,23 @@ pub(crate) struct DriveGrantClient {
 /// The server's reply to `POST /google/drive/token`. No `Debug`: one variant holds a token.
 #[derive(Deserialize)]
 #[serde(tag = "grant", rename_all = "snake_case")]
-pub(crate) enum DriveGrant {
+enum DriveGrant {
     Granted {
         access_token: String,
         root_folder: String,
     },
+    /// The setting `media.archive_enabled` is off.
+    ArchiveOff,
+    NeedsConsent {
+        reason: DriveConsentProblem,
+    },
+}
+
+/// What the server's grant gives one run.
+#[derive(Debug)]
+pub(crate) enum DriveAccess {
+    /// A client that renews its token through the server when Drive refuses it.
+    Granted(DriveClient),
     /// The setting `media.archive_enabled` is off.
     ArchiveOff,
     NeedsConsent {
@@ -78,6 +95,24 @@ impl DriveGrantClient {
         })
     }
 
+    /// One grant request, and a Drive client on the token it gives.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::request`], and `Archive` when the server sent a blank token or root folder.
+    pub(crate) async fn drive(&self) -> Result<DriveAccess, DesktopJobError> {
+        match self.request().await? {
+            DriveGrant::ArchiveOff => Ok(DriveAccess::ArchiveOff),
+            DriveGrant::NeedsConsent { reason } => Ok(DriveAccess::NeedsConsent { reason }),
+            DriveGrant::Granted {
+                access_token,
+                root_folder,
+            } => DriveClient::with_access_token(access_token, root_folder, Arc::new(self.clone()))
+                .map(DriveAccess::Granted)
+                .map_err(|error| ArchiveError::Drive(error).into()),
+        }
+    }
+
     /// One request. The device token file is read each time, so a device paired again while
     /// the host runs sends its new token.
     ///
@@ -86,7 +121,7 @@ impl DriveGrantClient {
     /// Returns `DeviceToken` when the token file is not usable, `DeviceTokenRefused` when the
     /// server refuses the token, or `DriveGrant` when the server cannot be reached, answers with
     /// another failure status, or sends a reply this build cannot read.
-    pub(crate) async fn request(&self) -> Result<DriveGrant, DesktopJobError> {
+    async fn request(&self) -> Result<DriveGrant, DesktopJobError> {
         let device_token = self
             .device_token
             .read()
@@ -116,6 +151,25 @@ impl DriveGrantClient {
             });
         }
         response.json::<DriveGrant>().await.map_err(grant_failure)
+    }
+}
+
+impl AccessTokenSource for DriveGrantClient {
+    fn renew(&self) -> TokenRenewal<'_> {
+        Box::pin(async move {
+            match self.request().await {
+                Ok(DriveGrant::Granted { access_token, .. }) => Ok(access_token),
+                Ok(DriveGrant::NeedsConsent { .. }) => Err(DriveError::SignInAgain),
+                // The owner turned the archive off during the run. The token stays expired, the run
+                // ends as passing, and the next run's grant skips the archive.
+                Ok(DriveGrant::ArchiveOff) => Err(DriveError::AccessTokenExpired),
+                // The run ends and is tried again; its next grant request meets the same failure
+                // and maps it as the first request of a run does.
+                Err(error) => Err(DriveError::Network {
+                    message: format!("the Drive grant failed: {}", error.kind()),
+                }),
+            }
+        })
     }
 }
 

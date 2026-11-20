@@ -13,8 +13,9 @@ pub enum DriveError {
     Network { message: String },
     #[error("the Google account needs to sign in again with Drive access")]
     SignInAgain,
-    /// The client holds one short-lived access token. The caller gets a new token and runs
-    /// again; files Drive already holds are not sent twice.
+    /// Drive refused the access token, and refused the one the token source renewed too, the
+    /// token source gave no new token, or the token was blank. The caller runs again later;
+    /// files Drive already holds are not sent twice.
     #[error("the Google Drive access token ran out")]
     AccessTokenExpired,
     #[error("the Google Drive is full")]
@@ -24,6 +25,9 @@ pub enum DriveError {
     /// Drive empties the trash after 30 days, so a trashed file is no copy to rely on.
     #[error("a Drive file of the call is in the trash")]
     Trashed,
+    /// Drive sent an id or a SHA-256 that is no valid one; nothing is built from it.
+    #[error("Google Drive sent a {field} that is not valid")]
+    MalformedReply { field: &'static str },
     #[error("Google Drive refused the request: {message}")]
     Other { message: String },
 }
@@ -39,6 +43,7 @@ impl DriveError {
             Self::QuotaExceeded => "drive.quota_exceeded",
             Self::NotFound { .. } => "drive.not_found",
             Self::Trashed => "drive.trashed",
+            Self::MalformedReply { .. } => "drive.malformed_reply",
             Self::Other { .. } => "drive.other",
         }
     }

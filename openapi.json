@@ -2516,6 +2516,106 @@
         ]
       }
     },
+    "/meetings/{id}/speakers/{speaker}/mark-unknown": {
+      "post": {
+        "tags": ["people"],
+        "summary": "The owner says a speaker is nobody they want named. A voice stored from the speaker for a\nperson is deleted.",
+        "operationId": "mark_meeting_speaker_unknown",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The meeting's id.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "speaker",
+            "in": "path",
+            "description": "The speaker's number within the call, 0 to 255.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The meeting's speakers after the change",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SpeakerView"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token has no main window scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such meeting or speaker",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The path does not parse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/meetings/{meeting_id}": {
       "get": {
         "tags": ["meetings"],
@@ -2910,7 +3010,7 @@
             }
           },
           "409": {
-            "description": "The revision moved, old_text does not occur exactly once, or the edit would change a section marker",
+            "description": "The revision moved, old_text does not occur exactly once, or the edit reaches outside a section",
             "content": {
               "application/json": {
                 "schema": {
@@ -3371,6 +3471,186 @@
           },
           "503": {
             "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/people/{id}": {
+      "delete": {
+        "tags": ["people"],
+        "summary": "Deletes a person. Their voice is forgotten as `DELETE /people/{id}/voice` does, and every\nspeaker tied to them is unassigned, the confirmed ones included. The transcripts that\nprinted the name are queued again.",
+        "operationId": "delete_person_route",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The person's id.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What the delete removed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletedPersonView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token has no main window scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No person has this id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "id is not a UUID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached, or a transcript could not be queued",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": ["people"],
+        "summary": "Gives a person a new name. The transcripts that print the name are queued again.",
+        "operationId": "patch_person",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The person's id.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewPerson"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The renamed person",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token has no main window scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No person has this id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "id is not a UUID, or the name is empty, too long or has control characters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached, or a transcript could not be queued",
             "content": {
               "application/json": {
                 "schema": {
@@ -5456,6 +5736,21 @@
           }
         }
       },
+      "DeletedPersonView": {
+        "type": "object",
+        "required": ["voice", "released_speakers"],
+        "properties": {
+          "released_speakers": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Speakers the owner had confirmed as the person. They are unassigned now.",
+            "minimum": 0
+          },
+          "voice": {
+            "$ref": "#/components/schemas/VoiceForgotten"
+          }
+        }
+      },
       "DriveConnectionReply": {
         "oneOf": [
           {
@@ -5767,7 +6062,7 @@
           },
           "kind": {
             "type": "string",
-            "enum": ["transcribe", "match_calendar", "extract", "render_note"]
+            "enum": ["transcribe", "match_calendar", "extract", "render_note", "echo_pass"]
           },
           "meeting_id": {
             "type": "string",
@@ -6086,6 +6381,7 @@
       },
       "NewPerson": {
         "type": "object",
+        "description": "The body of an add and of a rename.",
         "required": ["display_name"],
         "properties": {
           "display_name": {
@@ -6279,7 +6575,7 @@
           "meeting_count": {
             "type": "integer",
             "format": "int32",
-            "description": "Calls in which a speaker is confirmed or auto-labelled as this person.",
+            "description": "Calls in which a speaker is confirmed as this person.",
             "minimum": 0
           },
           "voice": {
@@ -6696,6 +6992,12 @@
           },
           "speaker": {
             "type": "string"
+          },
+          "speaker_number": {
+            "type": ["integer", "null"],
+            "format": "int32",
+            "description": "The call's speaker separation number of a remote speech line. Null for a caption line, a\nmic line, and a remote line no speaker turn covers.",
+            "minimum": 0
           },
           "start_ms": {
             "type": "integer",

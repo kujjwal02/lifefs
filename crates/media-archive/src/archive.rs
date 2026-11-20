@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use lifefs_core::{MediaFile, MediaManifest, MediaRole};
+use lifefs_core::{DriveFileId, MediaFile, MediaManifest, MediaRole};
 
 use crate::drive::DriveClient;
 use crate::drive_files::RemoteFile;
@@ -65,24 +65,24 @@ pub async fn archive_call(
 /// One archive run under the folder lock.
 struct ArchiveRun<'run> {
     folder: &'run Path,
-    drive_folder_id: &'run str,
+    drive_folder_id: &'run DriveFileId,
     drive: &'run DriveClient,
     sessions: SessionBook,
     /// What each Drive folder held when the run first looked, by folder id.
-    held: BTreeMap<String, Vec<RemoteFile>>,
+    held: BTreeMap<DriveFileId, Vec<RemoteFile>>,
 }
 
 impl ArchiveRun<'_> {
     async fn archive_file(&mut self, file: &MediaFile) -> Result<ArchivedFile, ArchiveError> {
-        let parts = path_parts(file.relative_path.as_str())?;
+        // MediaPath refused empty, `.` and `..` parts, so no part leaves the call folder.
+        let parts: Vec<&str> = file.relative_path.as_str().split('/').collect();
         let Some((name, parent_names)) = parts.split_last() else {
             return Err(ArchiveError::PathOutsideFolder);
         };
-        let mut parent = self.drive_folder_id.to_owned();
+        let mut parent = self.drive_folder_id.clone();
         for parent_name in parent_names {
             parent = self.drive.ensure_folder(parent_name, &parent).await?;
         }
-        let sha256 = file.sha256.as_str().to_owned();
         if !self.held.contains_key(&parent) {
             let held = self.drive.children(&parent).await?;
             self.held.insert(parent.clone(), held);
@@ -94,29 +94,29 @@ impl ArchiveRun<'_> {
             .get(&parent)
             .and_then(|held| {
                 held.iter()
-                    .find(|held| held.name == *name && held.has_content(file.bytes, &sha256))
+                    .find(|held| held.name == *name && held.has_content(file.bytes, &file.sha256))
             })
             .map(|held| held.id.clone());
         let drive_file_id = if let Some(id) = reused {
-            self.sessions.finish(file.relative_path.as_str())?;
+            self.sessions.finish(&file.relative_path)?;
             id
         } else {
             let upload = UploadFile {
                 local_path: &local_path(self.folder, &parts),
-                relative_path: file.relative_path.as_str(),
+                relative_path: &file.relative_path,
                 name,
                 parent: &parent,
                 role: file.role,
                 bytes: file.bytes,
-                sha256: &sha256,
+                sha256: &file.sha256,
             };
             self.drive.upload(&upload, &mut self.sessions).await?.id
         };
         Ok(ArchivedFile {
-            relative_path: file.relative_path.as_str().to_owned(),
+            relative_path: file.relative_path.clone(),
             drive_file_id,
             bytes: file.bytes,
-            sha256,
+            sha256: file.sha256.clone(),
         })
     }
 }
@@ -141,20 +141,6 @@ fn is_call_media(role: MediaRole) -> bool {
         | MediaRole::VideoFragment
         | MediaRole::AudioManifest
         | MediaRole::VideoManifest => false,
-    }
-}
-
-/// The folder and file names of `relative_path`. A manifest or receipt is data from disk, so a
-/// path that could leave the call folder is refused before any file is read or written.
-pub(crate) fn path_parts(relative_path: &str) -> Result<Vec<&str>, ArchiveError> {
-    let parts: Vec<&str> = relative_path.split('/').collect();
-    let is_inside = parts.iter().all(|part| {
-        !part.is_empty() && *part != "." && *part != ".." && !part.contains(['\\', '\0'])
-    });
-    if is_inside {
-        Ok(parts)
-    } else {
-        Err(ArchiveError::PathOutsideFolder)
     }
 }
 

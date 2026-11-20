@@ -104,21 +104,6 @@ impl Parakeet {
         self.languages.iter().any(|covered| covered == language)
     }
 
-    /// The stretches the voice activity detector marks as speech in 16 kHz mono `samples`,
-    /// with no speech model run. Times count from the first sample.
-    ///
-    /// # Errors
-    ///
-    /// Returns `SttError::UnreadableReply` when the detector fails; its class is `Local`.
-    pub fn speech_spans(&self, samples: &[i16]) -> Result<Vec<SpeechSpan>, SttError> {
-        // The Parakeet label, as `heard` reports the same VAD failure.
-        let regions = self
-            .detector
-            .regions(&normalized(samples))
-            .map_err(|error| self.failed(&error))?;
-        Ok(regions.iter().map(span_of).collect())
-    }
-
     /// Transcribes one stretch of 16 kHz mono samples. Times count from its first sample.
     /// `speech_spans` is empty when the VAD found no speech; the utterances are empty when the VAD or
     /// the model found none.

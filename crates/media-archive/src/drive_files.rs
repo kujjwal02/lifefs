@@ -1,6 +1,7 @@
 //! Drive folders and file metadata: list with every page, find or create a folder, read one
 //! file, delete one file or folder.
 
+use lifefs_core::{DriveFileId, Sha256Hex};
 use serde::Deserialize;
 
 use crate::drive::{DriveClient, METADATA_TIMEOUT, reply_error};
@@ -16,19 +17,19 @@ const LIST_PAGE_SIZE: &str = "1000";
 /// What Drive reports for one file.
 #[derive(Debug, Clone)]
 pub(crate) struct RemoteFile {
-    pub id: String,
+    pub id: DriveFileId,
     pub name: String,
     pub size_bytes: Option<u64>,
-    pub sha256: Option<String>,
+    pub sha256: Option<Sha256Hex>,
     pub is_folder: bool,
     pub is_trashed: bool,
-    pub parents: Vec<String>,
+    pub parents: Vec<DriveFileId>,
 }
 
 impl RemoteFile {
-    /// Whether Drive holds `bytes` bytes with SHA-256 `sha256` (lowercase hex) in this file.
-    pub fn has_content(&self, bytes: u64, sha256: &str) -> bool {
-        !self.is_trashed && self.size_bytes == Some(bytes) && self.sha256.as_deref() == Some(sha256)
+    /// Whether Drive holds `bytes` bytes with SHA-256 `sha256` in this file.
+    pub fn has_content(&self, bytes: u64, sha256: &Sha256Hex) -> bool {
+        !self.is_trashed && self.size_bytes == Some(bytes) && self.sha256.as_ref() == Some(sha256)
     }
 }
 
@@ -49,20 +50,34 @@ pub(crate) struct WireFile {
     parents: Vec<String>,
 }
 
-impl From<WireFile> for RemoteFile {
-    fn from(wire: WireFile) -> Self {
-        Self {
-            id: wire.id,
+impl TryFrom<WireFile> for RemoteFile {
+    type Error = DriveError;
+
+    fn try_from(wire: WireFile) -> Result<Self, Self::Error> {
+        let sha256 = wire
+            .sha256_checksum
+            .map(|sha256| Sha256Hex::parse(&sha256))
+            .transpose()
+            .map_err(|_| DriveError::MalformedReply { field: "SHA-256" })?;
+        let parents = wire
+            .parents
+            .iter()
+            .map(|parent| drive_file_id(parent))
+            .collect::<Result<_, _>>()?;
+        Ok(Self {
+            id: drive_file_id(&wire.id)?,
             name: wire.name,
             size_bytes: wire.size.and_then(|size| size.parse().ok()),
-            sha256: wire
-                .sha256_checksum
-                .map(|sha256| sha256.to_ascii_lowercase()),
+            sha256,
             is_folder: wire.mime_type == FOLDER_MEDIA_TYPE,
             is_trashed: wire.trashed,
-            parents: wire.parents,
-        }
+            parents,
+        })
     }
+}
+
+fn drive_file_id(raw: &str) -> Result<DriveFileId, DriveError> {
+    DriveFileId::parse(raw).map_err(|_| DriveError::MalformedReply { field: "file id" })
 }
 
 #[derive(Deserialize)]
@@ -74,29 +89,39 @@ struct FileList {
 
 impl DriveClient {
     /// The archive's root folder `<root_folder>` in My Drive, when it exists.
-    pub(crate) async fn archive_root(&self) -> Result<Option<String>, DriveError> {
-        self.folder(&self.root_folder, ROOT_FOLDER_ID).await
+    pub(crate) async fn archive_root(&self) -> Result<Option<DriveFileId>, DriveError> {
+        self.find_folder(&self.root_folder, ROOT_FOLDER_ID).await
     }
 
     /// Finds `<root_folder>/<call_folder_name>` in My Drive, creating what is missing.
     pub(crate) async fn ensure_call_folder(
         &self,
         call_folder_name: &str,
-    ) -> Result<String, DriveError> {
+    ) -> Result<DriveFileId, DriveError> {
         let root = self
-            .ensure_folder(&self.root_folder, ROOT_FOLDER_ID)
+            .find_or_make_folder(&self.root_folder, ROOT_FOLDER_ID)
             .await?;
         self.ensure_folder(call_folder_name, &root).await
     }
 
     /// The oldest folder `name` inside `parent` that is not in the trash, created when there is
-    /// none. Every run settles on the oldest, so a lost create reply makes no second home.
+    /// none.
     pub(crate) async fn ensure_folder(
         &self,
         name: &str,
+        parent: &DriveFileId,
+    ) -> Result<DriveFileId, DriveError> {
+        self.find_or_make_folder(name, parent.as_str()).await
+    }
+
+    /// Every run settles on the oldest folder, so a lost create reply makes no second home.
+    /// `parent` is a [`DriveFileId`] or Drive's `root` alias, which names no file of its own.
+    async fn find_or_make_folder(
+        &self,
+        name: &str,
         parent: &str,
-    ) -> Result<String, DriveError> {
-        if let Some(folder) = self.folder(name, parent).await? {
+    ) -> Result<DriveFileId, DriveError> {
+        if let Some(folder) = self.find_folder(name, parent).await? {
             return Ok(folder);
         }
         let metadata = serde_json::json!({
@@ -119,8 +144,17 @@ impl DriveClient {
     pub(crate) async fn folder(
         &self,
         name: &str,
+        parent: &DriveFileId,
+    ) -> Result<Option<DriveFileId>, DriveError> {
+        self.find_folder(name, parent.as_str()).await
+    }
+
+    /// `parent` is a [`DriveFileId`] or Drive's `root` alias.
+    async fn find_folder(
+        &self,
+        name: &str,
         parent: &str,
-    ) -> Result<Option<String>, DriveError> {
+    ) -> Result<Option<DriveFileId>, DriveError> {
         let query = format!(
             "name = '{}' and '{}' in parents and mimeType = '{FOLDER_MEDIA_TYPE}' and trashed = false",
             escape_query(name),
@@ -135,10 +169,13 @@ impl DriveClient {
     }
 
     /// Every file in `parent` that is not in the trash and is no folder, oldest first.
-    pub(crate) async fn children(&self, parent: &str) -> Result<Vec<RemoteFile>, DriveError> {
+    pub(crate) async fn children(
+        &self,
+        parent: &DriveFileId,
+    ) -> Result<Vec<RemoteFile>, DriveError> {
         let query = format!(
             "'{}' in parents and mimeType != '{FOLDER_MEDIA_TYPE}' and trashed = false",
-            escape_query(parent),
+            escape_query(parent.as_str()),
         );
         self.list(&query).await
     }
@@ -166,7 +203,9 @@ impl DriveClient {
                 })
                 .await?;
             let page: FileList = response.json().await.map_err(reply_error)?;
-            files.extend(page.files.into_iter().map(RemoteFile::from));
+            for wire in page.files {
+                files.push(RemoteFile::try_from(wire)?);
+            }
             match page.next_page_token {
                 // A token Drive sent before would list the same pages again, with no end.
                 Some(next) if page_tokens_seen.contains(&next) => {
@@ -184,8 +223,8 @@ impl DriveClient {
     }
 
     /// The metadata Drive holds now for file `id`.
-    pub(crate) async fn file(&self, id: &str) -> Result<RemoteFile, DriveError> {
-        let url = file_url(id)?;
+    pub(crate) async fn file(&self, id: &DriveFileId) -> Result<RemoteFile, DriveError> {
+        let url = file_url(id);
         let response = self
             .call("the file", |http| {
                 http.get(&url)
@@ -198,8 +237,8 @@ impl DriveClient {
 
     /// Deletes file or folder `id` for good, a folder with every file in it. `false` when Drive
     /// no longer holds it.
-    pub(crate) async fn delete(&self, id: &str) -> Result<bool, DriveError> {
-        let url = file_url(id)?;
+    pub(crate) async fn delete(&self, id: &DriveFileId) -> Result<bool, DriveError> {
+        let url = file_url(id);
         match self
             .call("the file", |http| {
                 http.delete(&url).timeout(METADATA_TIMEOUT)
@@ -215,22 +254,12 @@ impl DriveClient {
 
 pub(crate) async fn read_file(response: reqwest::Response) -> Result<RemoteFile, DriveError> {
     let wire: WireFile = response.json().await.map_err(reply_error)?;
-    Ok(wire.into())
+    RemoteFile::try_from(wire)
 }
 
-/// The URL of Drive file `id`. A Drive id holds only letters, digits, `-` and `_`. Any other id
-/// is refused, never rewritten: a rewritten id could name another real file.
-pub(crate) fn file_url(id: &str) -> Result<String, DriveError> {
-    let is_drive_id = !id.is_empty()
-        && id
-            .chars()
-            .all(|character| character.is_ascii_alphanumeric() || matches!(character, '-' | '_'));
-    if !is_drive_id {
-        return Err(DriveError::Other {
-            message: "a Drive file id holds only letters, digits, - and _".to_owned(),
-        });
-    }
-    Ok(format!("{FILES_URL}/{id}"))
+/// [`DriveFileId`] holds only URL-safe characters, so the id goes into the path as it is.
+pub(crate) fn file_url(id: &DriveFileId) -> String {
+    format!("{FILES_URL}/{id}")
 }
 
 fn escape_query(value: &str) -> String {

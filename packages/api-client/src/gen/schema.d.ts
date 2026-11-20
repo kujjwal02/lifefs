@@ -545,6 +545,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/meetings/{id}/speakers/{speaker}/mark-unknown": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The owner says a speaker is nobody they want named. A voice stored from the speaker for a
+         *     person is deleted.
+         */
+        post: operations["mark_meeting_speaker_unknown"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/meetings/{meeting_id}": {
         parameters: {
             query?: never;
@@ -685,6 +705,28 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/people/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Deletes a person. Their voice is forgotten as `DELETE /people/{id}/voice` does, and every
+         *     speaker tied to them is unassigned, the confirmed ones included. The transcripts that
+         *     printed the name are queued again.
+         */
+        delete: operations["delete_person_route"];
+        options?: never;
+        head?: never;
+        /** Gives a person a new name. The transcripts that print the name are queued again. */
+        patch: operations["patch_person"];
         trace?: never;
     };
     "/people/{id}/voice": {
@@ -1314,6 +1356,14 @@ export interface components {
             server_log: components["schemas"]["ServerLogView"];
             sources: components["schemas"]["BundledSourceView"][];
         };
+        DeletedPersonView: {
+            /**
+             * Format: int64
+             * @description Speakers the owner had confirmed as the person. They are unassigned now.
+             */
+            released_speakers: number;
+            voice: components["schemas"]["VoiceForgotten"];
+        };
         /**
          * @description The Drive connection for Settings: whether Drive needs a new sign-in ("Reconnect Google
          *     Drive"). Absent state means no token was asked for yet.
@@ -1443,7 +1493,7 @@ export interface components {
             /** Format: int64 */
             input_revision: number;
             /** @enum {string} */
-            kind: "transcribe" | "match_calendar" | "extract" | "render_note";
+            kind: "transcribe" | "match_calendar" | "extract" | "render_note" | "echo_pass";
             /** Format: uuid */
             meeting_id: string;
             /** @enum {string} */
@@ -1565,6 +1615,7 @@ export interface components {
             title?: string | null;
             title_source: components["schemas"]["TitleSourceView"];
         };
+        /** @description The body of an add and of a rename. */
         NewPerson: {
             /** @description 1 to 100 characters, no control characters. */
             display_name: string;
@@ -1658,7 +1709,7 @@ export interface components {
             id: string;
             /**
              * Format: int32
-             * @description Calls in which a speaker is confirmed or auto-labelled as this person.
+             * @description Calls in which a speaker is confirmed as this person.
              */
             meeting_count: number;
             voice: components["schemas"]["VoiceView"];
@@ -1861,6 +1912,12 @@ export interface components {
              */
             seq: number;
             speaker: string;
+            /**
+             * Format: int32
+             * @description The call's speaker separation number of a remote speech line. Null for a caption line, a
+             *     mic line, and a remote line no speaker turn covers.
+             */
+            speaker_number?: number | null;
             /**
              * Format: int64
              * @description From the start of the call.
@@ -3915,6 +3972,76 @@ export interface operations {
             };
         };
     };
+    mark_meeting_speaker_unknown: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The meeting's id. */
+                id: string;
+                /** @description The speaker's number within the call, 0 to 255. */
+                speaker: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The meeting's speakers after the change */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpeakerView"][];
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token has no main window scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No such meeting or speaker */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The path does not parse */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The database cannot be reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     get_meeting: {
         parameters: {
             query?: never;
@@ -4228,7 +4355,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description The revision moved, old_text does not occur exactly once, or the edit would change a section marker */
+            /** @description The revision moved, old_text does not occur exactly once, or the edit reaches outside a section */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -4584,6 +4711,146 @@ export interface operations {
                 };
             };
             /** @description The database cannot be reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    delete_person_route: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The person's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the delete removed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeletedPersonView"];
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token has no main window scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No person has this id */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description id is not a UUID */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The database cannot be reached, or a transcript could not be queued */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    patch_person: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The person's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewPerson"];
+            };
+        };
+        responses: {
+            /** @description The renamed person */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonView"];
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token has no main window scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No person has this id */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description id is not a UUID, or the name is empty, too long or has control characters */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The database cannot be reached, or a transcript could not be queued */
             503: {
                 headers: {
                     [name: string]: unknown;

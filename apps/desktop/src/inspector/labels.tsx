@@ -56,6 +56,8 @@ export function jobKindWord(kind: JobKind): string {
       return "Extraction";
     case "render_note":
       return "Render note";
+    case "echo_pass":
+      return "Echo pass";
   }
 }
 

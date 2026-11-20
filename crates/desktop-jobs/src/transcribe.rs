@@ -23,24 +23,23 @@
 use std::path::Path;
 
 use jiff::Timestamp;
-use lifefs_core::{CallAudioLine, SourceKind, SttProvider, TimedWord};
+use lifefs_core::{CallAudioLine, SourceKind, SttProvider, TimedWord, WindowAudio, WindowSpan};
 use lifefs_outbox::{Outbox, PendingUpload};
 use lifefs_stt::{
-    DeepgramProxy, LocalReply, ReplyCacheKey, SilenceCut, SpeechSpan, SpeechToText, SttError,
-    Utterance, read_utterances,
+    DeepgramProxy, LocalReply, ReplyCache, ReplyCacheKey, SilenceCut, SpeechSpan, SpeechToText,
+    SttError, Utterance, read_utterances,
 };
-use lifefs_stt_local::Parakeet;
+use lifefs_stt_local::{Parakeet, SpeechDetector};
 use serde::{Deserialize, Serialize};
 
 use crate::call_job::JobProgress;
 use crate::error::DesktopJobError;
-use crate::job::JobStep;
+use crate::job::{DesktopJobId, JobStep};
 use crate::language::{CallSpeech, SpeechRoute, pinned_speech};
 use crate::queue::ClaimedJob;
-use crate::replies::{save_reply, saved_reply};
 use crate::stems::{CaptureSpan, StemWindow, call_windows};
 use crate::step_record::{
-    TRANSCRIPT_RECORD_FILE_NAME, delete_saved_replies, save_record, saved_record,
+    REPLY_FOLDER_NAME, TRANSCRIPT_RECORD_FILE_NAME, delete_saved_replies, save_record, saved_record,
 };
 
 /// What a finished transcribe step wrote. No words: the lines are in the outbox.
@@ -52,7 +51,9 @@ struct TranscriptRecord {
 /// What the host gives the transcribe step: its two engines and the settings that name the call
 /// language.
 pub(crate) struct CallEngines<'host> {
-    pub parakeet: &'host Parakeet,
+    /// `None` when only the voice detector is installed: then only the Deepgram route runs.
+    pub parakeet: Option<&'host Parakeet>,
+    pub detector: &'host SpeechDetector,
     /// The host's proxy client. Each call asks a copy set to its own language.
     pub deepgram: &'host DeepgramProxy,
     pub desktop_settings: Option<&'host Path>,
@@ -89,6 +90,7 @@ pub(crate) fn transcribe_call(
     let mut run = WindowRun {
         job,
         parakeet: engines.parakeet,
+        detector: engines.detector,
         deepgram: match speech.language.deepgram_code() {
             Some(code) => engines.deepgram.in_language(code),
             // The `OnMacOnly` route, which never asks Deepgram.
@@ -103,15 +105,19 @@ pub(crate) fn transcribe_call(
             windows: window_count,
         })?;
         match run.heard(window)? {
-            Heard::Words { provider, words } => {
+            Heard::Words {
+                provider,
+                words,
+                speech,
+            } => {
                 let line = CallAudioLine::TranscriptWindow {
                     call_key: job.call_key.clone(),
-                    stem: line_stem(window.stem),
+                    stem: stem_writer::core_stem(window.stem),
                     window: window.window,
                     window_started_at: window.window_started_at,
                     provider,
                     words,
-                    audio: None,
+                    audio: Some(window_audio(window.sample_count, &speech)),
                 };
                 enqueue_line(outbox, &line, window.window_started_at)?;
             }
@@ -159,6 +165,8 @@ enum Heard {
     Words {
         provider: SttProvider,
         words: Vec<TimedWord>,
+        /// What the voice detector marked as speech in the window.
+        speech: Vec<SpeechSpan>,
     },
     /// The window has speech for Deepgram, and Deepgram gave no reply in this run.
     AwaitsDeepgram,
@@ -166,7 +174,8 @@ enum Heard {
 
 struct WindowRun<'run> {
     job: &'run ClaimedJob,
-    parakeet: &'run Parakeet,
+    parakeet: Option<&'run Parakeet>,
+    detector: &'run SpeechDetector,
     deepgram: DeepgramProxy,
     route: SpeechRoute,
     fallback: Fallback,
@@ -179,32 +188,37 @@ impl WindowRun<'_> {
             window.start_sample,
             window.sample_count,
         )?;
-        let parakeet = self.parakeet;
         match self.route {
             SpeechRoute::OnMac | SpeechRoute::OnMacOnly => {
+                // `pinned_speech` gives an on-Mac route only with Parakeet loaded.
+                let parakeet = self
+                    .parakeet
+                    .ok_or(DesktopJobError::SpeechModelNotInstalled)?;
                 let local = LocalReply::read(&heard_reply(parakeet, &self.job.folder, &samples)?)?;
                 let words = timed_words(&local.utterances);
                 // Audio leaves the Mac only when the voice detector found speech that Parakeet
                 // could not put into words. Loudness is no reason: key clicks and hold music
                 // are loud.
                 if words.is_empty() && local.has_speech() && self.route.falls_back_to_deepgram() {
-                    self.ask_deepgram(&samples, &local.speech_spans)
+                    self.ask_deepgram(&samples, local.speech_spans)
                 } else {
                     Ok(Heard::Words {
                         provider: SttProvider::Parakeet,
                         words,
+                        speech: local.speech_spans,
                     })
                 }
             }
             SpeechRoute::Deepgram => {
-                let spans = parakeet.speech_spans(&samples)?;
+                let spans = self.detector.speech_spans(&samples)?;
                 if spans.is_empty() {
                     return Ok(Heard::Words {
                         provider: SttProvider::Deepgram,
                         words: Vec::new(),
+                        speech: spans,
                     });
                 }
-                self.ask_deepgram(&samples, &spans)
+                self.ask_deepgram(&samples, spans)
             }
         }
     }
@@ -212,13 +226,13 @@ impl WindowRun<'_> {
     fn ask_deepgram(
         &mut self,
         samples: &[i16],
-        spans: &[SpeechSpan],
+        spans: Vec<SpeechSpan>,
     ) -> Result<Heard, DesktopJobError> {
         match self.fallback {
             Fallback::Failed(_) => return Ok(Heard::AwaitsDeepgram),
             Fallback::Open => {}
         }
-        let cut = SilenceCut::of(samples, spans);
+        let cut = SilenceCut::of(samples, &spans);
         let reply = match heard_reply(&self.deepgram, &self.job.folder, cut.samples()) {
             Ok(reply) => reply,
             Err(DesktopJobError::Speech(error)) => {
@@ -231,6 +245,7 @@ impl WindowRun<'_> {
         Ok(Heard::Words {
             provider: SttProvider::Deepgram,
             words: timed_words(&cut.window_times(utterances)),
+            speech: spans,
         })
     }
 }
@@ -243,7 +258,8 @@ fn heard_reply(
 ) -> Result<serde_json::Value, DesktopJobError> {
     let key = ReplyCacheKey::of(engine, samples);
     let provider = engine.kind();
-    if let Some(reply) = saved_reply(folder, &key)
+    let cache = ReplyCache::at(folder.join(REPLY_FOLDER_NAME));
+    if let Some(reply) = cache.saved(&key)?
         && read_utterances(provider, &reply).is_ok()
     {
         return Ok(reply);
@@ -252,7 +268,7 @@ fn heard_reply(
     let reply = engine.transcribe(&audio)?;
     // A reply saved unread would pass for a cache hit and fail every later run.
     read_utterances(provider, &reply)?;
-    save_reply(folder, &key, &reply)?;
+    cache.save(&key, &reply)?;
     Ok(reply)
 }
 
@@ -288,20 +304,31 @@ fn window_ms(seconds: f64) -> u32 {
     whole_ms
 }
 
-fn log_route(job_id: i64, speech: CallSpeech) {
+/// `read_stem_samples` gives 16 kHz mono, so a millisecond is 16 samples.
+const SAMPLES_PER_MS: u64 = 16;
+
+/// The window's length and its speech, as the `TranscriptWindow` line carries them.
+fn window_audio(sample_count: u64, speech: &[SpeechSpan]) -> WindowAudio {
+    let ms = |value: u64| u32::try_from(value).unwrap_or(u32::MAX);
+    WindowAudio {
+        length_ms: ms(sample_count / SAMPLES_PER_MS),
+        speech: speech
+            .iter()
+            .map(|span| WindowSpan {
+                start_ms: ms(span.start_ms),
+                end_ms: ms(span.end_ms),
+            })
+            .collect(),
+    }
+}
+
+fn log_route(job_id: DesktopJobId, speech: CallSpeech) {
     tracing::info!(
-        job.id = job_id,
+        job.id = job_id.as_i64(),
         stt.language = speech.language.code(),
         stt.route = speech.route.as_str(),
         "the call language picked the speech route"
     );
-}
-
-fn line_stem(stem: stem_timing::Stem) -> lifefs_core::Stem {
-    match stem {
-        stem_timing::Stem::Mic => lifefs_core::Stem::Local,
-        stem_timing::Stem::Remote => lifefs_core::Stem::Remote,
-    }
 }
 
 /// Puts the line in the outbox. The outbox keeps one row per `(source, external_id)`, so a line

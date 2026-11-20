@@ -29,7 +29,7 @@ export function StemNote({
 }
 
 /** A playable file is on this Mac, maybe marked for removal; a deleted one does not play. */
-export type PlayableLocalFiles = "on_disk" | "delete_due";
+export type PlayableLocalFiles = "on_disk" | "delete_due" | "kept";
 
 export function RemovalNote({ localFiles }: { readonly localFiles: PlayableLocalFiles }) {
   switch (localFiles) {
@@ -39,6 +39,13 @@ export function RemovalNote({ localFiles }: { readonly localFiles: PlayableLocal
       return (
         <p className="text-caption text-muted">
           These files are marked for removal from this Mac. The Drive archive keeps a copy.
+        </p>
+      );
+    case "kept":
+      return (
+        <p className="text-caption text-muted">
+          Kept on this Mac: the last removal check did not delete these files. The next check tries
+          again.
         </p>
       );
   }

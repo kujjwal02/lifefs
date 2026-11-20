@@ -1,11 +1,15 @@
 //! The call jobs of this Mac as the Settings Speech pane shows them, and the owner's requeue.
 //! The queue belongs to `lifefs-desktop-jobs`; this module maps its states to the webview's
-//! types, so a new state in the crate fails this match and not the page.
+//! types, so a new state in the crate fails this match and not the page. The step, the owner
+//! action and the failure are the crate's own types. The text that tells the owner what to do
+//! is here, once, for the job list and the notification.
+
+use std::collections::BTreeSet;
 
 use lifefs_capture_supervisor::call_start_of_folder;
 use lifefs_desktop_jobs::{
-    DesktopJob, DesktopJobQueue, JobFailure, JobStep, ListedJob, ListedState, OwnerAction,
-    SpeakerStep, SpeakerStepSkip,
+    AnnouncedWait, DesktopJob, DesktopJobQueue, JobFailure, JobStep, ListedJob, ListedState,
+    OwnerAction, SpeakerStep, SpeakerStepSkip,
 };
 use serde::Serialize;
 use tauri::{AppHandle, Manager as _};
@@ -40,42 +44,53 @@ pub enum CallStart {
 pub enum CallJobProgress {
     Queued,
     Running {
-        step: CallJobStep,
+        step: JobStep,
     },
     WaitingRetry,
     /// Only the owner clears the wait, by `action`. A requeue runs the job at once.
+    /// `instruction` tells the owner what to do, in the words the notification uses.
     AwaitingOwner {
-        action: CallJobOwnerAction,
+        action: OwnerAction,
+        instruction: &'static str,
     },
     Done {
         speakers: CallJobSpeakers,
     },
     Failed {
-        reason: CallJobFailure,
+        reason: JobFailure,
     },
     /// A newer build wrote the stored state. The host leaves the row as it is.
     Unreadable,
 }
 
-/// What the owner does so a waiting job can run.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, specta::Type)]
-#[serde(rename_all = "snake_case")]
-pub enum CallJobOwnerAction {
-    PairDevice,
-    SetServerKey,
-    FixSettingsFile,
-    InstallMultilingualModel,
+/// What a notification and the job list tell the owner about one action.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OwnerText {
+    pub title: &'static str,
+    pub instruction: &'static str,
 }
 
-/// The step a running job is at. `window` counts from 0.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
-#[serde(tag = "name", rename_all = "snake_case")]
-pub enum CallJobStep {
-    Repair,
-    Transcribe { window: u32, windows: u32 },
-    Finalize,
-    Diarize,
-    Archive,
+/// The one text of each owner action.
+#[must_use]
+pub const fn owner_text(action: OwnerAction) -> OwnerText {
+    match action {
+        OwnerAction::PairDevice => OwnerText {
+            title: "Pair this Mac to transcribe calls",
+            instruction: "A call waits for the device token. Pair this Mac, then choose Try again.",
+        },
+        OwnerAction::SetServerKey => OwnerText {
+            title: "Transcription waits for the server",
+            instruction: "The server has no working Deepgram key. Set the key on the server, then choose Try again.",
+        },
+        OwnerAction::FixSettingsFile => OwnerText {
+            title: "Transcription waits for the settings file",
+            instruction: "The lifefs settings file does not read. Choose Try again to write it from the app's settings.",
+        },
+        OwnerAction::InstallMultilingualModel => OwnerText {
+            title: "Install the speech model",
+            instruction: "This call's language needs the multilingual speech model. Install it, quit lifefs from the menu bar and open it again, then choose Try again.",
+        },
+    }
 }
 
 /// Whether a done job got its speakers.
@@ -87,17 +102,6 @@ pub enum CallJobSpeakers {
     SkippedModelsNotInstalled,
     /// The models came after the stems were deleted. Nothing is left to diarise.
     SkippedMediaGone,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
-#[serde(rename_all = "snake_case")]
-pub enum CallJobFailure {
-    Refused,
-    Local,
-    ModelNotInstalled,
-    RetriesSpent,
-    /// The owner signs in to Google with Drive access, then requeues.
-    DriveNeedsConsent,
 }
 
 /// Every call job on this Mac, oldest first.
@@ -120,7 +124,7 @@ pub fn list_call_jobs(app: AppHandle) -> Result<Vec<CallJob>, CommandError> {
                 }),
             folder: job.folder.display().to_string(),
             progress: progress_of(&job.state),
-            updated_at: job.updated_at,
+            updated_at: job.updated_at.to_string(),
         })
         .collect())
 }
@@ -142,7 +146,7 @@ pub fn requeue_call_job(app: AppHandle, folder: String) -> Result<(), CommandErr
         .iter()
         .any(|job| {
             job.folder == folder
-                && owner_action_of(&job.state) == Some(CallJobOwnerAction::FixSettingsFile)
+                && owner_action_of(&job.state) == Some(OwnerAction::FixSettingsFile)
         });
     if waits_on_settings {
         app.state::<DesktopState>()
@@ -167,6 +171,29 @@ pub fn listed_jobs(
     open_queue(app)?.list_jobs()
 }
 
+/// The waits announced before, kept in the queue file across app starts.
+///
+/// # Errors
+///
+/// The queue error, when the queue file does not open or read.
+pub fn announced_waits(
+    app: &AppHandle,
+) -> Result<BTreeSet<AnnouncedWait>, lifefs_desktop_jobs::DesktopJobError> {
+    open_queue(app)?.announced_owner_waits()
+}
+
+/// Stores the announced waits, so the next app start does not announce them again.
+///
+/// # Errors
+///
+/// The queue error, when the queue file does not open or write.
+pub fn keep_announced_waits(
+    app: &AppHandle,
+    waits: &BTreeSet<AnnouncedWait>,
+) -> Result<(), lifefs_desktop_jobs::DesktopJobError> {
+    open_queue(app)?.keep_announced_owner_waits(waits)
+}
+
 // SQLite opens the file in under a millisecond, so a command holds no queue of its own.
 fn open_queue(app: &AppHandle) -> Result<DesktopJobQueue, lifefs_desktop_jobs::DesktopJobError> {
     DesktopJobQueue::open(&app.state::<DesktopState>().dirs().desktop_jobs())
@@ -174,9 +201,9 @@ fn open_queue(app: &AppHandle) -> Result<DesktopJobQueue, lifefs_desktop_jobs::D
 
 /// The action a job waits on, or `None` when it waits on nobody.
 #[must_use]
-pub const fn owner_action_of(listed: &ListedState) -> Option<CallJobOwnerAction> {
+pub const fn owner_action_of(listed: &ListedState) -> Option<OwnerAction> {
     match progress_of(listed) {
-        CallJobProgress::AwaitingOwner { action } => Some(action),
+        CallJobProgress::AwaitingOwner { action, .. } => Some(action),
         CallJobProgress::Queued
         | CallJobProgress::Running { .. }
         | CallJobProgress::WaitingRetry
@@ -192,19 +219,11 @@ const fn progress_of(listed: &ListedState) -> CallJobProgress {
     };
     match state {
         DesktopJob::Queued { .. } => CallJobProgress::Queued,
-        DesktopJob::Running { step, .. } => CallJobProgress::Running {
-            step: step_of(*step),
-        },
+        DesktopJob::Running { step, .. } => CallJobProgress::Running { step: *step },
         DesktopJob::WaitingRetry { .. } => CallJobProgress::WaitingRetry,
         DesktopJob::AwaitingOwner { action, .. } => CallJobProgress::AwaitingOwner {
-            action: match action {
-                OwnerAction::PairDevice => CallJobOwnerAction::PairDevice,
-                OwnerAction::SetServerKey => CallJobOwnerAction::SetServerKey,
-                OwnerAction::FixSettingsFile => CallJobOwnerAction::FixSettingsFile,
-                OwnerAction::InstallMultilingualModel => {
-                    CallJobOwnerAction::InstallMultilingualModel
-                }
-            },
+            action: *action,
+            instruction: owner_text(*action).instruction,
         },
         DesktopJob::Done { speakers } => CallJobProgress::Done {
             speakers: match speakers {
@@ -217,24 +236,6 @@ const fn progress_of(listed: &ListedState) -> CallJobProgress {
                 } => CallJobSpeakers::SkippedMediaGone,
             },
         },
-        DesktopJob::Failed { failure } => CallJobProgress::Failed {
-            reason: match failure {
-                JobFailure::Refused => CallJobFailure::Refused,
-                JobFailure::Local => CallJobFailure::Local,
-                JobFailure::ModelNotInstalled => CallJobFailure::ModelNotInstalled,
-                JobFailure::RetriesSpent => CallJobFailure::RetriesSpent,
-                JobFailure::DriveNeedsConsent => CallJobFailure::DriveNeedsConsent,
-            },
-        },
-    }
-}
-
-const fn step_of(step: JobStep) -> CallJobStep {
-    match step {
-        JobStep::Repair => CallJobStep::Repair,
-        JobStep::Transcribe { window, windows } => CallJobStep::Transcribe { window, windows },
-        JobStep::Finalize => CallJobStep::Finalize,
-        JobStep::Diarize => CallJobStep::Diarize,
-        JobStep::Archive => CallJobStep::Archive,
+        DesktopJob::Failed { failure } => CallJobProgress::Failed { reason: *failure },
     }
 }

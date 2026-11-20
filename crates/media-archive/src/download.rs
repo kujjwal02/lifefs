@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use lifefs_core::DriveFileId;
 use tokio::io::AsyncWriteExt as _;
 
 use crate::drive::{DriveClient, network_error};
@@ -12,8 +13,12 @@ impl DriveClient {
     /// Streams Drive file `id` into `staged_path`, a file the caller created. The caller hashes
     /// the file on disk and gives it its final name. No total timeout: a 2 GB video takes as long
     /// as the link needs, and the client's read timeout ends a stalled stream.
-    pub(crate) async fn download(&self, id: &str, staged_path: &Path) -> Result<(), ArchiveError> {
-        let url = file_url(id)?;
+    pub(crate) async fn download(
+        &self,
+        id: &DriveFileId,
+        staged_path: &Path,
+    ) -> Result<(), ArchiveError> {
+        let url = file_url(id);
         let mut response = self
             .call("the file", |http| http.get(&url).query(&[("alt", "media")]))
             .await?;

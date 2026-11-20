@@ -1,15 +1,47 @@
 //! `lifefs-jobs`: the desktop job host. The app spawns it and restarts it when it exits. It runs
-//! the queue's jobs one at a time, oldest first.
+//! the queue's jobs one at a time, oldest first. `lifefs-jobs history` prints one job's state
+//! changes, for a person who reads why a job is where it is.
 
+use std::io::Write as _;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use clap::Parser;
-use lifefs_desktop_jobs::{AppLink, HostOptions, run_host};
+use clap::{CommandFactory, Parser, Subcommand};
+use lifefs_desktop_jobs::{AppLink, DesktopJobId, HostOptions, read_job_history, run_host};
 
 #[derive(Parser)]
-#[command(name = "lifefs-jobs", about = "Runs the desktop job queue")]
+#[command(
+    name = "lifefs-jobs",
+    about = "Runs the desktop job queue",
+    args_conflicts_with_subcommands = true,
+    subcommand_negates_reqs = true
+)]
 struct Arguments {
+    /// With no command, the host runs.
+    #[command(subcommand)]
+    command: Option<Command>,
+    /// Clap fills the host's required arguments only when no command is given.
+    #[command(flatten)]
+    host: Option<HostArguments>,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Prints the stored state changes of one job, oldest first, as UTC time, from state,
+    /// event and to state.
+    History {
+        /// The job queue's SQLite file.
+        // The host's own `--queue` takes the id `queue`; a second argument with it confuses clap.
+        #[arg(long = "queue", id = "history_queue")]
+        queue: PathBuf,
+        /// The job's id, as the job list and the `job.id` log field name it.
+        #[arg(long)]
+        job: DesktopJobId,
+    },
+}
+
+#[derive(clap::Args)]
+struct HostArguments {
     /// The job queue's SQLite file.
     #[arg(long)]
     queue: PathBuf,
@@ -45,6 +77,39 @@ struct Arguments {
 
 fn main() -> ExitCode {
     let arguments = Arguments::parse();
+    match (arguments.command, arguments.host) {
+        (Some(Command::History { queue, job }), _) => print_history(&queue, job),
+        (None, Some(host)) => run(host),
+        // Clap rejects a line with neither before this match; the arm keeps the match total.
+        (None, None) => Arguments::command()
+            .print_help()
+            .map_or(ExitCode::FAILURE, |()| ExitCode::FAILURE),
+    }
+}
+
+fn print_history(queue: &std::path::Path, job: DesktopJobId) -> ExitCode {
+    let transitions = match read_job_history(queue, job) {
+        Ok(transitions) => transitions,
+        Err(error) => {
+            eprintln!("lifefs-jobs: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let mut out = std::io::stdout().lock();
+    for transition in transitions {
+        let written = writeln!(
+            out,
+            "{}\t{}\t{}\t{}",
+            transition.at, transition.from_state, transition.event, transition.to_state
+        );
+        if written.is_err() {
+            return ExitCode::FAILURE;
+        }
+    }
+    ExitCode::SUCCESS
+}
+
+fn run(arguments: HostArguments) -> ExitCode {
     if let Err(error) = init_logging(arguments.log_dir.clone(), arguments.debug_dir.clone()) {
         eprintln!("lifefs-jobs: {error}");
         return ExitCode::FAILURE;

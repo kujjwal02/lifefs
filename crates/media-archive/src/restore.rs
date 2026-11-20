@@ -2,7 +2,6 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::archive::path_parts;
 use crate::checksum::local_stamp;
 use crate::drive::DriveClient;
 use crate::error::ArchiveError;
@@ -45,7 +44,8 @@ async fn restore_file(
     root: &Path,
     drive: &DriveClient,
 ) -> Result<(), ArchiveError> {
-    let parts = path_parts(&file.relative_path)?;
+    // MediaPath refused empty, `.` and `..` parts, so no part leaves `root`.
+    let parts: Vec<&str> = file.relative_path.as_str().split('/').collect();
     let Some((name, folder_names)) = parts.split_last() else {
         return Err(ArchiveError::PathOutsideFolder);
     };
@@ -99,8 +99,8 @@ async fn download_and_place(
     if downloaded.sha256 != file.sha256 {
         return Err(download_mismatch(
             "SHA-256",
-            file.sha256.clone(),
-            downloaded.sha256,
+            file.sha256.as_str().to_owned(),
+            downloaded.sha256.as_str().to_owned(),
         ));
     }
     place(staged, target).await

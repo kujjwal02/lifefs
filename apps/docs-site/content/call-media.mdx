@@ -56,6 +56,12 @@ syncs it to disk. A record that exists and does not read stops the job as `Local
 muxes or uploads twice. Finalize also stops when the archive receipt exists and the manifest
 does not. The queue row names the step that runs now.
 
+The upload waits while a capture records a call on this Mac, so it never competes with a live
+call for the uplink. When an upload is due, the job checks every call folder beside its own for a
+held audio lock. When it finds one, the job waits 5 minutes in `waiting_retry` and spends no
+attempt. A lock file that does not read makes the run fail as passing. The run that follows
+repeats no finished step. A job with the archive off or a saved receipt does not wait.
+
 A folder with video and no stamped stem still runs. The job takes the call's times from the
 video, writes an empty `transcripts_complete` line, and finalizes and archives the video.
 
@@ -134,17 +140,17 @@ state and that account for Settings, or `not_checked` before the first state is 
 
 ## Archive
 
-`archive_call` copies a finalized call folder to Google Drive. One archive, restore or erase runs
-per call folder at a time: a second run gets `Busy` from the folder's `archive.lock`. The step finds
-or creates the call folder under the Drive root folder. Any copy of a file name with the manifest's
-size and SHA-256 is reused, so a retry sends no extra copy. Other files go through a resumable
-session in 8 MiB chunks, hashed while they are sent. A file whose bytes differ from the manifest is
-deleted at Drive again, and the run fails with a local mismatch. The session URI is kept in a 0600
-file in the call folder, so a killed run goes on from the bytes Drive holds. A session is resumed
-only for the same file in the same Drive folder. A session that a killed run finished is reused when
-Drive holds the manifest's bytes in that folder. Drive may drop a session during the send; the step
-then starts a new one, at most twice per file in a run. The file is removed once every file of a run
-is at Drive, and its `Debug` form never prints the upload id.
+`archive_call` copies a finalized call folder to Google Drive. One archive, restore, erase or purge
+runs per call folder at a time: a second run gets `Busy` from the folder's `archive.lock`. The step
+finds or creates the call folder under the Drive root folder. Any copy of a file name with the
+manifest's size and SHA-256 is reused, so a retry sends no extra copy. Other files go through a
+resumable session in 8 MiB chunks, hashed while they are sent. A file whose bytes differ from the
+manifest is deleted at Drive again, and the run fails with a local mismatch. The session URI is kept
+in a 0600 file in the call folder, so a killed run goes on from the bytes Drive holds. A session is
+resumed only for the same file in the same Drive folder. A session that a killed run finished is
+reused when Drive holds the manifest's bytes in that folder. Drive may drop a session during the
+send; the step then starts a new one, at most twice per file in a run. The file is removed once
+every file of a run is at Drive, and its `Debug` form never prints the upload id.
 
 A network fault, a 5xx or a rate limit is tried again with exponential backoff, about a minute in
 all. A transfer read that stalls for 60 s fails. Three sent chunks in a row with no new byte at
@@ -181,7 +187,9 @@ turns it on with no `drive.account` is refused.
 The archive step gets its Google token from `POST /google/drive/token`, with the device token.
 The server answers with one of three replies. `granted` holds a short-lived `drive.file` access
 token and the Drive root folder. `archive_off` means the archive setting is off. `needs_consent`
-holds the reason. The refresh token and the client secret
+holds the reason. When Drive refuses the access token, as when a run outlives the token's hour,
+the Drive client asks the server for a new one through the same route and sends the request once
+more. The refresh token and the client secret
 stay on the server. The route stores nothing, logs nothing and sends `Cache-Control: no-store`.
 It answers 409 when the OAuth client is not set and 503 when Google cannot be reached. It answers
 429 after 6 requests in one minute, from all callers together. The server narrows the token to
@@ -190,7 +198,7 @@ skips the call on `archive_off` and fails with `DriveNeedsConsent` on `needs_con
 
 | Archive failure | What the job does |
 |---|---|
-| Drive cannot be reached, or the token ran out | Retries, as a network fault |
+| Drive cannot be reached, or Drive refused the renewed token too | Retries, as a network fault |
 | The Google sign-in has no Drive access | Fails as `drive_needs_consent`; the owner signs in, then requeues |
 | Drive is full, or a folder is missing or trashed | Fails as `Refused` |
 | A local file or Drive's copy does not match its hash | Fails as `Local` |
@@ -208,22 +216,38 @@ ended, and whose last restore happened, that many days ago, and lists the marked
 setting starts off. The server deletes no file. The mark reads only `archived` records, which
 `step` always moves; a refusal means the table and the lifecycle disagree, so the mark fails.
 
-The desktop deletes the files of a marked record when one call folder matches its manifest. Before
-the first delete it checks three things. Drive holds every manifest file, by the folder's
-`archive-receipt.json` and `verify_call`. The receipt names the record's Drive folder. The folder's
-desktop job is done, and `close_for_purge` marks it so no run starts again. A folder with no job
-gets a done row, so the app's start does not queue it. A failed check keeps every file. The desktop
-then writes `media-purge.json`, deletes the media files, and deletes the records that hold call
-content: the transcript record, the diarisation, the pinned language and the saved replies, each
-with its `.partial` file. The manifest copy and the receipt stay; they hold names, hashes and Drive
-ids only. The `media_purged` line goes out only when every delete succeeded. The finalize record
-stays, so a run killed before the line finds the folder again.
+The desktop deletes the files of a marked record when one call folder matches its manifest. It takes
+the folder's `archive.lock` and holds it to the last delete. Before the first delete it checks three
+things. The folder's desktop job is done; a running archive step may still write the receipt, so
+this check comes first. Drive holds every manifest file, by the folder's `archive-receipt.json` and
+`verify_call`. A folder with no receipt, as one archived before the receipt stayed in the folder,
+gets it built again with `rebuild_receipt` from the record's Drive folder and saved. The receipt
+names the record's Drive folder. One purge pass asks the server for one Drive grant. Last,
+`close_for_purge` marks the done job so no run starts again. A folder with no job gets a done row,
+so the app's start does not queue it. A failed check keeps every file. The desktop then writes
+`media-purge.json`, deletes the media files, and deletes the records that hold call content: the
+transcript record, the diarisation, the pinned language and the saved replies, each with its
+`.partial` file. The manifest copy and the receipt stay; they hold names, hashes and Drive ids only.
+The `media_purged` line goes out only when every delete succeeded. The finalize record stays, so a
+run killed before the line finds the folder again.
 
-`lifefs-media-archive` also reads a call folder for a person: `CallFolderMedia::scan` lists the
-video and the stems, `stem_of` reads a stem file name, and `PurgeRecord` says when the media
-went (decision 60). The video and stem file names come from `lifefs-call-finalize` and
-`lifefs-stem-writer`, the crates that write them. `PurgeRecord::write` writes the record under a
-staged name and renames it, so a crash leaves no half record.
+A marked record the desktop keeps gets a `media_purge_kept` line with the reason: `too_recent`
+by the Mac's clock, `no_archive_folder`, `duplicate_path`, `no_media`, `no_matching_folder`,
+`archive_not_verified` when the archive setting is off, Drive needs consent, the receipt names
+another Drive folder or Drive does not hold the files, `job_open`, or `delete_failed` when a media
+file stays. A pass sends no line when the server already holds the same reason. These give no
+line: a busy `archive.lock`, a Drive network fault or expired token, a failed Drive grant, a job
+queue or receipt that cannot be read, a purge record that cannot be written, and a job record
+that cannot be deleted after the media went. Each is logged with its kind, and the next pass
+tries again.
+
+A finalize that fails for good writes a `media_finalize_failed` line with the call folder name and
+the `at` the `media_finalized` line would have had. A finalize that is busy or still recording
+tries again, and gives no line.
+
+`PurgeRecord` in `lifefs-media-archive` says when the media went (decision 60).
+`PurgeRecord::write` writes the record under a staged name and renames it, so a crash leaves no
+half record.
 
 The migration `20261121050000` moves an `archived` record whose Drive folder id is no Drive id
 back to `finalized`. Its stored archive line holds the same id, so it stays `finalized`. If an
@@ -243,27 +267,30 @@ that core no longer reads.
 
 - No lifefs screen signs in to Google with the `drive.file` scope. The owner stores a Drive refresh
   token with `lifefs secrets set`.
-- The desktop does not yet send `media_retention_days` or call `POST /media/purge-due`, so no
-  record is marked due. It does not yet send `media_finalize_failed`, `media_purge_kept` or
-  `media_restored` lines. A refused purge shows only as a warning in the desktop log, and a failed
-  finalize only in the job queue row and `finalize.json`.
+- No step calls `rebuild_receipt`, `erase_call_media` or `restore_call` yet, so no
+  `media_restored` line is sent.
+- A refused purge shows in the desktop log and as a `media_purge_kept` line. It refuses while the
+  archive setting is off, while Drive needs consent, and while the call's job has not finished.
 - No Settings screen shows the Drive connection or the kept records yet.
 - `restored_at` and `purge_kept_at` come from the Mac's clock, and `purged_at` from the server's.
   With the clocks apart, a restore soon after a delete can be refused, or a stale restore can undo
   a delete. A Mac clock ahead of the server also holds off the next purge mark.
 - `POST /media/purge-due` marks every record with the retention of the Mac that called it, so
   two Macs with different retentions mark with whichever called last.
+- A record marked under a shorter retention stays marked when the owner raises it. The desktop
+  then reports it `too_recent` until the new retention has passed.
+- The desktop checks the retention from the capture end only; the server also counts from the
+  last restore, which the purge list does not carry.
 - Migration `20261122050001` writes `from_state` `archived` on each repair row. A record that
   was marked `purged` before migration `20261121050000` was also moved, so its row names the
   wrong start state. `archive_id_repaired` is no core `CallMediaEvent`, so a reader of the
   transitions table must accept it.
-- No step calls `rebuild_receipt` or `erase_call_media` yet.
 - A call archived before the desktop kept its receipt is never purged on the desktop.
-- The desktop purge does not take the archive lock, so it relies on the closed job: no archive
-  run starts for the folder once the job is done.
 - An erase does not check for a capture that still writes the folder. It runs 30 days after the
   delete, when no capture can.
 - A Drive outage longer than the retries fails the run. The job runs it again later.
+- The job list shows a job held for a live call as waiting for a retry, with no reason. A
+  capture that hangs with its `audio.lock` held holds every upload until the capture exits.
 - The outbox keeps a sent line for 48 hours and drops a resend of the same bytes in that time.
   A `media_purged` line resent within 48 hours of the first send therefore never reaches the
   server. The desktop tries again on each purge pass, so the resend lands after 48 hours.
