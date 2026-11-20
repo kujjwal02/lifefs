@@ -75,7 +75,7 @@ pub enum NoteCorrectionOutcome {
 }
 
 impl Store {
-    /// The newest revision of the meeting's note.
+    /// The newest revision of the meeting's note. `None` for a deleted meeting.
     ///
     /// # Errors
     /// [`crate::Error::Database`].
@@ -88,7 +88,7 @@ impl Store {
     /// newest revision either way.
     ///
     /// # Errors
-    /// [`crate::Error::Database`].
+    /// [`crate::Error::MeetingNotFound`] for a deleted meeting, [`crate::Error::Database`].
     pub async fn seed_note_revision(
         &self,
         meeting: MeetingId,
@@ -97,7 +97,8 @@ impl Store {
         let mut connection = self.pool.acquire().await?;
         sqlx::query(
             "INSERT INTO note_revisions (meeting_id, revision, origin, markdown)
-             VALUES ($1, 1, 'rendered', $2)
+             SELECT $1, 1, 'rendered', $2
+             WHERE NOT EXISTS (SELECT 1 FROM meeting_deletions d WHERE d.meeting_id = $1)
              ON CONFLICT (meeting_id, revision) DO NOTHING",
         )
         .bind(meeting.as_uuid())
@@ -110,6 +111,7 @@ impl Store {
     }
 
     /// Applies one correction as a new revision row, inside one transaction that locks the note.
+    /// A deleted meeting's note reads as `NoNote`.
     ///
     /// # Errors
     /// [`crate::Error::Database`].
@@ -161,10 +163,14 @@ impl Store {
     }
 }
 
+/// The newest revision, `None` when the note has none or the meeting is deleted. Every read and
+/// the correction's check go through here, so no caller reads or edits a deleted meeting's note.
 async fn newest(connection: &mut PgConnection, meeting: Uuid) -> Result<Option<NoteRevision>> {
     let row = sqlx::query(
         "SELECT revision, origin, markdown, made_at FROM note_revisions
-         WHERE meeting_id = $1 ORDER BY revision DESC LIMIT 1",
+         WHERE meeting_id = $1
+           AND NOT EXISTS (SELECT 1 FROM meeting_deletions d WHERE d.meeting_id = $1)
+         ORDER BY revision DESC LIMIT 1",
     )
     .bind(meeting)
     .fetch_optional(connection)
