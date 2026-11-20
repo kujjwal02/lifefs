@@ -6,7 +6,9 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use jiff::Timestamp;
-use lifefs_core::{Stem, VIDEO_FILE_NAME, VariantArray as _, stem_file_name};
+use lifefs_call_finalize::OUTPUT_FILE_NAME;
+use lifefs_core::{Stem, VariantArray as _};
+use stem_writer::stem_file_name;
 use serde::{Deserialize, Serialize};
 
 /// In each purged call folder.
@@ -98,7 +100,7 @@ impl CallFolderMedia {
             let Some(file_name) = file_name.to_str() else {
                 continue;
             };
-            if file_name == VIDEO_FILE_NAME {
+            if file_name == OUTPUT_FILE_NAME {
                 // A purge or a finalize may remove the file between the listing and this read.
                 match entry.metadata() {
                     Ok(metadata) => video_bytes = Some(metadata.len()),
@@ -142,6 +144,14 @@ pub fn stem_of(file_name: &str) -> Option<(u32, Stem)> {
     Stem::VARIANTS
         .iter()
         .copied()
-        .find(|&stem| stem_file_name(stem, number) == file_name)
+        .find(|&stem| stem_file_name(number, writer_stem(stem)) == file_name)
         .map(|stem| (number, stem))
+}
+
+/// The stem writer names files by its own stem type.
+fn writer_stem(stem: Stem) -> stem_timing::Stem {
+    match stem {
+        Stem::Local => stem_timing::Stem::Mic,
+        Stem::Remote => stem_timing::Stem::Remote,
+    }
 }

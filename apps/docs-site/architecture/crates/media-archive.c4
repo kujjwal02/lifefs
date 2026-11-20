@@ -11,13 +11,16 @@ model {
 
   lifefs.check -> lifefs.media-archive 'clippy, cargo deny' { #runtime }
   lifefs.media-archive -> lifefs.core 'MediaManifest, MediaFile, CallFolderName, Stem'
+  lifefs.media-archive -> lifefs.stem-writer 'stem_file_name for the stems a call folder holds'
+  lifefs.media-archive -> lifefs.stem-timing 'Stem, as the stem writer names files'
+  lifefs.media-archive -> lifefs.call-finalize 'OUTPUT_FILE_NAME, the call video'
 }
 
 views {
   view media-archive of lifefs.media-archive {
     title 'media-archive'
     description 'The Drive archive and the job host that calls it.'
-    include *, lifefs.core, lifefs.desktop-jobs
+    include *, lifefs.core, lifefs.stem-writer, lifefs.call-finalize, lifefs.desktop-jobs
     autoLayout LeftRight
   }
 }

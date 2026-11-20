@@ -10,6 +10,7 @@ license.workspace = true
 [dependencies]
 backon.workspace = true
 jiff.workspace = true
+lifefs-call-finalize = { path = "../call-finalize" }
 lifefs-core = { path = "../core" }
 oauth2.workspace = true
 # `query` builds the Drive list and field parameters.
@@ -17,6 +18,8 @@ reqwest = { workspace = true, features = ["query"] }
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
+stem-timing.workspace = true
+stem-writer.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true

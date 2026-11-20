@@ -3401,7 +3401,10 @@ version = "0.0.0"
 dependencies = [
  "backon",
  "jiff",
+ "lifefs-call-finalize",
  "lifefs-core",
+ "lifefs-stem-timing",
+ "lifefs-stem-writer",
  "oauth2",
  "reqwest 0.13.5",
  "serde",
