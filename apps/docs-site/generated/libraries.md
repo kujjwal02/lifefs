@@ -122,6 +122,7 @@ members that use it. `just check-arch` writes this page from `cargo metadata` an
 | `eslint` | 9.39.5 | MIT | `lifefs` |
 | `eslint-plugin-jsx-a11y` | 6.10.2 | MIT | `lifefs` |
 | `eslint-plugin-react-hooks` | 7.1.1 | MIT | `lifefs` |
+| `eventsource-parser` | 4.1.3 | MIT | `@lifefs/desktop` |
 | `fumadocs-core` | 16.19.4 | MIT | `@lifefs/docs-site` |
 | `fumadocs-mdx` | 15.6.3 | MIT | `@lifefs/docs-site` |
 | `globals` | 16.5.0 | MIT | `lifefs` |
@@ -137,6 +138,7 @@ members that use it. `just check-arch` writes this page from `cargo metadata` an
 | `radix-ui` | 1.8.1 | MIT | `@lifefs/ui` |
 | `react` | 19.3.1 | MIT | `@lifefs/desktop`, `@lifefs/docs-site`, `@lifefs/extension`, `@lifefs/ui` |
 | `react-dom` | 19.3.1 | MIT | `@lifefs/desktop`, `@lifefs/docs-site`, `@lifefs/extension`, `@lifefs/ui` |
+| `react-error-boundary` | 6.1.6 | MIT | `@lifefs/desktop` |
 | `react-markdown` | 10.1.0 | MIT | `@lifefs/desktop` |
 | `react-router` | 8.5.1 | MIT | `@lifefs/docs-site` |
 | `tailwind-merge` | 3.7.0 | MIT | `@lifefs/ui` |
