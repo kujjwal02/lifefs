@@ -8,7 +8,7 @@ use sha2::{Digest as _, Sha256};
 use crate::SttError;
 
 /// The rate of the stem files.
-pub const STEM_RATE_HZ: u32 = 16_000;
+const STEM_RATE_HZ: u32 = 16_000;
 
 /// Speech stays clear for speech-to-text at this rate, at a tenth of the WAV's size.
 const BITRATE_BPS: i32 = 24_000;
@@ -62,59 +62,6 @@ pub fn read_stem_samples(
         .take(count)
         .collect::<Result<Vec<_>, _>>()
         .map_err(|error| read_error(error.to_string()))
-}
-
-/// The loudness in dBFS of each `frame_samples` frame of the first `sample_count` samples of
-/// the stem at `wav_path`, read as a stream so a long call needs little memory.
-///
-/// # Errors
-///
-/// Returns `SttError::ReadStem` when the file cannot be read or is not 16 kHz mono 16-bit.
-pub fn frame_loudness_dbfs(
-    wav_path: &Path,
-    frame_samples: usize,
-    sample_count: u64,
-) -> Result<Vec<f32>, SttError> {
-    let read_error = |detail: String| SttError::ReadStem {
-        path: wav_path.to_path_buf(),
-        source: std::io::Error::other(detail),
-    };
-    let mut reader = open_stem(wav_path)?;
-    let count = usize::try_from(sample_count).unwrap_or(usize::MAX);
-    let mut loudness = Vec::new();
-    let mut energy = 0.0_f64;
-    let mut filled = 0_usize;
-    for sample in reader.samples::<i16>().take(count) {
-        let level = f64::from(sample.map_err(|error| read_error(error.to_string()))?) / 32_768.0;
-        energy += level * level;
-        filled += 1;
-        if filled == frame_samples {
-            loudness.push(dbfs(energy, filled));
-            energy = 0.0;
-            filled = 0;
-        }
-    }
-    if filled > 0 {
-        loudness.push(dbfs(energy, filled));
-    }
-    Ok(loudness)
-}
-
-fn dbfs(energy: f64, sample_count: usize) -> f32 {
-    #[expect(
-        clippy::cast_precision_loss,
-        reason = "a frame has far fewer than 2^52 samples"
-    )]
-    let mean = energy / sample_count as f64;
-    if mean <= 0.0 {
-        return f32::NEG_INFINITY;
-    }
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "decibels of a 16-bit signal fit in f32"
-    )]
-    let dbfs = (10.0 * mean.log10()) as f32;
-    dbfs
 }
 
 fn open_stem(
