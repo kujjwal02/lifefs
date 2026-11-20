@@ -174,8 +174,8 @@ After each batch the outbox takes, the app stores the reader's cursor (huddle id
 the channel, last seq, last line hash) in the outbox at once, and sends a copy with
 `PUT /sources/slack-huddle/reader-state` at most every 2 s, which keeps the connection listed. A
 declined huddle's cursor says so, and the outbox copy keeps it declined across a restart while the
-server is down. At start the app reads the outbox copy. Only when the outbox never stored one, the
-first start after an upgrade, it reads the server's. The reader resumes the same huddle when Slack
+server is down. At start the app reads the outbox copy, and starts closed when the outbox never
+stored one. It never reads the server's copy back (decision 82). The reader resumes the same huddle when Slack
 shows the same channel within 60 s. When a huddle ends, the cursor is stored as closed, so the next
 start does not send its end again. The key of the hash is a random secret in the app data folder
 (`huddle-channel-secret`, mode 600), never sent to the server. A file of the wrong size is moved

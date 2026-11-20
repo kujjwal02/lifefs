@@ -22,7 +22,7 @@ use tokio::sync::{Notify, mpsc, watch};
 use crate::DesktopState;
 use crate::capture::CaptureWish;
 use crate::device_pauses::{DevicePauses, DeviceSource};
-use cursor::{CursorEvent, CursorOrigin, HuddleCursor};
+use cursor::{CursorEvent, HuddleCursor};
 use reader_view::{ReaderEvent, ReaderView};
 
 /// The example's wait before it says no huddle is open, kept for the same live check.
@@ -194,35 +194,21 @@ pub fn start(
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let server = || app.state::<DesktopState>().server();
-        let (loaded, origin) = cursor::load(&outbox, &server(), || {
+        let loaded = cursor::load(&outbox, || {
             control.apply(ReaderEvent::CursorUnreadable);
         })
         .await;
         control.apply(ReaderEvent::CursorLoaded);
-        // A cursor read from the server goes into the outbox at once, so the outbox task
-        // subscribes before it is set; one read from the outbox is not written back. The server
-        // task subscribes after, so it does not store the loaded cursor again.
-        let early_on_mac = match origin {
-            CursorOrigin::Server => Some(control.cursor.subscribe()),
-            CursorOrigin::Outbox => None,
-        };
+        // Both tasks subscribe after the loaded cursor is set, so neither stores it again.
         control.cursor.send_replace(loaded.clone());
-        let newest_on_mac = early_on_mac.unwrap_or_else(|| control.cursor.subscribe());
+        let newest_on_mac = control.cursor.subscribe();
         let newest = control.cursor.subscribe();
         let data_dir = app.state::<DesktopState>().dirs().data_dir().to_path_buf();
         let paths = WatchPaths {
             layout_override_dir: data_dir.join("huddle-layouts"),
             channel_keys: load_channel_keys(&control, &data_dir).await,
         };
-        if !spawn_reader(
-            &control,
-            paths,
-            loaded.resume(
-                origin,
-                &control.pauses.pause_of_now(DeviceSource::SlackHuddle),
-            ),
-            Arc::clone(&outbox),
-        ) {
+        if !spawn_reader(&control, paths, loaded.resume(), Arc::clone(&outbox)) {
             return;
         }
         let notices = follow_notices(Arc::clone(&control), received);

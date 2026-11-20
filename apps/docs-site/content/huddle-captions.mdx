@@ -105,9 +105,10 @@ Slack lists its windows without the huddle, or another channel's huddle starts, 
 ## The outbox port
 
 `LineOutbox::enqueue` matches `Outbox::enqueue` in the outbox crate: it commits before it
-returns. It answers `Enqueued::Stored`, or `Enqueued::Withheld` when the app keeps a content line
-on this Mac because the user stopped the huddle at or before the line's `seen_at`. The app asks
-the cursor's Stop once per line in `enqueue`. A withheld line gets no seq and is dropped, so it
+returns. It answers `Enqueued::Stored`, or `Enqueued::Withheld` when the app keeps a line on
+this Mac: any line of a huddle its cursor holds declined, or a content line the user stopped the
+huddle at or before its `seen_at`. The app asks the cursor once per line in `enqueue`, a second
+gate behind the emitter's own. A withheld line gets no seq and is dropped, so it
 leaves no gap. A withheld outcome is expected and is not logged as a failure.
 
 The reader advances its seq only after `Stored`. On a refusal (`OutboxRefused`, a real failure) it
