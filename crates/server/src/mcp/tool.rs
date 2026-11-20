@@ -6,7 +6,7 @@
 use std::collections::BTreeSet;
 
 use lifefs_core::TokenScope;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use crate::access::ApiRoute;
 
@@ -148,8 +148,8 @@ impl MeetingTool {
     pub const fn description(self) -> &'static str {
         match self {
             Self::SearchMeetings => {
-                "Search meeting titles and transcript text. Returns matching meetings, each with \
-                 a snippet around its best match."
+                "Search meeting titles, transcript text and notes. Returns matching meetings, \
+                 each with a snippet around its best match."
             }
             Self::ListMeetings => "List meetings, newest first, one page at a time.",
             Self::GetMeeting => "Get one meeting: title, times, attendees and media state.",
@@ -164,15 +164,15 @@ impl MeetingTool {
         }
     }
 
-    /// The JSON schema of the tool's arguments.
+    /// The JSON schema of the tool's arguments: always an object, as MCP's `inputSchema` is.
     #[must_use]
-    pub fn input_schema(self) -> Value {
+    pub fn input_schema(self) -> Map<String, Value> {
         let meeting_id = json!({ "type": "string", "format": "uuid" });
         let page = json!({ "type": "integer", "minimum": 0, "description": "Page number from 0." });
         let (properties, required) = match self {
             Self::SearchMeetings => (
                 json!({
-                    "query": { "type": "string" },
+                    "query": { "type": "string", "minLength": 1, "maxLength": 128 },
                     "limit": { "type": "integer", "minimum": 1, "maximum": 50 },
                 }),
                 json!(["query"]),
@@ -199,11 +199,11 @@ impl MeetingTool {
                 json!(["call_id"]),
             ),
         };
-        json!({
-            "type": "object",
-            "properties": properties,
-            "required": required,
-            "additionalProperties": false,
-        })
+        Map::from_iter([
+            ("type".to_owned(), json!("object")),
+            ("properties".to_owned(), properties),
+            ("required".to_owned(), required),
+            ("additionalProperties".to_owned(), json!(false)),
+        ])
     }
 }

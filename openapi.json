@@ -479,7 +479,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Newest first",
+            "description": "Newest first. An ended call whose meeting was deleted is left out",
             "content": {
               "application/json": {
                 "schema": {
@@ -1760,7 +1760,7 @@
     "/mcp": {
       "post": {
         "tags": ["mcp"],
-        "summary": "The MCP endpoint for agents. One JSON-RPC message per request; a notification gets 202.\nAny agent token opens the route: `agent_read` opens the read tools, `agent_control` adds\n`edit_note`, and `stop_recording` needs `admin` (decision 56). `tools/list` shows only the tools\nthe token's scopes open, and `tools/call` refuses the others with error -32001. A body that is\nnot JSON gets -32700; JSON that is not one request, such as a batch, gets -32600.",
+        "summary": "The MCP endpoint for agents. One JSON-RPC message per request; a notification gets 202.\nAny agent token opens the route: `agent_read` opens the read tools, `agent_control` adds\n`edit_note`, and `stop_recording` needs `admin` (decision 56). `tools/list` shows only the tools\nthe token's scopes open, and `tools/call` refuses the others with error -32001. The request\nmust accept both `application/json` and `text/event-stream`.",
         "operationId": "mcp",
         "requestBody": {
           "description": "One JSON-RPC 2.0 message",
@@ -1773,10 +1773,15 @@
         },
         "responses": {
           "200": {
-            "description": "The JSON-RPC response",
+            "description": "The JSON-RPC response, as JSON or as an SSE stream of JSON-RPC messages",
             "content": {
               "application/json": {
                 "schema": {}
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
               }
             }
           },
@@ -1797,7 +1802,7 @@
             }
           },
           "403": {
-            "description": "The token has no agent scope",
+            "description": "The token has no agent scope (an ApiError body), or the Host header is not a loopback name, or the request carries an Origin header (a plain text body)",
             "content": {
               "application/json": {
                 "schema": {
@@ -1806,8 +1811,17 @@
               }
             }
           },
+          "406": {
+            "description": "The Accept header lacks application/json or text/event-stream"
+          },
+          "413": {
+            "description": "The body is over 4 MiB"
+          },
+          "415": {
+            "description": "The Content-Type is not application/json, or the body is not one JSON-RPC message, such as a batch or text that is not JSON"
+          },
           "503": {
-            "description": "The database cannot be reached",
+            "description": "The token could not be checked: the database is unreachable",
             "content": {
               "application/json": {
                 "schema": {
@@ -3903,7 +3917,7 @@
             }
           },
           "422": {
-            "description": "Not a source kind, or a source the Mac pauses: `meet`, `slack-huddle` or `call-audio`",
+            "description": "Not a source kind, or a source the server does not pause: `meet` or `slack-huddle` (the Mac pauses them), or `call-audio` (it follows the calls)",
             "content": {
               "application/json": {
                 "schema": {
@@ -4142,7 +4156,7 @@
             }
           },
           "422": {
-            "description": "Not a source kind, or a source the Mac pauses: `meet`, `slack-huddle` or `call-audio`",
+            "description": "Not a source kind, or a source the server does not pause: `meet` or `slack-huddle` (the Mac pauses them), or `call-audio` (it follows the calls)",
             "content": {
               "application/json": {
                 "schema": {

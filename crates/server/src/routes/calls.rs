@@ -239,7 +239,7 @@ pub async fn live_calls(State(app): State<AppState>) -> Result<Json<Vec<CallView
     security(("bearer" = [])),
     params(RecentParams),
     responses(
-        (status = 200, description = "Newest first", body = Vec<RecentCallView>),
+        (status = 200, description = "Newest first. An ended call whose meeting was deleted is left out", body = Vec<RecentCallView>),
         (status = 401, description = "No token, or an unknown one", body = ApiError),
         (status = 403, description = "The token's scopes do not open this route", body = ApiError),
         (status = 422, description = "The limit is outside 1 to 100", body = ApiError),

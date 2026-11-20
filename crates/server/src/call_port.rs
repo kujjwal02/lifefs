@@ -126,7 +126,7 @@ pub trait CallStore: Send + Sync + 'static {
 
     /// Applies a pause or resume to every connection of a cloud `source`. Returns how many
     /// connections it touched; 0 means the source has none.
-    async fn switch_source(
+    async fn apply_source_pause(
         &self,
         source: SourceKind,
         event: &SourceConnectionEvent,

@@ -162,7 +162,7 @@ impl CallStore for PostgresStore {
             .map_err(CallStoreError::from)
     }
 
-    async fn switch_source(
+    async fn apply_source_pause(
         &self,
         source: SourceKind,
         event: &SourceConnectionEvent,

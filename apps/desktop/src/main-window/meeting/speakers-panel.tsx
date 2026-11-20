@@ -1,42 +1,20 @@
-import {
-  AsyncView,
-  Badge,
-  type BadgeTone,
-  Button,
-  Checkbox,
-  Confirm,
-  Notice,
-  Select,
-} from "@lifefs/ui";
+import { AsyncView, Button, Checkbox, Confirm, Notice, Select } from "@lifefs/ui";
 import { type ReactNode, useState } from "react";
 import { failureMessage } from "../../server/api";
 import { asyncState } from "../../server/queries";
 import type { VoiceMemory } from "../client/api";
 import {
   useAssignSpeaker,
+  useMarkSpeakerUnknown,
   useMeetingSpeakers,
   useMergeSpeakers,
   usePeople,
 } from "../client/queries";
-import type { MeetingSpeaker, Person, SpeakerIdentity } from "../client/schema";
+import type { MeetingSpeaker, Person } from "../client/schema";
+import { DialogHold } from "../shell-holds";
+import { SpeakerHeading, speakerTitle } from "./speaker-heading";
+import { MarkUnknownControl } from "./speaker-mark-unknown";
 import { NewPersonForSpeaker } from "./speaker-new-person";
-
-function identityBadge(identity: SpeakerIdentity): { tone: BadgeTone; word: string } {
-  switch (identity) {
-    case "unassigned":
-      return { tone: "neutral", word: "Not named" };
-    case "suggested":
-      return { tone: "info", word: "Suggested" };
-    case "confirmed":
-      return { tone: "success", word: "Confirmed" };
-    case "marked_unknown":
-      return { tone: "neutral", word: "Unknown" };
-  }
-}
-
-function speakerTitle(speaker: MeetingSpeaker): string {
-  return speaker.name ?? `Speaker ${String(speaker.speaker + 1)}`;
-}
 
 /** A merge removes the speaker, so the owner confirms the target first. */
 type MergePrompt =
@@ -70,32 +48,24 @@ function MergeControl({
         }}
       />
       {prompt.step === "confirming" ? (
-        <Confirm
-          open
-          onOpenChange={(isOpen) => {
-            if (!isOpen) setPrompt({ step: "closed" });
-          }}
-          title={`Merge ${speakerTitle(speaker)} into ${speakerTitle(prompt.into)}?`}
-          description={`Every line of ${speakerTitle(speaker)} moves to ${speakerTitle(prompt.into)}. This cannot be undone.`}
-          action="Merge"
-          tone="danger"
-          onConfirm={() => {
-            onMerge(prompt.into.speaker);
-            setPrompt({ step: "closed" });
-          }}
-        />
+        <DialogHold>
+          <Confirm
+            open
+            onOpenChange={(isOpen) => {
+              if (!isOpen) setPrompt({ step: "closed" });
+            }}
+            title={`Merge ${speakerTitle(speaker)} into ${speakerTitle(prompt.into)}?`}
+            description={`Every line of ${speakerTitle(speaker)} moves to ${speakerTitle(prompt.into)}. This cannot be undone.`}
+            action="Merge"
+            tone="danger"
+            onConfirm={() => {
+              onMerge(prompt.into.speaker);
+              setPrompt({ step: "closed" });
+            }}
+          />
+        </DialogHold>
       ) : null}
     </>
-  );
-}
-
-function SpeakerHeading({ speaker }: { readonly speaker: MeetingSpeaker }) {
-  const badge = identityBadge(speaker.identity);
-  return (
-    <div className="flex items-center gap-2">
-      <span className="font-semibold">{speakerTitle(speaker)}</span>
-      <Badge tone={badge.tone}>{badge.word}</Badge>
-    </div>
   );
 }
 
@@ -173,18 +143,21 @@ function SpeakerRow({
   speaker,
   others,
   people,
+  totalMs,
 }: {
   readonly meetingId: string;
   readonly speaker: MeetingSpeaker;
   readonly others: readonly MeetingSpeaker[];
   readonly people: PeopleChoice;
+  readonly totalMs: number;
 }) {
   const assign = useAssignSpeaker(meetingId);
   const merge = useMergeSpeakers(meetingId);
-  const failure = assign.isError ? assign.error : merge.isError ? merge.error : null;
+  const markUnknown = useMarkSpeakerUnknown(meetingId);
+  const failure = [assign, merge, markUnknown].find((change) => change.isError)?.error ?? null;
   return (
     <li className="flex flex-col gap-2 border-b border-line py-3">
-      <SpeakerHeading speaker={speaker} />
+      <SpeakerHeading speaker={speaker} totalMs={totalMs} />
       <div className="flex flex-wrap items-center gap-2">
         <AssignControl
           speaker={speaker}
@@ -194,6 +167,15 @@ function SpeakerRow({
             assign.mutate({ speaker: speaker.speaker, personId, voice }, { onSuccess: onDone });
           }}
         />
+        {speaker.identity === "marked_unknown" ? null : (
+          <MarkUnknownControl
+            speakerTitle={speakerTitle(speaker)}
+            isPending={markUnknown.isPending}
+            onMark={() => {
+              markUnknown.mutate(speaker.speaker);
+            }}
+          />
+        )}
         {others.length === 0 ? null : (
           <MergeControl
             speaker={speaker}
@@ -245,7 +227,10 @@ function PeopleFailure({ people }: { readonly people: PeopleChoice }): ReactNode
   );
 }
 
-/** Who spoke: name each diarised speaker, remember a voice, or merge two speakers. */
+/**
+ * Who spoke and for how long: name each diarised speaker, remember a voice, or merge two
+ * speakers.
+ */
 export function SpeakersPanel({ meetingId }: { readonly meetingId: string }) {
   const speakers = useMeetingSpeakers(meetingId);
   const people = usePeopleChoice();
@@ -258,22 +243,26 @@ export function SpeakersPanel({ meetingId }: { readonly meetingId: string }) {
         children: "They appear here when the recording is split by voice.",
       }}
     >
-      {(listed) => (
-        <div className="flex max-w-panel flex-col gap-2 pb-6">
-          <PeopleFailure people={people} />
-          <ul className="flex flex-col">
-            {listed.map((speaker) => (
-              <SpeakerRow
-                key={speaker.speaker}
-                meetingId={meetingId}
-                speaker={speaker}
-                others={listed.filter((other) => other.speaker !== speaker.speaker)}
-                people={people}
-              />
-            ))}
-          </ul>
-        </div>
-      )}
+      {(listed) => {
+        const totalMs = listed.reduce((sum, entry) => sum + entry.spoken_ms, 0);
+        return (
+          <div className="flex max-w-panel flex-col gap-2 pb-6">
+            <PeopleFailure people={people} />
+            <ul className="flex flex-col">
+              {listed.map((speaker) => (
+                <SpeakerRow
+                  key={speaker.speaker}
+                  meetingId={meetingId}
+                  speaker={speaker}
+                  others={listed.filter((other) => other.speaker !== speaker.speaker)}
+                  people={people}
+                  totalMs={totalMs}
+                />
+              ))}
+            </ul>
+          </div>
+        );
+      }}
     </AsyncView>
   );
 }

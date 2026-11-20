@@ -24,7 +24,7 @@ use crate::reminder_port::ReminderStore;
 use crate::routes::drive_token;
 use crate::routes::{
     calls, debug_bundle, health, jobs, journey, observations, reminders, search, settings,
-    source_switch, sources, stt_proxy,
+    source_pause, sources, stt_proxy,
 };
 use crate::routes::{export, meetings, notes};
 use crate::routes::{people, speakers};
@@ -110,6 +110,7 @@ fn intake_routes() -> OpenApiRouter<AppState> {
                 .routes(routes!(stt_proxy::deepgram_listen))
                 // An audio file is larger than axum's 2 MiB default.
                 .layer(DefaultBodyLimit::max(stt_proxy::MAX_BODY_BYTES))
+                .layer(Extension(Arc::new(stt_proxy::SttProxyLimits::default())))
                 .route_layer(middleware::from_fn_with_state(ApiRoute::SttDeepgram, guard)),
         )
         .merge(guarded(
@@ -164,11 +165,11 @@ fn source_routes() -> OpenApiRouter<AppState> {
         ))
         .merge(guarded(
             ApiRoute::PauseSource,
-            routes!(source_switch::pause_source),
+            routes!(source_pause::pause_source),
         ))
         .merge(guarded(
             ApiRoute::ResumeSource,
-            routes!(source_switch::resume_source),
+            routes!(source_pause::resume_source),
         ))
 }
 
@@ -241,12 +242,24 @@ fn people_routes() -> OpenApiRouter<AppState> {
             routes!(people::post_person),
         ))
         .merge(guarded(
+            ApiRoute::RenamePerson,
+            routes!(people::patch_person),
+        ))
+        .merge(guarded(
+            ApiRoute::DeletePerson,
+            routes!(people::delete_person_route),
+        ))
+        .merge(guarded(
             ApiRoute::MeetingSpeakers,
             routes!(speakers::meeting_speakers),
         ))
         .merge(guarded(
             ApiRoute::AssignSpeaker,
             routes!(speakers::assign_meeting_speaker),
+        ))
+        .merge(guarded(
+            ApiRoute::MarkSpeakerUnknown,
+            routes!(speakers::mark_meeting_speaker_unknown),
         ))
         .merge(guarded(
             ApiRoute::MergeSpeakers,
@@ -345,6 +358,7 @@ fn api_routes() -> OpenApiRouter<AppState> {
 /// The served router.
 pub fn router(app: AppState) -> Router {
     let (router, _openapi) = api_routes()
+        .layer(Extension(crate::mcp::server::service(app.clone())))
         .layer(Extension(app.clone()))
         .with_state(app)
         .split_for_parts();

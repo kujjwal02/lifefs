@@ -220,9 +220,14 @@ fn opus_tags() -> Vec<u8> {
 }
 
 pub(crate) fn hex_sha256(bytes: &[u8]) -> String {
-    Sha256::digest(bytes)
+    lower_hex(&Sha256::digest(bytes))
+}
+
+/// `digest` as lowercase hex, two characters per byte.
+pub(crate) fn lower_hex(digest: &[u8]) -> String {
+    digest
         .iter()
-        .fold(String::with_capacity(64), |mut hex, byte| {
+        .fold(String::with_capacity(digest.len() * 2), |mut hex, byte| {
             use std::fmt::Write as _;
             let _infallible = write!(hex, "{byte:02x}");
             hex

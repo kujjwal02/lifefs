@@ -67,9 +67,7 @@ pub(super) async fn add_line(
     .await?;
     let before = session(connection, source, stream_key).await?;
     let after = before.after_line(&intake.line, intake.at);
-    if after != before {
-        write(connection, source, stream_key, after).await?;
-    }
+    write_moved(connection, source, stream_key, before, after).await?;
     Ok(before)
 }
 
@@ -90,20 +88,28 @@ pub(super) async fn session(
     from_columns(&found.state, found.end_reason, found.ended_at)
 }
 
+/// Writes `after` when the move changed the session.
+async fn write_moved(
+    connection: &mut PgConnection,
+    source: SourceKind,
+    stream_key: &str,
+    before: CallSession,
+    after: CallSession,
+) -> Result<()> {
+    if after == before {
+        return Ok(());
+    }
+    write(connection, source, stream_key, after).await
+}
+
 async fn write(
     connection: &mut PgConnection,
     source: SourceKind,
     stream_key: &str,
     session: CallSession,
 ) -> Result<()> {
-    let (reason, ended_at) = match session {
-        CallSession::Attached => (None, None),
-        CallSession::Ended { reason, at } => (
-            Some(<&'static str>::from(reason)),
-            Some(clock::to_db(at, "ended_at")?),
-        ),
-    };
-    sqlx::query!(
+    let (reason, ended_at) = end_columns(session)?;
+    let written = sqlx::query!(
         "UPDATE call_sessions SET state = $3, end_reason = $4, ended_at = $5
          WHERE source_kind = $1 AND stream_key = $2",
         source.as_str(),
@@ -114,33 +120,54 @@ async fn write(
     )
     .execute(connection)
     .await?;
+    // A move keyed by a wrong source would change nothing and say nothing.
+    if written.rows_affected() != 1 {
+        return Err(Error::Corrupt {
+            field: "call_sessions.source_kind",
+        });
+    }
     Ok(())
 }
 
-/// Moves a session to a new call. Its earlier lines stay with the call they reached.
+/// The `end_reason` and `ended_at` columns of a session.
+fn end_columns(session: CallSession) -> Result<(Option<&'static str>, Option<OffsetDateTime>)> {
+    Ok(match session {
+        CallSession::Attached => (None, None),
+        CallSession::Ended { reason, at } => (
+            Some(<&'static str>::from(reason)),
+            Some(clock::to_db(at, "ended_at")?),
+        ),
+    })
+}
+
+/// Moves a session to a new call, by core's [`CallSession::relinked`]. Its earlier lines stay
+/// with the call they reached.
 pub(super) async fn relink(
     connection: &mut PgConnection,
     source: SourceKind,
     stream_key: &str,
     call: CallId,
 ) -> Result<()> {
+    let after = CallSession::relinked();
+    let (reason, ended_at) = end_columns(after)?;
     sqlx::query!(
-        "UPDATE call_sessions SET call_id = $3, linked_at = now(), state = 'attached',
-             end_reason = NULL, ended_at = NULL
+        "UPDATE call_sessions SET call_id = $3, linked_at = now(), state = $4, end_reason = $5,
+             ended_at = $6
          WHERE source_kind = $1 AND stream_key = $2",
         source.as_str(),
         stream_key,
         call.as_uuid(),
+        state_text(after),
+        reason,
+        ended_at,
     )
     .execute(connection)
     .await?;
     Ok(())
 }
 
-/// A rejoin undid the call's drop end at `ended_at`. Each other attached session with no line
-/// after that end was silent through it, so it died unseen: it moves to
-/// `CallSession::Ended` with the drop as its end, and no longer holds the call. A later line of
-/// it attaches it again, by [`CallSession::after_line`].
+/// A rejoin undid the call's drop end at `ended_at`. Each other session moves by core's
+/// [`CallSession::after_sibling_rejoin`]: one silent through the drop takes it as its end.
 pub(super) async fn end_silent_siblings(
     connection: &mut PgConnection,
     call: CallId,
@@ -148,23 +175,16 @@ pub(super) async fn end_silent_siblings(
     reason: CallEndReason,
     ended_at: Timestamp,
 ) -> Result<()> {
-    let ended_at = clock::to_db(ended_at, "ended_at")?;
-    let reason: &'static str = reason.into();
-    sqlx::query!(
-        "UPDATE call_sessions s SET state = 'ended', end_reason = $4, ended_at = $5
-         WHERE s.call_id = $1 AND s.state = 'attached'
-           AND NOT (s.source_kind = $2 AND s.stream_key = $3)
-           AND NOT EXISTS (SELECT 1 FROM observations o
-                           WHERE o.source_id = s.source_kind AND o.stream_key = s.stream_key
-                             AND o.observed_at > $5)",
-        call.as_uuid(),
-        rejoining.0.as_str(),
-        rejoining.1,
-        reason,
-        ended_at,
-    )
-    .execute(connection)
-    .await?;
+    let (source, rejoining_key) = rejoining;
+    for (stream_key, span) in spans(connection, call).await? {
+        if stream_key == rejoining_key {
+            continue;
+        }
+        let after = span
+            .session
+            .after_sibling_rejoin(span.last_line_at, reason, ended_at);
+        write_moved(connection, source, &stream_key, span.session, after).await?;
+    }
     Ok(())
 }
 
@@ -228,25 +248,19 @@ pub(super) async fn has_other_live_session(
     Ok(is_held)
 }
 
-/// The tray stopped `call` at `at`: every attached session takes the stop as its end, so a line
-/// it sends before it hears of the stop joins the call's record and opens no new call.
-pub(super) async fn end_attached(
+/// The tray stopped `call` at `at`: each session moves by core's
+/// [`CallSession::after_tray_stop`], so a line it sends before it hears of the stop joins the
+/// call's record and opens no new call. `source` is the call's source.
+pub(super) async fn stop_sessions(
     connection: &mut PgConnection,
     call: CallId,
-    reason: CallEndReason,
+    source: SourceKind,
     at: Timestamp,
 ) -> Result<()> {
-    let ended_at = clock::to_db(at, "ended_at")?;
-    let reason: &'static str = reason.into();
-    sqlx::query!(
-        "UPDATE call_sessions SET state = 'ended', end_reason = $2, ended_at = $3
-         WHERE call_id = $1 AND state = 'attached'",
-        call.as_uuid(),
-        reason,
-        ended_at,
-    )
-    .execute(connection)
-    .await?;
+    for (stream_key, span) in spans(connection, call).await? {
+        let after = span.session.after_tray_stop(at);
+        write_moved(connection, source, &stream_key, span.session, after).await?;
+    }
     Ok(())
 }
 

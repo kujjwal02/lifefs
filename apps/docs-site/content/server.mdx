@@ -71,6 +71,18 @@ stores the observation. The upload answers only after both commit.
 - A session is a Meet tab session or a huddle id: the observation's `stream_key`. Each session
   sends its next line to one call (`call_sessions`), and each line belongs to one call
   (`call_lines`).
+- Each session holds a `core::call::CallSession`: `Attached`, or `Ended` with its reason and
+  capture time. Core makes every move, and the store only reads and writes the row:
+  - `after_line`: an end line ends the session, unless it already holds an end that knows more.
+    Any other line said after a drop end attaches it again. A line after a deliberate end leaves
+    the end, since the tab had not heard of it yet.
+  - `after_sibling_rejoin`: when another session rejoins the call after a drop, an attached
+    session with no line after that drop takes the drop as its end. It died unseen, so it no
+    longer holds the call.
+  - `after_tray_stop`: the tray's Stop ends every session `user_stopped`, unless it holds a
+    deliberate end of its own, so a line it sends before it hears of the Stop opens no new call.
+    A tab that dropped before the Stop and comes back stays out of a new call too.
+  - `relinked`: a session that a later line moved to a new call holds that call.
 - A new Meet session joins the open call with the same Meet code. When that call ended within
   twice the idle timeout (10 min by default) in a drop (`page_unload`, `idle`), the session
   rejoins it and the call keeps its id. After a deliberate end (`left`, `kicked`, `tab_closed`,
@@ -100,7 +112,7 @@ stores the observation. The upload answers only after both commit.
   skew between the Mac and that host moves this edge by the skew. With Postgres on the Mac it is
   near 0.
 - Two tabs on one meeting share a call. One tab's `call_ended` ends the call only when no other
-  session of the call is attached and sent a line within the idle timeout.
+  session holds it (see the session end rule below).
 - A Meet `call_ended` with reason `stopped` (popup Stop, not resumed within the extension's 5 min
   resume window) ends the call `user_stopped`, as `POST /calls/{id}/stop` does, unless another
   session still holds the call. `recording_stopped` and `recording_resumed` pause and resume it.
@@ -109,8 +121,9 @@ stores the observation. The upload answers only after both commit.
   reader each send a `heartbeat` line each minute, so a silent call stays open, and a backlog of old
   lines uploaded at once does not end the call again. The sweeper runs every
   `calls.idle_sweep_interval_ms` (default 30000) in the server config. The rejoin window is twice
-  the idle timeout. The heartbeat is one per minute, so an idle timeout under about 2 min ends a
-  call whose tab is alive; use a short value only to test.
+  the idle timeout. The idle timeout has a floor of 180000, three heartbeats (decision 59): under
+  two heartbeats a live call ends idle. The config refuses a lower value unless
+  `calls.idle_floor = "drill_override"`, which only the drills set.
 - A server restart keeps open calls; they end by idle or Stop. Quiet time counts only while the
   server can store lines. The idle sweeper keeps an intake clock: the intake opens at the first
   sweep that succeeds after the server's start or after a failed sweep, and `core::call::step`
@@ -147,11 +160,22 @@ stores the observation. The upload answers only after both commit.
 - The sweeper compares wall-clock and monotonic time between sweeps. When the wall clock ran ahead
   by more than one interval (a Mac sleep), the intake clock restarts, so the first sweep after a
   wake ends no call.
-- Known limit: with an outage backlog, the next meeting with the same Meet code can upload its
-  `call_started` before the last meeting's end reaches the server. The new session joins the open
-  call. The late end still ends the call (the new session started after it, so it does not hold
-  the call), but the next meeting's lines uploaded before that end stay in the first call's input,
-  and its lines after it join that call's record only, outside any note.
+- The next meeting split. With an outage backlog, the next meeting with the same Meet code can
+  upload its `call_started` before the last meeting's end reaches the server, so its sessions
+  join the open call. Every path that ends a call (a session end, open or late, the idle sweep,
+  the tray's Stop and a new session's start) first runs `core::call::meeting_boundary`. It finds
+  the earliest deliberate session end with a session that started after it, by which every
+  session from before it had gone. An attached session counts as gone when it was silent for two
+  heartbeats before that end. The sessions after that end, and their
+  lines, move to a call of their own: `Detected` at their first line, heard at their newest, and
+  ended with their newest end when all of them ended. The old call takes `NextMeetingSplit` at its
+  own newest line, and when it had ended, its input is submitted again without the moved lines.
+  Back-to-back meetings split one at a time until each call holds one meeting.
+- Known limit: a split is not undone. A sibling silent for longer than two heartbeats whose
+  backlog arrives after the split does not bring the next meeting back.
+- Known limit: a late `call_started` of the earlier meeting, uploaded after a split, joins the
+  next meeting's call. A start said before a deliberate end but uploaded after it opens a new
+  call.
 - Known limit: a session with the same Meet code that opens within the rejoin window after a drop
   (`page_unload`, `idle`) rejoins the old call. Back-to-back meetings in one personal Meet room
   merge when the first one ended by a crash, a lost page or a Chrome restart. A closed tab or a
@@ -160,6 +184,12 @@ stores the observation. The upload answers only after both commit.
   lines as the meeting's input (`Store::submit_input`), which queues `transcribe`. A rejoined
   call that ends again with more lines opens the next input revision; the old jobs end
   `superseded`.
+- A deleted meeting's call stays hidden. `GET /calls/recent`, the menu, `lifefs meetings` and the
+  debug bundle leave out the calls of the `hidden_calls` view: ended calls whose meeting is
+  deleted. An open call still shows, since it records now and its Stop must stay reachable. A
+  later end gives the call's title only to a meeting with none, so a purged meeting stays
+  untitled, and a deleted meeting gets no search entry. `GET /calls/{id}/transitions`
+  still answers for such a call by its id; it holds states and times, no content.
 
 `call_transitions` has a row for each change of state name, with the event and the observation
 that caused it. Caption lines that keep a call `recording` only move its `last_heard_at`.
@@ -218,9 +248,10 @@ and decision 44.
 `[calls]` is optional. `idle_sweep_interval_ms` (default 30000, 1000 to 300000) sets how often the
 sweeper runs. `idle_timeout_ms` (default 300000, up to 3600000) sets how long a call is quiet,
 with its intake open, before it ends `idle`. It must be greater than `idle_sweep_interval_ms`,
-and the error names both fields. The server hands it to `core::call::step` as `CallLimits`; the
-rejoin window is twice this value. A drill that must finish in minutes sets 30000 with a 2000
-sweep.
+and the error names both fields. It must be at least 180000 unless `idle_floor` (default
+`"heartbeats"`) is `"drill_override"`. The server hands it to `core::call::step` as
+`CallLimits`; the rejoin window is twice this value. A drill that must finish in minutes sets
+30000 with a 2000 sweep and `idle_floor = "drill_override"`.
 
 ## The TypeScript client
 

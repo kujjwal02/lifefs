@@ -84,8 +84,9 @@ pub(crate) async fn enroll_in(
     Ok(())
 }
 
-/// Deletes the voices stored from speaker `speaker` of `call_id` for anyone but `person_id`: the
-/// owner corrected who the speaker is, so the first person must not keep that voice.
+/// Deletes the voices stored from speaker `speaker` of `call_id` for anyone but `kept`: the
+/// owner corrected who the speaker is, so an earlier person must not keep that voice. `None`
+/// keeps nobody's: the owner marked the speaker unknown.
 ///
 /// # Errors
 /// [`SpeakersError::Database`].
@@ -93,17 +94,17 @@ pub(crate) async fn forget_other_people_in(
     transaction: &mut Transaction<'_, Postgres>,
     call_id: Uuid,
     speaker: u8,
-    person_id: PersonId,
+    kept: Option<PersonId>,
 ) -> Result<(), SpeakersError> {
     // The enrolment row goes with its voiceprint through the foreign key's cascade.
     sqlx::query(
         "DELETE FROM voiceprints WHERE id IN (
            SELECT voiceprint_id FROM voice_enrollments
-           WHERE call_id = $1 AND speaker = $2 AND person_id <> $3)",
+           WHERE call_id = $1 AND speaker = $2 AND person_id IS DISTINCT FROM $3)",
     )
     .bind(call_id)
     .bind(i16::from(speaker))
-    .bind(person_id.0)
+    .bind(kept.map(|person| person.0))
     .execute(&mut **transaction)
     .await?;
     Ok(())

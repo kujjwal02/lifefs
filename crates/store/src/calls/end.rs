@@ -36,9 +36,10 @@ struct MeetingRow {
     title: Option<String>,
 }
 
-/// The call's meeting, made on its first end. A later end carries the call's current title to
-/// the meeting and its search entry. The title is read from the stored call row. The revision is
-/// the input's business, so a later end leaves it as it is.
+/// The call's meeting, made on its first end with the call's title. A later end gives the
+/// call's title only to a meeting with none, so a generated title stands, and a purged
+/// meeting stays untitled: the purge blanks the call's title too. `index_title` skips a deleted
+/// meeting. The revision is the input's business, so a later end leaves it as it is.
 async fn upsert_meeting(
     connection: &mut PgConnection,
     call: &CallRow,
@@ -49,7 +50,8 @@ async fn upsert_meeting(
         r#"INSERT INTO meetings (id, source_kind, source_id, stream_key, title, started_at,
                                  input_revision, pipeline_version)
            VALUES ($1, $2, $2, $3, (SELECT title FROM calls WHERE id = $6), $4, 1, $5)
-           ON CONFLICT (source_id, stream_key) DO UPDATE SET title = EXCLUDED.title
+           ON CONFLICT (source_id, stream_key) DO UPDATE
+             SET title = coalesce(meetings.title, EXCLUDED.title)
            RETURNING id, title"#,
         MeetingId::mint().as_uuid(),
         call.source_kind,

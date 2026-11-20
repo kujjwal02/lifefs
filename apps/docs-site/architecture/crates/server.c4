@@ -39,7 +39,7 @@ model {
       }
       stt-proxy = module 'Deepgram proxy' {
         technology 'axum, reqwest'
-        description 'POST /stt/deepgram with a device token: forwards an Ogg Opus body of up to 8 MiB and an allowed set of query keys to Deepgram with the key the server holds, and returns the status and JSON of Deepgram with the header lifefs-upstream: deepgram. Each device token gets 30 requests a minute and 512 MiB a day; over a limit it answers 503 with Retry-After. 409 when the key is unset, 503 when Deepgram is unreachable, 504 after 120 s. The log holds byte counts, statuses and durations.'
+        description 'POST /stt/deepgram with a device token: forwards an Ogg Opus body of up to 8 MiB and an allowed set of query keys to Deepgram with the key the server holds, and returns the status and JSON of Deepgram with the header lifefs-upstream: deepgram. Each device token gets 30 requests a minute and 512 MiB a day; over a limit it answers 429 with Retry-After. 409 when the key is unset, 503 when Deepgram is unreachable, 504 after 120 s. The log holds byte counts, statuses and durations.'
         summary 'Holds the Deepgram key'
       }
       media = module 'Call media' {
@@ -49,8 +49,8 @@ model {
       }
       people = module 'People routes' {
         technology 'axum, utoipa'
-        description 'GET and POST /people, GET /meetings/{id}/speakers, POST /meetings/{id}/speakers/{speaker}/assign with a person and remember_voice, POST /meetings/{id}/speakers/merge and DELETE /people/{id}/voice. The two GET routes accept the device scope for the main window; every other route needs the Admin scope. A forget erases the person\'s vectors from the stored Diarization lines first (decision 58).'
-        summary 'People, speakers, assign, merge'
+        description 'GET and POST /people, PATCH and DELETE /people/{id}, GET /meetings/{id}/speakers, POST /meetings/{id}/speakers/{speaker}/assign with a person and remember_voice, POST /meetings/{id}/speakers/{speaker}/mark-unknown, POST /meetings/{id}/speakers/merge and DELETE /people/{id}/voice. The two GET routes accept the device and main window scopes; every other route needs the main window scope. A forget, and a person delete, erase the person\'s vectors from the stored Diarization lines first (decision 58).'
+        summary 'People, speakers, assign, mark unknown, merge'
       }
       reminders = module 'Reminder routes' {
         technology 'axum, utoipa'
@@ -59,7 +59,7 @@ model {
       }
       mcp-tools = module 'Meeting tools' {
         technology 'Rust'
-        description 'MeetingTool is the closed list of tools an agent calls: search_meetings, list_meetings, get_meeting, get_transcript and get_note need AgentRead; edit_note needs AgentControl; stop_recording follows the StopCall route, so over MCP only admin opens it (decision 56). MeetingTool::permit returns a PermittedTool, the only value call_tool runs. POST /mcp takes the caller from the route guard and answers JSON-RPC: -32700 for a body that is not JSON, -32600 for JSON that is not a request. The meeting port is the trait the tools read meetings through.'
+        description 'MeetingTool is the closed list of tools an agent calls: search_meetings, list_meetings, get_meeting, get_transcript and get_note need AgentRead; edit_note needs AgentControl; stop_recording follows the StopCall route, so over MCP only admin opens it (decision 56). MeetingTool::permit returns a PermittedTool, the only value call_tool runs. POST /mcp is rmcp's stateless streamable HTTP service; the handler reads the caller the route guard left in the request's HTTP parts. The meeting port is the trait the tools read meetings through.'
         summary 'Seven tools, a scope per tool'
       }
       ask = module 'Ask' {
