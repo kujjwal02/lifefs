@@ -1,6 +1,6 @@
 ---
 name: lifefs-review
-description: Review a lifefs change against the project review guidelines (explicit state, module boundaries, root-cause fixes over hacks, append-only data, strong types, file size, architecture model, design). Use when asked to review a diff, branch, PR or commit in lifefs, before merging, or after finishing a feature.
+description: Review a lifefs change against the project review guidelines (explicit state, module boundaries, root-cause fixes over hacks, append-only data, strong types, dead code, file size, architecture model, design). Use when asked to review a diff, branch, PR or commit in lifefs, before merging, or after finishing a feature.
 ---
 
 # lifefs review
@@ -30,6 +30,27 @@ description: Review a lifefs change against the project review guidelines (expli
    fix sits in the module that owns it. Treat any quick fix or hack as High, even when it works.
 10. Check `docs/production-readiness.md` for the feature: first run, settings instead of hard-coded
    values, scopes, export, uninstall, user-facing errors.
+11. Sweep for dead code (section below). The compiler and ESLint only catch private items, so
+   search by hand for the rest.
+
+## Dead code sweep
+
+Dead code is a Medium finding. Dead code the diff created is High: the change must delete it.
+
+- For every item the diff removes a call to, search for its remaining callers with
+  `rg -w <name>` across the workspace. No caller left means delete the item, its tests, its docs
+  rows and its registry fields.
+- For every `pub` or exported item the diff adds or touches, find a caller outside its own module.
+  A `pub` item with no caller outside its crate becomes private or goes.
+- Search the touched crates and packages for hidden dead code: `#[allow(dead_code)]`,
+  `#[allow(unused...)]`, `_`-prefixed fields and bindings that hold a value nobody reads, items used
+  only from `#[cfg(test)]`, and commented-out code.
+- Check every boundary list for entries with no user: Tauri commands no frontend calls, routes no
+  client calls, `ApiRoute` or scope variants no handler uses, settings no code reads, telemetry
+  registry fields no log line writes, CSS classes and components nothing renders, migrations'
+  columns no query reads, feature flags and enum variants no code constructs.
+- Check docs, the LikeC4 model and concept pages for elements that name deleted code.
+- Report each dead item with the proof (the `rg` command and its empty result) and the deletion.
 
 ## What to hunt first
 

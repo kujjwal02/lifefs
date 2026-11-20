@@ -75,3 +75,4 @@ it. `open` needs a spike or data first.
 | 68 | Main window writes | accepted | A `MainWindow` token scope carries the write routes the main window uses. The window does not use the device token or `Admin` |
 | 69 | Native host protocol version | accepted | `PROTOCOL_VERSION` is 5 |
 | 70 | Purged media in the UI | accepted | The UI shows `local_files` as the fact for a purged record. There is no `Unmarked` event |
+| 71 | Menu bar item | accepted | A click on the menu bar icon opens a native macOS menu (`NSMenu` through Tauri's menu API), like other menu bar apps. It shows call status as a disabled first row, Recent notes and Sources as submenus, Pause all sources, Open lifefs, Settings, Inspector and Quit, with standard shortcuts. Source state uses checkmarks and text suffixes, not colored pills. There is no web popover. The main window holds everything richer. Supersedes the popover clause of 48 |
