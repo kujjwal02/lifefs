@@ -22,6 +22,11 @@ model {
         description 'The pause of meet and slack-huddle on this Mac as core SourcePause, stepped by its pure step and committed before return (decision 72). Each pause is a span row; closed spans are kept 7 days, so a late call start is judged by the span it fell in. Holds the judgement, record or decline, the host made for each Meet session at its call_started, for 7 days, so every later event of the session is judged the same.'
         summary 'Pause spans and session judgements'
       }
+      click-requests = module 'Click requests' {
+        technology 'rusqlite'
+        description 'One row per Meet session whose tab video waits for a click (decision 91), with the browser pid and the presses made, as ClickPresses: none, or a count with the last press time. The host writes and removes rows; the desktop presser counts its presses on them. Rows over a day old go.'
+        summary 'Shortcut presses the host asks for'
+      }
       reader-states = module 'Reader states' {
         technology 'rusqlite'
         description 'The cursor a device source resumes from after an app restart, one JSON object per source, stored as given. The huddle reader keeps its cursor here, so a declined huddle stays declined while the server is down.'

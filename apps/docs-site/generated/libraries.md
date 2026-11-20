@@ -34,10 +34,10 @@ members that use it. `just check-arch` writes this page from `cargo metadata` an
 | `oauth2` | 5.0.0 | MIT OR Apache-2.0 | `lifefs-media-archive`, `lifefs-source-google-calendar` |
 | `objc2` | 0.6.5 | MIT | `lifefs-desktop-macos`, `lifefs-huddle-captions`, `lifefs-permissions` |
 | `objc2-app-kit` | 0.3.2 | Zlib OR Apache-2.0 OR MIT | `lifefs-desktop-macos`, `lifefs-huddle-captions` |
-| `objc2-application-services` | 0.3.2 | Zlib OR Apache-2.0 OR MIT | `lifefs-huddle-captions`, `lifefs-permissions` |
+| `objc2-application-services` | 0.3.2 | Zlib OR Apache-2.0 OR MIT | `lifefs-desktop-macos`, `lifefs-huddle-captions`, `lifefs-permissions` |
 | `objc2-av-foundation` | 0.3.2 | Zlib OR Apache-2.0 OR MIT | `lifefs-permissions` |
 | `objc2-core-foundation` | 0.3.2 | Zlib OR Apache-2.0 OR MIT | `lifefs-huddle-captions`, `lifefs-permissions` |
-| `objc2-core-graphics` | 0.3.2 | Zlib OR Apache-2.0 OR MIT | `lifefs-permissions` |
+| `objc2-core-graphics` | 0.3.2 | Zlib OR Apache-2.0 OR MIT | `lifefs-desktop-macos`, `lifefs-permissions` |
 | `objc2-event-kit` | 0.3.2 | Zlib OR Apache-2.0 OR MIT | `lifefs-permissions` |
 | `objc2-foundation` | 0.3.2 | MIT | `lifefs-desktop-macos`, `lifefs-huddle-captions`, `lifefs-permissions` |
 | `objc2-service-management` | 0.3.2 | Zlib OR Apache-2.0 OR MIT | `lifefs-permissions` |

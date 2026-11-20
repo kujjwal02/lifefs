@@ -64,6 +64,11 @@ Every other pair is an `InvalidTransition` error and changes nothing.
   judges each Meet session in the outbox, since the build before stored it unjudged: a session whose
   stored `call_started` falls in a pause span is declined and its rows are deleted, and any other
   records. A session whose start row was already pruned records, even if it started in a pause.
+- Click requests (decision 91): the host writes `request_click(session_id, browser_pid)` when a
+  Meet tab's video waits for a click, and `settle_click(session_id)` at the capture's next state.
+  A repeat of the same wait keeps the request and its presses. The desktop lists
+  `click_requests()` and records each press with `note_click_press`; a request's presses are
+  `ClickPresses`, none or a count with the last press time. Requests over a day old go.
 - Reader states: `reader_state(source)` and `put_reader_state(source, value)` keep the cursor a
   device source resumes from after a restart. The huddle reader is the one user. The outbox
   stores the JSON object as given.

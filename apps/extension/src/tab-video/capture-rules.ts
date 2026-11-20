@@ -88,8 +88,10 @@ function onWanted(state: TabCapture, wanted: Wanted): CaptureStep {
       return turnTo(wanted);
     case "starting":
       return stay(state);
+    // The host holds a click request while the capture waits, so leaving the wait tells it.
     case "needs_click":
-      return isSameTarget(wanted, state.target) ? stay(state) : turnTo(wanted);
+      if (isSameTarget(wanted, state.target)) return stay(state);
+      return turnTo(wanted, [told(state.target, "stopped", "not_wanted")]);
     case "failed":
       if (!isSameTarget(wanted, state.target)) return turnTo(wanted);
       return state.attemptCount < MAX_START_ATTEMPTS
@@ -121,9 +123,11 @@ function onTabGone(state: TabCapture, tabId: number): CaptureStep {
     case "idle":
       return stay(state);
     case "starting":
-    case "needs_click":
     case "failed":
       return state.target.tabId === tabId ? { state: IDLE, effects: [] } : stay(state);
+    case "needs_click":
+      if (state.target.tabId !== tabId) return stay(state);
+      return { state: IDLE, effects: [told(state.target, "stopped", "tab_gone")] };
     case "recording":
       if (state.target.tabId !== tabId) return stay(state);
       return {

@@ -1,6 +1,7 @@
 // The tab's call as the popup shows it: title, counts and what the caption readers are doing.
 import type { CaptionStatus, TabStatus } from "../shared/tab-messages";
-import { CAPTION_PRESSES, type CaptionSourceState, pressCount } from "./caption-source";
+import { CAPTION_PRESSES, pressCount } from "./caption-presses";
+import type { CaptionSourceState } from "./caption-source";
 import type { CallTracker } from "./call-tracker";
 import { liveTitle } from "./tab-session";
 

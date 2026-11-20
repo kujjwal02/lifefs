@@ -55,6 +55,11 @@ model {
         description 'Sends due outbox rows to the server. 409, 413 and a 422 whose body code is invalid_params reject the row for good with a typed fault; a rejected row leaves its session order and stays in the outbox, and the menu offers Retry with their count. 401, 403 and any other 4xx pause the drainer with every row pending until the user fixes the setup. Any other failure asks GET /health: a server that is down backs the drainer off from 1 s to 60 s; a row that fails on a working server waits with the rest of its session, 1 s doubling to 5 min, while other sessions drain; the outbox owns that order and the menu shows the lines waiting. One enum with a pure step.'
         summary 'Uploads observations'
       }
+      click-presser = module 'Click presser' {
+        technology 'Rust, std::thread'
+        description 'Decision 91: reads the outbox click requests each second and presses the extension shortcut into the browser pid, at most 3 presses per request and 1 per 3 s. Reads the bound key from the profile Preferences files, presses only into a Chromium browser the host manifest goes to, and only a key with Command or Control. Logs each skip once per request.'
+        summary 'Presses the record tab video shortcut'
+      }
       huddle-reader = module 'Huddle reader' {
         technology 'Rust, tokio'
         description 'Runs the huddle-captions reader. A huddle that started while the slack-huddle source was paused is declined and sends nothing (decision 72); a declined cursor keeps it so across a restart. While the user has stopped a recorded huddle, it sends end and heartbeat lines but no caption or tile line. Lines go into the outbox. The reader cursor is stored in the outbox and passed back at start, with a copy sent as the source reader state on the server that keeps the connection listed, so a restart resumes the same huddle, and a declined one stays declined while the server is down; an ended huddle stores a closed cursor.'
@@ -112,9 +117,11 @@ model {
   lifefs.desktop.job-host -> lifefs.desktop-jobs 'reads the queue for jobs that wait for the owner' { #runtime }
   lifefs.desktop.settings-window -> lifefs.desktop-jobs 'lists call jobs, requeues one' { #runtime }
   lifefs.desktop -> lifefs.core 'source kinds'
-  lifefs.desktop -> lifefs.desktop-macos 'notifications, activation, modifier keys'
+  lifefs.desktop -> lifefs.desktop-macos 'notifications, activation, modifier keys, key presses'
+  lifefs.desktop.click-presser -> lifefs.outbox.click-requests 'reads requests, counts presses' { #runtime }
+  lifefs.desktop.click-presser -> lifefs.desktop-macos 'posts the key event to the browser pid' { #runtime }
   lifefs.desktop -> lifefs.native-host 'host mode, host name, extension origin'
-  lifefs.desktop -> lifefs.outbox 'drains rows, writes stop requests and source pauses'
+  lifefs.desktop -> lifefs.outbox 'drains rows, writes stop requests and source pauses, reads click requests and counts presses'
   lifefs.desktop -> lifefs.telemetry 'logs and crash dumps'
   lifefs.desktop -> lifefs.ui 'tokens and components'
   lifefs.desktop -> lifefs.api-client 'error shape'

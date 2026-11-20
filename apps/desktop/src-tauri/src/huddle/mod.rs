@@ -83,8 +83,8 @@ impl HuddleControl {
     /// The cursor steps here, not on the notice task, so no line seen after the Stop's time
     /// passes the outbox gate while the step waits in a queue. A session id that is no huddle
     /// id names no huddle this reader follows.
-    pub fn stop(&self, session_id: impl AsRef<str>) {
-        let Ok(huddle_id) = HuddleId::parse(session_id.as_ref()) else {
+    pub fn stop(&self, session_id: &str) {
+        let Ok(huddle_id) = HuddleId::parse(session_id) else {
             crate::log::warn(
                 "huddle.stop_session_invalid",
                 "the menu stopped a huddle call whose session id is not a huddle id",

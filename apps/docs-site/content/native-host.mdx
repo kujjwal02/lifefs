@@ -6,6 +6,8 @@ argument before Tauri starts and calls `run()`.
 
 <ArchitectureView viewId="native-host" />
 
+<ArchitectureView viewId="tab-video-click-press" />
+
 ## Frames
 
 A frame is a 32-bit length in the machine's byte order, then UTF-8 JSON. The host refuses a frame
@@ -81,6 +83,40 @@ the server's parser classifies each body, and one it cannot read moves no call. 
 that cannot name an observation is `rejected`. If the outbox cannot commit, the host stops without
 an ack. The extension reconnects and resends every event it holds unacked, and the outbox drops
 repeats.
+
+## Tab video
+
+The host writes the tab's video fragments into the call folder (see Call media). Each fragment pairs
+with the newest audio segment the folder's `audio.json` lists, read again for every fragment. A
+pause and resume of the call's audio starts a new segment, and the next fragment goes with it. A
+read that fails, or a newest segment with no clock yet, keeps the last pairing; a failed read logs
+`native_host.audio_manifest_unreadable` once until a read works again. Fragments captured between a
+resume and the audio helper's rewrite of `audio.json` still pair with the old segment. Fragments
+wait, up to 30 per session, while no call folder exists or while its `audio.json` lists no segment
+(`NoAudioSegment`). The first fragment lost while waiting is logged once per session.
+
+## Click requests
+
+Chrome grants a tab's stream only after the user invokes the extension on that tab (decision 91).
+When the extension reports `video_state` `needs_click`, the host writes a click request into the
+outbox with the session id and its parent pid, which is the browser that started it. Any other state
+of the capture removes the request, and so does a wait the worker ends because the call no longer
+records or the tab closed. A closed port keeps the request, since the worker still waits; a request
+whose host died goes at the next click request a day or more later. A repeat request keeps its
+presses and takes the new browser pid. In the desktop app, the click presser (`click_press`) reads
+the requests once a second and posts the extension's `record-tab-video` shortcut to that pid with
+`CGEventPostToPid`, through `lifefs-desktop-macos::key_press`, which holds the unsafe key event,
+grant and pid calls: at most 3 presses per request, and 1 per 3 s. Chrome runs the command on the
+active tab of its last focused window; a press that lands on another tab arms nothing, and the
+extension never takes the command as a stop.
+
+The presser reads the key from each profile's `Preferences` file, under `extensions.commands`,
+so a key the user changed in `chrome://extensions/shortcuts` is the one pressed. It presses only
+when the app holds Accessibility, the pid's app is a Chromium browser the app writes the host
+manifest for, every profile that binds the command binds the same key, and that key holds Command
+or Control, which types no text in a window where it is not bound. Otherwise it logs the reason
+once per request (`click_press.*`) and leaves the extension's notification to ask the user. A
+profile that does not bind the command still gets the key down in its focused page.
 
 ## Logs
 

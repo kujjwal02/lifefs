@@ -22,7 +22,7 @@ use video_capture::{
 
 mod call_folder;
 
-use call_folder::{FolderWanted, open_writer};
+use call_folder::{FolderWanted, PairedAudio, open_writer};
 
 /// The folder under the data folder that holds one folder per call, as the desktop names it.
 const CALLS_FOLDER: &str = "calls";
@@ -104,6 +104,10 @@ enum TabVideoError {
     MeetingCode,
     #[error("no call folder exists for the meeting yet")]
     NoCallFolder,
+    #[error("the call folder has no audio segment to pair with yet")]
+    NoAudioSegment,
+    #[error("the capture ended while its fragments waited for a judgement, folder or audio")]
+    EndedWaiting,
     #[error("the session's call start has not reached the host yet")]
     Unjudged,
     #[error("cannot list the calls folder: {0}")]
@@ -126,7 +130,7 @@ enum SessionVideo {
     },
     Writing {
         writer: Box<TabVideoWriter>,
-        audio: AudioPairing,
+        audio: PairedAudio,
     },
 }
 
@@ -257,28 +261,32 @@ impl TabVideos {
     }
 }
 
-/// One fragment's effect on its session: written, or held while the folder does not exist yet.
-/// The folder appearing writes the held fragments first, in order.
+/// One fragment's effect on its session: written, or held while the folder or its audio segment
+/// does not exist yet. The folder appearing writes the held fragments first, in order.
 fn step_fragment(
     session: SessionVideo,
     folder: &FolderWanted,
     fragment: TabFragment,
 ) -> SessionVideo {
     match session {
-        SessionVideo::Writing { mut writer, audio } => {
-            write_logged(&mut writer, audio, &fragment);
+        SessionVideo::Writing {
+            mut writer,
+            mut audio,
+        } => {
+            write_logged(&mut writer, audio.current(), &fragment);
             SessionVideo::Writing { writer, audio }
         }
         SessionVideo::AwaitingFolder { mut held, drops } => match open_writer(folder) {
             Ok((mut writer, audio)) => {
+                let pairing = audio.opened();
                 for early in held.drain(..) {
-                    write_logged(&mut writer, audio, &early);
+                    write_logged(&mut writer, pairing, &early);
                 }
-                write_logged(&mut writer, audio, &fragment);
+                write_logged(&mut writer, pairing, &fragment);
                 SessionVideo::Writing { writer, audio }
             }
-            Err(TabVideoError::NoCallFolder) => {
-                let (held, drops) = hold(held, drops, fragment, &TabVideoError::NoCallFolder);
+            Err(waiting @ (TabVideoError::NoCallFolder | TabVideoError::NoAudioSegment)) => {
+                let (held, drops) = hold(held, drops, fragment, &waiting);
                 SessionVideo::AwaitingFolder { held, drops }
             }
             Err(error) => SessionVideo::AwaitingFolder {
@@ -343,9 +351,9 @@ fn close(session: SessionVideo) {
     let mut writer = match session {
         SessionVideo::Writing { writer, .. } => writer,
         SessionVideo::AwaitingFolder { held, .. } => {
-            // The capture ended before the supervisor made the folder, so these have no home.
+            // The capture ended before the folder or its audio was ready, so these have no home.
             if !held.is_empty() {
-                log_lost_fragment(&TabVideoError::NoCallFolder);
+                log_lost_fragment(&TabVideoError::EndedWaiting);
             }
             return;
         }
