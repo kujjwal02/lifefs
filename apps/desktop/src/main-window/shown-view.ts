@@ -1,7 +1,8 @@
-// The view the main window shows, moved by the app while the window is open.
+// The views the app asks the open main window to show, as a tray row or a media link does.
 import { isTauri } from "@tauri-apps/api/core";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { commands as appCommands, events, type MainTarget } from "../gen/bindings";
+import type { ViewArrival } from "./shell-state";
 import { atPosition, type MainView } from "./view";
 
 function viewOf(target: MainTarget): MainView {
@@ -17,37 +18,33 @@ function viewOf(target: MainTarget): MainView {
   }
 }
 
-/** Follows the app's requests to show a view while the window is already open. */
-export function useShownView(initial: MainView): [MainView, (view: MainView) => void] {
-  const [view, setView] = useState(initial);
+/**
+ * Hands each view the app asks for to `request`. Pass a stable function: a new one each render
+ * listens again each render.
+ */
+export function useAppViewRequests(
+  request: (view: MainView, arrival: Exclude<ViewArrival, "owner">) => void,
+): void {
   useEffect(() => {
     if (!isTauri()) return undefined;
     // The event can fire before this listener exists, so the target is read from the app: once
     // on mount and once per event. The event only says that a target waits.
-    const showPending = (arrival: "mount" | "event") => {
+    const showPending = (arrival: "app_mount" | "app_event") => {
       void appCommands
         .takePendingMainView()
         .catch(() => null)
         .then((target) => {
-          if (target === null) return;
-          const requested = viewOf(target);
-          // The window's URL already opened this view; a second object would seek again.
-          setView((shown) =>
-            arrival === "mount" && JSON.stringify(shown) === JSON.stringify(requested)
-              ? shown
-              : requested,
-          );
+          if (target !== null) request(viewOf(target), arrival);
         });
     };
     const stop = events.showMainView.listen(() => {
-      showPending("event");
+      showPending("app_event");
     });
-    showPending("mount");
+    showPending("app_mount");
     return () => {
       void stop.then((unlisten) => {
         unlisten();
       });
     };
-  }, []);
-  return [view, setView];
+  }, [request]);
 }

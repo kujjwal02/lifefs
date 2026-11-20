@@ -19,6 +19,7 @@ import {
   usePeople,
 } from "../client/queries";
 import type { MeetingSpeaker, Person, SpeakerIdentity } from "../client/schema";
+import { DialogHold } from "../shell-holds";
 import { NewPersonForSpeaker } from "./speaker-new-person";
 
 function identityBadge(identity: SpeakerIdentity): { tone: BadgeTone; word: string } {
@@ -70,20 +71,22 @@ function MergeControl({
         }}
       />
       {prompt.step === "confirming" ? (
-        <Confirm
-          open
-          onOpenChange={(isOpen) => {
-            if (!isOpen) setPrompt({ step: "closed" });
-          }}
-          title={`Merge ${speakerTitle(speaker)} into ${speakerTitle(prompt.into)}?`}
-          description={`Every line of ${speakerTitle(speaker)} moves to ${speakerTitle(prompt.into)}. This cannot be undone.`}
-          action="Merge"
-          tone="danger"
-          onConfirm={() => {
-            onMerge(prompt.into.speaker);
-            setPrompt({ step: "closed" });
-          }}
-        />
+        <DialogHold>
+          <Confirm
+            open
+            onOpenChange={(isOpen) => {
+              if (!isOpen) setPrompt({ step: "closed" });
+            }}
+            title={`Merge ${speakerTitle(speaker)} into ${speakerTitle(prompt.into)}?`}
+            description={`Every line of ${speakerTitle(speaker)} moves to ${speakerTitle(prompt.into)}. This cannot be undone.`}
+            action="Merge"
+            tone="danger"
+            onConfirm={() => {
+              onMerge(prompt.into.speaker);
+              setPrompt({ step: "closed" });
+            }}
+          />
+        </DialogHold>
       ) : null}
     </>
   );
