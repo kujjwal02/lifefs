@@ -37,9 +37,6 @@ pub(super) struct VideoFrames<'a> {
     last_pts_ns: Option<u64>,
     /// Where the last frame stops showing.
     pub(super) end_ns: u64,
-    pub(super) frame_count: u64,
-    pub(super) parts_shifted: u64,
-    pub(super) parts_reencoded: u64,
     /// The first part's codec and size, which the rest must match or be encoded into.
     track_format: Option<TrackFormat>,
 }
@@ -54,9 +51,6 @@ impl<'a> VideoFrames<'a> {
             pending: None,
             last_pts_ns: None,
             end_ns: 0,
-            frame_count: 0,
-            parts_shifted: 0,
-            parts_reencoded: 0,
             track_format: None,
         }
     }
@@ -70,11 +64,7 @@ impl<'a> VideoFrames<'a> {
                     return Ok(());
                 };
                 self.next_part += 1;
-                let reader = PartReader::open(self.folder, part, self.track_format)?;
-                if reader.is_reencoded() {
-                    self.parts_reencoded += 1;
-                }
-                self.reader = Some(reader);
+                self.reader = Some(PartReader::open(self.folder, part, self.track_format)?);
             }
             let Some(reader) = self.reader.as_mut() else {
                 continue;
@@ -83,11 +73,7 @@ impl<'a> VideoFrames<'a> {
                 self.reader = None;
                 continue;
             };
-            let is_first_frame = reader.first_file_pts.is_none();
             let (retimed, pts_ns, duration_ns) = reader.retime(&sample, self.last_pts_ns)?;
-            if is_first_frame && reader.is_shifted {
-                self.parts_shifted += 1;
-            }
             if self.track_format.is_none() {
                 self.track_format = retimed.format_desc().and_then(TrackFormat::of);
             }
@@ -105,8 +91,6 @@ struct PartReader {
     part_start_ns: u64,
     /// The part's first frame time as its file states it.
     first_file_pts: Option<cm::Time>,
-    /// Its clock reading put its first frame at or before the last frame before it.
-    is_shifted: bool,
     output: arc::R<av::AssetReaderTrackOutput>,
     reader: arc::R<av::AssetReader>,
     /// The first frame, read to learn the part's format.
@@ -148,7 +132,6 @@ impl PartReader {
             joined: joined.clone(),
             part_start_ns: part.start_ns,
             first_file_pts: None,
-            is_shifted: false,
             output,
             reader,
             peeked: None,
@@ -171,10 +154,6 @@ impl PartReader {
         }
         part_reader.peeked = first;
         Ok(part_reader)
-    }
-
-    fn is_reencoded(&self) -> bool {
-        self.transcoder.is_some()
     }
 
     /// The part's next frame: as the file holds it, or encoded again.
@@ -258,7 +237,6 @@ impl PartReader {
             && self.part_start_ns <= last
         {
             self.part_start_ns = last + duration_ns;
-            self.is_shifted = true;
         }
         let first = *self.first_file_pts.get_or_insert(timing.pts);
         let offset_ns = time_ns(timing.pts) - time_ns(first);

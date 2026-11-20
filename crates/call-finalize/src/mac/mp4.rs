@@ -25,9 +25,6 @@ const INPUT_WAIT: Duration = Duration::from_millis(2);
 const STALL_LIMIT: Duration = Duration::from_secs(60);
 
 pub(crate) struct WrittenTracks {
-    pub video_frame_count: u64,
-    pub parts_shifted: u64,
-    pub parts_reencoded: u64,
     /// The file's length: the timeline's, or longer when a shifted part ends past it.
     pub length_ns: u64,
 }
@@ -62,12 +59,7 @@ pub(crate) fn write_call_mp4(
     // A shifted part may end past the timeline.
     let end_ns = timeline.length_ns.max(video.end_ns);
     close_writer(&mut writer.writer, folder, &partial, output, end_ns)?;
-    Ok(WrittenTracks {
-        video_frame_count: video.frame_count,
-        parts_shifted: video.parts_shifted,
-        parts_reencoded: video.parts_reencoded,
-        length_ns: end_ns,
-    })
+    Ok(WrittenTracks { length_ns: end_ns })
 }
 
 /// Appends every frame and the whole mix, the earlier track first, until both are done.
@@ -113,7 +105,6 @@ fn write_tracks(
             {
                 if let Some((sample, _)) = video.pending.take() {
                     append(input, &sample, &writer.writer).map_err(mp4_error)?;
-                    video.frame_count += 1;
                 }
                 video.advance()?;
                 is_appended = true;
