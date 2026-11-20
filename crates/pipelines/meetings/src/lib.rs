@@ -223,12 +223,8 @@ impl MeetingPipeline {
             ExtractionUse::Ran => {}
             ExtractionUse::Reused | ExtractionUse::Empty | ExtractionUse::Off => return,
         }
-        if let Err(fault) = generate_title(&self.store, meeting, revision, settings).await {
-            tracing::warn!(
-                error.kind = title::fault_code(fault.failure),
-                "meeting title not generated"
-            );
-        }
+        // The title step logs and counts its own failure, so its result has no reader here.
+        drop(generate_title(&self.store, meeting, revision, settings).await);
     }
 
     /// Queues the next step of every chain a crash broke between a step's success and the next
