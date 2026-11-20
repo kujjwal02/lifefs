@@ -20,5 +20,13 @@ export function keptReasonText(reason: PurgeKeptReason): string {
       return "The call's transcription job has not finished.";
     case "delete_failed":
       return "macOS refused to delete one of the files.";
+    case "archive_off":
+      return "The Google Drive archive is off, so the recording's copy cannot be checked.";
+    case "drive_needs_consent":
+      return "Google Drive needs you to sign in again before the copy can be checked.";
+    case "other_drive_folder":
+      return "The call folder's archive record names another Google Drive folder.";
+    case "local_fault":
+      return "This Mac could not read its job queue or the call's archive record.";
   }
 }

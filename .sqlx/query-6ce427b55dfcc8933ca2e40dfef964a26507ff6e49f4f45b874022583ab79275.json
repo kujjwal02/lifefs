@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (\n             SELECT 1 FROM meetings m JOIN meeting_deletions d ON d.meeting_id = m.id\n             WHERE m.stream_key = $1::uuid::text AND d.state <> 'hidden'\n           ) AS \"is_purged!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "is_purged!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "6ce427b55dfcc8933ca2e40dfef964a26507ff6e49f4f45b874022583ab79275"
+}

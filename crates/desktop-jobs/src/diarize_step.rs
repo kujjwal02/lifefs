@@ -2,7 +2,7 @@
 //! mic stem holds one person, the owner, so it is not diarised.
 
 use jiff::Timestamp;
-use lifefs_core::{CallAudioLine, SpeakerTurn, VoiceEmbedding};
+use lifefs_core::{CallAudioLine, CallKey, SpeakerTurn, VoiceEmbedding};
 use lifefs_diarize::{Pyannote, StemSegment};
 use lifefs_outbox::Outbox;
 use serde::{Deserialize, Serialize};
@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::DesktopJobError;
 use crate::queue::ClaimedJob;
 use crate::speaker_models::{SpeakerModelInstall, SpeakerModels, SpeakerStep, SpeakerStepSkip};
-use crate::stems::{CaptureSpan, StemWindow, call_windows};
+use crate::stems::{CaptureSpan, StemWindow, call_windows, capture_span};
 use crate::step_record::{DIARIZATION_FILE_NAME, save_record, saved_record};
 use crate::transcribe::enqueue_line;
 
@@ -18,6 +18,51 @@ use crate::transcribe::enqueue_line;
 struct CallSpeakers {
     turns: Vec<SpeakerTurn>,
     voices: Vec<VoiceEmbedding>,
+}
+
+/// Removes the voice vectors of `speakers` from the diarise record in `folder` when that record
+/// gave the `Diarization` line `external_id` (decision 58). A later run then sends the line
+/// without them. The turns stay: they hold no voice. Speaker numbers count per record, so a
+/// folder of the same call whose line has another id is left as it is.
+///
+/// # Errors
+///
+/// What `capture_span` returns, `UnreadableRecord`, or `WriteFile` for the record.
+pub fn erase_diarized_voices(
+    folder: &std::path::Path,
+    call_key: &CallKey,
+    external_id: &str,
+    speakers: &[u8],
+) -> Result<VoiceErase, DesktopJobError> {
+    let Some(mut record) = saved_record::<CallSpeakers>(folder, DIARIZATION_FILE_NAME)? else {
+        return Ok(VoiceErase::OtherLine);
+    };
+    let line = CallAudioLine::Diarization {
+        call_key: call_key.clone(),
+        at: capture_span(folder)?.ended_at,
+        turns: Vec::new(),
+        voices: Vec::new(),
+    };
+    if line.external_id() != external_id {
+        return Ok(VoiceErase::OtherLine);
+    }
+    let before = record.voices.len();
+    record
+        .voices
+        .retain(|voice| !speakers.contains(&voice.speaker));
+    if record.voices.len() != before {
+        save_record(folder, DIARIZATION_FILE_NAME, &record)?;
+    }
+    Ok(VoiceErase::Erased)
+}
+
+/// What [`erase_diarized_voices`] found in one folder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VoiceErase {
+    /// The folder's record gave the line; it holds none of the vectors now.
+    Erased,
+    /// The folder has no record, or its record gave another line.
+    OtherLine,
 }
 
 /// Diarises the call's remote stem once and writes the `Diarization` line. A folder that holds

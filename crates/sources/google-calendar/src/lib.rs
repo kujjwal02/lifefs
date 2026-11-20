@@ -22,5 +22,5 @@ pub use event::{CalendarEvent, EventStatus, InviteResponse, Invitee, latest_even
 pub use matching::{CalendarMatch, CallWindow, MatchRank, MatchedEvent, NoMatchReason, match_call};
 pub use meet_code::MeetCode;
 pub use oauth::{NarrowedAccessToken, OAuthClient, OAuthClientError};
-pub use sign_in::{SignInError, SignedIn, account_of, sign_in};
+pub use sign_in::{GoogleGrant, SignInError, SignedIn, account_of, sign_in};
 pub use source::{CalendarCursor, GoogleCalendar};

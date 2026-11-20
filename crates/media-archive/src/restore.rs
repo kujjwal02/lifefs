@@ -44,12 +44,8 @@ async fn restore_file(
     root: &Path,
     drive: &DriveClient,
 ) -> Result<(), ArchiveError> {
-    // MediaPath refused empty, `.` and `..` parts, so no part leaves `root`.
-    let parts: Vec<&str> = file.relative_path.as_str().split('/').collect();
-    let Some((name, folder_names)) = parts.split_last() else {
-        return Err(ArchiveError::PathOutsideFolder);
-    };
-    let real_parent = real_folder(root, folder_names).await?;
+    let (folder_names, name) = file.relative_path.parts();
+    let real_parent = real_folder(root, &folder_names).await?;
     let target = real_parent.join(name);
     let staged = staged_path(&target);
     remove_staged_file(&staged).await?;

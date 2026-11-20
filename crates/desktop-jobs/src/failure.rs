@@ -43,6 +43,14 @@ pub(crate) fn is_for_good(error: &DesktopJobError) -> bool {
     matches!(outcome_of(error), RunOutcome::ForGood(_))
 }
 
+/// Whether `error` may pass by itself, with no owner and no change on this Mac.
+pub(crate) fn may_pass(error: &DesktopJobError) -> bool {
+    match outcome_of(error) {
+        RunOutcome::Passing | RunOutcome::OverBudget { .. } | RunOutcome::LiveCall => true,
+        RunOutcome::AwaitingOwner(_) | RunOutcome::ForGood(_) => false,
+    }
+}
+
 fn outcome_of(error: &DesktopJobError) -> RunOutcome {
     match error {
         DesktopJobError::Speech(speech_error) => match speech_error.class() {

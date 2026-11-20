@@ -14,7 +14,6 @@ use lifefs_settings::{Settings, SettingsService};
 use lifefs_store::{DueMeetingPurge, ImportedNote, MediaGone, MeetingPurgeStep, StepWait, Store};
 
 use crate::call_port::CallStoreError;
-use crate::postgres_store::PostgresStore;
 
 /// Deleted meetings one sweep moves on; a larger backlog finishes on later sweeps.
 const MAX_PURGES_PER_SWEEP: u32 = 20;
@@ -39,7 +38,8 @@ pub enum MediaErasure {
 }
 
 /// The media module's side of the purge. The media module owns `call_media`, the desktop's
-/// delete and the Drive copy, so the purge reaches the media only through this port.
+/// erase and the Drive copy, so the purge reaches the media only through this port. Its
+/// implementation is in `media::meeting_erase`.
 #[async_trait::async_trait]
 pub trait DeletedMeetingMedia: Send + Sync + 'static {
     /// Erases every copy of the call's media, or reports how far the erase is. Called on every
@@ -48,21 +48,6 @@ pub trait DeletedMeetingMedia: Send + Sync + 'static {
         &self,
         call: CallId,
     ) -> Result<MediaErasure, CallStoreError>;
-}
-
-/// The media module has no erase for a deleted meeting's media yet, so a call with media stays
-/// `Pending` and its meeting stays `ContentErased`. A meeting with no media record purges.
-#[async_trait::async_trait]
-impl DeletedMeetingMedia for PostgresStore {
-    async fn erase_deleted_meeting_media(
-        &self,
-        call: CallId,
-    ) -> Result<MediaErasure, CallStoreError> {
-        Ok(match self.0.call_media(call).await? {
-            None => MediaErasure::NoMedia,
-            Some(_) => MediaErasure::Pending,
-        })
-    }
 }
 
 /// Hides or erases the call audio lines that reached deleted meetings since the last sweep,

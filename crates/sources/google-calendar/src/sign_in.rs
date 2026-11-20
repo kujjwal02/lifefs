@@ -21,6 +21,8 @@ use url::Url;
 use crate::oauth::OAuthClient;
 
 const CALENDAR_SCOPE: &str = "https://www.googleapis.com/auth/calendar.events.readonly";
+/// Only the files lifefs made: the call media archive. Drive holds nothing else lifefs reads.
+const DRIVE_FILE_SCOPE: &str = "https://www.googleapis.com/auth/drive.file";
 const IDENTITY_SCOPES: [&str; 2] = ["openid", "email"];
 const USERINFO_URL: &str = "https://openidconnect.googleapis.com/v1/userinfo";
 const SIGN_IN_TIMEOUT: Duration = Duration::from_mins(5);
@@ -34,6 +36,34 @@ pub struct SignedIn {
 impl std::fmt::Debug for SignedIn {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.debug_struct("SignedIn").finish_non_exhaustive()
+    }
+}
+
+/// What a sign-in asks Google for, beside the account's email. Each grant is its own sign-in
+/// with its own refresh token, so the calendar sign-in never asks for Drive.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GoogleGrant {
+    /// Read the calendar's events.
+    Calendar,
+    /// Read and write the files lifefs made in Drive: the call media archive.
+    Drive,
+}
+
+impl GoogleGrant {
+    const fn scope(self) -> &'static str {
+        match self {
+            Self::Calendar => CALENDAR_SCOPE,
+            Self::Drive => DRIVE_FILE_SCOPE,
+        }
+    }
+}
+
+impl std::fmt::Display for GoogleGrant {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
+            Self::Calendar => "calendar",
+            Self::Drive => "Drive",
+        })
     }
 }
 
@@ -54,8 +84,8 @@ pub enum SignInError {
         "Google sent no refresh token; remove lifefs at myaccount.google.com/connections and sign in again"
     )]
     NoRefreshToken,
-    #[error("Google did not grant calendar access; sign in again and tick the calendar box")]
-    NoCalendarAccess,
+    #[error("Google did not grant {0} access; sign in again and tick the {0} box")]
+    NotGranted(GoogleGrant),
     #[error("could not read the account email: {0}")]
     UserInfo(String),
     /// A refresh token given to [`account_of`] could not be used. Names the fault, not the token.
@@ -63,13 +93,14 @@ pub enum SignInError {
     RefreshRefused(lifefs_source_sdk::SourceError),
 }
 
-/// Signs one calendar account in. `open_browser` gets the consent URL; the caller also shows it,
-/// so a sign-in works when no browser opens. Waits up to 5 minutes for the redirect.
+/// Signs one account in for `grant`. `open_browser` gets the consent URL; the caller also shows
+/// it, so a sign-in works when no browser opens. Waits up to 5 minutes for the redirect.
 ///
 /// # Errors
 /// [`SignInError`] when the user refuses, the time runs out, or a request fails.
 pub async fn sign_in(
     client: &OAuthClient,
+    grant: GoogleGrant,
     open_browser: impl FnOnce(&Url) -> Result<(), String>,
 ) -> Result<SignedIn, SignInError> {
     let listener = TcpListener::bind(("127.0.0.1", 0))
@@ -81,7 +112,7 @@ pub async fn sign_in(
     let oauth = client.oauth.clone().set_redirect_uri(redirect_url);
 
     let (pkce_challenge, pkce_verifier) = PkceCodeChallenge::new_random_sha256();
-    let scopes = std::iter::once(CALENDAR_SCOPE)
+    let scopes = std::iter::once(grant.scope())
         .chain(IDENTITY_SCOPES)
         .map(|scope| Scope::new(scope.to_owned()));
     let (auth_url, state) = oauth
@@ -101,12 +132,12 @@ pub async fn sign_in(
         .request_async(&client.http)
         .await
         .map_err(|error| SignInError::TokenRequest(error.to_string()))?;
-    // Google's consent screen lets the user untick the calendar box and still sign in.
-    let has_calendar_scope = token
+    // Google's consent screen lets the user untick the box and still sign in.
+    let is_granted = token
         .scopes()
-        .is_some_and(|scopes| scopes.iter().any(|scope| scope.as_str() == CALENDAR_SCOPE));
-    if !has_calendar_scope {
-        return Err(SignInError::NoCalendarAccess);
+        .is_some_and(|scopes| scopes.iter().any(|scope| scope.as_str() == grant.scope()));
+    if !is_granted {
+        return Err(SignInError::NotGranted(grant));
     }
     let refresh_token = token
         .refresh_token()

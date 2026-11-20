@@ -1,23 +1,28 @@
-//! `GET /calls/{call_id}/media`: a call's media record with its manifest, for the player and
-//! the meeting page. `POST /media/purge-due`: marks the records whose retention has passed and
-//! lists the records the desktop may delete files for. `GET /media/purge-kept`: the records whose
-//! files the desktop kept, for the Settings list (decision 79).
+//! `GET /calls/{call_id}/media`: a call's media record with its manifest and its history, for
+//! the player and the meeting page. `POST /media/purge-due`: marks the records whose retention
+//! has passed, and lists the records the desktop may delete files for and the copies it must
+//! erase (decision 87). `GET /media/purge-kept`: the records whose files the desktop kept, for
+//! the Settings list (decision 79).
 
 use axum::Json;
 use axum::extract::rejection::{JsonRejection, PathRejection};
 use axum::extract::{Path, State};
 use jiff::Timestamp;
-use lifefs_core::{CallFolderName, CallMedia, CaptureEnd, DriveFileId, MediaManifest, PurgeKept};
+use lifefs_core::{
+    CallFolderName, CallMedia, CallMediaEvent, CaptureEnd, ClosedSet, DriveFileId, MediaManifest,
+    PurgeKept, VariantArray,
+};
 use lifefs_settings::MediaRetention;
 use serde::{Deserialize, Serialize};
 use utoipa::openapi::{RefOr, Schema};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
-use super::{CallMediaRecord, FinalizedFiles, LocalFiles};
+use super::erase_list::{EraseOrder, PurgeDueReply};
+use super::{CallMediaCause, CallMediaRecord, CallMediaTransition, FinalizedFiles, LocalFiles};
 use crate::api_error::{ApiError, ErrorCode};
 use crate::app::AppState;
-use crate::call_port::{CallId, call_failure};
+use crate::call_port::{CallId, CallStoreError, call_failure};
 use crate::routes::closed_set_schema;
 
 fn call_media_schema() -> RefOr<Schema> {
@@ -27,6 +32,22 @@ fn call_media_schema() -> RefOr<Schema> {
 fn purge_kept_schema() -> RefOr<Schema> {
     closed_set_schema::<PurgeKept>()
 }
+
+/// The `event` of a history row: core's `CallMediaEvent`, or the one migration repair.
+fn media_cause_schema() -> RefOr<Schema> {
+    utoipa::openapi::ObjectBuilder::new()
+        .schema_type(utoipa::openapi::Type::String)
+        .enum_values(Some(
+            CallMediaEvent::VARIANTS
+                .iter()
+                .map(|event| event.as_str())
+                .chain([ARCHIVE_ID_REPAIRED]),
+        ))
+        .build()
+        .into()
+}
+
+const ARCHIVE_ID_REPAIRED: &str = "archive_id_repaired";
 
 /// Why the desktop kept the files of a record due for purge, and when it said so.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -55,6 +76,15 @@ pub enum LocalFilesView {
     Deleted {
         deleted_at: Timestamp,
     },
+    /// The meeting was purged, and every copy of its media is to go (decision 93). The files
+    /// may still be on the Mac.
+    EraseDue {
+        requested_at: Timestamp,
+    },
+    /// The desktop erased the call folder and the Drive folder.
+    Erased {
+        erased_at: Timestamp,
+    },
 }
 
 impl From<LocalFiles> for LocalFilesView {
@@ -71,6 +101,8 @@ impl From<LocalFiles> for LocalFilesView {
                 kept: PurgeKeptView { reason, kept_at },
             },
             LocalFiles::Deleted { deleted_at } => Self::Deleted { deleted_at },
+            LocalFiles::EraseDue { requested_at } => Self::EraseDue { requested_at },
+            LocalFiles::Erased { erased_at } => Self::Erased { erased_at },
         }
     }
 }
@@ -104,6 +136,10 @@ pub struct CallMediaView {
     pub finalized_at: Option<Timestamp>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub archived_at: Option<Timestamp>,
+    /// When the desktop last put the files back from Drive, by the Mac's clock. The retention
+    /// counts from the later of this and `media_at`. Absent when no restore ran.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub restored_at: Option<Timestamp>,
     #[serde(flatten)]
     pub local_files: LocalFilesView,
 }
@@ -127,9 +163,47 @@ impl From<CallMediaRecord> for CallMediaView {
             call_folder: record.call_folder,
             finalized_at,
             archived_at: record.archived_at,
+            restored_at: record.restored_at,
             local_files: record.local_files.into(),
         }
     }
+}
+
+/// One move of a media record.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct CallMediaTransitionView {
+    pub at: Timestamp,
+    #[schema(schema_with = call_media_schema)]
+    pub from: CallMedia,
+    #[schema(schema_with = call_media_schema)]
+    pub to: CallMedia,
+    /// core's `CallMediaEvent`, or `archive_id_repaired` for a record a migration moved back to
+    /// `finalized` because its Drive folder id was no Drive id.
+    #[schema(schema_with = media_cause_schema)]
+    pub event: String,
+}
+
+impl From<CallMediaTransition> for CallMediaTransitionView {
+    fn from(transition: CallMediaTransition) -> Self {
+        let event = match transition.cause {
+            CallMediaCause::Step(event) => event.as_str(),
+            CallMediaCause::ArchiveIdRepaired => ARCHIVE_ID_REPAIRED,
+        };
+        Self {
+            at: transition.at,
+            from: transition.from,
+            to: transition.to,
+            event: event.to_owned(),
+        }
+    }
+}
+
+/// A call's media record with every move it made, oldest first.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct CallMediaDetailView {
+    #[serde(flatten)]
+    pub record: CallMediaView,
+    pub transitions: Vec<CallMediaTransitionView>,
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -138,7 +212,7 @@ pub struct CallMediaPath {
     pub call_id: Uuid,
 }
 
-/// The call's media record and manifest.
+/// The call's media record, manifest and history.
 #[utoipa::path(
     get,
     path = "/calls/{call_id}/media",
@@ -146,7 +220,7 @@ pub struct CallMediaPath {
     security(("bearer" = [])),
     params(CallMediaPath),
     responses(
-        (status = 200, description = "The call's media record", body = CallMediaView),
+        (status = 200, description = "The call's media record", body = CallMediaDetailView),
         (status = 401, description = "No token, or an unknown one", body = ApiError),
         (status = 403, description = "The token's scopes do not open this route", body = ApiError),
         (status = 404, description = "No call has this id, or the desktop reported no finalize for it", body = ApiError),
@@ -157,12 +231,13 @@ pub struct CallMediaPath {
 pub async fn call_media(
     State(app): State<AppState>,
     path: Result<Path<CallMediaPath>, PathRejection>,
-) -> Result<Json<CallMediaView>, ApiError> {
+) -> Result<Json<CallMediaDetailView>, ApiError> {
     let Path(path) = path
         .map_err(|_rejected| ApiError::new(ErrorCode::InvalidParams, "call_id must be a UUID."))?;
+    let call = CallId::from_uuid(path.call_id);
     let record = app
         .media
-        .call_media(CallId::from_uuid(path.call_id))
+        .call_media(call)
         .await
         .map_err(call_failure)?
         .ok_or_else(|| {
@@ -171,7 +246,15 @@ pub async fn call_media(
                 "The call has no media record. The desktop sends one after the finalize job.",
             )
         })?;
-    Ok(Json(record.into()))
+    let transitions = app
+        .media
+        .call_media_transitions(call)
+        .await
+        .map_err(call_failure)?;
+    Ok(Json(CallMediaDetailView {
+        record: record.into(),
+        transitions: transitions.into_iter().map(Into::into).collect(),
+    }))
 }
 
 /// `POST /media/purge-due` body: the desktop's retention setting.
@@ -184,11 +267,11 @@ pub struct PurgeDueRequest {
 }
 
 /// Marks every `archived` record whose capture ended, and whose last restore happened,
-/// `retention_days` ago or longer as due for purge, then lists the records marked due whose
-/// delete the desktop has not reported, oldest first. Each is in state `purged` with a verified
-/// Drive copy. Marks nothing and lists nothing while `media.purge_enabled` is off, also for a
-/// record marked before the switch went off: off means no file is deleted. A repeat with the
-/// same days marks nothing new. It is a POST because the mark moves records.
+/// `retention_days` ago or longer as due for purge, then lists the records due whose delete the
+/// desktop has not reported, and the copies the desktop must erase. Marks nothing and lists no
+/// record while `media.purge_enabled` is off, also for a record marked before the switch went
+/// off: off means no file is deleted for the retention. A repeat with the same days marks nothing
+/// new. It is a POST because the mark moves records.
 #[utoipa::path(
     post,
     path = "/media/purge-due",
@@ -196,7 +279,7 @@ pub struct PurgeDueRequest {
     security(("bearer" = [])),
     request_body = PurgeDueRequest,
     responses(
-        (status = 200, description = "Records the desktop may delete files for", body = Vec<CallMediaView>),
+        (status = 200, description = "Records the desktop may delete files for, and copies it must erase", body = PurgeDueReply),
         (status = 401, description = "No token, or an unknown one", body = ApiError),
         (status = 403, description = "The token's scopes do not open this route", body = ApiError),
         (status = 422, description = "The body is no JSON object with retention_days from 1 to 3650", body = ApiError),
@@ -206,7 +289,7 @@ pub struct PurgeDueRequest {
 pub async fn media_purge_due(
     State(app): State<AppState>,
     request: Result<Json<PurgeDueRequest>, JsonRejection>,
-) -> Result<Json<Vec<CallMediaView>>, ApiError> {
+) -> Result<Json<PurgeDueReply>, ApiError> {
     let Json(request) = request.map_err(|rejection| {
         ApiError::new(
             ErrorCode::InvalidParams,
@@ -219,19 +302,37 @@ pub async fn media_purge_due(
             ),
         )
     })?;
-    if !purge_enabled(&app).await? {
-        return Ok(Json(Vec::new()));
-    }
-    let sweep = app
+    let records = if purge_enabled(&app).await? {
+        let sweep = app
+            .media
+            .mark_media_purge_due(request.retention_days)
+            .await
+            .map_err(call_failure)?;
+        if !sweep.marked.is_empty() {
+            log_marked(sweep.marked.len());
+        }
+        app.media.media_purge_due().await.map_err(call_failure)?
+    } else {
+        Vec::new()
+    };
+    let media_erases = app.media.media_erase_due().await.map_err(call_failure)?;
+    // A voice list that cannot be read must not hold up the purge or a meeting's erase.
+    let voice_erases = app
         .media
-        .mark_media_purge_due(request.retention_days)
+        .desktop_voice_erases()
         .await
-        .map_err(call_failure)?;
-    if !sweep.marked.is_empty() {
-        log_marked(sweep.marked.len());
-    }
-    let records = app.media.media_purge_due().await.map_err(call_failure)?;
-    Ok(Json(records.into_iter().map(CallMediaView::from).collect()))
+        .unwrap_or_else(|failure| {
+            log_voice_erases_unread(failure);
+            Vec::new()
+        });
+    Ok(Json(PurgeDueReply {
+        records: records.into_iter().map(CallMediaView::from).collect(),
+        erase: media_erases
+            .into_iter()
+            .map(EraseOrder::from)
+            .chain(voice_erases.into_iter().map(EraseOrder::from))
+            .collect(),
+    }))
 }
 
 /// The records due for purge whose files the desktop kept, oldest first, for the Settings list
@@ -255,19 +356,8 @@ pub async fn media_purge_kept(
     if !purge_enabled(&app).await? {
         return Ok(Json(Vec::new()));
     }
-    let records = app.media.media_purge_due().await.map_err(call_failure)?;
-    Ok(Json(
-        records
-            .into_iter()
-            .filter(|record| match record.local_files {
-                LocalFiles::Kept { .. } => true,
-                LocalFiles::OnDisk | LocalFiles::DeleteDue { .. } | LocalFiles::Deleted { .. } => {
-                    false
-                }
-            })
-            .map(CallMediaView::from)
-            .collect(),
-    ))
+    let records = app.media.media_purge_kept().await.map_err(call_failure)?;
+    Ok(Json(records.into_iter().map(CallMediaView::from).collect()))
 }
 
 async fn purge_enabled(app: &AppState) -> Result<bool, ApiError> {
@@ -278,11 +368,18 @@ async fn purge_enabled(app: &AppState) -> Result<bool, ApiError> {
     Ok(settings.media.purge_enabled)
 }
 
+fn log_voice_erases_unread(failure: CallStoreError) {
+    tracing::warn!(
+        error.kind = failure.kind(),
+        "the redacted voices could not be read; the purge-due reply leaves them out this time"
+    );
+}
+
 fn log_marked(count: usize) {
     tracing::info!(
         call.count = count,
         lifecycle.name = "call_media",
-        lifecycle.to = "purged",
+        lifecycle.to = <&'static str>::from(CallMedia::PurgeDue),
         "call media marked due for purge"
     );
 }

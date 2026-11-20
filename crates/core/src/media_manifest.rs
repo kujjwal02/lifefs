@@ -136,6 +136,16 @@ impl MediaPath {
     pub fn as_str(&self) -> &str {
         &self.0
     }
+
+    /// The folder names under the call folder, outermost first, and the file name.
+    /// [`MediaPath::parse`] refused empty, `.` and `..` parts, so no part leaves the call folder.
+    #[must_use]
+    pub fn parts(&self) -> (Vec<&str>, &str) {
+        match self.0.rsplit_once('/') {
+            Some((folders, name)) => (folders.split('/').collect(), name),
+            None => (Vec::new(), &self.0),
+        }
+    }
 }
 
 impl<'de> Deserialize<'de> for MediaPath {

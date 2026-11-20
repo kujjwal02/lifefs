@@ -141,12 +141,8 @@ impl FolderListing {
         relative_path: &'path MediaPath,
         drive: &DriveClient,
     ) -> Result<(&'path str, &[RemoteFile]), ArchiveError> {
-        // MediaPath refused empty, `.` and `..` parts, so no part leaves the call folder.
-        let parts: Vec<&str> = relative_path.as_str().split('/').collect();
-        let Some((name, folder_names)) = parts.split_last() else {
-            return Err(ArchiveError::PathOutsideFolder);
-        };
-        let parent = self.folder_id(folder_names, drive).await?;
+        let (folder_names, name) = relative_path.parts();
+        let parent = self.folder_id(&folder_names, drive).await?;
         if !self.files.contains_key(&parent) {
             let held = drive.children(&parent).await?;
             self.files.insert(parent.clone(), held);

@@ -27,8 +27,12 @@ pub enum MediaStateView {
     Finalizing,
     Finalized,
     Archived,
+    PurgeDue,
+    PurgeKept,
     Purged,
     FinalizeFailed,
+    EraseDue,
+    Erased,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -128,8 +132,12 @@ const fn media_view(media: MeetingMedia) -> MediaStateView {
         MeetingMedia::Tracked(CallMedia::Finalizing) => MediaStateView::Finalizing,
         MeetingMedia::Tracked(CallMedia::Finalized) => MediaStateView::Finalized,
         MeetingMedia::Tracked(CallMedia::Archived) => MediaStateView::Archived,
+        MeetingMedia::Tracked(CallMedia::PurgeDue) => MediaStateView::PurgeDue,
+        MeetingMedia::Tracked(CallMedia::PurgeKept) => MediaStateView::PurgeKept,
         MeetingMedia::Tracked(CallMedia::Purged) => MediaStateView::Purged,
         MeetingMedia::Tracked(CallMedia::FinalizeFailed) => MediaStateView::FinalizeFailed,
+        MeetingMedia::Tracked(CallMedia::EraseDue) => MediaStateView::EraseDue,
+        MeetingMedia::Tracked(CallMedia::Erased) => MediaStateView::Erased,
     }
 }
 

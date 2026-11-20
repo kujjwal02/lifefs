@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT call_id, call_key, media_at, state, manifest, drive_folder_id, call_folder,\n                    finalized_at, archived_at, purge_marked_at, purge_kept_reason, purge_kept_at,\n                    purged_at\n             FROM call_media WHERE state = $1 AND purged_at IS NULL ORDER BY media_at",
+  "query": "SELECT call_id, call_key, media_at, state, manifest, drive_folder_id, call_folder,\n                    finalized_at, archived_at, purge_marked_at, purge_kept_reason, purge_kept_at,\n                    purged_at, restored_at, erase_requested_at, erased_at\n             FROM call_media WHERE state = ANY($1) ORDER BY media_at",
   "describe": {
     "columns": [
       {
@@ -145,11 +145,44 @@
             "name": "purged_at"
           }
         }
+      },
+      {
+        "ordinal": 13,
+        "name": "restored_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "call_media",
+            "name": "restored_at"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "erase_requested_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "call_media",
+            "name": "erase_requested_at"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "erased_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "call_media",
+            "name": "erased_at"
+          }
+        }
       }
     ],
     "parameters": {
       "Left": [
-        "Text"
+        "TextArray"
       ]
     },
     "nullable": [
@@ -165,8 +198,11 @@
       true,
       true,
       true,
+      true,
+      true,
+      true,
       true
     ]
   },
-  "hash": "ce6a28cdd2b8a6656be2a3793d220439e8d04dc3b437bb6225d0cabfde77ac5a"
+  "hash": "1fff35bdbeed458d3cc912bcd2db7543d19b183de88dd253eba639b584db8f92"
 }

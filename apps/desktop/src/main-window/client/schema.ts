@@ -4,8 +4,17 @@ import type { components } from "@lifefs/api-client";
 
 type Schemas = components["schemas"];
 
-/** The server's `CallMedia` state, and `none` for a meeting with no recording. */
-export type MediaState = "none" | Exclude<Schemas["MediaStateView"], "untracked">;
+/**
+ * The server's `CallMedia` state, and `none` for a meeting with no recording. The screens have no
+ * view of the purge and erase steps yet: `wire.ts` shows a record marked for purge as `archived`
+ * and one being erased as `purged`.
+ */
+export type MediaState =
+  | "none"
+  | Exclude<
+      Schemas["MediaStateView"],
+      "untracked" | "purge_due" | "purge_kept" | "erase_due" | "erased"
+    >;
 
 export interface MeetingSummary {
   readonly id: string;
@@ -100,7 +109,10 @@ export interface MediaManifest {
 }
 
 /** Whether the call's files are on this Mac. It is the fact the player shows. */
-export type LocalFiles = Schemas["LocalFilesView"];
+export type LocalFiles = Exclude<
+  Schemas["LocalFilesView"],
+  { local_files: "erase_due" | "erased" }
+>;
 
 export interface CallMedia {
   readonly state: Exclude<MediaState, "none">;

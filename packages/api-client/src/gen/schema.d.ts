@@ -120,7 +120,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The call's media record and manifest. */
+        /** The call's media record, manifest and history. */
         get: operations["call_media"];
         put?: never;
         post?: never;
@@ -423,11 +423,11 @@ export interface paths {
         put?: never;
         /**
          * Marks every `archived` record whose capture ended, and whose last restore happened,
-         *     `retention_days` ago or longer as due for purge, then lists the records marked due whose
-         *     delete the desktop has not reported, oldest first. Each is in state `purged` with a verified
-         *     Drive copy. Marks nothing and lists nothing while `media.purge_enabled` is off, also for a
-         *     record marked before the switch went off: off means no file is deleted. A repeat with the
-         *     same days marks nothing new. It is a POST because the mark moves records.
+         *     `retention_days` ago or longer as due for purge, then lists the records due whose delete the
+         *     desktop has not reported, and the copies the desktop must erase. Marks nothing and lists no
+         *     record while `media.purge_enabled` is off, also for a record marked before the switch went
+         *     off: off means no file is deleted for the retention. A repeat with the same days marks nothing
+         *     new. It is a POST because the mark moves records.
          */
         post: operations["media_purge_due"];
         delete?: never;
@@ -1125,6 +1125,21 @@ export interface components {
             source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy" | "call-audio";
             status: components["schemas"]["ConnectionStatus"];
         };
+        /** @description A call's media record with every move it made, oldest first. */
+        CallMediaDetailView: components["schemas"]["CallMediaView"] & {
+            transitions: components["schemas"]["CallMediaTransitionView"][];
+        };
+        /** @description One move of a media record. */
+        CallMediaTransitionView: {
+            /** Format: date-time */
+            at: string;
+            /** @enum {string} */
+            event: "finalize_started" | "finalize_succeeded" | "finalize_failed" | "archive_verified" | "restored" | "purge_due" | "purge_kept" | "local_files_deleted" | "erase_requested" | "erased" | "archive_id_repaired";
+            /** @enum {string} */
+            from: "stems" | "finalizing" | "finalized" | "archived" | "purge_due" | "purge_kept" | "purged" | "finalize_failed" | "erase_due" | "erased";
+            /** @enum {string} */
+            to: "stems" | "finalizing" | "finalized" | "archived" | "purge_due" | "purge_kept" | "purged" | "finalize_failed" | "erase_due" | "erased";
+        };
         CallMediaView: components["schemas"]["LocalFilesView"] & {
             /** Format: date-time */
             archived_at?: string | null;
@@ -1154,8 +1169,14 @@ export interface components {
              * @description The end of the capture's last sample: the `at` of the call's media lines.
              */
             media_at: string;
+            /**
+             * Format: date-time
+             * @description When the desktop last put the files back from Drive, by the Mac's clock. The retention
+             *     counts from the later of this and `media_at`. Absent when no restore ran.
+             */
+            restored_at?: string | null;
             /** @enum {string} */
-            state: "stems" | "finalizing" | "finalized" | "archived" | "purged" | "finalize_failed";
+            state: "stems" | "finalizing" | "finalized" | "archived" | "purge_due" | "purge_kept" | "purged" | "finalize_failed" | "erase_due" | "erased";
         };
         /** @description Where a call is: core's `Call`, tagged by `state`. */
         CallStatus: {
@@ -1431,6 +1452,24 @@ export interface components {
             /** @description Lowercase hex. */
             sha256: string;
         };
+        /** @description One copy the desktop must erase (decision 87). */
+        EraseOrder: {
+            /** @description Absent for a record whose finalize line did not carry the folder name. */
+            call_folder?: string | null;
+            call_key: string;
+            /** @description Absent when the call was never archived. */
+            drive_folder_id?: string | null;
+            /** @enum {string} */
+            kind: "meeting_media";
+            /** Format: date-time */
+            media_at: string;
+        } | {
+            call_key: string;
+            external_id: string;
+            /** @enum {string} */
+            kind: "voice";
+            speakers: number[];
+        };
         /**
          * @description Failure kinds. Clients decide wording and retry behaviour from these.
          * @enum {string}
@@ -1553,12 +1592,22 @@ export interface components {
             deleted_at: string;
             /** @enum {string} */
             local_files: "deleted";
+        } | {
+            /** @enum {string} */
+            local_files: "erase_due";
+            /** Format: date-time */
+            requested_at: string;
+        } | {
+            /** Format: date-time */
+            erased_at: string;
+            /** @enum {string} */
+            local_files: "erased";
         };
         /**
          * @description Where the call's media files are. `untracked`: the meeting has no media row.
          * @enum {string}
          */
-        MediaStateView: "untracked" | "stems" | "finalizing" | "finalized" | "archived" | "purged" | "finalize_failed";
+        MediaStateView: "untracked" | "stems" | "finalizing" | "finalized" | "archived" | "purge_due" | "purge_kept" | "purged" | "finalize_failed" | "erase_due" | "erased";
         MeetingDetailView: {
             attendees: string[];
             /** @description The name of the call's folder on the Mac. Absent until the finalize job reports it. */
@@ -1719,6 +1768,19 @@ export interface components {
          * @enum {string}
          */
         PullFaultView: "network" | "rate_limited" | "service" | "unreadable";
+        /** @description `POST /media/purge-due` reply. */
+        PurgeDueReply: {
+            /**
+             * @description The copies the desktop must erase: purged meetings' media first, then voice vectors.
+             *     Sent whatever `media.purge_enabled` says: it is the owner's delete, not the retention.
+             */
+            erase: components["schemas"]["EraseOrder"][];
+            /**
+             * @description The records the desktop may delete local files for, oldest first: state `purge_due` or
+             *     `purge_kept`, each with a verified Drive copy. Empty while `media.purge_enabled` is off.
+             */
+            records: components["schemas"]["CallMediaView"][];
+        };
         /** @description `POST /media/purge-due` body: the desktop's retention setting. */
         PurgeDueRequest: {
             /**
@@ -1732,7 +1794,7 @@ export interface components {
             /** Format: date-time */
             kept_at: string;
             /** @enum {string} */
-            reason: "too_recent" | "no_archive_folder" | "duplicate_path" | "no_media" | "no_matching_folder" | "archive_not_verified" | "job_open" | "delete_failed";
+            reason: "too_recent" | "no_archive_folder" | "duplicate_path" | "no_media" | "no_matching_folder" | "archive_not_verified" | "job_open" | "delete_failed" | "archive_off" | "drive_needs_consent" | "other_drive_folder" | "local_fault";
         };
         RecentCallView: {
             call: components["schemas"]["CallView"];
@@ -2426,7 +2488,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CallMediaView"];
+                    "application/json": components["schemas"]["CallMediaDetailView"];
                 };
             };
             /** @description No token, or an unknown one */
@@ -3524,13 +3586,13 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Records the desktop may delete files for */
+            /** @description Records the desktop may delete files for, and copies it must erase */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CallMediaView"][];
+                    "application/json": components["schemas"]["PurgeDueReply"];
                 };
             };
             /** @description No token, or an unknown one */

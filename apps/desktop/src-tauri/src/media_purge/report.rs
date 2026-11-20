@@ -1,5 +1,5 @@
-//! The outbox lines a purge pass writes: `media_purged` for a deleted record and
-//! `media_purge_kept` for one it keeps, with the reason.
+//! The outbox lines a purge pass writes: `media_purged` for a deleted record,
+//! `media_purge_kept` for one it keeps, with the reason, and `media_erased` for an erase.
 
 use jiff::Timestamp;
 use lifefs_core::{CallAudioLine, PurgeKept, SourceKind};
@@ -8,11 +8,12 @@ use lifefs_outbox::{Outbox, PendingUpload};
 use super::plan::PurgeDueRecord;
 
 /// Queues the `media_purged` line, with the record's capture end time so the server joins it
-/// to the same call.
+/// to the same call, and the delete's time, which the server orders against a restore.
 pub(super) fn report_purged(outbox: &Outbox, record: &PurgeDueRecord) -> bool {
     let line = CallAudioLine::MediaPurged {
         call_key: record.call_key.clone(),
         at: record.media_at,
+        reported_at: Some(Timestamp::now()),
     };
     enqueue_line(outbox, &line)
 }
@@ -38,11 +39,11 @@ pub(super) fn report_kept(outbox: &Outbox, record: &PurgeDueRecord, reason: Opti
     }
 }
 
-fn enqueue_line(outbox: &Outbox, line: &CallAudioLine) -> bool {
+pub(super) fn enqueue_line(outbox: &Outbox, line: &CallAudioLine) -> bool {
     let Ok(body) = serde_json::to_string(line) else {
         crate::log::error(
             "media_purge.line_not_serialized",
-            "a media purge line did not serialize",
+            "a media purge or erase line did not serialize",
         );
         return false;
     };

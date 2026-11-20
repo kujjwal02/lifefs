@@ -45,8 +45,7 @@ pub struct DesktopSettings {
     /// The language of this Mac's calls. The job host reads it when a call's job starts.
     pub call_language: CallLanguage,
     /// How long a call's media stays on this Mac (decision 84). The server marks records due
-    /// for purge with the number in the body of `POST /media/purge-due`. The desktop does not
-    /// send it yet.
+    /// for purge with the number the desktop's purge pass sends in each `POST /media/purge-due`.
     pub media_retention_days: MediaRetention,
 }
 

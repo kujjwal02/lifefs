@@ -107,14 +107,16 @@ async fn erase_drive_folder(
     call_folder: &CallFolderName,
     drive: &DriveClient,
 ) -> Result<Erased, ArchiveError> {
+    // With no root folder, nothing proves that the id is a call folder of this archive. The root
+    // is looked up first: a grant that cannot see the root, such as one of another OAuth client,
+    // also gets 404 for the call folder, and that must not read as an erased copy.
+    let Some(root) = drive.archive_root().await? else {
+        return Err(ArchiveError::NotACallFolder);
+    };
     let stored = match drive.file(drive_folder_id).await {
         Ok(stored) => stored,
         Err(DriveError::NotFound { .. }) => return Ok(Erased::AlreadyGone),
         Err(error) => return Err(error.into()),
-    };
-    // With no root folder, nothing proves that the id is a call folder of this archive.
-    let Some(root) = drive.archive_root().await? else {
-        return Err(ArchiveError::NotACallFolder);
     };
     // A wrong id must never reach the root folder, anything outside it, or another call's folder.
     let is_this_call_folder = stored.is_folder
