@@ -190,9 +190,6 @@ fn heard(current: &Call, signal: CallSignal, at: Timestamp) -> Result<Call, Call
     }
 }
 
-/// Ends an open call, or settles an ended one. Sources and the server do not share an order:
-/// the server's idle guess, the worker's `page_unload` and the tab's `left` reach the store in any
-/// order, so a drop is provisional and the most precise reason wins, at its own capture time.
 /// The call once the next meeting's lines left it. A time only moves back, never forward. A
 /// deliberate or source end keeps its time: a session said it.
 fn next_meeting_split(current: &Call, last_line_at: Timestamp) -> Call {
@@ -217,6 +214,9 @@ fn next_meeting_split(current: &Call, last_line_at: Timestamp) -> Call {
     }
 }
 
+/// Ends an open call, or settles an ended one. Sources and the server do not share an order:
+/// the server's idle guess, the worker's `page_unload` and the tab's `left` reach the store in any
+/// order, so a drop is provisional and the most precise reason wins, at its own capture time.
 fn end(
     current: &Call,
     reason: CallEndReason,

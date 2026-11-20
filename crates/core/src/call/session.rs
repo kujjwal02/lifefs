@@ -5,7 +5,7 @@
 //! kept in `call_lines`, or by a call rejoin, kept in `call_transitions`. Replaying those
 //! rebuilds it.
 
-use jiff::Timestamp;
+use jiff::{SignedDuration, Timestamp};
 
 use super::{CallEndReason, CallLine, EndKind};
 
@@ -101,12 +101,25 @@ pub struct SessionSpan {
 }
 
 impl SessionSpan {
-    /// Whether the session was still in the meeting after `at`. An end counts no later than the
-    /// session's newest line, so a tab's own trailing `page_unload` does not keep it there.
-    fn outlived(self, at: Timestamp) -> bool {
+    /// Whether the session may have been in the meeting after `at`. An end counts no later than
+    /// the session's newest line, so a tab's own trailing `page_unload` does not keep it there.
+    /// An attached session heard within `live_window` before `at` may still be there, as the
+    /// hold rule reads it: its next heartbeat has not arrived yet.
+    fn outlived(self, at: Timestamp, live_window: SignedDuration) -> bool {
         match self.session {
-            CallSession::Attached => self.last_line_at > at,
+            CallSession::Attached => self.last_line_at > at - live_window,
             CallSession::Ended { at: ended_at, .. } => ended_at.min(self.last_line_at) > at,
+        }
+    }
+
+    /// The session's own deliberate end, when it was in the meeting by then.
+    fn deliberate_end(self) -> Option<Timestamp> {
+        match self.session {
+            CallSession::Ended { reason, at } => match reason.end_kind() {
+                EndKind::Deliberate if self.first_line_at <= at => Some(at),
+                EndKind::Deliberate | EndKind::Drop => None,
+            },
+            CallSession::Attached => None,
         }
     }
 }
@@ -115,20 +128,15 @@ impl SessionSpan {
 /// deliberate session end that no session from before it outlived, with a session that started
 /// after it. That end ended its meeting; the sessions that started after it are the next
 /// meeting, which joined only because the end arrived late. None when the call holds one
-/// meeting.
+/// meeting. `live_window` is [`CallLimits::sibling_live_window`](super::CallLimits).
 ///
-/// The arrival order of ends does not change the answer: it reads every session at once.
+/// It reads the sessions as stored now, and a split is not undone: a sibling silent for longer
+/// than `live_window` whose backlog arrives after the split does not bring the next meeting back.
 #[must_use]
-pub fn meeting_boundary(spans: &[SessionSpan]) -> Option<Timestamp> {
+pub fn meeting_boundary(spans: &[SessionSpan], live_window: SignedDuration) -> Option<Timestamp> {
     let mut deliberate_ends: Vec<Timestamp> = spans
         .iter()
-        .filter_map(|span| match span.session {
-            CallSession::Ended { reason, at } => match reason.end_kind() {
-                EndKind::Deliberate => Some(at),
-                EndKind::Drop => None,
-            },
-            CallSession::Attached => None,
-        })
+        .filter_map(|span| span.deliberate_end())
         .collect();
     deliberate_ends.sort_unstable();
     deliberate_ends.into_iter().find(|&end| {
@@ -136,7 +144,7 @@ pub fn meeting_boundary(spans: &[SessionSpan]) -> Option<Timestamp> {
         let was_left = spans
             .iter()
             .filter(|span| span.first_line_at <= end)
-            .all(|span| !span.outlived(end));
+            .all(|span| !span.outlived(end, live_window));
         has_next_meeting && was_left
     })
 }

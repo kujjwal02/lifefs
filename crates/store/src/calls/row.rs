@@ -1,6 +1,6 @@
 //! A `calls` row to and from core's `Call`, and the one write path: `core::call::step`, then the
-//! row update, a `call_transitions` row when the state name changed, and the first job when the
-//! call ended. All in the caller's transaction, under the call book lock.
+//! row update, a `call_transitions` row when the state name changed, an end settled or a split
+//! happened, and the first job when the call ended. All in the caller's transaction, under the call book lock.
 
 use jiff::Timestamp;
 use lifefs_core::{

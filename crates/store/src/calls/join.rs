@@ -3,9 +3,12 @@
 //! - An `Opened` line joins the newest call with its meeting key while that call is open and
 //!   heard within the idle limit of the start, such as a second tab on a meeting, paused or not.
 //!   The newest call first splits off a next meeting, which then is the newest. A call silent
-//!   for longer ends `idle` at its last line first, and settles as the sweep's idle end does. Otherwise it rejoins a call
-//!   that ended in a drop, within the rejoin window, and opens a new call when `step` refuses
-//!   the rejoin.
+//!   for longer ends `idle` at its last line first, and settles as the sweep's idle end does.
+//!   Otherwise it rejoins a call that ended in a drop, within the rejoin window, and opens a new
+//!   call when `step` refuses the rejoin.
+//! - Known limit: a late `Opened` of the earlier meeting, uploaded after a split, joins the next
+//!   meeting's call, and a start said before a deliberate end but uploaded after it opens a new
+//!   call.
 //! - A session whose first stored line is not `Opened` opens a call keyed by the session itself,
 //!   since the line carries no meeting key. It stays that titleless call: the outbox uploads a
 //!   session's lines in order, so this happens only when the `Opened` line never reached the

@@ -149,10 +149,18 @@ impl Store {
             .await?
             .ok_or(Error::CallNotFound(id))?;
         let at = clock::now(&mut transaction).await?;
+        let current = split::split_next_meeting(
+            &mut transaction,
+            &row,
+            row.call()?,
+            version,
+            self.call_limits,
+        )
+        .await?;
         row::apply(
             &mut transaction,
             &row,
-            &row.call()?,
+            &current,
             &CallEvent::UserStopped { at },
             None,
             version,

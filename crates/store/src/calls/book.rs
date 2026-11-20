@@ -22,10 +22,10 @@
 //! - Every session end is stored with its capture time. A session's end ends its call only when
 //!   no other session holds it at that time (`sessions::has_other_live_session`), and then with
 //!   the newest stored session end: two tabs on one meeting share a call, and a tab that died
-//!   unseen does not turn the last tab's `left` into a drop. Before a deliberate end, sessions
-//!   that started after it move to a new call: an outage held the end back while the next meeting
-//!   with the same key began. An idle end settles to the newest stored session end when no
-//!   session without an end spoke after it.
+//!   unseen does not turn the last tab's `left` into a drop. Every end path first splits off the
+//!   next meeting with the same key (`split.rs`), which joined while an outage held an end back.
+//!   An idle end settles to the newest stored session end when no session without an end spoke
+//!   after it.
 
 use jiff::Timestamp;
 use lifefs_core::{

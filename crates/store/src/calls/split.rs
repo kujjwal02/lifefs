@@ -4,7 +4,7 @@
 //! call of their own, so each meeting's input holds only its own lines.
 //!
 //! Every path that ends a call runs this first: a session's end line, open or late, the idle
-//! sweep and a start after silence.
+//! sweep, the tray's Stop and a start.
 
 use std::str::FromStr;
 
@@ -20,11 +20,8 @@ use super::{end, sessions};
 use crate::{Error, Result};
 
 /// Splits the next meeting off `call_row`, whose state is `current`, and returns its state after.
-///
-/// The new call starts `Detected` at the next meeting's first line and is heard at its newest
-/// line. When every moved session has ended with an end a session says, the new call ends with
-/// the newest one, which queues its first job. The old call takes `NextMeetingSplit` at its own
-/// newest line; when it had ended, its input is submitted again without the moved lines.
+/// Back-to-back meetings with one key split one at a time, so the new call is split again until
+/// it holds one meeting.
 pub(super) async fn split_next_meeting(
     connection: &mut PgConnection,
     call_row: &CallRow,
@@ -32,49 +29,57 @@ pub(super) async fn split_next_meeting(
     version: &PipelineVersion,
     limits: CallLimits,
 ) -> Result<Call> {
+    let Some(split) = split_once(connection, call_row, &current, version, limits).await? else {
+        return Ok(current);
+    };
+    let mut later = split.next;
+    while let Some(again) = split_once(connection, &later.0, &later.1, version, limits).await? {
+        later = again.next;
+    }
+    Ok(split.old)
+}
+
+/// One split: the old call's state after it, and the next meeting's call with its state.
+struct Split {
+    old: Call,
+    next: (CallRow, Call),
+}
+
+/// The new call starts `Detected` at the next meeting's first line and is heard at its newest
+/// line. When every moved session has ended with an end a session says, the new call ends with
+/// the newest one, which queues its first job. The old call takes `NextMeetingSplit` at its own
+/// newest line; when it had ended, its input is submitted again without the moved lines.
+async fn split_once(
+    connection: &mut PgConnection,
+    call_row: &CallRow,
+    current: &Call,
+    version: &PipelineVersion,
+    limits: CallLimits,
+) -> Result<Option<Split>> {
     let call = call_row.call_id();
     let spans = sessions::spans(connection, call).await?;
     let all: Vec<SessionSpan> = spans.iter().map(|(_, span)| *span).collect();
-    let Some(boundary) = meeting_boundary(&all) else {
-        return Ok(current);
+    let Some(boundary) = meeting_boundary(&all, limits.sibling_live_window()) else {
+        return Ok(None);
     };
     let next_meeting: Vec<&(String, SessionSpan)> = spans
         .iter()
         .filter(|(_, span)| span.first_line_at > boundary)
         .collect();
-    let (Some(first_at), Some(last_at)) = (
-        next_meeting
-            .iter()
-            .map(|(_, span)| span.first_line_at)
-            .min(),
-        next_meeting.iter().map(|(_, span)| span.last_line_at).max(),
-    ) else {
-        return Ok(current);
-    };
-    open_next_call(
-        connection,
-        call_row,
-        &next_meeting,
-        (first_at, last_at),
-        version,
-        limits,
-    )
-    .await?;
+    let next = open_next_call(connection, call_row, &next_meeting, version, limits).await?;
+    // The boundary is a session's own end after its first line, so that session's lines stay.
     let last_line_at = sessions::last_line_at(connection, call)
         .await?
         .ok_or(Error::Corrupt {
             field: "call_lines.call_id",
         })?;
     let split = CallEvent::NextMeetingSplit { last_line_at };
-    let after = row::apply(
-        connection, call_row, &current, &split, None, version, limits,
-    )
-    .await??;
-    match after {
+    let old = row::apply(connection, call_row, current, &split, None, version, limits).await??;
+    match old {
         Call::Ended { .. } => end::queue_first_job(connection, call_row, version).await?,
         Call::Detected { .. } | Call::Recording { .. } | Call::Paused { .. } => {}
     }
-    Ok(after)
+    Ok(Some(Split { old, next }))
 }
 
 /// The next meeting's own call: `Detected` at its first line, heard at its newest, and ended
@@ -83,10 +88,21 @@ async fn open_next_call(
     connection: &mut PgConnection,
     call_row: &CallRow,
     next_meeting: &[&(String, SessionSpan)],
-    (first_at, last_at): (Timestamp, Timestamp),
     version: &PipelineVersion,
     limits: CallLimits,
-) -> Result<()> {
+) -> Result<(CallRow, Call)> {
+    // `meeting_boundary` returns an end with a session after it, so both are present.
+    let (Some(first_at), Some(last_at)) = (
+        next_meeting
+            .iter()
+            .map(|(_, span)| span.first_line_at)
+            .min(),
+        next_meeting.iter().map(|(_, span)| span.last_line_at).max(),
+    ) else {
+        return Err(Error::Corrupt {
+            field: "call_sessions.call_id",
+        });
+    };
     let source = SourceKind::from_str(&call_row.source_kind)?;
     let next = row::insert(
         connection,
@@ -122,7 +138,7 @@ async fn open_next_call(
         next_state =
             row::apply(connection, &next, &next_state, event, None, version, limits).await??;
     }
-    Ok(())
+    Ok((next, next_state))
 }
 
 /// Each session's end, when every session has ended. One attached session keeps the meeting
