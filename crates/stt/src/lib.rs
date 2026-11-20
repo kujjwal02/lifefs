@@ -8,76 +8,29 @@
 mod deepgram;
 pub mod ogg_opus;
 mod reply_cache;
+mod silence_cut;
 
+pub use lifefs_core::SttProvider;
 use serde::{Deserialize, Serialize};
 
-pub use crate::deepgram::{DeepgramProxy, DeviceToken};
+pub use crate::deepgram::{DEEPGRAM_DEFAULT_LANGUAGE, DEEPGRAM_DEFAULT_MODEL, DeepgramProxy};
 pub use crate::ogg_opus::EncodedAudio;
 pub use crate::reply_cache::{ReplyCacheKey, samples_sha256};
+pub use crate::silence_cut::SilenceCut;
 
-/// The speech-to-text engines a reply can come from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum ProviderKind {
-    /// Deepgram's prerecorded API, through the lifefs server's proxy route.
-    Deepgram,
-    /// The Parakeet model on this Mac, in `lifefs-stt-local`.
-    Parakeet,
-}
-
-impl ProviderKind {
-    #[must_use]
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Deepgram => "deepgram",
-            Self::Parakeet => "parakeet",
-        }
-    }
-
-    /// The model used when the settings name none.
-    #[must_use]
-    pub fn default_model(self) -> &'static str {
-        match self {
-            Self::Deepgram => "nova-3",
-            // The model catalogue pins the Parakeet build; this names it in labels only.
-            Self::Parakeet => "parakeet",
-        }
-    }
-
-    /// The language used when the settings name none. `multi` covers Hindi-English
-    /// code-switching.
-    #[must_use]
-    pub fn default_language(self) -> &'static str {
-        match self {
-            // Parakeet takes no language option; this names it in labels only.
-            Self::Deepgram | Self::Parakeet => "multi",
-        }
-    }
-
-    /// Reads the utterances from a reply this provider sent, now or in an earlier run. Needs no
-    /// token, so a saved reply reads after the settings change.
-    ///
-    /// # Errors
-    ///
-    /// Returns `SttError::UnreadableReply` when the reply lacks what the provider always sends.
-    pub fn utterances(self, reply: &serde_json::Value) -> Result<Vec<Utterance>, SttError> {
-        match self {
-            Self::Deepgram => deepgram::read_utterances(reply),
-            Self::Parakeet => LocalReply::read(reply).map(|reply| reply.utterances),
-        }
-    }
-
-    /// Each word of a language-check reply with its language tag, such as `en` or `hi`.
-    ///
-    /// # Errors
-    ///
-    /// Returns `SttError::UnreadableReply` when the reply lacks what the provider always sends.
-    pub fn word_languages(self, reply: &serde_json::Value) -> Result<Vec<TaggedWord>, SttError> {
-        match self {
-            Self::Deepgram => deepgram::read_word_languages(reply),
-            // Parakeet tags no word with a language.
-            Self::Parakeet => Ok(Vec::new()),
-        }
+/// Reads the utterances from a reply `provider` sent, now or in an earlier run. Needs no token,
+/// so a saved reply reads after the settings change.
+///
+/// # Errors
+///
+/// Returns `SttError::UnreadableReply` when the reply lacks what the provider always sends.
+pub fn read_utterances(
+    provider: SttProvider,
+    reply: &serde_json::Value,
+) -> Result<Vec<Utterance>, SttError> {
+    match provider {
+        SttProvider::Deepgram => deepgram::read_utterances(reply),
+        SttProvider::Parakeet => LocalReply::read(reply).map(|reply| reply.utterances),
     }
 }
 
@@ -96,18 +49,31 @@ pub(crate) fn json_error_place(error: &serde_json::Error) -> String {
 /// like a remote provider's.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LocalReply {
-    /// Milliseconds of the audio the voice activity detector marked as speech, with its padding.
-    /// 0 means it found none, whatever the loudness.
-    pub speech_ms: u64,
+    /// The stretches the voice activity detector marked as speech, with its padding, in order.
+    /// Empty means it found none, whatever the loudness.
+    pub speech_spans: Vec<SpeechSpan>,
     pub utterances: Vec<Utterance>,
 }
 
+/// One stretch of speech the voice activity detector found, in milliseconds from the first
+/// sample of the audio it read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SpeechSpan {
+    pub start_ms: u64,
+    pub end_ms: u64,
+}
+
 impl LocalReply {
-    /// The reply as `SpeechToText::transcribe` returns it; `ProviderKind::Parakeet.utterances`
-    /// reads it back.
+    /// The reply as `SpeechToText::transcribe` returns it; `read_utterances` reads it back.
     #[must_use]
     pub fn into_json(self) -> serde_json::Value {
-        serde_json::json!({ "speech_ms": self.speech_ms, "utterances": self.utterances })
+        serde_json::json!({ "speech_spans": self.speech_spans, "utterances": self.utterances })
+    }
+
+    /// Whether the voice activity detector found any speech.
+    #[must_use]
+    pub fn has_speech(&self) -> bool {
+        !self.speech_spans.is_empty()
     }
 
     /// Reads a reply `into_json` made, now or in an earlier run.
@@ -117,19 +83,10 @@ impl LocalReply {
     /// Returns `SttError::UnreadableReply` when the reply lacks a field.
     pub fn read(reply: &serde_json::Value) -> Result<Self, SttError> {
         Self::deserialize(reply).map_err(|error| SttError::UnreadableReply {
-            provider: ProviderKind::Parakeet.as_str().to_owned(),
+            provider: SttProvider::Parakeet.to_string(),
             detail: json_error_place(&error),
         })
     }
-}
-
-/// Who speaks on a stem, which decides whether the provider separates speakers.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum StemVoices {
-    /// The mic stem: the local user alone.
-    OnePerson,
-    /// The remote stem: everyone else on the call.
-    Several,
 }
 
 /// One stretch of speech, with seconds from the start of the audio sent.
@@ -153,36 +110,45 @@ pub struct Word {
     pub text: String,
 }
 
-/// A word of a language-check reply, with seconds from the start of the audio sent.
-#[derive(Debug, Clone)]
-pub struct TaggedWord {
-    pub start_s: f64,
-    /// As the provider tags it, such as `en`, `hi` or `te`.
-    pub language: String,
-}
-
 /// Whether a failed request can work later, and what the caller does about it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FailureClass {
     /// A dropped or slow network, a rate limit or a provider outage. Try again later.
     Passing,
-    /// The server or the provider refused the token, the key, the account or the request.
-    /// Retries fail the same way until the settings or the account change.
+    /// The lifefs server's budget for this device is spent. The same request works after
+    /// `retry_after_s`, and the wait is no fault of the request.
+    WaitFor { retry_after_s: u64 },
+    /// Only the owner clears it, with `fix`. The same request works once the owner does,
+    /// however long that takes.
+    AwaitingOwner(OwnerFix),
+    /// The provider refused the account or the request. Retries fail the same way.
     Refused,
     /// The audio could not be read or encoded, or the reply could not be read.
     Local,
 }
 
+/// What the owner does to clear a failure no retry clears.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OwnerFix {
+    /// The device token is missing, exposed, unreadable or refused: pair the device again.
+    PairDevice,
+    /// The server holds no Deepgram key, or Deepgram refused it: set a key on the server.
+    SetServerKey,
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum SttError {
-    #[error(
-        "{provider} refused the credentials (HTTP {status}); check the device token and the server's Deepgram key"
-    )]
-    KeyRefused { provider: String, status: u16 },
-    #[error(
-        "the device token for {provider} holds characters an HTTP header cannot carry; pair the device again"
-    )]
-    KeyMalformed { provider: String },
+    #[error("{problem}")]
+    DeviceToken {
+        problem: lifefs_device_token::DeviceTokenProblem,
+    },
+    /// The lifefs server itself refused the device token: 401 unknown or revoked, 403 a token
+    /// whose scopes do not open the route.
+    #[error("the lifefs server refused the device token (HTTP {status}); pair the device again")]
+    DeviceTokenRefused { status: u16 },
+    /// The provider refused the key the server holds.
+    #[error("{provider} refused the server's key (HTTP {status}); set a new key on the server")]
+    ProviderKeyRefused { provider: String, status: u16 },
     #[error("{provider} refused the request: the account is out of credit (HTTP 402)")]
     OutOfCredit { provider: String },
     #[error("{provider} refused the request ({detail}); check the speech model and language")]
@@ -191,6 +157,11 @@ pub enum SttError {
     ProviderKeyNotSet { provider: String },
     #[error("{provider} refused the call: the rate limit is reached")]
     RateLimited { provider: String },
+    /// The lifefs server's own request rate or daily byte budget for this device is spent.
+    #[error(
+        "the lifefs server's speech budget for this device is spent; it opens in {retry_after_s} s"
+    )]
+    OverBudget { retry_after_s: u64 },
     #[error("{provider} had a server error ({detail})")]
     ServerError { provider: String, detail: String },
     #[error("{provider} gave no reply within {limit_s} s")]
@@ -212,26 +183,51 @@ impl SttError {
     #[must_use]
     pub fn class(&self) -> FailureClass {
         match self {
-            // The owner sets the key on the server; the same request then works.
-            Self::ProviderKeyNotSet { .. }
-            | Self::RateLimited { .. }
+            Self::RateLimited { .. }
             | Self::ServerError { .. }
             | Self::Timeout { .. }
             | Self::Network { .. } => FailureClass::Passing,
-            Self::KeyRefused { .. }
-            | Self::KeyMalformed { .. }
-            | Self::OutOfCredit { .. }
-            | Self::RequestRejected { .. } => FailureClass::Refused,
+            Self::OverBudget { retry_after_s } => FailureClass::WaitFor {
+                retry_after_s: *retry_after_s,
+            },
+            Self::DeviceToken { .. } | Self::DeviceTokenRefused { .. } => {
+                FailureClass::AwaitingOwner(OwnerFix::PairDevice)
+            }
+            Self::ProviderKeyRefused { .. } | Self::ProviderKeyNotSet { .. } => {
+                FailureClass::AwaitingOwner(OwnerFix::SetServerKey)
+            }
+            Self::OutOfCredit { .. } | Self::RequestRejected { .. } => FailureClass::Refused,
             Self::ReadStem { .. } | Self::Encode { .. } | Self::UnreadableReply { .. } => {
                 FailureClass::Local
             }
+        }
+    }
+
+    /// The error's variant name in snake case, for a log field. It holds no path or reply text.
+    #[must_use]
+    pub const fn kind(&self) -> &'static str {
+        match self {
+            Self::DeviceToken { .. } => "device_token",
+            Self::DeviceTokenRefused { .. } => "device_token_refused",
+            Self::ProviderKeyRefused { .. } => "provider_key_refused",
+            Self::OutOfCredit { .. } => "out_of_credit",
+            Self::RequestRejected { .. } => "request_rejected",
+            Self::ProviderKeyNotSet { .. } => "provider_key_not_set",
+            Self::RateLimited { .. } => "rate_limited",
+            Self::OverBudget { .. } => "over_budget",
+            Self::ServerError { .. } => "server_error",
+            Self::Timeout { .. } => "timeout",
+            Self::Network { .. } => "network",
+            Self::ReadStem { .. } => "read_stem",
+            Self::Encode { .. } => "encode",
+            Self::UnreadableReply { .. } => "unreadable_reply",
         }
     }
 }
 
 /// One speech-to-text service.
 pub trait SpeechToText {
-    fn kind(&self) -> ProviderKind;
+    fn kind(&self) -> SttProvider;
 
     /// `<provider>/<model>`, as the note and the logs name it.
     fn label(&self) -> String;
@@ -244,22 +240,8 @@ pub trait SpeechToText {
     fn encode(&self, samples: &[i16]) -> Result<EncodedAudio, SttError>;
 
     /// What a saved transcript reply must have been asked with to be reused: the provider,
-    /// model, language, options for `voices` and the audio encoding.
-    fn request_key(&self, voices: StemVoices) -> String;
-
-    /// How long a request with `audio_bytes` of audio may take, upload and reply included.
-    fn request_timeout(&self, audio_bytes: usize) -> std::time::Duration;
-
-    /// What a saved language-check reply must have been asked with to be reused.
-    fn language_check_key(&self, voices: StemVoices) -> String;
-
-    /// Whether the provider's host takes a connection, with no request sent and nothing billed.
-    /// A caller waiting for the network checks it before costly work for a request.
-    ///
-    /// # Errors
-    ///
-    /// Returns `SttError::Network` naming the provider when no connection opens.
-    fn check_reachable(&self) -> Result<(), SttError>;
+    /// model, language, options and the audio encoding.
+    fn request_key(&self) -> String;
 
     /// Sends one Ogg Opus file of speech and returns the reply as the provider sent it. One
     /// try: the caller decides on retries from `SttError::class`.
@@ -267,22 +249,5 @@ pub trait SpeechToText {
     /// # Errors
     ///
     /// Returns `SttError` naming the provider when no reply came.
-    fn transcribe(
-        &self,
-        audio: &EncodedAudio,
-        voices: StemVoices,
-    ) -> Result<serde_json::Value, SttError>;
-
-    /// Transcribes one Ogg Opus file of speech in the provider's multilingual mode, whatever the
-    /// settings' language, so each word comes back tagged with its language. The reply reads
-    /// with `ProviderKind::utterances` too.
-    ///
-    /// # Errors
-    ///
-    /// Returns `SttError` naming the provider when no reply came.
-    fn language_check(
-        &self,
-        audio: &EncodedAudio,
-        voices: StemVoices,
-    ) -> Result<serde_json::Value, SttError>;
+    fn transcribe(&self, audio: &EncodedAudio) -> Result<serde_json::Value, SttError>;
 }

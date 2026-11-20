@@ -1,157 +1,256 @@
-//! One call folder's job: every window of every stem through Parakeet, a window Parakeet leaves
-//! empty through Deepgram, each window one line in the outbox, then one closing line.
+//! The transcribe step: every window of every stem becomes one `TranscriptWindow` line in the
+//! outbox, then one `TranscriptsComplete` line closes the call's transcript.
 //!
-//! A killed run starts over from the first window. Saved replies answer the windows it already
-//! did, and the outbox keeps one row per line id, so no line is written twice.
+//! The call language picks the route (`SpeechRoute`), pinned at the first run. On the Mac,
+//! Parakeet hears each window and Deepgram hears a window Parakeet found speech in and put no
+//! words to, unless Deepgram does not take the language. For a language Parakeet does not
+//! cover, Deepgram hears every window with speech. Deepgram gets the window's
+//! speech only: silences over `MAX_KEPT_SILENCE_MS` are cut out, and a window with no speech
+//! gets an empty line and no request.
+//!
+//! A killed run starts over from the first window. Saved replies in `stt/` answer the windows it
+//! already did, and the outbox keeps one row per line id, so no line is written twice. Once the
+//! closing line is in the outbox, the step saves its record and deletes `stt/`.
 //!
 //! The retry rule. A run writes the line of every window it can answer. When a Deepgram request
 //! fails, the run asks Deepgram for no later window, still writes the lines Parakeet answers,
-//! and ends with that failure and no `TranscriptsComplete`: the closing line is written only
-//! when every window has a line. What happens next follows the failure:
-//! - network, timeout, 408, 429 and 5xx (503 and 504 included): the job waits 30 s, doubling to
-//!   600 s, and fails as `RetriesSpent` after 12 runs;
-//! - 409, the server holds no Deepgram key: the job waits 600 s per run, with no limit;
-//! - 401: the host reads the device token file again and runs the job once more; a second 401,
-//!   and 400, 402 and 403, fail the job as `Refused`.
-//!
-//! The user requeues a failed job with `DesktopJobQueue::requeue_failed`.
+//! and ends with that failure and no `TranscriptsComplete`. `failure_event` reads the failure's
+//! class: a passing one waits 30 s doubling to 600 s, up to 12 runs; a spent server budget waits
+//! for its `Retry-After` and spends no attempt; one only the owner clears (no device token, a
+//! refused token, no Deepgram key at the server, a key Deepgram refused) waits for the owner and
+//! spends no attempt; a refusal fails the job as `Refused`.
 
 use std::path::Path;
 
 use jiff::Timestamp;
 use lifefs_core::{CallAudioLine, SourceKind, SttProvider, TimedWord};
 use lifefs_outbox::{Outbox, PendingUpload};
-use lifefs_stt::{DeepgramProxy, LocalReply, ReplyCacheKey, SpeechToText, StemVoices, Utterance};
+use lifefs_stt::{
+    DeepgramProxy, LocalReply, ReplyCacheKey, SilenceCut, SpeechSpan, SpeechToText, SttError,
+    Utterance, read_utterances,
+};
 use lifefs_stt_local::Parakeet;
+use serde::{Deserialize, Serialize};
 
+use crate::call_job::JobProgress;
 use crate::error::DesktopJobError;
+use crate::job::JobStep;
+use crate::language::{CallSpeech, SpeechRoute, pinned_speech};
 use crate::queue::ClaimedJob;
 use crate::replies::{save_reply, saved_reply};
-use crate::stems::{StemWindow, call_windows};
+use crate::stems::{CaptureSpan, StemWindow, call_windows};
+use crate::step_record::{
+    TRANSCRIPT_RECORD_FILE_NAME, delete_saved_replies, save_record, saved_record,
+};
 
-/// Runs the speech-to-text step to its end and returns how many window lines the call has.
+/// What a finished transcribe step wrote. No words: the lines are in the outbox.
+#[derive(Serialize, Deserialize)]
+struct TranscriptRecord {
+    windows: u32,
+}
+
+/// What the host gives the transcribe step: its two engines and the settings that name the call
+/// language.
+pub(crate) struct CallEngines<'host> {
+    pub parakeet: &'host Parakeet,
+    /// The host's proxy client. Each call asks a copy set to its own language.
+    pub deepgram: &'host DeepgramProxy,
+    pub desktop_settings: Option<&'host Path>,
+}
+
+/// Runs the transcribe step to its end and returns how many window lines the call has. A folder
+/// that holds the step's record is not transcribed again.
 ///
 /// # Errors
 ///
 /// Returns the first local error at once, or the first Deepgram failure after every other
 /// window has its line. `Speech` carries the provider's failure, which decides whether the job
-/// is tried again.
-pub fn run_call_media(
+/// is tried again. `LanguageNeedsLocalModel` when the loaded model cannot hear the language.
+pub(crate) fn transcribe_call(
     job: &ClaimedJob,
-    parakeet: &Parakeet,
-    deepgram: &DeepgramProxy,
+    engines: &CallEngines<'_>,
     outbox: &Outbox,
-) -> Result<usize, DesktopJobError> {
+    capture: &CaptureSpan,
+    progress: &JobProgress<'_>,
+) -> Result<u32, DesktopJobError> {
+    if let Some(record) =
+        saved_record::<TranscriptRecord>(&job.folder, TRANSCRIPT_RECORD_FILE_NAME)?
+    {
+        return Ok(record.windows);
+    }
     let windows = call_windows(&job.folder)?;
-    let mut fallback = Fallback::Open;
-    for window in &windows {
-        let (line, fallback_after) = window_line(job, parakeet, deepgram, window, fallback)?;
-        fallback = fallback_after;
-        match line {
-            WindowLine::Heard(line) => enqueue_line(outbox, &line, window.window_started_at)?,
-            WindowLine::AwaitsFallback => {}
+    let window_count = u32::try_from(windows.len()).unwrap_or(u32::MAX);
+    if windows.is_empty() {
+        // A video-only call needs no language or route.
+        return close_transcript(job, outbox, capture, window_count);
+    }
+    let speech = pinned_speech(&job.folder, engines.desktop_settings, engines.parakeet)?;
+    log_route(job.job_id, speech);
+    let mut run = WindowRun {
+        job,
+        parakeet: engines.parakeet,
+        deepgram: match speech.language.deepgram_code() {
+            Some(code) => engines.deepgram.in_language(code),
+            // The `OnMacOnly` route, which never asks Deepgram.
+            None => engines.deepgram.clone(),
+        },
+        route: speech.route,
+        fallback: Fallback::Open,
+    };
+    for (index, window) in (0..).zip(&windows) {
+        progress.started(JobStep::Transcribe {
+            window: index,
+            windows: window_count,
+        })?;
+        match run.heard(window)? {
+            Heard::Words { provider, words } => {
+                let line = CallAudioLine::TranscriptWindow {
+                    call_key: job.call_key.clone(),
+                    stem: line_stem(window.stem),
+                    window: window.window,
+                    window_started_at: window.window_started_at,
+                    provider,
+                    words,
+                };
+                enqueue_line(outbox, &line, window.window_started_at)?;
+            }
+            Heard::AwaitsDeepgram => {}
         }
     }
-    match fallback {
+    match run.fallback {
         Fallback::Open => {}
         Fallback::Failed(error) => return Err(DesktopJobError::Speech(error)),
     }
+    close_transcript(job, outbox, capture, window_count)
+}
+
+/// Writes the closing line, saves the step's record and deletes the saved replies.
+fn close_transcript(
+    job: &ClaimedJob,
+    outbox: &Outbox,
+    capture: &CaptureSpan,
+    window_count: u32,
+) -> Result<u32, DesktopJobError> {
     // The line's id holds `at`, so a resumed run must compute the same time: the wall time of
-    // the capture's last sample, never the time of the run.
-    let capture_ended_at = windows
-        .iter()
-        .map(StemWindow::ended_at)
-        .max()
-        .ok_or_else(|| DesktopJobError::NoAudio {
-            folder: job.folder.clone(),
-        })?;
+    // the capture's end, never the time of the run. A video-only call closes an empty
+    // transcript, so the server does not wait for one.
     let complete = CallAudioLine::TranscriptsComplete {
         call_key: job.call_key.clone(),
-        at: capture_ended_at,
+        at: capture.ended_at,
     };
-    enqueue_line(outbox, &complete, capture_ended_at)?;
-    Ok(windows.len())
+    enqueue_line(outbox, &complete, capture.ended_at)?;
+    let record = TranscriptRecord {
+        windows: window_count,
+    };
+    save_record(&job.folder, TRANSCRIPT_RECORD_FILE_NAME, &record)?;
+    delete_saved_replies(&job.folder)?;
+    Ok(window_count)
 }
 
 /// Whether this run still asks Deepgram. One failure ends it for the run: the next request
 /// would meet the same server.
 enum Fallback {
     Open,
-    Failed(lifefs_stt::SttError),
+    Failed(SttError),
 }
 
-enum WindowLine {
-    Heard(CallAudioLine),
-    /// Parakeet found speech and no words, and Deepgram gave no reply in this run.
-    AwaitsFallback,
+enum Heard {
+    Words {
+        provider: SttProvider,
+        words: Vec<TimedWord>,
+    },
+    /// The window has speech for Deepgram, and Deepgram gave no reply in this run.
+    AwaitsDeepgram,
 }
 
-fn window_line(
-    job: &ClaimedJob,
-    parakeet: &Parakeet,
-    deepgram: &DeepgramProxy,
-    window: &StemWindow,
+struct WindowRun<'run> {
+    job: &'run ClaimedJob,
+    parakeet: &'run Parakeet,
+    deepgram: DeepgramProxy,
+    route: SpeechRoute,
     fallback: Fallback,
-) -> Result<(WindowLine, Fallback), DesktopJobError> {
-    let samples = lifefs_stt::ogg_opus::read_stem_samples(
-        &window.wav_path,
-        window.start_sample,
-        window.sample_count,
-    )?;
-    let voices = voices_of(window.stem);
-    let local = LocalReply::read(&heard_reply(parakeet, &job.folder, &samples, voices)?)?;
-    let parakeet_words = timed_words(&local.utterances);
-    // Audio leaves the Mac only when the local VAD found speech that Parakeet could not put
-    // into words. Loudness is no reason: key clicks and hold music are loud.
-    let (provider, words) = if parakeet_words.is_empty() && local.speech_ms > 0 {
-        match fallback {
-            Fallback::Failed(error) => {
-                return Ok((WindowLine::AwaitsFallback, Fallback::Failed(error)));
+}
+
+impl WindowRun<'_> {
+    fn heard(&mut self, window: &StemWindow) -> Result<Heard, DesktopJobError> {
+        let samples = lifefs_stt::ogg_opus::read_stem_samples(
+            &window.wav_path,
+            window.start_sample,
+            window.sample_count,
+        )?;
+        let parakeet = self.parakeet;
+        match self.route {
+            SpeechRoute::OnMac | SpeechRoute::OnMacOnly => {
+                let local = LocalReply::read(&heard_reply(parakeet, &self.job.folder, &samples)?)?;
+                let words = timed_words(&local.utterances);
+                // Audio leaves the Mac only when the voice detector found speech that Parakeet
+                // could not put into words. Loudness is no reason: key clicks and hold music
+                // are loud.
+                if words.is_empty() && local.has_speech() && self.route.falls_back_to_deepgram() {
+                    self.ask_deepgram(&samples, &local.speech_spans)
+                } else {
+                    Ok(Heard::Words {
+                        provider: SttProvider::Parakeet,
+                        words,
+                    })
+                }
             }
+            SpeechRoute::Deepgram => {
+                let spans = parakeet.speech_spans(&samples)?;
+                if spans.is_empty() {
+                    return Ok(Heard::Words {
+                        provider: SttProvider::Deepgram,
+                        words: Vec::new(),
+                    });
+                }
+                self.ask_deepgram(&samples, &spans)
+            }
+        }
+    }
+
+    fn ask_deepgram(
+        &mut self,
+        samples: &[i16],
+        spans: &[SpeechSpan],
+    ) -> Result<Heard, DesktopJobError> {
+        match self.fallback {
+            Fallback::Failed(_) => return Ok(Heard::AwaitsDeepgram),
             Fallback::Open => {}
         }
-        let reply = match heard_reply(deepgram, &job.folder, &samples, voices) {
+        let cut = SilenceCut::of(samples, spans);
+        let reply = match heard_reply(&self.deepgram, &self.job.folder, cut.samples()) {
             Ok(reply) => reply,
             Err(DesktopJobError::Speech(error)) => {
-                return Ok((WindowLine::AwaitsFallback, Fallback::Failed(error)));
+                self.fallback = Fallback::Failed(error);
+                return Ok(Heard::AwaitsDeepgram);
             }
             Err(error) => return Err(error),
         };
-        let utterances = deepgram.kind().utterances(&reply)?;
-        (SttProvider::Deepgram, timed_words(&utterances))
-    } else {
-        (SttProvider::Parakeet, parakeet_words)
-    };
-    let line = CallAudioLine::TranscriptWindow {
-        call_key: job.call_key.clone(),
-        stem: line_stem(window.stem),
-        window: window.window,
-        window_started_at: window.window_started_at,
-        provider,
-        words,
-    };
-    Ok((WindowLine::Heard(line), fallback))
+        let utterances = read_utterances(SttProvider::Deepgram, &reply)?;
+        Ok(Heard::Words {
+            provider: SttProvider::Deepgram,
+            words: timed_words(&cut.window_times(utterances)),
+        })
+    }
 }
 
 /// The reply of `engine` to `samples`, from a saved reply when one answers the same request.
-/// The reply reads with the engine's `ProviderKind::utterances`.
 fn heard_reply(
     engine: &impl SpeechToText,
     folder: &Path,
     samples: &[i16],
-    voices: StemVoices,
 ) -> Result<serde_json::Value, DesktopJobError> {
-    let key = ReplyCacheKey::of(engine, voices, samples);
-    let kind = engine.kind();
+    let key = ReplyCacheKey::of(engine, samples);
+    let provider = engine.kind();
     if let Some(reply) = saved_reply(folder, &key)
-        && kind.utterances(&reply).is_ok()
+        && read_utterances(provider, &reply).is_ok()
     {
         return Ok(reply);
     }
     let audio = engine.encode(samples)?;
-    let reply = engine.transcribe(&audio, voices)?;
+    let reply = engine.transcribe(&audio)?;
     // A reply saved unread would pass for a cache hit and fail every later run.
-    kind.utterances(&reply)?;
+    read_utterances(provider, &reply)?;
     save_reply(folder, &key, &reply)?;
     Ok(reply)
 }
@@ -188,11 +287,13 @@ fn window_ms(seconds: f64) -> u32 {
     whole_ms
 }
 
-fn voices_of(stem: stem_timing::Stem) -> StemVoices {
-    match stem {
-        stem_timing::Stem::Mic => StemVoices::OnePerson,
-        stem_timing::Stem::Remote => StemVoices::Several,
-    }
+fn log_route(job_id: i64, speech: CallSpeech) {
+    tracing::info!(
+        job.id = job_id,
+        stt.language = speech.language.code(),
+        stt.route = speech.route.as_str(),
+        "the call language picked the speech route"
+    );
 }
 
 fn line_stem(stem: stem_timing::Stem) -> lifefs_core::Stem {

@@ -2,14 +2,13 @@
 
 use crate::{
     catalogue::{Model, ModelCatalogue, ModelId},
-    extract::{extract, private_dir, verify},
-    install_state::{InstallEvent, InstallFailure, InstallStepError, ModelInstall, read_state},
+    extract::private_dir,
+    install_state::{InstallEvent, InstallFailure, InstallStepError, ModelInstall},
 };
 use futures::StreamExt;
 use std::{
-    fs,
     path::{Component, Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::Arc,
     time::Duration,
 };
 use tokio::io::AsyncWriteExt;
@@ -17,10 +16,14 @@ use tokio_util::sync::CancellationToken;
 
 mod install_tracker;
 mod model_folder;
+mod offline;
+mod stage;
 
-use install_tracker::{InstallTracker, TrackedStates};
+use install_tracker::InstallTracker;
 pub(crate) use model_folder::{installed_folder, is_install_running};
-use model_folder::{lock_model, open_partial, publish, resumable};
+use model_folder::{lock_model, open_partial};
+pub use offline::uninstall;
+use stage::{Archive, partial_download, stage_and_publish, unpack_space};
 
 /// A downloading state reaches the state file each time this many more bytes arrived.
 const STATE_FILE_STEP_BYTES: u64 = 8 * 1024 * 1024;
@@ -136,6 +139,14 @@ pub async fn install(
         .await
 }
 
+/// Where an install takes the model archive from.
+enum ArchiveSource {
+    /// The pinned HTTPS URL, through the resumable partial file in the models directory.
+    Download,
+    /// A file already on this Mac, such as a copy kept from an earlier download.
+    LocalFile(PathBuf),
+}
+
 /// Explicit model installation into one models directory.
 #[derive(Clone)]
 pub struct Installer {
@@ -175,6 +186,35 @@ impl Installer {
         cancel: CancellationToken,
         progress: InstallProgress,
     ) -> Result<(), InstallError> {
+        self.install_from(id, ArchiveSource::Download, cancel, progress)
+            .await
+    }
+
+    /// Verifies a model archive already on this Mac against the pinned size and SHA-256, then
+    /// stages and publishes it as `install` does. The archive file is read only, never moved or
+    /// deleted.
+    ///
+    /// # Errors
+    ///
+    /// Returns `InstallError`, as `install` does; `Integrity` when the file is not the pinned one.
+    pub async fn install_from_archive(
+        &self,
+        id: ModelId,
+        archive: &Path,
+        cancel: CancellationToken,
+        progress: InstallProgress,
+    ) -> Result<(), InstallError> {
+        let source = ArchiveSource::LocalFile(archive.to_path_buf());
+        self.install_from(id, source, cancel, progress).await
+    }
+
+    async fn install_from(
+        &self,
+        id: ModelId,
+        source: ArchiveSource,
+        cancel: CancellationToken,
+        progress: InstallProgress,
+    ) -> Result<(), InstallError> {
         let model = ModelCatalogue::pinned()?
             .model(id)
             .cloned()
@@ -191,27 +231,9 @@ impl Installer {
         })
         .await
         .map_err(|_| InstallError::Task)??;
-        let tracker = Arc::new(InstallTracker {
-            dir: root.clone(),
-            id,
-            states: Mutex::new(TrackedStates {
-                current: match read_state(&root, id) {
-                    // The files decide `Installed`: when they are gone the install starts
-                    // over, and when they are there `FoundOnDisk` says so again.
-                    ModelInstall::Installed | ModelInstall::NotInstalled => {
-                        ModelInstall::NotInstalled
-                    }
-                    unfinished @ (ModelInstall::Downloading { .. }
-                    | ModelInstall::Verifying
-                    | ModelInstall::Failed { .. }
-                    | ModelInstall::Cancelled) => unfinished,
-                },
-                persisted_bytes: 0,
-            }),
-            progress,
-        });
+        let tracker = InstallTracker::start(&root, id, progress);
         let outcome = self
-            .install_locked(model, root, &cancel, Arc::clone(&tracker))
+            .install_locked(model, root, source, &cancel, Arc::clone(&tracker))
             .await;
         match &outcome {
             Ok(()) => {}
@@ -228,6 +250,7 @@ impl Installer {
         &self,
         model: Model,
         root: PathBuf,
+        source: ArchiveSource,
         cancel: &CancellationToken,
         tracker: Arc<InstallTracker>,
     ) -> Result<(), InstallError> {
@@ -242,41 +265,23 @@ impl Installer {
         tracker.apply(InstallEvent::Started {
             total_bytes: model.size,
         })?;
-        let (space_root, metadata) = (root.clone(), model.clone());
-        let partial = tokio::task::spawn_blocking(move || {
-            safe_relative(metadata.id.as_str())?;
-            if fs2::available_space(&space_root)? < metadata.size.saturating_mul(5).div_ceil(2) {
-                return Err(InstallError::DiskSpace);
+        let archive = match source {
+            ArchiveSource::Download => {
+                let partial = partial_download(&root, &model).await?;
+                check_cancel(cancel)?;
+                self.transfer(&model, &partial, cancel, &tracker).await?;
+                Archive::Downloaded(partial)
             }
-            let partial = space_root.join(format!(".{}.part", metadata.id.as_str()));
-            resumable(&partial, metadata.size)?;
-            Ok(partial)
-        })
-        .await
-        .map_err(|_| InstallError::Task)??;
-        check_cancel(cancel)?;
-        self.transfer(&model, &partial, cancel, &tracker).await?;
+            ArchiveSource::LocalFile(path) => {
+                unpack_space(&root, &model).await?;
+                Archive::CallerFile(path)
+            }
+        };
         tracker.apply(InstallEvent::DownloadComplete)?;
         let token = cancel.clone();
-        tokio::task::spawn_blocking(move || {
-            if let Err(error) = verify(&partial, &model, &token) {
-                if !matches!(error, InstallError::Cancelled) {
-                    fs::remove_file(&partial)?;
-                }
-                return Err(error);
-            }
-            let stage = tempfile::Builder::new()
-                .prefix(".install-")
-                .tempdir_in(&root)?;
-            private_dir(stage.path())?;
-            extract(&partial, stage.path(), &model, &token)?;
-            check_cancel(&token)?;
-            publish(&root, stage.path(), &model)?;
-            fs::remove_file(partial)?;
-            Ok(())
-        })
-        .await
-        .map_err(|_| InstallError::Task)??;
+        tokio::task::spawn_blocking(move || stage_and_publish(&root, &model, &archive, &token))
+            .await
+            .map_err(|_| InstallError::Task)??;
         tracker.apply(InstallEvent::Published)
     }
 

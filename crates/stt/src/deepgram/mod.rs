@@ -3,22 +3,23 @@
 //! The query is Deepgram's own:
 //! <https://developers.deepgram.com/reference/speech-to-text/listen-pre-recorded>
 
-use std::net::{TcpStream, ToSocketAddrs as _};
 use std::time::Duration;
 
 use serde::Deserialize;
 use url::Url;
 
-use crate::{EncodedAudio, ProviderKind, SpeechToText, StemVoices, SttError};
+use lifefs_device_token::DeviceTokenFile;
+
+use lifefs_device_token::DeviceTokenProblem;
+
+use crate::{EncodedAudio, SpeechToText, SttError, SttProvider};
 
 mod listen_reply;
 
-pub(crate) use listen_reply::{read_utterances, read_word_languages};
+pub(crate) use listen_reply::read_utterances;
 
 /// The proxy route's path under the server URL.
 const PROXY_PATH: [&str; 2] = ["stt", "deepgram"];
-/// A link that cannot open a connection in this time cannot carry an upload either.
-const REACHABLE_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Covers Deepgram's processing and the reply. The upload's share comes on top, from the size.
 const BASE_TIMEOUT: Duration = Duration::from_secs(60);
@@ -29,38 +30,27 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 /// Names the audio format in the request keys, so a change of encoding asks again.
 const ENCODING_KEY: &str = "encoding=ogg-opus-24k";
 
-/// The language the language check asks for: each word comes back tagged. The rest of its query
-/// is a transcription's, so its reply also serves as the transcript of the clip.
-const LANGUAGE_CHECK_LANGUAGE: &str = "multi";
+/// The model asked for when the settings name none.
+pub const DEEPGRAM_DEFAULT_MODEL: &str = "nova-3";
+/// The language a new client asks in until `in_language` sets a call's language. `multi`
+/// covers Hindi-English code-switching.
+pub const DEEPGRAM_DEFAULT_LANGUAGE: &str = "multi";
 
-/// The device's bearer token for the lifefs server. It prints as `<set>`, so no log or debug
-/// output can show it.
-#[derive(Clone)]
-pub struct DeviceToken(String);
-
-impl DeviceToken {
-    /// Wraps the token text, with the whitespace around it cut, as the token file holds it.
-    #[must_use]
-    pub fn new(text: &str) -> Self {
-        Self(text.trim().to_owned())
-    }
-}
-
-impl std::fmt::Debug for DeviceToken {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str("<set>")
-    }
-}
+/// The header the server's proxy route sets on every reply that came from Deepgram
+/// (`UPSTREAM_HEADER` in `lifefs-server`'s `stt_proxy`). Without it, the status is the server's
+/// own: both can answer 401, 403 and 409, and each means another fix.
+const UPSTREAM_HEADER: &str = "lifefs-upstream";
+/// The longest budget wait taken from a reply: the byte budget refills in a day.
+const MAX_RETRY_AFTER_S: u64 = 24 * 60 * 60;
 
 /// Deepgram, reached through the lifefs server's proxy route. The Deepgram key never leaves the
 /// server.
 #[derive(Clone)]
 pub struct DeepgramProxy {
     client: reqwest::blocking::Client,
-    server: Url,
     /// `<server>/stt/deepgram`.
     listen_url: Url,
-    device_token: DeviceToken,
+    device_token: DeviceTokenFile,
     model: String,
     language: String,
 }
@@ -77,8 +67,9 @@ impl std::fmt::Debug for DeepgramProxy {
 }
 
 impl DeepgramProxy {
-    /// A proxy client for the lifefs server at `server`, asking `model` in `language`.
-    /// `ProviderKind::Deepgram` names the defaults for both.
+    /// A proxy client for the lifefs server at `server`, asking `model` in `language`. The
+    /// token file is read before each request, so a device paired again sends its new token.
+    /// `DEEPGRAM_DEFAULT_MODEL` and `DEEPGRAM_DEFAULT_LANGUAGE` name the defaults.
     ///
     /// # Errors
     ///
@@ -86,11 +77,11 @@ impl DeepgramProxy {
     /// built.
     pub fn new(
         server: Url,
-        device_token: DeviceToken,
+        device_token: DeviceTokenFile,
         model: String,
         language: String,
     ) -> Result<Self, SttError> {
-        let mut listen_url = server.clone();
+        let mut listen_url = server;
         listen_url
             .path_segments_mut()
             .map_err(|()| SttError::Network {
@@ -110,7 +101,6 @@ impl DeepgramProxy {
             })?;
         Ok(Self {
             client,
-            server,
             listen_url,
             device_token,
             model,
@@ -118,16 +108,18 @@ impl DeepgramProxy {
         })
     }
 
-    /// The query, in a fixed order, so it doubles as the saved reply's request key.
-    fn transcribe_query<'a>(
-        &'a self,
-        language: &'a str,
-        voices: StemVoices,
-    ) -> Vec<(&'static str, &'a str)> {
-        // No line carries a speaker number, so no stem asks Deepgram to separate speakers.
-        match voices {
-            StemVoices::OnePerson | StemVoices::Several => {}
+    /// The same client asking in `language`, a Deepgram language code.
+    #[must_use]
+    pub fn in_language(&self, language: &str) -> Self {
+        Self {
+            language: language.to_owned(),
+            ..self.clone()
         }
+    }
+
+    /// The query, in a fixed order, so it doubles as the saved reply's request key.
+    fn transcribe_query<'a>(&'a self, language: &'a str) -> Vec<(&'static str, &'a str)> {
+        // No line carries a speaker number, so no stem asks Deepgram to separate speakers.
         vec![
             ("model", self.model.as_str()),
             ("language", language),
@@ -144,11 +136,10 @@ impl DeepgramProxy {
         query: &[(&'static str, &str)],
     ) -> Result<serde_json::Value, SttError> {
         let limit = request_timeout(audio.bytes.len());
+        let token = self.device_token.read().map_err(token_problem)?;
         let mut authorization =
-            reqwest::header::HeaderValue::from_str(&format!("Bearer {}", self.device_token.0))
-                .map_err(|_| SttError::KeyMalformed {
-                    provider: self.label(),
-                })?;
+            reqwest::header::HeaderValue::from_str(&format!("Bearer {}", token.reveal()))
+                .map_err(|_| token_problem(DeviceTokenProblem::Malformed))?;
         // Kept out of reqwest's debug output and any HTTP/2 header table.
         authorization.set_sensitive(true);
         let mut listen_url = self.listen_url.clone();
@@ -163,11 +154,18 @@ impl DeepgramProxy {
             .send()
             .map_err(|error| self.request_failure(error, limit))?;
         let status = response.status();
+        let answered_by = if response.headers().contains_key(UPSTREAM_HEADER) {
+            Answerer::Deepgram
+        } else {
+            Answerer::Server {
+                retry_after_s: retry_after_s(response.headers()),
+            }
+        };
         let body = response
             .text()
             .map_err(|error| self.request_failure(error, limit))?;
         if !status.is_success() {
-            return Err(self.failure(status, &body));
+            return Err(self.failure(answered_by, status, &body));
         }
         serde_json::from_str(&body).map_err(|error| SttError::UnreadableReply {
             provider: self.label(),
@@ -190,41 +188,85 @@ impl DeepgramProxy {
         }
     }
 
-    fn failure(&self, status: reqwest::StatusCode, body: &str) -> SttError {
+    fn failure(&self, answered_by: Answerer, status: reqwest::StatusCode, body: &str) -> SttError {
         let provider = self.label();
-        // Only Deepgram's own error fields, which the server passes through: the job store keeps
-        // this text. A refusal by the server itself has no such fields and reads as its status.
         let status_only = format!("HTTP {}", status.as_u16());
-        let detail = match serde_json::from_str::<ErrorReply>(body) {
-            Ok(ErrorReply {
-                err_code: Some(err_code),
-                err_msg,
-            }) => format!("{status_only} {err_code}: {}", err_msg.unwrap_or_default()),
-            Ok(ErrorReply {
-                err_code: None,
-                err_msg: Some(err_msg),
-            }) => format!("{status_only}: {err_msg}"),
-            // The server's own error JSON parses with both fields absent.
-            Ok(ErrorReply {
-                err_code: None,
-                err_msg: None,
-            })
-            | Err(_) => status_only,
-        };
-        match status.as_u16() {
-            code @ (401 | 403) => SttError::KeyRefused {
-                provider,
-                status: code,
+        match answered_by {
+            // The server's own refusal. Its body is the server's error JSON, which names no
+            // Deepgram field, so the status alone is kept.
+            Answerer::Server { retry_after_s } => match (status.as_u16(), retry_after_s) {
+                (code @ (401 | 403), _) => SttError::DeviceTokenRefused { status: code },
+                // The proxy route's answer when the server has no Deepgram key.
+                (409, _) => SttError::ProviderKeyNotSet { provider },
+                // The proxy route's answer to a device over its request rate or byte budget. It
+                // always names the wait; a 429 without one came from a proxy in front.
+                (429, Some(retry_after_s)) => SttError::OverBudget {
+                    retry_after_s: retry_after_s.min(MAX_RETRY_AFTER_S),
+                },
+                (408 | 429 | 500..=599, _) => SttError::ServerError {
+                    provider,
+                    detail: status_only,
+                },
+                (_, _) => SttError::RequestRejected {
+                    provider,
+                    detail: status_only,
+                },
             },
-            402 => SttError::OutOfCredit { provider },
-            // The proxy route's own answer when the server has no Deepgram key.
-            409 => SttError::ProviderKeyNotSet { provider },
-            429 => SttError::RateLimited { provider },
-            // 504 is Deepgram giving up on its own processing time; 408 a slow upload. 502 and
-            // 503 also cover a server that could not reach Deepgram.
-            408 | 500..=599 => SttError::ServerError { provider, detail },
-            _ => SttError::RequestRejected { provider, detail },
+            Answerer::Deepgram => deepgram_failure(provider, status.as_u16(), status_only, body),
         }
+    }
+}
+
+/// Who sent a failed reply: the lifefs server, or Deepgram through it.
+#[derive(Debug, Clone, Copy)]
+enum Answerer {
+    /// `retry_after_s` is the server's `Retry-After`, read before the body.
+    Server {
+        retry_after_s: Option<u64>,
+    },
+    Deepgram,
+}
+
+/// The wait in seconds a server refusal names in `Retry-After`, when it names one.
+fn retry_after_s(headers: &reqwest::header::HeaderMap) -> Option<u64> {
+    headers
+        .get(reqwest::header::RETRY_AFTER)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.parse().ok())
+}
+
+fn token_problem(problem: DeviceTokenProblem) -> SttError {
+    SttError::DeviceToken { problem }
+}
+
+/// A failure Deepgram answered. Only Deepgram's own error fields are kept: the job store keeps
+/// this text.
+fn deepgram_failure(provider: String, status: u16, status_only: String, body: &str) -> SttError {
+    let detail = match serde_json::from_str::<ErrorReply>(body) {
+        Ok(ErrorReply {
+            err_code: Some(err_code),
+            err_msg,
+        }) => format!("{status_only} {err_code}: {}", err_msg.unwrap_or_default()),
+        Ok(ErrorReply {
+            err_code: None,
+            err_msg: Some(err_msg),
+        }) => format!("{status_only}: {err_msg}"),
+        Ok(ErrorReply {
+            err_code: None,
+            err_msg: None,
+        })
+        | Err(_) => status_only,
+    };
+    match status {
+        code @ (401 | 403) => SttError::ProviderKeyRefused {
+            provider,
+            status: code,
+        },
+        402 => SttError::OutOfCredit { provider },
+        429 => SttError::RateLimited { provider },
+        // 504 is Deepgram giving up on its own processing time; 408 a slow upload.
+        408 | 500..=599 => SttError::ServerError { provider, detail },
+        _ => SttError::RequestRejected { provider, detail },
     }
 }
 
@@ -250,8 +292,8 @@ struct ErrorReply {
 }
 
 impl SpeechToText for DeepgramProxy {
-    fn kind(&self) -> ProviderKind {
-        ProviderKind::Deepgram
+    fn kind(&self) -> SttProvider {
+        SttProvider::Deepgram
     }
 
     fn label(&self) -> String {
@@ -262,63 +304,11 @@ impl SpeechToText for DeepgramProxy {
         crate::ogg_opus::encode(samples)
     }
 
-    fn request_key(&self, voices: StemVoices) -> String {
-        key_of(&self.transcribe_query(&self.language, voices))
+    fn request_key(&self) -> String {
+        key_of(&self.transcribe_query(&self.language))
     }
 
-    fn request_timeout(&self, audio_bytes: usize) -> Duration {
-        request_timeout(audio_bytes)
-    }
-
-    fn language_check_key(&self, voices: StemVoices) -> String {
-        key_of(&self.transcribe_query(LANGUAGE_CHECK_LANGUAGE, voices))
-    }
-
-    fn check_reachable(&self) -> Result<(), SttError> {
-        let unreachable = |detail: String| SttError::Network {
-            provider: self.label(),
-            detail,
-        };
-        let host = self
-            .server
-            .host_str()
-            .ok_or_else(|| unreachable("the server URL has no host".to_owned()))?;
-        let port = self
-            .server
-            .port_or_known_default()
-            .ok_or_else(|| unreachable("the server URL has no port".to_owned()))?;
-        let addresses = (host, port).to_socket_addrs().map_err(|error| {
-            unreachable(format!("could not look up the lifefs server: {error}"))
-        })?;
-        let mut last_error = None;
-        for address in addresses {
-            match TcpStream::connect_timeout(&address, REACHABLE_TIMEOUT) {
-                Ok(_) => return Ok(()),
-                Err(error) => last_error = Some(error),
-            }
-        }
-        Err(unreachable(last_error.map_or_else(
-            || "the lifefs server has no address".to_owned(),
-            |error| format!("could not connect to the lifefs server: {error}"),
-        )))
-    }
-
-    fn transcribe(
-        &self,
-        audio: &EncodedAudio,
-        voices: StemVoices,
-    ) -> Result<serde_json::Value, SttError> {
-        self.send(audio, &self.transcribe_query(&self.language, voices))
-    }
-
-    fn language_check(
-        &self,
-        audio: &EncodedAudio,
-        voices: StemVoices,
-    ) -> Result<serde_json::Value, SttError> {
-        self.send(
-            audio,
-            &self.transcribe_query(LANGUAGE_CHECK_LANGUAGE, voices),
-        )
+    fn transcribe(&self, audio: &EncodedAudio) -> Result<serde_json::Value, SttError> {
+        self.send(audio, &self.transcribe_query(&self.language))
     }
 }

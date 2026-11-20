@@ -16,12 +16,14 @@ call-finalize = { package = "lifefs-call-finalize", path = "../call-finalize" }
 clap = { workspace = true }
 jiff = { workspace = true }
 lifefs-core = { path = "../core" }
+lifefs-device-token = { path = "../device-token" }
 lifefs-diarize = { path = "../diarize" }
 lifefs-media-archive = { path = "../media-archive" }
 lifefs-outbox = { path = "../outbox" }
-reqwest = { workspace = true }
+lifefs-settings = { path = "../settings" }
 lifefs-stt = { path = "../stt" }
 lifefs-stt-local = { path = "../stt-local" }
+reqwest = { workspace = true }
 rusqlite = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

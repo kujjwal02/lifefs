@@ -9,6 +9,7 @@
 //! - `DesktopSettings` is the per-Mac file: the theme and the note notification.
 //! - `McSettings` reads meeting-capture's settings file for `lifefs import mc`.
 
+mod call_language;
 mod command;
 mod desktop;
 mod document;
@@ -23,6 +24,7 @@ mod validate;
 
 use std::path::PathBuf;
 
+pub use call_language::CallLanguage;
 pub use command::SettingsCommand;
 pub use desktop::{Appearance, DesktopSettings};
 pub use document::{

@@ -45,9 +45,24 @@ the user is not restarted: video stays off until the next audio segment.
 
 ## Finalize
 
-The job host runs one job per call folder. The job runs four steps in order: speech-to-text,
-finalize, diarise, archive. Each step leaves a record in the call folder, and a job that runs
-again skips a step whose record exists.
+The job host runs one job per call folder. The job repairs the folder, then runs four steps in
+order: speech-to-text, finalize, diarise, archive. Each step leaves a record in the call folder,
+and a job that runs again skips a step whose record exists. The job saves each record whole and
+syncs it to disk. A record that exists and does not read stops the job as `Local`, so no step
+muxes or uploads twice. Finalize also stops when the archive receipt exists and the manifest
+does not. The queue row names the step that runs now.
+
+A folder with video and no stamped stem still runs. The job takes the call's times from the
+video, writes an empty `transcripts_complete` line, and finalizes and archives the video.
+
+The diarise step separates each remote stem segment, then joins the speakers of different
+segments whose voices match. One person gets one speaker number across a restarted capture.
+On a Mac without the diarise models the step is skipped and the job is done. Once the models
+are installed, the host queues those jobs again, and the rerun only diarises. A job whose stems
+are gone, as after a purge, is marked `media_gone` instead and not queued.
+
+A queue row whose state this build cannot read, such as one a newer build wrote, stays as it is.
+The host passes over it, and the job list shows it as unreadable.
 
 `finalize_folder` writes `call.mp4`. The video segments become one track, and the video passes
 through as it was encoded. The mic and remote stems become one mixed AAC track. Each input lands
@@ -91,6 +106,13 @@ stay on the server. The route stores nothing, logs nothing and sends `Cache-Cont
 It answers 409 when the OAuth client is not set and 503 when Google cannot be reached. The step
 skips the call on `archive_off` and fails with `DriveNeedsConsent` on `needs_consent`.
 
+| Archive failure | What the job does |
+|---|---|
+| Drive cannot be reached, or the token ran out | Retries, as a network fault |
+| The Google sign-in has no Drive access | Fails as `drive_needs_consent`; the owner signs in, then requeues |
+| Drive is full, or a folder is missing or trashed | Fails as `Refused` |
+| A local file or Drive's copy does not match its hash | Fails as `Local` |
+
 ## Purge
 
 Purge frees disk space on the Mac only when Drive holds a verified copy. `step` accepts the
@@ -102,8 +124,6 @@ deletes no file. `GET /media/purge-due` lists the marked records for the desktop
 
 ## Known limits
 
-- The archive step is off in the job host: the host holds no Drive sign-in, and it does not read
-  `media.archive_enabled`.
 - No lifefs screen signs in to Google with the `drive.file` scope.
 - A network fault or a rate limit fails the archive of the whole call. The job must run again.
 - A killed upload starts that file again from byte 0.

@@ -3,7 +3,7 @@ model {
     stt-local = module 'stt-local' {
       #crate
       technology 'Rust, Parakeet, Silero VAD'
-      description 'Speech-to-text on this Mac, in process. It holds a pinned model catalogue and an installer that verifies each download before it publishes it. ModelInstall is one enum with a pure step. Parakeet with Silero VAD implements SpeechToText, and its reply carries the speech time the VAD found. Loading a model downloads nothing.'
+      description 'Speech-to-text on this Mac, in process. It holds a pinned model catalogue and an installer that verifies each download before it publishes it. ModelInstall is one enum with a pure step. Parakeet with Silero VAD implements SpeechToText, and its reply carries the speech spans the VAD found. It names the languages the loaded model covers and runs the VAD alone for a window Deepgram will hear. Loading a model downloads nothing. The lifefs-models binary installs, lists and removes models, and installs from a local archive.'
       summary 'Parakeet, VAD and the model installer'
       metadata { cargo 'lifefs-stt-local' }
     }

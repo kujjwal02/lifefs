@@ -4894,7 +4894,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Deepgram's reply, unchanged. Another Deepgram status passes through with its JSON body */
+            /** @description Deepgram's reply, unchanged. Another Deepgram status passes through with its JSON body. Every reply from Deepgram carries the header lifefs-upstream: deepgram */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4932,6 +4932,15 @@ export interface operations {
             };
             /** @description The content type or a query key is not allowed */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token is over its request rate or daily byte budget. Retry-After gives the wait in seconds */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

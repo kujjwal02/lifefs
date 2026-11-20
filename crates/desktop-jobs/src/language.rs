@@ -1,0 +1,106 @@
+//! The call language of a job and the speech route it picks (decision 62). Both are fixed at the
+//! job's first transcribe run and pinned in the call folder: a setting changed, or a model
+//! installed or removed, between two runs of one job must not mix two routes in one transcript.
+
+use std::path::Path;
+
+use lifefs_settings::{CallLanguage, DesktopSettings};
+use lifefs_stt_local::Parakeet;
+use serde::{Deserialize, Serialize};
+
+use crate::error::DesktopJobError;
+use crate::step_record::{LANGUAGE_FILE_NAME, save_record, saved_record};
+
+/// Where a call's windows are heard.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum SpeechRoute {
+    /// Parakeet covers the language. Deepgram hears only a window where Parakeet found speech
+    /// and no words.
+    OnMac,
+    /// Parakeet covers the language and Deepgram does not take it, so a window Parakeet put no
+    /// words to keeps none.
+    OnMacOnly,
+    /// Parakeet does not cover the language. Every window with speech goes to Deepgram; the
+    /// Mac's voice detector still decides what is speech, so silence is never sent.
+    Deepgram,
+}
+
+impl SpeechRoute {
+    /// The route's name, for the log.
+    pub(crate) const fn as_str(self) -> &'static str {
+        match self {
+            Self::OnMac => "on_mac",
+            Self::OnMacOnly => "on_mac_only",
+            Self::Deepgram => "deepgram",
+        }
+    }
+
+    /// Whether Deepgram hears a window Parakeet found speech in and put no words to.
+    pub(crate) const fn falls_back_to_deepgram(self) -> bool {
+        match self {
+            Self::OnMac => true,
+            Self::OnMacOnly | Self::Deepgram => false,
+        }
+    }
+
+    /// Whether the route needs Parakeet to put words to the language.
+    const fn hears_on_mac(self) -> bool {
+        match self {
+            Self::OnMac | Self::OnMacOnly => true,
+            Self::Deepgram => false,
+        }
+    }
+}
+
+/// The language and route a call's transcript is made in.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub(crate) struct CallSpeech {
+    pub language: CallLanguage,
+    pub route: SpeechRoute,
+}
+
+/// The language and route pinned in `folder`, or the ones the setting in `desktop_settings` and
+/// the loaded model give now, which are then pinned. With no settings file the host has no
+/// setting to read and takes English.
+///
+/// # Errors
+///
+/// Returns `LanguageNeedsLocalModel` when the loaded model does not cover a language the route
+/// needs it for, `Settings` when the settings file does not read, `UnreadableRecord` for a pin
+/// this build cannot read, or `WriteFile` when the pin cannot be saved.
+pub(crate) fn pinned_speech(
+    folder: &Path,
+    desktop_settings: Option<&Path>,
+    parakeet: &Parakeet,
+) -> Result<CallSpeech, DesktopJobError> {
+    if let Some(pinned) = saved_record::<CallSpeech>(folder, LANGUAGE_FILE_NAME)? {
+        // The model loaded now may not be the one the route was picked with.
+        if pinned.route.hears_on_mac() && !parakeet.covers(pinned.language.code()) {
+            return Err(needs_local_model(pinned.language));
+        }
+        return Ok(pinned);
+    }
+    let language = match desktop_settings {
+        Some(path) => DesktopSettings::load(path)?.call_language,
+        None => CallLanguage::default(),
+    };
+    let route = match (
+        parakeet.covers(language.code()),
+        language.deepgram_code().is_some(),
+    ) {
+        (true, true) => SpeechRoute::OnMac,
+        (true, false) => SpeechRoute::OnMacOnly,
+        (false, true) => SpeechRoute::Deepgram,
+        (false, false) => return Err(needs_local_model(language)),
+    };
+    let speech = CallSpeech { language, route };
+    save_record(folder, LANGUAGE_FILE_NAME, &speech)?;
+    Ok(speech)
+}
+
+const fn needs_local_model(language: CallLanguage) -> DesktopJobError {
+    DesktopJobError::LanguageNeedsLocalModel {
+        language: language.code(),
+    }
+}

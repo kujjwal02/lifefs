@@ -1,13 +1,14 @@
-//! Settings that belong to one Mac, not to the server: the theme and the note notification. The
-//! desktop app writes them to a file in its data folder. The native messaging host reads the same
-//! file to tell the extension popup the theme, so it works while the server is down.
+//! Settings that belong to one Mac, not to the server: the theme, the notifications and the
+//! language of the calls this Mac records. The desktop app writes them to a file in its data
+//! folder. The native messaging host reads the same file to tell the extension popup the theme,
+//! so it works while the server is down. The job host reads it for the call language.
 
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::SettingsError;
+use crate::{CallLanguage, SettingsError};
 
 const FILE_NAME: &str = "settings.json";
 
@@ -41,6 +42,8 @@ pub struct DesktopSettings {
     pub notify_note_ready: bool,
     /// A notification fires when a calendar event starts and no recording of it runs.
     pub remind_calendar_events: bool,
+    /// The language of this Mac's calls. The job host reads it when a call's job starts.
+    pub call_language: CallLanguage,
 }
 
 impl Default for DesktopSettings {
@@ -49,6 +52,7 @@ impl Default for DesktopSettings {
             appearance: Appearance::System,
             notify_note_ready: true,
             remind_calendar_events: false,
+            call_language: CallLanguage::English,
         }
     }
 }

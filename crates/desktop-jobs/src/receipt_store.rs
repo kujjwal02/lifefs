@@ -3,7 +3,7 @@
 
 use lifefs_core::CallKey;
 use lifefs_media_archive::ArchiveReceipt;
-use rusqlite::{OptionalExtension as _, params};
+use rusqlite::params;
 
 use crate::error::DesktopJobError;
 use crate::queue::DesktopJobQueue;
@@ -22,7 +22,7 @@ impl DesktopJobQueue {
     /// # Errors
     ///
     /// Returns `LineJson` or the database error.
-    pub fn save_archive_receipt(
+    pub(crate) fn save_archive_receipt(
         &self,
         call_key: &CallKey,
         receipt: &ArchiveReceipt,
@@ -36,29 +36,5 @@ impl DesktopJobQueue {
             params![call_key.as_str(), receipt_json, archived_at],
         )?;
         Ok(())
-    }
-
-    /// The receipt `restore_call` needs for `call_key`. `None` when the call was never archived.
-    ///
-    /// # Errors
-    ///
-    /// Returns the database error, or `LineJson` when the stored receipt does not read.
-    pub fn archive_receipt(
-        &self,
-        call_key: &CallKey,
-    ) -> Result<Option<ArchiveReceipt>, DesktopJobError> {
-        let stored: Option<String> = self
-            .lock()
-            .query_row(
-                "SELECT receipt_json FROM archive_receipts WHERE call_key = ?1",
-                params![call_key.as_str()],
-                |row| row.get(0),
-            )
-            .optional()?;
-        stored
-            .map(|receipt_json| {
-                serde_json::from_str(&receipt_json).map_err(DesktopJobError::LineJson)
-            })
-            .transpose()
     }
 }
