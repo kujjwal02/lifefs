@@ -97,8 +97,8 @@ of them loses its lease and no chain runs on. The meeting is then held: the `mee
 names it while a cancelled job sits on the newest revision any job of the meeting reached. A step
 that finishes after the cancel, before its worker's lease renewal sees it, queues nothing:
 `Store::advance` reads the hold under the meeting lock and returns `Advance::Cancelled`. A new
-input is stored as a revision but queues nothing (`Submission::Held`), and the tray shows
-`cancelled` with that job as the Retry target. A retry of any cancelled job of the meeting
+input is stored as a revision but queues nothing (`Submission::Held`), and `GET /calls/recent`
+reports `cancelled` with that job as the Retry target. A retry of any cancelled job of the meeting
 (`POST /jobs/{id}/retry`, `lifefs retry`) releases the hold. When input arrived during the hold,
 the chain restarts on the newest revision from transcribe and moves the cancelled jobs forward
 when it reaches their steps; otherwise every job the cancel stopped on the held revision runs

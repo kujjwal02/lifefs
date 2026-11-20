@@ -78,7 +78,7 @@ one of four states:
   the desktop went away) or `EndKind::Deliberate` (`left`, `kicked`, `tab_closed`, `window_closed`,
   `user_stopped`). `step` refuses a rejoin after a deliberate end with `EndedDeliberately`, and
   the next join starts a new call. The call book reads `end_kind` and names no reason.
-- Stop on the tray ends the call with `user_stopped`. A server restart ends no call.
+- `POST /calls/{id}/stop` ends the call with `user_stopped`. A server restart ends no call.
 - The source reports the other ends: `left`, `tab_closed`, `kicked`, `page_unload` and
   `window_closed`. The source end reasons are a separate enum, so a source cannot claim an
   end only the app decides.
@@ -95,8 +95,8 @@ the call.
 
 ## The source connection lifecycle
 
-A `SourceConnection` says whether one source can deliver observations now. The tray's Sources rows
-show it.
+A `SourceConnection` says whether one source can deliver observations now. The Sources submenu of
+the menu bar menu shows it.
 
 | State | Meaning |
 |---|---|

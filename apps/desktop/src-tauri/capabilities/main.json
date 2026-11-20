@@ -11,8 +11,6 @@
     "allow-open-settings",
     "allow-open-main",
     "allow-take-pending-main-view",
-    "allow-open-note",
-    "allow-open-notes-folder",
     "allow-request-tab-stop",
     "allow-request-huddle-stop"
   ]

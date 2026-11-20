@@ -24,15 +24,6 @@ export const commands = {
 	 *  it mounts and on each `ShowMainView`.
 	 */
 	takePendingMainView: (options?: InvokeOptions) => __TAURI_INVOKE<MainTarget | null>("take_pending_main_view", undefined, options),
-	hideTray: (options?: InvokeOptions) => __TAURI_INVOKE<void>("hide_tray", undefined, options),
-	quit: (options?: InvokeOptions) => __TAURI_INVOKE<void>("quit", undefined, options),
-	/**  Opens a note in the default markdown app. Only an existing `.md` file at an absolute path. */
-	openNote: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("open_note", { path }, options),
-	/**
-	 *  Opens the notes folder in Finder, creating it when the first note has not been written yet.
-	 *  `None`, while the server has not answered, opens the default folder.
-	 */
-	openNotesFolder: (path: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("open_notes_folder", { path }, options),
 	/**  Asks for a new notes folder. `None` when the user cancels. */
 	chooseNotesFolder: (current: string | null, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("choose_notes_folder", { current }, options),
 	/**
@@ -104,7 +95,6 @@ export const commands = {
 /** Events */
 export const events = {
 	appearanceChanged: makeEvent<AppearanceChanged, AppearanceChanged>("appearance-changed"),
-	focusNote: makeEvent<FocusNote, FocusNote>("focus-note"),
 	showInspectorJob: makeEvent<ShowInspectorJob, ShowInspectorJob>("show-inspector-job"),
 	showMainView: makeEvent<ShowMainView, ShowMainView>("show-main-view"),
 	showSettingsPane: makeEvent<ShowSettingsPane, ShowSettingsPane>("show-settings-pane"),
@@ -158,11 +148,6 @@ export type Drain =
  *  many times in a row.
  */
 { state: "backing_off"; failures: number } | { state: "paused"; cause: PauseCause };
-
-/**  Asks the popover to scroll to and highlight a note's row. */
-export type FocusNote = {
-	meeting_id: string,
-};
 
 /**
  *  Whether the huddle reader can use its channel secret file. `Unreadable` means huddle capture

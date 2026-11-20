@@ -6,32 +6,34 @@ until a normal window opens, and closing the last one returns it to the menu bar
 
 <ArchitectureView viewId="desktop" />
 
-## The tray popover
+## The menu bar menu
 
-A click on the menu bar icon opens the popover under it. It has three sections and a footer:
+A left or right click on the menu bar icon opens a native macOS menu (decision 71). Tauri's menu
+API draws it as an `NSMenu`. An Option-click opens the inspector instead.
 
-| Section | Shows |
+| Row | Shows or does |
 |---|---|
-| Now | The live call, how long it has run, its lines and a Stop button. Stop ends the server's call. For Meet it then writes a stop request for the call's session into the outbox, and the native host tells the Meet tab to stop. For a huddle the app's reader stops sending that huddle's lines |
-| Sources | Each source with its health: Healthy, Degraded, Sign in needed or Paused |
-| Last notes | The last five meetings: Note ready, Writing note, Too short for a note, Summary failed with Retry, Note failed · Retry when a step before the note failed, or Cancelled · Retry when the person cancelled a job of the note |
-| Footer | Notes opens the notes folder, Inspector the dev inspector, Settings the Settings window |
+| Status (disabled) | `● Recording: <title> · since <IST time>`, `Call detected: …` or `Paused: …` for the live call. `No call right now` when idle, `Server not reachable` when the server does not answer |
+| Open lifefs ⌘O | Opens the main window on Today |
+| Recent notes › | The last five meetings with their note state: Note ready, Writing note, Too short for a note, Summary failed or Note failed. A row opens the meeting in the main window. Open notes folder opens the server's notes folder in Finder |
+| Sources › | One row per source the server lists. A checkmark means Healthy; `(Paused)` and `(Needs attention)` say the rest. A row pauses or resumes that source through the switch log; a source this Mac cannot switch opens Settings at Sources. Without the server, the switchable sources still show and still switch |
+| Pause all sources | Pauses or resumes every switchable source. The label says when a switch went only part way |
+| Settings… ⌘, | Opens Settings |
+| Inspector ⌥⌘I | Opens the dev inspector |
+| Install update and restart | Shows only when an update is downloaded |
+| Quit lifefs ⌘Q | Quits |
 
-The popover holds no state of its own. Every row is a server reply, read again every 5 s while
-the popover is open. When the server cannot answer, one notice replaces the sections and says
-how to recover. When the drainer has paused uploads, an Uploads paused notice above Now names the
-cause and how many lines wait on the Mac; Try again rereads the token file and wakes the drainer.
-
-A right-click opens the menu: Pause all sources, Settings…, Inspector, Install update when one
-is ready, and Quit. An Option-click or ⌥⌘I opens the inspector. ⌘, opens Settings.
+The menu is a pure function of one `TrayState` (`tray/model.rs`): the server's live call, recent
+notes and source health from the 10 s poll, and the pauses in the switch log on the Mac. The app
+rebuilds the menu only when that model changes. Titles are cut to keep the menu narrow. The
+shortcuts are shown for each row; they work while the menu is open.
 
 The icon shows a red record dot while a call is live. The idle icon is a template image that macOS
 colours to the menu bar. The live icon is not, so the dot stays red: its lines are black on a light
 menu bar and white on a dark one. The menu bar's shade follows the wallpaper as well as the light or
 dark setting, so the app reads it from the status item's own button: `desktop-macos` observes the
 button's `effectiveAppearance` and the app swaps the file on each change.
-The Rust side polls the server every 10 s for this and for notes to announce. The pause item's
-label comes from the switch log on the Mac.
+The Rust side polls the server every 10 s for this, for the menu and for notes to announce.
 
 ## Settings
 
@@ -51,12 +53,12 @@ matches.
 ## Notifications
 
 When a note is written or its summary fails, the app posts a macOS notification. A click opens
-the popover with that note's row marked. Clicks route only from the signed app bundle; a
+the main window on that meeting. Clicks route only from the signed app bundle; a
 `cargo tauri dev` run shows the notification without click routing.
 
 ## Dev inspector
 
-The inspector opens from the popover footer, an Option-click on the icon or ⌥⌘I. It reads the
+The inspector opens from the menu, or with an Option-click on the icon. It reads the
 server API only: calls and their transitions, jobs with state, tries and failure kind, and a live
 stream. The stream polls every 2 s, because the server has no push channel and a transition list
 is fetched again only when its row changes.
@@ -68,10 +70,9 @@ is fetched again only when its row changes.
 | Dump bundle | Writes the server's `GET /debug/bundle` reply as `state.json` and the desktop log tail as `desktop.log` to `bundles/<UTC time>/` in the data folder, then opens it |
 
 A notification for a failed job opens the inspector on that job. Extraction failures keep the
-summary alert, which opens the popover. The bundle holds no titles, caption text, session ids or
-accounts. Dump bundle makes one server request and writes nothing if it fails. The
-sidebar lists calls with their IST start time and state, and scrolls that list inside its own
-pane.
+summary alert, which opens the main window on the meeting. The bundle holds no titles, caption text,
+session ids or accounts. Dump bundle makes one server request and writes nothing if it fails. The
+sidebar lists calls with their IST start time and state, and scrolls that list inside its own pane.
 
 ## Updates
 
@@ -93,11 +94,10 @@ A stored or unchanged row is marked sent. The answer decides the rest:
 When `GET /health` fails too, the server is down: the unsent rows go back with no failure counted
 and the drainer backs off from 1 s, doubling to 60 s. When the server is healthy, the failure is the
 row's own: the row waits 1 s, doubling per failure to at most 5 min, with the rest of its session
-behind it, while other sessions drain. The outbox keeps that order. The popover shows "Uploads
-retrying" with the stuck calls, their waiting lines and the oldest line's age. A rejected row is not
-in that count: it leaves its session's order at once, so the lines behind it upload and the call
-ends on its own clock. The popover lists the rejected lines by fault with a count, and "Send
-again" queues them. The row stays in the outbox file. A paused drainer
+behind it, while other sessions drain. The outbox keeps that order. A rejected row
+leaves its session's order at once, so the lines behind it upload and the call ends on its own
+clock. The row stays in the outbox file; the `outbox_status` and `requeue_rejected_uploads`
+commands read and resend the rejected rows, and no window calls them yet. A paused drainer
 checks again every 60 s, and at once after Reconnect.
 
 Pause stops content, not the call's life (decision 54): no caption, chat or roster line is
@@ -139,7 +139,7 @@ not send its end again. The key of the hash is a random secret in the app data f
 (`huddle-channel-secret`, mode 600), never sent to the server. A file of the wrong size is moved
 aside as `huddle-channel-secret.damaged-<UTC stamp>` and a new secret replaces it, so only the
 resume of the open huddle is lost. When the file cannot be read or written (permissions, disk),
-huddle capture is off and the tray shows "Huddle capture is off" with the file's path. Five seconds
+huddle capture is off and `outbox_status` reports it with the file's path. Five seconds
 after start with no huddle open, the log says `no huddle window`.
 
 ## Windows and commands
@@ -159,7 +159,7 @@ The app and host mode share one folder: `~/Library/Application Support/app.lifef
 
 | Launch | What runs |
 |---|---|
-| No arguments | The menu bar app. A second launch opens the popover in the first |
+| No arguments | The menu bar app. A second launch opens the main window in the first |
 | `--settings general` or `--settings sources` | In a running app, opens Settings on that pane |
 | A `chrome-extension://` origin | The native messaging host (`lifefs-native-host`), in the app's data folder |
 | `write-bindings <path>` | Writes the TypeScript command bindings and exits |
@@ -170,7 +170,8 @@ The app and host mode share one folder: `~/Library/Application Support/app.lifef
    (`chmod 600`). The app refuses a file that group or others can read, or that another user owns.
    It opens the file once and checks the open handle.
 2. Open lifefs. The menu bar icon appears; the app has no Dock icon.
-3. Click the icon. Without a token the popover shows Reconnect.
+3. Click the icon. Without a token the first row says Server not reachable. Write the token,
+   then quit and reopen lifefs.
 4. Open Settings with ⌘, and pick the notes folder.
 
 A settings file that does not parse is kept as `settings.json.unreadable` next to it, and the app
@@ -178,7 +179,7 @@ starts on defaults.
 
 ## Uninstall
 
-1. Quit lifefs from the right-click menu.
+1. Quit lifefs from the menu bar menu.
 2. Turn off Open at login first, or delete the lifefs plist in `~/Library/LaunchAgents`.
 3. Delete `~/Library/Application Support/<browser>/NativeMessagingHosts/app.lifefs.host.json`.
 4. Move `lifefs.app` to the Bin.
@@ -190,13 +191,16 @@ The data dir and the notes folder stay. Delete them by hand to remove every note
 - Updates are off until a release endpoint is set. `tauri.updater-test.conf.json` points a
   build at a local endpoint for testing.
 - Debug builds do not install the native messaging manifest.
+- No window or menu row offers Stop, Reconnect or the upload status yet. Their commands stay
+  (`request_tab_stop`, `request_huddle_stop`, `reconnect_server`, `outbox_status`,
+  `requeue_rejected_uploads`). Retry is in the inspector.
 - The notes folder is a path on the Mac. A server on another machine cannot write there.
 - When the server cannot be reached at start, the huddle reader starts without its cursor, and a
   huddle open before the restart gets a new id.
 - A row the server fails on with a 5xx that its body does not call invalid keeps its session
   waiting with no retry cap. The server's 5xx body never says the row is the cause, so the outbox
   cannot tell it from an outage. The call ends `idle`, and lines after the rejoin window open a
-  second call. The popover shows the stuck call.
+  second call.
 - A huddle line the outbox refused after the huddle ended is lost if the app quits before the
   outbox takes it.
 - The device token sits in a file until the hardening phase moves it to the Keychain.

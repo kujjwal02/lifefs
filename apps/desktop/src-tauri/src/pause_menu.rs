@@ -1,7 +1,8 @@
-//! The tray's pause item: "Pause all sources" pauses every source the user can switch on this
-//! Mac first, so the gates stop at once, and its label says when a switch went only part way.
+//! The menu's pause rows: "Pause all sources" pauses every source the user can switch on this
+//! Mac first, so the gates stop at once, and its label says when a switch went only part way. A
+//! row in the Sources submenu switches one source the same way.
 
-use std::sync::{Arc, PoisonError};
+use std::sync::Arc;
 
 use lifefs_core::SourceKind;
 use tauri::{AppHandle, Manager as _};
@@ -9,7 +10,8 @@ use tauri::{AppHandle, Manager as _};
 use crate::DesktopState;
 use crate::commands::CommandError;
 use crate::source_switches::{SourceSwitches, SwitchReport, switchable};
-use crate::tray::TrayMenu;
+use crate::tray::model::SwitchTo;
+use crate::tray::{self, Rebuild};
 
 /// What the pause item says. It follows the switch log on this Mac, which the gates read, and
 /// shows a pause or resume that went only part of the way.
@@ -26,7 +28,7 @@ pub enum PauseLabel {
 }
 
 impl PauseLabel {
-    const fn text(self) -> &'static str {
+    pub(crate) const fn text(self) -> &'static str {
         match self {
             Self::PauseAll => "Pause all sources",
             Self::PauseFailed => "Pause all sources (the last switch failed on this Mac)",
@@ -73,13 +75,9 @@ impl PauseLabel {
 }
 
 pub async fn toggle_pause(app: &AppHandle) {
-    let Some(menu) = app.try_state::<TrayMenu>() else {
+    let Some(state) = tray::state(app) else {
         return;
     };
-    let label = *menu
-        .pause_label
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner);
     let Some(switches) = app.try_state::<Arc<SourceSwitches>>() else {
         return;
     };
@@ -87,46 +85,63 @@ pub async fn toggle_pause(app: &AppHandle) {
     // Every source the user can pause, not the server's list: a source with no connection row
     // yet must pause too, and a pause must apply with the server down.
     let sources: Vec<_> = switchable().collect();
-    let report = if label.is_resume() {
+    let report = if state.pause.is_resume() {
         switches.resume(&sources, &server).await
     } else {
         switches.pause(&sources, &server).await
     };
-    show_pause_label(app, PauseLabel::of(&switches, Some(report)));
+    show_switches(
+        app,
+        &switches,
+        PauseLabel::of(&switches, Some(report)),
+        Rebuild::WhenChanged,
+    );
 }
 
-/// Sets the pause item.
-pub fn show_pause_label(app: &AppHandle, label: PauseLabel) {
-    let Some(menu) = app.try_state::<TrayMenu>() else {
-        return;
-    };
-    *menu
-        .pause_label
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner) = label;
-    if menu.pause.set_text(label.text()).is_err() {
-        crate::log::debug(
-            "tray.menu_update_failed",
-            "could not relabel the pause item",
+/// Pauses or resumes one source from its row in the Sources submenu.
+pub async fn switch_source(app: &AppHandle, source: SourceKind, to: SwitchTo) {
+    let report = switch_one(app, source, to).await;
+    if !matches!(report, Some(SwitchReport::Done)) {
+        tracing::warn!(
+            error.kind = "tray.source_switch_failed",
+            source.kind = %source,
+            "a source switch from the menu did not fully apply"
         );
     }
 }
 
-/// Sets the pause item from the switch log, keeping a failed resume shown while capture is
-/// still paused.
-pub fn refresh_pause_label(app: &AppHandle) {
-    let (Some(menu), Some(switches)) = (
-        app.try_state::<TrayMenu>(),
-        app.try_state::<Arc<SourceSwitches>>(),
-    ) else {
-        return;
+/// Switches one source through the switch log, then shows the result in the menu. `None` when
+/// the switches did not start.
+async fn switch_one(app: &AppHandle, source: SourceKind, to: SwitchTo) -> Option<SwitchReport> {
+    let switches = app.try_state::<Arc<SourceSwitches>>()?;
+    let server = app.state::<DesktopState>().server();
+    let report = match to {
+        SwitchTo::Pause => switches.pause(&[source], &server).await,
+        SwitchTo::Resume => switches.resume(&[source], &server).await,
     };
-    let shown = *menu
-        .pause_label
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner);
-    let now = PauseLabel::of(&switches, None);
-    let kept = match (shown, now) {
+    show_switches(app, &switches, kept_label(app, &switches), Rebuild::Always);
+    Some(report)
+}
+
+/// Shows the pause item and the sources paused on this Mac.
+fn show_switches(app: &AppHandle, switches: &SourceSwitches, label: PauseLabel, rebuild: Rebuild) {
+    let paused_here = switchable()
+        .filter(|source| switches.is_paused(*source))
+        .collect();
+    tray::update(app, rebuild, |state| {
+        state.pause = label;
+        state.paused_here = paused_here;
+    });
+}
+
+/// The label for the switch log now, keeping a failed resume shown while capture is still
+/// paused.
+fn kept_label(app: &AppHandle, switches: &SourceSwitches) -> PauseLabel {
+    let now = PauseLabel::of(switches, None);
+    let Some(shown) = tray::state(app).map(|state| state.pause) else {
+        return now;
+    };
+    match (shown, now) {
         (PauseLabel::ResumeFailed, PauseLabel::ResumeAll | PauseLabel::ResumeAllServerOwed) => {
             PauseLabel::ResumeFailed
         }
@@ -138,8 +153,20 @@ pub fn refresh_pause_label(app: &AppHandle) {
             | PauseLabel::ResumeFailed,
             _,
         ) => now,
+    }
+}
+
+/// Shows the switch log in the menu.
+pub fn refresh(app: &AppHandle) {
+    let Some(switches) = app.try_state::<Arc<SourceSwitches>>() else {
+        return;
     };
-    show_pause_label(app, kept);
+    show_switches(
+        app,
+        &switches,
+        kept_label(app, &switches),
+        Rebuild::WhenChanged,
+    );
 }
 
 /// The settings pane's switch for one source. It goes through the same switch log as the tray,
@@ -158,16 +185,14 @@ pub async fn set_source_switch(
     let source: SourceKind = source
         .parse()
         .map_err(|error: lifefs_core::UnknownVariant| CommandError::new(error.to_string()))?;
-    let Some(switches) = app.try_state::<Arc<SourceSwitches>>() else {
+    let to = if is_paused {
+        SwitchTo::Pause
+    } else {
+        SwitchTo::Resume
+    };
+    let Some(report) = switch_one(&app, source, to).await else {
         return Err(CommandError::new("The pause switches did not start."));
     };
-    let server = app.state::<DesktopState>().server();
-    let report = if is_paused {
-        switches.pause(&[source], &server).await
-    } else {
-        switches.resume(&[source], &server).await
-    };
-    refresh_pause_label(&app);
     match report {
         SwitchReport::Done => Ok(()),
         SwitchReport::PausedServerOwed => Err(CommandError::new(

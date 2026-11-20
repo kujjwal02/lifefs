@@ -6,15 +6,13 @@ import { InspectorWindow } from "./inspector/inspector-window";
 import { MainWindow } from "./main-window/main-window";
 import { ServerProvider } from "./server/provider";
 import { useAppearance } from "./shell/appearance";
-import { type Route, routeFrom, windowKind } from "./shell/route";
+import { type Route, routeFrom } from "./shell/route";
 import { SettingsWindow } from "./settings/settings-window";
-import { TrayPopover } from "./tray/tray-popover";
 
 function Page({ route }: { readonly route: Route }) {
-  useAppearance(windowKind(route));
+  // Every desktop window is a normal window; the menu bar menu is native.
+  useAppearance("main");
   switch (route.window) {
-    case "tray":
-      return <TrayPopover />;
     case "settings":
       return <SettingsWindow initialPane={route.pane} />;
     case "inspector":

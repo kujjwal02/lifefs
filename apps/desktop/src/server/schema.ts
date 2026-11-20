@@ -39,25 +39,6 @@ export const liveCall = z.strictObject({
 });
 export type LiveCall = z.infer<typeof liveCall>;
 
-export const noteState = z.discriminatedUnion("state", [
-  z.strictObject({ state: z.literal("ready"), path: z.string() }),
-  z.strictObject({ state: z.literal("writing") }),
-  z.strictObject({ state: z.literal("too_short") }),
-  z.strictObject({ state: z.literal("summary_failed"), path: z.string(), job_id: z.string() }),
-  z.strictObject({ state: z.literal("note_failed"), job_id: z.string() }),
-  /** The person cancelled a job of the note. `job_id` is the cancelled job Retry queues again. */
-  z.strictObject({ state: z.literal("cancelled"), job_id: z.string() }),
-]);
-export type NoteState = z.infer<typeof noteState>;
-
-export const recentNote = z.strictObject({
-  meeting_id: z.string().min(1),
-  title: z.string(),
-  ended_at: timestamp,
-  note: noteState,
-});
-export type RecentNote = z.infer<typeof recentNote>;
-
 export const sourceConnection = z.enum(["needs_auth", "healthy", "degraded", "paused"]);
 export type SourceConnection = z.infer<typeof sourceConnection>;
 

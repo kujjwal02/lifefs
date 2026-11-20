@@ -14,17 +14,12 @@ const COMMANDS: &[&str] = &[
     "open_inspector",
     "open_main",
     "take_pending_main_view",
-    "hide_tray",
-    "quit",
-    "open_note",
-    "open_notes_folder",
     "choose_notes_folder",
     "write_debug_bundle",
     "request_tab_stop",
     "request_huddle_stop",
     "outbox_status",
     "requeue_rejected_uploads",
-    "refresh_source_switches",
 ];
 
 fn main() {

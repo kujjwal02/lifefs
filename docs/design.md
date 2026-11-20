@@ -33,7 +33,7 @@ and exact. Impeccable enforces the floor. This file sets the direction until
 
 | Surface | Job |
 |---|---|
-| Tray popover | Now: active call, recording state, source health, last 5 records. One click to stop |
+| Menu bar menu | Native `NSMenu` (decision 71): call status row, Recent notes and Sources submenus, Pause all sources. Checkmarks and text suffixes, no colours |
 | Main window | Timeline, search, meetings, people, threads, sources, jobs, settings |
 | Extension popup | Meet tab state, stop and resume, debug report |
 | Docs site | Concepts, static SVG architecture views with hover descriptions, library list, Cmd+K search |

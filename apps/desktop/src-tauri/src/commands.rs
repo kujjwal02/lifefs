@@ -6,14 +6,11 @@
 
 pub mod outbox;
 
-use std::path::PathBuf;
-
-use lifefs_settings::{Appearance, NotesSettings};
+use lifefs_settings::Appearance;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager as _, State};
 use tauri_plugin_autostart::ManagerExt as _;
 use tauri_plugin_dialog::DialogExt as _;
-use tauri_plugin_opener::OpenerExt as _;
 
 use crate::device_token::{DeviceToken, TokenFile};
 use crate::state::{DesktopState, apply_appearance};
@@ -173,65 +170,6 @@ pub fn take_pending_main_view(pending: State<'_, windows::PendingMainView>) -> O
 #[specta::specta]
 pub fn open_inspector(app: AppHandle) {
     windows::open_inspector(&app, None);
-}
-
-#[tauri::command]
-#[specta::specta]
-pub fn hide_tray(app: AppHandle) {
-    windows::hide_tray(&app);
-}
-
-#[tauri::command]
-#[specta::specta]
-pub fn quit(app: AppHandle) {
-    app.exit(0);
-}
-
-/// Opens a note in the default markdown app. Only an existing `.md` file at an absolute path.
-#[tauri::command]
-#[specta::specta]
-pub fn open_note(app: AppHandle, path: String) -> Result<(), CommandError> {
-    let note = PathBuf::from(&path);
-    let is_note = note.is_absolute() && note.extension().is_some_and(|extension| extension == "md");
-    if !is_note || !note.is_file() {
-        return Err(CommandError::new(
-            "The note file is missing. Reprocess the meeting to write it again.",
-        ));
-    }
-    app.opener()
-        .open_path(path, None::<&str>)
-        .map_err(|error| CommandError::new(format!("macOS could not open the note: {error}")))
-}
-
-/// Opens the notes folder in Finder, creating it when the first note has not been written yet.
-/// `None`, while the server has not answered, opens the default folder.
-#[tauri::command]
-#[specta::specta]
-pub fn open_notes_folder(app: AppHandle, path: Option<String>) -> Result<(), CommandError> {
-    let folder = if let Some(path) = path {
-        PathBuf::from(path)
-    } else {
-        let home = directories::BaseDirs::new()
-            .ok_or_else(|| CommandError::new("macOS reports no home folder."))?;
-        NotesSettings::default().folder_or_default(home.home_dir())
-    };
-    if !folder.is_absolute() {
-        return Err(CommandError::new(
-            "The notes folder must be an absolute path.",
-        ));
-    }
-    // Finder opens a folder with an extension (`.app`, `.bundle`) as a package: it would launch.
-    if folder.extension().is_some() {
-        return Err(CommandError::new(
-            "The notes folder name cannot end in an extension such as .app.",
-        ));
-    }
-    std::fs::create_dir_all(&folder).map_err(|error| {
-        CommandError::new(format!("Could not create the notes folder: {error}"))
-    })?;
-    app.opener()
-        .open_path(folder.display().to_string(), None::<&str>)
-        .map_err(|error| CommandError::new(format!("Finder could not open the folder: {error}")))
 }
 
 /// Asks for a new notes folder. `None` when the user cancels.

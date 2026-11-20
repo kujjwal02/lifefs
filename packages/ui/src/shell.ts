@@ -1,5 +1,5 @@
 /** Which window the page renders in. Floating windows have a transparent background. */
-export type WindowKind = "main" | "tray" | "floating" | "popup";
+export type WindowKind = "main" | "floating" | "popup";
 
 /** "system" follows the OS appearance. */
 export type ThemePreference = "system" | "light" | "dark";

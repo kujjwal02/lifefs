@@ -16,7 +16,6 @@ import {
   journey,
   recentCallViews,
 } from "./inspector-schema";
-import { recentNotesOf } from "./recent-notes";
 import { agentHealth, liveCalls, notesSettings, sourcesHealth } from "./schema";
 
 export type Method = "GET" | "POST" | "PUT" | "DELETE";
@@ -122,9 +121,6 @@ export function parse<T>(schema: z.ZodType<T>, reply: unknown): T {
 
 const segment = encodeURIComponent;
 
-/** Open calls and calls with no note yet are dropped from Last notes, so ask for more than shown. */
-const RECENT_CALL_WINDOW = 20;
-
 /** Calls in the inspector's list: every live call, then the most recent ended ones. */
 const INSPECTOR_CALL_LIMIT = 30;
 
@@ -148,11 +144,6 @@ export function httpServerApi(): ServerApi {
   return {
     liveCalls: (_params, signal) => read("/calls/live", liveCalls, signal),
     stopCall: ({ callId }) => act("POST", `/calls/${segment(callId)}/stop`),
-    recentNotes: async ({ limit }, signal) =>
-      recentNotesOf(
-        await read(`/calls/recent?limit=${String(RECENT_CALL_WINDOW)}`, recentCallViews, signal),
-        limit,
-      ),
     sourcesHealth: (_params, signal) => read("/sources/health", sourcesHealth, signal),
     setSourcePaused: ({ source, isPaused }) =>
       act("POST", `/sources/${segment(source)}/${isPaused ? "pause" : "resume"}`),

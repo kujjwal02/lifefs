@@ -16,6 +16,7 @@ use lifefs_outbox::RowFault;
 
 use crate::device_token::{DeviceToken, TokenFile};
 
+mod notes_settings;
 mod recent_calls;
 mod source_switch;
 use recent_calls::{RECENT_CALL_WINDOW, RecentCallReply};

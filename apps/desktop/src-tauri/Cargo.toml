@@ -1,6 +1,6 @@
 [package]
 name = "lifefs-desktop"
-description = "The lifefs menu bar app: tray popover, Settings, notifications, updater and the outbox drainer"
+description = "The lifefs menu bar app: menu bar menu, main window, Settings, notifications, updater and the outbox drainer"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -42,7 +42,6 @@ tauri-plugin-dialog = "2.8"
 tauri-plugin-http = "2.9"
 tauri-plugin-notification = { workspace = true }
 tauri-plugin-opener = { workspace = true }
-tauri-plugin-positioner = { version = "2.4", features = ["tray-icon"] }
 tauri-plugin-single-instance = { workspace = true }
 tauri-plugin-updater = { workspace = true }
 tauri-specta = { version = "=2.0.0-rc.29", features = ["derive", "typescript"] }

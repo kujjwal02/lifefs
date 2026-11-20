@@ -12,10 +12,8 @@
     "allow-set-notify-note-ready",
     "allow-set-open-at-login",
     "allow-open-settings",
-    "allow-open-notes-folder",
     "allow-choose-notes-folder",
     "allow-outbox-status",
-    "allow-requeue-rejected-uploads",
-    "allow-refresh-source-switches"
+    "allow-requeue-rejected-uploads"
   ]
 }

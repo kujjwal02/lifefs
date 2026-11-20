@@ -1,6 +1,6 @@
-//! Polls the server for what the menu bar shows without the popover open: a notification when a
-//! note is written or its summary fails, the record glyph while a call is live, and the pause
-//! item's label. It keeps only which notes it has announced; the server holds the rest.
+//! Polls the server for what the menu bar shows: a notification when a note is written or its
+//! summary fails, and the menu's call status, recent notes, sources and pause item. It keeps only
+//! which notes it has announced; the server holds the rest.
 
 use std::collections::BTreeSet;
 use std::time::Duration;
@@ -9,9 +9,11 @@ use tauri::{AppHandle, Manager as _};
 
 use crate::DesktopState;
 use crate::job_watch::{self, JobWatch};
+use crate::main_view_ids::MeetingId;
 use crate::notifications::{self, NoteAlert};
-use crate::server::{NoteState, RecentNote, ServerClient};
-use crate::tray;
+use crate::server::{LiveCallStatus, NoteState, RecentNote, ServerClient, ServerError};
+use crate::tray::model::{CallNow, CallPhase, Feed, LiveCallRow, NoteProgress, NoteRow};
+use crate::tray::{self, Rebuild};
 
 const POLL_INTERVAL: Duration = Duration::from_secs(10);
 const RECENT_NOTE_COUNT: u8 = 5;
@@ -72,12 +74,12 @@ fn alert(found: Announcement, title: String) -> NoteAlert {
         },
         Announcement::SummaryFailed { meeting_id } => NoteAlert {
             title: "Summary failed".to_owned(),
-            body: format!("{title}: the note has the transcript. Retry from the menu bar."),
+            body: format!("{title}: the note has the transcript. Retry it in the inspector."),
             click_target: meeting_id,
         },
         Announcement::NoteFailed { meeting_id } => NoteAlert {
             title: "Note failed".to_owned(),
-            body: format!("{title}: no note was written. Retry from the menu bar."),
+            body: format!("{title}: no note was written. Retry it in the inspector."),
             click_target: meeting_id,
         },
     }
@@ -89,22 +91,27 @@ pub async fn run(app: AppHandle) {
     let mut jobs = JobWatch::Unprimed;
     loop {
         let server = app.state::<DesktopState>().server();
-        watch = announce_notes(&app, &server, watch).await;
+        let notes = server.recent_notes(RECENT_NOTE_COUNT).await;
+        watch = announce_notes(&app, &notes, watch).await;
         jobs = job_watch::announce_failed_jobs(&app, &server, jobs).await;
-        refresh_menu_bar(&app, &server).await;
+        refresh_menu(&app, &server, notes).await;
         tokio::time::sleep(POLL_INTERVAL).await;
     }
 }
 
-async fn announce_notes(app: &AppHandle, server: &ServerClient, watch: NoteWatch) -> NoteWatch {
-    let notes = match server.recent_notes(RECENT_NOTE_COUNT).await {
+async fn announce_notes(
+    app: &AppHandle,
+    notes: &Result<Vec<RecentNote>, ServerError>,
+    watch: NoteWatch,
+) -> NoteWatch {
+    let notes = match notes {
         Ok(notes) => notes,
         Err(error) => {
             crate::log::debug(error.kind(), "recent notes did not load");
             return watch;
         }
     };
-    let (next, fresh) = watch.step(&notes);
+    let (next, fresh) = watch.step(notes);
     if app.state::<DesktopState>().notifies_note_ready() {
         for (found, title) in fresh {
             // A failed submission is logged inside `send`; the next note still tries.
@@ -114,9 +121,68 @@ async fn announce_notes(app: &AppHandle, server: &ServerClient, watch: NoteWatch
     next
 }
 
-async fn refresh_menu_bar(app: &AppHandle, server: &ServerClient) {
-    if let Ok(calls) = server.live_calls().await {
-        tray::show_recording(app, !calls.is_empty());
-    }
-    crate::pause_menu::refresh_pause_label(app);
+async fn refresh_menu(
+    app: &AppHandle,
+    server: &ServerClient,
+    notes: Result<Vec<RecentNote>, ServerError>,
+) {
+    let call = server
+        .live_calls()
+        .await
+        .map_or(Feed::Unreachable, |calls| {
+            Feed::Read(calls.into_iter().next().map_or(CallNow::Idle, |call| {
+                CallNow::Live(LiveCallRow {
+                    phase: match call.status {
+                        LiveCallStatus::Detected { .. } => CallPhase::Detected,
+                        LiveCallStatus::Recording { .. } => CallPhase::Recording,
+                        LiveCallStatus::Paused { .. } => CallPhase::Paused,
+                    },
+                    title: call.title,
+                    started_at: call.started_at,
+                })
+            }))
+        });
+    let sources = server
+        .sources_health()
+        .await
+        .map_or(Feed::Unreachable, |listed| {
+            Feed::Read(
+                listed
+                    .into_iter()
+                    .map(|health| (health.source, health.connection))
+                    .collect(),
+            )
+        });
+    let notes = notes.map_or(Feed::Unreachable, |notes| {
+        Feed::Read(notes.into_iter().filter_map(note_row).collect())
+    });
+    tray::update(app, Rebuild::WhenChanged, |state| {
+        state.call = call;
+        state.sources = sources;
+        state.notes = notes;
+    });
+    crate::pause_menu::refresh(app);
+}
+
+/// A note's menu row. The meeting id is checked here, once, so the row opens a valid view.
+fn note_row(note: RecentNote) -> Option<NoteRow> {
+    let Ok(meeting_id) = MeetingId::try_from(note.meeting_id) else {
+        crate::log::warn(
+            "tray.note_id_invalid",
+            "the server sent a recent note whose meeting id is not a UUID",
+        );
+        return None;
+    };
+    let progress = match note.note {
+        NoteState::Ready { .. } => NoteProgress::Ready,
+        NoteState::Writing => NoteProgress::Writing,
+        NoteState::TooShort => NoteProgress::TooShort,
+        NoteState::SummaryFailed { .. } => NoteProgress::SummaryFailed,
+        NoteState::NoteFailed { .. } => NoteProgress::NoteFailed,
+    };
+    Some(NoteRow {
+        meeting_id,
+        title: note.title,
+        progress,
+    })
 }

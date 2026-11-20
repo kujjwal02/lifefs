@@ -1,6 +1,7 @@
 //! Native notifications with click routing, lifted from mrec (`notifications.rs`, 0.2.19). A
-//! click opens the tray popover on the note's row, or the inspector on a failed job. Submission acceptance is not proof that a
-//! banner showed: Focus and the user's settings decide that.
+//! click opens the main window on the note's meeting, the menu bar menu for an update, or the
+//! inspector on a failed job. Submission acceptance is not proof that a banner showed: Focus and
+//! the user's settings decide that.
 
 #[cfg(target_os = "macos")]
 mod mac;
@@ -17,8 +18,8 @@ const MAX_CLICK_TARGET_CHARS: usize = 64;
 /// The click target of a failed-job alert is this prefix and the job number.
 const JOB_TARGET_PREFIX: &str = "inspector-job-";
 
-/// The click target of the "update waits for the call" alert. A click on it opens the popover
-/// without marking a row.
+/// The click target of the "update waits for the call" alert. A click on it opens the menu bar
+/// menu, which offers the update.
 pub const UPDATE_ALERT_ID: &str = "lifefs-update";
 
 /// One notification. `click_target` is where a click goes: a meeting id, [`UPDATE_ALERT_ID`] or
@@ -33,9 +34,9 @@ pub struct NoteAlert {
 /// What a click on a notification opens.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Click {
-    /// The popover, with no row marked.
+    /// The menu bar menu.
     Update,
-    /// The popover, on this meeting's row.
+    /// The main window, on this meeting.
     Note { meeting_id: String },
     /// The inspector, on this job.
     Job { job_id: i64 },
