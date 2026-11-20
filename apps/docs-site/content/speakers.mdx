@@ -164,7 +164,10 @@ No vector, name or transcript text reaches a log.
 - A forget leaves the Mac's outbox row with the vectors. `desktop_voice_erases` lists every
   redacted line for the desktop, but no route serves the list yet.
 - A speaker confirmed without a saved voice is found by its number in the naming line. A newer
-  line with vectors that numbers speakers apart makes a later forget miss that person.
+  line of the naming capture that numbers speakers apart makes a later forget miss that person.
+- An earlier capture's line that arrives after a later capture's line becomes the naming line, as
+  does a line whose capture closes after it arrived. Confirmations made on the old numbers then
+  name other voices, and a forget with no saved voice can erase the wrong person's vector.
 - A saved voice of another model than a line's vectors finds nothing in that line.
 - A call whose diarization moves to another call keeps its speaker rows: they hold the owner's
   confirmations and the voices saved from them. A later forget searches only the lines the call
