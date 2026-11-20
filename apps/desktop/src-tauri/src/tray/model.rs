@@ -11,6 +11,7 @@ use std::collections::BTreeSet;
 
 use lifefs_core::SourceKind;
 use lifefs_permissions::PermissionState;
+use unicode_segmentation::UnicodeSegmentation as _;
 
 use crate::device_pauses::DeviceSource;
 use crate::main_view_ids::MeetingId;
@@ -349,11 +350,12 @@ fn screen_recording_entry(answer: PermissionState) -> Option<MenuEntry> {
     }
 }
 
-/// `text` cut to `max` characters, with an ellipsis when cut.
+/// `text` cut to `max` graphemes, with an ellipsis when cut. A grapheme keeps an emoji or an
+/// accented letter whole, so a cut never leaves half a character.
 fn shorten(text: &str, max: usize) -> String {
-    if text.chars().count() <= max {
+    if text.graphemes(true).count() <= max {
         return text.to_owned();
     }
-    let kept: String = text.chars().take(max.saturating_sub(1)).collect();
+    let kept: String = text.graphemes(true).take(max.saturating_sub(1)).collect();
     format!("{}…", kept.trim_end())
 }
