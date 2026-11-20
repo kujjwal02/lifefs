@@ -68,7 +68,7 @@ pub use meeting_pipeline::{
     StoredNoteProjection, StoredTranscript, Submission, TranscriptVerdict, UnreadableProbe,
     WhenDone,
 };
-pub use meeting_titles::GeneratedTitleOutcome;
+pub use meeting_titles::{GeneratedTitleOutcome, MeetingTitle};
 pub use meetings::NewMeeting;
 pub use note_revisions::{
     CorrectionReplay, NoteCorrection, NoteCorrectionOutcome, NoteRevision, NoteRevisionOrigin,

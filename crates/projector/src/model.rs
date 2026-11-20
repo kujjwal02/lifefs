@@ -21,6 +21,19 @@ pub struct NoteModel {
     /// `None` when the meeting has no recording to link, which is every meeting in phase 2.
     pub recording: Option<RecordingLinks>,
     pub transcription: TranscriptionSource,
+    /// The title the library gave the meeting after capture.
+    pub library_title: LibraryTitle,
+}
+
+/// A title the meeting got after capture. A captured title is the transcript's own.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LibraryTitle {
+    /// The meeting has no title beyond the calendar event's and the call app's.
+    FromCapture,
+    /// A model named the untitled call. The calendar event's or call app's title wins over it.
+    Generated(String),
+    /// The owner typed it. It wins over every other title.
+    User(String),
 }
 
 /// The event behind the call, when one matched.

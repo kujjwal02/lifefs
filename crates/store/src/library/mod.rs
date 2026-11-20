@@ -33,7 +33,7 @@ pub enum MeetingTitleSource {
 }
 
 impl MeetingTitleSource {
-    fn parse(stored: &str) -> Result<Self> {
+    pub(crate) fn parse(stored: &str) -> Result<Self> {
         match stored {
             "captured" => Ok(Self::Captured),
             "generated" => Ok(Self::Generated),

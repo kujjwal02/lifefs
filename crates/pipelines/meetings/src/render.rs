@@ -12,13 +12,13 @@ use jiff::tz::{Offset, TimeZone};
 use lifefs_core::{FailureKind, InputRevision, MeetingId, PipelineVersion, StepFailure};
 use lifefs_extraction::StoredOutcome;
 use lifefs_projector::{
-    EditPolicy, Extraction, NoteModel, NoteOwnership, NotePlan, OwnershipUpdate, ProjectorError,
-    TranscriptionSource, WriteOutcome, WriteScope, plan_note,
+    EditPolicy, Extraction, LibraryTitle, NoteModel, NoteOwnership, NotePlan, OwnershipUpdate,
+    ProjectorError, TranscriptionSource, WriteOutcome, WriteScope, plan_note,
 };
 use lifefs_settings::Settings;
 use lifefs_store::{
-    NewNoteWrite, NoteStatus, NoteWriteOutcome, RenderedNote, RenderedNoteOutcome, Store,
-    StoredCorrection, reapply_corrections,
+    MeetingTitleSource, NewNoteWrite, NoteStatus, NoteWriteOutcome, RenderedNote,
+    RenderedNoteOutcome, Store, StoredCorrection, reapply_corrections,
 };
 
 use crate::extract::complete_extraction;
@@ -186,6 +186,7 @@ async fn note(
         // Never the host zone: a render on Linux and on the Mac must give the same bytes.
         None => TimeZone::fixed(Offset::constant(5).saturating_add(SignedDuration::from_mins(30))),
     };
+    let library_title = library_title(store, meeting).await?;
     Ok(NoteModel {
         meeting_id: meeting,
         legacy_meeting_id: None,
@@ -196,6 +197,24 @@ async fn note(
         time_zone,
         recording: None,
         transcription: TranscriptionSource::Captions,
+        library_title,
+    })
+}
+
+/// The title the library gave the meeting: a generated or the owner's one.
+async fn library_title(store: &Store, meeting: MeetingId) -> Result<LibraryTitle, StepFault> {
+    let stored_title = store
+        .meeting_title(meeting)
+        .await
+        .map_err(|error| StepFault::store(&error))?;
+    Ok(match stored_title {
+        None => LibraryTitle::FromCapture,
+        Some(title) => match title.source {
+            // The transcript carries the captured title itself.
+            MeetingTitleSource::Captured => LibraryTitle::FromCapture,
+            MeetingTitleSource::Generated => LibraryTitle::Generated(title.text),
+            MeetingTitleSource::User => LibraryTitle::User(title.text),
+        },
     })
 }
 

@@ -5,18 +5,27 @@
 use lifefs_core::{HuddleHealth, SlackHuddle, SpeakerNaming, Transcript};
 use serde::Serialize;
 
-use crate::model::{FallbackReason, NoteModel, TranscriptionSource};
+use crate::model::{FallbackReason, LibraryTitle, NoteModel, TranscriptionSource};
 use crate::note_path::UNTITLED_CALL;
 use crate::text::{inline_markdown, offset_label};
 
-/// The calendar event's title, else the call app's, else a placeholder.
+/// The owner's title, else the calendar event's, else the call app's, else a generated one, else
+/// a placeholder.
 pub(crate) fn note_title(note: &NoteModel) -> &str {
-    note.calendar_match
-        .event
-        .as_ref()
-        .and_then(|event| event.title.as_deref())
-        .or(note.transcript.title.as_deref())
-        .unwrap_or(UNTITLED_CALL)
+    let (user, generated) = match &note.library_title {
+        LibraryTitle::FromCapture => (None, None),
+        LibraryTitle::Generated(title) => (None, Some(title.as_str())),
+        LibraryTitle::User(title) => (Some(title.as_str()), None),
+    };
+    user.or_else(|| {
+        note.calendar_match
+            .event
+            .as_ref()
+            .and_then(|event| event.title.as_deref())
+    })
+    .or(note.transcript.title.as_deref())
+    .or(generated)
+    .unwrap_or(UNTITLED_CALL)
 }
 
 /// The name a transcript speaker goes by: the settings name for the local user, else the label.

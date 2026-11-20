@@ -1,13 +1,13 @@
 //! At start and every 5 min (`SWEEP_INTERVAL`, mc `sweep.rs`): queue the next step of every
-//! meeting chain a crash broke, run the due steps of deleted meetings' purges, then pull Google
-//! Calendar for every signed-in account that is due. Retries of waiting jobs need no sweep: `lease_next` takes them when they fall due.
+//! meeting chain a crash broke, run the due steps of deleted meetings' purges, try failed meeting
+//! titles again, then pull Google Calendar for every signed-in account that is due. Retries of waiting jobs need no sweep: `lease_next` takes them when they fall due.
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use jiff::Timestamp;
 use lifefs_core::{AuthProblem, PullFault, SourceConnectionEvent};
-use lifefs_meetings::MeetingPipeline;
+use lifefs_meetings::{MeetingPipeline, generate_title};
 use lifefs_settings::{SecretSlot, SecretValue, SettingsService};
 use lifefs_source_google_calendar::{GoogleCalendar, OAuthClient};
 use lifefs_source_sdk::Source as _;
@@ -21,6 +21,8 @@ use crate::meeting_purge::{self, DeletedMeetingMedia};
 
 /// Chains repaired per link per sweep; a backlog larger than this finishes on later sweeps.
 const MAX_REPAIRS_PER_SWEEP: u32 = 100;
+/// Title calls one sweep makes again. Each can take up to a minute, and the calendar pull waits.
+const MAX_TITLE_RETRIES_PER_SWEEP: u32 = 3;
 /// Pulls of one account in one sweep while the source reports more pages.
 const MAX_PULLS_PER_ACCOUNT: u32 = 10;
 
@@ -55,7 +57,36 @@ impl PipelineSweep {
                 Err(_error) => log_failed("store_failed"),
             }
             meeting_purge::purge_due(&self.store, self.media.as_ref(), &self.settings).await;
+            self.retry_titles().await;
             self.pull_calendars().await;
+        }
+    }
+
+    /// Untitled meetings whose title call failed get another one, on the current input. The
+    /// title step records its own outcome, so the store sets the next try.
+    async fn retry_titles(&self) {
+        let due = match self
+            .store
+            .titles_due_for_retry(MAX_TITLE_RETRIES_PER_SWEEP)
+            .await
+        {
+            Ok(due) if due.is_empty() => return,
+            Ok(due) => due,
+            Err(_error) => return log_failed("store_failed"),
+        };
+        let Ok(settings) = self.settings.settings().await else {
+            return log_failed("settings_unreadable");
+        };
+        for meeting in due {
+            let Ok(record) = self.store.meeting(meeting).await else {
+                log_failed("store_failed");
+                continue;
+            };
+            let titled =
+                generate_title(&self.store, meeting, record.input_revision, &settings).await;
+            if titled.is_err() {
+                log_failed("title_failed");
+            }
         }
     }
 
