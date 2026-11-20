@@ -9,7 +9,8 @@ use capture_protocol::{
 };
 use video_capture::ListedWindow;
 use video_capture::mac::stream::{
-    OutputSize, STREAM_CALL_LIMIT, SharedWindow, StreamEvent, StreamSink, StreamStop, WindowStream,
+    OutputSize, STREAM_CALL_LIMIT, SharedWindow, StreamError, StreamEvent, StreamSink, StreamStop,
+    WindowStream,
 };
 
 use super::lookup::{LOOKUP_INTERVAL, LookupPurpose};
@@ -209,20 +210,7 @@ impl Segment<'_> {
             return Ok(None);
         }
         let size = output_size(listed.width_pt, listed.height_pt);
-        self.next_stream_generation += 1;
-        let generation = self.next_stream_generation;
-        let channel = self.channels.stream.clone();
-        let sink: StreamSink = Arc::new(move |event| {
-            let _unheard = channel.send((generation, event));
-        });
-        tracing::info!(
-            video.window_id = listed.window_id,
-            video.is_on_screen = listed.is_on_screen,
-            video.width_px = size.width_px,
-            video.height_px = size.height_px,
-            "video.stream_starting"
-        );
-        let started = WindowStream::start(window, size, &sink);
+        let (generation, started) = self.open_stream(window, &listed, size);
         let record = record_of(&listed);
         self.window = Some(RecordedWindow {
             listed,
@@ -249,6 +237,30 @@ impl Segment<'_> {
         }
         self.note_window_streamed(previous_id, was_missing, record, size)?;
         Ok(None)
+    }
+
+    /// Starts a stream on the window under a new generation, so the old stream's late
+    /// callbacks are told apart.
+    fn open_stream(
+        &mut self,
+        window: &SharedWindow,
+        listed: &ListedWindow,
+        size: OutputSize,
+    ) -> (u64, Result<WindowStream, StreamError>) {
+        self.next_stream_generation += 1;
+        let generation = self.next_stream_generation;
+        let channel = self.channels.stream.clone();
+        let sink: StreamSink = Arc::new(move |event| {
+            let _unheard = channel.send((generation, event));
+        });
+        tracing::info!(
+            video.window_id = listed.window_id,
+            video.is_on_screen = listed.is_on_screen,
+            video.width_px = size.width_px,
+            video.height_px = size.height_px,
+            "video.stream_starting"
+        );
+        (generation, WindowStream::start(window, size, &sink))
     }
 
     /// Ends the segment when Screen Recording is refused. Every stream start checks, not only
@@ -304,17 +316,21 @@ pub(super) fn stop_stream(
     let Some(stream) = stream else {
         return Ok(());
     };
-    match stream.stop(limit) {
-        Ok(()) => Ok(()),
-        Err(error) if error.is_timed_out() => {
-            tracing::error!(exception.message = %error, "video.stream_stop_timed_out");
-            Err(SegmentError::StreamStopTimedOut(error.to_string()))
-        }
-        Err(error) => {
-            tracing::warn!(exception.message = %error, "video.stream_stop_failed");
-            Ok(())
-        }
+    stream.stop(limit).or_else(|error| stop_failed(&error))
+}
+
+/// A stop that timed out fails the segment; any other failed stop leaves nothing running.
+fn stop_failed(error: &StreamError) -> Result<(), SegmentError> {
+    if error.is_timed_out() {
+        return Err(stop_timed_out(error));
     }
+    tracing::warn!(exception.message = %error, "video.stream_stop_failed");
+    Ok(())
+}
+
+fn stop_timed_out(error: &StreamError) -> SegmentError {
+    tracing::error!(exception.message = %error, "video.stream_stop_timed_out");
+    SegmentError::StreamStopTimedOut(error.to_string())
 }
 
 pub(super) fn record_of(listed: &ListedWindow) -> WindowRecord {
