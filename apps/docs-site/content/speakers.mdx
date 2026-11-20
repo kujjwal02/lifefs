@@ -31,7 +31,9 @@ The job writes one `diarization` line with the turns and the vectors into the ou
 ## Lines and speakers
 
 Each `diarization` line covers one capture and numbers its speakers on its own. The call's naming
-line is its newest line that still holds a voice vector, else its newest line. The speaker rows,
+line is, of the lines that still hold a voice vector, the newest line of the earliest capture;
+with none, it is the newest line. A rejoin's later capture never takes it over, so the owner's
+confirmations stay on the voices they were made for. The speaker rows,
 the transcript labels and a forget's reference all read the naming line, so its numbers are the
 call's. A rejoin's other captures keep their own turns on their own clock: `CallSpeakers` gives a
 speaker of another capture the naming line's number whose voice matches it, with the voice match
@@ -169,4 +171,12 @@ No vector, name or transcript text reaches a log.
   owns.
 - A speaker of another capture whose voice matches no speaker of the naming line has no number,
   so nobody can name its lines.
+- A call whose earliest capture loses every vector, through forgets, takes a later capture's line
+  as its naming line. The owner's confirmations then sit on numbers of another numbering.
+- The losing call of a moved diarization line keeps rows for speakers whose turns it no longer
+  owns.
+- A call that a split opens, or a rejoin of the same call, gets its speaker rows from its
+  transcribe step, not when it opens.
+- A merge of two speakers, or a forget that empties the naming line, changes where remote lines
+  break, so the echo judge asks the model again for that merge.
 - The strip at intake keeps applying to a capture after the owner saves the person's voice again.

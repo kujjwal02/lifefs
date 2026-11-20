@@ -230,9 +230,11 @@ parses only the lines whose time can fall in the call. The second edge of a capt
 book write that opens, ends, reopens or settles a call, can move a line to another call or
 capture. Both run under the call book lock. They ask the rule for each stored capture start,
 window, complete and diarization line of the key before and after the change. A call that gained
-a diarization line strips its diarization lines again (decision 89). Each call on either side of
-a change queues `transcribe` again, except the call whose own write queues or reopens its job.
-That step writes the call's speaker rows from its naming line before it merges.
+a diarization line strips its diarization lines again (decision 89). A call that gained a line
+and whose meeting is deleted hides or erases its call audio again (decision 65). Each call on
+either side of a change queues `transcribe` again, except the call whose own write queues or
+reopens its job, and a call whose latest revision has a transcribe job that has not run yet. That
+step writes the call's speaker rows from its naming line before it merges.
 
 Call audio has no pause switch of its own. A call records its audio when its source admitted the
 call at its start, and the intake stores every line it gets. `POST /sources/call-audio/pause` and
@@ -277,7 +279,8 @@ them again, drops those lines, and the note renders again. A rerun over the same
 with no model call, so the transcript and its hash stay the same. A failed job stores nothing and
 retries on the job schedule; the note keeps every mic line meanwhile. With the echo pass off, no
 stored mute applies. The chain repair queues an echo pass that a crash after a transcribe step left
-unqueued, for Meet and huddle meetings; an mc import has none.
+unqueued, for a revision whose transcript merged call audio. A transcript from before the echo
+pass, such as an mc import's, records no audio and gets none.
 
 A capture's transcript windows count only once that capture has its `transcripts_complete`
 line: the line falls in the same capture. A job that hangs midway leaves
