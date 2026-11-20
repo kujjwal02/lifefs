@@ -13,7 +13,6 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 mod durable;
-mod folder_lock;
 mod manifest;
 mod playlist;
 mod repair;
@@ -32,7 +31,9 @@ pub use manifest::{
 };
 pub use playlist::PLAYLIST_FILE_NAME;
 pub use repair::{VideoFolderRepair, repair_folder};
-pub use tab_video::{AudioPairing, TabFragment, TabFragmentOutcome, TabSegmentEnd, TabVideoWriter};
+pub use tab_video::{
+    AudioPairing, FolderAudio, TabFragment, TabFragmentOutcome, TabSegmentEnd, TabVideoWriter,
+};
 pub use window_pick::{ListedWindow, WindowHint, pick_window};
 pub use writer::{FragmentWritten, FrameTime, SegmentSource, SegmentStart, VideoSegmentWriter};
 
@@ -80,6 +81,8 @@ pub enum VideoWriterError {
         number: u32,
         highest: u32,
     },
+    #[error("the call folder's audio record could not be read: {0}")]
+    Audio(#[from] stem_writer::StemWriterError),
     #[error("a fragment arrived before its part's init segment")]
     NoPart,
     #[error("the system clock is outside the range a timestamp holds")]
