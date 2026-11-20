@@ -131,6 +131,20 @@ call key: the Meet code or the huddle id. The audio intake accepts a body only i
 The store links a line to a call by a rule, not by a row. The rule picks the call from the call
 key and the time of the line. The store rebuilds the link on every read.
 
+1. A call of the key whose span holds the line's time owns it.
+2. Else a capture of the key that holds the time, within 30 s, gives the line to the call that
+   owns the capture: the call its span overlaps most. A capture runs on the Mac's clock, so a
+   line recorded after the call's recorded end, or before its first Meet line, joins its call.
+3. Else the call nearest the time, within 30 s, owns it.
+
+A capture counts once its `capture_started` and `capture_ended` lines are both stored. A read
+parses only the lines whose time can fall in the call.
+
+Call audio has no pause switch of its own (decision 61). It follows the pause of its call's
+source, Meet or `slack-huddle`. The intake withholds a transcript window that starts in a pause
+of that source, and answers `withheld_paused`. A line with no call yet is judged by both sources.
+`POST /sources/call-audio/pause` and `/resume` answer 422.
+
 | The line arrives | What happens |
 |---|---|
 | Before its call exists | The server stores it. The rule finds it once Meet or the huddle reader opens the call |
@@ -143,6 +157,10 @@ The transcribe step parses the captions, reads the call's audio lines and calls
 window: empty, too few, failed, sparse or another language. A window that fails takes its speech
 words. Caption lines stay outside those windows. A remote speech line takes the name of the
 caption speaker with the most overlap. The merge drops a mic line that echoes the remote audio.
+
+The transcript windows count only once the call has its `transcripts_complete` line. A job that
+hangs midway leaves the captions as they are, and a later rerun merges no partial windows. A call
+whose job never sends the line keeps its captions.
 
 With no speech lines, or when every window passes the checks, the merge returns the caption
 transcript unchanged, byte for byte. The note renders from captions as soon as the call ends. A

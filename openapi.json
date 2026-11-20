@@ -2026,7 +2026,7 @@
             }
           },
           "422": {
-            "description": "The path or body does not parse, or from equals into",
+            "description": "The path or body does not parse, from equals into, or the two are confirmed as two different people",
             "content": {
               "application/json": {
                 "schema": {
@@ -2146,7 +2146,7 @@
             }
           },
           "422": {
-            "description": "The path or body does not parse",
+            "description": "The path or body does not parse, or another speaker of the meeting is confirmed as the person",
             "content": {
               "application/json": {
                 "schema": {
@@ -2958,7 +2958,7 @@
     "/people/{id}/voice": {
       "delete": {
         "tags": ["people"],
-        "summary": "Deletes every stored voice of a person and erases the voice vectors of their speakers from\nthe stored diarization lines. The person, the speaker turns and the speaker names stay.",
+        "summary": "Deletes every stored voice of a person, withdraws the voice matches to them, and erases the\nvoice vectors of their speakers from the stored diarization lines. The person, the speaker\nturns and the speakers the owner confirmed as them stay.",
         "operationId": "delete_person_voice",
         "parameters": [
           {
@@ -3622,7 +3622,7 @@
             }
           },
           "422": {
-            "description": "Not a source kind, or `at` is not a time or is ahead of the server's clock",
+            "description": "Not a source kind, `call-audio`, or `at` is not a time or is ahead of the server's clock",
             "content": {
               "application/json": {
                 "schema": {
@@ -3861,7 +3861,7 @@
             }
           },
           "422": {
-            "description": "Not a source kind",
+            "description": "Not a source kind, or `call-audio`",
             "content": {
               "application/json": {
                 "schema": {
@@ -4203,20 +4203,6 @@
               },
               "name": {
                 "type": "string"
-              }
-            }
-          },
-          {
-            "type": "object",
-            "required": ["person_id", "identity"],
-            "properties": {
-              "identity": {
-                "type": "string",
-                "enum": ["auto_labelled"]
-              },
-              "person_id": {
-                "type": "string",
-                "format": "uuid"
               }
             }
           },
@@ -5975,7 +5961,7 @@
       },
       "SpeakerView": {
         "type": "object",
-        "required": ["speaker", "assignment"],
+        "required": ["speaker", "assignment", "spoken_ms"],
         "properties": {
           "assignment": {
             "$ref": "#/components/schemas/AssignmentView"
@@ -5988,6 +5974,12 @@
             "type": "integer",
             "format": "int32",
             "description": "The separation's number for the speaker within the call.",
+            "minimum": 0
+          },
+          "spoken_ms": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How long the speaker spoke in the meeting, merged speakers included. 0 when the meeting\nhas no speaker separation.",
             "minimum": 0
           }
         }

@@ -17,7 +17,7 @@ use crate::{diarization, merge, speakers};
 /// The speaker of the span `start_ms..end_ms`, in milliseconds from the capture's first sample.
 /// `None` when no turn overlaps the span.
 #[must_use]
-pub fn speaker_for_span(turns: &[SpeakerTurn], start_ms: u32, end_ms: u32) -> Option<u8> {
+fn speaker_for_span(turns: &[SpeakerTurn], start_ms: u32, end_ms: u32) -> Option<u8> {
     let mut overlaps_by_speaker: BTreeMap<u8, Vec<(u32, u32)>> = BTreeMap::new();
     for turn in turns {
         let overlap_start_ms = start_ms.max(turn.start_ms);
@@ -43,6 +43,58 @@ pub fn speaker_for_span(turns: &[SpeakerTurn], start_ms: u32, end_ms: u32) -> Op
     best_speaker
 }
 
+/// How long `speaker` spoke, in milliseconds: the union of its turns, so two overlapping turns
+/// count once.
+#[must_use]
+pub(crate) fn spoken_ms(turns: &[SpeakerTurn], speaker: u8) -> u32 {
+    let mut spans: Vec<(u32, u32)> = turns
+        .iter()
+        .filter(|turn| turn.speaker == speaker && turn.end_ms > turn.start_ms)
+        .map(|turn| (turn.start_ms, turn.end_ms))
+        .collect();
+    union_ms(&mut spans)
+}
+
+/// How long each speaker of the call spoke, in milliseconds, with merged speakers counted in
+/// the speaker they were merged into. Empty when the call has no diarization.
+///
+/// # Errors
+/// As [`diarization::for_call`] and [`merge::canonical_speakers`].
+pub async fn spoken_ms_by_speaker(
+    pool: &PgPool,
+    call_id: Uuid,
+) -> Result<BTreeMap<u8, u32>, SpeakersError> {
+    let Some(diarization) = diarization::for_call(pool, call_id).await? else {
+        return Ok(BTreeMap::new());
+    };
+    let turns = canonical_turns(
+        diarization.turns,
+        &merge::canonical_speakers(pool, call_id).await?,
+    );
+    let speakers: std::collections::BTreeSet<u8> = turns.iter().map(|turn| turn.speaker).collect();
+    Ok(speakers
+        .into_iter()
+        .map(|speaker| (speaker, spoken_ms(&turns, speaker)))
+        .collect())
+}
+
+/// The turns with each merged speaker replaced by the speaker it was merged into.
+fn canonical_turns(
+    turns: Vec<SpeakerTurn>,
+    canonical_speakers: &BTreeMap<u8, u8>,
+) -> Vec<SpeakerTurn> {
+    turns
+        .into_iter()
+        .map(|turn| SpeakerTurn {
+            speaker: canonical_speakers
+                .get(&turn.speaker)
+                .copied()
+                .unwrap_or(turn.speaker),
+            ..turn
+        })
+        .collect()
+}
+
 /// What names a call's remote lines: the turns with merged speakers folded into the speaker
 /// they were merged into, and the names of the speakers tied to a person.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -62,18 +114,10 @@ impl RemoteLineLabels {
         let Some(diarization) = diarization::for_call(pool, call_id).await? else {
             return Ok(None);
         };
-        let canonical_speakers = merge::canonical_speakers(pool, call_id).await?;
-        let turns = diarization
-            .turns
-            .into_iter()
-            .map(|turn| SpeakerTurn {
-                speaker: canonical_speakers
-                    .get(&turn.speaker)
-                    .copied()
-                    .unwrap_or(turn.speaker),
-                ..turn
-            })
-            .collect();
+        let turns = canonical_turns(
+            diarization.turns,
+            &merge::canonical_speakers(pool, call_id).await?,
+        );
         let display_names = speakers::display_names(pool, call_id).await?;
         Ok(Some(Self {
             turns,

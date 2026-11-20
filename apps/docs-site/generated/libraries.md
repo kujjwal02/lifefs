@@ -44,6 +44,7 @@ members that use it. `just check-arch` writes this page from `cargo metadata` an
 | `open` | 5.4.5 | MIT | `lifefs-cli` |
 | `opus-rs` | 0.1.42 | BSD-3-Clause | `lifefs-stt` |
 | `percent-encoding` | 2.3.2 | MIT OR Apache-2.0 | `lifefs-backup`, `lifefs-desktop` |
+| `pgvector` | 0.4.2 | MIT OR Apache-2.0 | `lifefs-speakers` |
 | `reqwest` | 0.13.5 | MIT OR Apache-2.0 | `lifefs-cli`, `lifefs-desktop`, `lifefs-desktop-jobs`, `lifefs-live`, `lifefs-media-archive`, `lifefs-server`, `lifefs-stt`, `lifefs-stt-local` |
 | `rtrb` | 0.4.1 | MIT OR Apache-2.0 | `lifefs-capture-audio` |
 | `rubato` | 5.1.0 | MIT OR Apache-2.0 | `lifefs-stem-writer` |

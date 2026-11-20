@@ -36,17 +36,24 @@ speaker number. A line that no turn overlaps has no speaker.
 
 ## Whose voice
 
-`SpeakerIdentity` is one enum: unassigned, suggested, auto labelled, confirmed or marked unknown.
+`SpeakerIdentity` is one enum. lifefs writes unassigned, suggested, confirmed and marked unknown.
 
-Identify compares the voice vector of a speaker with the stored voiceprints. Postgres holds the
-voiceprints as `vector(512)` columns through pgvector.
+Identify compares the voice vector of a speaker with each person's average voice of the same
+model (decision 66). Postgres holds the voiceprints as `vector(512)` columns through pgvector; the
+code binds them as the pgvector binary type. The average weighs each stored voice by the time the
+speaker spoke in its meeting, capped at 60 s, so more saved voices sharpen the average instead of
+adding chances of a false match.
 
 | Cosine similarity | Lead over the next person | Outcome |
 |---|---|---|
 | Under 0.65 | any | No match |
 | 0.65 or more | Under 0.08 | No match |
-| 0.65 to under 0.95 | 0.08 or more | A suggestion |
-| 0.95 or more | 0.08 or more | A label the owner can review |
+| 0.65 or more | 0.08 or more | A suggestion |
+
+A voice match alone never sets a label: a match of 0.95 stays a suggestion until name evidence is
+fused with it. A person goes to one speaker of a call only. A speaker with no match, or whose
+person went to a nearer voice, loses an older voice match. A speaker merged into another is not
+identified again.
 
 Identify reads stored voices and never writes one.
 
@@ -76,11 +83,33 @@ observation. It keeps the line, its speaker turns and the speaker names. It reco
 vector in `observation_voice_redactions` with a UTC time and no content.
 
 A voice vector reaches the `voiceprints` table through one path only: the owner assigns a
-speaker with remember voice.
+speaker with remember voice. The assign confirms the speaker and saves the voice in one
+transaction. A voice saved from the same speaker for another person is deleted, since the owner
+corrected who the speaker is. Another speaker of the call that a voice match gave the same person
+loses the match; one the owner confirmed as that person refuses the assign with a 422.
+
+Forgetting a voice is one transaction: it erases the person's vectors from the stored
+diarization lines (decision 58), withdraws every voice match to them, and deletes their
+voiceprints. The erased speakers are the ones the owner confirmed as the person or saved a voice
+from, and the speakers merged into them. A voice match alone erases nothing. A call can hold
+several diarization lines that number speakers apart. The saved voice finds the speaker in each
+line: the nearest vector goes when it scores 0.65 and leads the next by 0.08. Without a saved
+voice, the newest line's vector for the speaker is the reference. A diarization line of the same
+capture that arrives later loses the vector of each speaker who spoke mostly at the erased
+speaker's times. Deleting a call row deletes the voices taken from it (decision 67). No route
+deletes a call yet.
+
+A diarization line is checked before it is stored: at most 64 voices and 100,000 turns, each turn
+ends after it starts, one voice per speaker, and 512 finite numbers with a direction per vector.
+A bad line gets a 422 that names the field. A line whose call does not exist yet gets its speaker
+rows the first time the owner opens the meeting's speakers.
 
 The separation can split one voice into two speakers. A merge joins them inside one call and
 keeps an alias from the old number to the kept one. Aliases are flat: no alias points at another
-alias. A merge never joins two people and never moves a voice vector.
+alias. A merge never joins two people and never moves a voice vector. The kept speaker takes the
+owner's confirmation of the merged one, or its machine suggestion when the kept one is
+unassigned. A merge of two speakers confirmed as two different people is refused. A later
+diarization line adds no row for a merged-away number.
 
 No vector, name or transcript text reaches a log.
 
@@ -97,3 +126,8 @@ No vector, name or transcript text reaches a log.
 - The redaction is an `UPDATE`, so Postgres keeps the old row versions as dead tuples until
   autovacuum clears them. The WAL holds the old values until its segments are recycled.
 - A forget leaves the Mac's outbox row with the vectors.
+- A diarization line of a later capture of the call, stored after a forget, keeps its vectors.
+- A speaker confirmed without a saved voice is found by its number in the newest line. A newer
+  line that numbers speakers apart makes a later forget miss that person.
+- A saved voice of another model than a line's vectors finds nothing in that line.
+- The strip at intake keeps applying to a capture after the owner saves the person's voice again.

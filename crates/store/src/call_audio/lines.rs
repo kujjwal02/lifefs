@@ -1,0 +1,171 @@
+//! Reading a call's stored lines: the kinds, the time that places a line, and the read that
+//! parses only the lines the ownership rule can give the call.
+
+use jiff::Timestamp;
+use lifefs_core::{CallAudioLine, CallId, ClosedSet, SourceKind};
+use sqlx::{PgConnection, Row};
+use uuid::Uuid;
+
+use super::ownership::key_book;
+use crate::{Error, Result, Store, clock};
+
+/// The kinds of call audio line, as the `type` tag of a stored body names them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LineKind {
+    CaptureStarted,
+    CaptureEnded,
+    TranscriptWindow,
+    TranscriptsComplete,
+    MediaFinalized,
+    Diarization,
+    MediaArchived,
+    MediaPurged,
+}
+
+impl LineKind {
+    pub(crate) const ALL: [Self; 8] = [
+        Self::CaptureStarted,
+        Self::CaptureEnded,
+        Self::TranscriptWindow,
+        Self::TranscriptsComplete,
+        Self::MediaFinalized,
+        Self::Diarization,
+        Self::MediaArchived,
+        Self::MediaPurged,
+    ];
+
+    pub(crate) const fn of(line: &CallAudioLine) -> Self {
+        match line {
+            CallAudioLine::CaptureStarted { .. } => Self::CaptureStarted,
+            CallAudioLine::CaptureEnded { .. } => Self::CaptureEnded,
+            CallAudioLine::TranscriptWindow { .. } => Self::TranscriptWindow,
+            CallAudioLine::TranscriptsComplete { .. } => Self::TranscriptsComplete,
+            CallAudioLine::MediaFinalized { .. } => Self::MediaFinalized,
+            CallAudioLine::Diarization { .. } => Self::Diarization,
+            CallAudioLine::MediaArchived { .. } => Self::MediaArchived,
+            CallAudioLine::MediaPurged { .. } => Self::MediaPurged,
+        }
+    }
+
+    /// The `type` tag `CallAudioLine` serializes.
+    const fn tag(self) -> &'static str {
+        match self {
+            Self::CaptureStarted => "capture_started",
+            Self::CaptureEnded => "capture_ended",
+            Self::TranscriptWindow => "transcript_window",
+            Self::TranscriptsComplete => "transcripts_complete",
+            Self::MediaFinalized => "media_finalized",
+            Self::Diarization => "diarization",
+            Self::MediaArchived => "media_archived",
+            Self::MediaPurged => "media_purged",
+        }
+    }
+}
+
+/// One stored line the rule gives a call.
+pub(crate) struct OwnedLine {
+    pub(crate) observation: Uuid,
+    pub(crate) received_at: Timestamp,
+    pub(crate) line: CallAudioLine,
+}
+
+/// The lines of `kinds` the ownership rule gives `call`, in no promised order. Only the lines
+/// whose time falls in [`super::KeyBook::line_times_of`] are read and parsed.
+pub(crate) async fn lines_of_call(
+    connection: &mut PgConnection,
+    call: CallId,
+    kinds: &[LineKind],
+) -> Result<Vec<OwnedLine>> {
+    let key: Option<String> = sqlx::query_scalar("SELECT meeting_key FROM calls WHERE id = $1")
+        .bind(call.as_uuid())
+        .fetch_optional(&mut *connection)
+        .await?;
+    let key = key.ok_or(Error::CallNotFound(call))?;
+    let book = key_book(connection, &key).await?;
+    let Some(times) = book.line_times_of(call) else {
+        return Ok(Vec::new());
+    };
+    let tags: Vec<&str> = kinds.iter().map(|kind| kind.tag()).collect();
+    let from = clock::to_db(times.started_at, "started_at")?;
+    let until = times
+        .ended_at
+        .map(|ended_at| clock::to_db(ended_at, "ended_at"))
+        .transpose()?;
+    // The time expression restates `said_at` for a stored body: a transcript window's
+    // `window_started_at`, every other line's `at`. Postgres may test the conditions in any
+    // order, so the cast sits in a CASE that only reaches call audio rows of these kinds, whose
+    // bodies are checked lines.
+    let rows = sqlx::query(
+        "SELECT id, received_at, raw FROM (
+           SELECT id, received_at, raw,
+             CASE WHEN source_id = $1 AND body ->> 'type' = ANY($3)
+               THEN COALESCE(body ->> 'window_started_at', body ->> 'at')::timestamptz
+             END AS said_at
+           FROM observations
+           WHERE source_id = $1 AND stream_key = $2 AND body ->> 'type' = ANY($3)
+         ) lines
+         WHERE said_at >= $4 AND ($5::timestamptz IS NULL OR said_at <= $5)",
+    )
+    .bind(SourceKind::CallAudio.as_str())
+    .bind(&key)
+    .bind(tags)
+    .bind(from)
+    .bind(until)
+    .fetch_all(&mut *connection)
+    .await?;
+    let mut lines = Vec::new();
+    for row in &rows {
+        let line = read_body(&row.try_get::<Vec<u8>, _>("raw")?)?;
+        if book.owning_call(said_at(&line)) == Some(call) {
+            lines.push(OwnedLine {
+                observation: row.try_get("id")?,
+                received_at: clock::from_db(row.try_get("received_at")?, "received_at")?,
+                line,
+            });
+        }
+    }
+    Ok(lines)
+}
+
+/// The call's transcript windows, every stem, ordered by window start and then line id. The
+/// windows count whether or not the call has its `transcripts_complete` line yet. Empty when the
+/// desktop sent none.
+///
+/// # Errors
+/// [`Error::CallNotFound`], [`Error::Corrupt`] for a stored body that is no call audio line, or
+/// [`Error::Database`].
+pub async fn transcript_lines(store: &Store, call: CallId) -> Result<Vec<CallAudioLine>> {
+    let mut connection = store.pool.acquire().await?;
+    let mut windows: Vec<CallAudioLine> =
+        lines_of_call(&mut connection, call, &[LineKind::TranscriptWindow])
+            .await?
+            .into_iter()
+            .map(|owned| owned.line)
+            .collect();
+    windows.sort_by_key(|line| (said_at(line), line.external_id()));
+    Ok(windows)
+}
+
+/// The time that places a line in a call: the line's own time, for every kind. A
+/// `transcripts_complete` line's `at` is the end of its capture's last sample, not the time
+/// speech-to-text finished, so it falls in the call it closes.
+pub(crate) const fn said_at(line: &CallAudioLine) -> Timestamp {
+    match line {
+        CallAudioLine::CaptureStarted { at, .. }
+        | CallAudioLine::CaptureEnded { at, .. }
+        | CallAudioLine::TranscriptsComplete { at, .. }
+        | CallAudioLine::MediaFinalized { at, .. }
+        | CallAudioLine::Diarization { at, .. }
+        | CallAudioLine::MediaArchived { at, .. }
+        | CallAudioLine::MediaPurged { at, .. } => *at,
+        CallAudioLine::TranscriptWindow {
+            window_started_at, ..
+        } => *window_started_at,
+    }
+}
+
+pub(crate) fn read_body(raw: &[u8]) -> Result<CallAudioLine> {
+    serde_json::from_slice(raw).map_err(|_| Error::Corrupt {
+        field: "call-audio observation body",
+    })
+}

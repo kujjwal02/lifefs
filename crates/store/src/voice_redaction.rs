@@ -3,23 +3,36 @@
 //!
 //! When the owner makes lifefs forget a person's voice, the vectors of that person's speakers
 //! must leave the observations too, or the voiceprint could be rebuilt from them.
-//! [`redact_voice_vectors`] is the only function that changes a stored observation. It removes
-//! the `voices` entries of the given speakers and nothing else: the line, its time and its
-//! speaker turns stay, so transcripts keep their speaker labels. The row's bytes, body and
-//! content hash change together, and `observation_voice_redactions` records each erased vector
-//! by observation, speaker number and UTC time. No vector reaches a log or an error text.
+//! [`redact_voice_vectors`] removes the `voices` entries of the person's speakers and nothing
+//! else: the line, its time and its speaker turns stay, so transcripts keep their speaker
+//! labels. The row's bytes, body and content hash change together, and
+//! `observation_voice_redactions` records each erased vector by observation, speaker number and
+//! UTC time. No vector reaches a log or an error text.
+//!
+//! A call can hold several diarization lines, and two lines may number the speakers apart. Each
+//! speaker to erase has one reference voice: the voice stored from it, or else its vector in the
+//! call's newest line, which the speaker numbers name. A speaker with neither, such as one erased
+//! by an earlier forget, erases nothing; an older line's number may name someone else. With a
+//! reference from the newest line, that line loses the speaker's number. Each line loses the one
+//! vector the caller's `same_voice_in` picks as the reference's voice.
+//!
+//! A diarization line stored after the forget, under another id, is stripped at intake by
+//! [`strip_redacted_in`].
 //!
 //! The desktop's copy of the line is not touched; it is listed in `docs/tech-debt.md`.
 
+mod strip;
+
 use std::collections::{BTreeMap, BTreeSet};
 
-use lifefs_core::{CallAudioLine, CallId, ClosedSet, SourceKind};
+use lifefs_core::{CallAudioLine, CallId, VoiceEmbedding};
 use sha2::{Digest, Sha256};
-use sqlx::{PgConnection, Row};
+use sqlx::PgConnection;
 use uuid::Uuid;
 
-use crate::call_audio::{calls_sharing_key, owning_call, read_body, said_at};
-use crate::{Result, Store, calls};
+use crate::call_audio::{OwnedLine, owned_diarization_lines};
+use crate::{Result, calls};
+pub(crate) use strip::strip_redacted_in;
 
 /// What [`redact_voice_vectors`] erased.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,80 +41,156 @@ pub struct VoiceRedaction {
     pub erased_vectors: u64,
 }
 
-/// Erases the voice vector of each `(call, speaker)` pair from every stored `Diarization` line
-/// the ownership rule gives the call, in one transaction. A pair with no stored vector changes
-/// nothing, so a repeat erases nothing and records nothing. A call that does not exist is
-/// skipped.
+/// One speaker whose voice vectors are erased.
+#[derive(Debug, Clone, PartialEq)]
+pub struct VoiceToErase {
+    pub call: CallId,
+    pub speaker: u8,
+    /// The voice stored from this speaker, while it exists. It is the reference that finds the
+    /// speaker in lines that number speakers apart.
+    pub stored_voice: Option<VoiceEmbedding>,
+}
+
+/// Erases the voice vectors of each speaker from every stored `Diarization` line the ownership
+/// rule gives its call, inside the caller's transaction, so the caller deletes the reference
+/// voices in the same commit. `same_voice_in` picks, among the vectors of one model in a line,
+/// the index of the reference's voice, or `None`; the speakers pipeline owns that rule. A
+/// speaker with no reference voice changes nothing. A call that does not exist is skipped.
 ///
 /// # Errors
 /// [`crate::Error::Corrupt`] for a stored body that is no call audio line,
 /// [`crate::Error::Json`] when a line cannot be encoded, or [`crate::Error::Database`]. On any
 /// error nothing is changed.
-pub async fn redact_voice_vectors(
-    store: &Store,
-    speakers: &[(CallId, u8)],
+pub async fn redact_voice_vectors_in(
+    connection: &mut PgConnection,
+    voices: &[VoiceToErase],
+    same_voice_in: impl Fn(&[f32], &[&[f32]]) -> Option<usize>,
 ) -> Result<VoiceRedaction> {
-    let mut speakers_by_call: BTreeMap<Uuid, BTreeSet<u8>> = BTreeMap::new();
-    for (call, speaker) in speakers {
-        speakers_by_call
-            .entry(call.as_uuid())
+    let mut voices_by_call: BTreeMap<Uuid, Vec<&VoiceToErase>> = BTreeMap::new();
+    for voice in voices {
+        voices_by_call
+            .entry(voice.call.as_uuid())
             .or_default()
-            .insert(*speaker);
+            .push(voice);
     }
-    let mut transaction = store.pool.begin().await?;
-    // The call book lock keeps the ownership rule's answer fixed while lines are rewritten.
-    calls::lock(&mut transaction).await?;
+    // The call book lock keeps the ownership rule's answer fixed while lines are rewritten, and
+    // a diarization line stored at the same moment waits for it and is stripped at intake.
+    calls::lock(connection).await?;
     let mut erased_vectors = 0_u64;
-    for (call, call_speakers) in &speakers_by_call {
-        erased_vectors +=
-            redact_call(&mut transaction, CallId::from_uuid(*call), call_speakers).await?;
+    for (call, call_voices) in &voices_by_call {
+        erased_vectors += redact_call(
+            connection,
+            CallId::from_uuid(*call),
+            call_voices,
+            &same_voice_in,
+        )
+        .await?;
     }
-    transaction.commit().await?;
     Ok(VoiceRedaction { erased_vectors })
+}
+
+fn voices_of(line: &CallAudioLine) -> &[VoiceEmbedding] {
+    match line {
+        CallAudioLine::Diarization { voices, .. } => voices,
+        CallAudioLine::CaptureStarted { .. }
+        | CallAudioLine::CaptureEnded { .. }
+        | CallAudioLine::TranscriptWindow { .. }
+        | CallAudioLine::TranscriptsComplete { .. }
+        | CallAudioLine::MediaFinalized { .. }
+        | CallAudioLine::MediaArchived { .. }
+        | CallAudioLine::MediaPurged { .. } => &[],
+    }
 }
 
 async fn redact_call(
     connection: &mut PgConnection,
     call: CallId,
-    speakers: &BTreeSet<u8>,
+    voices: &[&VoiceToErase],
+    same_voice_in: &impl Fn(&[f32], &[&[f32]]) -> Option<usize>,
 ) -> Result<u64> {
-    let key: Option<String> = sqlx::query_scalar("SELECT meeting_key FROM calls WHERE id = $1")
+    let exists: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM calls WHERE id = $1)")
         .bind(call.as_uuid())
-        .fetch_optional(&mut *connection)
+        .fetch_one(&mut *connection)
         .await?;
-    let Some(key) = key else {
+    if !exists {
         return Ok(0);
-    };
-    let calls_of_key = calls_sharing_key(connection, &key).await?;
-    let stored_lines = sqlx::query(
-        "SELECT id, raw FROM observations
-         WHERE source_id = $1 AND stream_key = $2 AND body ->> 'type' = 'diarization'
-         ORDER BY id FOR UPDATE",
-    )
-    .bind(SourceKind::CallAudio.as_str())
-    .bind(&key)
-    .fetch_all(&mut *connection)
-    .await?;
+    }
+    let stored = owned_diarization_lines(connection, call).await?;
+    let erased = erased_numbers(&stored, voices, same_voice_in);
     let mut erased_vectors = 0_u64;
-    for stored_line in &stored_lines {
-        let observation: Uuid = stored_line.try_get("id")?;
-        let raw: Vec<u8> = stored_line.try_get("raw")?;
-        let line = read_body(&raw)?;
-        if owning_call(&calls_of_key, said_at(&line)) != Some(call) {
-            continue;
-        }
-        let Some((redacted_line, erased_speakers)) = without_voices(line, speakers) else {
+    for (diarization, numbers) in stored.into_iter().zip(erased) {
+        let Some((redacted_line, erased_speakers)) = without_voices(diarization.line, &numbers)
+        else {
             continue;
         };
-        write_redacted(connection, observation, &redacted_line, &erased_speakers).await?;
+        write_redacted(
+            connection,
+            diarization.observation,
+            &redacted_line,
+            &erased_speakers,
+        )
+        .await?;
         erased_vectors += u64::try_from(erased_speakers.len()).unwrap_or(u64::MAX);
     }
     Ok(erased_vectors)
 }
 
+/// For each stored line, newest first, the speaker numbers that lose their vector.
+fn erased_numbers(
+    stored: &[OwnedLine],
+    voices: &[&VoiceToErase],
+    same_voice_in: &impl Fn(&[f32], &[&[f32]]) -> Option<usize>,
+) -> Vec<BTreeSet<u8>> {
+    let mut erased = vec![BTreeSet::new(); stored.len()];
+    let Some(newest) = stored.first() else {
+        return erased;
+    };
+    for voice in voices {
+        let in_newest = voices_of(&newest.line)
+            .iter()
+            .find(|held| held.speaker == voice.speaker);
+        let Some(reference) = voice.stored_voice.as_ref().or(in_newest) else {
+            continue;
+        };
+        if voice.stored_voice.is_none()
+            && let Some(newest_numbers) = erased.first_mut()
+        {
+            newest_numbers.insert(voice.speaker);
+        }
+        for (numbers, owned) in erased.iter_mut().zip(stored) {
+            numbers.extend(same_voice_of(
+                voices_of(&owned.line),
+                reference,
+                same_voice_in,
+            ));
+        }
+    }
+    erased
+}
+
+/// The speaker of `voices` that `same_voice_in` picks as the reference's voice, among the
+/// vectors of the reference's model.
+fn same_voice_of(
+    voices: &[VoiceEmbedding],
+    reference: &VoiceEmbedding,
+    same_voice_in: &impl Fn(&[f32], &[&[f32]]) -> Option<usize>,
+) -> Option<u8> {
+    let candidates: Vec<&VoiceEmbedding> = voices
+        .iter()
+        .filter(|voice| voice.model == reference.model)
+        .collect();
+    let vectors: Vec<&[f32]> = candidates
+        .iter()
+        .map(|voice| voice.vector.as_slice())
+        .collect();
+    same_voice_in(&reference.vector, &vectors)
+        .and_then(|index| candidates.get(index))
+        .map(|voice| voice.speaker)
+}
+
 /// The line with the voice vectors of `speakers` removed, and the speaker numbers that lost
 /// one. `None` when the line holds no vector of these speakers, so it must not be rewritten.
-fn without_voices(
+pub(super) fn without_voices(
     line: CallAudioLine,
     speakers: &BTreeSet<u8>,
 ) -> Option<(CallAudioLine, BTreeSet<u8>)> {
@@ -142,7 +231,7 @@ fn without_voices(
 /// Replaces the observation's bytes, body and hash with the redacted line and records each
 /// erased speaker. The hash still covers the stored bytes, so the desktop's copy of the first
 /// line, sent again, is a conflict and is never applied.
-async fn write_redacted(
+pub(super) async fn write_redacted(
     connection: &mut PgConnection,
     observation: Uuid,
     redacted_line: &CallAudioLine,

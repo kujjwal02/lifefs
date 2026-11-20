@@ -3,11 +3,16 @@
 //!
 //! No name and no voice vector is logged here; a failure logs nothing but its kind.
 
+use std::collections::BTreeMap;
+
 use axum::Json;
-use axum::extract::rejection::{JsonRejection, PathRejection};
+use axum::body::Bytes;
+use axum::extract::rejection::PathRejection;
 use axum::extract::{Path, State};
 use lifefs_core::{CallId, MeetingId};
+use lifefs_speakers::align::spoken_ms_by_speaker;
 use lifefs_speakers::assign::{RememberVoice, assign_speaker};
+use lifefs_speakers::intake::catch_up_call;
 use lifefs_speakers::merge::merge_speakers;
 use lifefs_speakers::people::PersonId;
 use lifefs_speakers::speakers::{MeetingSpeaker, SpeakerAssignment, list_speakers};
@@ -15,7 +20,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
-use super::people::{bad_body, bad_path, speakers_failure};
+use super::people::{bad_path, parsed_body, speakers_failure};
 use crate::api_error::{ApiError, ErrorCode};
 use crate::app::AppState;
 
@@ -32,9 +37,6 @@ pub enum AssignmentView {
     SuggestedName {
         name: String,
     },
-    AutoLabelled {
-        person_id: Uuid,
-    },
     Confirmed {
         person_id: Uuid,
     },
@@ -49,9 +51,6 @@ impl From<&SpeakerAssignment> for AssignmentView {
                 person_id: person_id.0,
             },
             SpeakerAssignment::SuggestedName { name } => Self::SuggestedName { name: name.clone() },
-            SpeakerAssignment::AutoLabelled { person_id } => Self::AutoLabelled {
-                person_id: person_id.0,
-            },
             SpeakerAssignment::Confirmed { person_id } => Self::Confirmed {
                 person_id: person_id.0,
             },
@@ -67,14 +66,18 @@ pub struct SpeakerView {
     pub assignment: AssignmentView,
     /// The tied person's name, when the assignment carries a person.
     pub display_name: Option<String>,
+    /// How long the speaker spoke in the meeting, merged speakers included. 0 when the meeting
+    /// has no speaker separation.
+    pub spoken_ms: u32,
 }
 
-impl From<&MeetingSpeaker> for SpeakerView {
-    fn from(speaker: &MeetingSpeaker) -> Self {
+impl SpeakerView {
+    fn of(speaker: &MeetingSpeaker, spoken_ms: &BTreeMap<u8, u32>) -> Self {
         Self {
             speaker: speaker.speaker,
             assignment: AssignmentView::from(&speaker.assignment),
             display_name: speaker.display_name.clone(),
+            spoken_ms: spoken_ms.get(&speaker.speaker).copied().unwrap_or(0),
         }
     }
 }
@@ -120,15 +123,20 @@ pub struct MeetingSpeakerPath {
 }
 
 /// The call a meeting was made from. Speakers belong to the call; the routes name the meeting.
+/// A call whose diarization arrived before the call opened gets its speaker rows here, the
+/// first time the owner looks at them: the rows are derived from the stored line.
 async fn call_of(app: &AppState, meeting_id: Uuid) -> Result<Uuid, ApiError> {
     let call = lifefs_store::call_audio::call_of_meeting(
         &app.speaker_store,
         MeetingId::from_uuid(meeting_id),
     )
     .await
-    .map_err(|_| ApiError::new(ErrorCode::Unavailable, "The database call failed."))?;
-    call.map(CallId::as_uuid)
-        .ok_or_else(|| ApiError::new(ErrorCode::NotFound, "No meeting with a call has this id."))
+    .map_err(|_| ApiError::new(ErrorCode::Unavailable, "The database call failed."))?
+    .ok_or_else(|| ApiError::new(ErrorCode::NotFound, "No meeting with a call has this id."))?;
+    catch_up_call(app.speaker_store.pool(), call)
+        .await
+        .map_err(|error| speakers_failure(&error))?;
+    Ok(call.as_uuid())
 }
 
 /// The merged transcript prints speaker names, so a changed speaker queues the meeting's
@@ -150,10 +158,17 @@ async fn rerun_transcript(app: &AppState, call_id: Uuid) -> Result<(), ApiError>
 }
 
 async fn speaker_views(app: &AppState, call_id: Uuid) -> Result<Vec<SpeakerView>, ApiError> {
-    let speakers = list_speakers(app.speaker_store.pool(), call_id)
+    let pool = app.speaker_store.pool();
+    let speakers = list_speakers(pool, call_id)
         .await
         .map_err(|error| speakers_failure(&error))?;
-    Ok(speakers.iter().map(SpeakerView::from).collect())
+    let spoken_ms = spoken_ms_by_speaker(pool, call_id)
+        .await
+        .map_err(|error| speakers_failure(&error))?;
+    Ok(speakers
+        .iter()
+        .map(|speaker| SpeakerView::of(speaker, &spoken_ms))
+        .collect())
 }
 
 /// The speakers of one meeting, by number. Empty until the meeting's separation arrives.
@@ -195,20 +210,20 @@ pub async fn meeting_speakers(
         (status = 403, description = "The token has no admin scope", body = ApiError),
         (status = 404, description = "No such speaker or person", body = ApiError),
         (status = 409, description = "The meeting holds no voice for the speaker", body = ApiError),
-        (status = 422, description = "The path or body does not parse", body = ApiError),
+        (status = 422, description = "The path or body does not parse, or another speaker of the meeting is confirmed as the person", body = ApiError),
         (status = 503, description = "The database cannot be reached", body = ApiError),
     )
 )]
 pub async fn assign_meeting_speaker(
     State(app): State<AppState>,
     path: Result<Path<MeetingSpeakerPath>, PathRejection>,
-    body: Result<Json<SpeakerAssign>, JsonRejection>,
+    body: Bytes,
 ) -> Result<Json<Vec<SpeakerView>>, ApiError> {
     let target = bad_path(
         path,
         "id must be a UUID and speaker a number from 0 to 255.",
     )?;
-    let assign = bad_body(body)?;
+    let assign: SpeakerAssign = parsed_body(&body)?;
     let call_id = call_of(&app, target.id).await?;
     let remember = match assign.remember_voice {
         RememberVoiceChoice::Remember => RememberVoice::Remember,
@@ -240,17 +255,17 @@ pub async fn assign_meeting_speaker(
         (status = 401, description = "No token, or an unknown one", body = ApiError),
         (status = 403, description = "The token has no admin scope", body = ApiError),
         (status = 404, description = "The meeting has no such speaker", body = ApiError),
-        (status = 422, description = "The path or body does not parse, or from equals into", body = ApiError),
+        (status = 422, description = "The path or body does not parse, from equals into, or the two are confirmed as two different people", body = ApiError),
         (status = 503, description = "The database cannot be reached", body = ApiError),
     )
 )]
 pub async fn merge_meeting_speakers(
     State(app): State<AppState>,
     path: Result<Path<MeetingPath>, PathRejection>,
-    body: Result<Json<SpeakerMerge>, JsonRejection>,
+    body: Bytes,
 ) -> Result<Json<Vec<SpeakerView>>, ApiError> {
     let meeting = bad_path(path, "id must be a UUID.")?;
-    let merge = bad_body(body)?;
+    let merge: SpeakerMerge = parsed_body(&body)?;
     if merge.from == merge.into {
         return Err(ApiError::new(
             ErrorCode::InvalidParams,
