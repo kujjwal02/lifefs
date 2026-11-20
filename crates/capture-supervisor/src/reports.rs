@@ -26,7 +26,7 @@ impl CallRun {
     pub(crate) fn take_output(&mut self, output: HelperOutput) {
         match output {
             HelperOutput::Closed => match self.state {
-                CaptureProcess::Spawning
+                CaptureProcess::Spawning { .. }
                 | CaptureProcess::Recording
                 | CaptureProcess::Asleep { .. } => self.fail(Failure::Exited),
                 CaptureProcess::Idle
@@ -63,7 +63,7 @@ impl CallRun {
                 from_segment,
                 to_segment,
             } => self.note_rotation(from_segment, to_segment),
-            AudioReport::Stopped { segment } => self.close_segment_row(segment),
+            AudioReport::Stopped { segment } => self.note_segment_stopped(segment),
             AudioReport::SystemSleep { segment } => self.note_sleep(segment),
             AudioReport::SystemWake => self.note_wake(),
             // The helper handles these itself; `log_audio_report` logged them.
@@ -74,6 +74,13 @@ impl CallRun {
             | AudioReport::MicUnavailable { .. }
             | AudioReport::Permission { .. } => {}
         }
+    }
+
+    /// The helper closed `segment` and is idle: a sleep report or a wake report follows.
+    fn note_segment_stopped(&mut self, segment: u32) {
+        self.close_segment_row(segment);
+        // A refusal is logged; the rows are closed either way.
+        self.apply(CaptureEvent::SegmentStopped).ok();
     }
 
     fn close_segment_row(&self, segment: u32) {
@@ -147,12 +154,9 @@ impl CallRun {
             .observe(at_ms, mic_level, remote_level)
             .is_some()
         {
-            self.shared
-                .reports
-                .send(CaptureReport::BothStemsSilent {
-                    call_key: self.call_key.clone(),
-                })
-                .ok();
+            self.report(CaptureReport::BothStemsSilent {
+                call_key: self.call_key.clone(),
+            });
         }
     }
 
@@ -182,7 +186,7 @@ impl CallRun {
         {
             log_store_failed(&error, "segment row was not opened");
         }
-        let is_first_sample = self.state == CaptureProcess::Spawning;
+        let is_first_sample = matches!(self.state, CaptureProcess::Spawning { .. });
         if self.apply(CaptureEvent::SamplesFlowing).is_err() {
             return;
         }

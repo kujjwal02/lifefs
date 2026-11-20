@@ -14,7 +14,7 @@ use tokio::sync::broadcast;
 
 use crate::closing::HelperClose;
 use crate::helper::{AUDIO_SUBCOMMAND, Helper, HelperLogFolders, HelperOutput};
-use crate::helper_slot::{HelperRole, SharedHelperSlot, SlotSpawn};
+use crate::helper_slot::{HelperRole, PauseId, SharedHelperSlot, SlotSpawn};
 use crate::lifecycle::{CaptureEvent, CaptureProcess, step};
 use crate::liveness::Liveness;
 use crate::restart_backoff::{Restart, RestartBackoff};
@@ -44,7 +44,7 @@ pub(crate) struct Shared {
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Request {
-    Pause,
+    Pause { pause: PauseId },
     Resume,
     Stop,
 }
@@ -106,7 +106,8 @@ pub(crate) struct CallRun {
     /// For the stdout thread of each helper.
     pub(crate) inputs_from_helper: Sender<Input>,
     pub(crate) state: CaptureProcess,
-    /// `Some` while a helper process runs: in `Spawning`, `Recording` and `Asleep`.
+    /// `Some` while a helper process runs: in `Spawning`, `Recording` and `Asleep`, unless a pause
+    /// barred the spawn or the spawn failed.
     pub(crate) helper: Option<Helper>,
     pub(crate) helper_slot: SharedHelperSlot,
     /// Counts helpers, so a line of a closed helper is dropped.
@@ -226,14 +227,14 @@ impl CallRun {
             .shared
             .segments
             .next_segment(&self.folder)
-            .map_err(|_| Failure::SegmentsFailed)?;
-        let from_files =
-            stem_writer::next_segment_number(&self.folder).map_err(|_| Failure::SegmentsFailed)?;
+            .map_err(logged(Failure::SegmentsFailed))?;
+        let from_files = stem_writer::next_segment_number(&self.folder)
+            .map_err(logged(Failure::SegmentsFailed))?;
         let segment = from_rows.max(from_files);
         self.shared
             .segments
             .request(&self.call_key, &self.folder, segment, Timestamp::now())
-            .map_err(|_| Failure::SegmentsFailed)?;
+            .map_err(logged(Failure::SegmentsFailed))?;
         let mic_moment = match self.started_line {
             StartedLine::Owed => MicMoment::CallStart,
             StartedLine::Written => MicMoment::MidCall,
@@ -246,7 +247,7 @@ impl CallRun {
                 platform: crate::lines::platform_of(&self.call_key),
                 mic_moment,
             })
-            .map_err(|_| Failure::StartFailed)?;
+            .map_err(logged(Failure::StartFailed))?;
         self.liveness = Liveness::new(segment);
         self.deadline = Instant::now() + SPAWN_LIMIT;
         self.audio_segment_opened(segment);
@@ -297,7 +298,7 @@ impl CallRun {
                     self.fail(Failure::Hung);
                 }
             }
-            CaptureProcess::Spawning => {
+            CaptureProcess::Spawning { .. } => {
                 if now >= self.deadline {
                     self.fail(Failure::NoSamples);
                 }
@@ -339,4 +340,12 @@ fn log_refused(from: CaptureProcess, event: CaptureEvent) {
 
 fn log_spawned(helper: &Helper) {
     tracing::info!(process.pid = helper.pid(), "capture helper spawned");
+}
+
+/// Logs the source error, which the restart line does not carry, and names the failure.
+fn logged<E: std::fmt::Display>(failure: Failure) -> impl FnOnce(E) -> Failure {
+    move |error| {
+        tracing::warn!(exception.message = %error, "segment start failed");
+        failure
+    }
 }

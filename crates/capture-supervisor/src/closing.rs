@@ -6,6 +6,7 @@ use capture_protocol::AudioCommand;
 
 use crate::helper::HelperExit;
 use crate::helper_slot::HelperRole;
+use crate::lifecycle::HelperStop;
 use crate::run::{CallRun, PAUSE_LIMIT, STOP_LIMIT};
 use crate::segments::SegmentEnd;
 use crate::video::VideoClose;
@@ -13,26 +14,38 @@ use crate::video::VideoClose;
 /// Why the call's helpers close, which sets how long each may take.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum HelperClose {
-    Pause,
-    Stop,
+    /// `stop` is what the state before the pause said the audio helper needs.
+    Pause(HelperStop),
+    Stop(HelperStop),
     /// The audio helper failed: it is killed at once.
     Failed,
 }
 
+/// How the audio helper is closed.
+enum AudioClose {
+    Kill,
+    By { limit: Duration, stop: HelperStop },
+}
+
 impl HelperClose {
-    /// The audio helper's limit, or `None` for a kill at once.
-    const fn audio_limit(self) -> Option<Duration> {
+    const fn audio(self) -> AudioClose {
         match self {
-            Self::Pause => Some(PAUSE_LIMIT),
-            Self::Stop => Some(STOP_LIMIT),
-            Self::Failed => None,
+            Self::Pause(stop) => AudioClose::By {
+                limit: PAUSE_LIMIT,
+                stop,
+            },
+            Self::Stop(stop) => AudioClose::By {
+                limit: STOP_LIMIT,
+                stop,
+            },
+            Self::Failed => AudioClose::Kill,
         }
     }
 
     const fn video(self) -> VideoClose {
         match self {
-            Self::Pause => VideoClose::Pause,
-            Self::Stop => VideoClose::Stop,
+            Self::Pause(_) => VideoClose::Pause,
+            Self::Stop(_) => VideoClose::Stop,
             Self::Failed => VideoClose::AudioFailed,
         }
     }
@@ -48,15 +61,21 @@ impl CallRun {
         // Lines the closed helper already queued are stale.
         self.generation += 1;
         let video_stop = self.ask_video_to_stop();
-        let end = match (self.helper.take(), close.audio_limit()) {
-            (Some(helper), None) => {
+        let end = match (self.helper.take(), close.audio()) {
+            (Some(helper), AudioClose::Kill) => {
                 helper.kill();
                 SegmentEnd::Interrupted
             }
-            (Some(helper), Some(limit)) => match helper.close(&AudioCommand::Stop, began + limit) {
-                HelperExit::Clean => SegmentEnd::Closed,
-                HelperExit::Forced => SegmentEnd::Interrupted,
-            },
+            (Some(helper), AudioClose::By { limit, stop }) => {
+                let exit = match stop {
+                    HelperStop::Send => helper.close(&AudioCommand::Stop, began + limit),
+                    HelperStop::Skip => helper.wait_closed(began + limit),
+                };
+                match exit {
+                    HelperExit::Clean => SegmentEnd::Closed,
+                    HelperExit::Forced => SegmentEnd::Interrupted,
+                }
+            }
             (None, _) => SegmentEnd::Interrupted,
         };
         self.close_video(video_stop, close.video(), began);
