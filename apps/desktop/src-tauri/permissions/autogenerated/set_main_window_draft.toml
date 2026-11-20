@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-main-window-draft"
+description = "Enables the set_main_window_draft command without any pre-configured scope."
+commands.allow = ["set_main_window_draft"]
+
+[[permission]]
+identifier = "deny-set-main-window-draft"
+description = "Denies the set_main_window_draft command without any pre-configured scope."
+commands.deny = ["set_main_window_draft"]

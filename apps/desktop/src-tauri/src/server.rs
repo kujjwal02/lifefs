@@ -2,25 +2,27 @@
 //! updater's live-call check, the note watcher, the tray menu and the outbox drainer). The
 //! webview has its own client from `@lifefs/api-client`.
 //!
-//! The pause routes are not on the server yet. Last notes come from `GET /calls/recent`.
+//! Last notes come from `GET /calls/recent`.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
 
 use jiff::Timestamp;
-use lifefs_core::{ClosedSet as _, JobKind, SourceKind};
+use lifefs_core::ClosedSet as _;
 use reqwest::StatusCode;
-use serde::Deserialize;
 use url::Url;
 
 use lifefs_device_token::{DeviceToken, DeviceTokenProblem};
 use lifefs_outbox::RowFault;
 
+use crate::server_replies::{ApiError, CallView, ErrorCode, RecentCallView, SourceHealthView};
+
 mod notes_settings;
 mod recent_calls;
 mod token_file;
-use recent_calls::{RECENT_CALL_WINDOW, RecentCallReply};
-pub use token_file::device_token_path;
+use recent_calls::RECENT_CALL_WINDOW;
+use token_file::ReadToken;
+pub use token_file::{TokenFile, device_token_path};
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 const DEFAULT_BASE_URL: &str = "http://127.0.0.1:7420";
@@ -58,81 +60,28 @@ impl ServerError {
     }
 }
 
-/// A call the server holds in `Detected`, `Recording` or `Paused`: the server's `CallView` from
-/// `GET /calls/live`.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct LiveCall {
-    pub id: String,
-    pub source: SourceKind,
-    pub title: Option<String>,
-    pub status: LiveCallStatus,
-    pub started_at: Timestamp,
-    pub updated_at: Timestamp,
-    /// The capture session linked to the call last.
-    pub session_id: String,
-    /// Every session still attached to the call. Stop relays to each, since two tabs on one
-    /// meeting share a call.
-    pub session_ids: Vec<String>,
-    pub observation_count: u64,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(tag = "state", rename_all = "snake_case", deny_unknown_fields)]
-pub enum LiveCallStatus {
-    Detected { last_heard_at: Timestamp },
-    Recording { last_heard_at: Timestamp },
-    Paused { last_heard_at: Timestamp },
-}
-
 /// One of the last notes, newest first.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone)]
 pub struct RecentNote {
     pub meeting_id: String,
     pub title: String,
-    pub ended_at: Timestamp,
-    pub note: NoteState,
+    pub note: NoteProgress,
 }
 
 /// Where a call's note stands. A failed summary still leaves a note with the transcript; a
 /// failed note has none. `Cancelled`: a person cancelled a job, and nothing runs until a retry.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(tag = "state", rename_all = "snake_case", deny_unknown_fields)]
-pub enum NoteState {
-    Ready { path: String },
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoteProgress {
+    Ready,
     Writing,
     TooShort,
-    SummaryFailed { path: String, job_id: String },
-    NoteFailed { job_id: String },
+    SummaryFailed,
+    NoteFailed,
     Cancelled,
 }
 
-/// A job in `failed`, from `GET /jobs?state=failed`. The reply holds more fields; the watcher
-/// reads these.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct FailedJob {
-    pub id: i64,
-    pub kind: JobKind,
-}
-
-/// One source's connection state.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct SourceHealth {
-    pub source: SourceKind,
-    pub connection: SourceConnection,
-    pub last_synced_at: Option<Timestamp>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum SourceConnection {
-    NeedsAuth,
-    Healthy,
-    Degraded,
-    Paused,
-}
+/// A job in `failed`, from `GET /jobs?state=failed`.
+pub use crate::server_replies::JobView as FailedJob;
 
 /// How the server answered an observation upload.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -141,25 +90,6 @@ pub enum UploadOutcome {
     Stored,
     /// Refused for good: sending again cannot help.
     Refused(RowFault),
-}
-
-/// The error body of the server's `ApiError`. Only the code is read: the message is for people and
-/// never reaches a log.
-#[derive(Deserialize)]
-struct ErrorReply {
-    code: ReplyCode,
-}
-
-/// The server's `ErrorCode` values this client tells apart. Any other code lands in `Other`.
-#[derive(Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum ReplyCode {
-    /// The path, query or body does not parse or fails validation (HTTP 422).
-    InvalidParams,
-    /// The thing the path names does not exist (HTTP 404).
-    NotFound,
-    #[serde(other)]
-    Other,
 }
 
 #[derive(serde::Serialize)]
@@ -172,13 +102,13 @@ struct ObservationBody<'a> {
 #[derive(Clone)]
 pub struct ServerClient {
     base_url: Url,
-    token_path: Option<PathBuf>,
-    token: Result<DeviceToken, DeviceTokenProblem>,
+    device: ReadToken,
+    main_window: ReadToken,
     http: reqwest::Client,
 }
 
 impl ServerClient {
-    /// Reads the server address from `LIFEFS_SERVER_URL` and the token from the token file.
+    /// Reads the server address from `LIFEFS_SERVER_URL` and both tokens from their files.
     ///
     /// # Errors
     ///
@@ -191,11 +121,10 @@ impl ServerClient {
         let http = reqwest::Client::builder()
             .timeout(REQUEST_TIMEOUT)
             .build()?;
-        let token_path = device_token_path();
         Ok(Self {
             base_url,
-            token: token_file::read_device_token(token_path.as_deref()),
-            token_path,
+            device: ReadToken::read(TokenFile::Device),
+            main_window: ReadToken::read(TokenFile::MainWindow),
             http,
         })
     }
@@ -205,23 +134,33 @@ impl ServerClient {
         &self.base_url
     }
 
-    /// The token as read when this client was made, or why there is none.
+    fn read_token(&self, file: TokenFile) -> &ReadToken {
+        match file {
+            TokenFile::Device => &self.device,
+            TokenFile::MainWindow => &self.main_window,
+        }
+    }
+
+    /// A token as read when this client was made, or why there is none.
     ///
     /// # Errors
     ///
     /// The `DeviceTokenProblem` that kept the token from being read.
-    pub fn token(&self) -> Result<&DeviceToken, DeviceTokenProblem> {
-        self.token.as_ref().map_err(|problem| *problem)
+    pub fn token(&self, file: TokenFile) -> Result<&DeviceToken, DeviceTokenProblem> {
+        self.read_token(file)
+            .token
+            .as_ref()
+            .map_err(|problem| *problem)
     }
 
-    /// The token file. `None` with no home folder.
+    /// The device token's file, for the media purge that reads it itself.
     #[must_use]
     pub fn token_path(&self) -> Option<&Path> {
-        self.token_path.as_deref()
+        self.read_token(TokenFile::Device).path.as_deref()
     }
 
-    fn require_token(&self) -> Result<&DeviceToken, ServerError> {
-        self.token().map_err(|problem| match problem {
+    fn require_token(&self, file: TokenFile) -> Result<&DeviceToken, ServerError> {
+        self.token(file).map_err(|problem| match problem {
             DeviceTokenProblem::Exposed => ServerError::TokenFileExposed,
             DeviceTokenProblem::Missing
             | DeviceTokenProblem::Unreadable
@@ -229,12 +168,23 @@ impl ServerClient {
         })
     }
 
+    /// A request with the device token.
     pub(crate) fn request(
         &self,
         method: reqwest::Method,
         path: &str,
     ) -> Result<reqwest::RequestBuilder, ServerError> {
-        let token = self.require_token()?;
+        self.request_as(TokenFile::Device, method, path)
+    }
+
+    /// A request with the token in `file`.
+    pub(crate) fn request_as(
+        &self,
+        file: TokenFile,
+        method: reqwest::Method,
+        path: &str,
+    ) -> Result<reqwest::RequestBuilder, ServerError> {
+        let token = self.require_token(file)?;
         let url = self
             .base_url
             .join(path)
@@ -266,7 +216,7 @@ impl ServerClient {
     ///
     /// `ServerError` when the server cannot answer. Callers that guard an install treat any
     /// error as "a call may be live".
-    pub async fn live_calls(&self) -> Result<Vec<LiveCall>, ServerError> {
+    pub async fn live_calls(&self) -> Result<Vec<CallView>, ServerError> {
         let response = Self::send(self.request(reqwest::Method::GET, "/calls/live")?).await?;
         response.json().await.map_err(ServerError::Reply)
     }
@@ -279,14 +229,14 @@ impl ServerClient {
             reqwest::Method::GET,
             &format!("/calls/recent?limit={RECENT_CALL_WINDOW}"),
         )?;
-        let calls: Vec<RecentCallReply> = Self::send(request)
+        let calls: Vec<RecentCallView> = Self::send(request)
             .await?
             .json()
             .await
             .map_err(ServerError::Reply)?;
         Ok(calls
             .into_iter()
-            .filter_map(RecentCallReply::into_note)
+            .filter_map(recent_calls::note_of)
             .take(usize::from(limit))
             .collect())
     }
@@ -308,7 +258,7 @@ impl ServerClient {
     /// # Errors
     ///
     /// `ServerError` when the server cannot answer.
-    pub async fn sources_health(&self) -> Result<Vec<SourceHealth>, ServerError> {
+    pub async fn sources_health(&self) -> Result<Vec<SourceHealthView>, ServerError> {
         let response = Self::send(self.request(reqwest::Method::GET, "/sources/health")?).await?;
         response.json().await.map_err(ServerError::Reply)
     }
@@ -341,7 +291,7 @@ impl ServerClient {
         }) else {
             return Ok(UploadOutcome::Refused(RowFault::Invalid));
         };
-        let token = self.require_token()?;
+        let token = self.require_token(TokenFile::Device)?;
         let request = self
             .http
             .put(url)
@@ -356,11 +306,20 @@ impl ServerClient {
             // Only the server's own body says the row is invalid. A 422 or 400 from a proxy or
             // another service is a setup fault, which pauses the drainer and keeps every row.
             StatusCode::UNPROCESSABLE_ENTITY => {
-                match response.json::<ErrorReply>().await.map(|reply| reply.code) {
-                    Ok(ReplyCode::InvalidParams) => Ok(UploadOutcome::Refused(RowFault::Invalid)),
-                    Ok(ReplyCode::NotFound | ReplyCode::Other) | Err(_) => {
-                        Err(status_error(StatusCode::UNPROCESSABLE_ENTITY))
-                    }
+                match response.json::<ApiError>().await.map(|reply| reply.code) {
+                    Ok(ErrorCode::InvalidParams) => Ok(UploadOutcome::Refused(RowFault::Invalid)),
+                    Ok(
+                        ErrorCode::Unauthenticated
+                        | ErrorCode::Forbidden
+                        | ErrorCode::NotFound
+                        | ErrorCode::Conflict
+                        | ErrorCode::Unavailable
+                        | ErrorCode::Timeout
+                        | ErrorCode::Cancelled
+                        | ErrorCode::Busy
+                        | ErrorCode::Internal,
+                    )
+                    | Err(_) => Err(status_error(StatusCode::UNPROCESSABLE_ENTITY)),
                 }
             }
             status => Err(status_error(status)),

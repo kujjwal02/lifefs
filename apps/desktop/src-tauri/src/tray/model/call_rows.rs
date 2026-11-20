@@ -1,9 +1,11 @@
 //! The call rows at the top: the status line, Stop for each live call, and Reconnect when the
 //! server does not answer or the drainer waits for the user.
 
-use super::{Feed, MenuEntry, STATUS_TITLE_CHARS, TrayAction, TrayState, action, shorten};
+use super::{Feed, MenuEntry, STATUS_TITLE_CHARS, TrayAction, TrayState, action, shorten, text};
 use crate::call_stop::StopTarget;
 use crate::uploads::{UploadsNow, UploadsStatus};
+use std::collections::BTreeSet;
+
 use jiff::Timestamp;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -44,31 +46,40 @@ impl CallNow {
             },
         }
     }
+
+    /// The calls left without `stopped`.
+    #[must_use]
+    pub fn without(&self, stopped: &BTreeSet<String>) -> Self {
+        match self {
+            Self::Idle => Self::Idle,
+            Self::Live { first, others } => Self::of(
+                std::iter::once(first)
+                    .chain(others)
+                    .filter(|live| !stopped.contains(&live.stop.call_id))
+                    .cloned()
+                    .collect(),
+            ),
+        }
+    }
 }
 
 /// The disabled first row: the live call with its start time in IST, or why there is none.
 pub(super) fn status_line(call: &Feed<CallNow>) -> String {
     match call {
-        Feed::Loading => "Checking for a call…".to_owned(),
-        Feed::Failed(failure) => failure.text().to_owned(),
-        Feed::Read(CallNow::Idle) => "No call right now".to_owned(),
+        Feed::Loading => text::CHECKING_FOR_CALL.to_owned(),
+        Feed::Failed(failure) => text::read_failure(*failure).to_owned(),
+        Feed::Read(CallNow::Idle) => text::NO_CALL.to_owned(),
         Feed::Read(CallNow::Live { first, others }) => {
-            let phase = match first.phase {
-                CallPhase::Detected => "Call detected",
-                CallPhase::Recording => "● Recording",
-                CallPhase::Paused => "Paused",
-            };
             let since = first
                 .started_at
                 .to_zoned(telemetry::timeline::ist())
-                .strftime("%H:%M");
-            let more = match others.len() {
-                0 => String::new(),
-                count => format!(" (+{count})"),
-            };
-            format!(
-                "{phase}: {} · since {since}{more}",
-                shorten(title_of(first), STATUS_TITLE_CHARS)
+                .strftime("%H:%M")
+                .to_string();
+            text::live_status(
+                first.phase,
+                &shorten(title_of(first), STATUS_TITLE_CHARS),
+                &since,
+                others.len(),
             )
         }
     }
@@ -81,7 +92,7 @@ pub(super) fn call_entries(state: &TrayState) -> Vec<MenuEntry> {
     if let Feed::Read(CallNow::Live { first, others }) = &state.call {
         if others.is_empty() {
             entries.push(action(
-                "Stop recording",
+                text::STOP_RECORDING,
                 TrayAction::StopCall(first.stop.clone()),
                 None,
             ));
@@ -90,10 +101,7 @@ pub(super) fn call_entries(state: &TrayState) -> Vec<MenuEntry> {
                 std::iter::once(first)
                     .chain(others)
                     .map(|live| MenuEntry::Action {
-                        text: format!(
-                            "Stop recording: {}",
-                            shorten(title_of(live), STATUS_TITLE_CHARS)
-                        ),
+                        text: text::stop_recording_of(&shorten(title_of(live), STATUS_TITLE_CHARS)),
                         action: TrayAction::StopCall(live.stop.clone()),
                         accelerator: None,
                     }),
@@ -109,11 +117,11 @@ pub(super) fn call_entries(state: &TrayState) -> Vec<MenuEntry> {
         })
     );
     if is_server_failing || is_drainer_paused {
-        entries.push(action("Reconnect to server", TrayAction::Reconnect, None));
+        entries.push(action(text::RECONNECT, TrayAction::Reconnect, None));
     }
     entries
 }
 
 fn title_of(live: &LiveCallRow) -> &str {
-    live.title.as_deref().unwrap_or("Untitled call")
+    live.title.as_deref().unwrap_or(text::UNTITLED_CALL)
 }

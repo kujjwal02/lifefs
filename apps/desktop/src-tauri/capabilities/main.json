@@ -9,6 +9,8 @@
     "allow-server-connection",
     "allow-desktop-preferences",
     "allow-open-settings",
-    "allow-take-pending-main-view"
+    "allow-take-pending-main-view",
+    "allow-report-webview-failure",
+    "allow-set-main-window-draft"
   ]
 }

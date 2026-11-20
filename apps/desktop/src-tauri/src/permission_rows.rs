@@ -165,3 +165,28 @@ pub async fn request_permission(
         .map_err(|error| CommandError::new(format!("The request did not run: {error}")))?;
     rows(&permissions).await
 }
+
+/// One permission's answer for a background reader, with no prompt. `Unknown` when the
+/// permission store did not start or the read failed; a failed read is logged.
+pub async fn answer(app: &AppHandle, permission: Permission) -> PermissionState {
+    let Some(permissions) = app
+        .try_state::<Arc<Permissions>>()
+        .map(|held| Arc::clone(&held))
+    else {
+        crate::log::debug(
+            "permission.store_missing",
+            "the permission store did not start",
+        );
+        return PermissionState::Unknown;
+    };
+    match permissions.status(permission).await {
+        Ok(state) => state,
+        Err(error) => {
+            crate::log::warn(
+                "permission.read_failed",
+                &format!("a permission could not be read: {error}"),
+            );
+            PermissionState::Unknown
+        }
+    }
+}

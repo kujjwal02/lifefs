@@ -1,0 +1,141 @@
+//! Every word the menu bar menu shows, in one place, so the menu's language is read and changed
+//! here. Titles from the server and counts are filled in by the functions below.
+
+use lifefs_core::SourceKind;
+
+use super::{CallPhase, NoteProgress, PauseLabel, ReadFailure};
+use crate::outbox_drain::PauseCause;
+
+pub(super) const CHECKING_FOR_CALL: &str = "Checking for a call…";
+pub(super) const NO_CALL: &str = "No call right now";
+pub(super) const UNTITLED_CALL: &str = "Untitled call";
+pub(super) const STOP_RECORDING: &str = "Stop recording";
+pub(super) const RECONNECT: &str = "Reconnect to server";
+pub(super) const SCREEN_RECORDING_REFUSED: &str =
+    "Screen Recording is off: calls record audio only";
+pub(super) const OPEN_LIFEFS: &str = "Open lifefs";
+pub(super) const RECENT_NOTES: &str = "Recent notes";
+pub(super) const SOURCES: &str = "Sources";
+pub(super) const SETTINGS: &str = "Settings…";
+pub(super) const INSPECTOR: &str = "Inspector";
+pub(super) const QUIT: &str = "Quit lifefs";
+pub(super) const LOADING: &str = "Loading…";
+pub(super) const NO_NOTES: &str = "No notes yet";
+pub(super) const OPEN_NOTES_FOLDER: &str = "Open notes folder";
+pub(super) const NO_SOURCES: &str = "No sources are set up yet";
+pub(super) const SOURCE_PAUSED: &str = " (Paused)";
+pub(super) const SOURCE_NEEDS_ATTENTION: &str = " (Needs attention)";
+pub(super) const HUDDLE_OUTBOX_UNREADABLE: &str =
+    "Huddle capture is off: the outbox file cannot be read";
+pub(super) const HUDDLE_DECLINED: &str =
+    "Huddle not recorded: Slack huddles was paused when it started";
+pub(super) const RETRY_ONE_UPLOAD: &str = "Retry 1 rejected upload";
+
+pub(super) const fn phase(phase: CallPhase) -> &'static str {
+    match phase {
+        CallPhase::Detected => "Call detected",
+        CallPhase::Recording => "● Recording",
+        CallPhase::Paused => "Paused",
+    }
+}
+
+/// The first row for a live call: `<phase>: <title> · since <HH:MM>`, with `(+N)` for more calls.
+pub(super) fn live_status(phase: CallPhase, title: &str, since: &str, others: usize) -> String {
+    let more = match others {
+        0 => String::new(),
+        count => format!(" (+{count})"),
+    };
+    format!("{}: {title} · since {since}{more}", self::phase(phase))
+}
+
+pub(super) fn stop_recording_of(title: &str) -> String {
+    format!("{STOP_RECORDING}: {title}")
+}
+
+pub(super) fn install_update(version: &str) -> String {
+    format!("Install update {version} and restart")
+}
+
+pub(super) fn note_row(title: &str, progress: NoteProgress) -> String {
+    format!("{title} · {}", self::progress(progress))
+}
+
+const fn progress(progress: NoteProgress) -> &'static str {
+    match progress {
+        NoteProgress::Ready => "Note ready",
+        NoteProgress::Writing => "Writing note",
+        NoteProgress::TooShort => "Too short for a note",
+        NoteProgress::SummaryFailed => "Summary failed",
+        NoteProgress::NoteFailed => "Note failed",
+        NoteProgress::Cancelled => "Cancelled",
+    }
+}
+
+/// The same words the Settings window uses for each source.
+pub(super) const fn source_name(source: SourceKind) -> &'static str {
+    match source {
+        SourceKind::Meet => "Meet extension",
+        SourceKind::SlackHuddle => "Slack huddle captions",
+        SourceKind::GoogleCalendar => "Google Calendar",
+        SourceKind::McLegacy => "meeting-capture import",
+        SourceKind::CallAudio => "Call audio",
+    }
+}
+
+pub(super) const fn pause_label(label: PauseLabel) -> &'static str {
+    match label {
+        PauseLabel::PauseAll => "Pause all sources",
+        PauseLabel::PauseFailed => "Pause all sources (the last switch failed on this Mac)",
+        PauseLabel::ResumeAll => "Resume all sources",
+        PauseLabel::ResumeFailed => "Resume all sources (the last switch failed on this Mac)",
+    }
+}
+
+/// Why a read failed, in words that say what to fix.
+pub(super) const fn read_failure(failure: ReadFailure) -> &'static str {
+    match failure {
+        ReadFailure::ServerUnreachable => "Server unreachable",
+        ReadFailure::ServerFailed => "Server error: see the inspector",
+        ReadFailure::ServerReplyUnknown => "Server reply not understood: update lifefs",
+        ReadFailure::NoToken => "No device token: write ~/.config/lifefs/device.token",
+        ReadFailure::TokenFileExposed => "Device token file is readable by others: chmod 600 it",
+        ReadFailure::TokenRefused => "The server refused this Mac's device token",
+        ReadFailure::OutboxUnreadable => "Uploads off: the outbox could not be read",
+    }
+}
+
+pub(super) fn uploads_paused(cause: PauseCause, waiting_rows: u32) -> String {
+    format!(
+        "Uploads paused: {} · {}",
+        pause_cause(cause),
+        lines_waiting(waiting_rows)
+    )
+}
+
+pub(super) fn uploads_retrying(waiting_rows: u32) -> String {
+    format!("Uploads retrying · {}", lines_waiting(waiting_rows))
+}
+
+const fn pause_cause(cause: PauseCause) -> &'static str {
+    match cause {
+        PauseCause::NoToken => "no device token",
+        PauseCause::TokenFileExposed => "others can read the token file",
+        PauseCause::TokenRefused => "the server refused the token",
+        PauseCause::NotLifefs => "the address is not a lifefs server",
+    }
+}
+
+fn lines_waiting(rows: u32) -> String {
+    match rows {
+        1 => "1 line waiting".to_owned(),
+        rows => format!("{rows} lines waiting"),
+    }
+}
+
+pub(super) fn huddle_key_unreadable(path: &str) -> String {
+    format!("Huddle capture is off: fix or remove {path}")
+}
+
+pub(super) fn retry_uploads(rows: u32) -> String {
+    format!("Retry {rows} rejected uploads")
+}

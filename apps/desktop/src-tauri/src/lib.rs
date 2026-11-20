@@ -3,6 +3,7 @@
 //! menu stores nothing: every row is a server read or the source pauses on this Mac.
 
 pub mod app_dirs;
+mod ask_turns;
 mod bundle;
 mod call_folder_file;
 mod call_job_watch;
@@ -24,12 +25,14 @@ mod main_view_ids;
 mod media_links;
 mod media_protocol;
 mod media_purge;
+mod menu_actions;
 mod native_manifest;
 mod notifications;
 pub mod outbox_drain;
 mod pause_menu;
 mod permission_rows;
 mod server;
+mod server_replies;
 mod server_watch;
 mod sibling_binary;
 mod speech_model;
@@ -39,6 +42,7 @@ mod updater;
 mod upload_policy;
 mod uploads;
 mod warn_limit;
+mod webview_failures;
 mod windows;
 
 use std::path::{Path, PathBuf};
@@ -88,6 +92,7 @@ fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             commands::desktop_preferences,
             commands::set_appearance,
             commands::set_notify_note_ready,
+            commands::set_remind_calendar_events,
             commands::set_call_language,
             commands::set_open_at_login,
             commands::open_settings,
@@ -103,6 +108,8 @@ fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             call_jobs::list_call_jobs,
             call_jobs::requeue_call_job,
             call_route::call_language_route,
+            webview_failures::report_webview_failure,
+            windows::main_draft::set_main_window_draft,
         ])
         .events(collect_events![
             state::AppearanceChanged,
@@ -168,6 +175,7 @@ pub fn run() -> anyhow::Result<()> {
         .plugin(tauri_plugin_http::init())
         .manage(DesktopState::new(dirs, settings, server))
         .manage(windows::PendingMainView::default())
+        .manage(windows::MainDraft::default())
         .manage(updater::Updates::default())
         .manage(speech_model::SpeechInstall::default())
         .invoke_handler(bindings.invoke_handler())
@@ -367,7 +375,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     allow_server_http(&handle, state.server().base_url())?;
     state::apply_appearance(&handle, state.settings().appearance);
     notifications::initialize(&handle);
-    tray::install(&handle)?;
+    tray::install(&handle, menu_actions::run)?;
     // A dev build would point every browser at the debug binary and take events from the
     // installed app, so only a release build writes the manifest.
     if cfg!(debug_assertions) {

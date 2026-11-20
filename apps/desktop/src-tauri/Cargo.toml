@@ -61,7 +61,12 @@ rustix = { workspace = true, features = ["fs"] }
 lifefs-desktop-macos = { path = "../../../crates/desktop-macos" }
 
 [build-dependencies]
+lifefs-core = { path = "../../../crates/core" }
+# typify 0.10 takes its schemas as schemars 0.8 values; the workspace's schemars is 1.x.
+schemars08 = { package = "schemars", version = "0.8" }
+serde_json = { workspace = true }
 tauri-build = { workspace = true }
+typify = "0.10"
 
 [lints]
 workspace = true

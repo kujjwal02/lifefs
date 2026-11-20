@@ -2,7 +2,10 @@
 //! (P2-7). The main window, Settings and the inspector are normal windows with a Dock icon while one is open;
 //! closing the last returns lifefs to the menu bar.
 
+pub mod main_draft;
 mod main_window;
+
+pub use self::main_draft::MainDraft;
 
 use serde::{Deserialize, Serialize};
 use tauri::{
@@ -50,7 +53,8 @@ fn page(window: &str, extra: &str) -> WebviewUrl {
     WebviewUrl::App(format!("index.html?window={window}{extra}{scenario}").into())
 }
 
-/// What a second launch opens: Settings for `--settings [general|sources]`, else the main window.
+/// What a second launch opens: Settings for `--settings [general|sources|permissions|speech]`,
+/// else the main window.
 pub fn open_for_launch(app: &AppHandle, arguments: &[String]) {
     let Some(flag) = arguments
         .iter()
@@ -182,10 +186,19 @@ fn set_dock_icon(app: &AppHandle, is_shown: bool) {
 #[cfg(not(target_os = "macos"))]
 fn set_dock_icon(_app: &AppHandle, _is_shown: bool) {}
 
-/// Hides the Dock icon when the last normal window closes.
+/// Stops the main window's Ask turns when it closes, and hides the Dock icon when the last normal
+/// window closes.
 pub fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
     let app = window.app_handle();
     let label = window.label();
+    if label == MAIN
+        && let WindowEvent::CloseRequested { api, .. } = event
+    {
+        match main_draft::on_close_requested(app) {
+            main_draft::CloseAnswer::Close => crate::ask_turns::stop_on_close(app),
+            main_draft::CloseAnswer::Asking => api.prevent_close(),
+        }
+    }
     if let WindowEvent::Destroyed = event {
         let is_other_open = [SETTINGS, INSPECTOR, MAIN]
             .into_iter()

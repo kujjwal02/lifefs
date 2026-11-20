@@ -8,7 +8,7 @@ pub enum Feed<T> {
     Read(T),
 }
 
-/// Why a read failed, in the words the menu shows, so the user knows what to fix.
+/// Why a read failed. `text::read_failure` gives the words the menu shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReadFailure {
     /// No answer: the server is down or the address is wrong.
@@ -24,19 +24,6 @@ pub enum ReadFailure {
 }
 
 impl ReadFailure {
-    #[must_use]
-    pub const fn text(self) -> &'static str {
-        match self {
-            Self::ServerUnreachable => "Server unreachable",
-            Self::ServerFailed => "Server error: see the inspector",
-            Self::ServerReplyUnknown => "Server reply not understood: update lifefs",
-            Self::NoToken => "No device token: write ~/.config/lifefs/device.token",
-            Self::TokenFileExposed => "Device token file is readable by others: chmod 600 it",
-            Self::TokenRefused => "The server refused this Mac's device token",
-            Self::OutboxUnreadable => "Uploads off: the outbox could not be read",
-        }
-    }
-
     /// Whether a fixed token file or server address can cure it, so the menu offers Reconnect.
     #[must_use]
     pub const fn is_server_side(self) -> bool {
