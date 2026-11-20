@@ -78,9 +78,12 @@ export const commands = {
 	listCallJobs: (options?: InvokeOptions) => __TAURI_INVOKE<CallJob[]>("list_call_jobs", undefined, options),
 	/**
 	 *  Queues the job of `folder` again when it failed or waits for a retry or the owner. Finished
-	 *  steps are not repeated.
+	 *  steps are not repeated. A job that waits on the settings file gets the file written first,
+	 *  from the settings this app holds, so the run that follows reads it.
 	 */
 	requeueCallJob: (folder: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("requeue_call_job", { folder }, options),
+	/**  The route of the next call in `language`. */
+	callLanguageRoute: (language: CallLanguage, options?: InvokeOptions) => __TAURI_INVOKE<CallRoute>("call_language_route", { language }, options),
 };
 
 /** Events */
@@ -106,7 +109,9 @@ export type CallFolderName = string;
 /**  One call's job as the job list shows it. */
 export type CallJob = {
 	call_key: string,
+	/**  The folder, which the requeue names. */
 	folder: string,
+	started: CallStart,
 	progress: CallJobProgress,
 	/**  UTC, RFC 3339. The webview shows it in IST. */
 	updated_at: string,
@@ -143,6 +148,24 @@ export type CallJobStep = { name: "repair" } | { name: "transcribe"; window: num
 export type CallLanguage = "bg" | "hr" | "cs" | "da" | "nl" | "en" | "et" | "fi" | "fr" | "de" | "el" | "hu" | "it" | "lv" | "lt" | "mt" | "pl" | "pt" | "ro" | "sk" | "sl" | "es" | "sv" | "ru" | "uk" | "hi" | 
 /**  Several languages in one call, such as Hindi and English. Deepgram's `multi` mode. */
 "multi";
+
+/**  Where the next call in a language is heard, with the models installed now. */
+export type CallRoute = 
+/**  On this Mac. Deepgram hears only a stretch the Mac found speech in and no words. */
+"on_mac" | 
+/**  On this Mac. Deepgram does not take the language. */
+"on_mac_only" | 
+/**  Deepgram hears every stretch of speech. Silence is not sent. */
+"deepgram" | 
+/**  No installed model covers the language and Deepgram does not take it. */
+"needs_multilingual_model";
+
+/**  When the call started, from its folder name. */
+export type CallStart = 
+/**  UTC, RFC 3339. The webview shows it in IST. */
+{ state: "known"; at: string } | 
+/**  The folder is named another way. */
+{ state: "unknown" };
 
 /**  A failed command, with a message for the user. */
 export type CommandError = {

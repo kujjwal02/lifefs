@@ -1,13 +1,18 @@
 // The language of this Mac's calls (decision 62). The job host reads it when a call's job starts
 // and pins it for that call, so a change applies to the next call.
 import { AsyncView, Select, type SelectOption, Skeleton } from "@lifefs/ui";
-import type { CallLanguage, DesktopPreferences } from "../gen/bindings";
+import { useQuery } from "@tanstack/react-query";
+import {
+  type CallLanguage,
+  type CallRoute,
+  commands,
+  type DesktopPreferences,
+} from "../gen/bindings";
 import { failureMessage } from "../server/api";
 import { asyncState } from "../server/queries";
 import { useChangePreference, usePreferences } from "./preferences";
 import { SettingError, SettingList, SettingRow } from "./rows";
 
-/** Every value the setting takes, by name, with Several languages last: it is not a language. */
 /** Returns `list`, and fails to compile when it misses a `CallLanguage`. */
 function everyLanguage<const List extends readonly (readonly [CallLanguage, string])[]>(
   list: List & ([Exclude<CallLanguage, List[number][0]>] extends [never] ? unknown : never),
@@ -15,6 +20,7 @@ function everyLanguage<const List extends readonly (readonly [CallLanguage, stri
   return list;
 }
 
+/** Every value the setting takes, by name, with Several languages last: it is not a language. */
 const languages = everyLanguage([
   ["bg", "Bulgarian"],
   ["hr", "Croatian"],
@@ -45,59 +51,48 @@ const languages = everyLanguage([
   ["multi", "Several languages"],
 ]);
 
-/** Where the language is heard, as the job host routes it with the speech model installed. */
-function routeHint(language: CallLanguage): string | undefined {
-  switch (language) {
-    case "hi":
-      return "Sent to Deepgram";
-    case "multi":
-      return "Sent to Deepgram, for calls that switch language";
-    case "mt":
-      return "On this Mac only; Deepgram has no Maltese";
-    case "bg":
-    case "hr":
-    case "cs":
-    case "da":
-    case "nl":
-    case "en":
-    case "et":
-    case "fi":
-    case "fr":
-    case "de":
-    case "el":
-    case "hu":
-    case "it":
-    case "lv":
-    case "lt":
-    case "pl":
-    case "pt":
-    case "ro":
-    case "sk":
-    case "sl":
-    case "es":
-    case "sv":
-    case "ru":
-    case "uk":
-      return undefined;
+const languageOptions: readonly SelectOption<CallLanguage>[] = languages.map(
+  ([language, name]) => ({
+    value: language,
+    label: name,
+  }),
+);
+
+function routeText(route: CallRoute): string {
+  switch (route) {
+    case "on_mac":
+      return "Heard on this Mac. Deepgram hears only speech the Mac put no words to.";
+    case "on_mac_only":
+      return "Heard on this Mac only. Deepgram does not take this language.";
+    case "deepgram":
+      return "Speech goes to Deepgram through your server. Silence is not sent.";
+    case "needs_multilingual_model":
+      return "Install the speech model above to transcribe this language.";
   }
 }
 
-const languageOptions: readonly SelectOption<CallLanguage>[] = languages.map(([language, name]) => {
-  const hint = routeHint(language);
-  return { value: language, label: name, ...(hint === undefined ? {} : { hint }) };
-});
+/** The route the job host gives the next call, with the models installed now. */
+function useRoute(language: CallLanguage) {
+  return useQuery({
+    // Under the speech model's key, so an install refreshes it.
+    queryKey: ["desktop", "speech-model", "route", language] as const,
+    queryFn: () => commands.callLanguageRoute(language),
+  });
+}
 
 function CallLanguageRow({ preferences }: { readonly preferences: DesktopPreferences }) {
   const change = useChangePreference(preferences);
+  const route = useRoute(preferences.call_language);
   return (
     <div className="flex flex-col gap-2">
       <SettingList label="Call language">
         <SettingRow
           title="Call language"
           subtitle={
-            // The row truncates subtitles; this one is the route rule and must stay whole.
+            // The row truncates subtitles; where the speech goes must stay whole.
             <span className="whitespace-normal">
-              Applies from the next call. Hindi and mixed calls go to Deepgram.
+              Applies from the next call.
+              {route.data === undefined ? null : ` ${routeText(route.data)}`}
             </span>
           }
           control={

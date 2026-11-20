@@ -37,7 +37,7 @@ use tokio::sync::broadcast;
 
 pub use capture_protocol::WindowHint;
 pub use error::CaptureError;
-pub use folder_name::{call_folder_name, call_key_of_folder};
+pub use folder_name::{call_folder_name, call_key_of_folder, call_start_of_folder};
 pub use helper::HelperLogFolders;
 
 use helper_slot::SharedHelperSlot;

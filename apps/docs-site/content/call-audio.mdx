@@ -101,9 +101,9 @@ the only caller of `Supervisor::pause`.
 
 When a call ends, the app enqueues its call folder in the desktop job queue. The queue is a
 SQLite file that `lifefs-desktop-jobs` owns. The app keeps the `lifefs-jobs` process running and
-starts it again when it exits. `DesktopJob` is one enum with a pure `step`. The app records the
-host's pid next to the queue; after a crash, the next start ends the host it left before it spawns
-a new one. The host's stdin is a pipe that closes when the app dies.
+starts it again when it exits. `DesktopJob` is one enum with a pure `step`. The host's stdin is a
+pipe that closes when the app quits or dies, and the host then queues its running job again and
+exits. One host holds the queue's lock at a time, so a new host waits until the old one is gone.
 
 At start the app queues every call folder with audio. When the supervisor's reports were dropped,
 it queues every folder no capture holds. The queue ignores a folder it already has.
@@ -119,12 +119,15 @@ without the app. It also installs from an archive file already on the Mac.
 The Speech model pane lists the call jobs of this Mac. A job that waits for the owner shows what
 to do: pair the Mac, set the Deepgram key on the server, fix the settings file, or install the
 multilingual model. A failed job shows its reason. Both have Try again, which calls
-`requeue_call_job`; the job skips the steps it already finished. Queued and running jobs follow,
-with the step and the window a running job is at. When a job starts to wait for the owner, the
-app sends one notification per action, and a click opens the pane.
+`requeue_call_job`; the job skips the steps it already finished. For a job that waits on the
+settings file, Try again first writes the file from the app's settings. Queued and running jobs
+follow, with the step and the window a running job is at. Each row names the call key and the
+call's start in IST. When a job starts to wait for the owner, the app sends one notification per
+job and action, and a click opens the pane.
 
 The desktop setting `call_language` names the language of this Mac's calls. The Speech model pane
-sets it. English is the default. A job reads the setting at its first transcribe run, picks the
+sets it and shows the route the next call takes, from `next_call_route`, the rule the host pins a
+route with. English is the default. A job reads the setting at its first transcribe run, picks the
 route, and pins both in `stt-language.json` in the call folder. A later change of the setting or of
 the installed model does not mix two routes in one call.
 

@@ -18,6 +18,8 @@ import { PaneHeading, SettingError, SettingList, SettingRow } from "./rows";
 const jobsKey = ["desktop", "call-jobs"] as const;
 /** A running job reports its window; a slower poll would skip windows. */
 const activePollMs = 2000;
+/** The host retries a waiting job on its own clock, and the owner may fix the cause elsewhere. */
+const waitingPollMs = 10_000;
 
 function failureReason(reason: CallJobFailure): string {
   switch (reason) {
@@ -30,7 +32,7 @@ function failureReason(reason: CallJobFailure): string {
     case "retries_spent":
       return "It failed after every retry.";
     case "drive_needs_consent":
-      return "Google Drive needs your consent. Sign in to Google again.";
+      return "Google Drive needs your consent. Reconnect Google Drive, then try again.";
   }
 }
 
@@ -41,9 +43,9 @@ function ownerActionText(action: CallJobOwnerAction): string {
     case "set_server_key":
       return "Set the Deepgram key on the server.";
     case "fix_settings_file":
-      return "The settings file does not read. Choose the call language again.";
+      return "The settings file does not read. Try again writes it from these settings.";
     case "install_multilingual_model":
-      return "This language needs the speech model. Install it above, then reopen lifefs.";
+      return "This language needs the speech model. Install it above, quit lifefs from the menu bar and open it again.";
   }
 }
 
@@ -115,13 +117,15 @@ function rowOf(progress: CallJobProgress): JobRow {
   }
 }
 
-function isActive(progress: CallJobProgress): boolean {
+/** How often the list is read again while the job is in this state. `false` reads it once. */
+function pollMs(progress: CallJobProgress): number | false {
   switch (progress.state) {
     case "running":
     case "queued":
-      return true;
+      return activePollMs;
     case "waiting_retry":
     case "awaiting_owner":
+      return waitingPollMs;
     case "failed":
     case "unreadable":
     case "done":
@@ -129,9 +133,22 @@ function isActive(progress: CallJobProgress): boolean {
   }
 }
 
-/** The call folder's own name: the path up to it is the same for every job. */
-function folderName(folder: string): string {
-  return folder.split("/").at(-1) ?? folder;
+/** The fastest poll any job asks for. */
+function listPollMs(jobs: readonly CallJob[] | undefined): number | false {
+  const intervals = (jobs ?? []).map((job) => pollMs(job.progress)).filter((ms) => ms !== false);
+  return intervals.length === 0 ? false : Math.min(...intervals);
+}
+
+/** The call and when it started. The folder holds the start; an older folder name does not. */
+function JobTitle({ job }: { readonly job: CallJob }) {
+  return (
+    <span className="font-mono text-caption">
+      {job.call_key}
+      {job.started.state === "known" ? (
+        <span className="tabular-nums"> · {istStamp(job.started.at)}</span>
+      ) : null}
+    </span>
+  );
 }
 
 function NeedsYouRows({ jobs }: { readonly jobs: readonly CallJob[] }) {
@@ -149,11 +166,11 @@ function NeedsYouRows({ jobs }: { readonly jobs: readonly CallJob[] }) {
           return (
             <SettingRow
               key={job.folder}
-              title={<span className="font-mono text-caption">{folderName(job.folder)}</span>}
+              title={<JobTitle job={job} />}
               subtitle={
                 // The row truncates subtitles; what the owner must do has to stay whole.
                 <span className="whitespace-normal">
-                  {row.text} <span className="tabular-nums">{istStamp(job.updated_at)}</span>
+                  {row.text} <span className="tabular-nums">Since {istStamp(job.updated_at)}</span>
                 </span>
               }
               control={
@@ -161,7 +178,7 @@ function NeedsYouRows({ jobs }: { readonly jobs: readonly CallJob[] }) {
                   <Button
                     size="sm"
                     variant="tinted"
-                    disabled={requeue.isPending}
+                    disabled={requeue.isPending && requeue.variables === job.folder}
                     onClick={() => {
                       requeue.mutate(job.folder);
                     }}
@@ -188,8 +205,8 @@ function OnItsWayRows({ jobs }: { readonly jobs: readonly CallJob[] }) {
         return (
           <SettingRow
             key={job.folder}
-            title={<span className="font-mono text-caption">{folderName(job.folder)}</span>}
-            subtitle={<span className="tabular-nums">{istStamp(job.updated_at)}</span>}
+            title={<JobTitle job={job} />}
+            subtitle={<span className="tabular-nums">Since {istStamp(job.updated_at)}</span>}
             control={<Badge tone={row.tone}>{row.text}</Badge>}
           />
         );
@@ -217,8 +234,7 @@ export function TranscriptionJobs() {
   const jobs = useQuery({
     queryKey: jobsKey,
     queryFn: () => commands.listCallJobs(),
-    refetchInterval: (query) =>
-      query.state.data?.some((job) => isActive(job.progress)) === true ? activePollMs : false,
+    refetchInterval: (query) => listPollMs(query.state.data),
   });
   return (
     <div className="flex flex-col gap-3">
@@ -228,7 +244,7 @@ export function TranscriptionJobs() {
       <AsyncView
         state={asyncState(jobs, (listed) => listed.every((job) => rowOf(job.progress) === null))}
         loadingLabel="Reading the transcription jobs"
-        empty={{ title: "Every call is transcribed" }}
+        empty={{ title: "No transcription needs you" }}
       >
         {(listed) => <JobGroups jobs={listed} />}
       </AsyncView>

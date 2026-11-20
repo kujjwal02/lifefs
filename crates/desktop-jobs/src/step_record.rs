@@ -116,18 +116,17 @@ pub(crate) fn delete_saved_replies(folder: &Path) -> Result<(), DesktopJobError>
     })
 }
 
-/// Every record file a job leaves in a call folder. Each but the receipt holds call content:
-/// words, voice vectors or the language.
-const RECORD_FILE_NAMES: [&str; 5] = [
+/// The record files a job leaves in a call folder that hold call content: words, voice
+/// vectors or the language. The manifest and the archive receipt hold names, sizes, hashes and
+/// Drive ids only; they stay, so a restore from Drive can find the files again.
+const RECORD_FILE_NAMES: [&str; 3] = [
     TRANSCRIPT_RECORD_FILE_NAME,
-    MANIFEST_FILE_NAME,
     DIARIZATION_FILE_NAME,
-    RECEIPT_FILE_NAME,
     LANGUAGE_FILE_NAME,
 ];
 
-/// Deletes every record and saved reply a job left in `folder`, with the `.partial` file a
-/// crash mid-save left, so no words or voice vectors stay after the purge. A file already gone
+/// Deletes every content record and saved reply a job left in `folder`, with the `.partial`
+/// file a crash mid-save left, so no words or voice vectors stay after the purge. A file already gone
 /// is no error.
 ///
 /// # Errors

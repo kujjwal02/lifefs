@@ -36,18 +36,31 @@ pub enum JobHostEvent {
     AppQuit,
 }
 
+/// An event the state does not take. The keeper logs it and keeps the state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RefusedHostEvent {
+    pub from: JobHost,
+}
+
 impl JobHost {
-    /// The next state. An event that does not apply keeps the state.
-    #[must_use]
-    pub fn step(self, event: JobHostEvent) -> Self {
+    /// The next state.
+    ///
+    /// # Errors
+    ///
+    /// Returns `RefusedHostEvent` for an event the state does not take, such as an exit while
+    /// no host runs, or any event after the quit.
+    pub fn step(self, event: JobHostEvent) -> Result<Self, RefusedHostEvent> {
         match (self, event) {
-            (_, JobHostEvent::AppQuit) => Self::Closed,
-            (Self::Due { failed_starts }, JobHostEvent::Spawned { at }) => Self::Running {
+            (
+                Self::Due { .. } | Self::Running { .. } | Self::Waiting { .. },
+                JobHostEvent::AppQuit,
+            ) => Ok(Self::Closed),
+            (Self::Due { failed_starts }, JobHostEvent::Spawned { at }) => Ok(Self::Running {
                 failed_starts,
                 since: at,
-            },
+            }),
             (Self::Due { failed_starts }, JobHostEvent::SpawnFailed { at }) => {
-                waiting(failed_starts, at)
+                Ok(waiting(failed_starts, at))
             }
             (
                 Self::Running {
@@ -57,21 +70,32 @@ impl JobHost {
                 JobHostEvent::Exited { at },
             ) => {
                 let was_healthy = at.duration_since(since) >= HEALTHY_AFTER;
-                waiting(if was_healthy { 0 } else { failed_starts }, at)
+                Ok(waiting(if was_healthy { 0 } else { failed_starts }, at))
             }
             (Self::Waiting { failed_starts, .. }, JobHostEvent::WaitEnded) => {
-                Self::Due { failed_starts }
+                Ok(Self::Due { failed_starts })
             }
-            (
-                state @ (Self::Due { .. }
-                | Self::Running { .. }
-                | Self::Waiting { .. }
-                | Self::Closed),
+            (Self::Due { .. }, JobHostEvent::Exited { .. } | JobHostEvent::WaitEnded)
+            | (
+                Self::Running { .. },
+                JobHostEvent::Spawned { .. }
+                | JobHostEvent::SpawnFailed { .. }
+                | JobHostEvent::WaitEnded,
+            )
+            | (
+                Self::Waiting { .. },
+                JobHostEvent::Spawned { .. }
+                | JobHostEvent::SpawnFailed { .. }
+                | JobHostEvent::Exited { .. },
+            )
+            | (
+                Self::Closed,
                 JobHostEvent::Spawned { .. }
                 | JobHostEvent::SpawnFailed { .. }
                 | JobHostEvent::Exited { .. }
-                | JobHostEvent::WaitEnded,
-            ) => state,
+                | JobHostEvent::WaitEnded
+                | JobHostEvent::AppQuit,
+            ) => Err(RefusedHostEvent { from: self }),
         }
     }
 }

@@ -1,6 +1,6 @@
 //! Tells the owner when a call job starts to wait on them: a missing device token, a server
 //! with no Deepgram key, an unreadable settings file, or a language that needs the multilingual
-//! model. One notification per action, once per job, and a click opens Settings on the Speech
+//! model. One notification per action, once per job and action, and a click opens Settings on the Speech
 //! pane, where the job's row offers Try again.
 
 use std::collections::BTreeSet;
@@ -15,11 +15,12 @@ use crate::notifications::{self, NoteAlert};
 /// The job host retries a waiting job on its own clock; ten seconds is soon enough to tell.
 const POLL_INTERVAL: Duration = Duration::from_secs(10);
 
-/// The jobs whose wait has been announced. A job stays here while it waits, or runs again
-/// after a requeue, so a requeue that fails the same way does not announce twice.
+/// The waits that have been announced, by job and action. A wait stays here while the job
+/// waits on that action, or runs again after a requeue, so a requeue that fails the same way
+/// does not announce twice. A job that comes back waiting on another action is announced.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct OwnerWaitWatch {
-    announced: BTreeSet<i64>,
+    announced: BTreeSet<(i64, CallJobOwnerAction)>,
 }
 
 impl OwnerWaitWatch {
@@ -32,14 +33,18 @@ impl OwnerWaitWatch {
         for job in jobs {
             match call_jobs::owner_action_of(&job.state) {
                 Some(action) => {
-                    if !self.announced.contains(&job.job_id) {
+                    let wait = (job.job_id, action);
+                    if !self.announced.contains(&wait) {
                         fresh.insert(action);
                     }
-                    announced.insert(job.job_id);
+                    announced.insert(wait);
                 }
-                None if self.announced.contains(&job.job_id) && is_between_runs(&job.state) => {
-                    announced.insert(job.job_id);
-                }
+                None if is_between_runs(&job.state) => announced.extend(
+                    self.announced
+                        .iter()
+                        .filter(|(job_id, _)| *job_id == job.job_id)
+                        .copied(),
+                ),
                 None => {}
             }
         }
@@ -73,11 +78,11 @@ fn alert(action: CallJobOwnerAction) -> NoteAlert {
         ),
         CallJobOwnerAction::FixSettingsFile => (
             "Transcription waits for the settings file",
-            "The lifefs settings file does not read. Choose a call language again, then choose Try again.",
+            "The lifefs settings file does not read. Choose Try again to write it from the app's settings.",
         ),
         CallJobOwnerAction::InstallMultilingualModel => (
             "Install the speech model",
-            "This call's language needs the multilingual speech model. Install it, reopen lifefs, then choose Try again.",
+            "This call's language needs the multilingual speech model. Install it, quit lifefs from the menu bar and open it again, then choose Try again.",
         ),
     };
     NoteAlert {
@@ -87,13 +92,26 @@ fn alert(action: CallJobOwnerAction) -> NoteAlert {
     }
 }
 
+/// Whether the last poll read the queue, so a lasting read failure logs once when it starts
+/// and once when it ends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum QueueRead {
+    Reading,
+    Failing,
+}
+
 /// Polls the job queue until the app quits.
 pub async fn run(app: AppHandle) {
     let mut watch = OwnerWaitWatch::default();
+    let mut queue_read = QueueRead::Reading;
     loop {
         let reader = app.clone();
         match tauri::async_runtime::spawn_blocking(move || call_jobs::listed_jobs(&reader)).await {
             Ok(Ok(jobs)) => {
+                if queue_read == QueueRead::Failing {
+                    tracing::info!("the job queue reads again for the owner watch");
+                }
+                queue_read = QueueRead::Reading;
                 let (next, fresh) = watch.step(&jobs);
                 watch = next;
                 for action in fresh {
@@ -101,10 +119,13 @@ pub async fn run(app: AppHandle) {
                 }
             }
             Ok(Err(error)) => {
-                crate::log::debug(
-                    error.kind(),
-                    "the job queue did not read for the owner watch",
-                );
+                if queue_read == QueueRead::Reading {
+                    crate::log::warn(
+                        error.kind(),
+                        "the job queue did not read; no owner alert is sent until it does",
+                    );
+                }
+                queue_read = QueueRead::Failing;
             }
             Err(_) => crate::log::error("jobs.owner_watch_panicked", "the owner watch panicked"),
         }

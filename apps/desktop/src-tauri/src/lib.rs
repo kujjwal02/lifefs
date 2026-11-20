@@ -7,13 +7,13 @@ mod bundle;
 mod call_folder_file;
 mod call_job_watch;
 mod call_jobs;
+mod call_route;
 mod call_stop;
 mod capture;
 mod commands;
 pub mod host_mode;
 mod huddle;
 mod job_host;
-mod job_host_pid;
 mod job_watch;
 mod jobs;
 mod log;
@@ -101,6 +101,7 @@ fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             speech_model::install_speech_model,
             call_jobs::list_call_jobs,
             call_jobs::requeue_call_job,
+            call_route::call_language_route,
         ])
         .events(collect_events![
             state::AppearanceChanged,
@@ -292,6 +293,7 @@ fn start_drainer(app: &tauri::AppHandle) {
     let purger = app.clone();
     tauri::async_runtime::spawn(media_purge::run(
         dirs.call_media(),
+        dirs.desktop_jobs(),
         Arc::clone(&outbox),
         move || purger.state::<DesktopState>().server(),
     ));

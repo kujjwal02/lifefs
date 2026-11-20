@@ -1,6 +1,7 @@
 //! Keeps the desktop job host running: spawns `lifefs-jobs`, starts it again when it exits, and
-//! stops it when the app quits. A host an earlier run left after a crash is ended first. The
-//! host transcribes finished calls; a crash there must not take the app down, which is why it is
+//! stops it when the app quits. A host left by an app that crashed sees its stdin close and
+//! exits on its own; a new host waits for the queue's host lock until it has. The host
+//! transcribes finished calls; a crash there must not take the app down, which is why it is
 //! its own process (decision D3). The host's lifecycle is `JobHost` in `job_host`.
 
 use std::path::PathBuf;
@@ -12,12 +13,12 @@ use tauri::{AppHandle, Manager as _};
 
 use crate::DesktopState;
 use crate::job_host::{JobHost, JobHostEvent, name};
-use crate::job_host_pid;
 use crate::sibling_binary::{self, SiblingBinary};
 
 const EXIT_CHECK_EVERY: Duration = Duration::from_secs(1);
-/// The host writes one queue row before it exits; this bounds a host stuck in native code.
-const STOP_WAIT: Duration = Duration::from_secs(2);
+/// The host writes one queue row before it exits, and SQLite waits up to 5 s for the queue
+/// lock; this covers that wait and bounds a host stuck in native code.
+const STOP_WAIT: Duration = Duration::from_secs(6);
 const STOP_CHECK_EVERY: Duration = Duration::from_millis(50);
 
 /// The running child, so the app's quit can kill it.
@@ -32,7 +33,6 @@ struct Held {
 
 struct HostArguments {
     binary: PathBuf,
-    pid_file: PathBuf,
     queue: PathBuf,
     outbox: PathBuf,
     models: PathBuf,
@@ -59,7 +59,6 @@ pub fn start(app: &AppHandle) {
     let spawned = std::thread::Builder::new()
         .name("job-host-keeper".to_owned())
         .spawn(move || {
-            job_host_pid::end_left_over(&arguments.pid_file, &arguments.binary);
             let process = keeper.state::<JobHostProcess>();
             while process.advance(&arguments) {
                 std::thread::sleep(EXIT_CHECK_EVERY);
@@ -87,7 +86,6 @@ fn host_arguments(app: &AppHandle) -> Option<HostArguments> {
     let dirs = state.dirs();
     Some(HostArguments {
         binary,
-        pid_file: job_host_pid::pid_file(&dirs.desktop_jobs()),
         queue: dirs.desktop_jobs(),
         outbox: dirs.outbox(),
         models: dirs.speech_models(),
@@ -108,7 +106,6 @@ impl JobHostProcess {
             JobHost::Closed => return false,
             JobHost::Due { .. } => {
                 if let Ok(child) = spawn(arguments) {
-                    job_host_pid::record(&arguments.pid_file, child.id());
                     held.child = Some(child);
                     Some(JobHostEvent::Spawned { at: now })
                 } else {
@@ -130,9 +127,7 @@ impl JobHostProcess {
             JobHost::Waiting { until, .. } => (now >= until).then_some(JobHostEvent::WaitEnded),
         };
         if let Some(event) = event {
-            let from = held.state;
-            held.state = from.step(event);
-            log_transition(from, held.state);
+            held.state = transition(held.state, event);
         }
         true
     }
@@ -141,7 +136,7 @@ impl JobHostProcess {
     /// and exits, then waits up to `STOP_WAIT` before it kills it.
     pub fn close(&self) {
         let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
-        held.state = held.state.step(JobHostEvent::AppQuit);
+        held.state = transition(held.state, JobHostEvent::AppQuit);
         if let Some(mut child) = held.child.take() {
             drop(child.stdin.take());
             let deadline = Instant::now() + STOP_WAIT;
@@ -182,11 +177,26 @@ fn spawn(arguments: &HostArguments) -> std::io::Result<Child> {
         .spawn()
 }
 
-fn log_transition(from: JobHost, to: JobHost) {
-    tracing::info!(
-        lifecycle.name = "job_host",
-        lifecycle.from = name(from),
-        lifecycle.to = name(to),
-        "the job host changed state"
-    );
+/// Steps the host's state and logs the change. A refused event keeps the state.
+fn transition(from: JobHost, event: JobHostEvent) -> JobHost {
+    match from.step(event) {
+        Ok(to) => {
+            tracing::info!(
+                lifecycle.name = "job_host",
+                lifecycle.from = name(from),
+                lifecycle.to = name(to),
+                "the job host changed state"
+            );
+            to
+        }
+        Err(refused) => {
+            tracing::warn!(
+                lifecycle.name = "job_host",
+                lifecycle.from = name(refused.from),
+                error.kind = "lifecycle.refused",
+                "the job host state refused an event"
+            );
+            from
+        }
+    }
 }

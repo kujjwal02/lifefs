@@ -2,6 +2,7 @@
 //! The queue belongs to `lifefs-desktop-jobs`; this module maps its states to the webview's
 //! types, so a new state in the crate fails this match and not the page.
 
+use lifefs_capture_supervisor::call_start_of_folder;
 use lifefs_desktop_jobs::{
     DesktopJob, DesktopJobQueue, JobFailure, JobStep, ListedJob, ListedState, OwnerAction,
     SpeakerStep, SpeakerStepSkip,
@@ -16,10 +17,22 @@ use crate::commands::CommandError;
 #[derive(Debug, Clone, Serialize, specta::Type)]
 pub struct CallJob {
     pub call_key: String,
+    /// The folder, which the requeue names.
     pub folder: String,
+    pub started: CallStart,
     pub progress: CallJobProgress,
     /// UTC, RFC 3339. The webview shows it in IST.
     pub updated_at: String,
+}
+
+/// When the call started, from its folder name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum CallStart {
+    /// UTC, RFC 3339. The webview shows it in IST.
+    Known { at: String },
+    /// The folder is named another way.
+    Unknown,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
@@ -98,6 +111,13 @@ pub fn list_call_jobs(app: AppHandle) -> Result<Vec<CallJob>, CommandError> {
         .into_iter()
         .map(|job| CallJob {
             call_key: job.call_key,
+            started: job
+                .folder
+                .file_name()
+                .and_then(|name| call_start_of_folder(&name.to_string_lossy()))
+                .map_or(CallStart::Unknown, |at| CallStart::Known {
+                    at: at.to_string(),
+                }),
             folder: job.folder.display().to_string(),
             progress: progress_of(&job.state),
             updated_at: job.updated_at,
@@ -106,14 +126,33 @@ pub fn list_call_jobs(app: AppHandle) -> Result<Vec<CallJob>, CommandError> {
 }
 
 /// Queues the job of `folder` again when it failed or waits for a retry or the owner. Finished
-/// steps are not repeated.
+/// steps are not repeated. A job that waits on the settings file gets the file written first,
+/// from the settings this app holds, so the run that follows reads it.
 #[tauri::command]
 #[specta::specta]
 #[allow(clippy::needless_pass_by_value)] // Tauri hands commands their arguments by value.
 pub fn requeue_call_job(app: AppHandle, folder: String) -> Result<(), CommandError> {
-    open_queue(&app)
-        .map_err(|error| CommandError::new(format!("The job queue could not be opened: {error}")))?
-        .requeue_failed(std::path::Path::new(&folder))
+    let folder = std::path::Path::new(&folder);
+    let queue = open_queue(&app).map_err(|error| {
+        CommandError::new(format!("The job queue could not be opened: {error}"))
+    })?;
+    let waits_on_settings = queue
+        .list_jobs()
+        .map_err(|error| CommandError::new(format!("The job list could not be read: {error}")))?
+        .iter()
+        .any(|job| {
+            job.folder == folder
+                && owner_action_of(&job.state) == Some(CallJobOwnerAction::FixSettingsFile)
+        });
+    if waits_on_settings {
+        app.state::<DesktopState>()
+            .change_settings(|_| {})
+            .map_err(|error| {
+                CommandError::new(format!("The settings file could not be written: {error}"))
+            })?;
+    }
+    queue
+        .requeue_failed(folder)
         .map_err(|error| CommandError::new(format!("The job could not be queued again: {error}")))
 }
 

@@ -5,7 +5,7 @@
 use std::path::Path;
 
 use lifefs_settings::{CallLanguage, DesktopSettings};
-use lifefs_stt_local::Parakeet;
+use lifefs_stt_local::{ModelCatalogue, ModelId, ModelInstall, Parakeet, installed_model};
 use serde::{Deserialize, Serialize};
 
 use crate::error::DesktopJobError;
@@ -14,7 +14,7 @@ use crate::step_record::{LANGUAGE_FILE_NAME, save_record, saved_record};
 /// Where a call's windows are heard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub(crate) enum SpeechRoute {
+pub enum SpeechRoute {
     /// Parakeet covers the language. Deepgram hears only a window where Parakeet found speech
     /// and no words.
     OnMac,
@@ -85,15 +85,8 @@ pub(crate) fn pinned_speech(
         Some(path) => DesktopSettings::load(path)?.call_language,
         None => CallLanguage::default(),
     };
-    let route = match (
-        parakeet.covers(language.code()),
-        language.deepgram_code().is_some(),
-    ) {
-        (true, true) => SpeechRoute::OnMac,
-        (true, false) => SpeechRoute::OnMacOnly,
-        (false, true) => SpeechRoute::Deepgram,
-        (false, false) => return Err(needs_local_model(language)),
-    };
+    let route = route_of(language, parakeet.covers(language.code()))
+        .ok_or_else(|| needs_local_model(language))?;
     let speech = CallSpeech { language, route };
     save_record(folder, LANGUAGE_FILE_NAME, &speech)?;
     Ok(speech)
@@ -103,4 +96,40 @@ const fn needs_local_model(language: CallLanguage) -> DesktopJobError {
     DesktopJobError::LanguageNeedsLocalModel {
         language: language.code(),
     }
+}
+
+/// The route for `language` when the loaded Parakeet model covers it or not. `None` when
+/// neither Parakeet nor Deepgram takes it.
+const fn route_of(language: CallLanguage, is_covered_on_mac: bool) -> Option<SpeechRoute> {
+    match (is_covered_on_mac, language.deepgram_code().is_some()) {
+        (true, true) => Some(SpeechRoute::OnMac),
+        (true, false) => Some(SpeechRoute::OnMacOnly),
+        (false, true) => Some(SpeechRoute::Deepgram),
+        (false, false) => None,
+    }
+}
+
+/// The route the next call in `language` takes with the models installed in `models_dir` now,
+/// for the Settings pane. The host loads the same model `Parakeet::load` picks: the wide one
+/// when both are installed. `None` when the call cannot be heard until a model is installed.
+#[must_use]
+pub fn next_call_route(language: CallLanguage, models_dir: &Path) -> Option<SpeechRoute> {
+    let loaded = [ModelId::ParakeetTdtV3, ModelId::ParakeetTdt110mEn]
+        .into_iter()
+        .find(|id| match installed_model(models_dir, *id) {
+            ModelInstall::Installed => true,
+            ModelInstall::NotInstalled
+            | ModelInstall::Downloading { .. }
+            | ModelInstall::Verifying
+            | ModelInstall::Failed { .. }
+            | ModelInstall::Cancelled => false,
+        });
+    let is_covered_on_mac = loaded.is_some_and(|id| {
+        ModelCatalogue::pinned().is_ok_and(|catalogue| {
+            catalogue
+                .model(id)
+                .is_some_and(|model| model.languages.iter().any(|code| code == language.code()))
+        })
+    });
+    route_of(language, is_covered_on_mac)
 }

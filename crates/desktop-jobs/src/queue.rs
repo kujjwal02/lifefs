@@ -356,7 +356,7 @@ fn state_json(state: &DesktopJob) -> Result<String, DesktopJobError> {
     serde_json::to_string(state).map_err(DesktopJobError::LineJson)
 }
 
-fn write_state(
+pub(crate) fn write_state(
     connection: &Connection,
     job_id: i64,
     state: &DesktopJob,

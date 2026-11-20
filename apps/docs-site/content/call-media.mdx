@@ -172,12 +172,15 @@ deletes no file. `GET /media/purge-due` lists the marked records for the desktop
 only `archived` records, which `step` always moves; a refusal means the table and the lifecycle
 disagree, so the sweep fails and marks nothing.
 
-The desktop deletes the files of a marked record when one call folder matches its manifest. It
-writes `media-purge.json` first, then deletes the media files, then the records the desktop job
-left in the folder: the transcript record, the manifest copy, the diarisation, the receipt, the
-pinned language and the saved replies, each with its `.partial` file. The `media_purged` line goes
-out only when every delete succeeded. The finalize record stays, so a run killed before the line
-finds the folder again.
+The desktop deletes the files of a marked record when one call folder matches its manifest. Before
+the first delete it checks three things. Drive holds every manifest file, by the folder's
+`archive-receipt.json` and `verify_call`. The receipt names the record's Drive folder. The folder's
+desktop job is done, and `close_for_purge` marks it so no run starts again. A failed check keeps
+every file. The desktop then writes `media-purge.json`, deletes the media files, and deletes the
+records that hold call content: the transcript record, the diarisation, the pinned language and
+the saved replies, each with its `.partial` file. The manifest copy and the receipt stay; they hold
+names, hashes and Drive ids only. The `media_purged` line goes out only when every delete
+succeeded. The finalize record stays, so a run killed before the line finds the folder again.
 
 `lifefs-media-archive` also reads a call folder for a person: `CallFolderMedia::scan` lists the
 video and the stems, `stem_of` reads a stem file name, and `PurgeRecord` says when the media
@@ -196,8 +199,10 @@ files on disk although the desktop deleted them.
 ## Known limits
 
 - No lifefs screen signs in to Google with the `drive.file` scope.
-- The desktop purge does not call `verify_call` before a delete, and no step calls
-  `rebuild_receipt`, `erase_call_media` or `PurgeRecord::write` yet.
+- No step calls `rebuild_receipt` or `erase_call_media` yet.
+- A call archived before the desktop kept its receipt is never purged on the desktop.
+- The desktop purge does not take the archive lock, so it relies on the closed job: no archive
+  run starts for the folder once the job is done.
 - An erase does not check for a capture that still writes the folder. It runs 30 days after the
   delete, when no capture can.
 - A Drive outage longer than the retries fails the run. The job runs it again later.
