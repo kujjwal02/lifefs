@@ -203,8 +203,10 @@ key and the time of the line. The store rebuilds the link on every read.
 
 A capture counts once its `capture_started` and `capture_ended` lines are both stored. A read
 parses only the lines whose time can fall in the call. The second edge of a capture can move a
-line to another call, so its write takes the call book lock and queues `transcribe` again for
-each call within 30 s of the capture that owns a `transcripts_complete` or `diarization` line.
+line to another call, so its write takes the call book lock. It asks the rule for each stored
+window, complete and diarization line of the key before and after the edge. It queues
+`transcribe` again for each call on either side of a change. When a diarization line moved, the
+intake writes that call's speaker rows from its newest line first, then queues it.
 
 Call audio has no pause switch of its own. A call records its audio when its source admitted the
 call at its start, and the intake stores every line it gets. `POST /sources/call-audio/pause` and
@@ -214,29 +216,33 @@ call at its start, and the intake stores every line it gets. `POST /sources/call
 |---|---|
 | Before its call exists | The server stores it. The rule finds it once Meet or the huddle reader opens the call |
 | While the call is open | The server stores it. The first transcribe job reads it when the call ends |
-| After the call ended | The server stores it. A `transcripts_complete` line queues `transcribe` again |
+| After the call ended | The server stores it. A `transcripts_complete` line, or a capture edge that moves lines, queues `transcribe` again |
 | Twice | The same bytes are unchanged, other bytes under the same id are a conflict. Neither queues a job |
 
-The transcribe step parses the captions, reads the call's audio lines and calls
-`merged_transcript`, a pure function. It checks the captions of the call and of each 5-minute
-window: empty, too few, failed, sparse or another language. A huddle has failed captions when
-its health is off or broken. A Meet call has them when Meet reported captions unavailable for
-over 2 min with under 2 caption events per minute of it. Sparse compares the caption words with
-the minutes of speech in the window. A `TranscriptWindow` line carries `audio`: the window's
-length and the stretches the voice detector marked as speech. The speech minutes are the union
-of both stems' stretches. A window takes its speech words up to the end of its audio, clipped to
-the next window. A window with a line from an older desktop, which sends no `audio`, counts the
-time its words cover instead, with pauses under 1 s, and ends at its last word. A window that
-fails takes its speech words. Caption lines stay outside those windows. Each remote speech word takes the speaker
-number of the call's newest diarization turn that covers it most. A speech line ends at a pause
-over 0.8 s, at 60 words, and at a change of speaker number, and it carries that number as
-`speaker_number`. A word in no turn joins the line before it. A remote speech line takes the name
-of the caption speaker with the most overlap. The merge drops a mic word that echoes the remote
-audio. Then the echo pass asks the model which whole mic lines repeat remote speech, checks each
-proposal, and mutes those lines. It stores the checked mutes in `echo_judgements`, keyed by the
-merged transcript's SHA-256 and the prompt's SHA-256. A rerun over the same merge reuses them
-with no model call, so the transcript and its hash stay the same. A failed pass stores nothing
-and keeps every mic line.
+The transcribe step parses the captions, reads the call's audio lines and calls `merged_transcript`,
+a pure function. A revision's input lists the Meet or huddle observations only, so the step records
+the audio observations it merged in `meeting_transcript_audio`, per revision. It checks the captions
+of the call and of each 5-minute window: empty, too few, failed, sparse or another language. A
+huddle has failed captions when its health is off or broken. A Meet call has them when Meet reported
+captions unavailable for over 2 min with under 2 caption events per minute of it. Sparse compares
+the caption words with the minutes of speech in the window. A `TranscriptWindow` line carries
+`audio`: the window's length and the stretches the voice detector marked as speech. The speech
+minutes are the union of both stems' stretches. A window takes its speech words up to the end of its
+audio, clipped to the next window. A window with a line from an older desktop, which sends no
+`audio`, counts the time its words cover instead, with pauses under 1 s, and ends at its last word.
+A window that fails takes its speech words. Caption lines stay outside those windows. A window
+belongs to the capture whose start comes last before it, so a rejoin's captures never share a
+window. Each remote speech word takes the speaker number of the call's newest diarization turn that
+covers it most. A speech line ends at a pause over 0.8 s, at 60 words, and at a change of speaker
+number, and it carries that number as `speaker_number`. A word in no turn joins the line before it.
+A remote speech line takes the name of the caption speaker with the most overlap. The merge drops a
+mic word that echoes the remote audio. Then the echo pass asks the model which whole mic lines
+repeat remote speech, checks each proposal, and mutes those lines. It stores the checked mutes in
+`echo_judgements`, keyed by the merged transcript's SHA-256 and the judge's SHA-256. The judge's
+hash covers the prompt, its examples and the source of the code that builds the request and checks
+the reply. A rerun over the same merge checks the stored mutes again and reuses them with no model
+call, so the transcript and its hash stay the same. A failed pass stores nothing and keeps every mic
+line. With the echo pass off, no stored mute applies.
 
 A capture's transcript windows count only once that capture has its `transcripts_complete`
 line: one follows the window before the next `capture_started`. A job that hangs midway leaves
@@ -270,3 +276,13 @@ transcript changed: an equal transcript reuses the extraction and writes no note
 - A failing capture retries for about an hour before it reports `Failed`. The tray shows nothing
   in that hour.
 - Two calls with the same key that start within one second share a call folder.
+- A rejoined call has one diarization per capture, on that capture's clock. The merge and the
+  labels step use the newest one on the clock of the call's first capture, so the other
+  capture's speaker numbers and names are wrong.
+- A speaker number on a line is the separation's raw number. After the owner merges speaker 2
+  into speaker 1, a line keeps number 2 and takes speaker 1's name, and lines still break between
+  the two.
+- A call that opens or ends changes which call owns a line near its edge. The other calls of
+  its key keep their transcripts until another line reruns them.
+- A stored echo mute is reused for every rerun of the same merge. Only a change to the judge
+  judges it again.

@@ -195,7 +195,7 @@ async fn next_day_call(
     );
     let next_lines = live
         .store()
-        .call_audio_lines(parsed::<MeetingId>(&next.meeting)?)
+        .call_audio_input(parsed::<MeetingId>(&next.meeting)?)
         .await?;
     say(format!(
         "call-audio: audio lines the next day's call owns: {}",

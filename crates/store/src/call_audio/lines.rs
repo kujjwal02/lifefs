@@ -67,6 +67,22 @@ pub(crate) struct OwnedLine {
     pub(crate) observation: Uuid,
     pub(crate) received_at: Timestamp,
     pub(crate) line: CallAudioLine,
+    /// When the closed capture that holds the line started. `None` when no closed capture of
+    /// the key holds it.
+    pub(crate) capture_started_at: Option<Timestamp>,
+}
+
+/// A stored body's `said_at`: a transcript window's `window_started_at`, every other line's
+/// `at`. Postgres may test the conditions in any order, so the cast sits in a CASE that only
+/// reaches call audio rows of the kinds in `$3`, whose bodies are checked lines. `$1` is the
+/// call audio source.
+/// A macro, not a const, so `concat!` builds each query as one static string.
+macro_rules! said_at_sql {
+    () => {
+        "CASE WHEN source_id = $1 AND body ->> 'type' = ANY($3)
+           THEN COALESCE(body ->> 'window_started_at', body ->> 'at')::timestamptz
+         END"
+    };
 }
 
 /// The lines of `kinds` the ownership rule gives `call`, in no promised order. Only the lines
@@ -91,21 +107,16 @@ pub(crate) async fn lines_of_call(
         .ended_at
         .map(|ended_at| clock::to_db(ended_at, "ended_at"))
         .transpose()?;
-    // The time expression restates `said_at` for a stored body: a transcript window's
-    // `window_started_at`, every other line's `at`. Postgres may test the conditions in any
-    // order, so the cast sits in a CASE that only reaches call audio rows of these kinds, whose
-    // bodies are checked lines.
-    let rows = sqlx::query(
+    let rows = sqlx::query(concat!(
         "SELECT id, received_at, raw FROM (
-           SELECT id, received_at, raw,
-             CASE WHEN source_id = $1 AND body ->> 'type' = ANY($3)
-               THEN COALESCE(body ->> 'window_started_at', body ->> 'at')::timestamptz
-             END AS said_at
+           SELECT id, received_at, raw, ",
+        said_at_sql!(),
+        " AS said_at
            FROM observations
            WHERE source_id = $1 AND stream_key = $2 AND body ->> 'type' = ANY($3)
          ) lines
-         WHERE said_at >= $4 AND ($5::timestamptz IS NULL OR said_at <= $5)",
-    )
+         WHERE said_at >= $4 AND ($5::timestamptz IS NULL OR said_at <= $5)"
+    ))
     .bind(SourceKind::CallAudio.as_str())
     .bind(&key)
     .bind(tags)
@@ -116,15 +127,42 @@ pub(crate) async fn lines_of_call(
     let mut lines = Vec::new();
     for row in &rows {
         let line = read_body(&row.try_get::<Vec<u8>, _>("raw")?)?;
-        if book.owning_call(said_at(&line)) == Some(call) {
+        let line_said_at = said_at(&line);
+        if book.owning_call(line_said_at) == Some(call) {
             lines.push(OwnedLine {
                 observation: row.try_get("id")?,
                 received_at: clock::from_db(row.try_get("received_at")?, "received_at")?,
+                capture_started_at: book.capture_started_near(line_said_at),
                 line,
             });
         }
     }
     Ok(lines)
+}
+
+/// The said time of every stored line of `kinds` under `key`, in no promised order. The bodies
+/// are not parsed: the ownership rule needs the time only.
+pub(crate) async fn line_times_of_key(
+    connection: &mut PgConnection,
+    key: &str,
+    kinds: &[LineKind],
+) -> Result<Vec<Timestamp>> {
+    let tags: Vec<&str> = kinds.iter().map(|kind| kind.tag()).collect();
+    let rows = sqlx::query(concat!(
+        "SELECT ",
+        said_at_sql!(),
+        " AS said_at
+         FROM observations
+         WHERE source_id = $1 AND stream_key = $2 AND body ->> 'type' = ANY($3)"
+    ))
+    .bind(SourceKind::CallAudio.as_str())
+    .bind(key)
+    .bind(tags)
+    .fetch_all(&mut *connection)
+    .await?;
+    rows.iter()
+        .map(|row| clock::from_db(row.try_get("said_at")?, "said_at"))
+        .collect()
 }
 
 /// The call's transcript windows, every stem, ordered by window start and then line id. The

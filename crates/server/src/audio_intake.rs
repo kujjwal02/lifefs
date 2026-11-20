@@ -23,7 +23,7 @@ enum RerunCause {
 }
 
 /// Checks the body and stores the line. A new `transcripts_complete` line queues its meeting's
-/// transcribe step again.
+/// transcribe step again, and so does a capture edge for each call it moved lines to or from.
 ///
 /// # Errors
 /// `InvalidParams` when the body is no call audio line or disagrees with the upload's keys, and
@@ -40,7 +40,9 @@ pub async fn put_call_audio(
         .map_err(call_failure)?;
     let speakers = write_speakers(app, &line, &write).await?;
     let (rerun, cause) = rerun_after_speakers(app, &line, &write, speakers).await?;
-    log_rerun(observation, rerun, cause);
+    if let Some(cause) = cause {
+        log_rerun(observation, rerun, cause);
+    }
     crate::media::log_line_change(write.media);
     Ok(write.observation)
 }
@@ -53,16 +55,16 @@ async fn rerun_after_speakers(
     line: &CallAudioLine,
     write: &AudioLineWrite,
     speakers: Option<DiarizationIntake>,
-) -> Result<(TranscriptRerun, RerunCause), ApiError> {
+) -> Result<(TranscriptRerun, Option<RerunCause>), ApiError> {
     let call_id = match speakers {
         Some(DiarizationIntake::SpeakersWritten { call_id }) => call_id,
         Some(DiarizationIntake::NoCall) => {
-            return Ok((TranscriptRerun::NoCall, RerunCause::SpeakersWritten));
+            return Ok((TranscriptRerun::NoCall, Some(RerunCause::SpeakersWritten)));
         }
         None => return Ok((write.rerun, line_cause(line))),
     };
     if has_no_turns(line) {
-        return Ok((TranscriptRerun::NotDue, RerunCause::SpeakersWritten));
+        return Ok((TranscriptRerun::NotDue, Some(RerunCause::SpeakersWritten)));
     }
     let rerun = lifefs_store::call_audio::rerun_transcript_of_call(
         &app.speaker_store,
@@ -72,21 +74,21 @@ async fn rerun_after_speakers(
     .map_err(|_| {
         store_unavailable("the meeting's transcribe step could not be queued; send the line again.")
     })?;
-    Ok((rerun, RerunCause::SpeakersWritten))
+    Ok((rerun, Some(RerunCause::SpeakersWritten)))
 }
 
-/// Why the store's own write asked for a rerun: a capture edge, or else a complete line.
-const fn line_cause(line: &CallAudioLine) -> RerunCause {
+/// Why the store's own write can ask for a rerun. `None` for a line whose write never asks.
+const fn line_cause(line: &CallAudioLine) -> Option<RerunCause> {
     match line {
         CallAudioLine::CaptureStarted { .. } | CallAudioLine::CaptureEnded { .. } => {
-            RerunCause::CaptureClosed
+            Some(RerunCause::CaptureClosed)
         }
+        CallAudioLine::TranscriptsComplete { .. } => Some(RerunCause::TranscriptsComplete),
         CallAudioLine::TranscriptWindow { .. }
-        | CallAudioLine::TranscriptsComplete { .. }
         | CallAudioLine::MediaFinalized { .. }
         | CallAudioLine::Diarization { .. }
         | CallAudioLine::MediaArchived { .. }
-        | CallAudioLine::MediaPurged { .. } => RerunCause::TranscriptsComplete,
+        | CallAudioLine::MediaPurged { .. } => None,
     }
 }
 

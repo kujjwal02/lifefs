@@ -4,7 +4,8 @@
 //! remote speech are then muted by the echo step.
 
 use lifefs_core::{
-    ClosedSet as _, InputRevision, MeetingId, PipelineVersion, SourceKind, Transcript,
+    CallAudioLine, ClosedSet as _, InputRevision, MeetingId, ObservationId, PipelineVersion,
+    SourceKind, Transcript,
 };
 use lifefs_settings::Settings;
 use lifefs_store::{InputObservation, NewTranscript, Store, TranscriptVerdict};
@@ -37,10 +38,12 @@ pub(crate) async fn run(
         report,
         unreadable_bodies,
     } = parse(source_kind, &bodies)?;
-    let speech_lines = store
-        .call_audio_lines(meeting)
+    let (audio_observations, speech_lines): (Vec<ObservationId>, Vec<CallAudioLine>) = store
+        .call_audio_input(meeting)
         .await
-        .map_err(|error| StepFault::store(&error))?;
+        .map_err(|error| StepFault::store(&error))?
+        .into_iter()
+        .unzip();
     let diarized = speaker_labels::diarized(store, meeting).await?;
     let merged = windows::merged_transcript(
         &captions,
@@ -55,15 +58,43 @@ pub(crate) async fn run(
         TranscriptVerdict::TooShort => merged.transcript,
     };
     let transcript = speaker_labels::labelled(store, diarized.as_ref(), transcript).await?;
-    let verdict = short_call::judge(&transcript);
-    let transcript_json = serde_json::to_value(&transcript)
+    let new = new_transcript(
+        meeting,
+        revision,
+        pipeline_version,
+        &transcript,
+        unreadable_bodies,
+    )?;
+    // Before the transcript: a failure between the two leaves no transcript without its audio
+    // record, and the retry writes both.
+    store
+        .put_transcript_audio(meeting, revision, &audio_observations)
+        .await
+        .map_err(|error| StepFault::store(&error))?;
+    store
+        .put_transcript(&new)
+        .await
+        .map_err(|error| StepFault::store(&error))?;
+    log_transcribed(source_kind, &new);
+    Ok(new.verdict)
+}
+
+/// The row for `transcript`, with its short-call verdict and its hash.
+fn new_transcript(
+    meeting: MeetingId,
+    revision: InputRevision,
+    pipeline_version: &PipelineVersion,
+    transcript: &Transcript,
+    unreadable_bodies: usize,
+) -> Result<NewTranscript, StepFault> {
+    let transcript_json = serde_json::to_value(transcript)
         .map_err(|error| StepFault::needs_code_fix(format!("transcript json: {error}")))?;
     let transcript_sha256: [u8; 32] = Sha256::digest(transcript_json.to_string().as_bytes()).into();
-    let new = NewTranscript {
+    Ok(NewTranscript {
         meeting,
         input_revision: revision,
         pipeline_version: pipeline_version.clone(),
-        verdict,
+        verdict: short_call::judge(transcript),
         segment_count: u32::try_from(transcript.segments.len()).unwrap_or(u32::MAX),
         unreadable_bodies: u32::try_from(unreadable_bodies).unwrap_or(u32::MAX),
         duration_ms: transcript
@@ -73,13 +104,7 @@ pub(crate) async fn run(
             .unwrap_or(i64::MAX),
         transcript_sha256,
         transcript: transcript_json,
-    };
-    store
-        .put_transcript(&new)
-        .await
-        .map_err(|error| StepFault::store(&error))?;
-    log_transcribed(source_kind, &new);
-    Ok(verdict)
+    })
 }
 
 /// How many of an input revision's bodies this build's parser skips as unreadable. The parser
