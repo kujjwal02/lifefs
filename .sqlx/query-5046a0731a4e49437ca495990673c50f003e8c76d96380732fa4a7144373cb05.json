@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO legacy_extractions (meeting_id, provider, pipeline_version, extraction_json)\n         SELECT l.meeting_id, o.provider, o.pipeline_version, o.extraction_json\n         FROM UNNEST($1::bigint[], $2::text[], $3::text[], $4::text[])\n           AS o(legacy_id, provider, pipeline_version, extraction_json)\n         JOIN legacy_mc_meetings l ON l.legacy_mc_id = o.legacy_id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "TextArray",
+        "TextArray",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5046a0731a4e49437ca495990673c50f003e8c76d96380732fa4a7144373cb05"
+}

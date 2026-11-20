@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO legacy_mc_meetings (meeting_id, legacy_mc_id, input_kind, input_file,\n                                         mc_created_at, mc_updated_at)\n         SELECT * FROM UNNEST($1::uuid[], $2::bigint[], $3::text[], $4::text[],\n                              $5::timestamptz[], $6::timestamptz[])",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "Int8Array",
+        "TextArray",
+        "TextArray",
+        "TimestamptzArray",
+        "TimestamptzArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f8966e5cc785301df5a76fe164de249f30c6497bfa69ed99214d26e078edc6be"
+}

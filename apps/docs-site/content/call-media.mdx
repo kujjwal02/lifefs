@@ -119,18 +119,20 @@ newer than the last keep or delete report. A body that differs from the stored l
 id changes nothing.
 
 The server's replay job runs every hour. It applies the stored `media_finalize_failed`,
-`media_finalized`, `media_archived` and `media_restored` lines that their record has not taken, such
+`media_finalized`, `media_archived`, `media_restored` and `media_erased` lines that their record has not taken, such
 as a line that came before its call. It reads only those kinds, through a partial index. It leaves
 out an archive line with a bad Drive id, a restore no newer than the record's last report, and a
 restore of a record being erased. It skips a body that does not decode and logs its observation id.
-It never applies `media_purged` or `media_purge_kept` or `media_erased`: a report that came before
-the mark must not report a delete the desktop has not done since. The desktop sends those lines
+It applies a `media_erased` line last, after the lines that rebuilt its record; an erase report
+is final, so it can undo nothing. It never applies `media_purged` or `media_purge_kept`: a report
+that came before the mark must not report a delete the desktop has not done since. The desktop sends those lines
 again, and intake applies them. `lifefs media replay` runs the replay now and prints the counts.
 
 The replay rebuilds a lost record up to `archived`, with its newest restore. The purge mark, a keep
 reason and an erase request live only in `call_media`, so a rebuilt record that was `purge_due`,
-`purge_kept` or `purged` comes back `archived`. The meeting purge asks for the erase again at its
-next sweep. While `media.purge_enabled` is on, the next purge-due poll marks it again and the
+`purge_kept` or `purged` comes back `archived`. A rebuilt record of a meeting whose content the
+purge erased moves to `erase_due` as its finalize line applies, then to `erased` by its stored
+`media_erased` line. While `media.purge_enabled` is on, the next purge-due poll marks it again and the
 desktop reports the delete again. `GET /calls/{call_id}/media` returns the record.
 
 ## Drive connection
@@ -280,7 +282,10 @@ that core no longer reads.
 When the meeting purge reaches a meeting's media (decision 65), it asks the media module for the
 erase (decision 93). The store moves the record from any state but `erase_due` and `erased` to
 `erase_due`, and drops the purge mark and the keep reason. The meeting purge waits until the
-record is `erased`, and asks again at each sweep. A meeting with no media record goes on at once.
+record is `erased`, and asks again at each sweep. A meeting with no media record goes on at once;
+a finalize line that arrives later for such a meeting's call moves its new record straight to
+`erase_due`. An archive line that arrives after the erase request adds its Drive folder to the
+record, so the erase order names that copy too.
 
 `POST /media/purge-due` lists the copies to erase in `erase` (decision 87), whatever
 `media.purge_enabled` says: the erase is the owner's delete, not the retention. Each order has a
@@ -288,7 +293,9 @@ record is `erased`, and asks again at each sweep. A meeting with no media record
 
 - `meeting_media`: an `erase_due` record, with the call key, `media_at`, the call folder name and
   the Drive folder id. The desktop checks that the folder name gives the call key and that the
-  folder's job is not queued, running or waiting for a retry. It then runs `erase_call_media`
+  folder's job is not queued, running or waiting for a retry. A Mac acts only on a folder it
+  holds, or one its job queue still has a row for, so a second Mac never reports another Mac's
+  folder erased. The row goes once the line is queued. It then runs `erase_call_media`
   with the purge pass's Drive grant, deletes the folder's job row with its history and alerts,
   and writes a `media_erased` line. The order is listed until that line arrives.
 - `voice`: a redacted speaker's vectors (decision 58), by the `diarization` line's external id.
@@ -299,12 +306,17 @@ The erase runs before the purge of the same pass.
 
 ## Known limits
 
-- `sign_in` takes a `GoogleGrant`, and `GoogleGrant::Drive` asks for `drive.file`, but no CLI
-  command or screen signs in for Drive yet. The owner stores a Drive refresh token with
-  `lifefs secrets set`.
+- Only the CLI signs in for Drive: `lifefs sources sign-in google-drive --secrets-key <file>` asks
+  for `drive.file` only, stores the Drive grant and sets `drive.account`. No screen does it yet.
 - No step calls `restore_call` yet, so no `media_restored` line is sent.
 - An erase order whose record has no call folder name is skipped and logged on every pass; the
-  meeting purge then waits for it.
+  meeting purge then waits for it. An erase also waits while the archive is off or Drive needs
+  consent. Neither wait shows in the app yet.
+- A second capture of one call has no record, so its folder is never in the erase list.
+- Stems of a call whose finalize never ran have no record, so a meeting purge leaves them on the
+  Mac.
+- `GET /media/purge-kept` lists the kept records of every Mac: no media line or record carries
+  the device that sent it.
 - The voice erase does not reach the outbox's copy of the sent `diarization` line, which keeps
   every vector until the outbox prunes it, 48 hours after the line was queued.
 - A refused purge shows in the desktop log and as a `media_purge_kept` line. It refuses while the

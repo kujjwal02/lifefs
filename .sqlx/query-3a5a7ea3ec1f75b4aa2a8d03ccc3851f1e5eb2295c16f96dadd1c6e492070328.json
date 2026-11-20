@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO call_archives (call_folder, archive, media_deleted_at)\n         SELECT * FROM UNNEST($1::text[], $2::text[], $3::timestamptz[])",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "TextArray",
+        "TimestamptzArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3a5a7ea3ec1f75b4aa2a8d03ccc3851f1e5eb2295c16f96dadd1c6e492070328"
+}
