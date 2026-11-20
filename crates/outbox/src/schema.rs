@@ -1,11 +1,11 @@
 //! Migrations, tracked in `PRAGMA user_version`. One step per entry. `rusqlite_migration` is not a
-//! workspace dependency and four tables do not justify adding it.
+//! workspace dependency and three tables do not justify adding it.
 
 use rusqlite::Connection;
 
 use crate::OutboxError;
 
-const MIGRATIONS: [&str; 5] = [
+const MIGRATIONS: [&str; 6] = [
     "
 CREATE TABLE outbox (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -60,6 +60,12 @@ INSERT INTO source_switches (source, switched_to, at_ms, server_sync)
         'told'
     FROM paused_sources;
 DROP TABLE paused_sources;
+",
+    // A stream's rows are read by `(source, stream_key)`: a huddle resume and the first Meet read.
+    // `prune_sent` drops sent rows by state and age.
+    "
+CREATE INDEX outbox_by_stream ON outbox (source, stream_key, id);
+CREATE INDEX outbox_by_state_age ON outbox (state, enqueued_at);
 ",
 ];
 

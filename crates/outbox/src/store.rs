@@ -37,6 +37,17 @@ pub struct StoredRow {
     pub body: String,
 }
 
+/// What `enqueue_checked` did with an upload.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Enqueue {
+    /// A new row.
+    Stored(OutboxId),
+    /// The row already held these bytes, so nothing changed.
+    Resent(OutboxId),
+    /// Another line holds the key with other bytes. The upload was not stored.
+    KeyTaken(OutboxId),
+}
+
 /// A row a drainer holds.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ClaimedUpload {
@@ -85,12 +96,36 @@ impl Outbox {
 
     /// Stores the upload and commits before it returns. The caller acks its producer only after
     /// `Ok` (decision 8). A second upload with the same source and `external_id` stores nothing
-    /// and returns the first row's id, so a producer may resend after a reconnect.
+    /// and returns the first row's id, so a producer may resend after a reconnect. A second
+    /// upload whose bytes differ is logged as `outbox.key_taken` and the first row's id
+    /// returned.
     ///
     /// # Errors
     ///
     /// Returns `InvalidUpload` naming the field, or the database error.
     pub fn enqueue(&self, upload: PendingUpload) -> Result<OutboxId, OutboxError> {
+        let source = upload.source;
+        match self.enqueue_checked(upload)? {
+            Enqueue::Stored(id) | Enqueue::Resent(id) => Ok(id),
+            Enqueue::KeyTaken(id) => {
+                // The key is the producer's own id (a session and a seq), never content.
+                tracing::warn!(
+                    error.kind = "outbox.key_taken",
+                    source.kind = source.to_string(),
+                    "an upload reused a stored key with other bytes, so it was not stored"
+                );
+                Ok(id)
+            }
+        }
+    }
+
+    /// As `enqueue`, and says whether the row is new, a resend of the same bytes, or a new line
+    /// under a key another line holds. Only `Stored` and `Resent` mean the upload is kept.
+    ///
+    /// # Errors
+    ///
+    /// Returns `InvalidUpload` naming the field, or the database error.
+    fn enqueue_checked(&self, upload: PendingUpload) -> Result<Enqueue, OutboxError> {
         check_upload(&upload)?;
         let PendingUpload {
             source,
@@ -101,7 +136,7 @@ impl Outbox {
         } = upload;
         let source: &'static str = source.into();
         self.write(|transaction| {
-            transaction.execute(
+            let inserted = transaction.execute(
                 "INSERT INTO outbox (source, external_id, stream_key, observed_at, body, state, enqueued_at)
                  VALUES (?1, ?2, ?3, ?4, ?5, 'pending', ?6)
                  ON CONFLICT (source, external_id) DO NOTHING",
@@ -114,16 +149,21 @@ impl Outbox {
                     Timestamp::now().to_string(),
                 ],
             )?;
-            let id: i64 = transaction.query_row(
-                "SELECT id FROM outbox WHERE source = ?1 AND external_id = ?2",
+            let (id, stored_body): (i64, String) = transaction.query_row(
+                "SELECT id, body FROM outbox WHERE source = ?1 AND external_id = ?2",
                 params![source, external_id],
-                |row| row.get(0),
+                |row| Ok((row.get(0)?, row.get(1)?)),
             )?;
-            Ok(OutboxId::from_row(id))
+            let id = OutboxId::from_row(id);
+            Ok(match (inserted, stored_body == body) {
+                (0, true) => Enqueue::Resent(id),
+                (0, false) => Enqueue::KeyTaken(id),
+                _ => Enqueue::Stored(id),
+            })
         })
     }
 
-    /// Every row of one stream, oldest first, in any state. Rows stay after they are sent, so a
+    /// Every row of one stream, oldest first, in any state. Sent rows stay for `KEPT_SENT`, so a
     /// producer that restarts reads here what it already handed over.
     ///
     /// # Errors
