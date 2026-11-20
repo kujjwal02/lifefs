@@ -29,18 +29,6 @@ pub enum DriveError {
 }
 
 impl DriveError {
-    #[must_use]
-    pub fn is_retryable(&self) -> bool {
-        match self {
-            Self::Network { .. } | Self::AccessTokenExpired => true,
-            Self::SignInAgain
-            | Self::QuotaExceeded
-            | Self::NotFound { .. }
-            | Self::Trashed
-            | Self::Other { .. } => false,
-        }
-    }
-
     /// The `error.kind` log value.
     #[must_use]
     pub const fn kind(&self) -> &'static str {
@@ -98,8 +86,8 @@ pub enum ArchiveError {
     NotACallFolder,
 }
 
-/// The registry fields of an [`ArchiveError`]: `error.kind` and, when one file is at fault,
-/// `media.role`. A log line uses these, never the error's `Debug` or the path it holds.
+/// The log fields of an [`ArchiveError`]: `error.kind` and, when one file is at fault, the
+/// file's role. A log line uses these, never the error's `Debug` or the path it holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ArchiveLogFields {
     pub error_kind: &'static str,
