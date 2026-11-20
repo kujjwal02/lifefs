@@ -50,69 +50,107 @@ impl ClosedSet for ChatTurnEvent {
     const FIELD: &'static str = "chat_turn_event";
 }
 
-/// An event the current state does not accept.
+/// An event the current state does not accept. Names the state, the event and why.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-#[error("chat turn in state {current} does not accept event {event}")]
+#[error("chat turn in state {current} does not accept event {event}: {reason}")]
 pub struct ChatTurnError {
     pub current: ChatTurn,
     pub event: ChatTurnEvent,
+    pub reason: ChatTurnRejection,
 }
 
-/// Every allowed transition as (from, event, to).
-pub const CHAT_TURN_TRANSITIONS: &[(ChatTurn, ChatTurnEvent, ChatTurn)] = &[
-    (
-        ChatTurn::Idle,
-        ChatTurnEvent::TurnStarted,
-        ChatTurn::Running,
-    ),
-    (
-        ChatTurn::Failed,
-        ChatTurnEvent::TurnStarted,
-        ChatTurn::Running,
-    ),
-    (
-        ChatTurn::Running,
-        ChatTurnEvent::TurnCompleted,
-        ChatTurn::Idle,
-    ),
-    (
-        ChatTurn::Running,
-        ChatTurnEvent::TurnFailed,
-        ChatTurn::Failed,
-    ),
-    (
-        ChatTurn::Running,
-        ChatTurnEvent::CancelRequested,
-        ChatTurn::Cancelling,
-    ),
-    (
-        ChatTurn::Cancelling,
-        ChatTurnEvent::CancelCompleted,
-        ChatTurn::Idle,
-    ),
-    // The agent can finish or fail before the cancel request reaches it. The owner asked to
-    // stop, so neither outcome is shown as a failure.
-    (
-        ChatTurn::Cancelling,
-        ChatTurnEvent::TurnCompleted,
-        ChatTurn::Idle,
-    ),
-    (
-        ChatTurn::Cancelling,
-        ChatTurnEvent::TurnFailed,
-        ChatTurn::Idle,
-    ),
-];
+/// Why [`chat_step`] refused an event.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum ChatTurnRejection {
+    #[error("the transition table has no such move")]
+    NotInTable,
+    /// A chat runs at most one turn at a time.
+    #[error("a turn runs already")]
+    TurnRunning,
+    #[error("no turn runs")]
+    NoTurnRuns,
+    #[error("no cancel was requested")]
+    NoCancelRequested,
+}
+
+/// One legal move: in state `from`, event `event` leads to state `to`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct ChatTurnTransitionRule {
+    from: ChatTurn,
+    event: ChatTurnEvent,
+    to: ChatTurn,
+}
+
+const fn rule(from: ChatTurn, event: ChatTurnEvent, to: ChatTurn) -> ChatTurnTransitionRule {
+    ChatTurnTransitionRule { from, event, to }
+}
+
+/// Every legal move. [`chat_step`] rejects a move missing from this table.
+const CHAT_TURN_TRANSITIONS: &[ChatTurnTransitionRule] = {
+    use ChatTurn as S;
+    use ChatTurnEvent as E;
+    &[
+        rule(S::Idle, E::TurnStarted, S::Running),
+        rule(S::Failed, E::TurnStarted, S::Running),
+        rule(S::Running, E::TurnCompleted, S::Idle),
+        rule(S::Running, E::TurnFailed, S::Failed),
+        rule(S::Running, E::CancelRequested, S::Cancelling),
+        // A second click on Stop, or a cancel that races the turn's end: nothing is left to stop,
+        // so the cancel changes nothing and is no error.
+        rule(S::Cancelling, E::CancelRequested, S::Cancelling),
+        rule(S::Idle, E::CancelRequested, S::Idle),
+        rule(S::Failed, E::CancelRequested, S::Failed),
+        rule(S::Cancelling, E::CancelCompleted, S::Idle),
+        // The agent can finish or fail before the cancel request reaches it. The owner asked to
+        // stop, so neither outcome is shown as a failure.
+        rule(S::Cancelling, E::TurnCompleted, S::Idle),
+        rule(S::Cancelling, E::TurnFailed, S::Idle),
+    ]
+};
 
 /// # Errors
-/// Returns [`ChatTurnError`] when `current` does not accept `event`.
+/// Returns [`ChatTurnError`] when `current` does not accept `event`, with the reason.
 pub fn chat_step(current: &ChatTurn, event: &ChatTurnEvent) -> Result<ChatTurn, ChatTurnError> {
-    CHAT_TURN_TRANSITIONS
+    let refuse = |reason| ChatTurnError {
+        current: *current,
+        event: *event,
+        reason,
+    };
+    let next = propose(*current, *event).map_err(refuse)?;
+    let is_legal = CHAT_TURN_TRANSITIONS
         .iter()
-        .find(|(from, accepted, _)| from == current && accepted == event)
-        .map(|(_, _, next)| *next)
-        .ok_or(ChatTurnError {
-            current: *current,
-            event: *event,
-        })
+        .any(|candidate| *candidate == rule(*current, *event, next));
+    if !is_legal {
+        return Err(refuse(ChatTurnRejection::NotInTable));
+    }
+    Ok(next)
+}
+
+fn propose(current: ChatTurn, event: ChatTurnEvent) -> Result<ChatTurn, ChatTurnRejection> {
+    use ChatTurn as S;
+    use ChatTurnEvent as E;
+    use ChatTurnRejection as R;
+    match event {
+        E::TurnStarted => match current {
+            S::Idle | S::Failed => Ok(S::Running),
+            S::Running | S::Cancelling => Err(R::TurnRunning),
+        },
+        E::TurnCompleted => match current {
+            S::Running | S::Cancelling => Ok(S::Idle),
+            S::Idle | S::Failed => Err(R::NoTurnRuns),
+        },
+        E::TurnFailed => match current {
+            S::Running => Ok(S::Failed),
+            S::Cancelling => Ok(S::Idle),
+            S::Idle | S::Failed => Err(R::NoTurnRuns),
+        },
+        E::CancelRequested => match current {
+            S::Running | S::Cancelling => Ok(S::Cancelling),
+            S::Idle | S::Failed => Ok(current),
+        },
+        E::CancelCompleted => match current {
+            S::Cancelling => Ok(S::Idle),
+            S::Idle | S::Running | S::Failed => Err(R::NoCancelRequested),
+        },
+    }
 }

@@ -30,10 +30,10 @@ pub use call_audio::{
     TRANSCRIPT_WINDOW_MS, TimedWord,
 };
 pub use call_media::{
-    CALL_MEDIA_TRANSITIONS, CallMedia, CallMediaError, CallMediaEvent, MediaFile, MediaManifest,
+    CallMedia, CallMediaError, CallMediaEvent, CallMediaRejection, MediaFile, MediaManifest,
     MediaRole, VideoPresence,
 };
-pub use chat::{CHAT_TURN_TRANSITIONS, ChatTurn, ChatTurnError, ChatTurnEvent, chat_step};
+pub use chat::{ChatTurn, ChatTurnError, ChatTurnEvent, ChatTurnRejection, chat_step};
 pub use closed_set::{ClosedSet, UnknownVariant, VariantArray};
 pub use connection::{
     AuthProblem, PullFault, SOURCE_CONNECTION_TRANSITIONS, SourceConnection, SourceConnectionEvent,
