@@ -173,29 +173,55 @@ fn settle_partials(segment_dir: &Path, listed: &Playlist) -> Result<u32, VideoWr
             PlaylistEntry::Init { .. } => None,
         })
         .collect();
-    let names: Vec<String> = match std::fs::read_dir(segment_dir) {
-        Ok(entries) => entries
-            .filter_map(Result::ok)
-            .filter_map(|entry| entry.file_name().into_string().ok())
-            .collect(),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
-        Err(error) => return Err(io_error(segment_dir)(error)),
-    };
     let mut partial_fragments_dropped = 0_u32;
-    for name in &names {
+    for name in &segment_file_names(segment_dir)? {
         let Some(final_name) = final_name_of_partial(name) else {
             continue;
         };
-        let partial_path = segment_dir.join(name);
-        let final_path = segment_dir.join(final_name);
-        if listed_fragments.contains(&final_name) && !final_path.exists() {
-            std::fs::rename(&partial_path, &final_path).map_err(io_error(&final_path))?;
-            tracing::info!(file.path = %final_path.display(), "video.partial_fragment_finished");
-        } else {
-            std::fs::remove_file(&partial_path).map_err(io_error(&partial_path))?;
+        let is_listed = listed_fragments.contains(&final_name);
+        if !settle_partial(segment_dir, name, final_name, is_listed)? {
             partial_fragments_dropped += 1;
-            tracing::info!(file.path = %partial_path.display(), "video.partial_fragment_dropped");
         }
     }
     Ok(partial_fragments_dropped)
+}
+
+fn segment_file_names(segment_dir: &Path) -> Result<Vec<String>, VideoWriterError> {
+    match std::fs::read_dir(segment_dir) {
+        Ok(entries) => Ok(entries
+            .filter_map(Result::ok)
+            .filter_map(|entry| entry.file_name().into_string().ok())
+            .collect()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(error) => Err(io_error(segment_dir)(error)),
+    }
+}
+
+/// Finishes one partial when the playlist lists it and its final file is absent, else deletes
+/// it. Returns whether it finished.
+fn settle_partial(
+    segment_dir: &Path,
+    partial_name: &str,
+    final_name: &str,
+    is_listed: bool,
+) -> Result<bool, VideoWriterError> {
+    let partial_path = segment_dir.join(partial_name);
+    let final_path = segment_dir.join(final_name);
+    if is_listed && !final_path.exists() {
+        std::fs::rename(&partial_path, &final_path).map_err(io_error(&final_path))?;
+        log_partial_finished(&final_path);
+        Ok(true)
+    } else {
+        std::fs::remove_file(&partial_path).map_err(io_error(&partial_path))?;
+        log_partial_dropped(&partial_path);
+        Ok(false)
+    }
+}
+
+fn log_partial_finished(final_path: &Path) {
+    tracing::info!(file.path = %final_path.display(), "video.partial_fragment_finished");
+}
+
+fn log_partial_dropped(partial_path: &Path) {
+    tracing::info!(file.path = %partial_path.display(), "video.partial_fragment_dropped");
 }

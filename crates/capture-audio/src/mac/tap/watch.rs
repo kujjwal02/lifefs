@@ -13,26 +13,24 @@ impl RemoteSource {
         match tap.add_prop_listener(&format_address(), tap_format_changed, watch) {
             Ok(()) => self.is_listening = true,
             Err(error) => {
-                tracing::warn!(
-                    coreaudio.os_status = error.0.get(),
-                    "tap.format_listener_failed"
-                );
+                log_format_listener_failed(error.0.get());
                 // SAFETY: the pointer came from `Arc::into_raw` above, and the listener that
                 // would have used it was never registered.
                 drop(unsafe { Arc::from_raw(watch) });
                 return;
             }
         }
-        // The format may have changed between the first read and the registration.
+        self.reread_format(tap);
+    }
+
+    /// The format may have changed between the first read and the registration.
+    fn reread_format(&self, tap: ca::Obj) {
         match tap.prop::<cat::AudioStreamBasicDesc>(&format_address()) {
             Ok(asbd) => self
                 .watch
                 .sample_rate_hz
                 .store(whole_hz(asbd.sample_rate), Ordering::Relaxed),
-            Err(error) => tracing::warn!(
-                coreaudio.os_status = error.0.get(),
-                "tap.format_read_failed"
-            ),
+            Err(error) => log_format_read_failed(error.0.get()),
         }
     }
 
@@ -45,10 +43,7 @@ impl RemoteSource {
         }
         let watch = Arc::as_ptr(&self.watch).cast_mut();
         if let Err(error) = tap.remove_prop_listener(&format_address(), tap_format_changed, watch) {
-            tracing::warn!(
-                coreaudio.os_status = error.0.get(),
-                "tap.format_listener_remove_failed"
-            );
+            log_format_listener_remove_failed(error.0.get());
         }
     }
 
@@ -58,10 +53,7 @@ impl RemoteSource {
         match aggregate.add_prop_listener(&alive_address(), aggregate_alive_changed, watch) {
             Ok(()) => self.is_watching_aggregate = true,
             Err(error) => {
-                tracing::warn!(
-                    coreaudio.os_status = error.0.get(),
-                    "tap.alive_listener_failed"
-                );
+                log_alive_listener_failed(error.0.get());
                 // SAFETY: the pointer came from `Arc::into_raw` above, and the listener that
                 // would have used it was never registered.
                 drop(unsafe { Arc::from_raw(watch) });
@@ -80,13 +72,47 @@ impl RemoteSource {
         if let Err(error) =
             aggregate.remove_prop_listener(&alive_address(), aggregate_alive_changed, watch)
         {
-            // A dead aggregate refuses this too; the listener died with it.
-            tracing::info!(
-                coreaudio.os_status = error.0.get(),
-                "tap.alive_listener_remove_failed"
-            );
+            log_alive_listener_remove_failed(error.0.get());
         }
     }
+}
+
+fn log_format_listener_failed(os_status: i32) {
+    tracing::warn!(
+        coreaudio.os_status = os_status,
+        "tap.format_listener_failed"
+    );
+}
+
+fn log_format_read_failed(os_status: i32) {
+    tracing::warn!(coreaudio.os_status = os_status, "tap.format_read_failed");
+}
+
+fn log_format_listener_remove_failed(os_status: i32) {
+    tracing::warn!(
+        coreaudio.os_status = os_status,
+        "tap.format_listener_remove_failed"
+    );
+}
+
+fn log_alive_listener_failed(os_status: i32) {
+    tracing::warn!(coreaudio.os_status = os_status, "tap.alive_listener_failed");
+}
+
+/// A dead aggregate refuses the remove too; the listener died with it.
+fn log_alive_listener_remove_failed(os_status: i32) {
+    tracing::info!(
+        coreaudio.os_status = os_status,
+        "tap.alive_listener_remove_failed"
+    );
+}
+
+fn log_format_changed(sample_rate_hz: u32, previous_hz: u32) {
+    tracing::info!(
+        audio.sample_rate_hz = sample_rate_hz,
+        audio.previous_sample_rate_hz = previous_hz,
+        "tap.format_changed"
+    );
 }
 
 fn format_address() -> ca::PropAddr {
@@ -115,16 +141,9 @@ extern "C-unwind" fn tap_format_changed(
             if previous_hz != sample_rate_hz {
                 watch.format_changes.fetch_add(1, Ordering::Relaxed);
             }
-            tracing::info!(
-                audio.sample_rate_hz = sample_rate_hz,
-                audio.previous_sample_rate_hz = previous_hz,
-                "tap.format_changed"
-            );
+            log_format_changed(sample_rate_hz, previous_hz);
         }
-        Err(error) => tracing::warn!(
-            coreaudio.os_status = error.0.get(),
-            "tap.format_read_failed"
-        ),
+        Err(error) => log_format_read_failed(error.0.get()),
     }
     os::Status::NO_ERR
 }

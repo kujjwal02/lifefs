@@ -172,12 +172,12 @@ impl RemoteSource {
         let is_alive = match aggregate.prop::<u32>(&alive_address()) {
             Ok(alive) => alive != 0,
             Err(error) => {
-                tracing::warn!(coreaudio.os_status = error.0.get(), "tap.alive_read_failed");
+                log_alive_read_failed(error.0.get());
                 return;
             }
         };
         if !is_alive && !self.watch.is_aggregate_dead.swap(true, Ordering::Relaxed) {
-            tracing::warn!(device.is_alive = false, "tap.aggregate_found_dead");
+            log_aggregate_found_dead();
         }
     }
 
@@ -229,28 +229,19 @@ impl RemoteSource {
         match (self.aggregate, self.proc_id.take()) {
             (Some(aggregate), Some(proc_id)) => {
                 if std::mem::take(&mut self.is_running) {
-                    // SAFETY: the proc belongs to this aggregate. Called off the IO thread,
-                    // AudioDeviceStop returns only after the running IO cycle ends.
-                    let status = unsafe { AudioDeviceStop(aggregate, Some(proc_id)) };
-                    if !status.is_ok() {
-                        tracing::warn!(coreaudio.os_status = status.0, "tap.stop_failed");
-                    }
+                    stop_device(aggregate, proc_id);
                 }
-                // SAFETY: the proc belongs to this aggregate. Once this call succeeds Core Audio
-                // never calls the proc again, so freeing the callback afterwards is safe.
-                let status = unsafe { AudioDeviceDestroyIOProcID(aggregate, proc_id) };
-                if status.is_ok() {
+                if destroy_io_proc(aggregate, proc_id) {
                     self.free_callback();
                 } else {
                     // A small leak beats a callback that writes into freed memory.
-                    tracing::warn!(coreaudio.os_status = status.0, "tap.destroy_proc_failed");
                     self.callback = None;
                 }
             }
             // No proc was registered, so nothing else holds the callback.
             (Some(_) | None, None) => self.free_callback(),
             (None, Some(_)) => {
-                tracing::warn!("tap.proc_without_aggregate");
+                log_proc_without_aggregate();
                 self.callback = None;
             }
         }
@@ -262,6 +253,38 @@ impl RemoteSource {
             drop(unsafe { Box::from_raw(callback.as_ptr()) });
         }
     }
+}
+
+fn stop_device(aggregate: ca::Device, proc_id: ca::DeviceIoProcId) {
+    // SAFETY: the proc belongs to this aggregate. Called off the IO thread,
+    // AudioDeviceStop returns only after the running IO cycle ends.
+    let status = unsafe { AudioDeviceStop(aggregate, Some(proc_id)) };
+    if !status.is_ok() {
+        tracing::warn!(coreaudio.os_status = status.0, "tap.stop_failed");
+    }
+}
+
+/// Whether Core Audio destroyed the proc, so it never calls it again.
+fn destroy_io_proc(aggregate: ca::Device, proc_id: ca::DeviceIoProcId) -> bool {
+    // SAFETY: the proc belongs to this aggregate. Once this call succeeds Core Audio
+    // never calls the proc again, so freeing the callback afterwards is safe.
+    let status = unsafe { AudioDeviceDestroyIOProcID(aggregate, proc_id) };
+    if !status.is_ok() {
+        tracing::warn!(coreaudio.os_status = status.0, "tap.destroy_proc_failed");
+    }
+    status.is_ok()
+}
+
+fn log_alive_read_failed(os_status: i32) {
+    tracing::warn!(coreaudio.os_status = os_status, "tap.alive_read_failed");
+}
+
+fn log_aggregate_found_dead() {
+    tracing::warn!(device.is_alive = false, "tap.aggregate_found_dead");
+}
+
+fn log_proc_without_aggregate() {
+    tracing::warn!("tap.proc_without_aggregate");
 }
 
 impl Drop for RemoteSource {

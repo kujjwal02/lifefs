@@ -179,14 +179,22 @@ impl MicStream {
 }
 
 fn note_stream_error(is_lost: &AtomicBool, error: &cpal::Error) {
-    #[allow(
-        clippy::match_same_arms,
-        reason = "cpal's error kind is non-exhaustive, so the wildcard needs its own arm"
-    )]
+    // cpal's error kind is non-exhaustive, so a later cpal can add kinds the final arm absorbs.
     let is_fatal = match error.kind() {
         cpal::ErrorKind::DeviceNotAvailable | cpal::ErrorKind::StreamInvalidated => true,
-        cpal::ErrorKind::Xrun => false,
-        _ => false,
+        cpal::ErrorKind::Xrun
+        | cpal::ErrorKind::DeviceBusy
+        | cpal::ErrorKind::DeviceChanged
+        | cpal::ErrorKind::HostUnavailable
+        | cpal::ErrorKind::InvalidInput
+        | cpal::ErrorKind::PermissionDenied
+        | cpal::ErrorKind::RealtimeDenied
+        | cpal::ErrorKind::ResourceExhausted
+        | cpal::ErrorKind::UnsupportedConfig
+        | cpal::ErrorKind::UnsupportedOperation
+        | cpal::ErrorKind::BackendError
+        | cpal::ErrorKind::Other
+        | _ => false,
     };
     if is_fatal {
         is_lost.store(true, Ordering::Relaxed);

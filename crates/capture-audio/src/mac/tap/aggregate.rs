@@ -31,57 +31,83 @@ pub(super) static LIVE_AGGREGATES: AtomicUsize = AtomicUsize::new(0);
 pub(super) fn destroy_stale_aggregates() {
     let live = LIVE_AGGREGATES.load(Ordering::Acquire);
     if live > 0 {
-        tracing::info!(tap.live_aggregates = live, "tap.stale_cleanup_skipped");
+        log_stale_cleanup_skipped(live);
         return;
     }
     let mut stale = Vec::new();
-    for uid in AGGREGATE_UIDS {
-        match ca::Device::with_uid(&cf::String::from_str(uid)) {
-            Ok(device) if !device.is_unknown() => stale.push(device.0.0),
-            Ok(_) => {}
-            Err(error) => {
-                tracing::warn!(coreaudio.os_status = error.0.get(), "tap.uid_lookup_failed");
-            }
-        }
-    }
-    match hal_devices() {
-        Ok(devices) => stale.extend(
-            devices
-                .into_iter()
-                .filter(|device| {
-                    device
-                        .uid
-                        .as_deref()
-                        .is_some_and(|uid| AGGREGATE_UIDS.contains(&uid))
-                        || device.name.as_deref() == Some(AGGREGATE_DEVICE_NAME)
-                })
-                .map(|device| device.id),
-        ),
-        Err(error) => tracing::warn!(exception.message = %error, "tap.device_list_failed"),
-    }
+    stale.extend(stale_ids_by_uid());
+    stale.extend(stale_ids_from_device_list());
     stale.sort_unstable();
     stale.dedup();
 
-    let mut destroyed = 0_usize;
-    for &device_id in &stale {
-        // SAFETY: the call takes a plain object ID and frees no memory of ours. No source of ours
-        // is live, so the aggregate is not in use by this process.
-        let status = unsafe { AudioHardwareDestroyAggregateDevice(ca::Device(ca::Obj(device_id))) };
-        if status.is_ok() {
-            destroyed += 1;
-        } else {
-            tracing::warn!(
-                coreaudio.os_status = status.0,
-                device.id = device_id,
-                "tap.stale_aggregate_destroy_failed"
-            );
-        }
-    }
+    let destroyed = stale
+        .iter()
+        .filter(|&&device_id| destroy_stale_aggregate(device_id))
+        .count();
+    log_stale_aggregates(stale.len(), destroyed);
+}
+
+fn log_stale_cleanup_skipped(live: usize) {
+    tracing::info!(tap.live_aggregates = live, "tap.stale_cleanup_skipped");
+}
+
+fn log_stale_aggregates(found: usize, destroyed: usize) {
     tracing::info!(
-        tap.stale_found = stale.len(),
+        tap.stale_found = found,
         tap.stale_destroyed = destroyed,
         "tap.stale_aggregates"
     );
+}
+
+fn stale_ids_by_uid() -> Vec<u32> {
+    let mut found = Vec::new();
+    for uid in AGGREGATE_UIDS {
+        match ca::Device::with_uid(&cf::String::from_str(uid)) {
+            Ok(device) if !device.is_unknown() => found.push(device.0.0),
+            Ok(_) => {}
+            Err(error) => log_uid_lookup_failed(error.0.get()),
+        }
+    }
+    found
+}
+
+fn stale_ids_from_device_list() -> Vec<u32> {
+    match hal_devices() {
+        Ok(devices) => devices
+            .into_iter()
+            .filter(|device| {
+                device
+                    .uid
+                    .as_deref()
+                    .is_some_and(|uid| AGGREGATE_UIDS.contains(&uid))
+                    || device.name.as_deref() == Some(AGGREGATE_DEVICE_NAME)
+            })
+            .map(|device| device.id)
+            .collect(),
+        Err(error) => {
+            tracing::warn!(exception.message = %error, "tap.device_list_failed");
+            Vec::new()
+        }
+    }
+}
+
+/// Whether the HAL destroyed the aggregate.
+fn destroy_stale_aggregate(device_id: u32) -> bool {
+    // SAFETY: the call takes a plain object ID and frees no memory of ours. No source of ours
+    // is live, so the aggregate is not in use by this process.
+    let status = unsafe { AudioHardwareDestroyAggregateDevice(ca::Device(ca::Obj(device_id))) };
+    if !status.is_ok() {
+        tracing::warn!(
+            coreaudio.os_status = status.0,
+            device.id = device_id,
+            "tap.stale_aggregate_destroy_failed"
+        );
+    }
+    status.is_ok()
+}
+
+fn log_uid_lookup_failed(os_status: i32) {
+    tracing::warn!(coreaudio.os_status = os_status, "tap.uid_lookup_failed");
 }
 
 /// Creates an empty private aggregate and destroys it 300 ms later, so this process's
@@ -103,18 +129,30 @@ pub fn probe_device_list_listener() {
     let device = match ca::AggregateDevice::with_desc(&desc) {
         Ok(device) => into_device_id(device),
         Err(error) => {
-            tracing::warn!(
-                coreaudio.os_status = error.0.get(),
-                "tap.probe_create_failed"
-            );
+            log_probe_create_failed(error.0.get());
             return;
         }
     };
-    tracing::info!(device.id = device.0.0, "tap.probe_created");
+    log_probe_created(device.0.0);
     std::thread::sleep(std::time::Duration::from_millis(300));
     // SAFETY: the call takes a plain object ID this function created and nothing else uses.
     let status = unsafe { AudioHardwareDestroyAggregateDevice(device) };
-    tracing::info!(coreaudio.os_status = status.0, "tap.probe_destroyed");
+    log_probe_destroyed(status.0);
+}
+
+#[cfg(debug_assertions)]
+fn log_probe_created(device_id: u32) {
+    tracing::info!(device.id = device_id, "tap.probe_created");
+}
+
+#[cfg(debug_assertions)]
+fn log_probe_destroyed(os_status: i32) {
+    tracing::info!(coreaudio.os_status = os_status, "tap.probe_destroyed");
+}
+
+#[cfg(debug_assertions)]
+fn log_probe_create_failed(os_status: i32) {
+    tracing::warn!(coreaudio.os_status = os_status, "tap.probe_create_failed");
 }
 
 /// Creates the aggregate under the fixed UID, or under the fallback UID if the first create
@@ -126,16 +164,20 @@ pub(super) fn create_aggregate(
     match ca::AggregateDevice::with_desc(&aggregate_desc(tap_uid, fixed_uid)) {
         Ok(device) => Ok((into_device_id(device), fixed_uid)),
         Err(error) => {
-            tracing::warn!(
-                coreaudio.os_status = error.0.get(),
-                device.uid = fixed_uid,
-                "tap.aggregate_create_failed"
-            );
+            log_aggregate_create_failed(error.0.get(), fixed_uid);
             let device = ca::AggregateDevice::with_desc(&aggregate_desc(tap_uid, fallback_uid))
                 .map_err(|error| os_error("AudioHardwareCreateAggregateDevice", error.0.get()))?;
             Ok((into_device_id(device), fallback_uid))
         }
     }
+}
+
+fn log_aggregate_create_failed(os_status: i32, device_uid: &str) {
+    tracing::warn!(
+        coreaudio.os_status = os_status,
+        device.uid = device_uid,
+        "tap.aggregate_create_failed"
+    );
 }
 
 /// Takes the aggregate's ID out of cidre's owner, so `RemoteSource` decides when to destroy it.

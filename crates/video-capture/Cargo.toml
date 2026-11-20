@@ -20,11 +20,22 @@ tracing.workspace = true
 cidre.workspace = true
 
 # The workspace forbids unsafe code, and `forbid` cannot be lowered per module. ScreenCaptureKit,
-# VideoToolbox and AVAssetWriter call back into Objective-C classes this crate defines, so it
-# denies unsafe code and allows it in `mac::stream`, `mac::encoder` and `mac::muxer` alone.
+# VideoToolbox and AVAssetWriter call back into Objective-C classes this crate defines. So this
+# crate restates the workspace lints with `deny` for unsafe code and allows it in `mac::stream`,
+# `mac::encoder` and `mac::muxer` alone.
 [lints.rust]
 unsafe_code = "deny"
 
 [lints.clippy]
 pedantic = { level = "warn", priority = -1 }
-unwrap_used = "warn"
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+dbg_macro = "deny"
+print_stdout = "deny"
+wildcard_enum_match_arm = "deny"
+let_underscore_must_use = "deny"
+indexing_slicing = "deny"
+too_many_lines = "warn"
+cognitive_complexity = "warn"
