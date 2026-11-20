@@ -181,22 +181,30 @@ fn spawn(arguments: &HostArguments) -> std::io::Result<Child> {
 fn transition(from: JobHost, event: JobHostEvent) -> JobHost {
     match from.step(event) {
         Ok(to) => {
-            tracing::info!(
-                lifecycle.name = "job_host",
-                lifecycle.from = name(from),
-                lifecycle.to = name(to),
-                "the job host changed state"
-            );
+            log_changed(from, to);
             to
         }
         Err(refused) => {
-            tracing::warn!(
-                lifecycle.name = "job_host",
-                lifecycle.from = name(refused.from),
-                error.kind = "lifecycle.refused",
-                "the job host state refused an event"
-            );
+            log_refused(refused.from);
             from
         }
     }
+}
+
+fn log_changed(from: JobHost, to: JobHost) {
+    tracing::info!(
+        lifecycle.name = "job_host",
+        lifecycle.from = name(from),
+        lifecycle.to = name(to),
+        "the job host changed state"
+    );
+}
+
+fn log_refused(from: JobHost) {
+    tracing::warn!(
+        lifecycle.name = "job_host",
+        lifecycle.from = name(from),
+        error.kind = "lifecycle.refused",
+        "the job host state refused an event"
+    );
 }
