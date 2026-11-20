@@ -179,11 +179,12 @@ Deepgram key and forwards the request. It limits each device token to 30 request
 carries the header `lifefs-upstream: deepgram`, so the job tells Deepgram's status from the
 server's own.
 
-Each window becomes one `TranscriptWindow` line in the outbox. When every window has a line, the
-job writes one `transcripts_complete` line. The job saves each provider reply in the call folder.
-A killed run starts over from the first window, and the saved replies answer the windows it
-already did. The outbox keeps one row per line id, so no line is written twice. After the
-closing line, the job saves `transcript-record.json` and deletes the saved replies.
+Each window becomes one `TranscriptWindow` line in the outbox. Its `audio` holds the window's length
+from its sample count and the VAD's speech stretches, on every route. When every window has a line,
+the job writes one `transcripts_complete` line. The job saves each provider reply in the call
+folder. A killed run starts over from the first window, and the saved replies answer the windows it
+already did. The outbox keeps one row per line id, so no line is written twice. After the closing
+line, the job saves `transcript-record.json` and deletes the saved replies.
 
 When a Deepgram request fails, the run asks Deepgram for no later window. It still writes the
 lines Parakeet answers and ends without the closing line.

@@ -23,7 +23,7 @@
 use std::path::Path;
 
 use jiff::Timestamp;
-use lifefs_core::{CallAudioLine, SourceKind, SttProvider, TimedWord};
+use lifefs_core::{CallAudioLine, SourceKind, SttProvider, TimedWord, WindowAudio, WindowSpan};
 use lifefs_outbox::{Outbox, PendingUpload};
 use lifefs_stt::{
     DeepgramProxy, LocalReply, ReplyCache, ReplyCacheKey, SilenceCut, SpeechSpan, SpeechToText,
@@ -105,7 +105,11 @@ pub(crate) fn transcribe_call(
             windows: window_count,
         })?;
         match run.heard(window)? {
-            Heard::Words { provider, words } => {
+            Heard::Words {
+                provider,
+                words,
+                speech,
+            } => {
                 let line = CallAudioLine::TranscriptWindow {
                     call_key: job.call_key.clone(),
                     stem: stem_writer::core_stem(window.stem),
@@ -113,7 +117,7 @@ pub(crate) fn transcribe_call(
                     window_started_at: window.window_started_at,
                     provider,
                     words,
-                    audio: None,
+                    audio: Some(window_audio(window.sample_count, &speech)),
                 };
                 enqueue_line(outbox, &line, window.window_started_at)?;
             }
@@ -161,6 +165,8 @@ enum Heard {
     Words {
         provider: SttProvider,
         words: Vec<TimedWord>,
+        /// What the voice detector marked as speech in the window.
+        speech: Vec<SpeechSpan>,
     },
     /// The window has speech for Deepgram, and Deepgram gave no reply in this run.
     AwaitsDeepgram,
@@ -194,11 +200,12 @@ impl WindowRun<'_> {
                 // could not put into words. Loudness is no reason: key clicks and hold music
                 // are loud.
                 if words.is_empty() && local.has_speech() && self.route.falls_back_to_deepgram() {
-                    self.ask_deepgram(&samples, &local.speech_spans)
+                    self.ask_deepgram(&samples, local.speech_spans)
                 } else {
                     Ok(Heard::Words {
                         provider: SttProvider::Parakeet,
                         words,
+                        speech: local.speech_spans,
                     })
                 }
             }
@@ -208,9 +215,10 @@ impl WindowRun<'_> {
                     return Ok(Heard::Words {
                         provider: SttProvider::Deepgram,
                         words: Vec::new(),
+                        speech: spans,
                     });
                 }
-                self.ask_deepgram(&samples, &spans)
+                self.ask_deepgram(&samples, spans)
             }
         }
     }
@@ -218,13 +226,13 @@ impl WindowRun<'_> {
     fn ask_deepgram(
         &mut self,
         samples: &[i16],
-        spans: &[SpeechSpan],
+        spans: Vec<SpeechSpan>,
     ) -> Result<Heard, DesktopJobError> {
         match self.fallback {
             Fallback::Failed(_) => return Ok(Heard::AwaitsDeepgram),
             Fallback::Open => {}
         }
-        let cut = SilenceCut::of(samples, spans);
+        let cut = SilenceCut::of(samples, &spans);
         let reply = match heard_reply(&self.deepgram, &self.job.folder, cut.samples()) {
             Ok(reply) => reply,
             Err(DesktopJobError::Speech(error)) => {
@@ -237,6 +245,7 @@ impl WindowRun<'_> {
         Ok(Heard::Words {
             provider: SttProvider::Deepgram,
             words: timed_words(&cut.window_times(utterances)),
+            speech: spans,
         })
     }
 }
@@ -293,6 +302,24 @@ fn window_ms(seconds: f64) -> u32 {
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let whole_ms = ms as u32;
     whole_ms
+}
+
+/// `read_stem_samples` gives 16 kHz mono, so a millisecond is 16 samples.
+const SAMPLES_PER_MS: u64 = 16;
+
+/// The window's length and its speech, as the `TranscriptWindow` line carries them.
+fn window_audio(sample_count: u64, speech: &[SpeechSpan]) -> WindowAudio {
+    let ms = |value: u64| u32::try_from(value).unwrap_or(u32::MAX);
+    WindowAudio {
+        length_ms: ms(sample_count / SAMPLES_PER_MS),
+        speech: speech
+            .iter()
+            .map(|span| WindowSpan {
+                start_ms: ms(span.start_ms),
+                end_ms: ms(span.end_ms),
+            })
+            .collect(),
+    }
 }
 
 fn log_route(job_id: DesktopJobId, speech: CallSpeech) {
