@@ -179,12 +179,12 @@ the channel, last seq, last line hash) with `PUT /sources/slack-huddle/reader-st
 same channel within 60 s. When a huddle ends, the cursor is stored as closed, so the next start does
 not send its end again. The key of the hash is a random secret in the app data folder
 (`huddle-channel-secret`, mode 600), never sent to the server. A file of the wrong size is moved
-aside as `huddle-channel-secret.damaged-<UTC stamp>-<random>` and a new secret replaces it, so
-only the resume of the open huddle is lost. The newest three asides are kept. When the file cannot
-be read or written (permissions, disk), huddle capture is off and the tray shows "Huddle capture is
+aside as `huddle-channel-secret.damaged-<UTC stamp>-<random>` and a new secret replaces it, so only
+the resume of the open huddle is lost. The newest three asides are kept. When the file cannot be
+read or written (permissions, disk), huddle capture is off and the tray shows "Huddle capture is
 off" with the file's path. Each tray status poll tries the file again, so a fixed file needs no
-restart. A tray Stop of a huddle is stored with the cursor at once and lasts until the huddle ends. Five seconds
-after start with no huddle open, the log says `no huddle window`.
+restart. A tray Stop of a huddle is stored with the cursor at once and lasts until the huddle ends.
+Five seconds after start with no huddle open, the log says `no huddle window`.
 
 ## Main window
 
