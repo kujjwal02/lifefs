@@ -7,23 +7,23 @@
 //! `video.json` up to the playlist, and marks it `recovered`. It runs under `video.lock`, so a
 //! live writer's folder is skipped. A second run finds nothing left to do.
 
+mod segment;
+
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use jiff::{SignedDuration, Timestamp};
+use jiff::Timestamp;
 use lifefs_core::Platform;
 use serde::Serialize;
 
+use self::segment::repair_segment;
 use crate::folder_lock::FolderLock;
-
-use crate::durable::final_name_of_partial;
 use crate::manifest::{
-    FragmentRecord, FrameCounts, VideoCodec, VideoManifest, VideoRepair, VideoSegmentRecord,
-    VideoSegmentState, VideoSource,
+    FrameCounts, VideoCodec, VideoManifest, VideoSegmentRecord, VideoSegmentState, VideoSource,
 };
-use crate::playlist::{PLAYLIST_FILE_NAME, Playlist, PlaylistEntry};
+use crate::playlist::PLAYLIST_FILE_NAME;
 use crate::{
-    LOCK_FILE_NAME, MANIFEST_FILE_NAME, VideoWriterError, ms_to_ns, segment_folder_name,
+    LOCK_FILE_NAME, MANIFEST_FILE_NAME, VideoWriterError, segment_folder_name,
     segment_number_of_folder,
 };
 
@@ -89,31 +89,12 @@ pub(crate) fn repair_locked(folder: &Path) -> Result<VideoFolderRepair, VideoWri
         repaired_numbers.push(segment.number);
     }
 
-    // A folder `video.json` never listed: the writer died between creating it and storing the
-    // entry, or `video.json` was lost. The other segments say whose call it is.
-    let call_id = manifest
-        .segments
-        .iter()
-        .rev()
-        .find_map(|segment| segment.call_id.clone());
-    let platform = manifest
-        .segments
-        .last()
-        .map_or(Platform::Other, |segment| segment.platform);
-    for (&number, name) in &folders {
-        if manifest
-            .segments
-            .iter()
-            .any(|segment| segment.number == number)
-        {
-            continue;
-        }
-        let mut segment = unlisted_segment(number, name.clone(), call_id.clone(), platform);
-        let repair = repair_segment(&folder.join(name), &mut segment, repaired_at, true)?;
-        segment.repair = Some(repair);
-        manifest.segments.push(segment);
-        repaired_numbers.push(number);
-    }
+    repaired_numbers.extend(repair_unlisted(
+        folder,
+        &folders,
+        &mut manifest,
+        repaired_at,
+    )?);
 
     if repaired_numbers.is_empty() {
         return Ok(VideoFolderRepair::Clean);
@@ -125,7 +106,48 @@ pub(crate) fn repair_locked(folder: &Path) -> Result<VideoFolderRepair, VideoWri
         .into_iter()
         .filter(|segment| repaired_numbers.contains(&segment.number))
         .collect();
-    for segment in &segments {
+    log_recovered(folder, &segments);
+    Ok(VideoFolderRepair::Repaired { segments })
+}
+
+/// Adds a recovered entry for each segment folder `video.json` never listed: the writer died
+/// between creating it and storing the entry, or `video.json` was lost. The other segments say
+/// whose call it is. Returns the numbers it added.
+fn repair_unlisted(
+    folder: &Path,
+    folders: &BTreeMap<u32, String>,
+    manifest: &mut VideoManifest,
+    repaired_at: Timestamp,
+) -> Result<Vec<u32>, VideoWriterError> {
+    let call_id = manifest
+        .segments
+        .iter()
+        .rev()
+        .find_map(|segment| segment.call_id.clone());
+    let platform = manifest
+        .segments
+        .last()
+        .map_or(Platform::Other, |segment| segment.platform);
+    let mut added = Vec::new();
+    for (&number, name) in folders {
+        if manifest
+            .segments
+            .iter()
+            .any(|segment| segment.number == number)
+        {
+            continue;
+        }
+        let mut segment = unlisted_segment(number, name.clone(), call_id.clone(), platform);
+        let repair = repair_segment(&folder.join(name), &mut segment, repaired_at, true)?;
+        segment.repair = Some(repair);
+        manifest.segments.push(segment);
+        added.push(number);
+    }
+    Ok(added)
+}
+
+fn log_recovered(folder: &Path, segments: &[VideoSegmentRecord]) {
+    for segment in segments {
         let repair = segment.repair;
         tracing::info!(
             file.directory = %folder.display(),
@@ -138,7 +160,6 @@ pub(crate) fn repair_locked(folder: &Path) -> Result<VideoFolderRepair, VideoWri
             "video.segment_recovered"
         );
     }
-    Ok(VideoFolderRepair::Repaired { segments })
 }
 
 /// The `NNN-video` folders in the call folder, by number.
@@ -203,155 +224,4 @@ fn unlisted_segment(
         playback_latency_ms: None,
         repair: None,
     }
-}
-
-/// Settles the segment's partial files, rewrites its playlist with only whole fragments and an
-/// end, and makes its fragment list match.
-fn repair_segment(
-    segment_dir: &Path,
-    segment: &mut VideoSegmentRecord,
-    repaired_at: Timestamp,
-    is_rebuilt_from_files: bool,
-) -> Result<VideoRepair, VideoWriterError> {
-    let io_error = |path: &Path| {
-        let path = path.to_owned();
-        move |source| VideoWriterError::Io { path, source }
-    };
-    let playlist_path = segment_dir.join(&segment.playlist);
-    let text = match std::fs::read_to_string(&playlist_path) {
-        Ok(text) => text,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(error) => return Err(io_error(&playlist_path)(error)),
-    };
-    let listed = Playlist::parse(&text);
-    let partial_fragments_dropped = settle_partials(segment_dir, &listed)?;
-    let mut kept = Playlist {
-        entries: Vec::new(),
-        has_endlist: true,
-    };
-    let mut fragments = Vec::new();
-    let mut part = 0_u32;
-    let mut fragments_added = 0_u32;
-    let mut previous_end_ns: Option<u64> = None;
-    // A Meet tab segment's frames carry UTC instead of host time.
-    let mut previous_end_at: Option<Timestamp> = None;
-    for entry in listed.entries {
-        match &entry {
-            PlaylistEntry::Init { file } => {
-                if !segment_dir.join(file).exists() {
-                    continue;
-                }
-                part += 1;
-                // A part starts where its first frame is, not where the last part ended: a
-                // window change or a stall lies between them.
-                let part_record = segment.parts.iter().find(|record| record.init == *file);
-                previous_end_ns = part_record.and_then(|record| record.first_host_time_ns);
-                previous_end_at = part_record.and_then(|record| record.first_frame_at);
-            }
-            PlaylistEntry::Fragment { file, duration_ms } => {
-                let Ok(metadata) = std::fs::metadata(segment_dir.join(file)) else {
-                    continue;
-                };
-                let known = segment
-                    .fragments
-                    .iter()
-                    .find(|fragment| fragment.file == *file)
-                    .cloned();
-                let record = known.unwrap_or_else(|| {
-                    fragments_added += 1;
-                    FragmentRecord {
-                        file: file.clone(),
-                        part,
-                        // Fragments follow each other with no hole, so one starts where the last
-                        // ended.
-                        first_host_time_ns: previous_end_ns,
-                        first_frame_at: previous_end_at,
-                        duration_ms: *duration_ms,
-                        bytes: metadata.len(),
-                    }
-                });
-                previous_end_ns = record
-                    .first_host_time_ns
-                    .map(|first| first.saturating_add(ms_to_ns(record.duration_ms)));
-                previous_end_at = record.first_frame_at.and_then(|first| {
-                    first
-                        .checked_add(SignedDuration::from_nanos(
-                            i64::try_from(ms_to_ns(record.duration_ms)).ok()?,
-                        ))
-                        .ok()
-                });
-                fragments.push(record);
-            }
-        }
-        kept.entries.push(entry);
-    }
-    let fragments_missing = u32::try_from(
-        segment
-            .fragments
-            .iter()
-            .filter(|listed| !fragments.iter().any(|kept| kept.file == listed.file))
-            .count(),
-    )
-    .unwrap_or(u32::MAX);
-    let is_endlist_added = !listed.has_endlist;
-    if std::fs::metadata(segment_dir).is_ok() {
-        let staged_path = segment_dir.join(format!(".{PLAYLIST_FILE_NAME}.repair"));
-        std::fs::write(&staged_path, kept.render())
-            .and_then(|()| std::fs::File::open(&staged_path)?.sync_all())
-            .map_err(io_error(&staged_path))?;
-        std::fs::rename(&staged_path, &playlist_path).map_err(io_error(&playlist_path))?;
-        crate::durable::sync_folder(segment_dir)?;
-    }
-    segment.last_host_time_ns = previous_end_ns.or(segment.last_host_time_ns);
-    segment.fragments = fragments;
-    Ok(VideoRepair {
-        repaired_at,
-        is_rebuilt_from_files,
-        partial_fragments_dropped,
-        fragments_added,
-        fragments_missing,
-        is_endlist_added,
-    })
-}
-
-/// Finishes each listed `.partial` fragment and deletes the rest. The writer fsyncs a fragment
-/// before its playlist line, so a listed partial is whole. Returns how many it deleted.
-fn settle_partials(segment_dir: &Path, listed: &Playlist) -> Result<u32, VideoWriterError> {
-    let io_error = |path: &Path| {
-        let path = path.to_owned();
-        move |source| VideoWriterError::Io { path, source }
-    };
-    let listed_fragments: Vec<&str> = listed
-        .entries
-        .iter()
-        .filter_map(|entry| match entry {
-            PlaylistEntry::Fragment { file, .. } => Some(file.as_str()),
-            PlaylistEntry::Init { .. } => None,
-        })
-        .collect();
-    let names: Vec<String> = match std::fs::read_dir(segment_dir) {
-        Ok(entries) => entries
-            .filter_map(Result::ok)
-            .filter_map(|entry| entry.file_name().into_string().ok())
-            .collect(),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
-        Err(error) => return Err(io_error(segment_dir)(error)),
-    };
-    let mut partial_fragments_dropped = 0_u32;
-    for name in &names {
-        let Some(final_name) = final_name_of_partial(name) else {
-            continue;
-        };
-        let partial_path = segment_dir.join(name);
-        let final_path = segment_dir.join(final_name);
-        if listed_fragments.contains(&final_name) && !final_path.exists() {
-            std::fs::rename(&partial_path, &final_path).map_err(io_error(&final_path))?;
-            tracing::info!(file.path = %final_path.display(), "video.partial_fragment_finished");
-        } else {
-            std::fs::remove_file(&partial_path).map_err(io_error(&partial_path))?;
-            partial_fragments_dropped += 1;
-            tracing::info!(file.path = %partial_path.display(), "video.partial_fragment_dropped");
-        }
-    }
-    Ok(partial_fragments_dropped)
 }
