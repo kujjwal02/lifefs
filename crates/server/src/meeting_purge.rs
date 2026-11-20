@@ -1,6 +1,7 @@
 //! The purge of deleted meetings (decision 65): 30 days after a delete, the note file, the
 //! exports and the imported notes go from disk, the store erases the content, and the media
-//! module erases the call's media. The pipeline sweep runs [`purge_due`] on each pass. The store
+//! module erases the call's media. An imported meeting also waits for the desktop to delete its
+//! raw call log from the old meeting-capture app's data folder (decision 96). The pipeline sweep runs [`purge_due`] on each pass. The store
 //! names the one step each meeting is at, so the order lives in its `MeetingErasure`; a sweep
 //! runs that step and the next sweep runs the next one. Each step can run again after a crash: a
 //! missing file is no error, and the store refuses a step the state does not take.
@@ -11,7 +12,9 @@ use jiff::SignedDuration;
 use lifefs_core::{CallId, MeetingId};
 use lifefs_projector::{OwnedFileErasure, erase_file, erase_owned_file};
 use lifefs_settings::{Settings, SettingsService};
-use lifefs_store::{DueMeetingPurge, ImportedNote, MediaGone, MeetingPurgeStep, StepWait, Store};
+use lifefs_store::{
+    DueMeetingPurge, ImportedNote, MediaGone, MeetingPurge, MeetingPurgeStep, StepWait, Store,
+};
 
 use crate::call_port::CallStoreError;
 
@@ -148,7 +151,9 @@ async fn erase_media(
         MediaErasure::NoMedia => MediaGone::NoMedia,
     };
     match store.mark_meeting_purged(meeting, gone).await {
-        Ok(()) => log_purged(meeting),
+        Ok(MeetingPurge::Purged) => log_purged(meeting),
+        // `warn_when_stuck` speaks for a wait that lasts.
+        Ok(MeetingPurge::WaitsForOldCallLog) => {}
         Err(error) => log_failed(Some(meeting), CallStoreError::from(error).kind()),
     }
 }

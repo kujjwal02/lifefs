@@ -316,6 +316,11 @@ pub async fn media_purge_due(
         Vec::new()
     };
     let media_erases = app.media.media_erase_due().await.map_err(call_failure)?;
+    let old_call_logs = app
+        .media
+        .old_call_log_erases()
+        .await
+        .map_err(call_failure)?;
     // A voice list that cannot be read must not hold up the purge or a meeting's erase.
     let voice_erases = app
         .media
@@ -330,6 +335,7 @@ pub async fn media_purge_due(
         erase: media_erases
             .into_iter()
             .map(EraseOrder::from)
+            .chain(old_call_logs.into_iter().map(EraseOrder::from))
             .chain(voice_erases.into_iter().map(EraseOrder::from))
             .collect(),
     }))

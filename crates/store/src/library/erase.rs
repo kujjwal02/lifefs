@@ -20,6 +20,7 @@ use uuid::Uuid;
 
 use super::delete::{locked_erasure, owned_call_audio, record_transition, refused};
 use super::erasure::{self, ErasureRefusal, MeetingErasureEvent};
+use super::old_call_log::{OldCallLog, old_call_log_of};
 use crate::call_audio::read_body;
 use crate::{Result, Store, calls, clock};
 
@@ -33,6 +34,14 @@ pub enum MediaGone {
     Erased,
     /// The meeting came from no call, or its call has no media record.
     NoMedia,
+}
+
+/// What [`Store::mark_meeting_purged`] did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MeetingPurge {
+    Purged,
+    /// The desktop has not reported the meeting's old call log gone; the next sweep asks again.
+    WaitsForOldCallLog,
 }
 
 /// What [`Store::erase_meeting_content`] erased. Counts only.
@@ -81,16 +90,25 @@ impl Store {
         })
     }
 
-    /// Records that the call's media is gone, or that the meeting has none.
+    /// Records that the call's media is gone, or that the meeting has none. An imported meeting
+    /// whose old call log the desktop has not reported gone stays at its step (decision 96).
     ///
     /// # Errors
     /// [`crate::Error::Invalid`] when the content is not erased yet,
     /// [`crate::Error::Database`].
-    pub async fn mark_meeting_purged(&self, meeting: MeetingId, gone: MediaGone) -> Result<()> {
+    pub async fn mark_meeting_purged(
+        &self,
+        meeting: MeetingId,
+        gone: MediaGone,
+    ) -> Result<MeetingPurge> {
         let mut transaction = self.pool.begin().await?;
         let current = locked_erasure(&mut transaction, meeting)
             .await?
             .ok_or_else(|| refused(ErasureRefusal::NotDeleted))?;
+        match old_call_log_of(&mut transaction, meeting).await? {
+            OldCallLog::Listed => return Ok(MeetingPurge::WaitsForOldCallLog),
+            OldCallLog::Gone => {}
+        }
         let now = clock::now(&mut transaction).await?;
         let event = match gone {
             MediaGone::Erased => MeetingErasureEvent::MediaErased,
@@ -98,7 +116,7 @@ impl Store {
         };
         let purged = erasure::step(current, event, now).map_err(refused)?;
         if purged == current {
-            return Ok(());
+            return Ok(MeetingPurge::Purged);
         }
         sqlx::query(
             "UPDATE meeting_deletions SET state = $2, purged_at = now() WHERE meeting_id = $1",
@@ -109,7 +127,7 @@ impl Store {
         .await?;
         record_transition(&mut transaction, meeting, (current, purged), event).await?;
         transaction.commit().await?;
-        Ok(())
+        Ok(MeetingPurge::Purged)
     }
 }
 

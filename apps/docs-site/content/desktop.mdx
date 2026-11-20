@@ -65,6 +65,7 @@ Reads never overlap, so an older read never replaces a newer one.
 | Sources | Keep recordings on this Mac: 7, 14, 30, 60, 90, 180 or 365 days | `settings.json`, `media_retention_days` |
 | Sources | Google Drive: the server's Drive connection and its account, read only | The server, `GET /google/drive/connection` |
 | Sources | Kept on this Mac: the calls the last purge kept, each with its reason, and Try again | The server, `GET /media/purge-kept` |
+| None yet | The old meeting-capture app's data folder, for the meeting purge's erase of its call logs (decision 96) | `settings.json`, `meeting_capture_folder`, an absolute path |
 | Permissions | Microphone, system audio, screen recording, accessibility, input monitoring, calendar, notifications | macOS. The pane only reads and requests. macOS reads system audio as unknown, so a refusal the capture helper met shows as denied |
 | Speech model | The local Parakeet model set: install and its progress | The models folder in the data folder |
 

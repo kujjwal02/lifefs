@@ -301,6 +301,15 @@ record, so the erase order names that copy too.
   folder erased. The row goes once the line is queued. It then runs `erase_call_media`
   with the purge pass's Drive grant, deletes the folder's job row with its history and alerts,
   and writes a `media_erased` line. The order is listed until that line arrives.
+- `old_call_log`: the raw Meet or huddle log of a meeting imported from the old meeting-capture
+  app (decision 96), listed once the purge erased the meeting's content: the meeting id and
+  `browser-calls/<file>.jsonl` or `huddles/<file>.jsonl`. The desktop setting
+  `meeting_capture_folder`, an absolute path with no default, names that app's data folder. The
+  desktop deletes the log only when the path is one of those two subfolders and one `.jsonl`
+  name, the subfolder exists and its real path stays inside the real data folder, and the log is
+  a regular file, not a symlink. A log already gone counts as deleted. It then sends
+  `POST /media/old-call-logs/erased` with the meeting id. The meeting purge marks the meeting
+  `purged` only after that report.
 - `voice`: a redacted speaker's vectors (decision 58), by the `diarization` line's external id.
   The desktop removes them from the diarisation record of the call folder that gave that line.
   It sends no line: the server lists every redaction on every poll, and a repeat changes nothing.
@@ -309,6 +318,9 @@ The erase runs before the purge of the same pass.
 
 ## Known limits
 
+- No screen sets `meeting_capture_folder`; the owner writes it into the desktop's
+  `settings.json`. Until then a purged imported meeting waits, and the purge pass warns
+  `media_erase.meeting_capture_folder_unset`.
 - Only the CLI signs in for Drive: `lifefs sources sign-in google-drive --secrets-key <file>` asks
   for `drive.file` only, stores the Drive grant and sets `drive.account`. No screen does it yet.
 - An erase order whose record has no call folder name is skipped and logged on every pass; the

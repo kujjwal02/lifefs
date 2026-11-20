@@ -293,19 +293,14 @@ fn start_drainer(app: &tauri::AppHandle) {
     let huddle = huddle::start(app, Arc::clone(&outbox), pauses);
     capture::start(app, &dirs, Arc::clone(&outbox), huddle);
     let purger = app.clone();
-    let retention_reader = app.clone();
+    let settings_reader = app.clone();
     let purge_retry = app.state::<purge_retry::PurgeWake>().waiter();
     tauri::async_runtime::spawn(media_purge::run(
         dirs.call_media(),
         dirs.desktop_jobs(),
         Arc::clone(&outbox),
         move || purger.state::<DesktopState>().server(),
-        move || {
-            retention_reader
-                .state::<DesktopState>()
-                .settings()
-                .media_retention_days
-        },
+        move || settings_reader.state::<DesktopState>().settings(),
         purge_retry,
     ));
     let drainer = app.clone();

@@ -285,6 +285,10 @@ fn media_routes() -> OpenApiRouter<AppState> {
             ApiRoute::MediaPurgeKept,
             routes!(crate::media::routes::media_purge_kept),
         ))
+        .merge(guarded(
+            ApiRoute::OldCallLogErased,
+            routes!(crate::media::old_call_log::old_call_log_erased),
+        ))
 }
 
 fn backup_routes() -> OpenApiRouter<AppState> {
