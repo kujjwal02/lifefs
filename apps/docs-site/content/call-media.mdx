@@ -326,6 +326,8 @@ The erase runs before the purge of the same pass.
   `media_erase.meeting_capture_folder_unset`.
 - A log the owner deleted by hand has no marker, so its meeting's purge waits for good. The pass
   warns `media_erase.old_call_log_missing`, and the daily stuck-purge warning names the meeting.
+- A report the server recorded but whose reply was lost leaves an empty `<file>.erased` marker in
+  the old app's folder. No later pass lists the meeting, so the marker stays. It holds no data.
 - Only the CLI signs in for Drive: `lifefs sources sign-in google-drive --secrets-key <file>` asks
   for `drive.file` only, stores the Drive grant and sets `drive.account`. No screen does it yet.
 - An erase order whose record has no call folder name is skipped and logged on every pass; the

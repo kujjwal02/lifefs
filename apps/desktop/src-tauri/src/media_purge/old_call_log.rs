@@ -119,13 +119,17 @@ fn erase_log(data_folder: &Path, input_file: &str) -> Result<PathBuf, &'static s
         (FileState::Missing, FileState::Missing) => Err("media_erase.old_call_log_missing"),
         (FileState::Missing, FileState::Present) => Ok(marker),
         (FileState::Present, _) => {
-            // `create` without `truncate` never changes a file that is already there.
-            std::fs::OpenOptions::new()
+            // `create_new` never follows a symlink planted at the marker's name.
+            match std::fs::OpenOptions::new()
                 .write(true)
-                .create(true)
-                .truncate(false)
+                .create_new(true)
                 .open(&marker)
-                .map_err(|_| "media_erase.marker_write_failed")?;
+            {
+                Err(error) if error.kind() != std::io::ErrorKind::AlreadyExists => {
+                    return Err("media_erase.marker_write_failed");
+                }
+                Ok(_) | Err(_) => {}
+            }
             std::fs::remove_file(&log).map_err(|_| "media_erase.log_delete_failed")?;
             Ok(marker)
         }
