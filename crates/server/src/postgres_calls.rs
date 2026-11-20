@@ -62,12 +62,10 @@ impl CallStore for PostgresStore {
         // for this. The line is stored either way; a failure leaves the rows to the call's
         // transcribe step.
         if let Some(call) = written.joined_call
-            && lifefs_speakers::intake::catch_up_call(self.0.pool(), call)
-                .await
-                .is_err()
+            && let Err(error) = lifefs_speakers::intake::catch_up_call(self.0.pool(), call).await
         {
             tracing::warn!(
-                error.kind = "speakers_catch_up_failed",
+                error.kind = error.code(),
                 "speakers of a call that opened after its diarization not written"
             );
         }

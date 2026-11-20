@@ -1,4 +1,4 @@
-//! The call's lines in the outbox, and the platform a call key names.
+//! The call's lines in the outbox.
 
 use lifefs_core::{CallAudioLine, CallKey, SourceKind};
 use lifefs_outbox::{Outbox, PendingUpload};
