@@ -210,7 +210,8 @@ async fn edit_note(app: &AppState, arguments: &Value) -> Result<Value, ToolFailu
 }
 
 /// A refusal the agent can fix by sending other text is `InvalidArguments`, so it is not retried
-/// as a conflict. Only a note that moved is a conflict: reading it again may fix the edit.
+/// as a conflict. A refusal that turns on the note's current text is a conflict, as over HTTP:
+/// reading the note again shows the agent a revision or an `old_text` that occurs once.
 fn saved_note(outcome: NoteCorrectionOutcome) -> Result<NoteRevision, ToolFailure> {
     let invalid = |reason: &str| Err(ToolFailure::InvalidArguments(reason.to_owned()));
     match outcome {

@@ -42,9 +42,9 @@ calendar event's, else the call app's, else the generated one.
 A title stored after the note was rendered reaches the note at the next render, which the store
 queues. In the title's transaction, the store steps the render job on the current revision from
 `succeeded` or `leased` to `queued` with the job event `output_stale`, so the render runs again on
-the same input. A leased render loses its lease, so it writes no note with the old title. A
-render still to run reads the new title anyway. A held meeting (decision 53) or a failed render
-queues nothing. The same owner title again changes nothing.
+the same input. A leased render loses its lease and runs again, so the note ends with the new
+title. A render still to run reads the new title anyway. A held meeting (decision 53) or a failed
+render queues nothing. The same owner title again changes nothing.
 
 ## Delete, undo and purge
 
@@ -178,6 +178,10 @@ checks each tool's scope.
 - A correction reaches the note file at the next render, not at the edit.
 - A title change re-runs the render. When the owner edited the note file so that the markers no
   longer line up, that render fails as `needs_user`, as any render of the note would.
+- A title set while the meeting is held reaches the note only at the meeting's next render: the
+  retry that releases the hold runs the stopped jobs, not a render that had finished.
+- A title set while a newer input revision is on its way reaches the note only when that revision
+  renders. A revision that stops before the render leaves the older note's title.
 - The tray's recent calls and `lifefs meetings` read the call's captured title, not the owner's or
   the generated one.
 - A stale correction stays listed until a render applies it; nothing retires it yet.

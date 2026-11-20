@@ -10,9 +10,9 @@ use crate::jobs::select_jobs;
 use crate::{Result, clock};
 
 /// Queues the meeting's finished or running render again on its current revision, inside the
-/// caller's transaction. A running render loses its lease, so it writes no note with the old
-/// fact. A render still to run reads the new fact anyway. A held meeting queues nothing
-/// until a person retries (decision 53), and a failed render waits for its own retry.
+/// caller's transaction. A running render loses its lease and runs again, so the note ends with
+/// the new fact. A render still to run reads the new fact anyway. A held meeting queues nothing
+/// (decision 53), and a failed render waits for its own retry.
 pub(crate) async fn rerender_note_in(
     connection: &mut PgConnection,
     meeting: MeetingId,
