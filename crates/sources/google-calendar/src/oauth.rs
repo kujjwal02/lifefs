@@ -76,6 +76,11 @@ impl OAuthClient {
 
     /// A fresh access token. Never opens a browser: a refused refresh token is
     /// [`SourceError::NeedsAuth`].
+    ///
+    /// # Errors
+    /// [`SourceError::NeedsAuth`] when Google refuses the grant or the client, and
+    /// [`SourceError::Fault`] for a network failure or a token endpoint that refused or
+    /// sent an unreadable reply.
     pub async fn access_token(
         &self,
         refresh_token: &RefreshToken,
