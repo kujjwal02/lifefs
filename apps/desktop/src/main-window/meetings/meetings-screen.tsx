@@ -1,15 +1,13 @@
-import { AsyncView, Button, Confirm, IconButton, Input, Kbd, Menu } from "@lifefs/ui";
-import { IconDots, IconSearch, IconTrash } from "@tabler/icons-react";
+// The meetings screen: search, the meeting list and the delete flow.
+import { Confirm, Input, Kbd } from "@lifefs/ui";
+import { IconSearch } from "@tabler/icons-react";
 import { type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { failureMessage } from "../../server/api";
-import { useDeleteMeeting, useMeetings } from "../client/queries";
+import { useDeleteMeeting } from "../client/queries";
 import type { MeetingSummary } from "../client/schema";
 import type { AppCommand } from "../commands";
 import { useCommands } from "../commands";
-import { meetingView, useNavigation } from "../view";
-import { istDayLabel, meetingsByDay } from "./ist-day";
-import { meetingListState } from "./meeting-list-state";
-import { MeetingList, MeetingRow } from "./meeting-row";
+import { MeetingResults } from "./meeting-results";
 
 const SEARCH_DEBOUNCE_MS = 250;
 
@@ -70,65 +68,6 @@ function SearchBox({
   );
 }
 
-function RowMenu({ onDelete }: { readonly onDelete: () => void }) {
-  return (
-    <Menu
-      trigger={<IconButton label="Meeting actions" icon={<IconDots />} size="sm" variant="quiet" />}
-      entries={[
-        {
-          kind: "action",
-          label: "Delete meeting",
-          icon: <IconTrash size={16} aria-hidden />,
-          tone: "danger",
-          onSelect: onDelete,
-        },
-      ]}
-    />
-  );
-}
-
-function MeetingDays({
-  meetings,
-  onOpen,
-  onDelete,
-}: {
-  readonly meetings: readonly MeetingSummary[];
-  readonly onOpen: (meetingId: string) => void;
-  readonly onDelete: (meeting: MeetingSummary) => void;
-}) {
-  const nowMs = Date.now();
-  return (
-    <div className="flex flex-col gap-5">
-      {meetingsByDay(meetings).map((day) => {
-        const firstMeeting = day.meetings[0];
-        if (firstMeeting === undefined) return null;
-        const dayLabel = istDayLabel(firstMeeting.started_at, nowMs);
-        return (
-          <section key={day.dayKey} className="flex flex-col gap-2">
-            <h2 className="text-caption font-medium text-muted">{dayLabel}</h2>
-            <MeetingList label={`Meetings, ${dayLabel}`}>
-              {day.meetings.map((meeting) => (
-                <MeetingRow
-                  key={meeting.id}
-                  meeting={meeting}
-                  onOpen={onOpen}
-                  trailing={
-                    <RowMenu
-                      onDelete={() => {
-                        onDelete(meeting);
-                      }}
-                    />
-                  }
-                />
-              ))}
-            </MeetingList>
-          </section>
-        );
-      })}
-    </div>
-  );
-}
-
 function DeleteConfirm({
   prompt,
   onClose,
@@ -181,56 +120,15 @@ function useSearchCommand(searchInput: RefObject<HTMLInputElement | null>) {
   useCommands(screenCommands);
 }
 
-/** What the list says when it is empty: nothing recorded yet, or nothing matches the search. */
-function emptyMeetings(query: string, onClearSearch: () => void) {
-  if (query === "") {
-    return {
-      title: "No meetings yet",
-      children: "A meeting appears here a few minutes after its call ends.",
-    };
-  }
-  return {
-    title: "No meeting matches",
-    children: "Try fewer words, or clear the search to see every meeting.",
-    action: (
-      <Button variant="ghost" onClick={onClearSearch}>
-        Clear search
-      </Button>
-    ),
-  };
-}
-
-function LoadMore({
-  isLoading,
-  onLoad,
-}: {
-  readonly isLoading: boolean;
-  readonly onLoad: () => void;
-}) {
-  return (
-    <Button variant="ghost" className="self-start" disabled={isLoading} onClick={onLoad}>
-      {isLoading ? "Loading…" : "Load more"}
-    </Button>
-  );
-}
-
 /** Every meeting, newest first, grouped by IST day, with search and delete. */
 export function MeetingsScreen(): ReactNode {
   const [searchText, setSearchText] = useState("");
   const [deletePrompt, setDeletePrompt] = useState<DeletePrompt>({ step: "closed" });
   const searchInput = useRef<HTMLInputElement>(null);
   const query = useSettledText(searchText.trim(), SEARCH_DEBOUNCE_MS);
-  const meetings = useMeetings(query);
   const deleteMeeting = useDeleteMeeting();
-  const navigation = useNavigation();
 
   useSearchCommand(searchInput);
-
-  const listState = meetingListState(
-    meetings,
-    (pages) => pages.flatMap((page) => page.meetings),
-    (shown) => shown.length === 0,
-  );
 
   return (
     <div className="h-full overflow-y-auto px-6 py-5">
@@ -242,33 +140,15 @@ export function MeetingsScreen(): ReactNode {
             {failureMessage(deleteMeeting.error)}
           </p>
         ) : null}
-        <AsyncView
-          state={listState}
-          loadingLabel="Loading meetings"
-          empty={emptyMeetings(query, () => {
+        <MeetingResults
+          query={query}
+          onClearSearch={() => {
             setSearchText("");
-          })}
-        >
-          {(shownMeetings) => (
-            <MeetingDays
-              meetings={shownMeetings}
-              onOpen={(meetingId) => {
-                navigation.show(meetingView(meetingId));
-              }}
-              onDelete={(meeting) => {
-                setDeletePrompt({ step: "confirming", meeting });
-              }}
-            />
-          )}
-        </AsyncView>
-        {meetings.hasNextPage ? (
-          <LoadMore
-            isLoading={meetings.isFetchingNextPage}
-            onLoad={() => {
-              void meetings.fetchNextPage();
-            }}
-          />
-        ) : null}
+          }}
+          onDelete={(meeting) => {
+            setDeletePrompt({ step: "confirming", meeting });
+          }}
+        />
       </div>
       <DeleteConfirm
         prompt={deletePrompt}

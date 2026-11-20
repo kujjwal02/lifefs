@@ -1,0 +1,23 @@
+model {
+  extend lifefs {
+    backup = module 'backup' {
+      #crate
+      technology 'Rust, pg_dump, pg_restore'
+      description 'Postgres backups. create runs pg_dump -Fc into lifefs-<id>.dump in the backup folder and records the byte count and SHA-256. verify checks the SHA-256, restores the file into a scratch database, checks that it holds tables, and drops the scratch database whether the check passed or not. The crate makes the scratch database name itself and checks it again before dropdb runs. Each run is one backup_runs row whose state steps through a pure step function: Running, Created, Verifying, Verified or Failed.'
+      summary 'pg_dump, verify by restore'
+      metadata { cargo 'lifefs-backup' }
+    }
+  }
+
+  lifefs.check -> lifefs.backup 'clippy, cargo deny' { #runtime }
+  lifefs.backup -> lifefs.store 'records each run in backup_runs'
+}
+
+views {
+  view backup of lifefs.backup {
+    title 'Backup'
+    description 'The backup crate, the store that records each run, and the server and CLI that start one.'
+    include *, lifefs.store, lifefs.server, lifefs.cli
+    autoLayout LeftRight
+  }
+}

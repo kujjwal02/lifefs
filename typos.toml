@@ -10,14 +10,19 @@ extend-exclude = [
   "tools/oracle/legacy/",
 ]
 
+[default]
+# Upstream names spelled this way. Each pattern matches the whole upstream name only, so the same
+# misspelling anywhere else still fails.
+extend-ignore-re = [
+  # The sherpa-onnx release of the speaker embedding models.
+  "speaker-recongition-models",
+  # cidre's VideoToolbox key for the average bit rate.
+  "keys::avarage_bit_rate\\(\\)",
+  # cidre's module of AVFoundation audio encoder keys.
+  "settings::encoder_propery_keys::",
+]
+
 [default.extend-words]
 IST = "IST"
 trak = "trak"
 trun = "trun"
-# The upstream sherpa-onnx release is named `speaker-recongition-models`.
-recongition = "recongition"
-
-# cidre spells these two AVFoundation and VideoToolbox keys this way.
-[default.extend-identifiers]
-avarage_bit_rate = "avarage_bit_rate"
-encoder_propery_keys = "encoder_propery_keys"

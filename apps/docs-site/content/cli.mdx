@@ -27,6 +27,9 @@ command tree.
 | `lifefs reprocess <meeting> [--json]` | Runs extraction and render again on the meeting's current input, in this process. A new note goes to the setting `notes.folder`. Reuses a complete extraction of an equal transcript, so a second run writes 0 bytes. Refuses while a job of the meeting is queued, running or waiting. `--json` prints `{"bytes_written":N}`. Exits 1 when the extraction failed |
 | `lifefs meetings [--limit N]` | Prints the recent calls: state with end reason, line count and note state (`writing_note`, `note_ready`, `too_short`, `summary_failed`, `note_failed`), with IST times |
 | `lifefs observations stats --source meet\|slack-huddle --since <UTC> [--json]` | Counts the observations of streams that began at or after `--since`. `last_seq` is the sum of each stream's highest seq, since seq restarts at 1 in each session; it equals `count` when no line is missing. `--json` prints `{"count":N,"last_seq":N}` |
+| `lifefs note export <meeting>` | Writes the note's newest revision as a markdown file in the `exports` folder under the notes folder, and records the file |
+| `lifefs backup create --dir <folder>` | Dumps the database with `pg_dump` into the folder and prints the run, its file, byte count and SHA-256. See [Backup](/backup) |
+| `lifefs backup verify <id>` | Restores the run's file into a scratch database, checks it, and drops the scratch database. Exits 1 when the run failed |
 | `lifefs import mc --data-dir <backup> --secrets-key <file> [--recent <n>]` | Loads a meeting-capture S0 backup. `--recent` takes the n most recent meetings and what they link to. Prints the report and exits 1 when stored counts differ from expected. A second run adds 0 |
 
 `debug timeline` takes these options:

@@ -39,7 +39,7 @@ function withAnswer(
   change: (answer: ChatMessage) => ChatMessage,
 ): Conversation {
   const answer = conversation.messages.at(-1);
-  if (answer === undefined || answer.role !== "assistant") return conversation;
+  if (answer?.role !== "assistant") return conversation;
   return { ...conversation, messages: [...conversation.messages.slice(0, -1), change(answer)] };
 }
 
@@ -105,9 +105,9 @@ function whileRunning(conversation: Conversation, event: TurnEvent): Conversatio
 
 function whileCancelling(conversation: Conversation, event: TurnEvent): Conversation {
   switch (event.type) {
+    // The owner asked to stop, so text that arrives late is not shown.
     case "question_sent":
     case "stop_requested":
-    // The owner asked to stop, so text that arrives late is not shown.
     case "server_event":
       return conversation;
     case "stop_confirmed":

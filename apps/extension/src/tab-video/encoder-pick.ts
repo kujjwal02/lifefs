@@ -27,8 +27,7 @@ export interface ChosenEncoder {
 function formatOption(codec: FragmentCodec): Partial<VideoEncoderConfig> {
   switch (codec) {
     case "hevc":
-      // lib.dom has no `hevc` key yet; Chrome reads it.
-      return { hevc: { format: "hevc" } } as Partial<VideoEncoderConfig>;
+      return { hevc: { format: "hevc" } };
     case "h264":
       return { avc: { format: "avc" } };
   }

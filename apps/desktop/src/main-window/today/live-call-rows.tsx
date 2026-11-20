@@ -1,9 +1,13 @@
 import { Badge } from "@lifefs/ui";
 import type { ReactNode } from "react";
+import { useClockMs } from "../../clock";
 import { elapsed, istClock } from "../../format";
 import { failureMessage } from "../../server/api";
 import { useLiveCalls } from "../../server/queries";
 import type { LiveCall } from "../../server/schema";
+
+// Elapsed time counts whole minutes, so a 15 s tick keeps it at most 15 s behind.
+const CALL_CLOCK_TICK_MS = 15_000;
 
 function LiveStatus({ call }: { readonly call: LiveCall }): ReactNode {
   switch (call.status.state) {
@@ -38,6 +42,7 @@ function LiveCallRow({ call, nowMs }: { readonly call: LiveCall; readonly nowMs:
  */
 export function LiveCallRows(): ReactNode {
   const liveCalls = useLiveCalls();
+  const nowMs = useClockMs(CALL_CLOCK_TICK_MS);
   if (liveCalls.isError) {
     return (
       <p role="alert" className="text-caption text-danger">
@@ -47,8 +52,6 @@ export function LiveCallRows(): ReactNode {
   }
   const calls = liveCalls.data ?? [];
   if (calls.length === 0) return null;
-  // The query refetches on an interval, so each reply renders a fresh elapsed time.
-  const nowMs = Date.now();
   return (
     <section className="flex flex-col gap-2">
       <h2 className="text-caption font-medium text-muted">Live now</h2>

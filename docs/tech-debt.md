@@ -65,7 +65,6 @@ are not published.
 | Core tests | Unit tests for `CallKey::parse`, `external_id` and `MediaLink` round trips | No test covers them | Phase 3 core handoff |
 | Docs and architecture | LikeC4 elements, views and concept pages for `call-audio`, capture, capture-supervisor, permissions, stt, stt-local, desktop-jobs, the window merge, the Deepgram proxy, call audio intake and the desktop panes; run `just arch-check` | None written; `call-audio` has one element with one relation to `core` | Phase 3 core, capture, desktop, intake, jobs, permissions, stt-local, windows handoffs |
 | Desktop bundle | Ship `lifefs-capture` and `lifefs-jobs` in the `.app` (Tauri `externalBin`), signed | The helpers are found next to the executable or through `LIFEFS_BIN_DIR`; a bundled app without them logs `capture.helper_missing` and records no audio | Phase 3 desktop handoff; owner cut |
-| Desktop bindings | Regenerate `src/gen/bindings.ts` with `write-bindings` | The bindings for the Permissions and Speech model panes (four commands and their types) are hand-written; `just check` may show a diff | Phase 3 desktop handoff; owner cut |
 | Desktop media links | Register the `lifefs://` and `meetingcapture://` schemes for a dev build | Links open only in a bundled app; `tauri dev` has no `Info.plist` | Phase 3 desktop handoff |
 | Desktop UI | Add a Settings progress bar for the model download; notify on `BothStemsSilent` | The pane shows the text "x of y MB"; no notification | Phase 3 desktop handoff |
 | Capture driver | Retry a refused start or resume | A call whose start fails has captions only until it ends | Phase 3 desktop handoff |
@@ -433,10 +432,6 @@ are not published.
 | Gates | Make `just check` pass on `phase4` and run it as a whole | It has never run as a whole; the rows below are the known failures | Handoff gates |
 | Gates | Split the 13 files over the size cap | `check-files` fails | Handoff gates |
 | Gates | Remove the unused `tracing` dependency from `pipelines/speakers` | The unused-deps check fails | Handoff gates |
-| Gates | Fix the 25 ESLint problems in the desktop frontend | ESLint fails | Handoff gates |
-| Gates | Fix the 6 `arch-check` findings | The LikeC4 model and the code disagree | Handoff gates |
 | Gates | Fix clippy on the VM (19 errors at least) and on the Mac (6 `too_many_lines` in video-capture; four dependent crates not linted yet) | Clippy fails | Handoff gates |
-| Gates | Run `check-oracle`, `diff-openapi`, `diff-extension-types` and `check-tsc-root` | Not run on `phase4` | Handoff gates |
-| Gates | Decide whether `typos.toml` may allow `recongition`, `avarage_bit_rate` and `encoder_propery_keys` (upstream spellings) | The three entries are in the allow list | Handoff gates |
-| Gates | Add a recipe that fails when `bindings.ts` differs from `write_bindings` output | No recipe checks it, though a comment says `just check` does | Handoff gates |
+| Gates | Run `diff-openapi` | Not run on `phase4` | Handoff gates |
 | Review | Run the `lifefs-review` skill and `/impeccable audit` on phase 4 | Neither has run | Phase 4 close |

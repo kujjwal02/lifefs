@@ -77,7 +77,7 @@ function TurnStatus({
       return null;
     case "running":
       // Text or a tool line already shows progress.
-      return answer === undefined || answer.text !== "" || answer.tools.length > 0 ? null : (
+      return answer?.text !== "" || answer.tools.length > 0 ? null : (
         <p className="text-caption text-muted motion-safe:animate-pulse">Thinking…</p>
       );
     case "cancelling":

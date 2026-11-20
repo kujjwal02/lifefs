@@ -88,6 +88,9 @@ model {
   lifefs.server -> lifefs.settings 'secrets key, settings for each step and pull'
   lifefs.server -> lifefs.agents 'GET /agents/health runs one check call in the background, at most every 5 min'
   lifefs.server -> lifefs.speakers 'people, speakers of a meeting, assign, merge, forget voice'
+  lifefs.server -> lifefs.projector 'POST /meetings/{meeting_id}/export writes the export file'
+  lifefs.server -> lifefs.media-archive 'DRIVE_FILE_SCOPE for POST /google/drive/token'
+  lifefs.server -> lifefs.backup 'POST /backups and POST /backups/{backup_id}/verify'
   lifefs.server.routes -> lifefs.server.media 'GET /calls/{call_id}/media, GET /media/purge-due' { #runtime }
   lifefs.server.audio-intake -> lifefs.server.media 'media_finalized, media_archived and media_purged lines' { #runtime }
   lifefs.server.media -> lifefs.server.call-port 'steps the call media record' { #runtime }

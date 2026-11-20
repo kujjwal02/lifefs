@@ -129,10 +129,8 @@ function visualSampleEntry(
   );
 }
 
-export function initSegment(input: InitSegmentInput): Uint8Array {
-  const { codec, widthPx: width, heightPx: height, description } = input;
-  const ftyp = box("ftyp", ascii("iso6"), u32(0), ascii("iso6"), ascii("iso5"), ascii("mp41"));
-  const mvhd = fullBox(
+function movieHeader(): Uint8Array {
+  return fullBox(
     "mvhd",
     0,
     0,
@@ -148,6 +146,11 @@ export function initSegment(input: InitSegmentInput): Uint8Array {
     zeros(24),
     u32(TRACK_ID + 1),
   );
+}
+
+/** The one video track: its header, media header, handler and empty sample tables. */
+function videoTrack(input: InitSegmentInput): Uint8Array {
+  const { codec, widthPx: width, heightPx: height, description } = input;
   const tkhd = fullBox(
     "tkhd",
     0,
@@ -188,9 +191,13 @@ export function initSegment(input: InitSegmentInput): Uint8Array {
     fullBox("stsz", 0, 0, u32(0), u32(0)),
     fullBox("stco", 0, 0, u32(0)),
   );
-  const trak = box("trak", tkhd, box("mdia", mdhd, hdlr, box("minf", vmhd, dinf, stbl)));
+  return box("trak", tkhd, box("mdia", mdhd, hdlr, box("minf", vmhd, dinf, stbl)));
+}
+
+export function initSegment(input: InitSegmentInput): Uint8Array {
+  const ftyp = box("ftyp", ascii("iso6"), u32(0), ascii("iso6"), ascii("iso5"), ascii("mp41"));
   const mvex = box("mvex", fullBox("trex", 0, 0, u32(TRACK_ID), u32(1), u32(0), u32(0), u32(0)));
-  return concat([ftyp, box("moov", mvhd, trak, mvex)]);
+  return concat([ftyp, box("moov", movieHeader(), videoTrack(input), mvex)]);
 }
 
 function movieFragment(

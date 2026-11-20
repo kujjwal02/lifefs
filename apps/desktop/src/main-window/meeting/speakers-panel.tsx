@@ -97,6 +97,50 @@ function SpeakerHeading({ speaker }: { readonly speaker: MeetingSpeaker }) {
   );
 }
 
+function AssignControl({
+  speaker,
+  people,
+  isPending,
+  onAssign,
+}: {
+  readonly speaker: MeetingSpeaker;
+  readonly people: readonly Person[];
+  readonly isPending: boolean;
+  readonly onAssign: (personId: string, voice: VoiceMemory) => void;
+}) {
+  const [personId, setPersonId] = useState<string | undefined>(speaker.person_id ?? undefined);
+  // A voice is enrolled only when the owner asks, so the choice starts at "skip".
+  const [voice, setVoice] = useState<VoiceMemory>("skip");
+  return (
+    <>
+      <Select
+        aria-label={`Person for ${speakerTitle(speaker)}`}
+        className="w-48"
+        placeholder="Choose a person"
+        value={personId}
+        options={people.map((person) => ({ value: person.id, label: person.name }))}
+        onValueChange={setPersonId}
+      />
+      <Checkbox
+        label="Remember voice"
+        checked={voice === "remember"}
+        onCheckedChange={(isChecked) => {
+          setVoice(isChecked ? "remember" : "skip");
+        }}
+      />
+      <Button
+        size="sm"
+        disabled={personId === undefined || isPending}
+        onClick={() => {
+          if (personId !== undefined) onAssign(personId, voice);
+        }}
+      >
+        Assign
+      </Button>
+    </>
+  );
+}
+
 function SpeakerRow({
   meetingId,
   speaker,
@@ -108,9 +152,6 @@ function SpeakerRow({
   readonly others: readonly MeetingSpeaker[];
   readonly people: readonly Person[];
 }) {
-  const [personId, setPersonId] = useState<string | undefined>(speaker.person_id ?? undefined);
-  // A voice is enrolled only when the owner asks, so the choice starts at "skip".
-  const [voice, setVoice] = useState<VoiceMemory>("skip");
   const assign = useAssignSpeaker(meetingId);
   const merge = useMergeSpeakers(meetingId);
   const failure = assign.isError ? assign.error : merge.isError ? merge.error : null;
@@ -118,32 +159,14 @@ function SpeakerRow({
     <li className="flex flex-col gap-2 border-b border-line py-3">
       <SpeakerHeading speaker={speaker} />
       <div className="flex flex-wrap items-center gap-2">
-        <Select
-          aria-label={`Person for ${speakerTitle(speaker)}`}
-          className="w-48"
-          placeholder="Choose a person"
-          value={personId}
-          options={people.map((person) => ({ value: person.id, label: person.name }))}
-          onValueChange={setPersonId}
-        />
-        <Checkbox
-          label="Remember voice"
-          checked={voice === "remember"}
-          onCheckedChange={(isChecked) => {
-            setVoice(isChecked ? "remember" : "skip");
+        <AssignControl
+          speaker={speaker}
+          people={people}
+          isPending={assign.isPending}
+          onAssign={(personId, voice) => {
+            assign.mutate({ speaker: speaker.speaker, personId, voice });
           }}
         />
-        <Button
-          size="sm"
-          disabled={personId === undefined || assign.isPending}
-          onClick={() => {
-            if (personId !== undefined) {
-              assign.mutate({ speaker: speaker.speaker, personId, voice });
-            }
-          }}
-        >
-          Assign
-        </Button>
         {others.length === 0 ? null : (
           <MergeControl
             speaker={speaker}

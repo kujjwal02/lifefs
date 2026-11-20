@@ -40,6 +40,7 @@ model {
   lifefs.meetings -> lifefs.source-google-calendar 'match_call over stored events'
   lifefs.meetings -> lifefs.extraction 'extract, then saves the run'
   lifefs.meetings -> lifefs.projector 'plan_note, then commit'
+  lifefs.meetings -> lifefs.speakers 'names remote lines from the speaker turns'
   lifefs.meetings -> lifefs.agents 'ClaudeCode runner from settings'
   lifefs.meetings -> lifefs.settings 'llm, google accounts, time zone'
   lifefs.meetings -> lifefs.store 'inputs, transcripts, matches, note writes, jobs'

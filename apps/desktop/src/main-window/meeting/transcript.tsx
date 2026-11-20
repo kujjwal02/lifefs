@@ -49,7 +49,7 @@ function LineRow({
   readonly isCurrent: boolean;
   readonly onSeek: () => void;
 }) {
-  const startsTurn = previous === undefined || previous.speaker !== line.speaker;
+  const startsTurn = previous?.speaker !== line.speaker;
   return (
     <li>
       {startsTurn ? (
