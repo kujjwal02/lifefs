@@ -1489,8 +1489,11 @@ export interface components {
              * Format: date-time
              * @description When a waiting job runs again, UTC.
              */
-            due_at?: string | null;
-            /** @enum {string|null} */
+            due_at: string | null;
+            /**
+             * @description Set while the state is `failed`.
+             * @enum {string|null}
+             */
             failure_kind: "transient" | "needs_user" | "needs_code_fix" | null;
             /** Format: int64 */
             id: number;

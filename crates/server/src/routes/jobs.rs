@@ -37,6 +37,7 @@ fn failure_kind_schema() -> RefOr<Schema> {
         .map(|variant| serde_json::Value::from(variant.as_str()));
     ObjectBuilder::new()
         .schema_type(SchemaType::from_iter([Type::String, Type::Null]))
+        .description(Some("Set while the state is `failed`."))
         .enum_values(Some(names.chain([serde_json::Value::Null])))
         .build()
         .into()
@@ -81,6 +82,7 @@ pub struct JobView {
     #[schema(schema_with = failure_kind_schema, required = true)]
     pub failure_kind: Option<FailureKind>,
     /// When a waiting job runs again, UTC.
+    #[schema(required = true)]
     pub due_at: Option<Timestamp>,
     pub updated_at: Timestamp,
 }
