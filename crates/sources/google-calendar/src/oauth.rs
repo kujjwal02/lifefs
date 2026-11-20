@@ -74,14 +74,16 @@ impl OAuthClient {
         Ok(Self { oauth, http })
     }
 
-    /// A fresh access token. Never opens a browser: a refused refresh token is
-    /// [`SourceError::NeedsAuth`].
+    /// A fresh access token with every scope of the grant, for this crate's own Calendar calls.
+    /// Never opens a browser: a refused refresh token is [`SourceError::NeedsAuth`]. Crate-only,
+    /// so no other crate mints a token that opens more than one scope;
+    /// [`Self::narrowed_access_token`] is the one public way.
     ///
     /// # Errors
     /// [`SourceError::NeedsAuth`] when Google refuses the grant or the client, and
     /// [`SourceError::Fault`] for a network failure or a token endpoint that refused or
     /// sent an unreadable reply.
-    pub async fn access_token(
+    pub(crate) async fn access_token(
         &self,
         refresh_token: &RefreshToken,
     ) -> Result<AccessToken, SourceError> {

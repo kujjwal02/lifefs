@@ -63,7 +63,8 @@ impl StemMix {
     ///
     /// # Errors
     ///
-    /// Fails when a stem file cannot be read.
+    /// Fails when a stem file cannot be read, or with `InvalidData` when a stem chunk falls
+    /// outside the block: that would leave a silent gap in the mix.
     pub fn read_block(&mut self, start: u64, out: &mut [i16]) -> Result<(), FinalizeError> {
         let end = start + out.len() as u64;
         self.sums.clear();
@@ -76,7 +77,7 @@ impl StemMix {
             {
                 stem.next_chunk += 1;
             }
-            for chunk in &stem.chunks[stem.next_chunk..] {
+            for chunk in stem.chunks.get(stem.next_chunk..).unwrap_or_default() {
                 if chunk.mix_sample >= end {
                     break;
                 }
@@ -87,7 +88,14 @@ impl StemMix {
                 if file_to <= file_from {
                     continue;
                 }
-                let count = usize::try_from(file_to - file_from).unwrap_or(0);
+                let outside_block = || FinalizeError::Io {
+                    path: stem.path.clone(),
+                    source: std::io::Error::new(
+                        std::io::ErrorKind::InvalidData,
+                        "a stem chunk falls outside the mix block",
+                    ),
+                };
+                let count = usize::try_from(file_to - file_from).map_err(|_| outside_block())?;
                 self.bytes
                     .resize(count * usize::try_from(BYTES_PER_SAMPLE).unwrap_or(2), 0);
                 stem.file
@@ -96,11 +104,15 @@ impl StemMix {
                     ))
                     .and_then(|_| stem.file.read_exact(&mut self.bytes))
                     .map_err(io_error(&stem.path))?;
-                let offset = usize::try_from(from - start).unwrap_or(0);
-                for (sum, pair) in self.sums[offset..offset + count]
-                    .iter_mut()
-                    .zip(self.bytes.as_chunks::<2>().0)
-                {
+                // The chunk was clipped to `start..end` above, and `sums` holds that span. A span
+                // outside it would leave a silent gap in the mix, so it fails the run.
+                let span = usize::try_from(from - start)
+                    .ok()
+                    .and_then(|offset| self.sums.get_mut(offset..offset.checked_add(count)?));
+                let Some(sums) = span else {
+                    return Err(outside_block());
+                };
+                for (sum, pair) in sums.iter_mut().zip(self.bytes.as_chunks::<2>().0) {
                     *sum += i32::from(i16::from_le_bytes(*pair));
                 }
             }

@@ -2,262 +2,270 @@
 //! into a scratch database, and one `backup_runs` row per run. Rewrite of mrec `backup`, whose
 //! SQLite snapshot and tar archive have no Postgres counterpart; its shape stays: create, then
 //! verify, each checked by checksum, with errors that hold no content.
+//!
+//! One operation runs at a time per database, under a Postgres advisory lock that the server
+//! and the CLI share. Each operation first sweeps what a dead one left, within the request, then
+//! runs its slow part on a task it owns, so a dropped request cannot stop a dump or a
+//! verification halfway.
 
-mod pg_tools;
+mod connection;
+mod folder;
+mod operation;
+mod record;
 mod run;
+mod run_step;
+mod schema_check;
 mod scratch;
+mod sweep;
+mod tools;
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
-use jiff::Timestamp;
 use lifefs_store::Store;
-use lifefs_store::backup_runs::{BackupRunRow, DumpFile};
-use sha2::{Digest as _, Sha256};
-use tokio::io::AsyncReadExt as _;
-use uuid::Uuid;
+use tokio::task::JoinHandle;
+use tracing::Instrument as _;
 
-pub use pg_tools::DatabaseUrlError;
-use pg_tools::{PgTarget, PgToolError};
-pub use run::{BackupRun, BackupRunError, BackupRunEvent, UnknownBackupRunState, step};
-use scratch::ScratchDatabase;
+pub use connection::DatabaseUrlError;
+use connection::PgTarget;
+use folder::BackupFolder;
+pub use folder::{DumpPath, FolderError};
+use operation::Operation;
+pub use record::{BackupRunId, BackupRunRecord, StoredRunError};
+pub use run::{BackupRun, BackupRunError, BackupRunEventKind, BackupRunState, DumpFile, Sha256Hex};
+use tools::PgTools;
+pub use tools::ToolMissing;
 
-const HASH_CHUNK_BYTES: usize = 64 * 1024;
+/// The most runs [`BackupService::recent`] returns.
+const RECENT_RUNS_LIMIT: u32 = 50;
 
-/// A backup operation that did not record an outcome. Messages hold no URL and no tool output.
+/// A backup operation that did not record an outcome. Messages hold no URL and no tool output,
+/// so each may be logged.
 #[derive(Debug, thiserror::Error)]
 pub enum BackupError {
     #[error(transparent)]
     DatabaseUrl(#[from] DatabaseUrlError),
+    /// The folder could not be prepared at start; operations fail until it is fixed and the
+    /// service starts again.
+    #[error(transparent)]
+    Folder(#[from] FolderError),
+    #[error(transparent)]
+    ToolMissing(#[from] ToolMissing),
     #[error(transparent)]
     Store(#[from] lifefs_store::Error),
+    /// Another backup or verification holds the lock, in this process or another.
+    #[error("another backup operation is running")]
+    Busy,
     #[error("backup run {0} does not exist")]
-    NotFound(Uuid),
+    NotFound(BackupRunId),
     #[error(transparent)]
     Transition(#[from] BackupRunError),
-    /// Another call moved the run first, such as a second verification of the same run.
+    /// Another writer moved the run first. The lock makes this a sign of a manual edit.
     #[error("backup run {0} changed state during the operation")]
-    ChangedMeanwhile(Uuid),
-    #[error("stored backup run {field} is invalid")]
-    StoredRun { field: &'static str },
-}
-
-/// Why a dump or a verification failed. The text is stored in `backup_runs.failure`.
-#[derive(Debug, thiserror::Error)]
-enum StepFailure {
+    ChangedMeanwhile(BackupRunId),
     #[error(transparent)]
-    Tool(#[from] PgToolError),
-    #[error("the backup file could not be read or written: {0:?}")]
-    File(std::io::ErrorKind),
-    #[error("the backup file path is not UTF-8")]
-    PathNotUtf8,
-    #[error("the backup file no longer matches its recorded SHA-256")]
-    ChecksumMismatch,
-    #[error("the restored database holds no tables")]
-    NoTables,
+    StoredRun(#[from] StoredRunError),
+    /// The run's file is not in this service's backup folder.
+    #[error("backup run {0} has its file outside the backup folder")]
+    OutsideFolder(BackupRunId),
+    #[error("the password file could not be written: {0:?}")]
+    PasswordFile(std::io::ErrorKind),
+    /// The task that ran the operation panicked or was cancelled by shutdown.
+    #[error("the backup task ended without an outcome")]
+    TaskEnded,
 }
 
-/// One backup run as stored.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BackupRunRecord {
-    pub id: Uuid,
-    pub state: BackupRun,
-    pub file_path: Option<String>,
-    pub bytes: Option<u64>,
-    pub sha256: Option<String>,
-    pub started_at: Timestamp,
-    pub created_at: Option<Timestamp>,
-    pub verified_at: Option<Timestamp>,
-    pub failure: Option<String>,
+impl BackupError {
+    /// A closed code for logs.
+    #[must_use]
+    pub const fn kind(&self) -> &'static str {
+        match self {
+            Self::DatabaseUrl(_) => "database_url",
+            Self::Folder(_) => "folder",
+            Self::ToolMissing(_) => "tool_missing",
+            Self::Store(_) => "store",
+            Self::Busy => "busy",
+            Self::NotFound(_) => "not_found",
+            Self::Transition(_) => "transition",
+            Self::ChangedMeanwhile(_) => "changed_meanwhile",
+            Self::StoredRun(_) => "stored_run",
+            Self::OutsideFolder(_) => "outside_folder",
+            Self::PasswordFile(_) => "password_file",
+            Self::TaskEnded => "task_ended",
+        }
+    }
 }
 
-fn record(row: BackupRunRow) -> Result<BackupRunRecord, BackupError> {
-    let state =
-        BackupRun::parse(&row.state).map_err(|_| BackupError::StoredRun { field: "state" })?;
-    Ok(BackupRunRecord {
-        id: row.id,
-        state,
-        file_path: row.file_path,
-        bytes: row.bytes,
-        sha256: row.sha256,
-        started_at: row.started_at,
-        created_at: row.created_at,
-        verified_at: row.verified_at,
-        failure: row.failure,
-    })
+/// An operation that has started: the run as it stood when the task took over, and the task.
+/// Dropping it detaches the task; the task still runs to the end.
+pub struct BackupOperation {
+    pub started: BackupRunRecord,
+    finished: JoinHandle<Result<BackupRunRecord, BackupError>>,
 }
 
-struct WrittenDump {
-    bytes: u64,
-    sha256: String,
+impl BackupOperation {
+    /// Waits for the task and returns the run's end state.
+    ///
+    /// # Errors
+    /// The task's [`BackupError`], or [`BackupError::TaskEnded`] when it panicked.
+    pub async fn finish(self) -> Result<BackupRunRecord, BackupError> {
+        self.finished.await.map_err(|_| BackupError::TaskEnded)?
+    }
 }
 
-/// Creates and verifies backups of the one configured database.
-#[derive(Clone)]
-pub struct BackupService {
+pub(crate) struct Backups {
     store: Store,
     target: PgTarget,
+    backup_dir: PathBuf,
+    tool_dir: Option<PathBuf>,
+}
+
+/// Creates, verifies and lists backups of the one configured database.
+#[derive(Clone)]
+pub struct BackupService {
+    backups: Arc<Backups>,
 }
 
 impl BackupService {
+    /// Parses the URL, prepares `backup_dir` (created 0700 when missing), and looks up the four
+    /// Postgres tools in `tool_dir`, or on `PATH` when it is `None`. An unusable folder or a
+    /// missing tool is logged here so a start shows it at once. Each operation prepares the
+    /// folder and looks up the tools again, so a fix takes effect without a restart. Listing
+    /// works either way, and the server still starts.
+    ///
     /// # Errors
-    /// [`BackupError::DatabaseUrl`] when `database_url` lacks a host, user or database name.
-    pub fn new(store: Store, database_url: &str) -> Result<Self, BackupError> {
+    /// [`BackupError::DatabaseUrl`] for an unusable URL.
+    pub fn start(
+        store: Store,
+        database_url: &str,
+        backup_dir: &Path,
+        tool_dir: Option<&Path>,
+    ) -> Result<Self, BackupError> {
+        let target = PgTarget::parse(database_url)?;
+        let folder = BackupFolder::prepare(backup_dir);
+        let tools = PgTools::find_all(tool_dir);
+        log_unusable(folder.as_ref().err().copied(), tools.as_ref().err());
         Ok(Self {
-            store,
-            target: PgTarget::parse(database_url)?,
+            backups: Arc::new(Backups {
+                store,
+                target,
+                backup_dir: backup_dir.to_path_buf(),
+                tool_dir: tool_dir.map(Path::to_path_buf),
+            }),
         })
     }
 
-    /// Dumps the database into a new file in `backup_dir` and records the run. A failed dump
-    /// returns the run in [`BackupRun::Failed`], not an error.
+    /// Sweeps, records a new run in `running`, and starts the dump on its own task.
     ///
     /// # Errors
-    /// [`BackupError`] when the run cannot be recorded.
-    pub async fn create(&self, backup_dir: &Path) -> Result<BackupRunRecord, BackupError> {
-        let id = Uuid::now_v7();
-        let running = BackupRun::Running;
-        self.store.insert_backup_run(id, running.as_str()).await?;
-        let dump_file = backup_dir.join(format!("lifefs-{id}.dump"));
-        let row = match self.write_dump(backup_dir, &dump_file).await {
-            Ok((file_path, written)) => {
-                let created = step(running, BackupRunEvent::DumpSucceeded)?;
-                let dump = DumpFile {
-                    file_path: &file_path,
-                    bytes: written.bytes,
-                    sha256: &written.sha256,
-                };
-                self.store
-                    .mark_backup_created(id, running.as_str(), created.as_str(), dump)
-                    .await?
-            }
-            Err(failure) => self.fail(id, running, &failure).await?,
-        };
-        record(row.ok_or(BackupError::ChangedMeanwhile(id))?)
+    /// [`BackupError::Busy`] while another operation runs, [`BackupError::ToolMissing`], and
+    /// store errors.
+    pub async fn create(&self) -> Result<BackupOperation, BackupError> {
+        let operation = Operation::begin(self.backups.clone()).await?;
+        let (started, path) = operation.insert_running().await?;
+        let finished = spawn_logged(started.id, operation.dump(started.clone(), path));
+        Ok(BackupOperation { started, finished })
     }
 
-    /// Restores the run's file into a scratch database, checks it, and drops the scratch
-    /// database. A failed check returns the run in [`BackupRun::Failed`], not an error.
+    /// Sweeps, moves the run to `verifying`, and starts the restore on its own task.
     ///
     /// # Errors
-    /// [`BackupError::NotFound`] for an unknown id, [`BackupError::Transition`] when the run has
-    /// no file to verify or is being verified, and store errors.
-    pub async fn verify(&self, id: Uuid) -> Result<BackupRunRecord, BackupError> {
-        let stored = self
+    /// [`BackupError::Busy`], [`BackupError::NotFound`], [`BackupError::OutsideFolder`],
+    /// [`BackupError::Transition`] when the run has no file to verify, and store errors.
+    pub async fn verify(&self, id: BackupRunId) -> Result<BackupOperation, BackupError> {
+        let operation = Operation::begin(self.backups.clone()).await?;
+        let (started, dump) = operation.start_verify(id).await?;
+        let finished = spawn_logged(started.id, operation.restore(started.clone(), dump));
+        Ok(BackupOperation { started, finished })
+    }
+
+    /// # Errors
+    /// [`BackupError::NotFound`] for an unknown id, and store errors.
+    pub async fn run(&self, id: BackupRunId) -> Result<BackupRunRecord, BackupError> {
+        let row = self
+            .backups
             .store
-            .backup_run(id)
+            .backup_run(id.as_uuid())
             .await?
             .ok_or(BackupError::NotFound(id))?;
-        let stored = record(stored)?;
-        let verifying = step(stored.state, BackupRunEvent::VerifyStarted)?;
-        self.store
-            .mark_backup_verifying(id, stored.state.as_str(), verifying.as_str())
-            .await?
-            .ok_or(BackupError::ChangedMeanwhile(id))?;
-        let dump_file = stored
-            .file_path
-            .map(PathBuf::from)
-            .ok_or(BackupError::StoredRun { field: "file_path" })?;
-        let recorded_sha256 = stored
-            .sha256
-            .ok_or(BackupError::StoredRun { field: "sha256" })?;
-        let row = match self.restore_and_check(&dump_file, &recorded_sha256).await {
-            Ok(()) => {
-                let verified = step(verifying, BackupRunEvent::RestoreChecked)?;
-                self.store
-                    .mark_backup_verified(id, verifying.as_str(), verified.as_str())
-                    .await?
-            }
-            Err(failure) => self.fail(id, verifying, &failure).await?,
-        };
-        record(row.ok_or(BackupError::ChangedMeanwhile(id))?)
+        Ok(BackupRunRecord::parse(row)?)
     }
 
-    async fn fail(
-        &self,
-        id: Uuid,
-        current: BackupRun,
-        failure: &StepFailure,
-    ) -> Result<Option<BackupRunRow>, BackupError> {
-        let failed = step(current, BackupRunEvent::StepFailed)?;
-        Ok(self
+    /// The newest [`RECENT_RUNS_LIMIT`] runs, newest first.
+    ///
+    /// # Errors
+    /// Store errors, and [`BackupError::StoredRun`] for a row that does not fit its state.
+    pub async fn recent(&self) -> Result<Vec<BackupRunRecord>, BackupError> {
+        let rows = self
+            .backups
             .store
-            .mark_backup_failed(id, current.as_str(), failed.as_str(), &failure.to_string())
-            .await?)
-    }
-
-    async fn write_dump(
-        &self,
-        backup_dir: &Path,
-        dump_file: &Path,
-    ) -> Result<(String, WrittenDump), StepFailure> {
-        let file_path = dump_file
-            .to_str()
-            .ok_or(StepFailure::PathNotUtf8)?
-            .to_owned();
-        tokio::fs::create_dir_all(backup_dir)
-            .await
-            .map_err(|error| StepFailure::File(error.kind()))?;
-        self.target.dump(dump_file).await?;
-        Ok((file_path, hash_file(dump_file).await?))
-    }
-
-    async fn restore_and_check(
-        &self,
-        dump_file: &Path,
-        recorded_sha256: &str,
-    ) -> Result<(), StepFailure> {
-        if hash_file(dump_file).await?.sha256 != recorded_sha256 {
-            return Err(StepFailure::ChecksumMismatch);
-        }
-        let scratch = ScratchDatabase::generate();
-        self.target.create_scratch(&scratch).await?;
-        let checked = self.check_restore(&scratch, dump_file).await;
-        // The scratch database goes whether the check passed or not, so a failed verification
-        // leaves no copy of the store behind.
-        let dropped = self.target.drop_scratch(&scratch).await;
-        checked?;
-        dropped?;
-        Ok(())
-    }
-
-    async fn check_restore(
-        &self,
-        scratch: &ScratchDatabase,
-        dump_file: &Path,
-    ) -> Result<(), StepFailure> {
-        self.target.restore(scratch, dump_file).await?;
-        if self.target.public_table_count(scratch).await? > 0 {
-            Ok(())
-        } else {
-            Err(StepFailure::NoTables)
-        }
+            .recent_backup_runs(RECENT_RUNS_LIMIT)
+            .await?;
+        // One bad row must not hide the others from the admin who has to inspect it.
+        Ok(rows
+            .into_iter()
+            .filter_map(|row| {
+                let id = row.id;
+                BackupRunRecord::parse(row)
+                    .inspect_err(|_| {
+                        tracing::warn!(
+                            backup.id = %id,
+                            error.kind = "stored_run",
+                            "a stored backup run could not be read; the list leaves it out"
+                        );
+                    })
+                    .ok()
+            })
+            .collect())
     }
 }
 
-async fn hash_file(dump_file: &Path) -> Result<WrittenDump, StepFailure> {
-    let file_failure = |error: std::io::Error| StepFailure::File(error.kind());
-    let mut file = tokio::fs::File::open(dump_file)
-        .await
-        .map_err(file_failure)?;
-    let mut hasher = Sha256::new();
-    let mut chunk = vec![0_u8; HASH_CHUNK_BYTES];
-    let mut bytes: u64 = 0;
-    loop {
-        let read_bytes = file.read(&mut chunk).await.map_err(file_failure)?;
-        if read_bytes == 0 {
-            break;
-        }
-        hasher.update(chunk.get(..read_bytes).unwrap_or_default());
-        bytes = bytes.saturating_add(u64::try_from(read_bytes).unwrap_or(u64::MAX));
+fn log_unusable(folder: Option<FolderError>, tool: Option<&ToolMissing>) {
+    if let Some(error) = folder {
+        warn_folder(error);
     }
-    let digest = hasher.finalize();
-    let sha256 = digest
-        .iter()
-        .fold(String::with_capacity(digest.len() * 2), |mut hex, byte| {
-            use std::fmt::Write as _;
-            // Writing to a String cannot fail.
-            let _infallible = write!(hex, "{byte:02x}");
-            hex
-        });
-    Ok(WrittenDump { bytes, sha256 })
+    if let Some(missing) = tool {
+        warn_tool(missing);
+    }
+}
+
+fn warn_folder(error: FolderError) {
+    tracing::warn!(
+        error.kind = error.kind(),
+        "the backup folder cannot be used; backups fail until it is fixed"
+    );
+}
+
+fn warn_tool(missing: &ToolMissing) {
+    tracing::warn!(
+        backup.tool = missing.tool,
+        error.kind = "tool_missing",
+        "a Postgres client tool is missing; backups fail until it is installed"
+    );
+}
+
+fn spawn_logged(
+    id: BackupRunId,
+    work: impl Future<Output = Result<BackupRunRecord, BackupError>> + Send + 'static,
+) -> JoinHandle<Result<BackupRunRecord, BackupError>> {
+    // The task outlives the request; it keeps the request's span so its logs stay correlated.
+    tokio::spawn(
+        async move {
+            let outcome = work.await;
+            match &outcome {
+                Ok(record) => tracing::info!(
+                    backup.id = %id,
+                    backup.state = record.run.state().as_str(),
+                    "backup operation ended"
+                ),
+                Err(error) => tracing::warn!(
+                    backup.id = %id,
+                    error.kind = error.kind(),
+                    "backup operation did not record its end; the next operation sweeps the run"
+                ),
+            }
+            outcome
+        }
+        .in_current_span(),
+    )
 }

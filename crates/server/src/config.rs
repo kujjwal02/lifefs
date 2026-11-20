@@ -17,6 +17,10 @@
 //! idle_sweep_interval_ms = 30000
 //! idle_timeout_ms = 300000      # must be greater than idle_sweep_interval_ms, and 180000 or more
 //! idle_floor = "heartbeats"     # or "drill_override", for a drill under 180000
+//!
+//! [backups]                     # optional
+//! dir = "/Users/me/.config/lifefs/backups"   # default: `backups` beside the secrets key
+//! pg_bin_dir = "/opt/homebrew/opt/postgresql@17/bin"   # default: the tools on PATH
 //! ```
 
 use std::net::SocketAddr;
@@ -44,6 +48,19 @@ pub struct ServerConfig {
     pub worker: WorkerConfig,
     #[serde(default)]
     pub calls: CallsConfig,
+    #[serde(default)]
+    pub backups: BackupsConfig,
+}
+
+/// Where database backups go and where the Postgres tools are.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct BackupsConfig {
+    /// The folder for dumps, mode 0700. `None` puts them in `backups` beside the secrets key.
+    pub dir: Option<PathBuf>,
+    /// The folder with `pg_dump`, `pg_restore`, `createdb` and `dropdb`. `None` finds them on
+    /// `PATH`, which a server started by launchd may not have.
+    pub pg_bin_dir: Option<PathBuf>,
 }
 
 /// The Postgres URL. `Debug` masks its password, so a logged or printed config leaks no secret.
@@ -130,6 +147,16 @@ pub enum ConfigError {
 }
 
 impl ServerConfig {
+    /// The folder for dumps: the configured one, or `backups` beside the secrets key file.
+    #[must_use]
+    pub fn backup_dir(&self) -> PathBuf {
+        self.backups.dir.clone().unwrap_or_else(|| {
+            self.secrets_key_path
+                .parent()
+                .map_or_else(|| "backups".into(), |folder| folder.join("backups"))
+        })
+    }
+
     /// Reads and validates the file at `path`, then loads the secrets key it names.
     ///
     /// # Errors
@@ -184,6 +211,18 @@ impl ServerConfig {
                 field: "secrets_key_path",
                 reason: "must be an absolute path".to_owned(),
             });
+        }
+        let backup_paths = [
+            ("backups.dir", self.backups.dir.as_deref()),
+            ("backups.pg_bin_dir", self.backups.pg_bin_dir.as_deref()),
+        ];
+        for (field, path) in backup_paths {
+            if path.is_some_and(|path| !path.is_absolute()) {
+                return Err(ConfigError::Invalid {
+                    field,
+                    reason: "must be an absolute path".to_owned(),
+                });
+            }
         }
         match &self.logs {
             LogsConfig::Stderr => {}

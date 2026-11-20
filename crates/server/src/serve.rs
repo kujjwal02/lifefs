@@ -141,11 +141,12 @@ fn app_state(
         reminders: Arc::new(meetings.clone()),
         media: store.clone(),
         backups: Arc::new(crate::routes::backups::ServerBackups {
-            service: lifefs_backup::BackupService::new(
+            service: lifefs_backup::BackupService::start(
                 meetings.clone(),
                 config.database_url.as_str(),
+                &config.backup_dir(),
+                config.backups.pg_bin_dir.as_deref(),
             )?,
-            backup_dir: backup_dir(config),
         }),
         settings: settings.clone(),
         library: meetings.clone(),
@@ -160,16 +161,8 @@ fn app_state(
             crate::ask::runners::AskRunners::new(),
         )),
         speaker_store: meetings.clone(),
+        drive_tokens: Arc::default(),
     })
-}
-
-/// Dump files go beside the secrets key file: the one server folder the config already names
-/// and the owner already protects.
-fn backup_dir(config: &ServerConfig) -> std::path::PathBuf {
-    config
-        .secrets_key_path
-        .parent()
-        .map_or_else(|| "backups".into(), |folder| folder.join("backups"))
 }
 
 /// The loops beside the worker: idle calls, expired leases, and broken chains with calendar

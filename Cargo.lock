@@ -480,6 +480,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "backon"
+version = "1.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cffb0e931875b666fc4fcb20fee52e9bbd1ef836fd9e9e04ec21555f9f85f7ef"
+dependencies = [
+ "fastrand",
+ "tokio",
+]
+
+[[package]]
 name = "base64"
 version = "0.21.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3110,8 +3120,10 @@ dependencies = [
  "percent-encoding",
  "sha2 0.11.1",
  "sqlx",
+ "tempfile",
  "thiserror 2.0.21",
  "tokio",
+ "tracing",
  "url",
  "uuid",
 ]
@@ -3441,9 +3453,12 @@ dependencies = [
 name = "lifefs-media-archive"
 version = "0.0.0"
 dependencies = [
+ "backon",
+ "jiff",
+ "lifefs-call-finalize",
  "lifefs-core",
- "lifefs-source-google-calendar",
- "lifefs-source-sdk",
+ "lifefs-stem-timing",
+ "lifefs-stem-writer",
  "oauth2",
  "reqwest 0.13.5",
  "serde",
@@ -3451,6 +3466,7 @@ dependencies = [
  "sha2 0.11.1",
  "thiserror 2.0.21",
  "tokio",
+ "tracing",
 ]
 
 [[package]]
@@ -3563,7 +3579,6 @@ dependencies = [
  "lifefs-agents",
  "lifefs-backup",
  "lifefs-core",
- "lifefs-media-archive",
  "lifefs-meetings",
  "lifefs-projector",
  "lifefs-settings",

@@ -79,21 +79,67 @@ bytes and SHA-256. The job writes the manifest into one `media_finalized` line i
 `lifefs-core`: stems, finalizing, finalized, archived, purged or finalize failed. A call keeps
 its own four states, and media never moves a call.
 
-The server holds one media record per call: the state and the manifest. The record moves only
-through `step`. The `media_finalized`, `media_archived` and `media_purged` lines of the desktop
-move it at intake. `GET /calls/{call_id}/media` returns the record.
+The server holds one media record per call: the state, the manifest and the call folder name. The
+record moves only through `step`, and each change is written to `call_media_transitions` with its
+event. The `media_finalized`, `media_archived` and `media_purged` lines of the desktop move it at
+intake. A `media_archived` line is refused when its Drive folder id is empty or holds a character
+other than a letter, a digit, `-` or `_`; the table's CHECK holds the same rule. A resend of a
+finalize or archive line changes nothing. A `media_purged` line applies only to a record the purge
+job marked, and it applies on every send, also when its bytes differ from a line stored before the
+mark. Each purge sweep first replays the stored `media_finalized` and `media_archived` lines that
+their record has not taken, such as a line that came before its call. The sweep picks those lines in
+SQL and decodes only them. It skips a body that does not decode and logs its observation id. The
+replay never applies a `media_purged` line: one that came before the mark must not report a delete
+the desktop has not done since. The desktop sends the line again after the mark, and intake applies
+it.
+
+The replay rebuilds a lost record up to `archived`. The purge mark lives only in `call_media`,
+so a rebuilt record that was `purged` comes back `archived`. While `media.purge_enabled` is on,
+the next sweep marks it again and the desktop reports the delete again.
+`GET /calls/{call_id}/media` returns the record.
 
 ## Archive
 
-`archive_call` copies a finalized call folder to Google Drive. It hashes each local file against
-the manifest. It finds or creates the call folder under the Drive root folder. It sends each file
-through a resumable session in 8 MiB chunks. Then it reads the size and SHA-256 back from Drive
-and compares both. Drive keeps a file it already holds with the right content, and the step does
-not send it again.
+`archive_call` copies a finalized call folder to Google Drive. One archive, restore or erase runs
+per call folder at a time: a second run gets `Busy` from the folder's `archive.lock`. The step finds
+or creates the call folder under the Drive root folder. Any copy of a file name with the manifest's
+size and SHA-256 is reused, so a retry sends no extra copy. Other files go through a resumable
+session in 8 MiB chunks, hashed while they are sent. A file whose bytes differ from the manifest is
+deleted at Drive again, and the run fails with a local mismatch. The session URI is kept in a 0600
+file in the call folder, so a killed run goes on from the bytes Drive holds. A session is resumed
+only for the same file in the same Drive folder. A session that a killed run finished is reused when
+Drive holds the manifest's bytes in that folder. Drive may drop a session during the send; the step
+then starts a new one, at most twice per file in a run. The file is removed once every file of a run
+is at Drive, and its `Debug` form never prints the upload id.
 
-The `ArchiveReceipt` is the only proof of a verified archive. `restore_call` downloads each file
-of a receipt, checks its size and SHA-256, then renames it into place. A local file with the
-right content stays. A local file with other content stops the restore.
+A network fault, a 5xx or a rate limit is tried again with exponential backoff, about a minute in
+all. A transfer read that stalls for 60 s fails. Three sent chunks in a row with no new byte at
+Drive end the run. A reply that does not decode, or a folder listing that repeats a page token,
+fails the run at once. A Drive file id with any character other than a letter, a digit, `-` or
+`_` is refused. After the last file, the step lists each Drive
+folder once and checks that every file is there, not in the trash, with the manifest's size and
+SHA-256.
+
+The `ArchiveReceipt` is the only proof of a verified archive. `verify_call` runs the same check
+against Drive at any later time. It takes the manifest and needs the receipt to name every
+manifest file with the manifest's size and SHA-256. `archive_call`, `verify_call` and
+`rebuild_receipt` refuse a manifest with no call video and no mixed audio, so an empty receipt
+never reads as a verified archive. `rebuild_receipt` builds a receipt again from the Drive folder
+id and the manifest. `restore_call` checks each file at Drive, downloads it, checks its size and
+SHA-256, and links it into place. It checks each folder of the path before it creates it, so it
+never creates or writes through a symlinked folder. It removes only its own staged file. It syncs
+the folder after each file. On a volume with no hard links it renames the file after a check that
+the target is absent. A local file with the right content stays. A local file with other
+content stops the restore.
+
+`erase_call_media` erases one call's media for a deleted meeting (decision 65). It takes the
+folder's `archive.lock` first and holds it across both deletes, so no archive or restore run writes
+the folder between them. With no local folder, it makes an empty one to hold the lock. It deletes
+the call's Drive folder, then the local call folder by its name under the calls folder. The Drive id
+must name a folder with the call folder's name, directly in the archive root folder; one in the
+trash counts. It always looks the id up: with no root folder, or any other id, the erase is refused
+and deletes nothing. A copy that is gone already counts as erased. A missing calls folder, such as
+an unmounted volume, fails the erase.
 
 The setting `media.archive_enabled` gates the archive. It starts off, and a settings write that
 turns it on with no `drive.account` is refused.
@@ -103,7 +149,9 @@ The server answers with one of three replies. `granted` holds a short-lived `dri
 token and the Drive root folder. `archive_off` means the archive setting is off. `needs_consent`
 holds the reason. The refresh token and the client secret
 stay on the server. The route stores nothing, logs nothing and sends `Cache-Control: no-store`.
-It answers 409 when the OAuth client is not set and 503 when Google cannot be reached. The step
+It answers 409 when the OAuth client is not set and 503 when Google cannot be reached. It answers
+429 after 6 requests in one minute, from all callers together. The server narrows the token to
+the `drive.file` scope itself. The step
 skips the call on `archive_off` and fails with `DriveNeedsConsent` on `needs_consent`.
 
 | Archive failure | What the job does |
@@ -120,14 +168,47 @@ purge only from the archived state.
 
 The server runs the purge job every hour while the setting `media.purge_enabled` is on. The
 setting starts off. The job marks a record due for purge 90 days after the call. The server
-deletes no file. `GET /media/purge-due` lists the marked records for the desktop.
+deletes no file. `GET /media/purge-due` lists the marked records for the desktop. The sweep reads
+only `archived` records, which `step` always moves; a refusal means the table and the lifecycle
+disagree, so the sweep fails and marks nothing.
+
+`lifefs-media-archive` also reads a call folder for a person: `CallFolderMedia::scan` lists the
+video and the stems, `stem_of` reads a stem file name, and `PurgeRecord` says when the media
+went (decision 60). The video and stem file names come from `lifefs-call-finalize` and
+`lifefs-stem-writer`, the crates that write them. `PurgeRecord::write` writes the record under a
+staged name and renames it, so a crash leaves no half record.
+
+The migration `20261121050000` moves an `archived` record whose Drive folder id is no Drive id
+back to `finalized`. Its stored archive line holds the same id, so it stays `finalized`. If an
+old store holds such a `purged` record with a reported delete, the migration stops: nothing can
+rebuild that record's archive. To repair it, delete the row with
+`DELETE FROM call_media WHERE drive_folder_id !~ '^[A-Za-z0-9_-]+$'`, then start the server again.
+The next purge sweep rebuilds the record from the stored lines as `finalized`, and it shows its
+files on disk although the desktop deleted them.
 
 ## Known limits
 
 - No lifefs screen signs in to Google with the `drive.file` scope.
-- A network fault or a rate limit fails the archive of the whole call. The job must run again.
-- A killed upload starts that file again from byte 0.
-- A restore needs the stored receipt. A lost receipt needs a new archive run.
+- The desktop purge does not call `verify_call` before a delete, and no step calls
+  `rebuild_receipt`, `erase_call_media` or `PurgeRecord::write` yet.
+- An erase does not check for a capture that still writes the folder. It runs 30 days after the
+  delete, when no capture can.
+- A Drive outage longer than the retries fails the run. The job runs it again later.
+- The outbox keeps a sent line for 48 hours and drops a resend of the same bytes in that time.
+  A `media_purged` line resent within 48 hours of the first send therefore never reaches the
+  server. The desktop tries again on each purge pass, so the resend lands after 48 hours.
+- The migration that moves an `archived` record with an empty Drive id back to `finalized`
+  writes no transition row. No `CallMediaEvent` names that repair.
+- With `media.purge_enabled` off, a record the replay rebuilt from `purged` shows its files on
+  disk although the desktop deleted them.
+- The token limit is shared by every device token, so a leaked token can hold off the archive.
+  The archive step treats a 429 as a passing failure and runs again later.
+- The replay checks every stored call-audio line name on each sweep, transcript windows
+  included. The cost grows with the line count.
+- A finalize line of a second capture of the same call never applies: the call has a record
+  from the first capture. The sweep counts it as waiting every hour.
+- A Drive consent problem shows only in the archive job's failure. No connection row records
+  it, because Drive is no source.
 - A failed finalize stays in the job queue row and `finalize.json`. The server record does not
   show it.
 - A native host started after the call's `call_started` (a worker restart) does not know the

@@ -5,7 +5,7 @@ use axum::Json;
 use axum::extract::rejection::PathRejection;
 use axum::extract::{Path, State};
 use jiff::Timestamp;
-use lifefs_core::{CallMedia, MediaManifest};
+use lifefs_core::{CallFolderName, CallMedia, MediaManifest};
 use serde::{Deserialize, Serialize};
 use utoipa::openapi::{RefOr, Schema};
 use utoipa::{IntoParams, ToSchema};
@@ -61,6 +61,11 @@ pub struct CallMediaView {
     /// Absent until Drive holds a verified copy.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub drive_folder_id: Option<String>,
+    /// The name of the call's folder on the Mac. Absent for a record whose finalize line did not
+    /// carry it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<String>)]
+    pub call_folder: Option<CallFolderName>,
     pub finalized_at: Timestamp,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub archived_at: Option<Timestamp>,
@@ -77,6 +82,7 @@ impl From<CallMediaRecord> for CallMediaView {
             state: record.state,
             manifest: record.manifest,
             drive_folder_id: record.drive_folder_id,
+            call_folder: record.call_folder,
             finalized_at: record.finalized_at,
             archived_at: record.archived_at,
             local_files: record.local_files.into(),

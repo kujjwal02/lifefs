@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO call_media (call_id, call_key, media_at, state, manifest, finalized_at,\n                                 call_folder)\n         VALUES ($1, $2, $3, $4, $5, now(), $6)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Timestamptz",
+        "Text",
+        "Jsonb",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c0537504f8e5dfdd531890745b09e7c4f16f41451bdf1071daaad4f984dff0bd"
+}

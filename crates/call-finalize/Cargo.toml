@@ -27,6 +27,18 @@ cidre.workspace = true
 [lints.rust]
 unsafe_code = "deny"
 
+# The clippy set restates `[workspace.lints.clippy]`, which a crate with its own `[lints]` table
+# does not inherit.
 [lints.clippy]
 pedantic = { level = "warn", priority = -1 }
-unwrap_used = "warn"
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+dbg_macro = "deny"
+print_stdout = "deny"
+wildcard_enum_match_arm = "deny"
+let_underscore_must_use = "deny"
+indexing_slicing = "deny"
+too_many_lines = "warn"
+cognitive_complexity = "warn"
