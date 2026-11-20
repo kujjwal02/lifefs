@@ -1,5 +1,5 @@
 //! The stem mix as the writer's audio track: 16-bit PCM blocks in timeline order, which
-//! AVFoundation encodes to AAC.
+//! `AVFoundation` encodes to AAC.
 //!
 //! Unsafe code: `CoreMedia` builds a sample buffer from raw timing and size arrays.
 #![allow(unsafe_code)]

@@ -2,6 +2,7 @@
 //! finalize record, each with its length and SHA-256, so the archive and the server can verify
 //! a copy without the files.
 
+use std::fmt::Write as _;
 use std::fs::File;
 use std::io::Read as _;
 use std::path::Path;
@@ -112,8 +113,11 @@ fn media_file(
     let sha256 = hasher
         .finalize()
         .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
+        .fold(String::new(), |mut hex, byte| {
+            // Writing to a `String` cannot fail.
+            let _infallible = write!(hex, "{byte:02x}");
+            hex
+        });
     Ok(MediaFile {
         role,
         relative_path: relative_path.to_owned(),

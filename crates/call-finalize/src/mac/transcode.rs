@@ -1,5 +1,5 @@
 //! A part whose codec or size differs from the first part's cannot share its passthrough
-//! track: AVFoundation shows a resized part stretched to the first part's size, and refuses an
+//! track: `AVFoundation` shows a resized part stretched to the first part's size, and refuses an
 //! H.264 part after HEVC. Such a part is decoded, letterboxed into the first part's size and
 //! encoded again in its codec, in hardware, with the capture's settings.
 //!
@@ -44,7 +44,7 @@ impl TrackFormat {
     }
 }
 
-/// What the reader asks AVFoundation to decode a part to: the encoder's own input format.
+/// What the reader asks `AVFoundation` to decode a part to: the encoder's own input format.
 pub(super) fn decoded_frame_settings() -> arc::R<ns::Dictionary<ns::String, ns::Id>> {
     let format = cf_pixel_format_number();
     ns::Dictionary::with_keys_values(

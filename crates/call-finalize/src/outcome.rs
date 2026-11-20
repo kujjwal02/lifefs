@@ -14,7 +14,7 @@ pub(crate) enum FinalizeOutcome {
         skipped: Vec<SkippedInput>,
     },
     Written(Mp4Summary),
-    /// A manifest, a stem or a fragment could not be read, or AVFoundation refused the file.
+    /// A manifest, a stem or a fragment could not be read, or `AVFoundation` refused the file.
     /// The folder's finalize record keeps the message, so the launch run does not retry it
     /// until a manifest changes.
     Failed {

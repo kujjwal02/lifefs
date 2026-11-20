@@ -4,7 +4,7 @@
 //! fragments stay as they are: this crate deletes no input.
 //!
 //! Placing and mixing are portable, in `plan` and `mix`, so a Windows capture can reuse them.
-//! Writing the MP4 is macOS only, in `mac`, through AVFoundation: the video passes through as it
+//! Writing the MP4 is macOS only, in `mac`, through `AVFoundation`: the video passes through as it
 //! was encoded, and only the mix is encoded.
 
 use std::path::{Path, PathBuf};

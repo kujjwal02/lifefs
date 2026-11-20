@@ -1,6 +1,6 @@
-//! Writes `call.mp4` with `AVAssetWriter`. The video passes through as VideoToolbox encoded it,
+//! Writes `call.mp4` with `AVAssetWriter`. The video passes through as `VideoToolbox` encoded it,
 //! each frame moved to its place on the call timeline. The stem mix goes in as 16-bit PCM and
-//! AVFoundation encodes it to AAC.
+//! `AVFoundation` encodes it to AAC.
 //!
 //! The video track comes from `frames`, the audio track from `mix_track`.
 
