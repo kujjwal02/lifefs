@@ -286,7 +286,10 @@ fn start_drainer(app: &tauri::AppHandle) {
     let menu_app = app.clone();
     tauri::async_runtime::spawn(async move { pause_menu::refresh(&menu_app).await });
     #[cfg(target_os = "macos")]
-    lifefs_desktop_macos::start_click_presser(Arc::clone(&outbox), lifefs_native_host::EXTENSION_ID);
+    lifefs_desktop_macos::start_click_presser(
+        Arc::clone(&outbox),
+        lifefs_native_host::EXTENSION_ID,
+    );
     let huddle = huddle::start(app, Arc::clone(&outbox), pauses);
     capture::start(app, &dirs, Arc::clone(&outbox), huddle);
     let purger = app.clone();

@@ -112,7 +112,7 @@ model {
   lifefs.desktop.job-host -> lifefs.desktop-jobs 'reads the queue for jobs that wait for the owner' { #runtime }
   lifefs.desktop.settings-window -> lifefs.desktop-jobs 'lists call jobs, requeues one' { #runtime }
   lifefs.desktop -> lifefs.core 'source kinds'
-  lifefs.desktop -> lifefs.desktop-macos 'notifications, activation, modifier keys'
+  lifefs.desktop -> lifefs.desktop-macos 'notifications, activation, modifier keys, the click presser'
   lifefs.desktop -> lifefs.native-host 'host mode, host name, extension origin'
   lifefs.desktop -> lifefs.outbox 'drains rows, writes stop requests and source pauses'
   lifefs.desktop -> lifefs.telemetry 'logs and crash dumps'

@@ -3,7 +3,7 @@ model {
     native-host = module 'native-host' {
       #crate
       technology 'Rust, Chrome native messaging'
-      description 'Host mode for the Meet extension. Reads length-prefixed frames from Chrome, commits each call event to the outbox, then acks it. Answers the appearance request from the desktop settings file. Writes the tab video fragments into the call folder; a video fault is logged and never ends the port.'
+      description 'Host mode for the Meet extension. Reads length-prefixed frames from Chrome, commits each call event to the outbox, then acks it. Answers the appearance request from the desktop settings file. Writes the tab video fragments into the call folder, each paired with the newest audio segment; a video fault is logged and never ends the port. Turns a tab video that needs a click into a click request.'
       summary 'Extension to outbox, then ack'
       metadata { cargo 'lifefs-native-host' }
 
@@ -33,6 +33,7 @@ model {
   lifefs.native-host.host-serve -> lifefs.native-host.host-frames 'reads and writes through' { #runtime }
   lifefs.native-host.host-serve -> lifefs.outbox.outbox-store 'enqueues events into' { #runtime }
   lifefs.native-host.host-serve -> lifefs.native-host.host-continuation 'judges a paused start by' { #runtime }
+  lifefs.native-host.host-serve -> lifefs.outbox.click-requests 'asks for a shortcut press while the tab video needs a click' { #runtime }
   lifefs.native-host.host-continuation -> lifefs.outbox.source-pauses 'recorded sessions of the meeting' { #runtime }
 }
 
@@ -42,5 +43,16 @@ views {
     description 'How a call event travels from Chrome to the outbox and back as an ack.'
     include *, lifefs.outbox.outbox-store
     autoLayout LeftRight
+  }
+
+  dynamic view tab-video-click-press {
+    title 'Tab video click press'
+    description 'Decision 91: the desktop presses the extension shortcut when Chrome needs an invocation before it grants the tab stream.'
+    lifefs.extension.worker -> lifefs.native-host.host-serve 'video_state needs_click'
+    lifefs.native-host.host-serve -> lifefs.outbox.click-requests 'request_click with the browser pid'
+    lifefs.desktop-macos -> lifefs.outbox.click-requests 'reads requests each second'
+    lifefs.desktop-macos -> lifefs.extension.worker 'posts the record-tab-video shortcut to the browser; Chrome runs the command in the worker'
+    lifefs.extension.worker -> lifefs.native-host.host-serve 'video_state capturing, stopped or failed'
+    lifefs.native-host.host-serve -> lifefs.outbox.click-requests 'settle_click'
   }
 }

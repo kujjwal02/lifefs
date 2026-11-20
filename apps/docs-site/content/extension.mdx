@@ -7,6 +7,8 @@ TypeScript.
 
 <ArchitectureView viewId="extension" />
 
+<ArchitectureView viewId="captions-notice" />
+
 ## Three scripts and a popup
 
 | Part | Runs in | Job |
@@ -25,7 +27,29 @@ profile cannot block it.
 `caption-source.ts` is a pure step, `decide(state, fact)`. Meet streams captions on a data
 channel. The extension opens its own caption channels and decodes them. When no channel caption
 arrives within 20 s, or the frames fail to parse, the policy switches to the DOM reader. While it
-waits, it presses Meet's captions button, up to 3 times.
+waits, it presses Meet's captions button, up to 3 times per set of caption channels, 45 s apart.
+On the "Captions and translation" control it then reopens the channels, up to twice.
+
+## Captions notice
+
+When the policy has spent every press and reopen and the captions control still does not read on,
+the tab shows a notice at the top of the Meet page: "Turn on captions for lifefs", with the C key
+and the captions button as the two ways to do it (decision 92). When Meet shows the captions control
+disabled 20 s or more after the page started, the policy takes it as Meet's refusal: it stops
+pressing, and the notice says "Meet has captions off for this call" instead, since a press by hand
+cannot help. The refusal ends when Meet enables the control again. The notice goes as soon as the
+control reads on or channel captions arrive. "Hide for
+this call" dismisses it until the next call. A stopped, declined or unjudged call shows none. When
+the page hook never opens the caption channels, the policy makes no press and shows no notice. This
+is a known limit: if Meet's captions are off too, the call records no captions and nothing tells the
+user.
+
+The policy owns the notice: `caption-notice.ts` steps it (none, shown with its reason, or
+dismissed) inside `decide`, which returns a show, remove or keep action. `captions-notice-view.ts`
+draws it in a closed shadow root with an adopted style sheet, so Meet's styles and its content
+security policy do not reach it. It never takes focus, so the C key still reaches Meet. The older
+captions button stays off in calls that stream captions, so on it the policy never reopens and
+never shows the turn-on notice: a press by hand there would stop the stream.
 
 ## Session and seq
 
@@ -124,7 +148,9 @@ the debug report (`frame_failed`, `page_snapshot`, `telemetry_frames`) go to the
 session that captures. While the tab video waits for the user to click the extension, the toolbar
 shows `VID` and a notification asks for the click. Chrome grants the tab's stream on a click of the
 icon, its "Record this tab's video" menu entry, or the `record-tab-video` shortcut (Command+Shift+U
-on a Mac, Alt+Shift+U elsewhere, changed in chrome://extensions/shortcuts). The offscreen capture
+on a Mac, Alt+Shift+U elsewhere, changed in chrome://extensions/shortcuts). On the Mac the desktop
+app presses that shortcut itself when it can (decision 91, see Native messaging host); the
+notification stays for when it cannot. The offscreen capture
 steps through `running`, `stopping` (it sends what the encoder still holds) and `torn_down` in
 `capture-step.ts`. A tab that leaves Meet goes straight to `torn_down`, so its last frames, which
 may show another page, are dropped. The tab keeps the newest 1000 chat ids of a session; a replay of
