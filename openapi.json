@@ -2787,6 +2787,93 @@
             "bearer": []
           }
         ]
+      },
+      "patch": {
+        "tags": ["meetings"],
+        "summary": "Sets the owner's title. The library and search show it at once, and the note from a render\nthe server queues.",
+        "operationId": "rename_meeting",
+        "parameters": [
+          {
+            "name": "meeting_id",
+            "in": "path",
+            "description": "The meeting's id.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MeetingRename"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "The title is stored"
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token lacks the scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such meeting",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
       }
     },
     "/meetings/{meeting_id}/export": {
@@ -3020,7 +3107,7 @@
             }
           },
           "422": {
-            "description": "The body is invalid",
+            "description": "The body is invalid, or the edit would leave the note blank",
             "content": {
               "application/json": {
                 "schema": {
@@ -6010,6 +6097,7 @@
               "retry_due",
               "input_revised",
               "pipeline_deployed",
+              "output_stale",
               "user_acted",
               "manual_retry",
               "cancel_requested"
@@ -6034,6 +6122,7 @@
           "state",
           "attempts",
           "input_revision",
+          "failure_kind",
           "updated_at"
         ],
         "properties": {
@@ -6049,8 +6138,8 @@
             "description": "When a waiting job runs again, UTC."
           },
           "failure_kind": {
-            "type": "string",
-            "enum": ["transient", "needs_user", "needs_code_fix"]
+            "type": ["string", "null"],
+            "enum": ["transient", "needs_user", "needs_code_fix", null]
           },
           "id": {
             "type": "integer",
@@ -6322,6 +6411,17 @@
             "minimum": 0
           }
         }
+      },
+      "MeetingRename": {
+        "type": "object",
+        "required": ["title"],
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "The owner's title, 1 to 256 characters after trimming. No later step replaces it."
+          }
+        },
+        "additionalProperties": false
       },
       "MeetingSummaryView": {
         "type": "object",
