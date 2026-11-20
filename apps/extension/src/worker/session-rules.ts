@@ -93,7 +93,7 @@ function onEvent(
       lastTabN: message.n,
       endedAtMs: nowMs,
     };
-    outcome.book = pruneEnded(withSession(outcome.book, sessionId, ended));
+    outcome.book = withSession(outcome.book, sessionId, ended);
     outcome.effects.push({ kind: "set_discardable", tabId, isDiscardable: true });
   } else {
     const current = outcome.book.sessions[sessionId];
@@ -167,5 +167,6 @@ function apply(outcome: Outcome, input: SessionInput, nowMs: number): void {
 export function decide(book: SessionBook, input: SessionInput, nowMs: number): Decision {
   const outcome: Outcome = { start: book, book, queued: [], effects: [] };
   apply(outcome, input, nowMs);
+  outcome.book = pruneEnded(outcome.book, nowMs);
   return { book: outcome.book, queued: outcome.queued, effects: outcome.effects };
 }

@@ -94,7 +94,9 @@ some of its lines waits the same way, holding those lines, and continues with it
 decision. When it continues a stored huddle it keeps the id and reads the outbox through
 `LineOutbox::stored_lines`, which holds every line it handed over, sent or not. It continues after
 the outbox's highest seq, so it never reuses a seq the outbox holds (the outbox would drop the new
-line on the key conflict). It sends no new `started` line, and it skips each line Slack shows again
+line on the key conflict). When the outbox cannot be read at the resume, it numbers no line until
+a read works and keeps the lines meanwhile, since the cursor's seq can lag the outbox. It sends no
+new `started` line, and it skips each line Slack shows again
 whose hash the outbox holds. The hash covers a row's id and text, an overlay line's speaker and
 text, or a tile, and never read flags such as `backlog`. A row that grew while the app was down
 hashes differently and goes out with its new text; the parser takes the last text of a row. Lines

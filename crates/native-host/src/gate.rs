@@ -3,13 +3,15 @@
 //! later event of a declined call is refused whatever the pause says by then, and a pause never
 //! reaches inside a call that records. A start that rejoins a recorded call after a drop
 //! continues it and records. A session whose `call_started` never reached this Mac (the
-//! tab dropped it from a full queue) has no judgement, and its events are refused as unjudged.
+//! tab dropped it from a full queue) has no judgement, and its events are refused as unjudged. So
+//! is a session whose start or judgement is older than the kept span (7 days), so an event the
+//! extension no longer knows the session of never takes a stored line's key.
 //!
 //! The user's Stop is separate: content captured after the desktop's Stop is refused by its
 //! capture time, since a line can wait in a tab or worker queue across a host outage.
 
 use lifefs_core::{CallAdmission, SourceKind};
-use lifefs_outbox::{Outbox, OutboxError, PendingUpload};
+use lifefs_outbox::{Outbox, OutboxError, PendingUpload, is_judgeable};
 
 use crate::continuation::continues_recorded_call;
 use crate::event::{DecodedEvent, EventContent, EventReading};
@@ -25,7 +27,8 @@ pub enum Refusal {
     Stopped,
     /// The session's call started while Meet was paused.
     Declined,
-    /// The session's `call_started` never reached this Mac, so its start time is unknown.
+    /// The session's `call_started` never reached this Mac, so its start time is unknown, or its
+    /// start or judgement is past the kept span.
     Unjudged,
 }
 
@@ -40,6 +43,9 @@ pub fn admit(
         decoded.call_start_at(),
     ) {
         (Some(admission), _) => admission,
+        (None, Some(started_at)) if !is_judgeable(started_at, jiff::Timestamp::now()) => {
+            return Ok(Admission::Refused(Refusal::Unjudged));
+        }
         (None, Some(started_at)) => {
             let meeting_code = decoded.meeting_code();
             let judged = judge_start(outbox, session_id, meeting_code, started_at)?;

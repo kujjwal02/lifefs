@@ -135,8 +135,8 @@ pub enum RejectionReason {
     /// stores none of its events.
     Declined,
     /// The session's `call_started` never reached the host (the tab dropped it from a full
-    /// queue), so the host cannot judge its start against the pause. The host stores none of
-    /// its events.
+    /// queue), so the host cannot judge its start against the pause, or the start or its
+    /// judgement is older than the kept span (7 days). The host stores none of its events.
     Unjudged,
     /// Content captured after the user stopped the session in the desktop app.
     Stopped,

@@ -14,10 +14,18 @@ use rusqlite::{OptionalExtension as _, params};
 
 use crate::{Outbox, OutboxError};
 
-// A tab keeps an unsent `call_started` in memory for as long as it stays open, which the Mac
-// cannot see. A Meet session lasts hours and a tab open for a week is not a call, so a start older
-// than this is never judged: its span and its judgement are dropped.
-const JUDGED_STARTS_SPAN: SignedDuration = SignedDuration::from_hours(7 * 24);
+/// How long a Meet session's judgement lasts. A tab keeps an unsent `call_started` in memory for
+/// as long as it stays open, which the Mac cannot see. A Meet session lasts hours and a tab open
+/// for a week is not a call, so a start older than this is never judged, and a judgement older
+/// than this reads as none: its span and its judgement are dropped. The extension keeps an ended
+/// session for twice this, so an event it no longer knows can only meet an unjudged session.
+pub const JUDGED_STARTS_SPAN: SignedDuration = SignedDuration::from_hours(7 * 24);
+
+/// Whether a call that started at `started_at` is young enough to judge at `now`.
+#[must_use]
+pub fn is_judgeable(started_at: Timestamp, now: Timestamp) -> bool {
+    now.duration_since(started_at) <= JUDGED_STARTS_SPAN
+}
 
 /// The user's pause or resume of a source. The outbox stamps it once the write holds the
 /// database lock. A time taken before a wait for the lock would let a Meet start in that wait be
@@ -107,6 +115,11 @@ impl Outbox {
         let now = Timestamp::now();
         let oldest_kept_ms = oldest_judged_ms(now);
         self.write(|transaction| {
+            // An expired judgement goes first, so it cannot hold the key against this one.
+            transaction.execute(
+                "DELETE FROM session_judgements WHERE judged_at_ms < ?1",
+                params![oldest_kept_ms],
+            )?;
             transaction.execute(
                 "INSERT INTO session_judgements
                      (session_id, admission, judged_at_ms, meeting_code, started_at_ms)
@@ -119,16 +132,13 @@ impl Outbox {
                     started_at.as_millisecond()
                 ],
             )?;
-            transaction.execute(
-                "DELETE FROM session_judgements WHERE judged_at_ms < ?1",
-                params![oldest_kept_ms],
-            )?;
-            read_judgement(transaction, session_id)?.ok_or(OutboxError::CorruptJudgement)
+            read_judgement(transaction, session_id, oldest_kept_ms)?
+                .ok_or(OutboxError::CorruptJudgement)
         })
     }
 
     /// The judgement of the Meet session `session_id`, or `None` when its `call_started` never
-    /// reached this Mac.
+    /// reached this Mac or its judgement is past the kept span.
     ///
     /// # Errors
     ///
@@ -137,7 +147,8 @@ impl Outbox {
         &self,
         session_id: &str,
     ) -> Result<Option<CallAdmission>, OutboxError> {
-        self.read(|transaction| read_judgement(transaction, session_id))
+        let oldest_kept_ms = oldest_judged_ms(Timestamp::now());
+        self.read(|transaction| read_judgement(transaction, session_id, oldest_kept_ms))
     }
 }
 
@@ -183,11 +194,13 @@ const fn admission_name(admission: CallAdmission) -> &'static str {
 fn read_judgement(
     transaction: &rusqlite::Transaction<'_>,
     session_id: &str,
+    oldest_kept_ms: i64,
 ) -> Result<Option<CallAdmission>, OutboxError> {
     let stored = transaction
         .query_row(
-            "SELECT admission FROM session_judgements WHERE session_id = ?1",
-            params![session_id],
+            "SELECT admission FROM session_judgements
+             WHERE session_id = ?1 AND judged_at_ms >= ?2",
+            params![session_id, oldest_kept_ms],
             |row| row.get::<_, String>(0),
         )
         .optional()?;
