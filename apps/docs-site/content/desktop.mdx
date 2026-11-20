@@ -171,10 +171,13 @@ only while recording. It needs the Accessibility permission; macOS asks once. Ea
 into the outbox, and the drainer sends it like a Meet line.
 
 After each batch the outbox takes, the app stores the reader's cursor (huddle id, a keyed hash of
-the channel, last seq, last line hash) with `PUT /sources/slack-huddle/reader-state`, at most every
-2 s. At start it reads the cursor back and the reader resumes the same huddle when Slack shows the
-same channel within 60 s. When a huddle ends, the cursor is stored as closed, so the next start does
-not send its end again. The key of the hash is a random secret in the app data folder
+the channel, last seq, last line hash) in the outbox at once, and sends a copy with
+`PUT /sources/slack-huddle/reader-state` at most every 2 s, which keeps the connection listed. A
+declined huddle's cursor says so, and the outbox copy keeps it declined across a restart while the
+server is down. At start the app reads the outbox copy. Only when the outbox never stored one, the
+first start after an upgrade, it reads the server's. The reader resumes the same huddle when Slack
+shows the same channel within 60 s. When a huddle ends, the cursor is stored as closed, so the next
+start does not send its end again. The key of the hash is a random secret in the app data folder
 (`huddle-channel-secret`, mode 600), never sent to the server. A file of the wrong size is moved
 aside as `huddle-channel-secret.damaged-<UTC stamp>-<random>` and a new secret replaces it, so only
 the resume of the open huddle is lost. The newest three asides are kept. When the file cannot be
@@ -263,9 +266,9 @@ The data dir and the notes folder stay. Delete them by hand to remove every note
   recording and only the log names the error. The Stop row stays for another try. When the server
   does not answer at all, the first row says Server unreachable.
 - The notes folder is a path on the Mac. A server on another machine cannot write there.
-- When the server cannot be reached at start, the huddle reader starts without its cursor, and a
-  huddle open before the restart gets a new id. A menu Stop of that huddle is lost with it, so the
-  huddle records again.
+- When the server cannot be reached at the first start after an upgrade, the huddle reader
+  starts without its cursor, and a huddle open before the upgrade gets a new id. A menu Stop of
+  that huddle is lost with it, so the huddle records again.
 - A row the server fails on with a 5xx that its body does not call invalid keeps its session
   waiting with no retry cap. The server's 5xx body never says the row is the cause, so the outbox
   cannot tell it from an outage. The call ends `idle`, and lines after the rejoin window open a

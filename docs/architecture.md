@@ -120,7 +120,7 @@ column with its transitions in `job_transitions`. Lifecycles known now:
 | Call | `Detected`, `Recording`, `Paused`, `Ended`, `Finalizing`, `Finalized`, `Archived`, `Purged` |
 | Outbox entry | `Pending`, `Sending`, `Sent`, `Rejected` |
 | Source connection | `NeedsAuth`, `Healthy`, `Degraded`, `Paused` |
-| Source pause (Meet, Slack huddles, on the Mac) | `NeverPaused`, `Paused`, `Resumed` |
+| Source pause (Meet, Slack huddles, on the Mac) | `Recording`, `Paused`, each with its kept earlier spans |
 | Action (phase A1) | `Proposed`, `Approved`, `Running`, `Succeeded`, `Failed`, `Cancelled` |
 
 meeting-capture derived job state from six columns and spread the call folder lifecycle over about

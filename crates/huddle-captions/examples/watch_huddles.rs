@@ -79,7 +79,7 @@ fn start_watcher(state_file: &Path, resume: Option<ReaderState>, notices: Sender
         move || WatchSettings {
             read_captions: true,
             auto_start_captions,
-            pause: SourcePause::NeverPaused,
+            pause: SourcePause::NEVER_PAUSED,
             stopped: StoppedHuddle::NoStop,
         },
         resume.map(|reader| Resume {

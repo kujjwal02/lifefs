@@ -1,7 +1,7 @@
 //! Runs the Slack huddle caption reader in the app. While the user has a huddle stopped, it sends
 //! the huddle's life but not its content. A huddle that starts while `slack-huddle` is paused is
-//! declined and sends nothing (decision 72). Its lines go into the outbox; its cursor goes to the
-//! server, and comes back as `resume` at the next start (E6).
+//! declined and sends nothing (decision 72). Its lines and its cursor go into the outbox, and the
+//! cursor comes back as `resume` at the next start (E6).
 
 mod channel_secret;
 mod cursor;
@@ -66,7 +66,7 @@ pub enum HuddleNotice {
 pub struct HuddleControl {
     view: Mutex<ReaderView>,
     window: Mutex<HuddleWindowSeen>,
-    /// The newest cursor, with the menu's Stop in it. The server stores it.
+    /// The newest cursor, with the menu's Stop in it. The outbox and the server store it.
     cursor: watch::Sender<HuddleCursor>,
     /// Wakes the start task to load an unreadable channel secret again.
     key_retry: Notify,
@@ -188,8 +188,10 @@ pub fn start(
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let server = || app.state::<DesktopState>().server();
-        let loaded = cursor::load_with_retries(&server()).await;
-        // Set before the store task subscribes, so the loaded cursor is not stored again.
+        let loaded = cursor::load(&outbox, &server()).await;
+        // Subscribed before the loaded cursor is set, so the outbox keeps a cursor read from the
+        // server; the server task subscribes after, so it does not store its own copy again.
+        let newest_on_mac = control.cursor.subscribe();
         control.cursor.send_replace(loaded.clone());
         let newest = control.cursor.subscribe();
         let data_dir = app.state::<DesktopState>().dirs().data_dir().to_path_buf();
@@ -201,13 +203,14 @@ pub fn start(
             &control,
             paths,
             loaded.resume(&control.pauses.pause_of(DeviceSource::SlackHuddle)),
-            outbox,
+            Arc::clone(&outbox),
         ) {
             return;
         }
         let notices = follow_notices(Arc::clone(&control), received);
-        let cursor_writes = cursor::store_newest(server, newest);
-        tokio::join!(notices, cursor_writes);
+        let cursor_on_mac = cursor::keep_on_mac(outbox, newest_on_mac);
+        let cursor_on_server = cursor::store_newest(server, newest);
+        tokio::join!(notices, cursor_on_mac, cursor_on_server);
     });
     held
 }

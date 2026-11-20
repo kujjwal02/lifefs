@@ -49,12 +49,17 @@ Every other pair is an `InvalidTransition` error and changes nothing.
 - Source pauses (decision 72): `source_pause(source)` reads core's `SourcePause` for `meet` or
   `slack-huddle`, and `step_source_pause(source, event)` applies the user's pause or resume
   through `SourcePause::step` and commits. The desktop writes them; the host reads the Meet pause
-  once per session, at its `call_started`. The state keeps the last pause span after a resume, so
-  a start that reaches the host late is judged by when the call started.
+  once per session, at its `call_started`. Each pause is a row of `source_pause_spans`, open
+  until its resume. A resume keeps the closed span, so a start that reaches the host late is
+  judged by the span it fell in. A step drops closed spans that ended over 7 days ago, the same
+  age past which a call start is never judged.
 - Declined sessions: the host writes `decline_session(session_id, started_at)` for a Meet call
   that started while Meet was paused, and asks `is_session_declined` for every later event of the
   session. A decline is kept 7 days. The upgrade to this table declines each Meet session whose
-  stored `call_started` falls in the current pause, since the build before stored it unjudged.
+  stored `call_started` falls in a pause span, since the build before stored it unjudged.
+- Reader states: `reader_state(source)` and `put_reader_state(source, value)` keep the cursor a
+  device source resumes from after a restart. The huddle reader is the one user. The outbox
+  stores the JSON object as given.
 - `stop_requested_at(session)` is the first open stop request's time. The host refuses content
   captured at or after it until the extension confirms the stop.
 - A sent row stays 48 h, so a producer that restarts can read what it handed over (a huddle

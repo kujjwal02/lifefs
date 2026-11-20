@@ -97,16 +97,17 @@ A `SourcePause` says whether lifefs may start a new call from a device source (`
 
 | State | Meaning |
 |---|---|
-| `NeverPaused` | The user never paused the source on this Mac |
-| `Paused { since }` | New calls do not start from `since` on |
-| `Resumed { paused_at, resumed_at }` | New calls start again. A call that started in the last pause stays unrecorded |
+| `Recording { earlier }` | New calls start, except one that started inside a span in `earlier` |
+| `Paused { since, earlier }` | New calls do not start from `since` on |
+
+`earlier` holds the closed pause spans (`PauseSpan { paused_at, resumed_at }`) the store still
+keeps, oldest first. `NEVER_PAUSED` is `Recording` with no span.
 
 `step` takes a `SourcePauseEvent` (`Pause { at }` or `Resume { at }`) and refuses a pause of a
 paused source and a resume of one that is not paused. `admits(started_at)` is the one check at a
 call's start: it returns `CallAdmission::Record` or `Decline`, and the answer holds for the
-call's whole life. The state keeps the last pause span after a resume, so a call start that
-reaches the check late, such as a tab queue across a host outage, is judged by when the call
-started.
+call's whole life. A resume keeps the closed span, so a call start that reaches the check
+late, such as a tab queue across a host outage and two pauses, is judged by the span it fell in.
 
 ## The source connection lifecycle
 

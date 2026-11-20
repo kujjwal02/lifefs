@@ -3,22 +3,29 @@
 //! and a call that started during it records nothing, even after a resume. The Mac that records
 //! the source owns this state; one pure [`SourcePause::step`] moves it.
 //!
-//! The state keeps the last pause span after a resume, so a call start that reaches the check
-//! late (a tab queue across a host outage) is still judged by when the call started.
+//! The state keeps each closed pause span after a resume, so a call start that reaches the check
+//! late (a tab queue across a host outage) is judged by the span it fell in, even after a second
+//! pause. The store prunes spans that no call start can reach any more.
 
 use jiff::Timestamp;
 
-/// Whether the user paused new calls from one device source.
+/// One pause the user resumed: new calls that started in `[paused_at, resumed_at)` record nothing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PauseSpan {
+    pub paused_at: Timestamp,
+    pub resumed_at: Timestamp,
+}
+
+/// Whether the user paused new calls from one device source. `earlier` holds the closed pause
+/// spans the store still keeps, oldest first.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SourcePause {
-    /// The user never paused the source on this Mac.
-    NeverPaused,
+    /// New calls record, except one that started inside an earlier span.
+    Recording { earlier: Vec<PauseSpan> },
     /// New calls do not start from `since` on.
-    Paused { since: Timestamp },
-    /// New calls start again. A call that started in the last pause stays unrecorded.
-    Resumed {
-        paused_at: Timestamp,
-        resumed_at: Timestamp,
+    Paused {
+        since: Timestamp,
+        earlier: Vec<PauseSpan>,
     },
 }
 
@@ -46,13 +53,17 @@ pub struct SourcePauseTransitionError {
 }
 
 impl SourcePause {
-    /// The state's name, for errors and the stored `state` column.
+    /// A source the user never paused on this Mac, or whose spans were all pruned.
+    pub const NEVER_PAUSED: Self = Self::Recording {
+        earlier: Vec::new(),
+    };
+
+    /// The state's name, for errors.
     #[must_use]
     pub const fn name(&self) -> &'static str {
         match self {
-            Self::NeverPaused => "never_paused",
+            Self::Recording { .. } => "recording",
             Self::Paused { .. } => "paused",
-            Self::Resumed { .. } => "resumed",
         }
     }
 
@@ -60,28 +71,32 @@ impl SourcePause {
     pub const fn is_paused(&self) -> bool {
         match self {
             Self::Paused { .. } => true,
-            Self::NeverPaused | Self::Resumed { .. } => false,
+            Self::Recording { .. } => false,
         }
     }
 
     /// The next state. Only a pause of a source that records and a resume of a paused one move.
+    /// A resume keeps the closed span in `earlier`.
     ///
     /// # Errors
     ///
     /// Returns [`SourcePauseTransitionError`] for any other pair.
-    pub const fn step(self, event: SourcePauseEvent) -> Result<Self, SourcePauseTransitionError> {
+    pub fn step(self, event: SourcePauseEvent) -> Result<Self, SourcePauseTransitionError> {
         match (self, event) {
-            (Self::NeverPaused | Self::Resumed { .. }, SourcePauseEvent::Pause { at }) => {
-                Ok(Self::Paused { since: at })
+            (Self::Recording { earlier }, SourcePauseEvent::Pause { at }) => {
+                Ok(Self::Paused { since: at, earlier })
             }
-            (Self::Paused { since }, SourcePauseEvent::Resume { at }) => Ok(Self::Resumed {
-                paused_at: since,
-                resumed_at: at,
-            }),
-            (Self::Paused { .. }, SourcePauseEvent::Pause { .. })
-            | (Self::NeverPaused | Self::Resumed { .. }, SourcePauseEvent::Resume { .. }) => {
+            (Self::Paused { since, mut earlier }, SourcePauseEvent::Resume { at }) => {
+                earlier.push(PauseSpan {
+                    paused_at: since,
+                    resumed_at: at,
+                });
+                Ok(Self::Recording { earlier })
+            }
+            (state @ Self::Paused { .. }, SourcePauseEvent::Pause { .. })
+            | (state @ Self::Recording { .. }, SourcePauseEvent::Resume { .. }) => {
                 Err(SourcePauseTransitionError {
-                    state: self.name(),
+                    state: state.name(),
                     event: event.name(),
                 })
             }
@@ -89,17 +104,17 @@ impl SourcePause {
     }
 
     /// Whether a call that started at `started_at` may record. A start inside the current pause,
-    /// or inside the last one, is declined; any other start records.
+    /// or inside any kept earlier span, is declined; any other start records.
     #[must_use]
     pub fn admits(&self, started_at: Timestamp) -> CallAdmission {
-        let is_declined = match *self {
-            Self::NeverPaused => false,
-            Self::Paused { since } => started_at >= since,
-            Self::Resumed {
-                paused_at,
-                resumed_at,
-            } => paused_at <= started_at && started_at < resumed_at,
+        let (current_since, earlier) = match self {
+            Self::Recording { earlier } => (None, earlier),
+            Self::Paused { since, earlier } => (Some(*since), earlier),
         };
+        let is_declined = current_since.is_some_and(|since| started_at >= since)
+            || earlier
+                .iter()
+                .any(|span| span.paused_at <= started_at && started_at < span.resumed_at);
         if is_declined {
             CallAdmission::Decline
         } else {

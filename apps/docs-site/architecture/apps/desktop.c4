@@ -57,7 +57,7 @@ model {
       }
       huddle-reader = module 'Huddle reader' {
         technology 'Rust, tokio'
-        description 'Runs the huddle-captions reader. A huddle that started while the slack-huddle source was paused is declined and sends nothing (decision 72); a declined cursor keeps it so across a restart. While the user has stopped a recorded huddle, it sends end and heartbeat lines but no caption or tile line. Lines go into the outbox. The reader cursor is stored as the source reader state on the server and passed back at start, so a restart resumes the same huddle; an ended huddle stores a closed cursor.'
+        description 'Runs the huddle-captions reader. A huddle that started while the slack-huddle source was paused is declined and sends nothing (decision 72); a declined cursor keeps it so across a restart. While the user has stopped a recorded huddle, it sends end and heartbeat lines but no caption or tile line. Lines go into the outbox. The reader cursor is stored in the outbox, with a copy as the source reader state on the server, and passed back at start, so a restart resumes the same huddle, and a declined one stays declined while the server is down; an ended huddle stores a closed cursor.'
         summary 'Slack huddle captions'
       }
       device-pauses = module 'Device pauses' {

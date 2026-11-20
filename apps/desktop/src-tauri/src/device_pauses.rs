@@ -43,7 +43,7 @@ impl DeviceSource {
 }
 
 /// What this process knows of the stored pauses.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 enum Known {
     /// The outbox could not be read. Every device source counts as paused until a read works,
     /// so a broken file never starts a call the user may have paused (fails closed).
@@ -80,14 +80,15 @@ impl DevicePauses {
     /// the start of time, so every new call is declined until a read works.
     #[must_use]
     pub fn pause_of(&self, source: DeviceSource) -> SourcePause {
-        match (*self.lock(), source) {
+        match (&*self.lock(), source) {
             (Known::Unread, DeviceSource::Meet | DeviceSource::SlackHuddle) => {
                 SourcePause::Paused {
                     since: Timestamp::MIN,
+                    earlier: Vec::new(),
                 }
             }
-            (Known::Read { meet, .. }, DeviceSource::Meet) => meet,
-            (Known::Read { slack_huddle, .. }, DeviceSource::SlackHuddle) => slack_huddle,
+            (Known::Read { meet, .. }, DeviceSource::Meet) => meet.clone(),
+            (Known::Read { slack_huddle, .. }, DeviceSource::SlackHuddle) => slack_huddle.clone(),
         }
     }
 
@@ -150,7 +151,7 @@ impl DevicePauses {
     /// Reads the outbox again when the last read failed, so a fixed file clears the
     /// fail-closed state without a restart.
     pub async fn reread_if_unread(&self) {
-        let is_unread = match *self.lock() {
+        let is_unread = match &*self.lock() {
             Known::Unread => true,
             Known::Read { .. } => false,
         };

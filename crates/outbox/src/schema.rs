@@ -67,37 +67,35 @@ DROP TABLE paused_sources;
 CREATE INDEX outbox_by_stream ON outbox (source, stream_key, id);
 CREATE INDEX outbox_by_state_age ON outbox (state, enqueued_at);
 ",
-    // A pause stops new calls only (decision 72), so one state per device source replaces the
-    // switch log. A resume keeps the pause before it, so a call start that arrives late is still
-    // judged by the pause it fell in. A declined Meet session stays declined for its life. A Meet
-    // call an earlier build stored while paused, and still open at the upgrade, is declined here,
-    // since that build stored its start with no judgement.
+    // A pause stops new calls only (decision 72), so pause spans per device source replace the
+    // switch log. A resume closes its span and keeps it, so a call start that arrives late is
+    // still judged by the span it fell in. A declined Meet session stays declined for its life. A
+    // Meet call an earlier build stored while paused, and still open at the upgrade, is declined
+    // here, since that build stored its start with no judgement. The huddle reader's cursor moves
+    // here from the server, so a declined huddle stays declined while the server is down.
     "
-CREATE TABLE source_pauses (
-    source        TEXT PRIMARY KEY,
-    state         TEXT NOT NULL CHECK (state IN ('paused', 'resumed')),
+CREATE TABLE source_pause_spans (
+    source        TEXT NOT NULL,
     paused_at_ms  INTEGER NOT NULL,
     resumed_at_ms INTEGER,
-    CHECK ((state = 'resumed') = (resumed_at_ms IS NOT NULL))
+    PRIMARY KEY (source, paused_at_ms)
 );
-INSERT INTO source_pauses (source, state, paused_at_ms, resumed_at_ms)
-SELECT source, state, paused_at_ms, resumed_at_ms FROM (
-    SELECT newest.source,
-        CASE newest.switched_to WHEN 'paused' THEN 'paused' ELSE 'resumed' END AS state,
-        CASE newest.switched_to WHEN 'paused' THEN newest.at_ms ELSE (
-            SELECT MAX(pause.at_ms) FROM source_switches AS pause
-            WHERE pause.source = newest.source AND pause.switched_to = 'paused'
-              AND pause.at_ms <= newest.at_ms
-        ) END AS paused_at_ms,
-        CASE newest.switched_to WHEN 'paused' THEN NULL ELSE newest.at_ms END AS resumed_at_ms
-    FROM source_switches AS newest
-    WHERE newest.source IN ('meet', 'slack-huddle')
-      AND NOT EXISTS (
-          SELECT 1 FROM source_switches AS later
-          WHERE later.source = newest.source
-            AND (later.at_ms, later.id) > (newest.at_ms, newest.id)
-      )
-) WHERE paused_at_ms IS NOT NULL;
+CREATE UNIQUE INDEX source_pause_spans_one_open ON source_pause_spans (source)
+    WHERE resumed_at_ms IS NULL;
+INSERT INTO source_pause_spans (source, paused_at_ms, resumed_at_ms)
+SELECT pause.source, pause.at_ms, (
+    SELECT MIN(resume.at_ms) FROM source_switches AS resume
+    WHERE resume.source = pause.source AND resume.switched_to = 'recording'
+      AND (resume.at_ms, resume.id) > (pause.at_ms, pause.id)
+)
+FROM (
+    SELECT id, source, switched_to, at_ms,
+        LAG(switched_to) OVER (PARTITION BY source ORDER BY at_ms, id) AS switched_before
+    FROM source_switches WHERE source IN ('meet', 'slack-huddle')
+) AS pause
+WHERE pause.switched_to = 'paused'
+  AND (pause.switched_before IS NULL OR pause.switched_before <> 'paused')
+ON CONFLICT DO NOTHING;
 DROP TABLE source_switches;
 CREATE TABLE declined_sessions (
     session_id     TEXT PRIMARY KEY,
@@ -112,10 +110,14 @@ FROM (
         THEN json_extract(body, '$.event.at') END, 'subsec') * 1000 AS INTEGER) AS started_at_ms
     FROM outbox WHERE source = 'meet'
 ) AS starts
-JOIN source_pauses AS pause ON pause.source = 'meet'
+JOIN source_pause_spans AS pause ON pause.source = 'meet'
 WHERE starts.started_at_ms >= pause.paused_at_ms
   AND (pause.resumed_at_ms IS NULL OR starts.started_at_ms < pause.resumed_at_ms)
 GROUP BY starts.stream_key;
+CREATE TABLE reader_states (
+    source       TEXT PRIMARY KEY,
+    reader_state TEXT NOT NULL CHECK (json_valid(reader_state))
+);
 ",
 ];
 

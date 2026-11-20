@@ -5,6 +5,7 @@
 
 mod entry;
 mod error;
+mod reader_states;
 mod retention;
 mod retry;
 mod row_state;

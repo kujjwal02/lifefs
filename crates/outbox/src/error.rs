@@ -26,6 +26,8 @@ pub enum OutboxError {
         source_kind: &'static str,
         field: &'static str,
     },
+    #[error("the reader state of source {source_kind} is not JSON")]
+    CorruptReaderState { source_kind: &'static str },
     #[error(transparent)]
     InvalidPause(#[from] lifefs_core::SourcePauseTransitionError),
     #[error("outbox schema version {found} is newer than this build supports ({supported})")]
