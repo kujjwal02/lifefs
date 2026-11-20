@@ -307,9 +307,12 @@ record, so the erase order names that copy too.
   `meeting_capture_folder`, an absolute path with no default, names that app's data folder. The
   desktop deletes the log only when the path is one of those two subfolders and one `.jsonl`
   name, the subfolder exists and its real path stays inside the real data folder, and the log is
-  a regular file, not a symlink. A log already gone counts as deleted. It then sends
-  `POST /media/old-call-logs/erased` with the meeting id. The meeting purge marks the meeting
-  `purged` only after that report.
+  a regular file, not a symlink. It writes an empty `<file>.erased` marker, deletes the log, sends
+  `POST /media/old-call-logs/erased` with the meeting id, then removes the marker. A missing log
+  with a marker is reported again; a missing log with no marker is never reported, since the
+  setting may name a copy of the folder or another Mac's. The server records the report as an
+  `old_call_log_erased` transition of the meeting's erasure, which stays `content_erased`. The
+  meeting purge marks the meeting `purged` only after that report.
 - `voice`: a redacted speaker's vectors (decision 58), by the `diarization` line's external id.
   The desktop removes them from the diarisation record of the call folder that gave that line.
   It sends no line: the server lists every redaction on every poll, and a repeat changes nothing.
@@ -321,6 +324,8 @@ The erase runs before the purge of the same pass.
 - No screen sets `meeting_capture_folder`; the owner writes it into the desktop's
   `settings.json`. Until then a purged imported meeting waits, and the purge pass warns
   `media_erase.meeting_capture_folder_unset`.
+- A log the owner deleted by hand has no marker, so its meeting's purge waits for good. The pass
+  warns `media_erase.old_call_log_missing`, and the daily stuck-purge warning names the meeting.
 - Only the CLI signs in for Drive: `lifefs sources sign-in google-drive --secrets-key <file>` asks
   for `drive.file` only, stores the Drive grant and sets `drive.account`. No screen does it yet.
 - An erase order whose record has no call folder name is skipped and logged on every pass; the

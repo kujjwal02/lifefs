@@ -1,7 +1,17 @@
 -- Decision 96: the meeting purge erases an imported meeting's raw call log from the old
--- meeting-capture app's data folder. The desktop deletes the file and reports it; this is when
--- the report arrived. A meeting purge waits while it is NULL. Only Meet and huddle logs are
--- erased this way.
+-- meeting-capture app's data folder. Every imported input is a Meet or huddle log since the
+-- transcriptonic kind was dropped. The desktop deletes the file and reports it; this is when the
+-- report arrived. A meeting purge waits while it is NULL.
 ALTER TABLE legacy_mc_meetings ADD COLUMN input_erased_at timestamptz;
-ALTER TABLE legacy_mc_meetings ADD CONSTRAINT legacy_mc_meetings_erased_log_only
-  CHECK (input_erased_at IS NULL OR input_kind IN ('browser-call-log', 'slack-huddle-log'));
+
+-- The report is a transition of the meeting's erasure that keeps it at content_erased.
+ALTER TABLE meeting_erasure_transitions DROP CONSTRAINT meeting_erasure_transitions_event_check;
+ALTER TABLE meeting_erasure_transitions ADD CONSTRAINT meeting_erasure_transitions_event_check
+  CHECK (event IN (
+    'deleted', 'restored', 'content_erased', 'media_erased', 'no_media', 'old_call_log_erased'));
+ALTER TABLE meeting_erasure_transitions DROP CONSTRAINT meeting_erasure_transitions_event_state;
+ALTER TABLE meeting_erasure_transitions ADD CONSTRAINT meeting_erasure_transitions_event_state
+  CHECK ((event, to_state) IN (
+    ('deleted', 'hidden'), ('restored', 'shown'), ('content_erased', 'content_erased'),
+    ('media_erased', 'purged'), ('no_media', 'purged'),
+    ('old_call_log_erased', 'content_erased')));
