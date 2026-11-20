@@ -10,7 +10,7 @@ use crate::{Result, Store};
 #[derive(Debug, Clone, Copy)]
 pub struct EchoJudgementKey<'key> {
     pub meeting: MeetingId,
-    pub merged_transcript_sha256: &'key [u8; 32],
+    pub echo_lines_sha256: &'key [u8; 32],
     /// SHA-256 of the prompt and the code that builds the request and checks the reply.
     pub judge_sha256: &'key [u8; 32],
 }
@@ -37,10 +37,10 @@ impl Store {
     ) -> Result<Option<serde_json::Value>> {
         Ok(sqlx::query_scalar(
             "SELECT muted_spans FROM echo_judgements
-             WHERE meeting_id = $1 AND merged_transcript_sha256 = $2 AND judge_sha256 = $3",
+             WHERE meeting_id = $1 AND echo_lines_sha256 = $2 AND judge_sha256 = $3",
         )
         .bind(key.meeting.as_uuid())
-        .bind(key.merged_transcript_sha256.as_slice())
+        .bind(key.echo_lines_sha256.as_slice())
         .bind(key.judge_sha256.as_slice())
         .fetch_optional(&self.pool)
         .await?)
@@ -59,14 +59,14 @@ impl Store {
         // The no-op update makes `RETURNING` give the stored row on a conflict.
         Ok(sqlx::query_scalar(
             "INSERT INTO echo_judgements
-               (meeting_id, merged_transcript_sha256, judge_sha256, runner, model, muted_spans)
+               (meeting_id, echo_lines_sha256, judge_sha256, runner, model, muted_spans)
              VALUES ($1, $2, $3, $4, $5, $6)
-             ON CONFLICT (meeting_id, merged_transcript_sha256, judge_sha256)
+             ON CONFLICT (meeting_id, echo_lines_sha256, judge_sha256)
              DO UPDATE SET meeting_id = echo_judgements.meeting_id
              RETURNING muted_spans",
         )
         .bind(new.key.meeting.as_uuid())
-        .bind(new.key.merged_transcript_sha256.as_slice())
+        .bind(new.key.echo_lines_sha256.as_slice())
         .bind(new.key.judge_sha256.as_slice())
         .bind(new.runner)
         .bind(new.model)

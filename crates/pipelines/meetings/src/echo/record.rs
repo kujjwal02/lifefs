@@ -4,7 +4,7 @@
 //! validator passes it again. The row keeps which lines were muted and which model muted them,
 //! so a wrong mute can be found.
 
-use lifefs_core::{MeetingId, Transcript};
+use lifefs_core::MeetingId;
 use lifefs_store::{EchoJudgementKey, NewEchoJudgement, Store};
 use sha2::{Digest as _, Sha256};
 
@@ -14,22 +14,22 @@ use crate::fault::StepFault;
 /// What names one judgement: the meeting, the merge and the judge.
 pub(super) struct JudgementKey {
     meeting: MeetingId,
-    merged_transcript_sha256: [u8; 32],
+    echo_lines_sha256: [u8; 32],
     judge_sha256: [u8; 32],
 }
 
 impl JudgementKey {
-    /// The key of `merged`, the transcript before the echo pass.
+    /// The key of `lines`, the speech lines of the merged transcript as the judge reads them.
+    /// Hashing what the judge reads, not the transcript, keeps a line's origin in the key.
     ///
     /// # Errors
-    /// `NeedsCodeFix` when the transcript does not serialize.
-    pub(super) fn of(meeting: MeetingId, merged: &Transcript) -> Result<Self, StepFault> {
-        let merged_json = serde_json::to_value(merged).map_err(|error| {
-            StepFault::needs_code_fix(format!("merged transcript json: {error}"))
-        })?;
+    /// `NeedsCodeFix` when the lines do not serialize.
+    pub(super) fn of(meeting: MeetingId, lines: &[EchoLine]) -> Result<Self, StepFault> {
+        let lines_json = serde_json::to_vec(lines)
+            .map_err(|error| StepFault::needs_code_fix(format!("echo lines json: {error}")))?;
         Ok(Self {
             meeting,
-            merged_transcript_sha256: Sha256::digest(merged_json.to_string().as_bytes()).into(),
+            echo_lines_sha256: Sha256::digest(&lines_json).into(),
             judge_sha256: propose::judge_sha256(),
         })
     }
@@ -37,7 +37,7 @@ impl JudgementKey {
     fn store_key(&self) -> EchoJudgementKey<'_> {
         EchoJudgementKey {
             meeting: self.meeting,
-            merged_transcript_sha256: &self.merged_transcript_sha256,
+            echo_lines_sha256: &self.echo_lines_sha256,
             judge_sha256: &self.judge_sha256,
         }
     }

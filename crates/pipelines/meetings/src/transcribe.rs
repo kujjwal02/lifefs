@@ -1,13 +1,14 @@
 //! Transcribe: parse the input's observations into a `Transcript` and store it with its
 //! short-call verdict. The captions are merged with the call's speech-to-text lines, window by
-//! window; a call with no speech lines stores its captions as they are. Mic lines that repeat
-//! remote speech are then muted by the echo step.
+//! window; a call with no speech lines stores its captions as they are. Mic lines a stored echo
+//! judgement of the same merge muted are dropped; the echo pass job makes that judgement.
 
 use lifefs_core::{
-    CallAudioLine, ClosedSet as _, InputRevision, MeetingId, ObservationId, PipelineVersion,
-    SourceKind, Transcript,
+    ClosedSet as _, InputRevision, MeetingId, ObservationId, PipelineVersion, SourceKind,
+    Transcript,
 };
 use lifefs_settings::Settings;
+use lifefs_store::call_audio::rerun_transcript_of_meeting;
 use lifefs_store::{InputObservation, NewTranscript, Store, TranscriptVerdict};
 use sha2::{Digest as _, Sha256};
 
@@ -15,7 +16,7 @@ use crate::echo;
 use crate::fault::StepFault;
 use crate::short_call;
 use crate::speaker_labels;
-use crate::windows::{self, CaptionReport};
+use crate::windows::{self, CaptionReport, Merged};
 
 pub(crate) async fn run(
     store: &Store,
@@ -24,39 +25,19 @@ pub(crate) async fn run(
     revision: InputRevision,
     settings: &Settings,
 ) -> Result<TranscriptVerdict, StepFault> {
-    let observations = store
-        .input_observations(meeting, revision)
-        .await
-        .map_err(|error| StepFault::store(&error))?;
-    let source_kind = single_source_kind(&observations)?;
-    let bodies: Vec<&[u8]> = observations
-        .iter()
-        .map(|observation| observation.raw.as_slice())
-        .collect();
-    let Parsed {
-        captions,
-        report,
+    let RevisionMerge {
+        source_kind,
+        merged,
+        diarized,
+        audio_observations,
         unreadable_bodies,
-    } = parse(source_kind, &bodies)?;
-    let (audio_observations, speech_lines): (Vec<ObservationId>, Vec<CallAudioLine>) = store
-        .call_audio_input(meeting)
-        .await
-        .map_err(|error| StepFault::store(&error))?
-        .into_iter()
-        .unzip();
-    let diarized = speaker_labels::diarized(store, meeting).await?;
-    let merged = windows::merged_transcript(
-        &captions,
-        &report,
-        &speech_lines,
-        diarized.as_ref().map(speaker_labels::Diarized::turns),
-    );
-    log_merged(merged.counts);
-    // A call already too short for a note gets no model call; muting only shortens it further.
+    } = merge_of(store, meeting, revision).await?;
+    // A call already too short for a note gets no echo judgement; muting only shortens it.
     let transcript = match short_call::judge(&merged.transcript) {
-        TranscriptVerdict::Kept => echo::reconciled(store, meeting, merged, settings).await?,
+        TranscriptVerdict::Kept => echo::applied(store, meeting, merged, settings).await?,
         TranscriptVerdict::TooShort => merged.transcript,
     };
+    speaker_labels::sync_speakers(store, diarized.as_ref()).await?;
     let transcript = speaker_labels::labelled(store, diarized.as_ref(), transcript).await?;
     let new = new_transcript(
         meeting,
@@ -77,6 +58,82 @@ pub(crate) async fn run(
         .map_err(|error| StepFault::store(&error))?;
     log_transcribed(source_kind, &new);
     Ok(new.verdict)
+}
+
+/// The echo pass job's body: judges the merge of `revision`, and queues a new revision when the
+/// judgement mutes lines, so its transcribe step applies them.
+///
+/// # Errors
+/// A store or parse fault, or the failed model call as its job failure kind.
+pub(crate) async fn echo_pass(
+    store: &Store,
+    meeting: MeetingId,
+    revision: InputRevision,
+    settings: &Settings,
+) -> Result<(), StepFault> {
+    let RevisionMerge { merged, .. } = merge_of(store, meeting, revision).await?;
+    match short_call::judge(&merged.transcript) {
+        TranscriptVerdict::TooShort => return Ok(()),
+        TranscriptVerdict::Kept => {}
+    }
+    let outcome = echo::judged(store, meeting, &merged, settings).await?;
+    if outcome.mutes_lines() {
+        rerun_transcript_of_meeting(store, meeting)
+            .await
+            .map_err(|error| StepFault::store(&error))?;
+    }
+    Ok(())
+}
+
+/// What the merge of one revision read and made.
+struct RevisionMerge {
+    source_kind: SourceKind,
+    merged: Merged,
+    diarized: Option<speaker_labels::Diarized>,
+    audio_observations: Vec<ObservationId>,
+    unreadable_bodies: usize,
+}
+
+/// Parses the revision's captions and merges them with the call's audio lines. A pure merge of
+/// stored observations, so the transcribe step and the echo pass get the same merge.
+async fn merge_of(
+    store: &Store,
+    meeting: MeetingId,
+    revision: InputRevision,
+) -> Result<RevisionMerge, StepFault> {
+    let observations = store
+        .input_observations(meeting, revision)
+        .await
+        .map_err(|error| StepFault::store(&error))?;
+    let source_kind = single_source_kind(&observations)?;
+    let bodies: Vec<&[u8]> = observations
+        .iter()
+        .map(|observation| observation.raw.as_slice())
+        .collect();
+    let Parsed {
+        captions,
+        report,
+        unreadable_bodies,
+    } = parse(source_kind, &bodies)?;
+    let audio_lines = store
+        .call_audio_input(meeting)
+        .await
+        .map_err(|error| StepFault::store(&error))?;
+    let diarized = speaker_labels::diarized(store, meeting).await?;
+    let merged = windows::merged_transcript(
+        &captions,
+        &report,
+        &audio_lines,
+        diarized.as_ref().map(speaker_labels::Diarized::turns),
+    );
+    log_merged(merged.counts);
+    Ok(RevisionMerge {
+        source_kind,
+        merged,
+        diarized,
+        audio_observations: audio_lines.iter().map(|input| input.observation).collect(),
+        unreadable_bodies,
+    })
 }
 
 /// The row for `transcript`, with its short-call verdict and its hash.

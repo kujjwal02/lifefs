@@ -172,6 +172,34 @@ impl MeetingPipeline {
         Ok(StepOutcome::Done)
     }
 
+    /// Runs the echo pass job of `meeting` on `revision` (decision 90): judges the revision's
+    /// merge through the model and stores the judgement. A judgement that mutes lines queues a
+    /// new revision, whose transcribe step drops them. A superseded revision is not judged: the
+    /// newer revision's job judges its own merge.
+    ///
+    /// # Errors
+    /// [`StepFault`] with the failure kind the job records.
+    pub async fn run_echo_pass(
+        &self,
+        meeting: MeetingId,
+        revision: InputRevision,
+        settings: &Settings,
+    ) -> Result<StepOutcome, StepFault> {
+        let target = self
+            .store
+            .step_target(meeting)
+            .await
+            .map_err(|error| StepFault::store(&error))?;
+        match target {
+            StepTarget::Deleted => Ok(StepOutcome::Deleted),
+            StepTarget::Current(current) if current != revision => Ok(StepOutcome::Superseded),
+            StepTarget::Current(_) => {
+                transcribe::echo_pass(&self.store, meeting, revision, settings).await?;
+                Ok(StepOutcome::Done)
+            }
+        }
+    }
+
     async fn run_extract(
         &self,
         meeting: MeetingId,
