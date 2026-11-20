@@ -103,9 +103,10 @@ outbox with the session id and its parent pid, which is the browser that started
 of the capture removes the request, and so does a wait the worker ends because the call no longer
 records or the tab closed. A closed port keeps the request, since the worker still waits; a request
 whose host died goes at the next click request a day or more later. A repeat request keeps its
-presses and takes the new browser pid. In the desktop app, `lifefs-desktop-macos` reads the requests
-once a second and posts the extension's `record-tab-video` shortcut to that pid with
-`CGEventPostToPid`: at most 3 presses per request, and 1 per 3 s. Chrome runs the command on the
+presses and takes the new browser pid. In the desktop app, the click presser (`click_press`) reads
+the requests once a second and posts the extension's `record-tab-video` shortcut to that pid with
+`CGEventPostToPid`, through `lifefs-desktop-macos::key_press`, which holds the unsafe key event,
+grant and pid calls: at most 3 presses per request, and 1 per 3 s. Chrome runs the command on the
 active tab of its last focused window; a press that lands on another tab arms nothing, and the
 extension never takes the command as a stop.
 

@@ -50,8 +50,8 @@ views {
     description 'Decision 91: the desktop presses the extension shortcut when Chrome needs an invocation before it grants the tab stream.'
     lifefs.extension.worker -> lifefs.native-host.host-serve 'video_state needs_click'
     lifefs.native-host.host-serve -> lifefs.outbox.click-requests 'request_click with the browser pid'
-    lifefs.desktop-macos -> lifefs.outbox.click-requests 'reads requests each second'
-    lifefs.desktop-macos -> lifefs.extension.worker 'posts the record-tab-video shortcut to the browser; Chrome runs the command in the worker'
+    lifefs.desktop.click-presser -> lifefs.outbox.click-requests 'reads requests each second'
+    lifefs.desktop.click-presser -> lifefs.extension.worker 'posts the record-tab-video shortcut to the browser; Chrome runs the command in the worker'
     lifefs.extension.worker -> lifefs.native-host.host-serve 'video_state capturing, stopped or failed'
     lifefs.native-host.host-serve -> lifefs.outbox.click-requests 'settle_click'
   }

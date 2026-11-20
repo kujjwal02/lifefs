@@ -48,7 +48,8 @@ views {
   dynamic view captions-notice {
     title 'Captions notice'
     description 'Decision 92: the caption source step asks the page to show a notice when lifefs cannot turn captions on.'
-    lifefs.extension.page-hook -> lifefs.extension.content 'no caption frame after every press and reopen'
+    lifefs.extension.page-hook -> lifefs.extension.content 'no caption after every press and reopen'
+    lifefs.extension.content -> lifefs.extension.content 'tick: 2 min with no caption from either reader'
     lifefs.extension.content -> lifefs.extension.content 'decide: notice action show'
     owner -> lifefs.extension.content 'turns captions on or hides the captions notice'
     lifefs.extension.content -> lifefs.extension.content 'decide: notice action remove'

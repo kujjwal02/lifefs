@@ -3,15 +3,13 @@ model {
     desktop-macos = module 'desktop-macos' {
       #crate
       technology 'Rust, objc2'
-      description 'The desktop app calls into AppKit, UserNotifications and Quartz key events through here: the notification click delegate, alert submission, app activation, the ⌥ key state, and the menu bar shade watch, which observes effectiveAppearance on the status item button with key-value observing and reports Light or Dark on the main thread. Its click presser reads the outbox click requests and posts the extension shortcut to the browser pid with CGEventPostToPid (decision 91). It is the only crate the app links that allows unsafe code, so the app crate stays free of it. Empty on other OSes.'
+      description 'The desktop app calls into AppKit, UserNotifications and Quartz key events through here: the notification click delegate, alert submission, app activation, the ⌥ key state, and the menu bar shade watch, which observes effectiveAppearance on the status item button with key-value observing and reports Light or Dark on the main thread. Its key_press module posts a key event to a pid with CGEventPostToPid, reads the Accessibility grant and the bundle id of a pid, for the desktop click presser (decision 91). It is the only crate the app links that allows unsafe code, so the app crate stays free of it. Empty on other OSes.'
       summary 'macOS calls for the desktop app'
       metadata { cargo 'lifefs-desktop-macos' }
     }
   }
 
   lifefs.check -> lifefs.desktop-macos 'clippy, cargo deny' { #runtime }
-  lifefs.desktop-macos -> lifefs.outbox 'click requests'
-  lifefs.desktop-macos -> lifefs.outbox.click-requests 'reads requests, counts presses' { #runtime }
 }
 
 views {
