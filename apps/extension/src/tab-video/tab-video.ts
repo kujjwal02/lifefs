@@ -7,15 +7,9 @@
 //
 // chrome.storage.session key `video_capture` holds the lifecycle (capture-rules.ts `TabCapture`).
 import { MEET_ORIGIN, MEET_TABS } from "../shared/names";
-import { readBook } from "../worker/worker-storage";
+import { BOOK_KEY, readBook } from "../worker/worker-storage";
 import { createAppForwarder, type TabVideoHost } from "./app-forward";
-import {
-  type CaptureDriver,
-  createCaptureDriver,
-  dispatch,
-  readCapture,
-  reconcileNow,
-} from "./capture-driver";
+import { type CaptureDriver, createCaptureDriver, dispatch, reconcileNow } from "./capture-driver";
 import {
   OFFSCREEN_PATH,
   type OffscreenFragment,
@@ -24,8 +18,6 @@ import {
 } from "./offscreen-messages";
 import { capturingSignature } from "./wanted-tab";
 
-// worker-storage.ts keeps the session book under this chrome.storage.local key.
-const SESSION_BOOK_KEY = "sessions";
 const MENU_ID = "lifefs-meet-record-tab";
 
 export interface TabVideo {
@@ -37,23 +29,10 @@ export interface TabVideo {
   readonly onAppWelcomed: () => void;
 }
 
+// At once, off the capture chain: the state that ends this capture runs on the chain, so the
+// fragment reaches the host ahead of it.
 function onFragment(driver: CaptureDriver, fragment: OffscreenFragment): void {
-  const meetingCode = driver.meetingCodes.get(fragment.session_id);
-  if (meetingCode !== undefined) {
-    driver.forwardToApp({ type: "video_fragment", ...fragment, meeting_code: meetingCode });
-    return;
-  }
-  // A restarted worker lost the map; the stored capture names the code.
-  driver.serially(async () => {
-    const stored = await readCapture();
-    if (stored.kind !== "recording" || stored.target.sessionId !== fragment.session_id) return;
-    driver.meetingCodes.set(fragment.session_id, stored.target.meetingCode);
-    driver.forwardToApp({
-      type: "video_fragment",
-      ...fragment,
-      meeting_code: stored.target.meetingCode,
-    });
-  });
+  driver.forwardToApp({ type: "video_fragment", ...fragment });
 }
 
 function onCaptureState(
@@ -148,7 +127,7 @@ function watchSessionBook(driver: CaptureDriver): void {
   // a change of this needs the offscreen document asked.
   let lastSignature = "unread";
   chrome.storage.onChanged.addListener((changes, area) => {
-    if (area !== "local" || !(SESSION_BOOK_KEY in changes)) return;
+    if (area !== "local" || !(BOOK_KEY in changes)) return;
     driver.serially(async () => {
       const signature = capturingSignature(await readBook());
       if (signature === lastSignature) return;

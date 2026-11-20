@@ -40,6 +40,8 @@ export interface EncodedSample {
 
 export interface Capture {
   readonly sessionId: string;
+  /** The call key of the call folder the host writes into. */
+  readonly meetingCode: string;
   readonly captureId: string;
   readonly stream: MediaStream;
   readonly videoTrack: MediaStreamTrack;

@@ -71,6 +71,15 @@ impl DecodedEvent {
 }
 
 impl DecodedEvent {
+    /// When the call started, for a `call_started` event. Tab video takes only a call folder the
+    /// supervisor made from then on.
+    pub fn call_started_at(&self) -> Option<Timestamp> {
+        match &self.reading {
+            EventReading::Read(event @ CallEvent::CallStarted { .. }) => event.at(),
+            EventReading::Read(_) | EventReading::Unreadable => None,
+        }
+    }
+
     /// When the tab captured the event, if the parser read a time from it.
     pub fn captured_at(&self) -> Option<Timestamp> {
         match &self.reading {

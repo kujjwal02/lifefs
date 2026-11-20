@@ -1,0 +1,91 @@
+//! Which call folder a session's tab video goes into: the newest one the supervisor made for the
+//! meeting code, `<call key>-<UTC start as YYYYMMDDTHHMMSSZ>`, unless it predates the call.
+
+use std::path::{Path, PathBuf};
+
+use jiff::Timestamp;
+use lifefs_core::CallKey;
+use video_capture::{AudioPairing, TabVideoWriter};
+
+use super::TabVideoError;
+
+/// The length of the `YYYYMMDDTHHMMSSZ` stamp that ends a call folder's name.
+const START_STAMP_CHARS: usize = 16;
+
+/// The helper numbers a call folder's audio segments from 1.
+const FIRST_AUDIO_SEGMENT: u32 = 1;
+
+/// How much earlier than the call's start a call folder may start and still be the call's: the
+/// supervisor starts after the tab's `call_started`, so only clock steps put it earlier. A Meet
+/// code comes back with every meeting of a series, so an older folder is an earlier call's.
+const FOLDER_START_TOLERANCE: jiff::SignedDuration = jiff::SignedDuration::from_mins(1);
+
+/// The call folder a session's video goes into.
+pub(super) struct FolderWanted<'a> {
+    pub(super) calls_dir: &'a Path,
+    pub(super) meeting_code: &'a str,
+    pub(super) call_started_at: Option<Timestamp>,
+}
+
+pub(super) fn open_writer(
+    wanted: &FolderWanted,
+) -> Result<(Box<TabVideoWriter>, AudioPairing), TabVideoError> {
+    // The code becomes a path part, so it passes the same check as the supervisor's call key.
+    let call_key = CallKey::parse(wanted.meeting_code).map_err(|_| TabVideoError::MeetingCode)?;
+    let (folder, started_at) = newest_call_folder(wanted.calls_dir, call_key.as_str())?;
+    // An earlier meeting of the same series left this folder; this call's is not made yet.
+    if wanted
+        .call_started_at
+        .is_some_and(|call_start| started_at < call_start - FOLDER_START_TOLERANCE)
+    {
+        return Err(TabVideoError::NoCallFolder);
+    }
+    let audio = AudioPairing {
+        segment: FIRST_AUDIO_SEGMENT,
+        sleep_count: 0,
+        awake_since: started_at,
+    };
+    Ok((
+        Box::new(TabVideoWriter::new(&folder, call_key.as_str())),
+        audio,
+    ))
+}
+
+/// The newest folder named `<call_key>-<start stamp>`, with the start the stamp names.
+fn newest_call_folder(
+    calls_dir: &Path,
+    call_key: &str,
+) -> Result<(PathBuf, Timestamp), TabVideoError> {
+    let prefix = format!("{call_key}-");
+    let mut newest: Option<(String, Timestamp)> = None;
+    for entry in std::fs::read_dir(calls_dir).map_err(TabVideoError::ListCalls)? {
+        let name = entry.map_err(TabVideoError::ListCalls)?.file_name();
+        let Some(name) = name.to_str() else { continue };
+        let Some(started_at) = name.strip_prefix(&prefix).and_then(start_of_stamp) else {
+            continue;
+        };
+        if newest.as_ref().is_none_or(|(_, at)| started_at > *at) {
+            newest = Some((name.to_owned(), started_at));
+        }
+    }
+    newest
+        .map(|(name, started_at)| (calls_dir.join(name), started_at))
+        .ok_or(TabVideoError::NoCallFolder)
+}
+
+/// Reads `YYYYMMDDTHHMMSSZ`. Any other text is not a call folder's stamp.
+fn start_of_stamp(stamp: &str) -> Option<Timestamp> {
+    if stamp.len() != START_STAMP_CHARS || !stamp.is_ascii() {
+        return None;
+    }
+    let iso = format!(
+        "{}-{}-{}T{}:{}:{}Z",
+        stamp.get(0..4)?,
+        stamp.get(4..6)?,
+        stamp.get(6..8)?,
+        stamp.get(9..11)?,
+        stamp.get(11..13)?,
+        stamp.get(13..15)?,
+    );
+    iso.parse().ok()
+}

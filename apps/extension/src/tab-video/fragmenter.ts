@@ -119,6 +119,7 @@ export function closeFragment(current: Capture, end: FragmentEnd): void {
     type: "video_fragment",
     fragment: {
       session_id: current.sessionId,
+      meeting_code: current.meetingCode,
       capture_id: current.captureId,
       part: part.number,
       codec: current.encoder.value.codec,

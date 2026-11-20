@@ -9,12 +9,11 @@ import {
   type Slot,
   tellState,
 } from "./capture-state";
-import { errorText, FRAME_RATE, pickEncoder } from "./encoder-pick";
+import { errorText, pickEncoder } from "./encoder-pick";
 import { closeFragment, takeChunk } from "./fragmenter";
 import type { StatusReply, StopReason } from "./offscreen-messages";
+import { openCapture, type StartOrder } from "./tab-stream";
 
-const FRAME_WIDTH_PX = 1280;
-const FRAME_HEIGHT_PX = 720;
 const KEYFRAME_INTERVAL_US = 2_000_000;
 const MAX_ENCODE_QUEUE = 15;
 const CLOCK_STEP_LIMIT_MS = 1000;
@@ -32,52 +31,18 @@ export function status(): StatusReply {
     : { kind: "idle" };
 }
 
-function openTabStream(streamId: string): Promise<MediaStream> {
-  const source: ChromeTabCaptureConstraints = {
-    chromeMediaSource: "tab",
-    chromeMediaSourceId: streamId,
-  };
-  const constraints: MediaStreamConstraints = {
-    audio: { mandatory: source },
-    video: {
-      mandatory: {
-        ...source,
-        // Equal bounds make Chrome letterbox into one size, so a window resize keeps the part.
-        minWidth: FRAME_WIDTH_PX,
-        maxWidth: FRAME_WIDTH_PX,
-        minHeight: FRAME_HEIGHT_PX,
-        maxHeight: FRAME_HEIGHT_PX,
-        maxFrameRate: FRAME_RATE,
-      },
-    },
-  };
-  return navigator.mediaDevices.getUserMedia(constraints);
-}
-
-async function playBack(stream: MediaStream): Promise<Slot<AudioContext>> {
-  if (stream.getAudioTracks().length === 0) return EMPTY;
-  const context = new AudioContext({ latencyHint: "interactive" });
-  context.createMediaStreamSource(stream).connect(context.destination);
-  await context.resume();
-  return held(context);
-}
-
-export async function start(streamId: string, sessionId: string, captureId: string): Promise<void> {
+export async function start(order: StartOrder): Promise<void> {
   if (running.kind === "held") {
     throw new Error(`capture ${running.value.captureId} is still running`);
   }
-  const stream = await openTabStream(streamId);
-  const [videoTrack] = stream.getVideoTracks();
-  if (videoTrack === undefined) {
-    for (const track of stream.getTracks()) track.stop();
-    throw new Error("the tab stream has no video track");
-  }
+  const { stream, videoTrack, playback } = await openCapture(order);
   const current: Capture = {
-    sessionId,
-    captureId,
+    sessionId: order.sessionId,
+    meetingCode: order.meetingCode,
+    captureId: order.captureId,
     stream,
     videoTrack,
-    playback: await playBack(stream),
+    playback,
     phase: "running",
     reader: EMPTY,
     readingDone: Promise.resolve(),

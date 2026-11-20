@@ -343,9 +343,13 @@ fn take_event(
         }
     };
     port.hold(&session_id);
+    let call_started_at = decoded.call_started_at();
     let reason = match admit(outbox, &session_id, decoded)? {
         Admission::Store(upload) => {
             outbox.enqueue(upload)?;
+            if let Some(at) = call_started_at {
+                port.tab_videos.note_call_started(&session_id, at);
+            }
             return Ok(HostMessage::Ack { session_id, seq });
         }
         Admission::Refused(Refusal::Stopped) => RejectionReason::Stopped,
