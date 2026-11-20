@@ -13,6 +13,7 @@ use crate::frames::{FrameFlow, read_frame, write_frame};
 use crate::gate::{Admission, Refusal, admit};
 use crate::message::{CallStatusState, ExtensionMessage, HostMessage, PROTOCOL_VERSION};
 use crate::settings::read_appearance;
+use crate::switch_notice::SwitchNotice;
 use crate::video::TabVideos;
 
 /// How often the host looks for stop requests and pause changes the desktop wrote. A timer sets
@@ -57,32 +58,6 @@ struct Port {
     last_relay: Option<Instant>,
     /// The Meet tab videos this port writes into call folders.
     tab_videos: TabVideos,
-}
-
-/// Where the host is in telling one session the Meet switch, `Paused` or `Recording`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum SwitchNotice {
-    /// Sent; the worker has not confirmed it stored the state.
-    Sent(CallStatusState),
-    /// The worker answered `call_status_applied` with this state.
-    Confirmed(CallStatusState),
-}
-
-impl SwitchNotice {
-    /// The notice after the worker confirmed `state`. A confirmation of an older state than the
-    /// one in flight changes nothing.
-    fn confirm(self, state: CallStatusState) -> Self {
-        match self {
-            Self::Sent(sent) if sent == state => Self::Confirmed(state),
-            Self::Sent(_) | Self::Confirmed(_) => self,
-        }
-    }
-
-    const fn state(self) -> CallStatusState {
-        match self {
-            Self::Sent(state) | Self::Confirmed(state) => state,
-        }
-    }
 }
 
 impl Port {
