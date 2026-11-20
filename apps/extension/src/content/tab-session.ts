@@ -6,6 +6,7 @@
 // tab's sessionStorage keeps across a reload.
 import { z } from "zod";
 import { type CallEvent, callEnded, callStarted, type CallEndReason } from "../shared/call-events";
+import { meetingCodeOfPath } from "../shared/meeting-code";
 import { RESUME_WINDOW_MS, TAB_SESSION_KEY } from "../shared/names";
 import type { WorkerPort } from "./worker-port";
 
@@ -25,15 +26,6 @@ const storedSessionSchema = z.object({
   chat_ids: z.array(z.string()).default([]),
 });
 export type StoredSession = z.infer<typeof storedSessionSchema>;
-
-// Meet serves calls at /<code> and at /meet/<code>.
-const MEETING_CODE_PATTERN = /^(?:\/meet)?\/([a-z]{3}-[a-z]{4}-[a-z]{3})(?:\/|$)/;
-
-export function meetingCode(): string {
-  const match = MEETING_CODE_PATTERN.exec(location.pathname);
-  if (match?.[1]) return match[1];
-  return location.pathname.replace(/^\/+|\/+$/g, "") || "unknown";
-}
 
 export function meetingTitle(code: string): string {
   const fromAttribute = document
@@ -90,7 +82,7 @@ export class TabSession {
 
   /** Resumes the stored session of this meeting, or starts a new one with a call_started. */
   static begin(port: WorkerPort, nowMs: number): TabSession {
-    const code = meetingCode();
+    const code = meetingCodeOfPath(location.pathname);
     const stored = readStored();
     if (stored?.meeting_code === code && nowMs - stored.last_seen_ms < RESUME_WINDOW_MS) {
       // The kept outbox goes out again with its numbers, so the next event follows the highest.

@@ -15,7 +15,8 @@ import {
 import { closeOffscreen, offscreenStatus, startOffscreen, stopOffscreen } from "./offscreen-link";
 import { wantedTab } from "./wanted-tab";
 
-const VIDEO_CAPTURE_KEY = "video_capture";
+/** The chrome.storage.session key of the capture state. The toolbar follows its changes. */
+export const VIDEO_CAPTURE_KEY = "video_capture";
 
 /** What every capture step shares. */
 export interface CaptureDriver {
@@ -38,6 +39,12 @@ export function createCaptureDriver(forwardToApp: (message: VideoMessage) => voi
 
 async function readCapture(): Promise<TabCapture> {
   return (await readSessionValue(VIDEO_CAPTURE_KEY, tabCaptureSchema)) ?? IDLE;
+}
+
+/** The tab whose video waits for the user to click the extension, if one does. */
+export async function needsClickTabId(): Promise<number | undefined> {
+  const capture = await readCapture();
+  return capture.kind === "needs_click" ? capture.target.tabId : undefined;
 }
 
 async function start(target: CaptureTarget): Promise<CaptureEvent> {

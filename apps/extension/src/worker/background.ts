@@ -4,6 +4,7 @@
 // Chrome registers listeners only from the worker's first run, so they all register at load.
 import { MEET_ORIGIN, MEET_TABS, POPUP_PORT_NAME, TAB_PORT_NAME } from "../shared/names";
 import { tabToWorkerSchema } from "../shared/tab-messages";
+import { VIDEO_CAPTURE_KEY } from "../tab-video/capture-driver";
 import { createTabVideo } from "../tab-video/tab-video";
 import { DEBUG_MODE_KEY, popupToWorkerSchema } from "../shared/worker-state";
 import { closeIfIdle, onAppMessage } from "./app-messages";
@@ -142,8 +143,10 @@ chrome.tabs.onUpdated.addListener((_tabId, change, tab) => {
 });
 
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area !== "session" || !(DEBUG_MODE_KEY in changes)) return;
-  for (const port of tabs.ports()) void tellDebugMode(port);
+  if (area !== "session") return;
+  if (DEBUG_MODE_KEY in changes) for (const port of tabs.ports()) void tellDebugMode(port);
+  // A tab video that waits for a click shows on the toolbar until the click comes.
+  if (VIDEO_CAPTURE_KEY in changes) serially(refreshLooks);
 });
 
 chrome.alarms.onAlarm.addListener((alarm) => {
