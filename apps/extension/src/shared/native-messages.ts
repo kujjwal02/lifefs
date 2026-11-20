@@ -3,9 +3,17 @@
 import { z } from "zod";
 import type { Appearance } from "../gen/Appearance";
 import type { HostMessage } from "../gen/HostMessage";
+import type { RejectionReason } from "../gen/RejectionReason";
 
 export type { Appearance };
 export const appearanceSchema = z.enum(["system", "light", "dark"]) satisfies z.ZodType<Appearance>;
+
+export type { RejectionReason };
+const rejectionReasonSchema = z.enum([
+  "paused",
+  "stopped",
+  "invalid",
+]) satisfies z.ZodType<RejectionReason>;
 
 export const appSettingsSchema = z.object({ hide_captions: z.boolean() });
 
@@ -20,12 +28,12 @@ export const appMessageSchema = z.discriminatedUnion("type", [
   }),
   // seq counts one session's events, so the pair (session_id, seq) names the event.
   z.object({ type: z.literal("ack"), session_id: z.string(), seq: z.number() }),
-  // The event can never be stored, so the worker drops it instead of resending it.
+  // The host did not store the event, so the worker drops it instead of resending it.
   z.object({
     type: z.literal("rejected"),
     session_id: z.string(),
     seq: z.number(),
-    reason: z.string(),
+    reason: rejectionReasonSchema,
   }),
   // The host refused this extension's protocol version and ends the port.
   z.object({
@@ -50,14 +58,6 @@ export const appMessageSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("stop_session"), session_id: z.string(), request_id: z.number() }),
 ]);
 export type AppMessage = z.infer<typeof appMessageSchema>;
-
-/** Why the host refused an event: Meet is paused, or the event can never be stored. */
-export type RejectionCause = "paused" | "invalid";
-
-// The host words a pause refusal "paused" and every other refusal with its decode error.
-export function rejectionCause(reason: string): RejectionCause {
-  return reason === "paused" ? "paused" : "invalid";
-}
 
 // Compile-time check: every message the Rust host can send passes the schema above.
 export const hostMessageParses = (message: HostMessage): AppMessage => message;
