@@ -48,6 +48,7 @@ impl RunCommand for NoteExport {
             detail.summary.title.as_deref(),
             detail.summary.started_at,
             self.meeting,
+            note.revision,
         );
         let exported = write_export(&folder, &file_name, &note.markdown)?;
         let file_path = exported.path.to_string_lossy().into_owned();

@@ -32,7 +32,7 @@ const SYSTEM_PROMPT: &str = "You name meetings. The user message is a JSON objec
 pub enum TitleUse {
     /// A model wrote the title and the store took it.
     Generated,
-    /// The meeting has a title already. The store changed nothing.
+    /// The meeting has a title already. No model call ran, or the store kept the title.
     KeptExisting,
     /// Settings name no model (`llm.provider` absent).
     Off,
@@ -63,6 +63,16 @@ pub async fn generate_title(
     revision: InputRevision,
     settings: &Settings,
 ) -> Result<TitleUse, StepFault> {
+    // A titled meeting needs no model call. The store checks again when it writes, so a title
+    // set during the call still wins.
+    let record = store
+        .meeting(meeting)
+        .await
+        .map_err(|error| StepFault::store(&error))?;
+    if record.title.is_some() {
+        log_title(TitleUse::KeptExisting);
+        return Ok(TitleUse::KeptExisting);
+    }
     let kept = transcribe::kept(store, meeting, revision).await?;
     let excerpt = transcript_excerpt(&kept.transcript);
     if excerpt.is_empty() {

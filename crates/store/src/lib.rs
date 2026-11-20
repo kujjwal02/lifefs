@@ -58,14 +58,15 @@ pub use extractions::{ExtractionBody, ExtractionRecord, NewExtraction};
 pub use jobs::{ControlEvent, JobChange, JobFilter, JobLease, JobSummary, JobTransition};
 pub use journey::{JobJourney, Journey, JourneySubject, MeetingRecord, SourceObservations};
 pub use library::{
-    MeetingDeletion, MeetingDetail, MeetingListPage, MeetingListQuery, MeetingMedia,
-    MeetingSummary, MeetingTitleSource,
+    ContentErasure, DueMeetingPurge, MeetingDeletion, MeetingDetail, MeetingListPage,
+    MeetingListQuery, MeetingMedia, MeetingPurgeStep, MeetingRestoreOutcome, MeetingSummary,
+    MeetingTitleSource,
 };
 pub use meeting_pipeline::{
     Advance, CalendarMatchRecord, InputObservation, MeetingHold, NewNoteWrite, NewTranscript,
     NoMatchReason, NoteState, NoteStatus, NoteTitleSource, NoteWriteOutcome, Resubmit, RetryChange,
-    StoredNoteProjection, StoredTranscript, Submission, TranscriptVerdict, UnreadableProbe,
-    WhenDone,
+    StepTarget, StoredNoteProjection, StoredTranscript, Submission, TranscriptVerdict,
+    UnreadableProbe, WhenDone,
 };
 pub use meeting_titles::GeneratedTitleOutcome;
 pub use meetings::NewMeeting;

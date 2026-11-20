@@ -225,9 +225,9 @@ fn projector_fault(error: &ProjectorError) -> StepFault {
         ProjectorError::NoteEdited { .. } | ProjectorError::NoteNameTaken { .. } => {
             FailureKind::NeedsUser
         }
-        ProjectorError::ReadNote { .. } | ProjectorError::WriteNote { .. } => {
-            FailureKind::Transient
-        }
+        ProjectorError::ReadNote { .. }
+        | ProjectorError::WriteNote { .. }
+        | ProjectorError::EraseNote { .. } => FailureKind::Transient,
         ProjectorError::Template(_)
         | ProjectorError::Frontmatter(_)
         | ProjectorError::TemplateMarkers(_) => FailureKind::NeedsCodeFix,

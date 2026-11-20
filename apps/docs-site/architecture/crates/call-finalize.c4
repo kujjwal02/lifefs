@@ -45,6 +45,7 @@ views {
       lifefs.server.people,
       lifefs.server.mcp-tools,
       lifefs.server.ask,
+      lifefs.server.meeting-purge,
       lifefs.speakers,
       lifefs.agents,
       lifefs.store

@@ -1,6 +1,6 @@
 //! At start and every 5 min (`SWEEP_INTERVAL`, mc `sweep.rs`): queue the next step of every
-//! meeting chain a crash broke, then pull Google Calendar for every signed-in account that is
-//! due. Retries of waiting jobs need no sweep: `lease_next` takes them when they fall due.
+//! meeting chain a crash broke, run the due steps of deleted meetings' purges, then pull Google
+//! Calendar for every signed-in account that is due. Retries of waiting jobs need no sweep: `lease_next` takes them when they fall due.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -17,6 +17,8 @@ use lifefs_source_sdk::{
 use lifefs_store::Store;
 use tokio::sync::watch;
 
+use crate::meeting_purge::{self, DeletedMeetingMedia};
+
 /// Chains repaired per link per sweep; a backlog larger than this finishes on later sweeps.
 const MAX_REPAIRS_PER_SWEEP: u32 = 100;
 /// Pulls of one account in one sweep while the source reports more pages.
@@ -25,6 +27,8 @@ const MAX_PULLS_PER_ACCOUNT: u32 = 10;
 pub struct PipelineSweep {
     pub pipeline: MeetingPipeline,
     pub store: Store,
+    /// Erases the media of a deleted meeting once its content is erased.
+    pub media: Arc<dyn DeletedMeetingMedia>,
     pub settings: Arc<SettingsService<Store>>,
     pub interval: Duration,
 }
@@ -50,6 +54,7 @@ impl PipelineSweep {
                 Ok(count) => log_repaired(count),
                 Err(_error) => log_failed("store_failed"),
             }
+            meeting_purge::purge_due(&self.store, self.media.as_ref()).await;
             self.pull_calendars().await;
         }
     }

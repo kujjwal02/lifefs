@@ -16,6 +16,7 @@ use super::closed_set_schema;
 use crate::api_error::{ApiError, ErrorCode};
 use crate::app::AppState;
 use crate::call_port::call_failure;
+use crate::reminder_port::ClaimAnswer;
 
 fn stage_schema() -> RefOr<Schema> {
     closed_set_schema::<ReminderStage>()
@@ -141,6 +142,7 @@ pub async fn due_reminders(
         (status = 200, description = "Whether the caller holds the stage", body = ClaimView),
         (status = 401, description = "No token, or an unknown one", body = ApiError),
         (status = 403, description = "The token's scopes do not open this route", body = ApiError),
+        (status = 409, description = "The reminder is not due", body = ApiError),
         (status = 422, description = "The key, stage or time is invalid", body = ApiError),
         (status = 503, description = "The database cannot be reached", body = ApiError),
     )
@@ -156,10 +158,20 @@ pub async fn claim_reminder(
         .claim_reminder(&key, request.stage, request.stage_closes_at)
         .await
         .map_err(call_failure)?;
-    Ok(Json(match claim {
-        ReminderClaim::Claimed { attempts } => ClaimView::Claimed { attempts },
-        ReminderClaim::AlreadyHeld => ClaimView::AlreadyHeld,
-    }))
+    match claim {
+        ClaimAnswer::Claim(ReminderClaim::Claimed { attempts }) => {
+            Ok(Json(ClaimView::Claimed { attempts }))
+        }
+        ClaimAnswer::Claim(ReminderClaim::AlreadyHeld) => Ok(Json(ClaimView::AlreadyHeld)),
+        ClaimAnswer::NotDue => Err(ApiError::new(
+            ErrorCode::Conflict,
+            "This reminder is not due.",
+        )),
+        ClaimAnswer::BandMismatch => Err(ApiError::new(
+            ErrorCode::InvalidParams,
+            "stage_closes_at does not match the reminder's band.",
+        )),
+    }
 }
 
 /// Report what the OS did with a claimed notification. A rejection is retried up to 3 times.

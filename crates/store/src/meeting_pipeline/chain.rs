@@ -98,6 +98,7 @@ pub(super) async fn submit(
         InputRevision::from_i64(highest + 1)
     };
     record_revision(connection, meeting, revision, &ids).await?;
+    crate::library::cover_new_input(connection, meeting, &ids).await?;
     if is_held(connection, meeting).await? {
         return Ok(Submission::Held(revision));
     }
@@ -176,6 +177,34 @@ pub(super) async fn cancel(connection: &mut PgConnection, job: JobId) -> Result<
     }
     let after = locked_job(connection, job).await?.progress()?;
     Ok(JobChange { job, before, after })
+}
+
+/// The owner's delete, inside the caller's transaction with the meeting row locked: every
+/// queued, leased or waiting job of the meeting takes `CancelRequested`, as a person's cancel
+/// does (decision 53). A worker on any of them loses its lease.
+pub(crate) async fn cancel_active_jobs(
+    connection: &mut PgConnection,
+    meeting: MeetingId,
+) -> Result<()> {
+    let now = clock::now(&mut *connection).await?;
+    let active: Vec<JobRow> = select_jobs!(
+        "WHERE meeting_id = $1 AND state IN ('queued', 'leased', 'waiting_retry')
+         ORDER BY id FOR UPDATE",
+        meeting.as_uuid(),
+    )
+    .fetch_all(&mut *connection)
+    .await?;
+    for job in &active {
+        apply(
+            &mut *connection,
+            job,
+            &JobEvent::CancelRequested,
+            now,
+            ErrorNote::Keep,
+        )
+        .await?;
+    }
+    Ok(())
 }
 
 /// A person's retry of a stopped job, under the meeting lock. The retry of any cancelled job

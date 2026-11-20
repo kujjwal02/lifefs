@@ -81,6 +81,7 @@ pub async fn export_note(
         detail.summary.title.as_deref(),
         detail.summary.started_at,
         meeting,
+        note.revision,
     );
     let markdown = note.markdown;
     // File writes and the folder sync block; keep them off the request workers.

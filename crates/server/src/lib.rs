@@ -19,6 +19,7 @@ pub mod job_port;
 pub mod lease_sweeper;
 pub mod mcp;
 pub mod media;
+pub mod meeting_purge;
 pub mod meeting_steps;
 pub mod pipeline_sweep;
 pub mod postgres_calls;

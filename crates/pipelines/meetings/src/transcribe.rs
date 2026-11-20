@@ -72,12 +72,20 @@ pub(crate) async fn run(
     Ok(verdict)
 }
 
-/// How many of a meeting's stored bodies this build's parser for `source_kind` skips as
-/// unreadable. A parse that fails as a whole reads none better than before, so it counts as the
-/// worst case. The deploy probe calls this, so one function owns which parser reads a source.
+/// How many of an input revision's bodies this build's parser skips as unreadable. The parser
+/// is chosen as the transcribe step chooses it, mixed-kinds check included. A parse that fails
+/// as a whole reads none better than before, so it counts as the worst case. The deploy probe
+/// calls this, so one function owns which parser reads a source.
 #[must_use]
-pub fn unreadable_count(source_kind: SourceKind, bodies: &[&[u8]]) -> u32 {
-    match parse(source_kind, bodies) {
+pub fn unreadable_count(observations: &[InputObservation]) -> u32 {
+    let Ok(source_kind) = single_source_kind(observations) else {
+        return u32::MAX;
+    };
+    let bodies: Vec<&[u8]> = observations
+        .iter()
+        .map(|observation| observation.raw.as_slice())
+        .collect();
+    match parse(source_kind, &bodies) {
         Ok((_, unreadable_bodies)) => u32::try_from(unreadable_bodies).unwrap_or(u32::MAX),
         Err(_) => u32::MAX,
     }

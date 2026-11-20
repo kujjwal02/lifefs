@@ -168,7 +168,10 @@ pub async fn edit_note(
     body: Result<Json<NoteEditRequest>, JsonRejection>,
 ) -> Result<Json<NoteView>, ApiError> {
     let meeting = meeting_id(path)?;
-    let Json(edit) = body.map_err(|rejection| invalid(rejection.body_text()))?;
+    // A fixed text: the rejection's own can quote the body, which is note text.
+    let Json(edit) = body.map_err(|_rejection| {
+        invalid("The body must be JSON with expected_revision, old_text and new_text only.")
+    })?;
     checked_edit(&edit)?;
     // Seeds revision 1 from the rendered file when the note has no stored revision.
     note_of(&app, meeting).await?.ok_or_else(no_note)?;

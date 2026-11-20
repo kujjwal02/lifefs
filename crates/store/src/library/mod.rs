@@ -1,5 +1,5 @@
-//! The meeting library: the list, one meeting and its deletion. Every read hides a deleted
-//! meeting. Transcript pages are in [`crate::transcript_pages`].
+//! The meeting library: the list, one meeting, its delete, the undo and the purge (decision
+//! 65). Every read hides a deleted meeting. Transcript pages are in [`crate::transcript_pages`].
 
 use std::collections::BTreeMap;
 
@@ -11,6 +11,15 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::{Error, Result, Store, clock};
+
+mod delete;
+mod erase;
+mod erasure;
+mod late;
+
+pub use delete::{MeetingDeletion, MeetingRestoreOutcome};
+pub use erase::{ContentErasure, DueMeetingPurge, MeetingPurgeStep};
+pub(crate) use late::cover_new_input;
 
 /// Who gave a meeting its title.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -93,14 +102,6 @@ pub struct MeetingDetail {
     pub media: MeetingMedia,
 }
 
-/// What a delete request did.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MeetingDeletion {
-    Deleted,
-    /// The call behind the meeting has not ended. Nothing changed.
-    RefusedLive,
-}
-
 /// The summary columns of every meeting the library shows. A deleted meeting is left out here, so
 /// no read can show one.
 macro_rules! summary_select {
@@ -111,10 +112,9 @@ macro_rules! summary_select {
                     (SELECT max(r.revision) FROM note_revisions r WHERE r.meeting_id = m.id)
                       AS note_revision,
                     (SELECT c.id FROM calls c WHERE c.id::text = m.stream_key) AS call_id,
-                    ARRAY(SELECT shown.attendee ->> 'name'
-                          FROM jsonb_array_elements(t.transcript -> 'attendees')
-                            WITH ORDINALITY AS shown (attendee, position)
-                          WHERE shown.attendee ->> 'name' IS NOT NULL
+                    ARRAY(SELECT shown.name
+                          FROM jsonb_array_elements_text(t.attendee_names)
+                            WITH ORDINALITY AS shown (name, position)
                           ORDER BY shown.position) AS shown_names,
                     ARRAY(SELECT invited.name
                           FROM meeting_calendar_matches matched
@@ -122,6 +122,7 @@ macro_rules! summary_select {
                             WITH ORDINALITY AS invited (name, position)
                           WHERE matched.meeting_id = m.id
                             AND matched.input_revision = m.input_revision
+                            AND invited.name IS NOT NULL
                           ORDER BY invited.position) AS invited_names
              FROM meetings m
              LEFT JOIN meeting_transcripts t
@@ -133,31 +134,37 @@ macro_rules! summary_select {
 }
 
 impl Store {
-    /// Lists meetings, newest first.
+    /// Lists meetings, newest first. The page and its count read one snapshot, so the count
+    /// matches the pages under a concurrent write.
     ///
     /// # Errors
     /// [`crate::Error::Database`].
     pub async fn list_meetings(&self, query: &MeetingListQuery) -> Result<MeetingListPage> {
+        let pattern = query.title_text.as_deref().map(contains_pattern);
+        let mut transaction = self.pool.begin().await?;
+        sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+            .execute(&mut *transaction)
+            .await?;
         let rows = sqlx::query(summary_select!(
-            "AND ($1::text IS NULL OR m.title ILIKE '%' || $1 || '%')
+            "AND ($1::text IS NULL OR m.title ILIKE $1 ESCAPE '\\')
              ORDER BY m.started_at DESC, m.id LIMIT $2 OFFSET $3"
         ))
-        .bind(query.title_text.as_deref())
+        .bind(pattern.as_deref())
         .bind(i64::from(query.limit))
         .bind(i64::from(query.offset))
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *transaction)
         .await?;
         let mut meetings = rows.iter().map(summary).collect::<Result<Vec<_>>>()?;
-        let mut connection = self.pool.acquire().await?;
-        add_media(&mut connection, &mut meetings).await?;
+        add_media(&mut transaction, &mut meetings).await?;
         let total_count: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM meetings m
              WHERE NOT EXISTS (SELECT 1 FROM meeting_deletions d WHERE d.meeting_id = m.id)
-               AND ($1::text IS NULL OR m.title ILIKE '%' || $1 || '%')",
+               AND ($1::text IS NULL OR m.title ILIKE $1 ESCAPE '\\')",
         )
-        .bind(query.title_text.as_deref())
-        .fetch_one(&mut *connection)
+        .bind(pattern.as_deref())
+        .fetch_one(&mut *transaction)
         .await?;
+        transaction.commit().await?;
         Ok(MeetingListPage {
             meetings,
             total_count: u64::try_from(total_count).unwrap_or(0),
@@ -216,51 +223,21 @@ impl Store {
         .await?;
         Ok(meeting.map(MeetingId::from_uuid))
     }
+}
 
-    /// Hides the meeting from the library and drops its search entry. `None` when the meeting is
-    /// unknown or already deleted.
-    ///
-    /// # Errors
-    /// [`crate::Error::Database`].
-    pub async fn delete_meeting(&self, meeting: MeetingId) -> Result<Option<MeetingDeletion>> {
-        let id = meeting.as_uuid();
-        let mut transaction = self.pool.begin().await?;
-        // The row lock makes two deletes of one meeting run one after the other.
-        let Some(row) = sqlx::query(
-            "SELECT m.stream_key FROM meetings m
-             WHERE m.id = $1
-               AND NOT EXISTS (SELECT 1 FROM meeting_deletions d WHERE d.meeting_id = m.id)
-             FOR UPDATE OF m",
-        )
-        .bind(id)
-        .fetch_optional(&mut *transaction)
-        .await?
-        else {
-            return Ok(None);
-        };
-        let stream_key: String = row.try_get("stream_key")?;
-        // A captured meeting's stream key is its call id (see `calls/end.rs`).
-        let is_live: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM calls c WHERE c.id::text = $1 AND c.state <> 'ended')",
-        )
-        .bind(&stream_key)
-        .fetch_one(&mut *transaction)
-        .await?;
-        if is_live {
-            return Ok(Some(MeetingDeletion::RefusedLive));
+/// An `ILIKE` pattern that matches titles holding `text`. A `%`, `_` or backslash in the text
+/// matches itself, not any text.
+fn contains_pattern(text: &str) -> String {
+    let mut pattern = String::with_capacity(text.len() + 2);
+    pattern.push('%');
+    for character in text.chars() {
+        if matches!(character, '%' | '_' | '\\') {
+            pattern.push('\\');
         }
-        sqlx::query("INSERT INTO meeting_deletions (meeting_id) VALUES ($1)")
-            .bind(id)
-            .execute(&mut *transaction)
-            .await?;
-        // Derived: a reindex rebuilds it, and a deleted meeting must not be a search hit.
-        sqlx::query("DELETE FROM search_documents WHERE meeting_id = $1")
-            .bind(id)
-            .execute(&mut *transaction)
-            .await?;
-        transaction.commit().await?;
-        Ok(Some(MeetingDeletion::Deleted))
+        pattern.push(character);
     }
+    pattern.push('%');
+    pattern
 }
 
 fn summary(row: &PgRow) -> Result<MeetingSummary> {

@@ -10,7 +10,8 @@ list of tools, each behind a token scope.
 
 | Part | Where | Crate |
 |---|---|---|
-| Meeting list, one meeting, transcript pages, deletion | server | `lifefs-store` (library) |
+| Meeting list, one meeting, transcript pages, delete and undo | server | `lifefs-store` (library) |
+| The purge of deleted meetings | server | `lifefs-server` (meeting purge), `lifefs-store` (library) |
 | Meeting titles | server | `lifefs-store` (meeting titles) |
 | Note revisions | server | `lifefs-store` (note revisions) |
 | Markdown export records | server | `lifefs-store` (projection files) |
@@ -21,8 +22,34 @@ list of tools, each behind a token scope.
 
 The store reads the library from the records the meeting pipeline wrote. `list_meetings` returns
 one page of meetings for a query. `meeting_detail` returns one meeting with its media state.
-`transcript_page` returns one page of transcript lines. `delete_meeting` deletes a meeting, and
-every later read hides it.
+`transcript_page` returns one page of transcript lines.
+
+## Delete, undo and purge
+
+Decision 65. `MeetingErasure` is one enum with a pure `step`: shown, hidden, content erased,
+purged. The store changes a meeting's delete state only through `step`, under a row lock, and
+appends each change to `meeting_erasure_transitions`.
+
+- `DELETE /meetings/{meeting_id}` hides the meeting at once. It cancels the meeting's queued,
+  leased and waiting jobs, and records which observations the meeting hides. Library reads,
+  search, the title index, note revisions, the pipeline steps, reprocess and the deploy probe
+  skip a deleted meeting from then on.
+- Lines can reach a meeting after its delete. A Meet or huddle line comes with a new input
+  revision, and the store hides it in the same transaction. A call audio line comes from the
+  desktop, and the next pipeline sweep hides it. After the content is erased, both are erased
+  the same way on arrival.
+- `POST /meetings/{meeting_id}/restore` undoes the delete until `purge_after`, 30 days after
+  the delete. Jobs the delete cancelled stay cancelled until a person retries one.
+- After `purge_after`, the pipeline sweep runs the purge. It deletes the note file and the
+  export files, then the store erases the transcript, extraction, calendar match, note
+  revisions, export records, search rows, the meeting and call titles, job error texts and an
+  mc-imported meeting's extraction and calendar match, in one transaction.
+- Observations follow the redaction pattern of decision 58. Each row keeps its id, times and
+  keys. A Meet or huddle line becomes `{"erased":true}`. A call audio line keeps its shape
+  without its words and voice vectors, because every call of one Meet code reads every line of
+  the code. `observation_erasures` records each rewritten line, with no content.
+- Last, the purge asks the media module to erase the call's media through the
+  `DeletedMeetingMedia` port, and marks the meeting purged once the media is gone.
 
 A note is a list of revisions. The store appends a revision and never changes one. A correction
 names the revision it read, so two editors cannot overwrite each other.
@@ -95,3 +122,10 @@ checks each tool's scope.
 - `GET /chats` lists the newest 200 chats, with no next page.
 - Chat steps stored before step meetings existed name no meeting, so a delete does not hide them.
   Those chats open for admin only.
+- The purge does not erase the meeting's speakers or the chats that cite it.
+- Until the purge, the recent calls list in the tray and `lifefs meetings` still show a deleted
+  meeting's call title and note path.
+- A call audio line that arrives after a delete shows in search until the next sweep, at most
+  5 minutes.
+- The purge does not delete the note file of an mc-imported meeting.
+- A step that started before the delete can still write its result. The purge erases it.

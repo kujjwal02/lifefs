@@ -25,7 +25,7 @@ use std::path::PathBuf;
 
 use lifefs_core::{InputRevision, JobKind, JobState, MeetingId, PipelineVersion};
 use lifefs_settings::Settings;
-use lifefs_store::{Advance, Store, TranscriptVerdict, WhenDone};
+use lifefs_store::{Advance, StepTarget, Store, TranscriptVerdict, WhenDone};
 
 pub use extract::ExtractionUse;
 pub use fault::StepFault;
@@ -72,6 +72,8 @@ pub enum StepOutcome {
     TooShort,
     /// The meeting has a newer input revision. Nothing ran.
     Superseded,
+    /// The owner deleted the meeting. Nothing ran.
+    Deleted,
 }
 
 impl StepOutcome {
@@ -82,6 +84,7 @@ impl StepOutcome {
             Self::Done => "done",
             Self::TooShort => "too_short",
             Self::Superseded => "superseded",
+            Self::Deleted => "deleted",
         }
     }
 }
@@ -116,13 +119,17 @@ impl MeetingPipeline {
         step_settings: &StepSettings,
         lease: &L,
     ) -> Result<StepOutcome, StepFault> {
-        let current = self
+        let target = self
             .store
-            .current_revision(meeting)
+            .step_target(meeting)
             .await
             .map_err(|error| StepFault::store(&error))?;
-        if current != revision {
-            return Ok(StepOutcome::Superseded);
+        match target {
+            StepTarget::Deleted => return Ok(StepOutcome::Deleted),
+            StepTarget::Current(current) if current != revision => {
+                return Ok(StepOutcome::Superseded);
+            }
+            StepTarget::Current(_) => {}
         }
         match kind {
             JobKind::Transcribe => {

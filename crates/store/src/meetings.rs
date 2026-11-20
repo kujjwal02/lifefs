@@ -77,14 +77,18 @@ async fn existing(
     Ok(MeetingId::from_uuid(id))
 }
 
-/// Indexes the meeting's title for search, or replaces its entry when the title changed.
+/// Indexes the meeting's title for search, or replaces its entry when the title changed. A
+/// deleted meeting gets no entry: a purge would have nothing to drop, and a title step or a
+/// rerun that finishes after the delete must not bring the title back.
 pub(crate) async fn index_title(
     connection: &mut PgConnection,
     id: Uuid,
     title: &str,
 ) -> Result<()> {
     sqlx::query!(
-        "INSERT INTO search_documents (field, meeting_id, body) VALUES ('title', $1, $2)
+        "INSERT INTO search_documents (field, meeting_id, body)
+         SELECT 'title', $1, $2
+         WHERE NOT EXISTS (SELECT 1 FROM meeting_deletions WHERE meeting_id = $1)
          ON CONFLICT (meeting_id) DO UPDATE SET body = EXCLUDED.body
          WHERE search_documents.body IS DISTINCT FROM EXCLUDED.body",
         id,

@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT transcript.meeting_id, transcript.input_revision, transcript.unreadable_bodies\n             FROM meeting_transcripts AS transcript\n             JOIN meetings ON meetings.id = transcript.meeting_id\n              AND meetings.input_revision = transcript.input_revision\n             WHERE transcript.unreadable_bodies > 0 AND transcript.pipeline_version <> $1\n               AND transcript.probed_pipeline_version IS DISTINCT FROM $1\n               AND NOT EXISTS (SELECT 1 FROM meeting_deletions AS gone\n                               WHERE gone.meeting_id = transcript.meeting_id)\n             ORDER BY transcript.meeting_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "meeting_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "meeting_transcripts",
+            "name": "meeting_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "input_revision",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "meeting_transcripts",
+            "name": "input_revision"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "unreadable_bodies",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "meeting_transcripts",
+            "name": "unreadable_bodies"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "9c769da75044c442ffa955ea07963674973405882fc7d433d516951aaa9db45d"
+}

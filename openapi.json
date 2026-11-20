@@ -2260,7 +2260,7 @@
       },
       "delete": {
         "tags": ["meetings"],
-        "summary": "Deletes a meeting from the library. Refused while its call is live. Media files and stored\nobservations stay.",
+        "summary": "Deletes a meeting from the library: it is hidden at once and its jobs stop. Refused while its\ncall is live. `POST /meetings/{meeting_id}/restore` undoes it for 30 days; then a purge\nerases its transcript, notes, note file, exports, observation content and media.",
         "operationId": "delete_meeting",
         "parameters": [
           {
@@ -2276,7 +2276,7 @@
         ],
         "responses": {
           "204": {
-            "description": "Deleted"
+            "description": "Deleted; the undo window is 30 days"
           },
           "401": {
             "description": "No token, or an unknown one",
@@ -2578,6 +2578,95 @@
           },
           "422": {
             "description": "The body is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/meetings/{meeting_id}/restore": {
+      "post": {
+        "tags": ["meetings"],
+        "summary": "Undoes a delete within its 30 days. Jobs the delete stopped stay cancelled until a retry.",
+        "operationId": "restore_meeting",
+        "parameters": [
+          {
+            "name": "meeting_id",
+            "in": "path",
+            "description": "The meeting's id.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The library shows the meeting again"
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token lacks the scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such deleted meeting",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The undo window is over; the content is erased",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A parameter is invalid",
             "content": {
               "application/json": {
                 "schema": {
@@ -3079,6 +3168,16 @@
           },
           "403": {
             "description": "The token's scopes do not open this route",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The reminder is not due",
             "content": {
               "application/json": {
                 "schema": {

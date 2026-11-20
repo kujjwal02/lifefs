@@ -1,7 +1,6 @@
 //! Titles a meeting gets after capture: a generated one for an untitled call, or the owner's.
 
 use lifefs_core::MeetingId;
-use uuid::Uuid;
 
 use crate::{Result, Store};
 
@@ -14,31 +13,6 @@ pub enum GeneratedTitleOutcome {
 }
 
 impl Store {
-    /// Meetings with no title and a kept transcript, newest first, at most `limit`.
-    ///
-    /// # Errors
-    /// [`crate::Error::Database`].
-    pub async fn untitled_meetings(&self, limit: u32) -> Result<Vec<MeetingId>> {
-        let ids: Vec<Uuid> = sqlx::query_scalar(
-            "SELECT meetings.id
-             FROM meetings
-             JOIN meeting_transcripts AS transcript
-               ON transcript.meeting_id = meetings.id
-              AND transcript.input_revision = meetings.input_revision
-              AND transcript.verdict = 'kept'
-             WHERE meetings.title IS NULL
-               AND NOT EXISTS (
-                 SELECT 1 FROM meeting_deletions WHERE meeting_deletions.meeting_id = meetings.id
-               )
-             ORDER BY meetings.started_at DESC, meetings.id DESC
-             LIMIT $1",
-        )
-        .bind(i64::from(limit))
-        .fetch_all(&self.pool)
-        .await?;
-        Ok(ids.into_iter().map(MeetingId::from_uuid).collect())
-    }
-
     /// Stores a generated title on a meeting that has none, and indexes it for search.
     ///
     /// # Errors
@@ -50,10 +24,12 @@ impl Store {
     ) -> Result<GeneratedTitleOutcome> {
         let id = meeting.as_uuid();
         let mut transaction = self.pool.begin().await?;
-        // `title IS NULL` keeps a captured or owner title that arrived while the model ran.
+        // `title IS NULL` keeps a captured or owner title that arrived while the model ran. A
+        // meeting deleted while the model ran keeps no title: its purge would erase it.
         let updated = sqlx::query(
             "UPDATE meetings SET title = $2, title_source = 'generated'
-             WHERE id = $1 AND title IS NULL",
+             WHERE id = $1 AND title IS NULL
+               AND NOT EXISTS (SELECT 1 FROM meeting_deletions WHERE meeting_id = $1)",
         )
         .bind(id)
         .bind(title)

@@ -212,6 +212,7 @@ fn spawn_sweepers(
             PipelineSweep {
                 pipeline: pipeline.clone(),
                 store: meetings,
+                media: store.clone(),
                 settings: settings.clone(),
                 interval: SWEEP_INTERVAL,
             }

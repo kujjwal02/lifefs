@@ -18,8 +18,8 @@ const MAX_CALL_MS: u64 = 6 * 3_600_000;
 /// The lines by seq.
 ///
 /// # Errors
-/// [`EchoFailure::TooLarge`] past the size caps; [`EchoFailure::InvalidProposal`] for a line
-/// with an empty span, a span past 6 hours or a repeated seq.
+/// [`EchoFailure::TooLarge`] past the size caps; [`EchoFailure::InvalidProposal`] for an empty
+/// span or repeated seq.
 pub(super) fn index(lines: &[EchoLine]) -> Result<BTreeMap<u32, &EchoLine>, EchoFailure> {
     if lines.len() > MAX_LINES {
         return Err(EchoFailure::TooLarge);
@@ -31,10 +31,10 @@ pub(super) fn index(lines: &[EchoLine]) -> Result<BTreeMap<u32, &EchoLine>, Echo
         if text_bytes > MAX_TEXT_BYTES || line.text.len() > MAX_LINE_BYTES {
             return Err(EchoFailure::TooLarge);
         }
-        if line.start_ms >= line.end_ms
-            || line.end_ms > MAX_CALL_MS
-            || by_seq.insert(line.seq, line).is_some()
-        {
+        if line.end_ms > MAX_CALL_MS {
+            return Err(EchoFailure::TooLarge);
+        }
+        if line.start_ms >= line.end_ms || by_seq.insert(line.seq, line).is_some() {
             return Err(EchoFailure::InvalidProposal);
         }
     }
@@ -49,6 +49,22 @@ pub(super) fn index(lines: &[EchoLine]) -> Result<BTreeMap<u32, &EchoLine>, Echo
 pub(super) fn validate(
     decisions: &[DuplicateMicSpan],
     lines: &[EchoLine],
+) -> Result<(), EchoFailure> {
+    validate_for_targets(decisions, lines, None)
+}
+
+pub(super) fn validate_chunk(
+    decisions: &[DuplicateMicSpan],
+    lines: &[EchoLine],
+    target_seqs: &[u32],
+) -> Result<(), EchoFailure> {
+    validate_for_targets(decisions, lines, Some(target_seqs))
+}
+
+fn validate_for_targets(
+    decisions: &[DuplicateMicSpan],
+    lines: &[EchoLine],
+    target_seqs: Option<&[u32]>,
 ) -> Result<(), EchoFailure> {
     let by_seq = index(lines)?;
     if decisions.len() > lines.len() {
@@ -71,7 +87,7 @@ pub(super) fn validate(
         }
         cites_nearby_remote_lines(decision, mic, &by_seq)?;
     }
-    spares_kept_mic_lines(decisions, lines, &muted_seqs)
+    spares_kept_mic_lines(decisions, lines, &muted_seqs, target_seqs)
 }
 
 fn cites_nearby_remote_lines(
@@ -99,6 +115,7 @@ fn spares_kept_mic_lines(
     decisions: &[DuplicateMicSpan],
     lines: &[EchoLine],
     muted_seqs: &BTreeSet<u32>,
+    target_seqs: Option<&[u32]>,
 ) -> Result<(), EchoFailure> {
     let mut muted_spans: Vec<(u64, u64)> = decisions
         .iter()
@@ -113,10 +130,11 @@ fn spares_kept_mic_lines(
             furthest_end_ms
         })
         .collect();
-    for line in lines
-        .iter()
-        .filter(|line| line.track == Track::Mic && !muted_seqs.contains(&line.seq))
-    {
+    for line in lines.iter().filter(|line| {
+        line.track == Track::Mic
+            && !muted_seqs.contains(&line.seq)
+            && target_seqs.is_none_or(|targets| targets.contains(&line.seq))
+    }) {
         // The lines' order is not trusted, so each kept line searches the sorted spans.
         let starting_before_line_end = muted_spans.partition_point(|span| span.0 < line.end_ms);
         let overlaps_muted_span = starting_before_line_end

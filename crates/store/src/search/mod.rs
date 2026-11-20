@@ -71,7 +71,8 @@ impl Store {
             terms::HIT_START,
             terms::HIT_END,
         );
-        // Rank and limit first, so `ts_headline` runs on the returned rows only.
+        // Rank and limit first, so `ts_headline` runs on the returned rows only. A deleted
+        // meeting's title and lines are left out before the limit, so they never fill a page.
         let rows = sqlx::query_as!(
             SearchRow,
             r#"WITH q AS (SELECT to_tsquery('simple', $1) AS q),
@@ -79,6 +80,11 @@ impl Store {
                  SELECT d.id, ts_rank_cd(d.tsv, q.q) AS rank
                  FROM search_documents d, q
                  WHERE d.tsv @@ q.q
+                   AND NOT EXISTS (
+                     SELECT 1 FROM meeting_deletions gone WHERE gone.meeting_id = d.meeting_id)
+                   AND NOT EXISTS (
+                     SELECT 1 FROM meeting_deletion_observations hidden
+                     WHERE hidden.observation_id = d.observation_id)
                  ORDER BY rank DESC, d.id
                  LIMIT $2)
                SELECT best.rank AS "rank!",

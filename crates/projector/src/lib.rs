@@ -10,6 +10,7 @@
 //! facts as a `NoteModel`, the `NoteOwnership` it stored last time and the current time.
 
 mod durable_write;
+mod erase;
 mod error;
 mod export;
 mod frontmatter;
@@ -23,6 +24,7 @@ mod text;
 mod views;
 mod write;
 
+pub use erase::erase_file;
 pub use error::ProjectorError;
 pub use export::{ExportedFile, export_file_name, write_export};
 pub use model::{
