@@ -178,6 +178,7 @@ async fn deliver(
     let alert = NoteAlert {
         title: reminder.heading.clone(),
         body: reminder.body.clone(),
+        // A click opens the menu bar menu, whose first row shows the live call or its absence.
         click_target: REMINDER_ALERT_ID.to_owned(),
     };
     let outcome = Outcome::of(&super::send(app, alert).await);

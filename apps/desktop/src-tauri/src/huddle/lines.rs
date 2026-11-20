@@ -15,13 +15,13 @@ use super::cursor::HuddleCursor;
 use crate::source_switches::SourceSwitches;
 
 /// The reader's own gate holds content back while the huddle is stopped or paused. This adapter
-/// is the second gate (decision 54): it asks whether the huddle was paused or stopped in the tray
+/// is the second gate (decision 54): it asks whether the huddle was paused or stopped from the menu
 /// when the line was seen, so a race with a switch or a reader bug cannot upload a name, a line
 /// read late is judged by when Slack showed it, and a withheld line leaves no gap.
 pub struct OutboxLines {
     pub outbox: Arc<Outbox>,
     pub switches: Arc<SourceSwitches>,
-    /// Holds the tray's Stop and when it came.
+    /// Holds the menu's Stop and when it came.
     pub cursor: watch::Receiver<HuddleCursor>,
 }
 

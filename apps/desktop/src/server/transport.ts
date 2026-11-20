@@ -21,7 +21,7 @@ async function connection(): Promise<Connection> {
     case "no_token":
       throw new ServerFailure(
         "no_token",
-        "This Mac has no device token file yet. Write one to ~/.config/lifefs/device.token, then reconnect.",
+        "This Mac has no device token file yet. Write one to ~/.config/lifefs/device.token, then choose Reconnect to server in the lifefs menu.",
       );
     case "token_file_exposed":
       throw new ServerFailure(
@@ -58,7 +58,7 @@ function failureOf(status: number, body: unknown): ServerFailure {
   if (status === 401 || status === 403) {
     return new ServerFailure(
       "refused",
-      "The server refused this Mac's device token. Add a new token, then reconnect.",
+      "The server refused this Mac's device token. Add a new token, then choose Reconnect to server in the lifefs menu.",
     );
   }
   const named = apiError.safeParse(body);

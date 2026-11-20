@@ -8,7 +8,7 @@ several clients. The server owns the data. Clients capture, upload and display i
 | Process | Stack | Job |
 |---|---|---|
 | `lifefs-server` | Rust, axum, sqlx, Postgres 17 with pgvector | API, observation store, cloud sources, pipelines, agent runs, markdown projection |
-| `lifefs-desktop` | Tauri 2, React 19, TypeScript, Motion | Main window and tray popover, device sources, capture supervision, upload outbox |
+| `lifefs-desktop` | Tauri 2, React 19, TypeScript, Motion | Main window and menu bar menu, device sources, capture supervision, upload outbox |
 | `lifefs-capture` | Rust helper binary (Swift where an Apple API needs it) | Owns audio and video devices. A crash never takes down the desktop app |
 | `lifefs` CLI | Rust, clap | Reprocess, ingest, inspect jobs and replay logs without the UI |
 | Chrome extension | MV3, TypeScript, React popup | Meet captions, chat and roster, tab video; talks to the desktop app by native messaging |
@@ -70,7 +70,7 @@ tools/
   oracle/          its own Cargo workspace: unchanged mc code as legacy crates beside lifefs,
                    so each stage diffs both engines on mc's recorded calls
 apps/
-  desktop/         Tauri app: React main window and tray popover (src), Rust shell (src-tauri)
+  desktop/         Tauri app: React windows (src), Rust shell and menu bar menu (src-tauri)
   extension/       Chrome extension
   docs-site/       Fumadocs site on React Router, diagrams from the LikeC4 model
 packages/

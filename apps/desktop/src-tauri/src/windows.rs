@@ -1,9 +1,8 @@
-//! The app's windows: the tray popover, the main window, Settings and the dev inspector. lifefs has no Dock icon
+//! The app's windows: the main window, Settings and the dev inspector. lifefs has no Dock icon
 //! (P2-7). The main window, Settings and the inspector are normal windows with a Dock icon while one is open;
 //! closing the last returns lifefs to the menu bar.
 
 mod main_window;
-mod popover;
 
 use serde::{Deserialize, Serialize};
 use tauri::{
@@ -12,11 +11,6 @@ use tauri::{
 use tauri_specta::Event as _;
 
 pub use main_window::{MainTarget, PendingMainView, ShowMainView, is_app_origin, open_main};
-pub use popover::{
-    FocusNote, PopoverState, create_tray, hide_tray, show_note, show_tray, toggle_tray,
-};
-
-pub const TRAY: &str = "tray";
 pub const SETTINGS: &str = "settings";
 pub const INSPECTOR: &str = "inspector";
 pub const MAIN: &str = "main";
@@ -56,13 +50,13 @@ fn page(window: &str, extra: &str) -> WebviewUrl {
     WebviewUrl::App(format!("index.html?window={window}{extra}{scenario}").into())
 }
 
-/// What a second launch opens: Settings for `--settings [general|sources]`, else the popover.
+/// What a second launch opens: Settings for `--settings [general|sources]`, else the main window.
 pub fn open_for_launch(app: &AppHandle, arguments: &[String]) {
     let Some(flag) = arguments
         .iter()
         .position(|argument| argument == "--settings")
     else {
-        show_tray(app);
+        open_main(app, MainTarget::Today);
         return;
     };
     match arguments.get(flag + 1).map(String::as_str) {
@@ -82,7 +76,6 @@ pub fn open_for_launch(app: &AppHandle, arguments: &[String]) {
 
 /// Opens Settings on a pane, or brings the open window forward on it.
 pub fn open_settings(app: &AppHandle, pane: SettingsPane) {
-    hide_tray(app);
     let pane_query = match pane {
         SettingsPane::General => "&pane=general",
         SettingsPane::Sources => "&pane=sources",
@@ -111,7 +104,6 @@ pub fn open_settings(app: &AppHandle, pane: SettingsPane) {
 /// Opens the dev inspector, on a job when a failed-job notification was clicked. An open window
 /// is told to select the job instead.
 pub fn open_inspector(app: &AppHandle, job_id: Option<i64>) {
-    hide_tray(app);
     if let Some(window) = app.get_webview_window(INSPECTOR) {
         if let Some(job_id) = job_id
             && (ShowInspectorJob {
@@ -190,18 +182,11 @@ fn set_dock_icon(app: &AppHandle, is_shown: bool) {
 #[cfg(not(target_os = "macos"))]
 fn set_dock_icon(_app: &AppHandle, _is_shown: bool) {}
 
-/// Hides the popover when it loses focus, and the Dock icon when the last normal window closes.
+/// Hides the Dock icon when the last normal window closes.
 pub fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
     let app = window.app_handle();
     let label = window.label();
-    if label == TRAY {
-        if let WindowEvent::Focused(false) = event {
-            hide_tray(app);
-        } else if let WindowEvent::CloseRequested { api, .. } = event {
-            api.prevent_close();
-            hide_tray(app);
-        }
-    } else if let WindowEvent::Destroyed = event {
+    if let WindowEvent::Destroyed = event {
         let is_other_open = [SETTINGS, INSPECTOR, MAIN]
             .into_iter()
             .filter(|other| *other != label)

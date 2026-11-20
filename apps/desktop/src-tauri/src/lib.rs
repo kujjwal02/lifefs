@@ -1,10 +1,11 @@
-//! The lifefs desktop app: a menu bar app with a tray popover, a Settings window, notifications,
+//! The lifefs desktop app: a menu bar app with a native menu, a Settings window, notifications,
 //! a signed updater, the login item, the native messaging manifest and the outbox drainer. The
-//! tray holds no state of its own: every row is read from the server.
+//! menu stores nothing: every row is a server read or the switch log on this Mac.
 
 pub mod app_dirs;
 mod bundle;
 mod call_folder_file;
+mod call_stop;
 mod capture;
 mod commands;
 mod device_token;
@@ -34,6 +35,7 @@ mod state;
 mod tray;
 mod updater;
 mod upload_policy;
+mod uploads;
 mod warn_limit;
 mod windows;
 
@@ -81,25 +83,14 @@ fn bindings() -> tauri_specta::Builder<tauri::Wry> {
     tauri_specta::Builder::<tauri::Wry>::new()
         .commands(collect_commands![
             commands::server_connection,
-            commands::reconnect_server,
             commands::desktop_preferences,
             commands::set_appearance,
             commands::set_notify_note_ready,
             commands::set_open_at_login,
             commands::open_settings,
-            commands::open_inspector,
-            commands::open_main,
             commands::take_pending_main_view,
-            commands::hide_tray,
-            commands::quit,
-            commands::open_note,
-            commands::open_notes_folder,
             commands::choose_notes_folder,
             bundle::write_debug_bundle,
-            commands::outbox::request_tab_stop,
-            commands::outbox::request_huddle_stop,
-            commands::outbox::outbox_status,
-            commands::outbox::requeue_rejected_uploads,
             pause_menu::set_source_switch,
             permission_rows::permission_rows,
             permission_rows::request_permission,
@@ -111,7 +102,6 @@ fn bindings() -> tauri_specta::Builder<tauri::Wry> {
         .events(collect_events![
             state::AppearanceChanged,
             windows::ShowSettingsPane,
-            windows::FocusNote,
             windows::ShowInspectorJob,
             windows::ShowMainView,
         ])
@@ -171,9 +161,7 @@ pub fn run() -> anyhow::Result<()> {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_http::init())
-        .plugin(tauri_plugin_positioner::init())
         .manage(DesktopState::new(dirs, settings, server))
-        .manage(windows::PopoverState::default())
         .manage(windows::PendingMainView::default())
         .manage(updater::Updates::default())
         .manage(speech_model::SpeechInstall::default())
@@ -282,8 +270,8 @@ fn start_drainer(app: &tauri::AppHandle) {
     };
     let outbox = Arc::new(outbox);
     let drain = Arc::new(outbox_drain::DrainControl::default());
-    // The tray's Stop writes stop requests into the same file, and reads the drainer's state.
-    app.manage(commands::outbox::SharedOutbox {
+    // The menu's Stop writes stop requests into the same file, and reads the drainer's state.
+    app.manage(uploads::SharedOutbox {
         outbox: Arc::clone(&outbox),
         drain: Arc::clone(&drain),
     });
@@ -310,14 +298,14 @@ fn start_drainer(app: &tauri::AppHandle) {
     }));
 }
 
-/// Lets the tray, the main window, Settings and the inspector fetch from the configured server's origin only. The address comes
+/// Lets the main window, Settings and the inspector fetch from the configured server's origin only. The address comes
 /// from the environment at start, so a static capability file cannot name it.
 fn allow_server_http(app: &tauri::AppHandle, base_url: &url::Url) -> tauri::Result<()> {
     let server_urls =
         serde_json::json!({ "url": format!("{}/*", base_url.origin().ascii_serialization()) });
     app.add_capability(
         tauri::ipc::CapabilityBuilder::new("server-http")
-            .windows(["tray", "settings", "inspector", "main"])
+            .windows(["settings", "inspector", "main"])
             .permission_scoped(
                 "http:default",
                 vec![server_urls],
@@ -333,15 +321,34 @@ fn route_notification_clicks(app: &tauri::AppHandle) {
         loop {
             match notifications::next_click(&mut clicks).await {
                 notifications::Click::Update | notifications::Click::Reminder => {
-                    windows::show_tray(&app);
+                    tray::open_menu(&app);
                 }
-                notifications::Click::Note { meeting_id } => windows::show_note(&app, meeting_id),
+                notifications::Click::Note { meeting_id } => open_meeting(&app, meeting_id),
                 notifications::Click::Job { job_id } => {
                     windows::open_inspector(&app, Some(job_id));
                 }
             }
         }
     });
+}
+
+/// Opens the main window on the meeting a note notification names. A click target that is not a
+/// meeting id opens Today instead.
+fn open_meeting(app: &tauri::AppHandle, meeting_id: String) {
+    let target = main_view_ids::MeetingId::try_from(meeting_id).map_or_else(
+        |_| {
+            log::warn(
+                "notification.click_target_invalid",
+                "a note notification named no meeting; opening Today",
+            );
+            windows::MainTarget::Today
+        },
+        |meeting_id| windows::MainTarget::Meeting {
+            meeting_id,
+            at_ms: 0,
+        },
+    );
+    windows::open_main(app, target);
 }
 
 fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
@@ -357,7 +364,6 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     state::apply_appearance(&handle, state.settings().appearance);
     notifications::initialize(&handle);
     tray::install(&handle)?;
-    windows::create_tray(&handle)?;
     // A dev build would point every browser at the debug binary and take events from the
     // installed app, so only a release build writes the manifest.
     if cfg!(debug_assertions) {

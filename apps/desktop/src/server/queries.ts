@@ -11,8 +11,7 @@ import { isTauri } from "@tauri-apps/api/core";
 import { createContext, useContext } from "react";
 import { commands } from "../gen/bindings";
 import { failureMessage, type ServerApi } from "./api";
-import type { LiveCall, SourceKind } from "./schema";
-import { relayStop } from "./stop-relay";
+import type { SourceKind } from "./schema";
 
 export const ServerApiContext = createContext<ServerApi | null>(null);
 
@@ -24,11 +23,9 @@ export function useServerApi(): ServerApi {
 
 /** How often an open window rereads the server. The menu bar icon polls on its own. */
 const REFRESH_MS = 5_000;
-export const RECENT_NOTE_LIMIT = 5;
 
 const keys = {
   liveCalls: ["calls", "live"],
-  recentNotes: ["notes", "recent"],
   sourcesHealth: ["sources", "health"],
   notesSettings: ["settings", "notes"],
   agentHealth: ["agents", "health"],
@@ -39,15 +36,6 @@ export function useLiveCalls() {
   return useQuery({
     queryKey: keys.liveCalls,
     queryFn: ({ signal }) => api.liveCalls(null, signal),
-    refetchInterval: REFRESH_MS,
-  });
-}
-
-export function useRecentNotes() {
-  const api = useServerApi();
-  return useQuery({
-    queryKey: keys.recentNotes,
-    queryFn: ({ signal }) => api.recentNotes({ limit: RECENT_NOTE_LIMIT }, signal),
     refetchInterval: REFRESH_MS,
   });
 }
@@ -86,19 +74,6 @@ function refresh(client: QueryClient, key: readonly string[]): Promise<void> {
   return client.invalidateQueries({ queryKey: key });
 }
 
-export function useStopCall() {
-  const api = useServerApi();
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: async (call: LiveCall) => {
-      await api.stopCall({ callId: call.id });
-      await relayStop(call);
-    },
-    onSettled: () =>
-      Promise.all([refresh(client, keys.liveCalls), refresh(client, keys.recentNotes)]),
-  });
-}
-
 export function useSetSourcePaused() {
   const api = useServerApi();
   const client = useQueryClient();
@@ -119,7 +94,7 @@ export function useRetryJob() {
   return useMutation({
     mutationFn: (jobId: string) => api.retryJob({ jobId }),
     // The inspector's job and event queries start with "jobs".
-    onSettled: () => Promise.all([refresh(client, keys.recentNotes), refresh(client, ["jobs"])]),
+    onSettled: () => refresh(client, ["jobs"]),
   });
 }
 

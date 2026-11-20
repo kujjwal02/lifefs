@@ -7,21 +7,18 @@
     "core:event:allow-listen",
     "core:event:allow-unlisten",
     "allow-server-connection",
-    "allow-reconnect-server",
     "allow-desktop-preferences",
     "allow-set-appearance",
     "allow-set-notify-note-ready",
     "allow-set-open-at-login",
     "allow-open-settings",
-    "allow-open-notes-folder",
     "allow-choose-notes-folder",
-    "allow-outbox-status",
-    "allow-requeue-rejected-uploads",
-    "allow-refresh-source-switches",
     "allow-set-source-switch",
     "allow-permission-rows",
     "allow-request-permission",
     "allow-speech-model",
-    "allow-install-speech-model"
+    "allow-install-speech-model",
+    "allow-list-call-jobs",
+    "allow-requeue-call-job"
   ]
 }

@@ -1,4 +1,4 @@
-// Words for sources and their health, shared by the tray and Settings.
+// Words for sources and their health, for Settings. The menu bar menu has its own in Rust.
 import type { BadgeTone } from "@lifefs/ui";
 import type { SourceConnection, SourceKind } from "./server/schema";
 

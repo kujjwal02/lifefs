@@ -23,7 +23,6 @@ use tokio::sync::{Notify, mpsc, watch};
 
 use crate::DesktopState;
 use crate::capture::CaptureWish;
-use crate::commands::outbox::HuddleKey;
 use crate::source_switches::SourceSwitches;
 use cursor::{CursorEvent, HuddleCursor};
 use reader_view::{ReaderEvent, ReaderView};
@@ -53,11 +52,19 @@ pub enum HuddleWindowSeen {
     },
 }
 
-/// What the reader thread reads before each poll, and what the tray's Stop changes.
+/// Whether the huddle reader can use its channel secret file. `Unreadable` means huddle capture
+/// is off until the user fixes or removes the file at `path`; the next status poll loads it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HuddleKey {
+    Usable,
+    Unreadable { path: String },
+}
+
+/// What the reader thread reads before each poll, and what the menu's Stop changes.
 pub struct HuddleControl {
     view: Mutex<ReaderView>,
     window: Mutex<HuddleWindowSeen>,
-    /// The newest cursor, with the tray's Stop in it. The server stores it.
+    /// The newest cursor, with the menu's Stop in it. The server stores it.
     cursor: watch::Sender<HuddleCursor>,
     /// Wakes the start task to load an unreadable channel secret again.
     key_retry: Notify,
@@ -66,7 +73,7 @@ pub struct HuddleControl {
 }
 
 impl HuddleControl {
-    /// The tray's Stop on a huddle call: the reader keeps reading but sends nothing more.
+    /// The menu's Stop on a huddle call: the reader keeps reading but sends nothing more.
     /// The cursor steps here, not on the notice task, so no line seen after the Stop's time
     /// passes the outbox gate while the step waits in a queue.
     pub fn stop(&self, session_id: String) {
@@ -77,7 +84,7 @@ impl HuddleControl {
         self.cursor
             .send_modify(|cursor| *cursor = cursor.clone().step(event));
         if !matches!(*self.cursor.borrow(), HuddleCursor::Stopped { .. }) {
-            tracing::info!("the tray stopped a huddle the reader no longer follows");
+            tracing::info!("the menu stopped a huddle the reader no longer follows");
         }
     }
 
@@ -90,7 +97,7 @@ impl HuddleControl {
             .clone()
     }
 
-    /// Whether capture is off because the channel secret file cannot be used. The tray polls
+    /// Whether capture is off because the channel secret file cannot be used. The menu polls
     /// this, so each poll also tries the file again: a fixed file needs no restart.
     pub fn key_status(&self) -> HuddleKey {
         match &*self.view.lock().unwrap_or_else(PoisonError::into_inner) {
@@ -109,7 +116,7 @@ impl HuddleControl {
     pub fn capture_wish(&self) -> Option<(HuddleId, CaptureWish)> {
         match &*self.view.lock().unwrap_or_else(PoisonError::into_inner) {
             ReaderView::Recording { huddle_id } => {
-                // The tray's Stop or a pause: the huddle goes on, and nothing more is recorded.
+                // The menu's Stop or a pause: the huddle goes on, and nothing more is recorded.
                 let wish = if self.cursor.borrow().is_huddle_stopped(huddle_id)
                     || self.switches.is_paused(SourceKind::SlackHuddle)
                 {
@@ -204,7 +211,7 @@ pub fn start(
 }
 
 /// Loads the channel secret, and while it cannot, waits for the tray's next status poll to try
-/// again. The tray shows the unreadable file, so the user knows capture is off and what to fix.
+/// again. The menu shows the unreadable file, so the user knows capture is off and what to fix.
 async fn load_channel_keys(control: &HuddleControl, data_dir: &std::path::Path) -> ChannelKeys {
     let mut failures: u32 = 0;
     loop {

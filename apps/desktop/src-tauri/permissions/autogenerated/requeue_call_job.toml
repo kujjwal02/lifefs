@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-requeue-call-job"
+description = "Enables the requeue_call_job command without any pre-configured scope."
+commands.allow = ["requeue_call_job"]
+
+[[permission]]
+identifier = "deny-requeue-call-job"
+description = "Denies the requeue_call_job command without any pre-configured scope."
+commands.deny = ["requeue_call_job"]

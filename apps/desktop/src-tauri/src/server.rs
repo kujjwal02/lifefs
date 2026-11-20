@@ -16,6 +16,7 @@ use lifefs_outbox::RowFault;
 
 use crate::device_token::{DeviceToken, TokenFile};
 
+mod notes_settings;
 mod recent_calls;
 mod source_switch;
 use recent_calls::{RECENT_CALL_WINDOW, RecentCallReply};
@@ -68,8 +69,11 @@ pub struct LiveCall {
     pub status: LiveCallStatus,
     pub started_at: Timestamp,
     pub updated_at: Timestamp,
-    /// The capture session linked to the call last. The tray's Stop relays to it.
+    /// The capture session linked to the call last.
     pub session_id: String,
+    /// Every session still attached to the call. Stop relays to each, since two tabs on one
+    /// meeting share a call.
+    pub session_ids: Vec<String>,
     pub observation_count: u64,
 }
 
@@ -92,7 +96,7 @@ pub struct RecentNote {
 }
 
 /// Where a call's note stands. A failed summary still leaves a note with the transcript; a
-/// failed note has none.
+/// failed note has none. `Cancelled`: a person cancelled a job, and nothing runs until a retry.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(tag = "state", rename_all = "snake_case", deny_unknown_fields)]
 pub enum NoteState {
@@ -101,6 +105,7 @@ pub enum NoteState {
     TooShort,
     SummaryFailed { path: String, job_id: String },
     NoteFailed { job_id: String },
+    Cancelled,
 }
 
 /// A job in `failed`, from `GET /jobs?state=failed`. The reply holds more fields; the watcher

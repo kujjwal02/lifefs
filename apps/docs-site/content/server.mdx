@@ -94,15 +94,16 @@ stores the observation. The upload answers only after both commit.
   so this happens only when the `call_started` never reached the server. Known limit: such a
   call never rejoins by Meet code, and its note has no title.
 - "Said before a source end or a Stop" compares the line's own time, from the tab's or the
-  Mac's clock, with the end time. A source end carries the tab's time too; a tray Stop takes
-  the database clock. Known limit: with Postgres on another host (`just dev afk-agents`), clock
+  Mac's clock, with the end time. A source end carries the tab's time too; a Stop through
+  `POST /calls/{id}/stop` takes the database clock. Known limit: with Postgres on another host
+  (`just dev afk-agents`), clock
   skew between the Mac and that host moves this edge by the skew. With Postgres on the Mac it is
   near 0.
 - Two tabs on one meeting share a call. One tab's `call_ended` ends the call only when no other
   session of the call is attached and sent a line within the idle timeout.
 - A Meet `call_ended` with reason `stopped` (popup Stop, not resumed within the extension's 5 min
-  resume window) ends the call `user_stopped`, as the tray's Stop does, unless another session still
-  holds the call. `recording_stopped` and `recording_resumed` pause and resume it.
+  resume window) ends the call `user_stopped`, as `POST /calls/{id}/stop` does, unless another
+  session still holds the call. `recording_stopped` and `recording_resumed` pause and resume it.
 - A call ends `idle` when its newest line is `calls.idle_timeout_ms` old (default 300000, 5 min)
   both by the line's own time and by the time the server received it. The Meet tab and the huddle
   reader each send a `heartbeat` line each minute, so a silent call stays open, and a backlog of old

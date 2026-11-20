@@ -71,7 +71,6 @@ members that use it. `just check-arch` writes this page from `cargo metadata` an
 | `tauri-plugin-http` | 2.9.0 | Apache-2.0 OR MIT | `lifefs-desktop` |
 | `tauri-plugin-notification` | 2.8.1 | Apache-2.0 OR MIT | `lifefs-desktop` |
 | `tauri-plugin-opener` | 2.7.3 | Apache-2.0 OR MIT | `lifefs-desktop` |
-| `tauri-plugin-positioner` | 2.4.0 | Apache-2.0 OR MIT | `lifefs-desktop` |
 | `tauri-plugin-single-instance` | 2.5.5 | Apache-2.0 OR MIT | `lifefs-desktop` |
 | `tauri-plugin-updater` | 2.14.1 | Apache-2.0 OR MIT | `lifefs-desktop` |
 | `tauri-specta` | 2.0.0-rc.29 | MIT | `lifefs-desktop` |
