@@ -22,23 +22,38 @@ pub struct ExportedFile {
     pub bytes: u64,
 }
 
-/// `<IST date>-<title slug>-<meeting id start>.md`. The id keeps two meetings with one title on
-/// one day apart, and makes a second export of a meeting replace its own file only.
+/// `<IST date>-<title slug>-<meeting id end>-r<revision>.md`. The id keeps two meetings with
+/// one title on one day apart. It is the id's last characters: a meeting id is a UUID v7, whose
+/// first characters are the clock and match for meetings made close together. The revision
+/// gives each revision its own file, so each `projection_files` row describes the file at its
+/// path, and a second export of one revision replaces only its own file.
 #[must_use]
-pub fn export_file_name(title: Option<&str>, started_at: Timestamp, meeting: MeetingId) -> String {
+pub fn export_file_name(
+    title: Option<&str>,
+    started_at: Timestamp,
+    meeting: MeetingId,
+    note_revision: u32,
+) -> String {
     // The user reads dates in IST; shifting the instant gives the IST calendar date.
     let shifted = started_at
         .checked_add(SignedDuration::from_secs(IST_OFFSET_S))
         .unwrap_or(started_at);
     let date = shifted.to_zoned(TimeZone::UTC).date();
     let slug = title.map(title_slug).filter(|slug| !slug.is_empty());
-    let id: String = meeting
+    let hex: Vec<char> = meeting
         .to_string()
         .chars()
         .filter(char::is_ascii_hexdigit)
-        .take(MEETING_ID_CHARS)
         .collect();
-    format!("{date}-{}-{id}.md", slug.as_deref().unwrap_or("untitled"))
+    let id: String = hex
+        .get(hex.len().saturating_sub(MEETING_ID_CHARS)..)
+        .unwrap_or_default()
+        .iter()
+        .collect();
+    format!(
+        "{date}-{}-{id}-r{note_revision}.md",
+        slug.as_deref().unwrap_or("untitled")
+    )
 }
 
 /// Lowercase letters and digits, with one `-` for each run of anything else. A title can hold
