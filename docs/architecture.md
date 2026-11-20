@@ -60,7 +60,6 @@ crates/
   projector/       markdown writer for ~/knowledge
   backup/          Postgres dump to a file, verified by a restore into a scratch database
   server/          axum routes, auth, OpenAPI, scheduler
-  desktop/         Tauri shell (src-tauri), device source host, outbox
   capture/         lifefs-capture helper
   cli/
   telemetry/       field registry, JSON lines, flight recorder, crash sidecar, upload
@@ -71,7 +70,7 @@ tools/
   oracle/          its own Cargo workspace: unchanged mc code as legacy crates beside lifefs,
                    so each stage diffs both engines on mc's recorded calls
 apps/
-  desktop-ui/      React app for the main window and tray popover
+  desktop/         Tauri app: React main window and tray popover (src), Rust shell (src-tauri)
   extension/       Chrome extension
   docs-site/       Fumadocs site on React Router, diagrams from the LikeC4 model
 packages/

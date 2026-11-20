@@ -19,17 +19,17 @@ One source of truth per contract, and generated types on every other side.
 | Contract | Source of truth | Generated for |
 |---|---|---|
 | HTTP API | Rust handler types with `utoipa` | `openapi.json` (committed), TypeScript via `openapi-typescript` + `openapi-fetch`, Swift via `swift-openapi-generator` later |
-| Tauri commands and events | Rust types with `specta` | `apps/desktop-ui/src/gen/` via `tauri-specta` |
+| Tauri commands and events | Rust types with `specta` | `apps/desktop/src/gen/bindings.ts` via `tauri-specta` |
 | Extension to desktop messages | Rust enums in `core` | TypeScript via `ts-rs` |
 | LLM output | Rust types with `schemars` | JSON schema passed to the agent runner |
 | SQL | Postgres schema | Rust via `sqlx::query_as!` checked at compile time (offline `.sqlx/` cache committed) |
 
-`just check` regenerates `openapi.json`, the API client and the extension types into
-`.scratch/check-gen/` and fails when `diff` shows a difference from the files as the git index holds
-them (`scripts/diff-index.sh`), so stage a regenerated file before `just check`. On the VM,
-`scripts/vm.sh` stages the whole working tree first, so the diff there compares the working tree you
-synced. It never rewrites tracked files. `just openapi` and `just extension-types` write them in
-place.
+`just check` regenerates `openapi.json`, the API client, the extension types and the desktop
+bindings into `.scratch/check-gen/` and fails when `diff` shows a difference from the files as the
+git index holds them (`scripts/diff-index.sh`), so stage a regenerated file before `just check`. On
+the VM, `scripts/vm.sh` stages the whole working tree first, so the diff there compares the working
+tree you synced. It never rewrites tracked files. `just openapi`, `just extension-types` and
+`just bindings` write them in place.
 
 Rust rules:
 
@@ -52,7 +52,7 @@ non-null `!`.
 | Complexity | clippy `cognitive_complexity` | threshold 15 |
 | Unsafe | rustc | `unsafe_code = "forbid"` except in OS adapter crates (see below) |
 | Licences, advisories, sources | cargo-deny | MIT, Apache-2.0, BSD, ISC, Zlib, Unicode, MPL-2.0, Unlicense; crates.io only |
-| Unused dependencies | cargo-shear | none allowed |
+| Unused dependencies | cargo-shear, run by `scripts/check-unused-deps.ts` | none in a crate manifest; the root manifest may list workspace dependencies no crate uses |
 | TOML format | taplo | |
 | Spelling | typos | |
 | TS and React lints | ESLint with `typescript-eslint` `strictTypeChecked`, `eslint-plugin-react-hooks`, `eslint-plugin-react-compiler`, `eslint-plugin-jsx-a11y` | `switch-exhaustiveness-check`, `no-floating-promises`, `max-lines` 300, `max-lines-per-function` 60 |
@@ -60,7 +60,7 @@ non-null `!`.
 | Types | `tsc --noEmit` per package | |
 | Markdown | rumdl | |
 | Architecture | `just arch-check` | see [architecture docs](architecture-docs.md) |
-| UI quality | impeccable `detect` | on `apps/desktop-ui`, `apps/extension`, `apps/docs-site` |
+| UI quality | impeccable `detect` | on `apps/desktop`, `apps/extension`, `apps/docs-site` |
 
 ### Unsafe code
 
