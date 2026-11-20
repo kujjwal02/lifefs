@@ -13,13 +13,15 @@ mod schema;
 mod source_pauses;
 mod stop_requests;
 mod store;
+mod stream_rows;
 mod tail;
 
 pub use entry::{InvalidTransition, OutboxEntry, OutboxEvent, RowFault};
 pub use error::OutboxError;
 pub use retry::{RefusedRows, StuckSession};
 pub use stop_requests::StopRequest;
-pub use store::{ClaimedUpload, Outbox, PendingUpload, StoredRow};
+pub use store::{ClaimedUpload, Outbox, PendingUpload};
+pub use stream_rows::StoredRow;
 pub use tail::{TailFrom, TailRow};
 
 /// A row's id. Rows keep their order: a lower id was enqueued first.

@@ -30,13 +30,6 @@ pub struct PendingUpload {
     pub body: String,
 }
 
-/// A row of one stream as the outbox holds it, in any state.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct StoredRow {
-    pub external_id: String,
-    pub body: String,
-}
-
 /// What `enqueue_checked` did with an upload.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Enqueue {
@@ -161,58 +154,6 @@ impl Outbox {
                 _ => Enqueue::Stored(id),
             })
         })
-    }
-
-    /// Every row of one stream, oldest first, in any state. Sent rows stay for `KEPT_SENT`, so a
-    /// producer that restarts reads here what it already handed over.
-    ///
-    /// # Errors
-    ///
-    /// Returns the database error.
-    pub fn stream_rows(
-        &self,
-        source: SourceKind,
-        stream_key: &str,
-    ) -> Result<Vec<StoredRow>, OutboxError> {
-        let source: &'static str = source.into();
-        let connection = self.lock();
-        let mut statement = connection.prepare(
-            "SELECT external_id, body FROM outbox WHERE source = ?1 AND stream_key = ?2 ORDER BY id",
-        )?;
-        let rows = statement.query_map(params![source, stream_key], |row| {
-            Ok(StoredRow {
-                external_id: row.get(0)?,
-                body: row.get(1)?,
-            })
-        })?;
-        Ok(rows.collect::<Result<_, _>>()?)
-    }
-
-    /// The newest `max` rows of one stream, newest first, in any state.
-    ///
-    /// # Errors
-    ///
-    /// Returns the database error.
-    pub fn newest_stream_rows(
-        &self,
-        source: SourceKind,
-        stream_key: &str,
-        max: usize,
-    ) -> Result<Vec<StoredRow>, OutboxError> {
-        let source: &'static str = source.into();
-        let max = i64::try_from(max).unwrap_or(i64::MAX);
-        let connection = self.lock();
-        let mut statement = connection.prepare_cached(
-            "SELECT external_id, body FROM outbox WHERE source = ?1 AND stream_key = ?2
-             ORDER BY id DESC LIMIT ?3",
-        )?;
-        let rows = statement.query_map(params![source, stream_key, max], |row| {
-            Ok(StoredRow {
-                external_id: row.get(0)?,
-                body: row.get(1)?,
-            })
-        })?;
-        Ok(rows.collect::<Result<_, _>>()?)
     }
 
     /// Takes up to `max` pending rows that are due, oldest first, and marks them `Sending`. A row
