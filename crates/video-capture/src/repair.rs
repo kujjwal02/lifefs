@@ -16,12 +16,12 @@ use serde::Serialize;
 
 use crate::folder_lock::FolderLock;
 
+use crate::durable::final_name_of_partial;
 use crate::manifest::{
     FragmentRecord, FrameCounts, VideoCodec, VideoManifest, VideoRepair, VideoSegmentRecord,
     VideoSegmentState, VideoSource,
 };
 use crate::playlist::{PLAYLIST_FILE_NAME, Playlist, PlaylistEntry};
-use crate::writer::final_name_of_partial;
 use crate::{
     LOCK_FILE_NAME, MANIFEST_FILE_NAME, VideoWriterError, ms_to_ns, segment_folder_name,
     segment_number_of_folder,
@@ -300,7 +300,7 @@ fn repair_segment(
             .and_then(|()| std::fs::File::open(&staged_path)?.sync_all())
             .map_err(io_error(&staged_path))?;
         std::fs::rename(&staged_path, &playlist_path).map_err(io_error(&playlist_path))?;
-        crate::sync_folder(segment_dir)?;
+        crate::durable::sync_folder(segment_dir)?;
     }
     segment.last_host_time_ns = previous_end_ns.or(segment.last_host_time_ns);
     segment.fragments = fragments;

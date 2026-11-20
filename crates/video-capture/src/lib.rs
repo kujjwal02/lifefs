@@ -12,6 +12,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+mod durable;
 mod folder_lock;
 mod manifest;
 mod playlist;
@@ -132,24 +133,4 @@ fn highest_segment_number(
 )]
 pub(crate) fn ms_to_ns(ms: f64) -> u64 {
     (ms.max(0.0) * 1e6).round() as u64
-}
-
-#[cfg(unix)]
-pub(crate) fn sync_folder(folder: &Path) -> Result<(), VideoWriterError> {
-    std::fs::File::open(folder)
-        .and_then(|handle| handle.sync_all())
-        .map_err(|source| VideoWriterError::Io {
-            path: folder.to_owned(),
-            source,
-        })
-}
-
-/// Windows cannot open a folder as a file to flush it. NTFS journals the rename itself.
-#[cfg(not(unix))]
-#[expect(
-    clippy::unnecessary_wraps,
-    reason = "matches the Unix version's signature"
-)]
-pub(crate) fn sync_folder(_folder: &Path) -> Result<(), VideoWriterError> {
-    Ok(())
 }

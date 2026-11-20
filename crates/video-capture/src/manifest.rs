@@ -383,6 +383,6 @@ impl VideoManifest {
                 path: path.clone(),
                 source: error.error,
             })?;
-        crate::sync_folder(folder)
+        crate::durable::sync_folder(folder)
     }
 }
