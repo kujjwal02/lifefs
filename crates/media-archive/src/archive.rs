@@ -31,10 +31,7 @@ pub async fn archive_call(
     manifest: &MediaManifest,
     drive: &DriveClient,
 ) -> Result<ArchiveReceipt, ArchiveError> {
-    // An empty receipt would read as a verified archive and let the purge delete the folder.
-    if !manifest.files.iter().any(|file| is_call_media(file.role)) {
-        return Err(ArchiveError::NoCallMedia);
-    }
+    require_call_media(manifest)?;
     let _lock = ArchiveLock::take(folder)?;
     let call_folder_name = folder
         .file_name()
@@ -61,7 +58,7 @@ pub async fn archive_call(
     };
     // The check rests on what Drive stores after the whole run, not on upload replies: a file
     // moved or trashed during a long run fails it.
-    verify_call(&receipt, drive).await?;
+    verify_call(manifest, &receipt, drive).await?;
     Ok(receipt)
 }
 
@@ -121,6 +118,17 @@ impl ArchiveRun<'_> {
             bytes: file.bytes,
             sha256,
         })
+    }
+}
+
+/// An empty receipt would read as a verified archive and let the purge delete the folder, so a
+/// manifest with no call video and no mixed audio is refused everywhere a receipt is made or
+/// checked.
+pub(crate) fn require_call_media(manifest: &MediaManifest) -> Result<(), ArchiveError> {
+    if manifest.files.iter().any(|file| is_call_media(file.role)) {
+        Ok(())
+    } else {
+        Err(ArchiveError::NoCallMedia)
     }
 }
 

@@ -5,26 +5,41 @@ use std::collections::BTreeMap;
 
 use lifefs_core::MediaManifest;
 
-use crate::archive::path_parts;
+use crate::archive::{path_parts, require_call_media};
 use crate::drive::DriveClient;
 use crate::drive_files::RemoteFile;
 use crate::error::{ArchiveError, DriveError};
 use crate::receipt::{ArchiveReceipt, ArchivedFile};
 
-/// Checks that Drive holds every file of `receipt` now: in its folder under the receipt's Drive
-/// folder, not in the trash, with the receipt's size and SHA-256. Each folder is listed once. A
+/// Checks that Drive holds every file of `manifest` now: the receipt names each with the
+/// manifest's size and SHA-256, and Drive holds the named file in its folder under the receipt's
+/// Drive folder, not in the trash, with that size and SHA-256. Each folder is listed once. A
 /// caller runs this before it deletes a local copy, so the delete rests on what Drive holds
 /// today, not on the day of the archive.
 ///
 /// # Errors
+/// [`ArchiveError::NoCallMedia`] for a manifest with no call video and no mixed audio,
+/// [`ArchiveError::ReceiptIncomplete`] when the receipt misses a manifest file,
 /// [`DriveError::NotFound`] when a file or folder is gone, moved or in the trash,
 /// [`ArchiveError::VerificationFailed`] when a file differs, and Drive errors.
 pub async fn verify_call(
+    manifest: &MediaManifest,
     receipt: &ArchiveReceipt,
     drive: &DriveClient,
 ) -> Result<(), ArchiveError> {
+    require_call_media(manifest)?;
     let mut listing = FolderListing::new(&receipt.drive_folder_id);
-    for file in &receipt.files {
+    for wanted in &manifest.files {
+        let sha256 = wanted.sha256.to_ascii_lowercase();
+        let file = receipt
+            .files
+            .iter()
+            .find(|file| {
+                file.relative_path == wanted.relative_path
+                    && file.bytes == wanted.bytes
+                    && file.sha256 == sha256
+            })
+            .ok_or(ArchiveError::ReceiptIncomplete)?;
         let (name, held) = listing.files_beside(&file.relative_path, drive).await?;
         let stored = held
             .iter()
@@ -42,6 +57,7 @@ pub async fn verify_call(
 /// must be in the folder with the manifest's size and SHA-256; the oldest such copy is taken.
 ///
 /// # Errors
+/// [`ArchiveError::NoCallMedia`] for a manifest with no call video and no mixed audio,
 /// [`DriveError::NotFound`] when Drive holds no matching copy of a manifest file, and Drive
 /// errors.
 pub async fn rebuild_receipt(
@@ -49,6 +65,7 @@ pub async fn rebuild_receipt(
     manifest: &MediaManifest,
     drive: &DriveClient,
 ) -> Result<ArchiveReceipt, ArchiveError> {
+    require_call_media(manifest)?;
     let mut listing = FolderListing::new(drive_folder_id);
     let mut files = Vec::with_capacity(manifest.files.len());
     for file in &manifest.files {

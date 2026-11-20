@@ -78,6 +78,10 @@ pub enum ArchiveError {
     /// or mixed audio must never produce one.
     #[error("the manifest lists no call video and no mixed audio; nothing was archived")]
     NoCallMedia,
+    /// A receipt that misses a manifest file, or names it with other bytes, proves no copy of
+    /// that file.
+    #[error("the receipt does not name every manifest file with its size and SHA-256")]
+    ReceiptIncomplete,
     /// Another archive, restore or erase run holds the call folder's `archive.lock`.
     #[error("another archive, restore or erase run works on the call folder")]
     Busy,
@@ -105,6 +109,7 @@ impl ArchiveError {
             Self::VerificationFailed { .. } => ("archive.verification_failed", None),
             Self::LocalFileDiffers { .. } => ("archive.local_file_differs", None),
             Self::NoCallMedia => ("archive.no_call_media", None),
+            Self::ReceiptIncomplete => ("archive.receipt_incomplete", None),
             Self::Busy => ("archive.busy", None),
             Self::NotACallFolder => ("archive.not_a_call_folder", None),
         };
