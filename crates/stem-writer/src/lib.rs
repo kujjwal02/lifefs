@@ -123,8 +123,8 @@ impl SegmentRecord {
 }
 
 /// One past the highest segment number in the folder's `audio.json` or in any stem file name.
-/// Video's files do not count: the app starts audio and video with one shared number, and takes
-/// the call's next number from both processes' files.
+/// Video's files do not count. The supervisor takes audio's next number from its segment rows and
+/// from this. Video takes the higher of audio's number and its own next free one.
 ///
 /// # Errors
 ///
