@@ -1,5 +1,5 @@
 //! What each report of the capture supervisor does: a stopped call's folder gets its job, and a
-//! failed call is refused.
+//! failed call gives up.
 
 use std::path::PathBuf;
 use std::sync::{Arc, PoisonError};
@@ -27,10 +27,24 @@ pub(super) async fn follow_reports(
                     crate::log::error("capture.report_panicked", "a capture report panicked");
                 }
             }
-            Err(RecvError::Lagged(_)) => crate::log::error(
-                "capture.reports_lagged",
-                "capture reports were dropped; a stopped call may lack its transcription job",
-            ),
+            Err(RecvError::Lagged(_)) => {
+                crate::log::error(
+                    "capture.reports_lagged",
+                    "capture reports were dropped; queueing every stopped call folder",
+                );
+                // A dropped `Stopped` report left its folder with no job. Every folder no
+                // capture holds is done, and the queue ignores a folder it already has.
+                let repair = Arc::clone(&driver);
+                if tauri::async_runtime::spawn_blocking(move || repair.enqueue_released_folders())
+                    .await
+                    .is_err()
+                {
+                    crate::log::error(
+                        "capture.folder_scan_panicked",
+                        "the call folder scan panicked",
+                    );
+                }
+            }
             Err(RecvError::Closed) => return,
         }
     }
@@ -55,33 +69,41 @@ impl CaptureDriver {
     /// Queues the folder's job when the stop ended the call.
     fn enqueue_ended_call(&self, call_key: CallKey, folder: PathBuf) {
         // The reconcile holds this lock for a whole pass and forgets a call it stops,
-        // so a call still recording or held here was paused, not ended: its folder is
-        // not done. A refused call never records again, so its folder is done.
+        // so a call that still holds a capture here was paused, not ended: its folder is
+        // not done. Any other state holds no capture, so its folder is done.
         let audio = match &*self.driven.lock().unwrap_or_else(PoisonError::into_inner) {
-            Driven::Driving { calls, .. } => {
-                calls.get(&call_key).copied().unwrap_or(CallAudio::Absent)
-            }
-            // The quit stopped every call, so every folder is done.
-            Driven::Closed => CallAudio::Absent,
+            Driven::Driving(driving) => driving
+                .calls
+                .get(&call_key)
+                .copied()
+                .unwrap_or(CallAudio::Absent),
+            // The quit stops every call, so every folder is done.
+            Driven::Closing | Driven::Closed => CallAudio::Absent,
         };
-        match audio {
-            CallAudio::Recording | CallAudio::Held => return,
-            CallAudio::Absent | CallAudio::Refused => {}
+        if audio.holds_capture() {
+            return;
         }
         self.enqueue(call_key, folder);
     }
 
-    /// Marks the call refused, then stops its capture.
+    /// Marks the call given up, then stops its capture. The stop's report queues its folder.
     fn refuse_failed_call(&self, call_key: &CallKey) {
         crate::log::error(
             "capture.failed",
             "call audio capture failed after its restarts; the call has captions only",
         );
         match &mut *self.driven.lock().unwrap_or_else(PoisonError::into_inner) {
-            Driven::Driving { calls, .. } => {
-                calls.insert(call_key.clone(), CallAudio::Refused);
+            Driven::Driving(driving) => {
+                let current = driving
+                    .calls
+                    .insert(call_key.clone(), CallAudio::GaveUp)
+                    .unwrap_or(CallAudio::Absent);
+                driving.folders.remove(call_key);
+                if current != CallAudio::GaveUp {
+                    super::log_transition(current, CallAudio::GaveUp);
+                }
             }
-            Driven::Closed => {}
+            Driven::Closing | Driven::Closed => {}
         }
         // Frees the call key in the supervisor. The lock is not held: a stop can
         // take 12 s, and a pause of another call must not wait for it.
