@@ -76,7 +76,7 @@ impl StemMix {
             {
                 stem.next_chunk += 1;
             }
-            for chunk in &stem.chunks[stem.next_chunk..] {
+            for chunk in stem.chunks.get(stem.next_chunk..).unwrap_or_default() {
                 if chunk.mix_sample >= end {
                     break;
                 }
@@ -97,10 +97,12 @@ impl StemMix {
                     .and_then(|_| stem.file.read_exact(&mut self.bytes))
                     .map_err(io_error(&stem.path))?;
                 let offset = usize::try_from(from - start).unwrap_or(0);
-                for (sum, pair) in self.sums[offset..offset + count]
-                    .iter_mut()
-                    .zip(self.bytes.as_chunks::<2>().0)
-                {
+                // The chunk was clipped to `start..end` above, and `sums` holds that span.
+                let sums = self
+                    .sums
+                    .get_mut(offset..offset + count)
+                    .unwrap_or_default();
+                for (sum, pair) in sums.iter_mut().zip(self.bytes.as_chunks::<2>().0) {
                     *sum += i32::from(i16::from_le_bytes(*pair));
                 }
             }
