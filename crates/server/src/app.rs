@@ -53,6 +53,7 @@ pub struct AppState {
     /// The pool the speakers pipeline reads and writes people and speakers through.
     pub speaker_store: Store,
     pub backups: Arc<crate::routes::backups::ServerBackups>,
+    pub drive_tokens: Arc<drive_token::DriveTokenLimit>,
 }
 
 /// The `OpenAPI` name of the bearer scheme every route lists.

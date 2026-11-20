@@ -3,11 +3,14 @@
 //! stay on the server. Nothing is stored and nothing is logged: the token passes through memory
 //! only, and a failure reply never carries Google's error text.
 
+use std::num::NonZeroU32;
+
 use axum::Json;
 use axum::extract::State;
 use axum::http::HeaderValue;
 use axum::http::header::CACHE_CONTROL;
 use axum::response::{IntoResponse as _, Response};
+use governor::{DefaultDirectRateLimiter, Quota};
 use lifefs_core::AuthProblem;
 use lifefs_media_archive::DRIVE_FILE_SCOPE;
 use lifefs_settings::{SecretSlot, SecretValue, Settings};
@@ -18,6 +21,22 @@ use utoipa::ToSchema;
 
 use crate::api_error::{ApiError, ErrorCode};
 use crate::app::AppState;
+
+/// Token requests per minute, all callers together. An archive run asks once per call, and a
+/// token lasts an hour, so this is far above real use. It stops a leaked device token from
+/// turning the route into a loop against Google's token endpoint.
+const TOKENS_PER_MINUTE: NonZeroU32 = NonZeroU32::new(6).expect("6 is not zero");
+
+/// The shared rate limit of the route.
+pub struct DriveTokenLimit(DefaultDirectRateLimiter);
+
+impl Default for DriveTokenLimit {
+    fn default() -> Self {
+        Self(DefaultDirectRateLimiter::direct(Quota::per_minute(
+            TOKENS_PER_MINUTE,
+        )))
+    }
+}
 
 /// What the desktop's archive step may do now. No `Debug`: one variant holds a token.
 #[derive(Serialize, ToSchema)]
@@ -74,10 +93,17 @@ impl From<AuthProblem> for DriveConsentProblem {
         (status = 401, description = "No token, or an unknown one", body = ApiError),
         (status = 403, description = "The token has no device scope", body = ApiError),
         (status = 409, description = "The Google OAuth client id or secret is not set", body = ApiError),
+        (status = 429, description = "Too many token requests in the last minute", body = ApiError),
         (status = 503, description = "Google's token endpoint cannot be reached", body = ApiError),
     )
 )]
 pub async fn drive_token(State(app): State<AppState>) -> Result<Response, ApiError> {
+    if app.drive_tokens.0.check().is_err() {
+        return Err(ApiError::new(
+            ErrorCode::Busy,
+            "Too many Drive token requests. Try again in a minute.",
+        ));
+    }
     let settings =
         app.settings.settings().await.map_err(|_error| {
             ApiError::new(ErrorCode::Internal, "The settings could not be read.")

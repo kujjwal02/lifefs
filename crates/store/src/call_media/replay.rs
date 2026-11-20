@@ -67,7 +67,9 @@ impl Store {
             match read_body(&raw) {
                 Ok(line) => lines.push(line),
                 Err(Error::Corrupt { .. }) => {
-                    replay.unreadable.push(ObservationId::from_uuid(row.try_get("id")?));
+                    replay
+                        .unreadable
+                        .push(ObservationId::from_uuid(row.try_get("id")?));
                 }
                 Err(error) => return Err(error),
             }
