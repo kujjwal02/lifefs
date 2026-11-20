@@ -8,6 +8,7 @@
 
 mod book;
 mod end;
+mod join;
 pub(crate) mod read;
 mod row;
 mod sessions;
@@ -15,8 +16,8 @@ mod settle;
 
 use jiff::Timestamp;
 use lifefs_core::{
-    Call, CallEvent, CallEventKind, CallId, CallLine, CallState, LineIntake, ObservationId,
-    PipelineVersion, SourceKind,
+    Call, CallEndReason, CallEvent, CallEventKind, CallId, CallLine, CallState,
+    CallTransitionError, LineIntake, ObservationId, PipelineVersion, SourceKind,
 };
 use sqlx::PgConnection;
 
@@ -37,11 +38,29 @@ pub enum IntakeOpen {
 }
 
 /// What one idle sweep did.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IdleSweep {
     /// The sweep's time on the database clock.
     pub swept_at: Timestamp,
     pub ended_count: u64,
+    /// Idle ends whose settle to a session's end `step` refused. The idle end stands.
+    pub refused_settles: Vec<RefusedSettle>,
+}
+
+/// A settle of a call's drop end that `step` refused: the stored end stands. Kept for the log,
+/// since a refusal writes no transition row.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RefusedSettle {
+    pub call: CallId,
+    pub error: CallTransitionError,
+}
+
+/// What storing one Meet or huddle line did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CallBookWrite {
+    pub observation: ObservationWrite,
+    /// The line settled no end: `step` refused it.
+    pub refused_settle: Option<RefusedSettle>,
 }
 
 /// A source line and its time, from the body.
@@ -60,7 +79,7 @@ pub struct CallRecord {
     pub call: Call,
     pub started_at: Timestamp,
     pub updated_at: Timestamp,
-    /// The stream key of the session that sent the call's newest line: the Meet tab session or
+    /// The stream key of the session whose line joined the call last: the Meet tab session or
     /// the huddle id.
     pub session_id: String,
     /// Every session still attached to the call, oldest link first. A stop for the call goes to
@@ -92,25 +111,33 @@ impl Store {
         new: &NewObservation,
         intake: &CallIntake,
         version: &PipelineVersion,
-    ) -> Result<ObservationWrite> {
+    ) -> Result<CallBookWrite> {
         let mut transaction = self.pool.begin().await?;
         lock(&mut transaction).await?;
         let written = put_in(&mut transaction, new).await?;
-        if let ObservationWrite::Inserted(observation) = written {
-            let arrival = book::Arrival {
-                new,
-                intake,
-                observation,
-                version,
-                limits: self.call_limits,
-            };
-            book::route(&mut transaction, &arrival).await?;
-        }
+        let refused_settle = match written {
+            ObservationWrite::Inserted(observation) => {
+                let arrival = book::Arrival {
+                    new,
+                    intake,
+                    observation,
+                    version,
+                    limits: self.call_limits,
+                };
+                book::route(&mut transaction, &arrival).await?
+            }
+            ObservationWrite::Unchanged(_) | ObservationWrite::Conflict(_) => None,
+        };
         transaction.commit().await?;
-        Ok(written)
+        Ok(CallBookWrite {
+            observation: written,
+            refused_settle,
+        })
     }
 
-    /// The tray's Stop: ends an open call with `user_stopped` and queues its first job.
+    /// The tray's Stop: ends an open call with `user_stopped` and queues its first job. Each
+    /// attached session takes the stop as its end, so its lines before it hears of the stop open
+    /// no new call (decision 55).
     ///
     /// # Errors
     /// [`Error::CallNotFound`], or [`Error::CallTransition`] when the call has already ended.
@@ -131,6 +158,7 @@ impl Store {
             self.call_limits,
         )
         .await??;
+        sessions::end_attached(&mut transaction, id, CallEndReason::UserStopped, at).await?;
         let record = read::record(&mut transaction, id).await?;
         transaction.commit().await?;
         Ok(record)
@@ -159,6 +187,7 @@ impl Store {
             },
         };
         let mut ended_count: u64 = 0;
+        let mut refused_settles = Vec::new();
         for open in row::open(&mut transaction).await? {
             let event = CallEvent::IdleChecked {
                 at,
@@ -178,25 +207,24 @@ impl Store {
             .await?;
             // A refusal is a call heard lately, or an intake opened lately (a recovery); the call
             // stays as it is.
-            if let (Ok(ended @ Call::Ended { .. }), Some(last_heard_at)) =
-                (moved, current.last_heard_at())
-            {
+            if let Ok(ended @ Call::Ended { .. }) = moved {
                 ended_count += 1;
-                settle::settle_idle_end(
+                let refused = settle::settle_idle_end(
                     &mut transaction,
                     &open.row,
-                    last_heard_at,
                     &ended,
                     version,
                     self.call_limits,
                 )
                 .await?;
+                refused_settles.extend(refused);
             }
         }
         transaction.commit().await?;
         Ok(IdleSweep {
             swept_at: at,
             ended_count,
+            refused_settles,
         })
     }
 

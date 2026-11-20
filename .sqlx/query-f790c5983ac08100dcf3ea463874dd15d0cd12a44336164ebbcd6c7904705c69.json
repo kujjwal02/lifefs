@@ -1,0 +1,43 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.stream_key, seen.first_at AS \"first_at!\", seen.last_at AS \"last_at!\"\n           FROM call_sessions s\n           JOIN LATERAL (SELECT min(o.observed_at) AS first_at, max(o.observed_at) AS last_at\n                         FROM observations o\n                         WHERE o.source_id = s.source_kind AND o.stream_key = s.stream_key) seen\n             ON true\n           WHERE s.call_id = $1 AND s.state = 'attached' AND seen.first_at > $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "stream_key",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "call_sessions",
+            "name": "stream_key"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "first_at!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "last_at!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "f790c5983ac08100dcf3ea463874dd15d0cd12a44336164ebbcd6c7904705c69"
+}

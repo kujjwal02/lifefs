@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE call_sessions s SET state = 'ended', end_reason = $4, ended_at = $5\n         WHERE s.call_id = $1 AND s.state = 'attached'\n           AND NOT (s.source_kind = $2 AND s.stream_key = $3)\n           AND NOT EXISTS (SELECT 1 FROM observations o\n                           WHERE o.source_id = s.source_kind AND o.stream_key = s.stream_key\n                             AND o.observed_at > $5)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0e9fa4a89a96298da1aabc1f7bacee7b648add0e222e646f224434681afb57ae"
+}
