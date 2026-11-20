@@ -21,7 +21,6 @@ are not published.
 | Extension | Make `StopRequested.session_id` a closed type; drop the `failures` counter; take the side effect out of `key_status`; break the import cycle between the worker and tab-video | Open Lows | Debt b11 review |
 | Extension | Match Meet's own end-call dialog in `isDialogShown` | Any rendered `role=dialog` keeps a Leave press | Debt b11 risks |
 | Extension | Remove the unused exports and `@tabler/icons-react` that knip reports in `apps/extension` | 30 exports and one dependency have no user | Debt b12 knip findings |
-| Capture fault injection | Lift `inject.rs` with `LIFEFS_CAPTURE_INJECT` and `capture-check`; build capture detectors and `debug replay` (F19, F2) | Capture faults show only in logs. The old debug hooks had no caller and are deleted | Phase 3 capture handoff; owner cut; debt b10 |
 | Capture telemetry | Send `DumpRecorder` and `SetDebug` from the app, with a `DumpReason::AppRequest` in `crates/telemetry/src/recorder.rs` | The helper serves both commands, but no app code sends them. Helper dumps are headed `debug_report` | Phase 3 capture handoff; Phase 3 supervisor handoff; debt b10 |
 | Capture | Give `CaptureProcess` the audio helper state, let `step` return effects, add transitions tables for segment and end-line rows, log a refused `segment_step`, and give `VideoRun` its own interface | Open Mediums; refused segment events are skipped with no log | Debt b10 review |
 | Capture | Log a per-install keyed hash of the call key, never the code, on lines that leave the Mac (decision 78) | `log_audio_report` and `log_video_report` log the key as `call.id`; video repair puts it in `file.path` | Debt b10 review; decision 78 |
@@ -33,8 +32,6 @@ are not published.
 | Call audio | Take the call book lock for `capture_ended`; gate a call's windows per capture | A late `capture_ended` can move lines between calls with no recompute. A rejoin's partial windows count once the first capture completes | Debt b04 risks |
 | Speakers | Call `catch_up_call` where a call opens and drop it from the GET route; remove `AutoLabelled` from core and `speakers.rs:124`; move `platform_of` into core `CallKey` | `routes/speakers.rs:136` writes from a GET; `SpeakerIdentity::AutoLabelled` has no writer | Debt b04 requests |
 | Server | Answer a bad body or path with a fixed text plus the field path in every route | `sources.rs`, `jobs.rs`, `settings.rs`, `search.rs`, `journey.rs`, `calls.rs`, `observations.rs` and `reminders.rs` return `rejection.body_text()`, which can quote a body value | Debt b04 requests |
-| stt-local speech | Cancel and progress inside a window (mrec had both) | A window runs to its end; a hung model blocks the job host | Phase 3 stt-local handoff |
-| stt-local install | Store model install state in a `model_installs` SQLite table | The state is one file per model, `<dir>/.<id>.state.json` | Phase 3 stt-local handoff |
 | stt | Add a reply cache store | `ReplyCacheKey` only; the job host owns the files | Phase 3 stt handoff |
 | stt | Keep the Deepgram proxy limits in `AppState` with a rate-limit error code; move the `lifefs-upstream` header name into core; pick speech for the Deepgram route without Parakeet | The limits are statics reset at start and the 429 says `unavailable`. The header is written in server and stt. The route needs Parakeet's VAD | Debt b06 open items |
 | Capture restart | Finalize every capture folder of one call key into one call (decision 73) | Each folder finalizes alone. A second capture's finalize line never applies, and the sweep counts it as waiting every hour | Phase 3 supervisor handoff; decision 73; debt b05 |
@@ -42,12 +39,7 @@ are not published.
 | Silence watchdog | Add the 60 s system-audio warning and a reset on `keep_going`, through a desktop `CaptureReport` arm and a "keep going" control | Only the 5-minute both-stems report exists | Phase 3 supervisor handoff; debt b10 |
 | Window merge | Take speech minutes from a voice detector, as in mc | Speech minutes are the time the speech words cover, with pauses under 1 s counted | Phase 3 windows handoff |
 | Window merge | Meet caption-refusal check (`Failed` for Meet); it reads the raw call log | A Meet call with refused captions falls back only through the empty, too-few or sparse checks | Phase 3 windows handoff |
-| Window merge | LLM coherence check, language-check clips and the forced flag | Garbled Latin-script captions with normal word density stay | Phase 3 windows handoff; owner cut |
 | Window merge | Speaker turns for remote speech: give `TimedWord` and `Segment` a speaker number and break speech lines on a speaker change | Two remote speakers with no 0.8 s pause share one line and one name | Phase 3 windows handoff; Phase 3 speech review; debt b03 |
-| Transcriber worker | Build the transcriber worker protocol (m4.3) | Speech models run inside the `lifefs-jobs` process | Phase 3 owner cut |
-| Speech models | Add Whisper and streaming ASR | Parakeet is the one local model | Phase 3 owner cut |
-| Metrics | Build call and host metrics (F27) | No samplers | Phase 3 owner cut |
-| Recording | Build marks and the live view | Neither exists | Phase 3 owner cut |
 | Window merge | Carry the window's audio length in `TranscriptWindow` | A span ends at the last speech word; later captions in the window stay, even where speech-to-text heard silence | Phase 3 speech review |
 | Tooling | `just dev` runs the server, desktop and log tails under process-compose, with readiness checks and restarts, and writes the dev native host manifest (decision 81) | `just dev` starts Postgres only | Phase 3 live run; decision 81 |
 | Phase 4 docs | LikeC4 views for the reminders flow, the main window and Ask turn, and the desktop job flow | No such view; the element pages exist | Phase 4 handoffs; debt b06, b09, b12 |
@@ -71,7 +63,6 @@ are not published.
 | desktop-jobs | Hold the archive during a live call (mc's readiness holds) | media-archive has no hold; the caller must not run it during a live call | Review archive, mc logic table |
 | Drive sign-in | Build a lifefs Drive sign-in for `drive.file` that writes `drive.account` and `drive_refresh_token`, with "Reconnect Google Drive" in Settings (decision 77) | No sign-in screen exists; the owner imports the mc refresh token | Phase 4 archive handoff; Phase 4 drive handoff; decision 77 |
 | Drive token route | Make Drive its own connection with an `AuthLost` state, set from `needs_consent` (decision 77); prompt in the app on `DriveNeedsConsent` | The state shows in the job failure only. `DriveNeedsConsent` reaches the job row with no prompt | Phase 4 drive handoff; review jobs J13; decision 77 |
-| media-archive | FLAC step, hourly sweep and CLI commands of mc F24 | None exist | Phase 4 archive handoff |
 | Media | Add a CLI command that rebuilds `call_media` from observations | The hourly purge sweep replays unapplied lines; no command runs it on demand | Phase 4 media handoff; debt b05 |
 | Media | Add restore intake (a `MediaRestored` line) | `Restored` has no line and no intake; a restored call stays `Purged` on the server | Phase 4 media handoff |
 | Media | Retention days as a setting, shared by server and desktop | Fixed 90 days from capture end; the desktop copies the number. The audit table is built | Phase 4 media handoff; debt b05, b08 |
@@ -95,7 +86,6 @@ are not published.
 | Echo | Store the validated decisions as a derived record keyed by the merged transcript's SHA-256 and reuse it; include muted seqs, spans, cited seqs and prompt version | Each transcribe rerun, the diarization rerun included, calls the model again; a different reply changes the transcript hash and reruns extract; no record says which lines were muted, so a wrong mute cannot be audited or undone | Phase 4 extras handoff; review extras X3, X7; review speakers S12 |
 | Echo | Retry a failed echo pass | The transcript keeps every mic line; no later run judges it | Phase 4 extras handoff |
 | Echo | Read the context window from the runner | The prompt budget is a fixed 120,000 bytes | Phase 4 extras handoff |
-| Echo | Build the playback audio muting (mrec 4.8) | Not built | Phase 4 extras handoff |
 | Reminders | Add a `BandClosed` claim variant | A late claim is refused as `AlreadyHeld`, so logs cannot tell it from a held claim | Review extras X8 rest; Phase 4 fix-extras handoff |
 | Reminders | Check due again before the notification; prune old `reminder_deliveries` rows | The banner shows right after the claim; rows accumulate | Phase 4 extras handoff |
 | Reminders | Settings toggle UI; a notification-permission check before the loop starts | The switch is `remind_calendar_events` in the desktop `settings.json` only; no permission check | Phase 4 extras handoff |
@@ -106,7 +96,6 @@ are not published.
 | Video | Send the window hint on change only | Sent every 500 ms; the supervisor drops repeats | Phase 4 video handoff |
 | Media links | Read `MainTarget.media` (`video`, `folder`, or `stem` with `segment` and `side`) in `view.ts` and `shown-view.ts` and play that file | The page ignores `media`, so a stem or folder link opens the call video | Phase 4 window handoff; review media-protocol MP-10; debt b08 |
 | Screens | Speakers panel: talk time from `SpeakerView.spoken_ms`; mark unknown | Assign, merge and new person only; the mark-unknown route does not exist | Phase 4 window handoff; debt b09 |
-| Screens | Today: calendar "Up next", dictation, record button, live call click | Not shown; the live row is not clickable | Phase 4 window handoff |
 | Main window | Read the `main_window` token in the app and send it on the window routes; then drop `Device` from `LIBRARY_READER` and `DEVICE_OR_WINDOW` in `access.rs` (decision 68) | The window still gets the device token (`WebviewToken`, `commands.rs:34`) | Phase 4 fix-ask handoff; decision 68; debt b02, b06-integrate |
 | Desktop | Generate the desktop's Rust types for server replies from `openapi.json`, and fail `just check` on a diff (decision 80) | `PurgeDueRecord`, the menu's server views and `DriveGrant` are hand copies. Two drift bugs came from them in the menu merge | Decision 80; tray review; debt b08 |
 | Main window | Cancel an Ask turn when the main window closes (`CloseRequested` for the main window) | The turn runs on after the window closes | Debt b09 handoff |

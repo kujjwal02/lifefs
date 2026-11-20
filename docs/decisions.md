@@ -69,7 +69,7 @@ it. `open` needs a spike or data first.
 | 62 | Transcript language | accepted | A setting names the call language. A job for a language outside the 25 that Parakeet v3 covers goes to Deepgram at job start |
 | 63 | Audio device id in logs | accepted | The `device.uid` log key stays local-only. It never reaches the telemetry backend |
 | 64 | Finalize again | accepted | A call in `Finalizing` may start finalize again, so a finalize killed midway resumes. A call in `Finalized` refuses |
-| 65 | Meeting delete | accepted | Deleting a meeting hides it at once. A purge job erases its transcript, extraction, note file, observation content and media 30 days later. Until then the delete can be undone. Supersedes 57 |
+| 65 | Meeting delete | accepted | Deleting a meeting hides it at once. A purge job erases its transcript, extraction, note file, observation content, media, the chat steps linked to it, the call's speakers and its imported note files 30 days later. Until then the delete can be undone. Supersedes 57 |
 | 66 | Voice score | accepted | A person's score is the average over their stored voices, per person and model. `MAX_MEETING_INFLUENCE_MS` caps the weight of one meeting. A 0.95 match stays `suggested` |
 | 67 | Voiceprint after a call erase | accepted | `voice_enrollments.call_id` is a foreign key with cascade. Erasing a call deletes the enrollments taken from it |
 | 68 | Main window writes | accepted | A `MainWindow` token scope carries the write routes the main window uses. The window does not use the device token or `Admin` |
@@ -86,3 +86,10 @@ it. `open` needs a spike or data first.
 | 79 | Refused media purge | accepted | A purge that keeps a call's local files shows the reason on the meeting page ("Kept on this Mac: <reason>") and in a Settings list of refused calls with Retry. A log line alone is not enough |
 | 80 | Server reply types on the desktop | accepted | The desktop's Rust types for server replies are generated from `openapi.json` by a maintained generator, and `just check` fails on a diff. No hand-written copies |
 | 81 | Dev process runner | accepted | `just dev` runs the server, desktop and log tails under process-compose (`brew install f1bonacc1/tap/process-compose`), with readiness checks and restarts |
+| 82 | Huddle reader state on the server | accepted | The desktop keeps sending its Slack huddle read position with `PUT /sources/slack-huddle/reader-state`. That copy keeps the slack-huddle connection listed in Sources. The one-time `GET` read after the upgrade is deleted. Reason: the smallest change that keeps the connection listed |
+| 83 | Model install state | accepted | Each local speech model keeps its install state in its own atomic state file. There is no `model_installs` table. Reason: nothing queries across models |
+| 84 | Media retention setting | accepted | The media retention period is a desktop setting. The desktop sends it to the server, and the server computes purge-due with it |
+| 85 | Desktop reply type generator | accepted | typify generates the desktop's Rust reply types from the `openapi.json` components (decision 80). Reason: it reads OpenAPI 3.1, which utoipa emits, and emits types only |
+| 86 | Ask turn on window close | accepted | Closing the main window cancels an Ask turn in flight (`CloseRequested`). Reason: the answer is stored only when the turn ends, and a closed window has no reader |
+| 87 | Desktop file erase | accepted | The server asks the desktop to erase local files through one erase list in the purge-due poll the desktop already makes. The list covers the media of a purged meeting and voice redactions. Reason: one channel, and the poll already exists |
+| 88 | Finalize failure report | accepted | The desktop reports a failed media finalize as a `MediaFinalizeFailed` observation line. The server steps `CallMedia` from it. Reason: observations are immutable inputs, and the server owns `CallMedia` |

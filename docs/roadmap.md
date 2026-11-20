@@ -198,6 +198,16 @@ plan in [engineering-standards.md](engineering-standards.md). Add the telemetry 
 |---|---|
 | Dictation: hotkey, session, insertion, notch overlay | m8.1 to m8.4 |
 | Self-voice isolation | m4.9 |
+| Capture fault injection: `inject.rs` with `LIFEFS_CAPTURE_INJECT`, `capture-check`, capture detectors and `debug replay` | mc F19, F2 |
+| Transcriber worker protocol, so speech models run outside the `lifefs-jobs` process | m4.3 |
+| Cancel and progress inside a speech window, so a hung model does not block the job host. Needs the transcriber worker | mrec |
+| Window merge: LLM coherence check, language-check clips and the forced flag | phase 3 windows |
+| Whisper and streaming ASR beside Parakeet | phase 3 |
+| Call and host metrics | mc F27 |
+| Recording marks and the live view | phase 3 |
+| Media archive: FLAC step, hourly sweep and CLI commands | mc F24 |
+| Playback audio muting for echo | mrec 4.8 |
+| Today screen: calendar "Up next", dictation, record button, a clickable live call row | phase 4 window |
 
 Not ported: the Wispr Flow provider (mc F17, against Wispr's terms) and mrec's pi extension
 (replaced by the MCP server).
