@@ -12,6 +12,7 @@ mod notices;
 mod orders;
 mod quit;
 mod reports;
+mod server_calls;
 mod stopped_folders;
 mod video_permission;
 
@@ -96,6 +97,10 @@ pub fn start(app: &AppHandle, dirs: &AppDirs, outbox: Arc<Outbox>, huddle: Arc<H
     // Subscribed before the first start, so no report is missed.
     let reports = driver.supervisor.reports();
     tauri::async_runtime::spawn(reports::follow_reports(Arc::clone(&driver), reports));
+    tauri::async_runtime::spawn(server_calls::follow_server_calls(
+        app.clone(),
+        Arc::clone(&driver),
+    ));
     tauri::async_runtime::spawn(async move {
         // Before the first reconcile no capture runs, so every call folder is a stopped one.
         let scan = Arc::clone(&driver);
