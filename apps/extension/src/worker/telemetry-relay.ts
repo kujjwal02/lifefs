@@ -3,12 +3,12 @@
 // as a channel opening, so the worker holds them in memory until the app is welcomed.
 import type { TelemetryEvent } from "../shared/page-messages";
 import type { TabTelemetry } from "../shared/tab-messages";
-import { DEBUG_MODE_KEY } from "../shared/worker-state";
+import { DEBUG_MODE_KEY, readSessionValue } from "../shared/worker-state";
 import { framesMessage, isDebugModeOn, telemetryMessage } from "./telemetry-rows";
 import { tellPort, type WorkerContext } from "./worker-context";
 import { z } from "zod";
 import { isCapturing } from "./session-book";
-import { readBook, readSessionValue } from "./worker-storage";
+import { readBook } from "./worker-storage";
 
 const MAX_HELD_TELEMETRY_EVENTS = 200;
 

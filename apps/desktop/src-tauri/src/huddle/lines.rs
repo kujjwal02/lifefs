@@ -13,10 +13,11 @@ use tokio::sync::watch;
 
 use super::cursor::HuddleCursor;
 
-/// The reader's own gate holds content back while the huddle is stopped. This adapter is the
-/// second gate: it asks whether the menu stopped the huddle when the line was seen, so a race
-/// with the Stop or a reader bug cannot upload a name, a line read late is judged by when Slack
-/// showed it, and a withheld line leaves no gap.
+/// The reader's own gate holds content back while the huddle is stopped, and drops every line of
+/// a declined huddle. This adapter is the second gate for both: it withholds every line of a huddle
+/// the cursor holds declined, and asks whether the menu stopped the huddle when a content line was
+/// seen. So a race with the Stop or a reader bug cannot upload a name, a line read late is judged
+/// by when Slack showed it, and a withheld line leaves no gap.
 pub struct OutboxLines {
     pub outbox: Arc<Outbox>,
     /// Holds the menu's Stop and when it came.
@@ -32,7 +33,12 @@ impl LineOutbox for OutboxLines {
             observed_at,
             body,
         } = upload;
-        if body.is_content() && self.cursor.borrow().is_stopped_at(&stream_key, observed_at) {
+        let is_withheld = {
+            let cursor = self.cursor.borrow();
+            cursor.is_declined(&stream_key)
+                || (body.is_content() && cursor.is_stopped_at(&stream_key, observed_at))
+        };
+        if is_withheld {
             return Ok(Enqueued::Withheld);
         }
         // The outbox keeps the bytes as given and every retry sends them unchanged.

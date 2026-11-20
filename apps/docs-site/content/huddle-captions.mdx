@@ -94,7 +94,9 @@ some of its lines waits the same way, holding those lines, and continues with it
 decision. When it continues a stored huddle it keeps the id and reads the outbox through
 `LineOutbox::stored_lines`, which holds every line it handed over, sent or not. It continues after
 the outbox's highest seq, so it never reuses a seq the outbox holds (the outbox would drop the new
-line on the key conflict). It sends no new `started` line, and it skips each line Slack shows again
+line on the key conflict). When the outbox cannot be read at the resume, it numbers no line until
+a read works and keeps the lines meanwhile, since the cursor's seq can lag the outbox. It sends no
+new `started` line, and it skips each line Slack shows again
 whose hash the outbox holds. The hash covers a row's id and text, an overlay line's speaker and
 text, or a tile, and never read flags such as `backlog`. A row that grew while the app was down
 hashes differently and goes out with its new text; the parser takes the last text of a row. Lines
@@ -105,9 +107,10 @@ Slack lists its windows without the huddle, or another channel's huddle starts, 
 ## The outbox port
 
 `LineOutbox::enqueue` matches `Outbox::enqueue` in the outbox crate: it commits before it
-returns. It answers `Enqueued::Stored`, or `Enqueued::Withheld` when the app keeps a content line
-on this Mac because the user stopped the huddle at or before the line's `seen_at`. The app asks
-the cursor's Stop once per line in `enqueue`. A withheld line gets no seq and is dropped, so it
+returns. It answers `Enqueued::Stored`, or `Enqueued::Withheld` when the app keeps a line on
+this Mac: any line of a huddle its cursor holds declined, or a content line the user stopped the
+huddle at or before its `seen_at`. The app asks the cursor once per line in `enqueue`, a second
+gate behind the emitter's own. A withheld line gets no seq and is dropped, so it
 leaves no gap. A withheld outcome is expected and is not logged as a failure.
 
 The reader advances its seq only after `Stored`. On a refusal (`OutboxRefused`, a real failure) it

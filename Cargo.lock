@@ -3509,6 +3509,7 @@ dependencies = [
  "lifefs-video-capture",
  "serde",
  "serde_json",
+ "strum",
  "thiserror 2.0.21",
  "tracing",
  "ts-rs",

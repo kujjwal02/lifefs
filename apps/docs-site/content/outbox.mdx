@@ -47,17 +47,21 @@ Every other pair is an `InvalidTransition` error and changes nothing.
   another's. The
   newest 100 requests are kept.
 - Source pauses (decision 72): `source_pause(source)` reads core's `SourcePause` for `meet` or
-  `slack-huddle`, and `step_source_pause(source, event)` applies the user's pause or resume
-  through `SourcePause::step` and commits. The desktop writes them; the host reads the Meet pause
+  `slack-huddle`, and `step_source_pause(source, change)` applies the user's pause or resume
+  through `SourcePause::step` and commits. The change takes its time once the write holds the
+  database lock. The desktop writes them; the host reads the Meet pause
   once per session, at its `call_started`. Each pause is a row of `source_pause_spans`, open
   until its resume. A resume keeps the closed span, so a start that reaches the host late is
   judged by the span it fell in. A step drops closed spans that ended over 7 days ago, the same
   age past which a call start is never judged.
 - Session judgements: the host writes `judge_session(session_id, meeting_code, admission)` when a
-  Meet session's `call_started` arrives, and lists `recorded_sessions_of_meeting` to tell a rejoin
-  from a new call, and asks `session_judgement` for every later event of the
-  session. The first judgement holds, and each is kept 7 days. The upgrade to this table judges
-  each Meet session in the outbox, since the build before stored it unjudged: a session whose
+  Meet session's `call_started` arrives, and lists `recorded_sessions_of_meeting` and reads each
+  one's `meet_session_marks_until` (its ends, stops, resumes and newest line up to the start) to
+  tell a rejoin from a new call, and asks `session_judgement` for every later event of the session.
+  The first judgement holds, and each is kept 7 days. A judgement past that reads as none, and the
+  host never judges a start older than that, so a late event the extension no longer knows the
+  session of is refused, not stored under a key a stored line holds. The upgrade to this table
+  judges each Meet session in the outbox, since the build before stored it unjudged: a session whose
   stored `call_started` falls in a pause span is declined and its rows are deleted, and any other
   records. A session whose start row was already pruned records, even if it started in a pause.
 - Reader states: `reader_state(source)` and `put_reader_state(source, value)` keep the cursor a

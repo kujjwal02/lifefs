@@ -9,6 +9,11 @@ use sha2::{Digest, Sha256};
 
 use crate::line::HuddleLine;
 
+/// Text that is not a huddle id: a UTC start time such as `20261119T101500.123Z`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("huddle_id is not a huddle start time such as 20261119T101500.123Z")]
+pub struct InvalidHuddleId;
+
 /// A huddle's id: the UTC start time with milliseconds, such as `20261119T101500.123Z`. It holds no
 /// channel name, since a channel name can name a client.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -21,16 +26,31 @@ impl HuddleId {
         Self(started_at.strftime("%Y%m%dT%H%M%S%.3fZ").to_string())
     }
 
+    /// The id of a huddle another part of the app names, such as a call's session id.
+    ///
+    /// # Errors
+    ///
+    /// `InvalidHuddleId` for text `at` did not write.
+    pub fn parse(text: &str) -> Result<Self, InvalidHuddleId> {
+        let id = Self(text.to_owned());
+        id.started_at().map_err(|_| InvalidHuddleId)?;
+        Ok(id)
+    }
+
+    fn started_at(&self) -> Result<Timestamp, jiff::Error> {
+        jiff::fmt::strtime::parse("%Y%m%dT%H%M%S%.fZ", &self.0)
+            .and_then(|parsed| parsed.to_datetime())
+            .and_then(|datetime| datetime.to_zoned(jiff::tz::TimeZone::UTC))
+            .map(|zoned| zoned.timestamp())
+    }
+
     /// Whether lifefs records the huddle, judged by the start the id holds (decision 72). The
     /// reader judges a new huddle and a resumed one by the same time, so a restart gives the same
     /// answer. An id `at` did not write reads as declined.
     #[must_use]
     pub fn admission(&self, pause: &SourcePause) -> CallAdmission {
-        let started_at = jiff::fmt::strtime::parse("%Y%m%dT%H%M%S%.fZ", &self.0)
-            .and_then(|parsed| parsed.to_datetime())
-            .and_then(|datetime| datetime.to_zoned(jiff::tz::TimeZone::UTC));
-        match started_at {
-            Ok(zoned) => pause.admits(zoned.timestamp()),
+        match self.started_at() {
+            Ok(started_at) => pause.admits(started_at),
             Err(_) => CallAdmission::Decline,
         }
     }

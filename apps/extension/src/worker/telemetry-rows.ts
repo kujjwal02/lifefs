@@ -5,7 +5,7 @@
 import type { ChannelCounts, TelemetryEvent } from "../shared/page-messages";
 import type { TabTelemetry } from "../shared/tab-messages";
 
-export const TELEMETRY_SCHEMA = 2;
+const TELEMETRY_SCHEMA = 2;
 
 const iso = (atMs: number) => new Date(atMs).toISOString();
 

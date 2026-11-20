@@ -5,7 +5,7 @@ import type { VideoCaptureState } from "../gen/VideoCaptureState";
 import type { StopReason } from "./offscreen-messages";
 
 // A target that fails to start this many times in a row waits for an invocation or a new target.
-export const MAX_START_ATTEMPTS = 2;
+const MAX_START_ATTEMPTS = 2;
 
 const targetSchema = z.object({
   tabId: z.number(),

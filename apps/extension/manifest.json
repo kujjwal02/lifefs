@@ -31,6 +31,15 @@
     "default_title": "lifefs Meet",
     "default_popup": "popup/popup.html"
   },
+  "commands": {
+    "record-tab-video": {
+      "suggested_key": {
+        "default": "Alt+Shift+U",
+        "mac": "Command+Shift+U"
+      },
+      "description": "Record this Meet tab's video"
+    }
+  },
   "background": {
     "service_worker": "background.js",
     "type": "module"

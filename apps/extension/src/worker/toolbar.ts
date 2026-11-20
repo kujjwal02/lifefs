@@ -52,6 +52,8 @@ function lookOf(
           return { icon: "idle", badge: "", title: "lifefs: capture stopped" };
         case "declined":
           return { icon: "idle", badge: "", title: "lifefs: not recorded, Meet was paused" };
+        case "unjudged":
+          return { icon: "idle", badge: "", title: "lifefs: not recorded, its start was missed" };
         case "capturing":
           break;
       }
