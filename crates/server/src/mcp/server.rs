@@ -1,19 +1,19 @@
 //! `POST /mcp`: the MCP streamable HTTP endpoint, with plain JSON responses and no session.
 //!
-//! Hand-written JSON-RPC 2.0 instead of the `rmcp` crate, as tech debt: the scope check for
-//! each tool needs the token's scopes inside the dispatcher, and the phase 4 run allowed one
-//! compile, too few to fit `rmcp`'s handler types around that check.
+//! Hand-written JSON-RPC 2.0 instead of the `rmcp` crate, as tech debt: moving to `rmcp`'s
+//! `StreamableHttpService` changes the wire rules the `lifefs mcp` relay depends on (accept
+//! headers, SSE replies, per-request protocol headers), so the relay must move with it.
 //!
-//! The route guard only opens the route. This handler reads the token's scopes again and
-//! checks [`MeetingTool::permits`] for every tool it lists or runs, so a token never reaches
-//! a tool its scopes do not open, whatever the route table accepts.
+//! The route guard opens the route and leaves the token's scopes in [`Caller`]. This handler
+//! makes a [`PermittedTool`](super::tool::PermittedTool) from those scopes for every tool it
+//! runs, so a token never reaches a tool its scopes do not open.
 
 use std::collections::BTreeSet;
 
+use axum::Extension;
 use axum::Json;
 use axum::body::Bytes;
 use axum::extract::State;
-use axum::http::header::AUTHORIZATION;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse as _, Response};
 use lifefs_core::TokenScope;
@@ -21,27 +21,51 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::calls::{ToolFailure, call_tool};
-use super::tool::{MeetingTool, ToolAccess};
-use crate::api_error::{ApiError, ErrorCode};
+use super::tool::MeetingTool;
+use crate::api_error::ApiError;
 use crate::app::AppState;
-use crate::bearer::presented_hash;
-use crate::guard::store_failure;
+use crate::guard::Caller;
 
-/// Sent when the client names no protocol version.
-const DEFAULT_PROTOCOL_VERSION: &str = "2025-06-18";
+/// The protocol versions this endpoint speaks, newest first. Both answer with plain JSON and
+/// need no session or batch. A client that asks for another version gets the first.
+const PROTOCOL_VERSIONS: [&str; 2] = ["2025-11-25", "2025-06-18"];
+const PROTOCOL_VERSION_HEADER: &str = "mcp-protocol-version";
 
 const PARSE_ERROR: i32 = -32700;
+const INVALID_REQUEST: i32 = -32600;
 const METHOD_NOT_FOUND: i32 = -32601;
 const INVALID_PARAMS: i32 = -32602;
 /// In JSON-RPC's range for server-defined errors: the token lacks the tool's scope.
 const SCOPE_REFUSED: i32 = -32001;
 
-/// One JSON-RPC message. A message without `id` is a notification and gets no response.
+/// One JSON-RPC request or notification. A message without `id` is a notification and gets no
+/// response.
 #[derive(Deserialize)]
 struct RpcMessage {
+    jsonrpc: String,
+    #[serde(default)]
     id: Option<Value>,
     method: String,
     params: Option<Value>,
+}
+
+/// What the body holds, once it is JSON.
+enum Inbound {
+    Request {
+        id: Value,
+        method: String,
+        params: Option<Value>,
+    },
+    Notification,
+    /// A response to a server request. This server sends none, so it is accepted and dropped.
+    Response,
+    /// The body does not parse as JSON: error -32700.
+    NotJson,
+    /// JSON that is not one valid request: error -32600.
+    Invalid {
+        id: Value,
+        reason: &'static str,
+    },
 }
 
 /// The methods that get a response.
@@ -87,8 +111,10 @@ impl RpcError {
 }
 
 /// The MCP endpoint for agents. One JSON-RPC message per request; a notification gets 202.
-/// `tools/list` shows only the tools the token's scopes open, and `tools/call` refuses the
-/// others with error -32001.
+/// Any agent token opens the route: `agent_read` opens the read tools, `agent_control` adds
+/// `edit_note`, and `stop_recording` needs `device` or `admin`. `tools/list` shows only the tools
+/// the token's scopes open, and `tools/call` refuses the others with error -32001. A body that is
+/// not JSON gets -32700; JSON that is not one request, such as a batch, gets -32600.
 #[utoipa::path(
     post,
     path = "/mcp",
@@ -97,53 +123,96 @@ impl RpcError {
     request_body(content = serde_json::Value, description = "One JSON-RPC 2.0 message"),
     responses(
         (status = 200, description = "The JSON-RPC response", body = serde_json::Value),
-        (status = 202, description = "A notification was accepted"),
+        (status = 202, description = "A notification or a response was accepted"),
+        (status = 400, description = "The MCP-Protocol-Version header names a version this server does not speak"),
         (status = 401, description = "No token, or an unknown one", body = ApiError),
-        (status = 403, description = "The token's scopes do not open this route", body = ApiError),
+        (status = 403, description = "The token has no agent scope", body = ApiError),
         (status = 503, description = "The database cannot be reached", body = ApiError),
     )
 )]
-pub async fn mcp(State(app): State<AppState>, headers: HeaderMap, body: Bytes) -> Response {
-    let scopes = match token_scopes(&app, &headers).await {
-        Ok(scopes) => scopes,
-        Err(error) => return error.into_response(),
-    };
-    let Ok(message) = serde_json::from_slice::<RpcMessage>(&body) else {
-        // Batches left the protocol in 2025-06-18, so an array fails here too.
-        let error = RpcError::new(PARSE_ERROR, "The body is not one JSON-RPC message.");
-        return rpc_response(&Value::Null, Err(error));
-    };
-    // A notification never runs a tool: without an id the caller could not see a refusal.
-    let Some(id) = message.id else {
-        return StatusCode::ACCEPTED.into_response();
-    };
-    let outcome = match RpcMethod::from_name(&message.method) {
-        Some(method) => dispatch(&app, &scopes, method, message.params).await,
-        None => Err(RpcError::new(METHOD_NOT_FOUND, "Unknown method.")),
-    };
-    rpc_response(&id, outcome)
+pub async fn mcp(
+    State(app): State<AppState>,
+    Extension(caller): Extension<Caller>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    if let Some(version) = headers.get(PROTOCOL_VERSION_HEADER)
+        && !version
+            .to_str()
+            .is_ok_and(|version| PROTOCOL_VERSIONS.contains(&version))
+    {
+        return (
+            StatusCode::BAD_REQUEST,
+            "MCP-Protocol-Version names a version this server does not speak.",
+        )
+            .into_response();
+    }
+    match inbound(&body) {
+        Inbound::Request { id, method, params } => {
+            let outcome = match RpcMethod::from_name(&method) {
+                Some(method) => dispatch(&app, &caller.scopes, method, params).await,
+                None => Err(RpcError::new(METHOD_NOT_FOUND, "Unknown method.")),
+            };
+            rpc_response(&id, outcome)
+        }
+        // A notification never runs a tool: without an id the caller could not see a refusal.
+        Inbound::Notification | Inbound::Response => StatusCode::ACCEPTED.into_response(),
+        Inbound::NotJson => rpc_response(
+            &Value::Null,
+            Err(RpcError::new(PARSE_ERROR, "The body is not JSON.")),
+        ),
+        Inbound::Invalid { id, reason } => {
+            rpc_response(&id, Err(RpcError::new(INVALID_REQUEST, reason)))
+        }
+    }
 }
 
-/// The scopes of the token on this request. The guard authorized the same token for the
-/// route but leaves no scopes in `Caller`, so they are read again here. A token revoked
-/// between the two reads is refused.
-async fn token_scopes(
-    app: &AppState,
-    headers: &HeaderMap,
-) -> Result<BTreeSet<TokenScope>, ApiError> {
-    let presented = presented_hash(headers.get(AUTHORIZATION))?;
-    let token = app
-        .store
-        .active_token(&presented)
-        .await
-        .map_err(store_failure)?
-        .ok_or_else(|| {
-            ApiError::new(
-                ErrorCode::Unauthenticated,
-                "This token is unknown or revoked.",
-            )
-        })?;
-    Ok(token.scopes)
+/// Sorts the body into a request, a notification, a response or an invalid message.
+fn inbound(body: &[u8]) -> Inbound {
+    let Ok(message) = serde_json::from_slice::<Value>(body) else {
+        return Inbound::NotJson;
+    };
+    let Value::Object(fields) = &message else {
+        // Batches left the protocol in 2025-06-18.
+        return Inbound::Invalid {
+            id: Value::Null,
+            reason: "The body is not one JSON-RPC message; batches are not supported.",
+        };
+    };
+    // An error answer carries the request's id only when the id itself is valid.
+    let id = match fields.get("id") {
+        Some(id @ (Value::String(_) | Value::Number(_))) => id.clone(),
+        Some(_) | None => Value::Null,
+    };
+    if !fields.contains_key("method")
+        && (fields.contains_key("result") || fields.contains_key("error"))
+    {
+        return Inbound::Response;
+    }
+    let Ok(parsed) = serde_json::from_value::<RpcMessage>(message) else {
+        return Inbound::Invalid {
+            id,
+            reason: "A request needs jsonrpc, method and an optional id and params.",
+        };
+    };
+    if parsed.jsonrpc != "2.0" {
+        return Inbound::Invalid {
+            id,
+            reason: "jsonrpc must be \"2.0\".",
+        };
+    }
+    match parsed.id {
+        None => Inbound::Notification,
+        Some(id @ (Value::String(_) | Value::Number(_))) => Inbound::Request {
+            id,
+            method: parsed.method,
+            params: parsed.params,
+        },
+        Some(_) => Inbound::Invalid {
+            id: Value::Null,
+            reason: "id must be a string or a number.",
+        },
+    }
 }
 
 async fn dispatch(
@@ -160,11 +229,14 @@ async fn dispatch(
     }
 }
 
+/// Answers with the client's version when this server speaks it, else with the newest one, as
+/// the MCP lifecycle rules ask. The client then decides whether to go on.
 fn initialize(params: Option<&Value>) -> Value {
     let protocol_version = params
         .and_then(|params| params.get("protocolVersion"))
         .and_then(Value::as_str)
-        .unwrap_or(DEFAULT_PROTOCOL_VERSION);
+        .and_then(|asked| PROTOCOL_VERSIONS.into_iter().find(|known| *known == asked))
+        .unwrap_or(PROTOCOL_VERSIONS[0]);
     json!({
         "protocolVersion": protocol_version,
         "capabilities": { "tools": {} },
@@ -198,11 +270,14 @@ async fn tools_call(
     let tool = MeetingTool::from_name(&params.name)
         .ok_or_else(|| RpcError::new(INVALID_PARAMS, "Unknown tool."))?;
     // The scope check comes before any argument parsing or store call.
-    if !tool.permits(scopes) {
+    let Some(permitted) = tool.permit(scopes) else {
         return Err(scope_refused(tool));
-    }
+    };
     let arguments = params.arguments.unwrap_or_else(|| json!({}));
-    Ok(tool_reply(tool, call_tool(app, tool, &arguments).await))
+    Ok(tool_reply(
+        tool,
+        call_tool(app, permitted, &arguments).await,
+    ))
 }
 
 fn scope_refused(tool: MeetingTool) -> RpcError {
@@ -216,7 +291,7 @@ fn scope_refused(tool: MeetingTool) -> RpcError {
         format!(
             "The tool {} needs a token with the {} scope.",
             tool.name(),
-            needed_scope(tool)
+            tool.needed_scope()
         ),
     )
 }
@@ -250,16 +325,6 @@ fn log_tool_failed(tool: MeetingTool, failure: &ToolFailure) {
         error.kind = failure.kind(),
         "tool call failed"
     );
-}
-
-/// The weakest scope that opens the tool, as the token commands spell it.
-const fn needed_scope(tool: MeetingTool) -> &'static str {
-    match tool.access() {
-        ToolAccess::Read => "agent_read",
-        ToolAccess::Control => "agent_control",
-        // No agent scope stops a call: the tool follows `POST /calls/{call_id}/stop`.
-        ToolAccess::CallStop => "admin",
-    }
 }
 
 fn rpc_response(id: &Value, outcome: Result<Value, RpcError>) -> Response {

@@ -1,6 +1,7 @@
 //! The meeting tools and the token scopes that open each one (decisions 17, 29 and 35).
 //! `POST /mcp` is one route, so the route table cannot tell tools apart: the scope check for a
-//! tool is [`MeetingTool::permits`], and every caller of a tool runs it first.
+//! tool is here. [`super::calls::call_tool`] takes a [`PermittedTool`], and only this module
+//! makes one, so no caller can run a tool it did not check.
 
 use std::collections::BTreeSet;
 
@@ -8,6 +9,30 @@ use lifefs_core::TokenScope;
 use serde_json::{Value, json};
 
 use crate::access::ApiRoute;
+
+/// A tool whose scope check passed. Only [`MeetingTool::permit`] and
+/// [`MeetingTool::permit_in_chat`] make one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PermittedTool(MeetingTool);
+
+impl PermittedTool {
+    #[must_use]
+    pub const fn tool(self) -> MeetingTool {
+        self.0
+    }
+}
+
+/// Whether one held scope opens a read or note tool.
+const fn agent_scope_opens(held: TokenScope, access: ToolAccess) -> bool {
+    match held {
+        TokenScope::Admin | TokenScope::AgentControl => true,
+        TokenScope::AgentRead => match access {
+            ToolAccess::Read => true,
+            ToolAccess::Control | ToolAccess::CallStop => false,
+        },
+        TokenScope::Device | TokenScope::MainWindow => false,
+    }
+}
 
 /// Every tool the MCP server has.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -23,7 +48,7 @@ pub enum MeetingTool {
 
 /// What a tool does to lifefs data. A closed set, so a new tool must choose one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ToolAccess {
+enum ToolAccess {
     /// Reads meetings. `AgentRead` opens it.
     Read,
     /// Changes a note. Only `AgentControl` opens it.
@@ -64,7 +89,7 @@ impl MeetingTool {
     }
 
     #[must_use]
-    pub const fn access(self) -> ToolAccess {
+    const fn access(self) -> ToolAccess {
         match self {
             Self::SearchMeetings
             | Self::ListMeetings
@@ -77,27 +102,43 @@ impl MeetingTool {
     }
 
     /// Whether a token with `scopes` may call this tool. `Admin` opens every tool,
-    /// `AgentControl` includes `AgentRead`, and a `Device` scope opens no read or note tool.
-    /// `stop_recording` asks the route table, so no agent scope stops a call.
+    /// `AgentControl` includes `AgentRead`, and `Device` and `MainWindow` open no read or note
+    /// tool. `stop_recording` asks the route table, so no agent scope stops a call (decision 56).
     #[must_use]
     pub fn permits(self, scopes: &BTreeSet<TokenScope>) -> bool {
-        let access = self.access();
-        match access {
+        match self.access() {
             ToolAccess::CallStop => ApiRoute::StopCall.permits(scopes),
-            ToolAccess::Read | ToolAccess::Control => {
-                scopes.iter().any(|held| match (held, access) {
-                    (
-                        TokenScope::Admin | TokenScope::AgentControl,
-                        ToolAccess::Read | ToolAccess::Control | ToolAccess::CallStop,
-                    )
-                    | (TokenScope::AgentRead, ToolAccess::Read) => true,
-                    (TokenScope::AgentRead, ToolAccess::Control | ToolAccess::CallStop)
-                    | (
-                        TokenScope::Device,
-                        ToolAccess::Read | ToolAccess::Control | ToolAccess::CallStop,
-                    ) => false,
-                })
+            access @ (ToolAccess::Read | ToolAccess::Control) => {
+                scopes.iter().any(|held| agent_scope_opens(*held, access))
             }
+        }
+    }
+
+    /// The tool, checked against the token's scopes.
+    #[must_use]
+    pub fn permit(self, scopes: &BTreeSet<TokenScope>) -> Option<PermittedTool> {
+        self.permits(scopes).then_some(PermittedTool(self))
+    }
+
+    /// The tool, checked for an Ask chat. A chat runs the `Read` tools only, whatever token
+    /// opened it: transcripts and notes are untrusted text for the model, and a read-only tool
+    /// set bounds what that text can cause.
+    #[must_use]
+    pub const fn permit_in_chat(self) -> Option<PermittedTool> {
+        match self.access() {
+            ToolAccess::Read => Some(PermittedTool(self)),
+            ToolAccess::Control | ToolAccess::CallStop => None,
+        }
+    }
+
+    /// The weakest scope that opens the tool, as the token commands spell it.
+    #[must_use]
+    pub const fn needed_scope(self) -> &'static str {
+        match self.access() {
+            ToolAccess::Read => "agent_read",
+            ToolAccess::Control => "agent_control",
+            // No agent scope stops a call: the tool follows `POST /calls/{call_id}/stop`.
+            ToolAccess::CallStop => "device or admin",
         }
     }
 
@@ -106,7 +147,8 @@ impl MeetingTool {
     pub const fn description(self) -> &'static str {
         match self {
             Self::SearchMeetings => {
-                "Search meeting titles only, not notes or transcripts. Returns matching meetings."
+                "Search meeting titles and transcript text. Returns matching meetings, each with \
+                 a snippet around its best match."
             }
             Self::ListMeetings => "List meetings, newest first, one page at a time.",
             Self::GetMeeting => "Get one meeting: title, times, attendees and media state.",
