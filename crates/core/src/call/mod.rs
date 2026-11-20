@@ -24,7 +24,7 @@ use crate::{ClosedSet, UnknownVariant};
 pub use intake::LineIntake;
 pub use limits::{CallLimits, IdleFloor, IdleTimeoutBelowFloor};
 pub use line::{CallLine, LineClass};
-pub use session::{CallSession, idle_settle_end};
+pub use session::{CallSession, SessionSpan, idle_settle_end, meeting_boundary};
 pub use step::{CallRejection, CallTransitionError, latest_session_end, step};
 pub use table::{CALL_TRANSITIONS, CallTransitionRule};
 
@@ -275,6 +275,13 @@ pub enum CallEvent {
     SessionStartedAfterSilence {
         at: Timestamp,
     },
+    /// The sessions of the next meeting with the same key moved to a call of their own
+    /// (decision 55): they joined this call only because its deliberate end arrived late.
+    /// `last_line_at` is the newest line left in this call, so an open call is heard then, and an
+    /// idle end lands there.
+    NextMeetingSplit {
+        last_line_at: Timestamp,
+    },
 }
 
 impl CallEvent {
@@ -291,6 +298,7 @@ impl CallEvent {
             CallEvent::SessionStartedAfterSilence { .. } => {
                 CallEventKind::SessionStartedAfterSilence
             }
+            CallEvent::NextMeetingSplit { .. } => CallEventKind::NextMeetingSplit,
         }
     }
 }
@@ -311,6 +319,7 @@ pub enum CallEventKind {
     UserStopped,
     Rejoined,
     SessionStartedAfterSilence,
+    NextMeetingSplit,
 }
 
 impl CallEvent {

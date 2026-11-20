@@ -103,6 +103,9 @@ fn propose(current: &Call, event: &CallEvent, limits: CallLimits) -> Result<Call
         } => idle_checked(current, *at, *last_received_at, *intake, limits),
         CallEvent::UserStopped { at } => end(current, CallEndReason::UserStopped, *at, limits),
         CallEvent::SessionStartedAfterSilence { at } => started_after_silence(current, *at, limits),
+        CallEvent::NextMeetingSplit { last_line_at } => {
+            Ok(next_meeting_split(current, *last_line_at))
+        }
         CallEvent::Rejoined { at } => {
             let Call::Ended { reason, ended_at } = current else {
                 return Err(CallRejection::NotInTable);
@@ -190,6 +193,30 @@ fn heard(current: &Call, signal: CallSignal, at: Timestamp) -> Result<Call, Call
 /// Ends an open call, or settles an ended one. Sources and the server do not share an order:
 /// the server's idle guess, the worker's `page_unload` and the tab's `left` reach the store in any
 /// order, so a drop is provisional and the most precise reason wins, at its own capture time.
+/// The call once the next meeting's lines left it. A time only moves back, never forward. A
+/// deliberate or source end keeps its time: a session said it.
+fn next_meeting_split(current: &Call, last_line_at: Timestamp) -> Call {
+    match *current {
+        Call::Detected { last_heard_at } => Call::Detected {
+            last_heard_at: last_heard_at.min(last_line_at),
+        },
+        Call::Recording { last_heard_at } => Call::Recording {
+            last_heard_at: last_heard_at.min(last_line_at),
+        },
+        Call::Paused { last_heard_at } => Call::Paused {
+            last_heard_at: last_heard_at.min(last_line_at),
+        },
+        Call::Ended {
+            reason: CallEndReason::Idle,
+            ended_at,
+        } => Call::Ended {
+            reason: CallEndReason::Idle,
+            ended_at: ended_at.min(last_line_at),
+        },
+        Call::Ended { reason, ended_at } => Call::Ended { reason, ended_at },
+    }
+}
+
 fn end(
     current: &Call,
     reason: CallEndReason,

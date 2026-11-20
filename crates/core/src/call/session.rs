@@ -46,23 +46,6 @@ impl CallSession {
         }
     }
 
-    /// Whether this session, whose newest line was said at `last_line_at`, kept its meeting going
-    /// past `at`, another session's deliberate end: attached and heard after it, or ended by a
-    /// drop after it. Such a session was there, so the end did not end the meeting.
-    #[must_use]
-    pub fn kept_meeting_past(self, last_line_at: Timestamp, at: Timestamp) -> bool {
-        match self {
-            CallSession::Attached => last_line_at > at,
-            CallSession::Ended {
-                reason,
-                at: ended_at,
-            } => match reason.end_kind() {
-                EndKind::Drop => ended_at > at,
-                EndKind::Deliberate => false,
-            },
-        }
-    }
-
     fn ended(self, reason: CallEndReason, at: Timestamp) -> Self {
         match self {
             // An end that knows more stands; between two that know as much, the later one.
@@ -106,4 +89,54 @@ pub fn idle_settle_end(
         .iter()
         .all(|last_line| *last_line <= newest.1)
         .then_some(newest)
+}
+
+/// One session of a call as the split sees it: its first and newest line, by capture time, and
+/// its state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SessionSpan {
+    pub first_line_at: Timestamp,
+    pub last_line_at: Timestamp,
+    pub session: CallSession,
+}
+
+impl SessionSpan {
+    /// Whether the session was still in the meeting after `at`. An end counts no later than the
+    /// session's newest line, so a tab's own trailing `page_unload` does not keep it there.
+    fn outlived(self, at: Timestamp) -> bool {
+        match self.session {
+            CallSession::Attached => self.last_line_at > at,
+            CallSession::Ended { at: ended_at, .. } => ended_at.min(self.last_line_at) > at,
+        }
+    }
+}
+
+/// Where the next meeting with the same key starts inside one call (decision 55): the earliest
+/// deliberate session end that no session from before it outlived, with a session that started
+/// after it. That end ended its meeting; the sessions that started after it are the next
+/// meeting, which joined only because the end arrived late. None when the call holds one
+/// meeting.
+///
+/// The arrival order of ends does not change the answer: it reads every session at once.
+#[must_use]
+pub fn meeting_boundary(spans: &[SessionSpan]) -> Option<Timestamp> {
+    let mut deliberate_ends: Vec<Timestamp> = spans
+        .iter()
+        .filter_map(|span| match span.session {
+            CallSession::Ended { reason, at } => match reason.end_kind() {
+                EndKind::Deliberate => Some(at),
+                EndKind::Drop => None,
+            },
+            CallSession::Attached => None,
+        })
+        .collect();
+    deliberate_ends.sort_unstable();
+    deliberate_ends.into_iter().find(|&end| {
+        let has_next_meeting = spans.iter().any(|span| span.first_line_at > end);
+        let was_left = spans
+            .iter()
+            .filter(|span| span.first_line_at <= end)
+            .all(|span| !span.outlived(end));
+        has_next_meeting && was_left
+    })
 }
