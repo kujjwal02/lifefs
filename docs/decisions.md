@@ -85,4 +85,4 @@ it. `open` needs a spike or data first.
 | 78 | Call key in shipped logs | accepted | A log line that leaves the Mac carries a per-install keyed hash of the call key, never the Meet code or huddle id. The key stays on the Mac, so the backend can join one call's lines but cannot recover the code |
 | 79 | Refused media purge | accepted | A purge that keeps a call's local files shows the reason on the meeting page ("Kept on this Mac: <reason>") and in a Settings list of refused calls with Retry. A log line alone is not enough |
 | 80 | Server reply types on the desktop | accepted | The desktop's Rust types for server replies are generated from `openapi.json` by a maintained generator, and `just check` fails on a diff. No hand-written copies |
-| 81 | Dev process runner | accepted | `just dev` runs the server, desktop and log tails under process-compose (`brew install f1bonacci/tap/process-compose`), with readiness checks and restarts |
+| 81 | Dev process runner | accepted | `just dev` runs the server, desktop and log tails under process-compose (`brew install f1bonacc1/tap/process-compose`), with readiness checks and restarts |
