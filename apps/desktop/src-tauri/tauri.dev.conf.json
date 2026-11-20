@@ -1,5 +1,11 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "lifefs dev",
-  "identifier": "app.lifefs.dev.desktop"
+  "identifier": "app.lifefs.dev.desktop",
+  "build": {
+    "beforeBuildCommand": "bun run build && src-tauri/stage-helpers.sh"
+  },
+  "bundle": {
+    "externalBin": ["binaries/lifefs-capture", "binaries/lifefs-jobs"]
+  }
 }

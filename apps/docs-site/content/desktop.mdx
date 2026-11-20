@@ -52,7 +52,9 @@ matches.
 
 When a note is written or its summary fails, the app posts a macOS notification. A click opens
 the popover with that note's row marked. Clicks route only from the signed app bundle; a
-`cargo tauri dev` run shows the notification without click routing.
+`cargo tauri dev` run shows the notification without click routing. A calendar reminder carries
+its own click target and opens the popover. One failed reminder does not stop the others in the
+same poll, and a failed outcome report is sent once more.
 
 ## Dev inspector
 
@@ -72,6 +74,14 @@ summary alert, which opens the popover. The bundle holds no titles, caption text
 accounts. Dump bundle makes one server request and writes nothing if it fails. The
 sidebar lists calls with their IST start time and state, and scrolls that list inside its own
 pane.
+
+## Bundle
+
+The `.app` carries the two helpers, `lifefs-capture` and `lifefs-jobs`, in `Contents/MacOS/`
+through Tauri's `externalBin`, and the bundler signs them with the app. A bundling build merges
+`tauri.dev.conf.json` or `tauri.bundle.conf.json`, whose `beforeBuildCommand` runs
+`src-tauri/stage-helpers.sh` to build both and copy them to `src-tauri/binaries/`. A plain cargo
+build bundles nothing and finds the helpers through `LIFEFS_BIN_DIR` or the target folder.
 
 ## Updates
 

@@ -1,0 +1,9 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "build": {
+    "beforeBuildCommand": "bun run build && src-tauri/stage-helpers.sh"
+  },
+  "bundle": {
+    "externalBin": ["binaries/lifefs-capture", "binaries/lifefs-jobs"]
+  }
+}
