@@ -1,12 +1,14 @@
 //! Transcribe: parse the input's observations into a `Transcript` and store it with its
 //! short-call verdict. The captions are merged with the call's speech-to-text lines, window by
-//! window; a call with no speech lines stores its captions as they are. Mic lines that repeat
-//! remote speech are then muted by the echo step.
+//! window; a call with no speech lines stores its captions as they are. Mic lines a stored echo
+//! judgement of the same merge muted are dropped; the echo pass job makes that judgement.
 
 use lifefs_core::{
-    ClosedSet as _, InputRevision, MeetingId, PipelineVersion, SourceKind, Transcript,
+    ClosedSet as _, InputRevision, MeetingId, ObservationId, PipelineVersion, SourceKind,
+    Transcript,
 };
 use lifefs_settings::Settings;
+use lifefs_store::call_audio::rerun_transcript_of_meeting;
 use lifefs_store::{InputObservation, NewTranscript, Store, TranscriptVerdict};
 use sha2::{Digest as _, Sha256};
 
@@ -14,7 +16,7 @@ use crate::echo;
 use crate::fault::StepFault;
 use crate::short_call;
 use crate::speaker_labels;
-use crate::windows;
+use crate::windows::{self, CaptionReport, Merged};
 
 pub(crate) async fn run(
     store: &Store,
@@ -23,6 +25,82 @@ pub(crate) async fn run(
     revision: InputRevision,
     settings: &Settings,
 ) -> Result<TranscriptVerdict, StepFault> {
+    let RevisionMerge {
+        source_kind,
+        merged,
+        diarized,
+        audio_observations,
+        unreadable_bodies,
+    } = merge_of(store, meeting, revision).await?;
+    // A call already too short for a note gets no echo judgement; muting only shortens it.
+    let transcript = match short_call::judge(&merged.transcript) {
+        TranscriptVerdict::Kept => echo::applied(store, meeting, merged, settings).await?,
+        TranscriptVerdict::TooShort => merged.transcript,
+    };
+    speaker_labels::sync_speakers(store, diarized.as_ref()).await?;
+    let transcript = speaker_labels::labelled(store, diarized.as_ref(), transcript).await?;
+    let new = new_transcript(
+        meeting,
+        revision,
+        pipeline_version,
+        &transcript,
+        unreadable_bodies,
+    )?;
+    // Before the transcript: a failure between the two leaves no transcript without its audio
+    // record, and the retry writes both.
+    store
+        .put_transcript_audio(meeting, revision, &audio_observations)
+        .await
+        .map_err(|error| StepFault::store(&error))?;
+    store
+        .put_transcript(&new)
+        .await
+        .map_err(|error| StepFault::store(&error))?;
+    log_transcribed(source_kind, &new);
+    Ok(new.verdict)
+}
+
+/// The echo pass job's body: judges the merge of `revision`, and queues a new revision when the
+/// judgement mutes lines, so its transcribe step applies them.
+///
+/// # Errors
+/// A store or parse fault, or the failed model call as its job failure kind.
+pub(crate) async fn echo_pass(
+    store: &Store,
+    meeting: MeetingId,
+    revision: InputRevision,
+    settings: &Settings,
+) -> Result<(), StepFault> {
+    let RevisionMerge { merged, .. } = merge_of(store, meeting, revision).await?;
+    match short_call::judge(&merged.transcript) {
+        TranscriptVerdict::TooShort => return Ok(()),
+        TranscriptVerdict::Kept => {}
+    }
+    let outcome = echo::judged(store, meeting, &merged, settings).await?;
+    if outcome.mutes_lines() {
+        rerun_transcript_of_meeting(store, meeting)
+            .await
+            .map_err(|error| StepFault::store(&error))?;
+    }
+    Ok(())
+}
+
+/// What the merge of one revision read and made.
+struct RevisionMerge {
+    source_kind: SourceKind,
+    merged: Merged,
+    diarized: Option<speaker_labels::Diarized>,
+    audio_observations: Vec<ObservationId>,
+    unreadable_bodies: usize,
+}
+
+/// Parses the revision's captions and merges them with the call's audio lines. A pure merge of
+/// stored observations, so the transcribe step and the echo pass get the same merge.
+async fn merge_of(
+    store: &Store,
+    meeting: MeetingId,
+    revision: InputRevision,
+) -> Result<RevisionMerge, StepFault> {
     let observations = store
         .input_observations(meeting, revision)
         .await
@@ -32,28 +110,48 @@ pub(crate) async fn run(
         .iter()
         .map(|observation| observation.raw.as_slice())
         .collect();
-    let (captions, unreadable_bodies) = parse(source_kind, &bodies)?;
-    let speech_lines = store
-        .call_audio_lines(meeting)
+    let Parsed {
+        captions,
+        report,
+        unreadable_bodies,
+    } = parse(source_kind, &bodies)?;
+    let audio_lines = store
+        .call_audio_input(meeting)
         .await
         .map_err(|error| StepFault::store(&error))?;
-    let merged = windows::merged_transcript(&captions, &speech_lines);
+    let diarized = speaker_labels::diarized(store, meeting).await?;
+    let merged = windows::merged_transcript(
+        &captions,
+        &report,
+        &audio_lines,
+        diarized.as_ref().map(speaker_labels::Diarized::turns),
+    );
     log_merged(merged.counts);
-    // A call already too short for a note gets no model call; muting only shortens it further.
-    let transcript = match short_call::judge(&merged.transcript) {
-        TranscriptVerdict::Kept => echo::reconciled(merged, settings).await,
-        TranscriptVerdict::TooShort => merged.transcript,
-    };
-    let transcript = speaker_labels::labelled(store, meeting, transcript).await?;
-    let verdict = short_call::judge(&transcript);
-    let transcript_json = serde_json::to_value(&transcript)
+    Ok(RevisionMerge {
+        source_kind,
+        merged,
+        diarized,
+        audio_observations: audio_lines.iter().map(|input| input.observation).collect(),
+        unreadable_bodies,
+    })
+}
+
+/// The row for `transcript`, with its short-call verdict and its hash.
+fn new_transcript(
+    meeting: MeetingId,
+    revision: InputRevision,
+    pipeline_version: &PipelineVersion,
+    transcript: &Transcript,
+    unreadable_bodies: usize,
+) -> Result<NewTranscript, StepFault> {
+    let transcript_json = serde_json::to_value(transcript)
         .map_err(|error| StepFault::needs_code_fix(format!("transcript json: {error}")))?;
     let transcript_sha256: [u8; 32] = Sha256::digest(transcript_json.to_string().as_bytes()).into();
-    let new = NewTranscript {
+    Ok(NewTranscript {
         meeting,
         input_revision: revision,
         pipeline_version: pipeline_version.clone(),
-        verdict,
+        verdict: short_call::judge(transcript),
         segment_count: u32::try_from(transcript.segments.len()).unwrap_or(u32::MAX),
         unreadable_bodies: u32::try_from(unreadable_bodies).unwrap_or(u32::MAX),
         duration_ms: transcript
@@ -63,13 +161,7 @@ pub(crate) async fn run(
             .unwrap_or(i64::MAX),
         transcript_sha256,
         transcript: transcript_json,
-    };
-    store
-        .put_transcript(&new)
-        .await
-        .map_err(|error| StepFault::store(&error))?;
-    log_transcribed(source_kind, &new);
-    Ok(verdict)
+    })
 }
 
 /// How many of an input revision's bodies this build's parser skips as unreadable. The parser
@@ -86,20 +178,35 @@ pub fn unreadable_count(observations: &[InputObservation]) -> u32 {
         .map(|observation| observation.raw.as_slice())
         .collect();
     match parse(source_kind, &bodies) {
-        Ok((_, unreadable_bodies)) => u32::try_from(unreadable_bodies).unwrap_or(u32::MAX),
+        Ok(parsed) => u32::try_from(parsed.unreadable_bodies).unwrap_or(u32::MAX),
         Err(_) => u32::MAX,
     }
 }
 
+/// The captions of one call, what its source said of them, and the bodies the parser skipped.
+struct Parsed {
+    captions: Transcript,
+    report: CaptionReport,
+    unreadable_bodies: usize,
+}
+
 // A parse error names the body position and field, never content; it still stays out of logs
 // because the reason can quote a value.
-fn parse(source_kind: SourceKind, bodies: &[&[u8]]) -> Result<(Transcript, usize), StepFault> {
+fn parse(source_kind: SourceKind, bodies: &[&[u8]]) -> Result<Parsed, StepFault> {
     match source_kind {
         SourceKind::Meet => lifefs_source_meet::parse(bodies)
-            .map(|parsed| (parsed.transcript, parsed.unreadable_bodies))
+            .map(|parsed| Parsed {
+                captions: parsed.transcript,
+                report: CaptionReport::Meet(parsed.caption_refusal),
+                unreadable_bodies: parsed.unreadable_bodies,
+            })
             .map_err(|error| StepFault::needs_code_fix(error.to_string())),
         SourceKind::SlackHuddle => lifefs_source_slack_huddle::parse(bodies)
-            .map(|transcript| (transcript, 0))
+            .map(|captions| Parsed {
+                captions,
+                report: CaptionReport::InTranscript,
+                unreadable_bodies: 0,
+            })
             .map_err(|error| StepFault::needs_code_fix(error.to_string())),
         // A meeting belongs to the source that opened its call, never to call audio.
         SourceKind::GoogleCalendar | SourceKind::McLegacy | SourceKind::CallAudio => {

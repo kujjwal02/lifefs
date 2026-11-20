@@ -43,6 +43,7 @@ pub(super) fn audio_lines(key: &CallKey, call_started_at: Timestamp) -> Vec<Call
                 window_started_at: at(window_from_s),
                 provider: SttProvider::Parakeet,
                 words: words(texts, from_ms),
+                audio: None,
             });
         }
     }

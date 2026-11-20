@@ -14,8 +14,13 @@ model {
       }
       window-merge = module 'Window merge' {
         technology 'Rust, whatlang'
-        description 'merged_transcript: a pure function from the caption transcript and the call-audio lines of the call to one transcript. It checks the captions of the call and of each 5-minute window (empty, too few, failed, sparse, other language) and takes speech words for the windows that fail. Caption lines stay outside those windows. A remote speech line takes the caption speaker with the most overlap, and an echo of the remote audio in the mic stem is dropped. With no speech lines, or when every window passes, it returns the caption transcript unchanged.'
+        description 'merged_transcript: a pure function from the caption transcript, the source\'s caption report, the call-audio lines and the speaker turns of the call to one transcript. It checks the captions of the call and of each 5-minute window (empty, too few, failed, sparse, other language) and takes speech words for the windows that fail, each window in the capture the store places it in, up to the end of the window\'s audio. Sparse compares caption words with the voice detector\'s speech minutes, and a Meet call fails on a long caption refusal. Caption lines stay outside those windows. Remote speech lines break at a change of speaker turn and carry the speaker number. A remote speech line takes the caption speaker with the most overlap, and an echo of the remote audio in the mic stem is dropped. With no speech lines, or when every window passes, it returns the caption transcript unchanged.'
         summary 'Captions and speech to one transcript'
+      }
+      echo = module 'Echo pass' {
+        technology 'Rust'
+        description 'The echo pass job (decision 90) merges the revision again and asks the model, through AgentRunner, which mic lines only repeat remote speech. A pure validator checks every proposal, and the mutes are stored per hash of the judged lines and hash of the judge. A judgement that mutes lines queues a new revision. The transcribe step never calls the model: it applies a stored judgement of its merge after the validator passes it again. A failed job retries and the note keeps every mic line.'
+        summary 'Mutes mic lines that echo remote speech'
       }
       chain = module 'Chain' {
         technology 'Rust'
@@ -28,12 +33,13 @@ model {
   extend lifefs.store {
     meeting-pipeline = module 'Meeting pipeline tables' {
       technology 'SQL'
-      description 'meeting_inputs: the observation ids of each input revision, the job input intake submits. meeting_transcripts and meeting_calendar_matches: derived per revision, rebuildable from observations. note_projections: the note path and the hashes lifefs wrote. note_writes: append-only note writes with status and bytes. The view meeting_note_states gives the tray state of each meeting; the view meeting_holds names a meeting a cancel holds.'
+      description 'meeting_inputs: the observation ids of each input revision, the job input intake submits. meeting_transcripts and meeting_calendar_matches: derived per revision, rebuildable from observations. meeting_transcript_audio: the call-audio observations each revision\'s transcript merged. note_projections: the note path and the hashes lifefs wrote. note_writes: append-only note writes with status and bytes. echo_judgements: the echo pass\'s mutes per judged lines hash and judge hash, numbers only. The view meeting_note_states gives the tray state of each meeting; the view meeting_holds names a meeting a cancel holds.'
       summary 'Inputs, transcripts, matches, notes'
     }
   }
 
   lifefs.meetings.steps -> lifefs.meetings.window-merge 'transcribe merges the call-audio lines' { #runtime }
+  lifefs.meetings.steps -> lifefs.meetings.echo 'transcribe applies stored mutes; the echo pass judges' { #runtime }
   lifefs.meetings -> lifefs.meet.meet-parser 'parses Meet observations'
   lifefs.meetings -> lifefs.slack-huddle.huddle-parser 'parses huddle observations'
   lifefs.meetings -> lifefs.core 'Transcript, JobKind, StepFailure'

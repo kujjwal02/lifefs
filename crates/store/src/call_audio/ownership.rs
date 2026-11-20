@@ -123,6 +123,12 @@ impl KeyBook {
         })
     }
 
+    /// When the closed capture that holds `at`, within the slack, started. The capture a
+    /// window or a complete line belongs to. `None` when no closed capture is that near.
+    pub(crate) fn capture_started_near(&self, at: Timestamp) -> Option<Timestamp> {
+        self.capture_at(at).map(|capture| capture.started_at)
+    }
+
     fn capture_at(&self, at: Timestamp) -> Option<&Span> {
         self.captures
             .iter()

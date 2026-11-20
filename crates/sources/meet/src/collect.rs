@@ -219,6 +219,7 @@ pub(crate) fn segments(captions: Vec<Caption>, started_at: Timestamp) -> Vec<Seg
                 end_s: offset_s(caption.last_at).max(start_s),
                 speaker: caption.speaker,
                 text: caption.text,
+                speaker_number: None,
             }
         })
         .collect()
