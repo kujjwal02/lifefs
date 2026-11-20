@@ -158,8 +158,16 @@ function peopleHandlers(
       }
       return null;
     },
-    mergeSpeakers: ({ fromSpeaker }) => {
-      library.speakers = library.speakers.filter((entry) => entry.speaker !== fromSpeaker);
+    mergeSpeakers: ({ fromSpeaker, intoSpeaker }) => {
+      const movedMs =
+        library.speakers.find((entry) => entry.speaker === fromSpeaker)?.spoken_ms ?? 0;
+      library.speakers = library.speakers
+        .filter((entry) => entry.speaker !== fromSpeaker)
+        .map((entry) =>
+          entry.speaker === intoSpeaker
+            ? { ...entry, spoken_ms: entry.spoken_ms + movedMs }
+            : entry,
+        );
       return null;
     },
   };

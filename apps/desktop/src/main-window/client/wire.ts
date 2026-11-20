@@ -105,6 +105,7 @@ function identityOf(
 export function speakerOf(view: Schemas["SpeakerView"]): MeetingSpeaker {
   return {
     speaker: view.speaker,
+    spoken_ms: view.spoken_ms,
     ...identityOf(view.assignment),
     name:
       view.display_name ??

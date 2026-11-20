@@ -89,14 +89,16 @@ export function mockSpeakers(): MeetingSpeaker[] {
       identity: "confirmed",
       person_id: "person-priya",
       name: "Priya",
+      spoken_ms: 1_134_000,
     },
     {
       speaker: 1,
       identity: "suggested",
       person_id: "person-arjun",
       name: "Arjun",
+      spoken_ms: 642_000,
     },
-    { speaker: 2, identity: "unassigned", person_id: null, name: null },
+    { speaker: 2, identity: "unassigned", person_id: null, name: null, spoken_ms: 48_000 },
   ];
 }
 
