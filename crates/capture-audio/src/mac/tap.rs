@@ -170,12 +170,12 @@ impl RemoteSource {
         let is_alive = match aggregate.prop::<u32>(&alive_address()) {
             Ok(alive) => alive != 0,
             Err(error) => {
-                log_alive_read_failed(error.0.get());
+                tracing::warn!(coreaudio.os_status = error.0.get(), "tap.alive_read_failed");
                 return;
             }
         };
         if !is_alive && !self.watch.is_aggregate_dead.swap(true, Ordering::Relaxed) {
-            log_aggregate_found_dead();
+            tracing::warn!(device.is_alive = false, "tap.aggregate_found_dead");
         }
     }
 
@@ -204,7 +204,7 @@ impl RemoteSource {
             // No proc was registered, so nothing else holds the callback.
             (Some(_) | None, None) => self.free_callback(),
             (None, Some(_)) => {
-                log_proc_without_aggregate();
+                tracing::warn!("tap.proc_without_aggregate");
                 self.callback = None;
             }
         }
@@ -236,18 +236,6 @@ fn destroy_io_proc(aggregate: ca::Device, proc_id: ca::DeviceIoProcId) -> bool {
         tracing::warn!(coreaudio.os_status = status.0, "tap.destroy_proc_failed");
     }
     status.is_ok()
-}
-
-fn log_alive_read_failed(os_status: i32) {
-    tracing::warn!(coreaudio.os_status = os_status, "tap.alive_read_failed");
-}
-
-fn log_aggregate_found_dead() {
-    tracing::warn!(device.is_alive = false, "tap.aggregate_found_dead");
-}
-
-fn log_proc_without_aggregate() {
-    tracing::warn!("tap.proc_without_aggregate");
 }
 
 impl Drop for RemoteSource {

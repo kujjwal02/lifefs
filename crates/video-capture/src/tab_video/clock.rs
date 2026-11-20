@@ -56,7 +56,12 @@ impl TabClock {
                 if let Some(previous) = self.anchor.as_ref()
                     && (part_offset_ms - previous.offset_ms).abs() > CLOCK_STEP_LOG_MS
                 {
-                    log_clock_reanchored(fragment, part_offset_ms - previous.offset_ms);
+                    tracing::info!(
+                        video.capture_id = fragment.capture_id,
+                        video.part = fragment.part,
+                        video.clock_step_ms = part_offset_ms - previous.offset_ms,
+                        "video.tab_clock_reanchored"
+                    );
                 }
                 self.anchor = Some(ClockAnchor {
                     offset_ms: part_offset_ms,
@@ -67,7 +72,13 @@ impl TabClock {
         };
         let step_ms = part_offset_ms - kept.offset_ms;
         if is_part_new && step_ms.abs() > CLOCK_STEP_LOG_MS {
-            log_clock_step_kept(fragment, step_ms);
+            tracing::warn!(
+                video.capture_id = fragment.capture_id,
+                video.part = fragment.part,
+                video.clock_step_ms = step_ms,
+                video.clock_offset_ms = fragment.clock_offset_ms,
+                "video.tab_clock_step_kept"
+            );
         }
         #[expect(
             clippy::cast_possible_truncation,
@@ -79,23 +90,4 @@ impl TabClock {
             .checked_sub(step)
             .unwrap_or(fragment.first_frame_at)
     }
-}
-
-fn log_clock_reanchored(fragment: &TabFragment, clock_step_ms: f64) {
-    tracing::info!(
-        video.capture_id = fragment.capture_id,
-        video.part = fragment.part,
-        video.clock_step_ms = clock_step_ms,
-        "video.tab_clock_reanchored"
-    );
-}
-
-fn log_clock_step_kept(fragment: &TabFragment, clock_step_ms: f64) {
-    tracing::warn!(
-        video.capture_id = fragment.capture_id,
-        video.part = fragment.part,
-        video.clock_step_ms = clock_step_ms,
-        video.clock_offset_ms = fragment.clock_offset_ms,
-        "video.tab_clock_step_kept"
-    );
 }

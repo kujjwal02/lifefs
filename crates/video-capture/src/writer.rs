@@ -16,9 +16,9 @@ use std::time::SystemTime;
 
 use jiff::{SignedDuration, Timestamp};
 use stem_timing::UtcAnchor;
+use stem_writer::FolderLock;
 
 use crate::durable::{partial_name, write_durably, write_synced};
-use crate::folder_lock::FolderLock;
 use crate::manifest::{
     ClockRecord, FragmentRecord, FrameCounts, PartRecord, VideoCodec, VideoGapRecord,
     VideoManifest, VideoSegmentRecord, VideoSegmentState, WindowChangeRecord,

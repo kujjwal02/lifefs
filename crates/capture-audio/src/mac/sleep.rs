@@ -167,25 +167,13 @@ fn announce_sleep_and_wait_for_ack() {
 
 fn wait_for_sleep_ack(is_allowed: &mpsc::Receiver<()>) {
     match is_allowed.recv_timeout(SLEEP_ACK_LIMIT) {
-        Ok(()) => log_sleep_allowed(),
-        Err(mpsc::RecvTimeoutError::Disconnected) => log_sleep_ack_dropped(),
-        Err(mpsc::RecvTimeoutError::Timeout) => log_sleep_ack_timed_out(),
+        Ok(()) => tracing::info!("power.sleep_allowed"),
+        Err(mpsc::RecvTimeoutError::Disconnected) => tracing::info!("power.sleep_ack_dropped"),
+        Err(mpsc::RecvTimeoutError::Timeout) => tracing::warn!(
+            power.ack_limit_ms = u64::try_from(SLEEP_ACK_LIMIT.as_millis()).unwrap_or(0),
+            "power.sleep_ack_timed_out"
+        ),
     }
-}
-
-fn log_sleep_allowed() {
-    tracing::info!("power.sleep_allowed");
-}
-
-fn log_sleep_ack_dropped() {
-    tracing::info!("power.sleep_ack_dropped");
-}
-
-fn log_sleep_ack_timed_out() {
-    tracing::warn!(
-        power.ack_limit_ms = u64::try_from(SLEEP_ACK_LIMIT.as_millis()).unwrap_or(0),
-        "power.sleep_ack_timed_out"
-    );
 }
 
 /// Reports a full wake at once. A dark wake waits on its own thread until the graphics come
@@ -193,7 +181,11 @@ fn log_sleep_ack_timed_out() {
 fn powered_on(capabilities: Option<u32>) {
     // An unreadable capability set counts as a full wake: missing one costs a segment.
     let is_full_wake = capabilities.is_none_or(|bits| bits & CAPABILITY_GRAPHICS != 0);
-    log_woke(capabilities, is_full_wake);
+    tracing::info!(
+        power.capabilities = capabilities,
+        power.is_full_wake = is_full_wake,
+        "power.woke"
+    );
     if is_full_wake {
         // A dark wake's watch thread must not report this wake a second time.
         IS_DARK_WAKE.store(false, Ordering::Release);
@@ -207,7 +199,7 @@ fn powered_on(capabilities: Option<u32>) {
         .name("dark-wake".to_owned())
         .spawn(wait_for_full_wake);
     if let Err(error) = spawned {
-        log_dark_wake_thread_failed(&error);
+        tracing::warn!(exception.message = %error, "power.dark_wake_thread_failed");
         IS_DARK_WAKE.store(false, Ordering::Release);
         report_woke();
     }
@@ -222,18 +214,6 @@ fn wait_for_full_wake() {
             report_woke();
         }
     }
-}
-
-fn log_woke(capabilities: Option<u32>, is_full_wake: bool) {
-    tracing::info!(
-        power.capabilities = capabilities,
-        power.is_full_wake = is_full_wake,
-        "power.woke"
-    );
-}
-
-fn log_dark_wake_thread_failed(error: &std::io::Error) {
-    tracing::warn!(exception.message = %error, "power.dark_wake_thread_failed");
 }
 
 fn report_woke() {

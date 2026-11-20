@@ -9,9 +9,9 @@ use std::time::Duration;
 use jiff::Timestamp;
 use lifefs_core::Platform;
 use stem_timing::UtcAnchor;
+use stem_writer::FolderLock;
 
 use super::{VideoSegmentWriter, clock_record, utc_timestamp};
-use crate::folder_lock::FolderLock;
 use crate::manifest::{
     FrameCounts, VideoCodec, VideoManifest, VideoSegmentRecord, VideoSegmentState, VideoSource,
     WindowRecord,

@@ -198,7 +198,8 @@ fn segment_file_names(segment_dir: &Path) -> Result<Vec<String>, VideoWriterErro
 }
 
 /// Finishes one partial when the playlist lists it and its final file is absent, else deletes
-/// it. Returns whether it finished.
+/// it. Returns whether it finished. Its lines name the fragment alone: the call folder's name
+/// holds the call key, and these lines leave the Mac.
 fn settle_partial(
     segment_dir: &Path,
     partial_name: &str,
@@ -209,19 +210,11 @@ fn settle_partial(
     let final_path = segment_dir.join(final_name);
     if is_listed && !final_path.exists() {
         std::fs::rename(&partial_path, &final_path).map_err(io_error(&final_path))?;
-        log_partial_finished(&final_path);
+        tracing::info!(file.path = %final_name, "video.partial_fragment_finished");
         Ok(true)
     } else {
         std::fs::remove_file(&partial_path).map_err(io_error(&partial_path))?;
-        log_partial_dropped(&partial_path);
+        tracing::info!(file.path = %partial_name, "video.partial_fragment_dropped");
         Ok(false)
     }
-}
-
-fn log_partial_finished(final_path: &Path) {
-    tracing::info!(file.path = %final_path.display(), "video.partial_fragment_finished");
-}
-
-fn log_partial_dropped(partial_path: &Path) {
-    tracing::info!(file.path = %partial_path.display(), "video.partial_fragment_dropped");
 }

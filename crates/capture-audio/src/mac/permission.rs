@@ -84,27 +84,19 @@ fn preflight() -> Option<Preflight> {
         // stays loaded for the process's life.
         let handle = unsafe { dlopen(TCC_FRAMEWORK.as_ptr(), RTLD_LAZY) };
         if handle.is_null() {
-            log_tcc_missing();
+            tracing::warn!("permission.tcc_missing");
             return None;
         }
         // SAFETY: the handle is live and the name is a valid C string.
         let symbol = unsafe { dlsym(handle, PREFLIGHT_SYMBOL.as_ptr()) };
         if symbol.is_null() {
-            log_preflight_missing();
+            tracing::warn!("permission.preflight_missing");
             return None;
         }
         // SAFETY: a non-null dlsym result for this symbol is its function, with the signature
         // `Preflight` names.
         Some(unsafe { std::mem::transmute::<*mut c_void, Preflight>(symbol) })
     })
-}
-
-fn log_tcc_missing() {
-    tracing::warn!("permission.tcc_missing");
-}
-
-fn log_preflight_missing() {
-    tracing::warn!("permission.preflight_missing");
 }
 
 unsafe extern "C" {

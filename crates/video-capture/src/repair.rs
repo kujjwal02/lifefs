@@ -15,9 +15,9 @@ use std::path::Path;
 use jiff::Timestamp;
 use lifefs_core::Platform;
 use serde::Serialize;
+use stem_writer::FolderLock;
 
 use self::segment::repair_segment;
-use crate::folder_lock::FolderLock;
 use crate::manifest::{
     FrameCounts, VideoCodec, VideoManifest, VideoSegmentRecord, VideoSegmentState, VideoSource,
 };

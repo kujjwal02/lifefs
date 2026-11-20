@@ -33,7 +33,7 @@ pub(super) fn repair_or_skip(
         skipped_reason: Some(error.to_string()),
     });
     tracing::warn!(
-        file.path = %folder.join(&record.file).display(),
+        file.path = %record.file,
         segment.number = number,
         capture.stem = %record.stem,
         exception.message = %error,
@@ -52,23 +52,19 @@ fn repair_stem(
     fixes: &mut Vec<StemFix>,
 ) -> Result<(), StemWriterError> {
     let path = folder.join(&record.file);
-    let io_error = |source| StemWriterError::Io {
-        path: path.clone(),
-        source,
-    };
     let listed_samples_before = is_listed.then_some(record.samples_written);
     let mut file = match File::options().read(true).write(true).open(&path) {
         Ok(file) => file,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            list_missing_file(folder, number, record, listed_samples_before, fixes);
+            list_missing_file(number, record, listed_samples_before, fixes);
             return Ok(());
         }
-        Err(source) => return Err(io_error(source)),
+        Err(source) => return Err(source.into()),
     };
-    let file_bytes = file.metadata().map_err(io_error)?.len();
+    let file_bytes = file.metadata()?.len();
     let (header_samples_before, data_bytes_after, trailing_bytes_cut) =
-        rebuild_header(&mut file, &path, file_bytes, fixes)?;
-    file.sync_all().map_err(io_error)?;
+        rebuild_header(&mut file, file_bytes, fixes)?;
+    file.sync_all()?;
 
     let samples_after = u64::from(data_bytes_after) / u64::from(BYTES_PER_SAMPLE);
     record.last_host_time_ns = last_host_time(record, samples_after);
@@ -82,13 +78,12 @@ fn repair_stem(
         fixes: std::mem::take(fixes),
         skipped_reason: None,
     });
-    log_stem_repair(folder, number, record);
+    log_stem_repair(number, record);
     Ok(())
 }
 
 /// Lists a stem whose file is gone: its record now counts no samples.
 fn list_missing_file(
-    folder: &Path,
     number: u32,
     record: &mut StemRecord,
     listed_samples_before: Option<u64>,
@@ -106,40 +101,32 @@ fn list_missing_file(
         fixes: std::mem::take(fixes),
         skipped_reason: None,
     });
-    log_stem_repair(folder, number, record);
+    log_stem_repair(number, record);
 }
 
 /// Makes the header count every whole sample in the file and cuts a partial last sample.
 /// Returns the samples the header counted before, the data bytes it counts now and the bytes cut.
 fn rebuild_header(
     file: &mut File,
-    path: &Path,
     file_bytes: u64,
     fixes: &mut Vec<StemFix>,
 ) -> Result<(Option<u64>, u32, u64), StemWriterError> {
-    let io_error = |source| StemWriterError::Io {
-        path: path.to_owned(),
-        source,
-    };
     let header_bytes = u64::from(HEADER_BYTES);
     if file_bytes < header_bytes {
         // The writer's buffer never reached the file, so not even the header is whole. One write
         // of the whole header sizes the file.
-        write_header(file, 0).map_err(io_error)?;
+        write_header(file, 0)?;
         fixes.push(StemFix::HeaderWritten);
         return Ok((None, 0, 0));
     }
     let mut header = [0_u8; HEADER_BYTES as usize];
     file.seek(SeekFrom::Start(0))
-        .and_then(|_| file.read_exact(&mut header))
-        .map_err(io_error)?;
+        .and_then(|_| file.read_exact(&mut header))?;
     let template = wav_header(0);
     // Every field but the two sizes is fixed for a file this writer made.
     let is_own_layout = header[..4] == template[..4] && header[8..40] == template[8..40];
     if !is_own_layout {
-        return Err(StemWriterError::NotOwnWav {
-            path: path.to_owned(),
-        });
+        return Err(StemWriterError::NotOwnWav);
     }
     let counted_bytes = u32::from_le_bytes([header[40], header[41], header[42], header[43]]);
     let file_data_bytes = file_bytes - header_bytes;
@@ -147,18 +134,15 @@ fn rebuild_header(
     let whole_data_bytes = file_data_bytes - trailing;
     let samples = whole_data_bytes / u64::from(BYTES_PER_SAMPLE);
     // Every check comes before the first write, so a skipped file is untouched.
-    let data_after = data_bytes(samples).ok_or_else(|| StemWriterError::WavFull {
-        path: path.to_owned(),
-    })?;
+    let data_after = data_bytes(samples).ok_or(StemWriterError::WavFull)?;
     // The header first: it counts whole samples only, so a file whose cut then fails still
     // plays to the same end.
     if header != wav_header(data_after) {
-        write_header(file, data_after).map_err(io_error)?;
+        write_header(file, data_after)?;
         fixes.push(StemFix::HeaderSizesRewritten);
     }
     if trailing > 0 {
-        file.set_len(header_bytes + whole_data_bytes)
-            .map_err(io_error)?;
+        file.set_len(header_bytes + whole_data_bytes)?;
         fixes.push(StemFix::PartialSampleCut);
     }
     Ok((
@@ -244,12 +228,12 @@ fn write_header(file: &mut File, data_bytes: u32) -> std::io::Result<()> {
     file.write_all(&wav_header(data_bytes))
 }
 
-fn log_stem_repair(folder: &Path, number: u32, record: &StemRecord) {
+fn log_stem_repair(number: u32, record: &StemRecord) {
     let Some(repair) = &record.repair else {
         return;
     };
     tracing::info!(
-        file.path = %folder.join(&record.file).display(),
+        file.path = %record.file,
         segment.number = number,
         capture.stem = %record.stem,
         repair.header_samples_before = repair.header_samples_before,

@@ -85,26 +85,18 @@ fn device_with_uid(uid: &str) -> Option<ca::Device> {
     match ca::Device::with_uid(&cf::String::from_str(uid)) {
         Ok(device) if !device.is_unknown() => Some(device),
         Ok(_) => {
-            log_uid_unknown(uid);
+            tracing::warn!(device.uid = uid, "hal.uid_unknown");
             None
         }
         Err(error) => {
-            log_uid_lookup_failed(uid, error.0.get());
+            tracing::warn!(
+                coreaudio.os_status = error.0.get(),
+                device.uid = uid,
+                "hal.uid_lookup_failed"
+            );
             None
         }
     }
-}
-
-fn log_uid_unknown(uid: &str) {
-    tracing::warn!(device.uid = uid, "hal.uid_unknown");
-}
-
-fn log_uid_lookup_failed(uid: &str, os_status: i32) {
-    tracing::warn!(
-        coreaudio.os_status = os_status,
-        device.uid = uid,
-        "hal.uid_lookup_failed"
-    );
 }
 
 /// The transport of the device with this UID, or `None` when the HAL cannot say.

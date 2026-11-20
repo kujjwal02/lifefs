@@ -105,11 +105,7 @@ impl Segment {
         let mut manifest = AudioManifest::load_or_new(folder)?;
         let highest = highest_segment_number(folder, &manifest)?;
         if number <= highest {
-            return Err(StemWriterError::SegmentNumberTaken {
-                folder: folder.to_owned(),
-                number,
-                highest,
-            });
+            return Err(StemWriterError::SegmentNumberTaken { number, highest });
         }
         let clock = read_clock();
         let clock_utc = utc_timestamp(clock.utc)?;
@@ -286,7 +282,7 @@ impl Segment {
                 .filter(|track| !track.is_stopped())
                 .map(StemTrack::sync);
             match outcome {
-                Some(Err(error @ StemWriterError::WavFull { .. })) => self.stop_stem(stem, &error),
+                Some(Err(error @ StemWriterError::WavFull)) => self.stop_stem(stem, &error),
                 Some(Err(error)) => self.checkpoint_failed(&error),
                 Some(Ok(())) | None => {}
             }
