@@ -137,8 +137,9 @@ impl MeetingTool {
         match self.access() {
             ToolAccess::Read => "agent_read",
             ToolAccess::Control => "agent_control",
-            // No agent scope stops a call: the tool follows `POST /calls/{call_id}/stop`.
-            ToolAccess::CallStop => "device or admin",
+            // No agent scope stops a call (decision 56): the tool follows
+            // `POST /calls/{call_id}/stop`, and of its scopes only admin also opens `/mcp`.
+            ToolAccess::CallStop => "admin",
         }
     }
 

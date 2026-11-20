@@ -369,7 +369,7 @@ export interface paths {
         /**
          * The MCP endpoint for agents. One JSON-RPC message per request; a notification gets 202.
          *     Any agent token opens the route: `agent_read` opens the read tools, `agent_control` adds
-         *     `edit_note`, and `stop_recording` needs `device` or `admin`. `tools/list` shows only the tools
+         *     `edit_note`, and `stop_recording` needs `admin` (decision 56). `tools/list` shows only the tools
          *     the token's scopes open, and `tools/call` refuses the others with error -32001. A body that is
          *     not JSON gets -32700; JSON that is not one request, such as a batch, gets -32600.
          */

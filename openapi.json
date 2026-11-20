@@ -1562,7 +1562,7 @@
     "/mcp": {
       "post": {
         "tags": ["mcp"],
-        "summary": "The MCP endpoint for agents. One JSON-RPC message per request; a notification gets 202.\nAny agent token opens the route: `agent_read` opens the read tools, `agent_control` adds\n`edit_note`, and `stop_recording` needs `device` or `admin`. `tools/list` shows only the tools\nthe token's scopes open, and `tools/call` refuses the others with error -32001. A body that is\nnot JSON gets -32700; JSON that is not one request, such as a batch, gets -32600.",
+        "summary": "The MCP endpoint for agents. One JSON-RPC message per request; a notification gets 202.\nAny agent token opens the route: `agent_read` opens the read tools, `agent_control` adds\n`edit_note`, and `stop_recording` needs `admin` (decision 56). `tools/list` shows only the tools\nthe token's scopes open, and `tools/call` refuses the others with error -32001. A body that is\nnot JSON gets -32700; JSON that is not one request, such as a batch, gets -32600.",
         "operationId": "mcp",
         "requestBody": {
           "description": "One JSON-RPC 2.0 message",
