@@ -170,6 +170,8 @@ impl Store {
         let rows = select_jobs!(
             "WHERE state = 'failed' AND failure_kind = 'needs_code_fix'
                AND failure_pipeline_version <> $1
+               AND NOT EXISTS (SELECT 1 FROM meeting_deletions AS gone
+                               WHERE gone.meeting_id = jobs.meeting_id)
              ORDER BY id FOR UPDATE",
             version.as_str(),
         )
@@ -181,9 +183,9 @@ impl Store {
         for row in &rows {
             apply(&mut transaction, row, &event, now, ErrorNote::Keep).await?;
         }
-        let resubmitted =
-            Self::resubmit_unreadable(&mut transaction, version, unreadable_now).await?;
         transaction.commit().await?;
+        // After the commit: the probe parses bodies and must hold no job lock while it runs.
+        let resubmitted = self.resubmit_unreadable(version, unreadable_now).await?;
         Ok(u64::try_from(rows.len()).unwrap_or(u64::MAX) + resubmitted)
     }
 

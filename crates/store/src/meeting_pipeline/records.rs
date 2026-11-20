@@ -1,8 +1,9 @@
 //! Layer 2 records the meeting pipeline derives per input revision: the parsed transcript and
 //! the calendar match. Each is rebuilt from observations by running its step again.
 
-use lifefs_core::{InputRevision, MeetingId, ObservationId, PipelineVersion, SourceKind};
+use lifefs_core::{InputRevision, MeetingId, ObservationId, PipelineVersion};
 
+use super::InputObservation;
 use crate::{Error, Result, Store};
 
 /// Whether a transcript is long enough for a note.
@@ -82,9 +83,9 @@ pub enum CalendarMatchRecord {
     Unmatched(NoMatchReason),
 }
 
-/// Counts the bodies the deployed parser for a source kind cannot read in one meeting's stored
-/// bodies. The caller passes it because the store never links a source crate.
-pub type UnreadableProbe = dyn Fn(SourceKind, &[&[u8]]) -> u32 + Send + Sync;
+/// Counts the bodies the deployed parser cannot read in one input revision's observations, in
+/// parser order. The caller passes it because the store never links a source crate.
+pub type UnreadableProbe = dyn Fn(&[InputObservation]) -> u32 + Send + Sync;
 
 impl Store {
     /// Runs the transcribe step again on every meeting whose current transcript skipped
@@ -93,10 +94,15 @@ impl Store {
     /// revision and a chain rerun at every deploy and rollback. A cancelled meeting stays held.
     /// Returns how many meetings got a new revision.
     ///
+    /// The probe parses outside any transaction, so a slow parse holds no lock. A probe that
+    /// panics skips that meeting, and the deploy goes on.
+    /// Each meeting's write runs in its own transaction and is skipped when the transcript
+    /// changed while the probe ran.
+    ///
     /// # Errors
     /// [`Error::Database`].
     pub(crate) async fn resubmit_unreadable(
-        connection: &mut sqlx::PgConnection,
+        &self,
         version: &PipelineVersion,
         unreadable_now: &UnreadableProbe,
     ) -> Result<u64> {
@@ -107,50 +113,31 @@ impl Store {
               AND meetings.input_revision = transcript.input_revision
              WHERE transcript.unreadable_bodies > 0 AND transcript.pipeline_version <> $1
                AND transcript.probed_pipeline_version IS DISTINCT FROM $1
+               AND NOT EXISTS (SELECT 1 FROM meeting_deletions AS gone
+                               WHERE gone.meeting_id = transcript.meeting_id)
              ORDER BY transcript.meeting_id",
             version.as_str(),
         )
-        .fetch_all(&mut *connection)
+        .fetch_all(&self.pool)
         .await?;
         let mut resubmitted = 0;
         for transcript in transcripts {
-            let observations = super::input_observations_in(
-                connection,
-                MeetingId::from_uuid(transcript.meeting_id),
-                InputRevision::from_i64(transcript.input_revision),
-            )
-            .await?;
-            // The transcribe step refuses an input that mixes source kinds, so the first
-            // observation names the parser.
-            let Some(first) = observations.first() else {
+            let meeting = MeetingId::from_uuid(transcript.meeting_id);
+            let revision = InputRevision::from_i64(transcript.input_revision);
+            let mut connection = self.pool.acquire().await?;
+            let observations =
+                super::input_observations_in(&mut connection, meeting, revision).await?;
+            drop(connection);
+            // A panic leaves the meeting unprobed, so the next deploy asks again. The panic
+            // hook has logged it.
+            let Ok(unreadable) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                unreadable_now(&observations)
+            })) else {
                 continue;
             };
-            let slices: Vec<&[u8]> = observations
-                .iter()
-                .map(|observation| observation.raw.as_slice())
-                .collect();
             let stored_unreadable = u32::try_from(transcript.unreadable_bodies).unwrap_or(0);
-            if unreadable_now(first.source_kind, &slices) >= stored_unreadable {
-                // Recorded so the next deploy of this version skips the reparse.
-                sqlx::query!(
-                    "UPDATE meeting_transcripts SET probed_pipeline_version = $3
-                     WHERE meeting_id = $1 AND input_revision = $2",
-                    transcript.meeting_id,
-                    transcript.input_revision,
-                    version.as_str(),
-                )
-                .execute(&mut *connection)
-                .await?;
-                continue;
-            }
-            let submission = super::submit(
-                connection,
-                MeetingId::from_uuid(transcript.meeting_id),
-                None,
-                super::Resubmit::Always,
-            )
-            .await?;
-            if matches!(submission, super::Submission::Revised(_)) {
+            let reads_more = unreadable < stored_unreadable;
+            if apply_probe(&self.pool, meeting, revision, version, reads_more).await? {
                 resubmitted += 1;
             }
         }
@@ -330,4 +317,38 @@ impl Store {
         };
         Ok(Some(record))
     }
+}
+
+/// Records one probe's answer under the meeting lock, when the meeting is still on `revision`:
+/// a resubmit when the parser reads more bodies, otherwise the probed version, so the next
+/// deploy of this version skips the reparse. Returns whether the meeting got a new revision.
+async fn apply_probe(
+    pool: &sqlx::PgPool,
+    meeting: MeetingId,
+    revision: InputRevision,
+    version: &PipelineVersion,
+    reads_more: bool,
+) -> Result<bool> {
+    let mut transaction = pool.begin().await?;
+    if super::chain::lock_meeting(&mut transaction, meeting).await? != revision {
+        return Ok(false);
+    }
+    let is_revised = if reads_more {
+        let submission =
+            super::submit(&mut transaction, meeting, None, super::Resubmit::Always).await?;
+        matches!(submission, super::Submission::Revised(_))
+    } else {
+        sqlx::query!(
+            "UPDATE meeting_transcripts SET probed_pipeline_version = $3
+             WHERE meeting_id = $1 AND input_revision = $2",
+            meeting.as_uuid(),
+            revision.as_i64(),
+            version.as_str(),
+        )
+        .execute(&mut *transaction)
+        .await?;
+        false
+    };
+    transaction.commit().await?;
+    Ok(is_revised)
 }
