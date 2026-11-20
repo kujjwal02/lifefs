@@ -8,6 +8,7 @@
 
 mod call_audio;
 mod meet_calls;
+mod notices;
 mod orders;
 mod quit;
 mod reports;
@@ -25,6 +26,7 @@ use lifefs_core::CallKey;
 use lifefs_desktop_jobs::DesktopJobQueue;
 use lifefs_outbox::Outbox;
 use tauri::{AppHandle, Manager as _};
+use telemetry::CallLogKey;
 
 use crate::app_dirs::AppDirs;
 use crate::huddle::{HuddleControl, HuddleWindowSeen};
@@ -41,11 +43,21 @@ const RECONCILE_EVERY: Duration = Duration::from_millis(500);
 const SLACK_BUNDLE_ID: &str = "com.tinyspeck.slackmacgap";
 
 /// The calls the driver steers, and the folder of each call the supervisor holds a capture
-/// for. A call has a folder exactly while `CallAudio::holds_capture` is true.
+/// for. A call has a folder exactly while `CallAudio::holds_capture` is true, and a window hint
+/// only then too: the hint its capture holds, so the next reconcile sends only a changed one.
 struct DrivenCalls {
     meet: MeetCalls,
     calls: BTreeMap<CallKey, CallAudio>,
     folders: BTreeMap<CallKey, PathBuf>,
+    windows: BTreeMap<CallKey, WindowHint>,
+}
+
+impl DrivenCalls {
+    /// The supervisor no longer holds a capture for the call.
+    fn release(&mut self, call_key: &CallKey) {
+        self.folders.remove(call_key);
+        self.windows.remove(call_key);
+    }
 }
 
 enum Driven {
@@ -125,6 +137,13 @@ fn driver(
         crate::log::error("outbox.open_failed", "no outbox for the capture supervisor");
         return None;
     };
+    let call_log_key = match CallLogKey::load_or_create(dirs.data_dir()) {
+        Ok(call_log_key) => call_log_key,
+        Err(error) => {
+            tracing::error!(exception.message = %error, "no call log key, so call audio is off");
+            return None;
+        }
+    };
     let supervisor = match Supervisor::new(
         &helper,
         HelperLogFolders {
@@ -134,6 +153,7 @@ fn driver(
         supervisor_outbox,
         &dirs.capture_segments(),
         &dirs.call_media(),
+        call_log_key,
     ) {
         Ok(supervisor) => supervisor,
         Err(error) => {
@@ -159,6 +179,7 @@ fn driver(
             meet: MeetCalls::new(),
             calls: BTreeMap::new(),
             folders: BTreeMap::new(),
+            windows: BTreeMap::new(),
         })),
         video_permission: Arc::new(Mutex::new(VideoPermission::Unread)),
         unqueued_folders: Mutex::new(Vec::new()),
@@ -203,7 +224,7 @@ impl CaptureDriver {
                 .get(&call_key)
                 .copied()
                 .unwrap_or(CallAudio::Absent);
-            self.start_huddle_video(&call_key, state);
+            self.start_huddle_video(driving, &call_key, state);
         }
     }
 
@@ -229,7 +250,7 @@ impl CaptureDriver {
             log_transition(current, next);
         }
         if !next.holds_capture() {
-            driving.folders.remove(&call_key);
+            driving.release(&call_key);
         }
         match next {
             CallAudio::Absent => {
@@ -260,9 +281,9 @@ impl CaptureDriver {
     }
 
     /// Names the huddle's window to the supervisor, which starts window video beside an open
-    /// audio segment. The supervisor drops a hint it already has, so each reconcile may send it.
-    /// The first huddle that records asks for Screen Recording; with it denied, no hint is sent.
-    fn start_huddle_video(&self, call_key: &CallKey, state: CallAudio) {
+    /// audio segment. A hint goes out only when it differs from the one the capture holds. The
+    /// first huddle that records asks for Screen Recording; with it denied, no hint is sent.
+    fn start_huddle_video(&self, driving: &mut DrivenCalls, call_key: &CallKey, state: CallAudio) {
         match state {
             CallAudio::Recording => {}
             CallAudio::Absent
@@ -291,8 +312,19 @@ impl CaptureDriver {
             pid: Some(window.pid),
             window_id,
         };
-        if let Err(error) = self.supervisor.set_video_window(call_key, window_hint) {
-            tracing::warn!(exception.message = %error, "the huddle window did not reach video");
+        if driving.windows.get(call_key) == Some(&window_hint) {
+            return;
+        }
+        match self
+            .supervisor
+            .set_video_window(call_key, window_hint.clone())
+        {
+            Ok(()) => {
+                driving.windows.insert(call_key.clone(), window_hint);
+            }
+            Err(error) => {
+                tracing::warn!(exception.message = %error, "the huddle window did not reach video");
+            }
         }
     }
 }

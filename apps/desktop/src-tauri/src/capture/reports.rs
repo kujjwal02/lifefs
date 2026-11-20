@@ -1,5 +1,5 @@
-//! What each report of the capture supervisor does: a stopped call's folder gets its job, and a
-//! failed call gives up.
+//! What each report of the capture supervisor does: a stopped call's folder gets its job, a
+//! failed call gives up, and a problem the user can act on becomes a notification.
 
 use std::path::PathBuf;
 use std::sync::{Arc, PoisonError};
@@ -9,6 +9,7 @@ use lifefs_core::CallKey;
 use tokio::sync::broadcast::error::RecvError;
 
 use super::call_audio::CallAudio;
+use super::notices::{self, CaptureNotice};
 use super::{CaptureDriver, Driven};
 
 pub(super) async fn follow_reports(
@@ -59,10 +60,21 @@ impl CaptureDriver {
             }
             CaptureReport::StoppedEmpty { .. } => log_capture_ended_empty(),
             CaptureReport::Failed { call_key } => self.refuse_failed_call(&call_key),
-            CaptureReport::BothStemsSilent { .. } => crate::log::warn(
-                "capture.both_stems_silent",
-                "both stems of a call are silent",
-            ),
+            CaptureReport::BothStemsSilent { .. } => {
+                notices::notify(&self.app, CaptureNotice::BothStemsSilent);
+            }
+            CaptureReport::SystemAudioSilent { .. } => {
+                notices::notify(&self.app, CaptureNotice::SystemAudioSilent);
+            }
+            CaptureReport::PermissionMissing { service, .. } => {
+                notices::notify(&self.app, CaptureNotice::PermissionMissing(service));
+            }
+            CaptureReport::MicUnavailable { .. } => {
+                notices::notify(&self.app, CaptureNotice::MicUnavailable);
+            }
+            CaptureReport::VideoFailed { .. } => {
+                notices::notify(&self.app, CaptureNotice::VideoFailed);
+            }
         }
     }
 
@@ -98,7 +110,7 @@ impl CaptureDriver {
                     .calls
                     .insert(call_key.clone(), CallAudio::GaveUp)
                     .unwrap_or(CallAudio::Absent);
-                driving.folders.remove(call_key);
+                driving.release(call_key);
                 if current != CallAudio::GaveUp {
                     super::log_transition(current, CallAudio::GaveUp);
                 }

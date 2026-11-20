@@ -1,0 +1,101 @@
+//! The notification for each capture report the user can act on. The supervisor sends each one
+//! when its condition starts, so a notice never repeats while the condition lasts.
+
+use lifefs_capture_supervisor::PermissionService;
+use tauri::AppHandle;
+
+use crate::notifications::{self, NoteAlert};
+
+/// A click opens the menu bar menu, whose first row shows the live call.
+const CLICK_TARGET: &str = notifications::REMINDER_ALERT_ID;
+
+/// What went wrong in a running capture.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum CaptureNotice {
+    BothStemsSilent,
+    SystemAudioSilent,
+    PermissionMissing(PermissionService),
+    MicUnavailable,
+    VideoFailed,
+}
+
+impl CaptureNotice {
+    /// The `error.kind` of the line logged with the notice.
+    const fn kind(self) -> &'static str {
+        match self {
+            Self::BothStemsSilent => "capture.both_stems_silent",
+            Self::SystemAudioSilent => "capture.system_audio_silent",
+            Self::PermissionMissing(_) => "capture.permission_missing",
+            Self::MicUnavailable => "capture.mic_unavailable",
+            Self::VideoFailed => "capture.video_failed",
+        }
+    }
+
+    fn alert(self) -> NoteAlert {
+        let (title, body) = match self {
+            Self::BothStemsSilent => (
+                "No sound in this call",
+                "Neither your mic nor the call has made a sound for 5 minutes. Recording goes on.",
+            ),
+            Self::SystemAudioSilent => (
+                "No call audio",
+                "The call has played no sound for a minute. Check the call's output device. \
+                 Recording goes on.",
+            ),
+            Self::PermissionMissing(PermissionService::Microphone) => (
+                "Microphone access is off",
+                "lifefs cannot record your mic. Turn it on in System Settings, Privacy & \
+                 Security, Microphone.",
+            ),
+            Self::PermissionMissing(PermissionService::AudioCapture) => (
+                "System audio access is off",
+                "lifefs cannot record the call's sound. Turn it on in System Settings, Privacy & \
+                 Security, Screen & System Audio Recording.",
+            ),
+            Self::PermissionMissing(PermissionService::ScreenRecording) => (
+                "Screen recording is off",
+                "lifefs cannot record the call window. Turn it on in System Settings, Privacy & \
+                 Security, Screen & System Audio Recording. Audio recording goes on.",
+            ),
+            Self::MicUnavailable => (
+                "No microphone",
+                "lifefs found no microphone it can use, so your voice is not recorded. It tries \
+                 again every 15 seconds.",
+            ),
+            Self::VideoFailed => (
+                "Call video stopped",
+                "lifefs could not keep recording the call window. Audio recording goes on.",
+            ),
+        };
+        NoteAlert {
+            title: title.to_owned(),
+            body: body.to_owned(),
+            click_target: CLICK_TARGET.to_owned(),
+        }
+    }
+}
+
+/// Logs the notice and submits its notification. `send` logs its own failure.
+pub(super) fn notify(app: &AppHandle, notice: CaptureNotice) {
+    log_notice(notice);
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        notifications::send(&app, notice.alert()).await.ok();
+    });
+}
+
+fn log_notice(notice: CaptureNotice) {
+    match notice {
+        CaptureNotice::PermissionMissing(service) => tracing::warn!(
+            error.kind = notice.kind(),
+            permission.service = service.as_str(),
+            "a capture permission is missing"
+        ),
+        CaptureNotice::BothStemsSilent
+        | CaptureNotice::SystemAudioSilent
+        | CaptureNotice::MicUnavailable
+        | CaptureNotice::VideoFailed => {
+            crate::log::warn(notice.kind(), "a capture problem reached the user")
+        }
+    }
+}
