@@ -6,27 +6,21 @@ use axum::Json;
 use axum::extract::rejection::{PathRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use jiff::Timestamp;
-use lifefs_core::{ClosedSet, FailureKind, Job, JobId, JobKind, JobState, MeetingId, RetryCounts};
+use lifefs_core::{
+    ClosedSet, FailureKind, Job, JobId, JobKind, JobState, MeetingId, RetryCounts, VariantArray,
+};
 use serde::{Deserialize, Serialize};
-use utoipa::openapi::schema::{ObjectBuilder, Type};
+use utoipa::openapi::schema::{ObjectBuilder, SchemaType, Type};
 use utoipa::openapi::{RefOr, Schema};
 use utoipa::{IntoParams, ToSchema};
 
+use super::closed_set_schema;
 use crate::api_error::{ApiError, ErrorCode};
 use crate::app::AppState;
 use crate::job_port::{JobChange, JobFilter, JobSummary, JobTransition, job_failure};
 
 const DEFAULT_LIMIT: u16 = 200;
 const MAX_LIMIT: u16 = 1000;
-
-/// A closed set as an `OpenAPI` string enum, from its own list of names.
-fn closed_set_schema<T: ClosedSet>() -> RefOr<Schema> {
-    ObjectBuilder::new()
-        .schema_type(Type::String)
-        .enum_values(Some(T::VARIANTS.iter().map(|variant| variant.as_str())))
-        .build()
-        .into()
-}
 
 fn job_state_schema() -> RefOr<Schema> {
     closed_set_schema::<JobState>()
@@ -36,8 +30,16 @@ fn job_kind_schema() -> RefOr<Schema> {
     closed_set_schema::<JobKind>()
 }
 
+/// Serde writes `null` for a job that has not failed, so the field is always present.
 fn failure_kind_schema() -> RefOr<Schema> {
-    closed_set_schema::<FailureKind>()
+    let names = FailureKind::VARIANTS
+        .iter()
+        .map(|variant| serde_json::Value::from(variant.as_str()));
+    ObjectBuilder::new()
+        .schema_type(SchemaType::from_iter([Type::String, Type::Null]))
+        .enum_values(Some(names.chain([serde_json::Value::Null])))
+        .build()
+        .into()
 }
 
 fn job_event_schema() -> RefOr<Schema> {
@@ -76,7 +78,7 @@ pub struct JobView {
     pub attempts: u32,
     pub input_revision: i64,
     /// Set while the state is `failed`.
-    #[schema(schema_with = failure_kind_schema)]
+    #[schema(schema_with = failure_kind_schema, required = true)]
     pub failure_kind: Option<FailureKind>,
     /// When a waiting job runs again, UTC.
     pub due_at: Option<Timestamp>,
