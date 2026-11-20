@@ -40,35 +40,41 @@ pub use writer::{FragmentWritten, FrameTime, SegmentSource, SegmentStart, VideoS
 /// repair takes it before it reads anything.
 pub const LOCK_FILE_NAME: &str = "video.lock";
 
-/// The video process closes its segment within this long of a stop arriving. The app kills a
-/// process 12 s after it sends stop, so this stays under that.
+/// The video process closes its segment within this long of a stop arriving. At a stop the
+/// supervisor waits 1 s past this before a kill. A pause or a mid-call close waits less, and the
+/// repair after the kill closes the segment.
 pub const SEGMENT_CLOSE_LIMIT: Duration = Duration::from_secs(10);
 
 const SEGMENT_FOLDER_SUFFIX: &str = "-video";
 
+/// The message names a file by its generated name only. The folder path holds the call key, the
+/// meeting code for Meet, and the message reaches logs. `Debug` and the fields keep the path.
 #[derive(Debug, thiserror::Error)]
 pub enum VideoWriterError {
-    #[error("{}: {source}", path.display())]
+    #[error("{}: {source}", file_name(path))]
     Io {
         path: PathBuf,
         #[source]
         source: std::io::Error,
     },
-    #[error("{} is not a valid video manifest: {source}", path.display())]
+    #[error("{} is not a valid video manifest: {source}", file_name(path))]
     Manifest {
         path: PathBuf,
         #[source]
         source: serde_json::Error,
     },
-    #[error("{} has schema version {found}; this build reads up to {supported}", path.display())]
+    #[error(
+        "{} has schema version {found}; this build reads up to {supported}",
+        file_name(path)
+    )]
     ManifestVersion {
         path: PathBuf,
         found: u32,
         supported: u32,
     },
-    #[error("another process holds {} for video", folder.display())]
+    #[error("another process holds the call folder for video")]
     FolderBusy { folder: PathBuf },
-    #[error("video segment {number} is taken in {}: the highest is {highest}", folder.display())]
+    #[error("video segment {number} is taken in the call folder: the highest is {highest}")]
     SegmentNumberTaken {
         folder: PathBuf,
         number: u32,
@@ -78,6 +84,14 @@ pub enum VideoWriterError {
     NoPart,
     #[error("the system clock is outside the range a timestamp holds")]
     ClockOutOfRange,
+}
+
+/// The last part of `path`, such as `video.json` or `00001.m4s`: a name video-capture made.
+fn file_name(path: &Path) -> std::borrow::Cow<'_, str> {
+    path.file_name()
+        .map_or(std::borrow::Cow::Borrowed("a file"), |name| {
+            name.to_string_lossy()
+        })
 }
 
 /// The folder of segment `number`, such as `001-video`.
