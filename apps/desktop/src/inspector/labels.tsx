@@ -64,12 +64,11 @@ export function jobKindWord(kind: JobKind): string {
 /** "Failed · transient": the failure kind rides with the word. */
 export function JobStateBadge({ job }: { readonly job: JobView }) {
   const look = jobLook(job.state);
-  // The server sends `null` where the schema says the field is absent, so `??` reads both.
-  const kind = job.failure_kind ?? "none";
+  const kind = job.failure_kind;
   return (
     <Badge tone={look.tone}>
       {look.word}
-      {job.state === "failed" && kind !== "none" ? ` · ${kind}` : ""}
+      {job.state === "failed" && kind !== null ? ` · ${kind}` : ""}
     </Badge>
   );
 }
