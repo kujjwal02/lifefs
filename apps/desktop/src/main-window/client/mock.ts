@@ -15,25 +15,42 @@ import {
   mockSpeakers,
   mockTranscript,
 } from "./mock-world";
-import type { MeetingDetail } from "./schema";
+import type { MeetingDetail, MeetingSpeaker, Person, TranscriptLine } from "./schema";
 
 const PAGE_MEETINGS = 4;
 const PAGE_LINES = 50;
 
-function handlers(scenario: DataScenario): MockHandlers<LibraryOperations> {
-  const isPopulated = scenario === "populated";
-  let meetings = isPopulated ? mockMeetings() : [];
-  let people = isPopulated ? mockPeople() : [];
-  let speakers = isPopulated ? mockSpeakers() : [];
-  const transcript = isPopulated ? mockTranscript() : [];
+/** The library one mock engine holds. Handlers replace its lists; the transcript never changes. */
+interface MockLibrary {
+  meetings: MeetingDetail[];
+  people: Person[];
+  speakers: MeetingSpeaker[];
+  readonly transcript: readonly TranscriptLine[];
+}
+
+type MeetingOperation =
+  | "meetings"
+  | "meeting"
+  | "meetingForCall"
+  | "transcript"
+  | "deleteMeeting"
+  | "note"
+  | "editNote"
+  | "exportNote"
+  | "callMedia";
+
+function meetingHandlers(
+  library: MockLibrary,
+): Pick<MockHandlers<LibraryOperations>, MeetingOperation> {
+  const { transcript } = library;
   const found = (matches: (meeting: MeetingDetail) => boolean): MeetingDetail => {
-    const meeting = meetings.find(matches);
+    const meeting = library.meetings.find(matches);
     if (meeting === undefined) throw new MockError("not_found", "No such meeting.");
     return meeting;
   };
   return {
     meetings: ({ page, query }) => {
-      const matching = meetings.filter((meeting) =>
+      const matching = library.meetings.filter((meeting) =>
         meeting.title.toLowerCase().includes(query.toLowerCase()),
       );
       const start = (page - 1) * PAGE_MEETINGS;
@@ -55,7 +72,7 @@ function handlers(scenario: DataScenario): MockHandlers<LibraryOperations> {
       };
     },
     deleteMeeting: ({ meetingId }) => {
-      meetings = meetings.filter((meeting) => meeting.id !== meetingId);
+      library.meetings = library.meetings.filter((meeting) => meeting.id !== meetingId);
       return null;
     },
     note: ({ meetingId }) => {
@@ -69,7 +86,7 @@ function handlers(scenario: DataScenario): MockHandlers<LibraryOperations> {
         throw new MockError("conflict", "The note changed since you opened it. Read it again.");
       }
       const saved = { revision: expectedRevision + 1, markdown: newText };
-      meetings = meetings.map((candidate) =>
+      library.meetings = library.meetings.map((candidate) =>
         candidate.id === meetingId ? { ...candidate, note: saved } : candidate,
       );
       return saved;
@@ -78,42 +95,71 @@ function handlers(scenario: DataScenario): MockHandlers<LibraryOperations> {
       path: `/Users/you/Documents/lifefs/Meetings/2026/11/${meetingId}.md`,
     }),
     callMedia: ({ callId }) => mockCallMedia(found((meeting) => meeting.call_id === callId).media),
-    people: () => people,
+  };
+}
+
+type PeopleOperation =
+  | "people"
+  | "createPerson"
+  | "forgetVoice"
+  | "meetingSpeakers"
+  | "assignSpeaker"
+  | "mergeSpeakers";
+
+function peopleHandlers(
+  library: MockLibrary,
+): Pick<MockHandlers<LibraryOperations>, PeopleOperation> {
+  return {
+    people: () => library.people,
     createPerson: ({ name }) => {
       const created = {
-        id: `person-${String(people.length + 1)}`,
+        id: `person-${String(library.people.length + 1)}`,
         name,
         voice: "none" as const,
         meeting_count: 0,
       };
-      people = [...people, created];
+      library.people = [...library.people, created];
       return created;
     },
     forgetVoice: ({ personId }) => {
-      people = people.map((person) =>
+      library.people = library.people.map((person) =>
         person.id === personId ? { ...person, voice: "none" as const } : person,
       );
       return null;
     },
-    meetingSpeakers: () => speakers,
+    meetingSpeakers: () => library.speakers,
     assignSpeaker: ({ speaker, personId, voice }) => {
-      const assigned = people.find((person) => person.id === personId);
-      speakers = speakers.map((entry) =>
+      const assigned = library.people.find((person) => person.id === personId);
+      library.speakers = library.speakers.map((entry) =>
         entry.speaker === speaker
           ? { ...entry, identity: "confirmed", person_id: personId, name: assigned?.name ?? null }
           : entry,
       );
       if (voice === "remember") {
-        people = people.map((person) =>
+        library.people = library.people.map((person) =>
           person.id === personId ? { ...person, voice: "enrolled" as const } : person,
         );
       }
       return null;
     },
     mergeSpeakers: ({ fromSpeaker }) => {
-      speakers = speakers.filter((entry) => entry.speaker !== fromSpeaker);
+      library.speakers = library.speakers.filter((entry) => entry.speaker !== fromSpeaker);
       return null;
     },
+  };
+}
+
+function handlers(scenario: DataScenario): MockHandlers<LibraryOperations> {
+  const isPopulated = scenario === "populated";
+  const library: MockLibrary = {
+    meetings: isPopulated ? mockMeetings() : [],
+    people: isPopulated ? mockPeople() : [],
+    speakers: isPopulated ? mockSpeakers() : [],
+    transcript: isPopulated ? mockTranscript() : [],
+  };
+  return {
+    ...meetingHandlers(library),
+    ...peopleHandlers(library),
     createChat: () => ({ id: "chat-mock" }),
     cancelTurn: () => null,
   };
