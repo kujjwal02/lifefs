@@ -89,8 +89,8 @@ pub(crate) struct Merged {
 }
 
 /// The caption transcript with the windows that fail the caption checks replaced by the speech
-/// in `lines`. With no speech lines, or when every window keeps its captions, the reply is
-/// `captions` unchanged.
+/// in `lines`. With no speech lines, or when every window keeps its captions, the reply is the
+/// captions from the capture's start (see [`from_capture_start`]).
 pub(crate) fn merged_transcript(captions: &Transcript, lines: &[CallAudioLine]) -> Merged {
     let windows = speech_windows(captions, lines);
     let call_flag = checks::first_failed(captions);
@@ -121,12 +121,42 @@ pub(crate) fn merged_transcript(captions: &Transcript, lines: &[CallAudioLine]) 
             unnamed_lines: 0,
         };
         return Merged {
-            transcript: captions.clone(),
+            transcript: from_capture_start(captions, lines),
             counts,
             origins: vec![LineOrigin::Caption; captions.segments.len()],
         };
     }
     timeline::merged(captions, &speech_spans, speech_lines)
+}
+
+/// The captions, starting when the capture started when that is before the first caption
+/// event, with every line's seconds moved forward by the gap. The speech path starts at its
+/// first word instead (see `timeline::merged`), which can be later than the capture start.
+fn from_capture_start(captions: &Transcript, lines: &[CallAudioLine]) -> Transcript {
+    let capture_started_at = lines
+        .iter()
+        .filter_map(|line| match line {
+            CallAudioLine::CaptureStarted { at, .. } => Some(*at),
+            CallAudioLine::CaptureEnded { .. }
+            | CallAudioLine::TranscriptWindow { .. }
+            | CallAudioLine::Diarization { .. }
+            | CallAudioLine::TranscriptsComplete { .. }
+            | CallAudioLine::MediaFinalized { .. }
+            | CallAudioLine::MediaArchived { .. }
+            | CallAudioLine::MediaPurged { .. } => None,
+        })
+        .min();
+    let mut transcript = captions.clone();
+    let Some(started_at) = capture_started_at.filter(|at| *at < captions.started_at) else {
+        return transcript;
+    };
+    let gap_s = captions.started_at.duration_since(started_at).as_secs_f64();
+    for segment in &mut transcript.segments {
+        segment.start_s += gap_s;
+        segment.end_s += gap_s;
+    }
+    transcript.started_at = started_at;
+    transcript
 }
 
 /// The transcript windows in `lines`, by window number, with word times moved from each
