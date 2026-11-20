@@ -160,9 +160,9 @@ impl AccessTokenSource for DriveGrantClient {
             match self.request().await {
                 Ok(DriveGrant::Granted { access_token, .. }) => Ok(access_token),
                 Ok(DriveGrant::NeedsConsent { .. }) => Err(DriveError::SignInAgain),
-                Ok(DriveGrant::ArchiveOff) => Err(DriveError::Other {
-                    message: "the archive setting was turned off during the run".to_owned(),
-                }),
+                // The owner turned the archive off during the run. The token stays expired, the run
+                // ends as passing, and the next run's grant skips the archive.
+                Ok(DriveGrant::ArchiveOff) => Err(DriveError::AccessTokenExpired),
                 // The run ends and is tried again; its next grant request meets the same failure
                 // and maps it as the first request of a run does.
                 Err(error) => Err(DriveError::Network {

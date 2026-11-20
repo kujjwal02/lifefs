@@ -16,12 +16,12 @@ use crate::error::DesktopJobError;
 ///
 /// # Errors
 ///
-/// Returns `ReadFile` when `calls_dir` or a lock file cannot be read: an unknown answer must not
-/// read as no live call.
+/// Returns `LiveCallProbe` when `calls_dir` or a lock file cannot be read: an unknown answer
+/// must not read as no live call.
 pub(crate) fn is_call_recording(calls_dir: &Path) -> Result<bool, DesktopJobError> {
     let read_error = |path: &Path| {
         let path = path.to_path_buf();
-        move |source| DesktopJobError::ReadFile { path, source }
+        move |source| DesktopJobError::LiveCallProbe { path, source }
     };
     for entry in std::fs::read_dir(calls_dir).map_err(read_error(calls_dir))? {
         let entry = entry.map_err(read_error(calls_dir))?;

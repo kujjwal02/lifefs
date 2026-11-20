@@ -154,10 +154,10 @@ enum FolderLeft {
 }
 
 impl PurgeGate {
-    /// Whether the folder's files may go: Drive holds the archive (when media is left), and
-    /// the job is closed.
+    /// Whether the folder's files may go: the job has finished, Drive holds the archive (when
+    /// media is left), and the job is closed.
     fn opens(&self, folder: &Path, record: &PurgeDueRecord, left: &FolderLeft) -> bool {
-        let verified = match left {
+        let verify = || match left {
             FolderLeft::Media { drive_folder_id } => self.runtime.block_on(self.archive.verify(
                 folder,
                 &record.manifest,
@@ -165,7 +165,12 @@ impl PurgeGate {
             )),
             FolderLeft::RecordsOnly => Ok(()),
         };
-        match verified.and_then(|()| self.queue.close_for_purge(&record.call_key, folder)) {
+        let gate = self
+            .queue
+            .refuse_unfinished_job(folder)
+            .and_then(|()| verify())
+            .and_then(|()| self.queue.close_for_purge(&record.call_key, folder));
+        match gate {
             Ok(()) => true,
             Err(refusal) => {
                 crate::log::warn(

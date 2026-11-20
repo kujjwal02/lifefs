@@ -39,7 +39,7 @@ pub use drive_grant::DriveConsentProblem;
 pub use error::DesktopJobError;
 pub use host::{AppLink, HostOptions, run_host};
 pub use job::{DesktopJob, DesktopJobId, InvalidJobStep, JobFailure, JobStep, OwnerAction};
-pub use job_history::JobTransition;
+pub use job_history::{JobTransition, read_job_history};
 pub use language::{NextCallRoute, SpeechRoute, next_call_route};
 pub use owner_alerts::AnnouncedWait;
 pub use purge_gate::{ArchiveCheck, PurgeRefusal};

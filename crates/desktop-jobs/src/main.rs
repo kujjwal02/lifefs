@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{CommandFactory, Parser, Subcommand};
-use lifefs_desktop_jobs::{AppLink, DesktopJobId, DesktopJobQueue, HostOptions, run_host};
+use lifefs_desktop_jobs::{AppLink, DesktopJobId, HostOptions, read_job_history, run_host};
 
 #[derive(Parser)]
 #[command(
@@ -88,8 +88,7 @@ fn main() -> ExitCode {
 }
 
 fn print_history(queue: &std::path::Path, job: DesktopJobId) -> ExitCode {
-    let history = DesktopJobQueue::open(queue).and_then(|queue| queue.job_history(job));
-    let transitions = match history {
+    let transitions = match read_job_history(queue, job) {
         Ok(transitions) => transitions,
         Err(error) => {
             eprintln!("lifefs-jobs: {error}");

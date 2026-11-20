@@ -11,7 +11,7 @@ use rusqlite::{Connection, TransactionBehavior, params};
 
 use crate::error::DesktopJobError;
 use crate::job::{DesktopJob, DesktopJobEvent, DesktopJobId, JobFailure};
-use crate::job_history::store_step;
+use crate::job_history::{NewJob, store_new_job, store_step};
 use crate::speaker_models::{SpeakerStep, SpeakerStepSkip};
 use crate::stems::has_stems;
 
@@ -27,6 +27,7 @@ CREATE TABLE IF NOT EXISTS call_media_jobs (
     updated_at   TEXT NOT NULL
 );
 -- Every state change of a job, in order, for `lifefs-jobs history`.
+-- `to_state` holds the state's JSON, as the job row does.
 CREATE TABLE IF NOT EXISTS call_media_job_transitions (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     job_id      INTEGER NOT NULL,
@@ -35,6 +36,8 @@ CREATE TABLE IF NOT EXISTS call_media_job_transitions (
     to_state    TEXT NOT NULL,
     at          TEXT NOT NULL
 );
+CREATE INDEX IF NOT EXISTS call_media_job_transitions_job
+    ON call_media_job_transitions (job_id);
 -- The owner waits the app has announced, so an app start does not announce one again.
 CREATE TABLE IF NOT EXISTS owner_alerts (
     job_id  INTEGER NOT NULL,
@@ -100,16 +103,16 @@ impl DesktopJobQueue {
             .ok_or_else(|| DesktopJobError::FolderNotUtf8 {
                 path: folder.to_path_buf(),
             })?;
-        let state = state_json(&DesktopJob::Queued {
+        let queued = DesktopJob::Queued {
             attempts_done: 0,
             interrupted_runs: 0,
-        })?;
-        let now = Timestamp::now().to_string();
-        self.lock().execute(
-            "INSERT INTO call_media_jobs (call_key, folder, state, enqueued_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?4)
-             ON CONFLICT (folder) DO NOTHING",
-            params![call_key.as_str(), folder_text, state, now],
+        };
+        store_new_job(
+            &self.lock(),
+            call_key,
+            folder_text,
+            &queued,
+            NewJob::Enqueued,
         )?;
         Ok(())
     }

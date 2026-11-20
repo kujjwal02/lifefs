@@ -10,6 +10,7 @@ use lifefs_outbox::Outbox;
 
 use crate::drive_grant::{DriveAccess, DriveGrantClient};
 use crate::error::DesktopJobError;
+use crate::live_call::is_call_recording;
 use crate::queue::ClaimedJob;
 use crate::stems::CaptureSpan;
 use crate::step_record::{RECEIPT_FILE_NAME, save_record, saved_record};
@@ -25,7 +26,8 @@ use crate::transcribe::enqueue_line;
 ///
 /// Returns `DriveGrant` or `DriveNeedsConsent` when the server gives no token, `Archive` when
 /// an upload or its check fails, `ArchiveRuntime`, `UnreadableRecord`, or `WriteFile` for the
-/// receipt, or `Outbox`.
+/// receipt, or `Outbox`. Returns `LiveCallHold` while a call records and an upload is due, and
+/// `LiveCallProbe` when that cannot be told.
 pub(crate) fn archive_finalized_call(
     job: &ClaimedJob,
     manifest: &MediaManifest,
@@ -66,6 +68,21 @@ async fn upload_call(
     match grants.drive().await? {
         DriveAccess::ArchiveOff => Ok(None),
         DriveAccess::NeedsConsent { reason } => Err(DesktopJobError::DriveNeedsConsent { reason }),
-        DriveAccess::Granted(drive) => Ok(Some(archive_call(&job.folder, manifest, &drive).await?)),
+        DriveAccess::Granted(drive) => {
+            hold_for_live_call(job)?;
+            Ok(Some(archive_call(&job.folder, manifest, &drive).await?))
+        }
+    }
+}
+
+/// `LiveCallHold` while a capture records in any call folder beside the job's. Only an upload
+/// waits: a job with the archive off or a saved receipt has nothing to send.
+fn hold_for_live_call(job: &ClaimedJob) -> Result<(), DesktopJobError> {
+    // Every call folder sits in the one calls folder the app gives the capture.
+    let calls_dir = job.folder.parent().unwrap_or(&job.folder);
+    if is_call_recording(calls_dir)? {
+        Err(DesktopJobError::LiveCallHold)
+    } else {
+        Ok(())
     }
 }

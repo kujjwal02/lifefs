@@ -52,10 +52,11 @@ syncs it to disk. A record that exists and does not read stops the job as `Local
 muxes or uploads twice. Finalize also stops when the archive receipt exists and the manifest
 does not. The queue row names the step that runs now.
 
-The archive waits while a capture records a call on this Mac, so an upload never competes with a
-live call for the uplink. The job checks every call folder beside its own for a held audio lock.
-When it finds one, the job waits 5 minutes in `waiting_retry` and spends no attempt. The run that
-follows repeats no finished step.
+The upload waits while a capture records a call on this Mac, so it never competes with a live
+call for the uplink. When an upload is due, the job checks every call folder beside its own for a
+held audio lock. When it finds one, the job waits 5 minutes in `waiting_retry` and spends no
+attempt. A lock file that does not read makes the run fail as passing. The run that follows
+repeats no finished step. A job with the archive off or a saved receipt does not wait.
 
 A folder with video and no stamped stem still runs. The job takes the call's times from the
 video, writes an empty `transcripts_complete` line, and finalizes and archives the video.
@@ -106,16 +107,16 @@ the next sweep marks it again and the desktop reports the delete again.
 ## Archive
 
 `archive_call` copies a finalized call folder to Google Drive. One archive, restore, erase or purge
-runs per call folder at a time: a second run gets `Busy` from the folder's `archive.lock`. The step finds
-or creates the call folder under the Drive root folder. Any copy of a file name with the manifest's
-size and SHA-256 is reused, so a retry sends no extra copy. Other files go through a resumable
-session in 8 MiB chunks, hashed while they are sent. A file whose bytes differ from the manifest is
-deleted at Drive again, and the run fails with a local mismatch. The session URI is kept in a 0600
-file in the call folder, so a killed run goes on from the bytes Drive holds. A session is resumed
-only for the same file in the same Drive folder. A session that a killed run finished is reused when
-Drive holds the manifest's bytes in that folder. Drive may drop a session during the send; the step
-then starts a new one, at most twice per file in a run. The file is removed once every file of a run
-is at Drive, and its `Debug` form never prints the upload id.
+runs per call folder at a time: a second run gets `Busy` from the folder's `archive.lock`. The step
+finds or creates the call folder under the Drive root folder. Any copy of a file name with the
+manifest's size and SHA-256 is reused, so a retry sends no extra copy. Other files go through a
+resumable session in 8 MiB chunks, hashed while they are sent. A file whose bytes differ from the
+manifest is deleted at Drive again, and the run fails with a local mismatch. The session URI is kept
+in a 0600 file in the call folder, so a killed run goes on from the bytes Drive holds. A session is
+resumed only for the same file in the same Drive folder. A session that a killed run finished is
+reused when Drive holds the manifest's bytes in that folder. Drive may drop a session during the
+send; the step then starts a new one, at most twice per file in a run. The file is removed once
+every file of a run is at Drive, and its `Debug` form never prints the upload id.
 
 A network fault, a 5xx or a rate limit is tried again with exponential backoff, about a minute in
 all. A transfer read that stalls for 60 s fails. Three sent chunks in a row with no new byte at
@@ -181,17 +182,18 @@ disagree, so the sweep fails and marks nothing.
 
 The desktop deletes the files of a marked record when one call folder matches its manifest. It takes
 the folder's `archive.lock` and holds it to the last delete. Before the first delete it checks three
-things. Drive holds every manifest file, by the folder's `archive-receipt.json` and `verify_call`.
-A folder with no receipt, as one archived before the receipt stayed in the folder, gets it built
-again with `rebuild_receipt` from the record's Drive folder and saved. The receipt names the
-record's Drive folder. One purge pass asks the server for one Drive grant. The folder's
-desktop job is done, and `close_for_purge` marks it so no run starts again. A folder with no job
-gets a done row, so the app's start does not queue it. A failed check keeps every file. The desktop
-then writes `media-purge.json`, deletes the media files, and deletes the records that hold call
-content: the transcript record, the diarisation, the pinned language and the saved replies, each
-with its `.partial` file. The manifest copy and the receipt stay; they hold names, hashes and Drive
-ids only. The `media_purged` line goes out only when every delete succeeded. The finalize record
-stays, so a run killed before the line finds the folder again.
+things. The folder's desktop job is done; a running archive step may still write the receipt, so
+this check comes first. Drive holds every manifest file, by the folder's `archive-receipt.json` and
+`verify_call`. A folder with no receipt, as one archived before the receipt stayed in the folder,
+gets it built again with `rebuild_receipt` from the record's Drive folder and saved. The receipt
+names the record's Drive folder. One purge pass asks the server for one Drive grant. Last,
+`close_for_purge` marks the done job so no run starts again. A folder with no job gets a done row,
+so the app's start does not queue it. A failed check keeps every file. The desktop then writes
+`media-purge.json`, deletes the media files, and deletes the records that hold call content: the
+transcript record, the diarisation, the pinned language and the saved replies, each with its
+`.partial` file. The manifest copy and the receipt stay; they hold names, hashes and Drive ids only.
+The `media_purged` line goes out only when every delete succeeded. The finalize record stays, so a
+run killed before the line finds the folder again.
 
 `PurgeRecord` in `lifefs-media-archive` says when the media went (decision 60).
 `PurgeRecord::write` writes the record under a staged name and renames it, so a crash leaves no
@@ -215,6 +217,8 @@ files on disk although the desktop deleted them.
 - An erase does not check for a capture that still writes the folder. It runs 30 days after the
   delete, when no capture can.
 - A Drive outage longer than the retries fails the run. The job runs it again later.
+- The job list shows a job held for a live call as waiting for a retry, with no reason. A
+  capture that hangs with its `audio.lock` held holds every upload until the capture exits.
 - The outbox keeps a sent line for 48 hours and drops a resend of the same bytes in that time.
   A `media_purged` line resent within 48 hours of the first send therefore never reaches the
   server. The desktop tries again on each purge pass, so the resend lands after 48 hours.

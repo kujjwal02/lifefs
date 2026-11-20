@@ -58,7 +58,10 @@ fn outcome_of(error: &DesktopJobError) -> RunOutcome {
         DesktopJobError::Queue(_)
         | DesktopJobError::Outbox(_)
         // The server is down; the next run asks again.
-        | DesktopJobError::DriveGrant { .. } => RunOutcome::Passing,
+        | DesktopJobError::DriveGrant { .. }
+        // A stray entry in the calls folder must not fail every archive for good; the next run
+        // probes again.
+        | DesktopJobError::LiveCallProbe { .. } => RunOutcome::Passing,
         DesktopJobError::DeviceToken { .. } | DesktopJobError::DeviceTokenRefused => {
             RunOutcome::AwaitingOwner(OwnerAction::PairDevice)
         }
@@ -80,6 +83,8 @@ fn outcome_of(error: &DesktopJobError) -> RunOutcome {
         | DesktopJobError::Stems(_)
         | DesktopJobError::NoMedia { .. }
         | DesktopJobError::ReadFile { .. }
+        // Only `lifefs-jobs history` meets it; a run never does.
+        | DesktopJobError::UnknownJob { .. }
         | DesktopJobError::WriteFile { .. }
         | DesktopJobError::LoadModel { .. }
         | DesktopJobError::Diarize(_)

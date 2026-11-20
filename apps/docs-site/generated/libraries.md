@@ -60,7 +60,7 @@ members that use it. `just check-arch` writes this page from `cargo metadata` an
 | `sha2` | 0.11.1 | MIT OR Apache-2.0 | `lifefs-backup`, `lifefs-call-finalize`, `lifefs-core`, `lifefs-desktop`, `lifefs-huddle-captions`, `lifefs-import-mc`, `lifefs-live`, `lifefs-media-archive`, `lifefs-meetings`, `lifefs-projector`, `lifefs-settings`, `lifefs-store`, `lifefs-stt`, `lifefs-stt-local`, `lifefs-telemetry` |
 | `sherpa-onnx` | 2.0.2 | Apache-2.0 | `lifefs-diarize`, `lifefs-stt-local` |
 | `slug` | 0.1.6 | MIT/Apache-2.0 | `lifefs-projector` |
-| `specta` | 2.0.0-rc.28 | MIT | `lifefs-desktop`, `lifefs-settings` |
+| `specta` | 2.0.0-rc.28 | MIT | `lifefs-desktop`, `lifefs-desktop-jobs`, `lifefs-settings` |
 | `specta-typescript` | 0.0.15 | MIT | `lifefs-desktop` |
 | `sqlx` | 0.9.1 | MIT OR Apache-2.0 | `lifefs-backup`, `lifefs-live`, `lifefs-speakers`, `lifefs-store`, `lifefs-store-import-mc` |
 | `strum` | 0.28.0 | MIT | `lifefs-core`, `lifefs-import-mc`, `lifefs-source-meet` |

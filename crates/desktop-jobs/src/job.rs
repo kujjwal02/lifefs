@@ -94,7 +94,7 @@ pub enum DesktopJob {
 impl DesktopJob {
     /// The state's name, for the transitions table.
     #[must_use]
-    pub const fn name(&self) -> &'static str {
+    pub(crate) const fn name(&self) -> &'static str {
         match self {
             Self::Queued { .. } => "queued",
             Self::Running { .. } => "running",
@@ -257,7 +257,7 @@ pub enum DesktopJobEvent {
 impl DesktopJobEvent {
     /// The event's name, for the transitions table.
     #[must_use]
-    pub const fn name(self) -> &'static str {
+    pub(crate) const fn name(self) -> &'static str {
         match self {
             Self::Claimed => "claimed",
             Self::HostRestarted => "host_restarted",

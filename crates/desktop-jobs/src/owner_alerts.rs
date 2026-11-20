@@ -57,13 +57,8 @@ impl DesktopJobQueue {
     }
 }
 
+/// The action a row names. Serde reads the name as the job state does, so a new action needs no
+/// change here. A name this build does not know gives `None`.
 fn action_of(text: &str) -> Option<OwnerAction> {
-    [
-        OwnerAction::PairDevice,
-        OwnerAction::SetServerKey,
-        OwnerAction::FixSettingsFile,
-        OwnerAction::InstallMultilingualModel,
-    ]
-    .into_iter()
-    .find(|action| action.as_str() == text)
+    serde_json::from_value(serde_json::Value::String(text.to_owned())).ok()
 }

@@ -4,21 +4,20 @@
 
 use std::path::Path;
 
-use jiff::Timestamp;
 use lifefs_core::CallKey;
 use lifefs_core::MediaManifest;
 use lifefs_device_token::DeviceTokenFile;
 use lifefs_media_archive::{
     ArchiveError, ArchiveReceipt, DriveClient, rebuild_receipt, verify_call,
 };
-use rusqlite::{TransactionBehavior, params};
+use rusqlite::TransactionBehavior;
 use tokio::sync::OnceCell;
 
 use crate::drive_grant::{DriveAccess, DriveGrantClient};
 use crate::error::DesktopJobError;
 use crate::job::{DesktopJob, DesktopJobEvent, DesktopJobId};
-use crate::job_history::store_step;
-use crate::queue::{DesktopJobQueue, parse_state, state_json};
+use crate::job_history::{NewJob, store_new_job, store_step};
+use crate::queue::{DesktopJobQueue, parse_state};
 use crate::speaker_models::{SpeakerStep, SpeakerStepSkip};
 use crate::step_record::{RECEIPT_FILE_NAME, save_record, saved_record};
 
@@ -125,6 +124,29 @@ impl ArchiveCheck {
 }
 
 impl DesktopJobQueue {
+    /// Refuses the purge of `folder` while its job runs or may run. The purge asks before it
+    /// checks Drive: that check may write the folder's receipt, which a running archive step
+    /// writes too.
+    ///
+    /// # Errors
+    ///
+    /// Returns `JobNotDone` when the job is in any state but done, `Job` with `UnreadableState`
+    /// when a newer build wrote the row, or the database error.
+    pub fn refuse_unfinished_job(&self, folder: &Path) -> Result<(), PurgeRefusal> {
+        let connection = self.lock();
+        let Some((job_id, state_text)) = stored_job(&connection, folder)? else {
+            return Ok(());
+        };
+        match parse_state(job_id, &state_text)? {
+            DesktopJob::Done { .. } => Ok(()),
+            DesktopJob::Queued { .. }
+            | DesktopJob::Running { .. }
+            | DesktopJob::WaitingRetry { .. }
+            | DesktopJob::AwaitingOwner { .. }
+            | DesktopJob::Failed { .. } => Err(PurgeRefusal::JobNotDone),
+        }
+    }
+
     /// Closes the job of `folder` for the purge, in one transaction: a done job whose diarise
     /// step waits for its models is marked media gone, so no run starts after the delete. A
     /// folder with no job gets a done row with its media gone, so the app's start, which
@@ -216,11 +238,11 @@ fn insert_closed(
             reason: SpeakerStepSkip::MediaGone,
         },
     };
-    let now = Timestamp::now().to_string();
-    connection.execute(
-        "INSERT INTO call_media_jobs (call_key, folder, state, enqueued_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?4)",
-        params![call_key.as_str(), folder_text, state_json(&closed)?, now],
-    )?;
-    Ok(())
+    store_new_job(
+        connection,
+        call_key,
+        folder_text,
+        &closed,
+        NewJob::ClosedForPurge,
+    )
 }

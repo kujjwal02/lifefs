@@ -29,7 +29,6 @@ use crate::drive_grant::DriveGrantClient;
 use crate::error::DesktopJobError;
 use crate::finalize_step::finalize_call;
 use crate::job::{DesktopJobEvent, DesktopJobId, JobStep};
-use crate::live_call::is_call_recording;
 use crate::queue::{ClaimedJob, DesktopJobQueue};
 use crate::speaker_models::{SpeakerModels, SpeakerStep};
 use crate::stems::capture_span;
@@ -104,17 +103,15 @@ pub(crate) fn run_call_job(
     log_failed_step(job.job_id, JobStep::Diarize.as_str(), &diarized);
     // The archive needs the manifest alone, so a call with no speakers is still archived.
     let archived = match &finalized {
-        Ok(manifest) => hold_for_live_call(job)
-            .and_then(|()| progress.started(JobStep::Archive))
-            .and_then(|()| {
-                archive_finalized_call(
-                    job,
-                    manifest,
-                    context.drive_grants,
-                    context.outbox,
-                    &capture,
-                )
-            }),
+        Ok(manifest) => progress.started(JobStep::Archive).and_then(|()| {
+            archive_finalized_call(
+                job,
+                manifest,
+                context.drive_grants,
+                context.outbox,
+                &capture,
+            )
+        }),
         // Nothing to archive. The finalize failure is returned below.
         Err(_) => Ok(()),
     };
@@ -125,16 +122,6 @@ pub(crate) fn run_call_job(
     archived?;
     log_window_count(job.job_id, window_count);
     Ok(speaker_step)
-}
-
-/// `LiveCallHold` while a capture records in any call folder beside the job's.
-fn hold_for_live_call(job: &ClaimedJob) -> Result<(), DesktopJobError> {
-    let calls_dir = job.folder.parent().unwrap_or(&job.folder);
-    if is_call_recording(calls_dir)? {
-        Err(DesktopJobError::LiveCallHold)
-    } else {
-        Ok(())
-    }
 }
 
 // One tracing macro per function: with `tracing/log` on, each macro adds enough branches to push

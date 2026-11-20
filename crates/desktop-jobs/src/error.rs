@@ -99,6 +99,14 @@ pub enum DesktopJobError {
     /// A capture records a call on this Mac now, so the archive waits for its end.
     #[error("a call records now; the archive waits for it to end")]
     LiveCallHold,
+    /// The calls folder or a lock file in it did not read, so whether a call records is unknown.
+    #[error("could not tell whether a call records, at {path}: {source}")]
+    LiveCallProbe {
+        path: PathBuf,
+        source: std::io::Error,
+    },
+    #[error("the queue holds no job {job_id}")]
+    UnknownJob { job_id: DesktopJobId },
 }
 
 impl DesktopJobError {
@@ -137,6 +145,8 @@ impl DesktopJobError {
             Self::QuitWatch(_) => "quit_watch",
             Self::Settings(_) => "settings",
             Self::LiveCallHold => "live_call_hold",
+            Self::LiveCallProbe { .. } => "live_call_probe",
+            Self::UnknownJob { .. } => "unknown_job",
         }
     }
 }

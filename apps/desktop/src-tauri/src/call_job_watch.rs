@@ -22,6 +22,9 @@ const POLL_INTERVAL: Duration = Duration::from_secs(10);
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct OwnerWaitWatch {
     announced: BTreeSet<AnnouncedWait>,
+    /// Announced waits whose notification did not reach the system. This run of the app does
+    /// not send them again; they are not stored, so the next app start does.
+    unsent: BTreeSet<AnnouncedWait>,
 }
 
 impl OwnerWaitWatch {
@@ -29,7 +32,7 @@ impl OwnerWaitWatch {
     /// announced unless an earlier run of the app announced it: nothing else tells the owner
     /// that transcription stopped.
     #[must_use]
-    pub fn step(self, jobs: &[ListedJob]) -> (Self, BTreeSet<OwnerAction>) {
+    pub fn step(self, jobs: &[ListedJob]) -> (Self, BTreeSet<AnnouncedWait>) {
         let mut fresh = BTreeSet::new();
         let mut announced = BTreeSet::new();
         for job in jobs {
@@ -37,7 +40,7 @@ impl OwnerWaitWatch {
                 Some(action) => {
                     let wait = (job.job_id, action);
                     if !self.announced.contains(&wait) {
-                        fresh.insert(action);
+                        fresh.insert(wait);
                     }
                     announced.insert(wait);
                 }
@@ -50,19 +53,35 @@ impl OwnerWaitWatch {
                 None => {}
             }
         }
-        (Self { announced }, fresh)
+        let unsent = self.unsent.intersection(&announced).copied().collect();
+        (Self { announced, unsent }, fresh)
+    }
+
+    /// Marks the fresh waits of `action` as not sent.
+    fn mark_unsent(&mut self, action: OwnerAction, fresh: &BTreeSet<AnnouncedWait>) {
+        self.unsent.extend(
+            fresh
+                .iter()
+                .filter(|(_, fresh_action)| *fresh_action == action),
+        );
+    }
+
+    /// The waits the queue file keeps for the next app start.
+    fn stored(&self) -> BTreeSet<AnnouncedWait> {
+        self.announced.difference(&self.unsent).copied().collect()
     }
 }
 
-/// Queued or running: on its way back to the wait, or out of it.
+/// Queued, running or waiting for a retry: on its way back to the wait, or out of it.
 const fn is_between_runs(listed: &ListedState) -> bool {
     match listed {
-        ListedState::Readable(DesktopJob::Queued { .. } | DesktopJob::Running { .. }) => true,
         ListedState::Readable(
-            DesktopJob::WaitingRetry { .. }
-            | DesktopJob::AwaitingOwner { .. }
-            | DesktopJob::Done { .. }
-            | DesktopJob::Failed { .. },
+            DesktopJob::Queued { .. }
+            | DesktopJob::Running { .. }
+            | DesktopJob::WaitingRetry { .. },
+        ) => true,
+        ListedState::Readable(
+            DesktopJob::AwaitingOwner { .. } | DesktopJob::Done { .. } | DesktopJob::Failed { .. },
         )
         | ListedState::Unreadable => false,
     }
@@ -90,7 +109,10 @@ enum QueueRead {
 async fn earlier_waits(app: &AppHandle) -> OwnerWaitWatch {
     let reader = app.clone();
     match tauri::async_runtime::spawn_blocking(move || call_jobs::announced_waits(&reader)).await {
-        Ok(Ok(announced)) => OwnerWaitWatch { announced },
+        Ok(Ok(announced)) => OwnerWaitWatch {
+            announced,
+            unsent: BTreeSet::new(),
+        },
         Ok(Err(error)) => {
             crate::log::warn(
                 error.kind(),
@@ -98,26 +120,51 @@ async fn earlier_waits(app: &AppHandle) -> OwnerWaitWatch {
             );
             OwnerWaitWatch::default()
         }
-        Err(_) => OwnerWaitWatch::default(),
+        Err(_) => {
+            log_panicked();
+            OwnerWaitWatch::default()
+        }
     }
 }
 
 /// Stores the announced waits when they changed.
 async fn keep_waits(app: &AppHandle, before: &OwnerWaitWatch, after: &OwnerWaitWatch) {
-    if before == after {
+    let announced = after.stored();
+    if before.stored() == announced {
         return;
     }
-    let (writer, announced) = (app.clone(), after.announced.clone());
+    let writer = app.clone();
     let kept = tauri::async_runtime::spawn_blocking(move || {
         call_jobs::keep_announced_waits(&writer, &announced)
     })
     .await;
-    if let Ok(Err(error)) = kept {
-        crate::log::warn(
+    match kept {
+        Ok(Ok(())) => {}
+        Ok(Err(error)) => crate::log::warn(
             error.kind(),
             "the announced owner waits were not stored; the next app start may announce them again",
-        );
+        ),
+        Err(_) => log_panicked(),
     }
+}
+
+fn log_panicked() {
+    crate::log::error("jobs.owner_watch_panicked", "the owner watch panicked");
+}
+
+/// Sends a notification for each new wait, stores the announced waits and returns the next
+/// watch.
+async fn announce(app: &AppHandle, watch: OwnerWaitWatch, jobs: &[ListedJob]) -> OwnerWaitWatch {
+    let (mut next, fresh) = watch.clone().step(jobs);
+    let actions: BTreeSet<OwnerAction> = fresh.iter().map(|(_, action)| *action).collect();
+    for action in actions {
+        if let Err(error) = notifications::send(app, alert(action)).await {
+            crate::log::warn(error.kind(), "an owner wait was not announced");
+            next.mark_unsent(action, &fresh);
+        }
+    }
+    keep_waits(app, &watch, &next).await;
+    next
 }
 
 /// Polls the job queue until the app quits.
@@ -132,12 +179,7 @@ pub async fn run(app: AppHandle) {
                     tracing::info!("the job queue reads again for the owner watch");
                 }
                 queue_read = QueueRead::Reading;
-                let (next, fresh) = watch.clone().step(&jobs);
-                keep_waits(&app, &watch, &next).await;
-                watch = next;
-                for action in fresh {
-                    notifications::send(&app, alert(action)).await.ok();
-                }
+                watch = announce(&app, watch, &jobs).await;
             }
             Ok(Err(error)) => {
                 if queue_read == QueueRead::Reading {
@@ -148,7 +190,7 @@ pub async fn run(app: AppHandle) {
                 }
                 queue_read = QueueRead::Failing;
             }
-            Err(_) => crate::log::error("jobs.owner_watch_panicked", "the owner watch panicked"),
+            Err(_) => log_panicked(),
         }
         tokio::time::sleep(POLL_INTERVAL).await;
     }

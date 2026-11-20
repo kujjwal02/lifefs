@@ -99,14 +99,15 @@ app never opens audio for a declined call. The capture driver is the only caller
 
 ## Speech-to-text
 
-When a call ends, the app enqueues its call folder in the desktop job queue. The queue is a
-SQLite file that `lifefs-desktop-jobs` owns. The app keeps the `lifefs-jobs` process running and
-starts it again when it exits. `DesktopJob` is one enum with a pure `step`. The host's stdin is a
-pipe that closes when the app quits or dies, and the host then queues its running job again and
-exits. One host holds the queue's lock at a time, so a new host waits until the old one is gone.
-Every state change writes the row and one line in `call_media_job_transitions`: the from state,
-the event, the to state and the UTC time. `lifefs-jobs history --queue <file> --job <id>` prints
-the lines of one job, oldest first.
+When a call ends, the app enqueues its call folder in the desktop job queue. The queue is a SQLite
+file that `lifefs-desktop-jobs` owns. The app keeps the `lifefs-jobs` process running and starts it
+again when it exits. `DesktopJob` is one enum with a pure `step`. The host's stdin is a pipe that
+closes when the app quits or dies, and the host then queues its running job again and exits. One
+host holds the queue's lock at a time, so a new host waits until the old one is gone. Every state
+change writes the row and one line in `call_media_job_transitions`: the from state, the event, the
+new state as JSON and the UTC time. A new row's first line comes from `none`. The error behind a
+failure is in the host log under the same `job.id`. `lifefs-jobs history --queue <file> --job <id>`
+prints the lines of one job, oldest first.
 
 At start the app queues every call folder with audio. When the supervisor's reports were dropped,
 it queues every folder no capture holds. The queue ignores a folder it already has.
@@ -126,9 +127,10 @@ multilingual model. A failed job shows its reason. Both have Try again, which ca
 settings file, Try again first writes the file from the app's settings. Queued and running jobs
 follow, with the step and the window a running job is at. Each row names the call key and the
 call's start in IST. When a job starts to wait for the owner, the app sends one notification per
-job and action, and a click opens the pane. The notification and the pane take the instruction
-from one table, `owner_text`. The queue file keeps the announced waits in `owner_alerts`, so an
-app start does not announce a wait again.
+job and action, and a click opens the pane. The notification text comes from `owner_text`, and
+the job list gets the same text as `instruction`. The queue file keeps the announced waits in
+`owner_alerts`, so an app start does not announce a wait again. A notification that does not
+reach the system is not stored, so the next app start sends it.
 
 The desktop setting `call_language` names the language of this Mac's calls. The Speech model pane
 sets it and shows the route the next call takes, from `next_call_route`, the rule the host pins a
