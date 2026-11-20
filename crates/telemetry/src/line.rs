@@ -31,7 +31,6 @@ use crate::log_file::{DailyLogFile, FileSink};
 use crate::recorder::FlightRecorder;
 use crate::resource::Resource;
 use crate::span_context::{SpanRecord, derived_trace_id};
-use crate::tap::{LineTap, installed_tap};
 use crate::trace::{SpanId, TraceId};
 
 const MAX_LINE_BYTES: usize = 16 * 1024;
@@ -132,20 +131,9 @@ pub(crate) struct LineLayer {
 }
 
 impl LineLayer {
-    /// Hands the line to the sinks, and to `tap` when it wants the line.
-    fn take_line(
-        &self,
-        metadata: &Metadata<'_>,
-        at: Timestamp,
-        line: Vec<u8>,
-        tap: Option<&dyn LineTap>,
-    ) {
+    /// Hands the line to the sinks.
+    fn take_line(&self, metadata: &Metadata<'_>, at: Timestamp, line: Vec<u8>) {
         let _inside = SinkEntry::enter();
-        // A line the tap logged would come back through this layer into the tap, which may hold
-        // its own lock then. Inside the sink mark, a panic in the tap does not log either.
-        if let Some(tap) = tap {
-            tap.take(&line);
-        }
         if self.file_rule.keeps(metadata) {
             self.file.take_line(at, line.clone());
         }
@@ -219,13 +207,7 @@ where
             span: innermost.map(|(_, _, name)| SpanName { name }),
             attributes: &collector.attributes,
         };
-        let tap = installed_tap().filter(|tap| {
-            matches!(
-                collector.attributes.get(keys::EVENT_NAME),
-                Some(Value::String(event_name)) if tap.wants_event(event_name)
-            )
-        });
-        self.take_line(metadata, at, encode_capped(&line), tap);
+        self.take_line(metadata, at, encode_capped(&line));
         if !collector.text.is_empty() {
             self.take_text_line(at, &line, collector.text);
         }
@@ -273,7 +255,7 @@ where
             encoded
         };
         // Detectors read events, not closed spans.
-        self.take_line(span.metadata(), at, encoded, None);
+        self.take_line(span.metadata(), at, encoded);
     }
 }
 

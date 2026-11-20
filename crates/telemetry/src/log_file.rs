@@ -196,18 +196,6 @@ impl OpenDay {
     }
 }
 
-/// The service's daily log files in `dir`, oldest first. A missing folder has none.
-///
-/// # Errors
-///
-/// Returns the error from reading the folder.
-pub fn daily_log_files(dir: &Path, service: Service) -> std::io::Result<Vec<PathBuf>> {
-    Ok(dated_log_files(dir, service)?
-        .into_iter()
-        .map(|(_, path)| path)
-        .collect())
-}
-
 /// The service's daily log files with their dates, oldest first.
 pub(crate) fn dated_log_files(
     dir: &Path,

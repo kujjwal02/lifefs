@@ -201,7 +201,7 @@ pub fn dump_recorder(path: &Path, reason: DumpReason) -> Result<usize, DumpError
 /// # Errors
 ///
 /// Fails before `init`, or when the file cannot be written.
-pub fn dump_recorder_into(folder: &Path, reason: DumpReason) -> Result<PathBuf, DumpError> {
+pub(crate) fn dump_recorder_into(folder: &Path, reason: DumpReason) -> Result<PathBuf, DumpError> {
     let installed = INSTALLED.get().ok_or(DumpError::NotStarted)?;
     let path = folder.join(installed.service.recorder_file_name());
     let line_count = installed.recorder.dump(&path, reason)?;
