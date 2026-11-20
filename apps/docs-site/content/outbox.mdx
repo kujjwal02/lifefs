@@ -55,8 +55,9 @@ Every other pair is an `InvalidTransition` error and changes nothing.
   judged by the span it fell in. A step drops closed spans that ended over 7 days ago, the same
   age past which a call start is never judged.
 - Session judgements: the host writes `judge_session(session_id, meeting_code, admission)` when a
-  Meet session's `call_started` arrives, and lists `recorded_sessions_of_meeting` to tell a rejoin
-  from a new call, and asks `session_judgement` for every later event of the
+  Meet session's `call_started` arrives, and lists `recorded_sessions_of_meeting` and reads each one's
+  `meet_session_marks_until` (its ends, stops, resumes and newest line up to the start) to tell a
+  rejoin from a new call, and asks `session_judgement` for every later event of the
   session. The first judgement holds, and each is kept 7 days. A judgement past that reads as
   none, and the host never judges a start older than that, so a late event the extension no
   longer knows the session of is refused, not stored under a key a stored line holds. The upgrade to this table judges
