@@ -17,6 +17,9 @@ export interface MeetingSummary {
   readonly media: MediaState;
 }
 
+/** What a delete and its undo name: enough to say which meeting went. */
+export type DeletedMeeting = Pick<MeetingSummary, "id" | "title">;
+
 export interface MeetingPage {
   readonly meetings: readonly MeetingSummary[];
   /** The page to ask for next; `null` on the last page. */
@@ -72,6 +75,8 @@ export interface MeetingSpeaker {
   /** The assigned or suggested person; `null` while unassigned or marked unknown. */
   readonly person_id: string | null;
   readonly name: string | null;
+  /** How long the speaker spoke, merged speakers included. 0 with no speaker separation. */
+  readonly spoken_ms: number;
 }
 
 type MediaRole = "call_video" | "mixed_audio" | "local_stem" | "remote_stem" | "finalize_record";

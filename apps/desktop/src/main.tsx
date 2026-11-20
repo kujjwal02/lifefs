@@ -7,6 +7,7 @@ import { InspectorWindow } from "./inspector/inspector-window";
 import { MainWindow } from "./main-window/main-window";
 import { ServerProvider } from "./server/provider";
 import { useAppearance } from "./shell/appearance";
+import { CrashBoundary } from "./shell/crash-boundary";
 import { type Route, routeFrom } from "./shell/route";
 import { SettingsWindow } from "./settings/settings-window";
 
@@ -30,7 +31,9 @@ createRoot(root).render(
   <StrictMode>
     <UiProvider>
       <ServerProvider api={backends.server}>
-        <Page route={routeFrom(window.location.search)} backends={backends} />
+        <CrashBoundary subject="This window">
+          <Page route={routeFrom(window.location.search)} backends={backends} />
+        </CrashBoundary>
       </ServerProvider>
     </UiProvider>
   </StrictMode>,

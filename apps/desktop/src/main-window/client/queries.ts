@@ -11,7 +11,7 @@ import {
 import { createContext, useContext, useEffect, useMemo } from "react";
 import { failureMessage, ServerFailure } from "../../server/api";
 import type { LibraryClient, LibraryOperations } from "./api";
-import type { TranscriptLine } from "./schema";
+import type { DeletedMeeting, TranscriptLine } from "./schema";
 
 /** A record the server does not have reads as `null`, so its screen shows the empty state. */
 async function absentWhenNotFound<Found>(reading: Promise<Found>): Promise<Found | null> {
@@ -39,6 +39,8 @@ function useLibraryClient(): LibraryClient {
 const libraryKeys = {
   meetings: (query: string) => ["meetings", "list", query] as const,
   allMeetings: ["meetings"] as const,
+  meetingLists: ["meetings", "list"] as const,
+  callLookups: ["meetings", "call"] as const,
   meeting: (meetingId: string) => ["meetings", "detail", meetingId] as const,
   meetingForCall: (folderName: string) => ["meetings", "call", folderName] as const,
   transcript: (meetingId: string) => ["meetings", "transcript", meetingId] as const,
@@ -171,11 +173,38 @@ export function useExportNote() {
   return useMutation({ mutationFn: (meetingId: string) => api.exportNote({ meetingId }) });
 }
 
-export function useDeleteMeeting() {
+/**
+ * The variables name the meeting, so the undo offer can say which one went. `onDeleted` sits on
+ * the mutation, not on `mutate`, so it runs even when the deleting page has unmounted.
+ */
+export function useDeleteMeeting(onDeleted: (meeting: DeletedMeeting) => void) {
   const { api } = useLibraryClient();
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (meetingId: string) => api.deleteMeeting({ meetingId }),
+    mutationFn: (meeting: DeletedMeeting) => api.deleteMeeting({ meetingId: meeting.id }),
+    onSuccess: (_reply, meeting) => {
+      // Rereading the deleted meeting's own records would only find it gone, so they are
+      // dropped. A call page's lookup does not name the meeting, so every lookup goes.
+      for (const queryKey of [
+        libraryKeys.meeting(meeting.id),
+        libraryKeys.transcript(meeting.id),
+        libraryKeys.note(meeting.id),
+        libraryKeys.speakers(meeting.id),
+        libraryKeys.callLookups,
+      ]) {
+        client.removeQueries({ queryKey });
+      }
+      onDeleted(meeting);
+      return client.invalidateQueries({ queryKey: libraryKeys.meetingLists });
+    },
+  });
+}
+
+export function useRestoreMeeting() {
+  const { api } = useLibraryClient();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (meetingId: string) => api.restoreMeeting({ meetingId }),
     onSuccess: () => client.invalidateQueries({ queryKey: libraryKeys.allMeetings }),
   });
 }
@@ -200,6 +229,13 @@ export function useAssignSpeaker(meetingId: string) {
     meetingId,
     (assignment: Omit<LibraryOperations["assignSpeaker"]["params"], "meetingId">) =>
       api.assignSpeaker({ meetingId, ...assignment }),
+  );
+}
+
+export function useMarkSpeakerUnknown(meetingId: string) {
+  const { api } = useLibraryClient();
+  return useSpeakerChange(meetingId, (speaker: number) =>
+    api.markSpeakerUnknown({ meetingId, speaker }),
   );
 }
 

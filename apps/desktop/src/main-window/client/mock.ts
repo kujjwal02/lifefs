@@ -18,6 +18,7 @@ import {
   mockSpeakers,
   mockTranscript,
 } from "./mock-world";
+import { peopleHandlers } from "./mock-people";
 import type { MeetingSpeaker, Person, TranscriptLine } from "./schema";
 
 const PAGE_MEETINGS = 4;
@@ -26,6 +27,8 @@ const PAGE_LINES = 50;
 /** The library one mock engine holds. Handlers replace its lists; the transcript never changes. */
 interface MockLibrary {
   meetings: MockMeeting[];
+  /** Deleted meetings, which a restore puts back. */
+  deleted: MockMeeting[];
   people: Person[];
   speakers: MeetingSpeaker[];
   readonly transcript: readonly TranscriptLine[];
@@ -37,6 +40,7 @@ type MeetingOperation =
   | "meetingForCall"
   | "transcript"
   | "deleteMeeting"
+  | "restoreMeeting"
   | "callMedia";
 
 type NoteOperation = "note" | "editNote" | "exportNote";
@@ -103,64 +107,24 @@ function meetingHandlers(
       };
     },
     deleteMeeting: ({ meetingId }) => {
+      const deleted = library.meetings.filter((meeting) => meeting.id === meetingId);
+      library.deleted = [...library.deleted, ...deleted];
       library.meetings = library.meetings.filter((meeting) => meeting.id !== meetingId);
+      return null;
+    },
+    restoreMeeting: ({ meetingId }) => {
+      const restored = library.deleted.find((meeting) => meeting.id === meetingId);
+      if (restored === undefined) throw new MockError("not_found", "No such deleted meeting.");
+      library.deleted = library.deleted.filter((meeting) => meeting !== restored);
+      library.meetings = [...library.meetings, restored].toSorted((left, right) =>
+        right.started_at.localeCompare(left.started_at),
+      );
       return null;
     },
     callMedia: ({ callId }) => {
       const { media } = found((meeting) => meeting.call_id === callId);
       if (media === "none") throw new MockError("not_found", "This call has no media record.");
       return mockCallMedia(media);
-    },
-  };
-}
-
-type PeopleOperation =
-  | "people"
-  | "createPerson"
-  | "forgetVoice"
-  | "meetingSpeakers"
-  | "assignSpeaker"
-  | "mergeSpeakers";
-
-function peopleHandlers(
-  library: MockLibrary,
-): Pick<MockHandlers<LibraryOperations>, PeopleOperation> {
-  return {
-    people: () => library.people,
-    createPerson: ({ name }) => {
-      const created = {
-        id: crypto.randomUUID(),
-        name,
-        voice: "none" as const,
-        meeting_count: 0,
-      };
-      library.people = [...library.people, created];
-      return created;
-    },
-    forgetVoice: ({ personId }) => {
-      library.people = library.people.map((person) =>
-        person.id === personId ? { ...person, voice: "none" as const } : person,
-      );
-      return null;
-    },
-    meetingSpeakers: () => library.speakers,
-    assignSpeaker: ({ speaker, personId, voice }) => {
-      const assigned = library.people.find((person) => person.id === personId);
-      library.speakers = library.speakers.map((entry) =>
-        entry.speaker === speaker
-          ? { ...entry, identity: "confirmed", person_id: personId, name: assigned?.name ?? null }
-          : entry,
-      );
-      if (voice === "remember") {
-        library.people = library.people.map((person) =>
-          person.id === personId ? { ...person, voice: "enrolled" as const } : person,
-        );
-      }
-      return null;
-    },
-    mergeSpeakers: ({ fromSpeaker }) => {
-      library.speakers = library.speakers.filter((entry) => entry.speaker !== fromSpeaker);
-      return null;
     },
   };
 }
@@ -172,6 +136,7 @@ function handlers(scenario: DataScenario): MockHandlers<LibraryOperations> {
   const isPopulated = scenario === "populated";
   const library: MockLibrary = {
     meetings: isPopulated ? mockMeetings() : [],
+    deleted: [],
     people: isPopulated ? mockPeople() : [],
     speakers: isPopulated ? mockSpeakers() : [],
     transcript: isPopulated ? mockTranscript() : [],
@@ -252,6 +217,7 @@ function mockLibraryApi(scenario: Scenario): LibraryApi {
     meetingForCall: call("meetingForCall"),
     transcript: call("transcript"),
     deleteMeeting: call("deleteMeeting"),
+    restoreMeeting: call("restoreMeeting"),
     note: call("note"),
     editNote: call("editNote"),
     exportNote: call("exportNote"),
@@ -261,6 +227,7 @@ function mockLibraryApi(scenario: Scenario): LibraryApi {
     forgetVoice: call("forgetVoice"),
     meetingSpeakers: call("meetingSpeakers"),
     assignSpeaker: call("assignSpeaker"),
+    markSpeakerUnknown: call("markSpeakerUnknown"),
     mergeSpeakers: call("mergeSpeakers"),
     createChat: call("createChat"),
     cancelTurn: call("cancelTurn"),

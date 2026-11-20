@@ -1,5 +1,5 @@
 import { type AsyncState, AsyncView, cn } from "@lifefs/ui";
-import { type ReactNode, type RefObject, useEffect, useMemo, useRef } from "react";
+import { memo, type ReactNode, type RefObject, useEffect, useMemo, useRef } from "react";
 import type { WholeTranscript } from "../client/queries";
 import type { TranscriptLine } from "../client/schema";
 import { type Playback, useCurrentLineIndex } from "./playback";
@@ -40,44 +40,52 @@ function clockOf(positionMs: number): string {
     : `${String(hours)}:${String(minutes).padStart(2, "0")}:${seconds}`;
 }
 
-function LineRow({
+/**
+ * One line. The row is text the owner can select; its time is the button that seeks. Rows are
+ * memoised, so a new current line rerenders two rows, not the whole transcript.
+ */
+const LineRow = memo(function LineRow({
   line,
   startsTurn,
   speakerClass,
   isCurrent,
-  onSeek,
+  seekLine,
 }: {
   readonly line: TranscriptLine;
   readonly startsTurn: boolean;
   readonly speakerClass: string;
   readonly isCurrent: boolean;
-  readonly onSeek: () => void;
+  readonly seekLine: (positionMs: number) => void;
 }) {
+  const clock = clockOf(line.start_ms);
   return (
-    <li>
+    <li data-seq={line.seq} aria-current={isCurrent ? "true" : undefined}>
       {startsTurn ? (
         <p className={cn("mt-3 px-2 text-caption font-semibold", speakerClass)}>
           {line.speaker ?? "Unknown speaker"}
         </p>
       ) : null}
-      <button
-        type="button"
-        data-seq={line.seq}
-        aria-current={isCurrent ? "true" : undefined}
-        onClick={onSeek}
+      <div
         className={cn(
-          "flex w-full gap-3 rounded-sm px-2 py-1 text-left transition-colors duration-(--duration-press) hover:bg-tint-strong",
-          isCurrent && "bg-accent-soft hover:bg-accent-soft",
+          "flex w-full gap-3 rounded-sm px-2 py-1 transition-colors duration-(--duration-press)",
+          isCurrent && "bg-accent-soft",
         )}
       >
-        <span className="w-12 shrink-0 pt-px font-mono text-caption text-muted">
-          {clockOf(line.start_ms)}
-        </span>
-        <span className="min-w-0 flex-1 cursor-text select-text">{line.text}</span>
-      </button>
+        <button
+          type="button"
+          aria-label={`Play from ${clock}`}
+          onClick={() => {
+            seekLine(line.start_ms);
+          }}
+          className="w-12 shrink-0 rounded-sm pt-px text-left font-mono text-caption text-muted tabular-nums hover:text-ink focus-visible:text-ink"
+        >
+          {clock}
+        </button>
+        <span className="min-w-0 flex-1 select-text">{line.text}</span>
+      </div>
     </li>
   );
-}
+});
 
 /**
  * Follows the current line unless the owner scrolled in the last few seconds. Every way a
@@ -122,10 +130,12 @@ function useFollow(scroller: RefObject<HTMLDivElement | null>, currentSeq: numbe
 function Lines({
   lines,
   playback,
+  seekLine,
   scroller,
 }: {
   readonly lines: readonly TranscriptLine[];
   readonly playback: Playback;
+  readonly seekLine: (positionMs: number) => void;
   readonly scroller: RefObject<HTMLDivElement | null>;
 }) {
   const currentIndex = useCurrentLineIndex(playback, lines);
@@ -141,22 +151,25 @@ function Lines({
           startsTurn={index === 0 || lines[index - 1]?.speaker !== line.speaker}
           speakerClass={line.speaker === null ? "text-muted" : (colours.get(line.speaker) ?? "")}
           isCurrent={index === currentIndex}
-          onSeek={() => {
-            playback.seek(line.start_ms);
-          }}
+          seekLine={seekLine}
         />
       ))}
     </ol>
   );
 }
 
-/** The transcript. The current line follows the player; a click on a line seeks the player. */
+/**
+ * The transcript. The current line follows `playback`, the call's clock; a click on a line's
+ * time hands its position to `seekLine`. Pass a stable `seekLine`, or every row rerenders.
+ */
 export function Transcript({
   transcript,
   playback,
+  seekLine,
 }: {
   readonly transcript: WholeTranscript;
   readonly playback: Playback;
+  readonly seekLine: (positionMs: number) => void;
 }): ReactNode {
   const scroller = useRef<HTMLDivElement | null>(null);
   return (
@@ -169,7 +182,9 @@ export function Transcript({
           children: "It appears here when the call is transcribed.",
         }}
       >
-        {(shown) => <Lines lines={shown} playback={playback} scroller={scroller} />}
+        {(shown) => (
+          <Lines lines={shown} playback={playback} seekLine={seekLine} scroller={scroller} />
+        )}
       </AsyncView>
     </div>
   );

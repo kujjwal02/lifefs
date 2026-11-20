@@ -7,6 +7,7 @@ import { useDeleteMeeting } from "../client/queries";
 import { type AppCommand, useCommands } from "../commands";
 import { closedPrompt, DeleteMeetingConfirm, type DeletePrompt } from "./delete-meeting";
 import { MeetingResults } from "./meeting-results";
+import { UndoDeleteNotice, useMeetingDeleted } from "./undo-delete";
 
 const SEARCH_DEBOUNCE_MS = 250;
 
@@ -78,13 +79,15 @@ function useSearchCommand(searchInput: RefObject<HTMLInputElement | null>) {
   useCommands(screenCommands);
 }
 
+const meetingsView = { view: "meetings" } as const;
+
 /** Every meeting, newest first, grouped by IST day, with search and delete. */
 export function MeetingsScreen(): ReactNode {
   const [searchText, setSearchText] = useState("");
   const [deletePrompt, setDeletePrompt] = useState<DeletePrompt>(closedPrompt);
   const searchInput = useRef<HTMLInputElement>(null);
   const query = useSettledText(searchText.trim(), SEARCH_DEBOUNCE_MS);
-  const deleteMeeting = useDeleteMeeting();
+  const deleteMeeting = useDeleteMeeting(useMeetingDeleted(meetingsView));
 
   useSearchCommand(searchInput);
 
@@ -92,6 +95,7 @@ export function MeetingsScreen(): ReactNode {
     <Page title="Meetings">
       <div className="flex flex-col gap-5">
         <SearchBox inputRef={searchInput} text={searchText} onText={setSearchText} />
+        <UndoDeleteNotice />
         {deleteMeeting.isError ? (
           <p role="alert" className="text-caption text-danger">
             {failureMessage(deleteMeeting.error)}
@@ -112,8 +116,8 @@ export function MeetingsScreen(): ReactNode {
         onClose={() => {
           setDeletePrompt(closedPrompt);
         }}
-        onConfirm={(meetingId) => {
-          deleteMeeting.mutate(meetingId);
+        onConfirm={(meeting) => {
+          deleteMeeting.mutate(meeting);
         }}
       />
     </Page>

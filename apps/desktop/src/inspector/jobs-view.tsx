@@ -6,7 +6,7 @@ import { JobTransitions } from "./job-detail";
 import { JobsTable } from "./jobs-table";
 import { jobStateWord } from "./labels";
 
-export function jobsTitle(state: JobState | null): string {
+function jobsTitle(state: JobState | null): string {
   return state === null ? "All jobs" : `${jobStateWord(state)} jobs`;
 }
 

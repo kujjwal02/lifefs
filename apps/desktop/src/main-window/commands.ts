@@ -1,6 +1,7 @@
 // The one command registry of the main window. The Cmd+K palette lists it and the key handler
 // runs it, so a screen adds an action in one place.
 import { createContext, useContext, useEffect, useSyncExternalStore } from "react";
+import type { KeyAccess } from "./shell-state";
 
 type CommandGroup = "go" | "today" | "meeting" | "people" | "ask" | "app";
 
@@ -87,4 +88,41 @@ export function matchCommands(commands: readonly AppCommand[], query: string): A
   return matches.toSorted(
     (left, right) => commandGroups.indexOf(left.group) - commandGroups.indexOf(right.group),
   );
+}
+
+/** The one key that works while the palette is open: Cmd+K closes it. */
+const PALETTE_KEY = "k";
+
+/**
+ * Runs the command whose key is pressed with Cmd alone. One listener serves every screen. While
+ * the palette, a dialog or the leave prompt holds the keys, the screen behind takes none.
+ */
+export function useCommandKeys(access: KeyAccess): void {
+  const commands = useCommandList();
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      // A held key repeats; a toggle such as Cmd+K would flicker.
+      if (event.repeat || !event.metaKey || event.altKey || event.ctrlKey || event.shiftKey) {
+        return;
+      }
+      const key = event.key.toLowerCase();
+      switch (access) {
+        case "all":
+          break;
+        case "palette_key":
+          if (key !== PALETTE_KEY) return;
+          break;
+        case "none":
+          return;
+      }
+      const command = commands.find((known) => known.commandKey === key);
+      if (command === undefined) return;
+      event.preventDefault();
+      command.run();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [commands, access]);
 }

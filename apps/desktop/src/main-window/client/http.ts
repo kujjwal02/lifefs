@@ -1,5 +1,6 @@
 // The library, people and ask routes through the generated client, with the tray's token and
 // fetch. Every call passes the caller's abort signal on.
+import { EventSourceParserStream } from "eventsource-parser/stream";
 import { lifefsClient, replyOf } from "../../server/transport";
 import type { LibraryApi, LibraryClient, SendTurn } from "./api";
 import {
@@ -20,7 +21,7 @@ const PAGE_LINES = 500;
 
 function meetingRoutes(): Pick<
   LibraryApi,
-  "meetings" | "meeting" | "meetingForCall" | "transcript" | "deleteMeeting" | "callMedia"
+  "meetings" | "meeting" | "meetingForCall" | "transcript" | "callMedia"
 > {
   const meeting = meetingPath;
   return {
@@ -57,12 +58,6 @@ function meetingRoutes(): Pick<
       });
       return transcriptPageOf(await replyOf(sent));
     },
-    deleteMeeting: async ({ meetingId }, signal) => {
-      const client = await lifefsClient();
-      const params = meeting(meetingId);
-      await replyOf(client.DELETE("/meetings/{meeting_id}", { params, signal: signal ?? null }));
-      return null;
-    },
     callMedia: async ({ callId }, signal) => {
       const client = await lifefsClient();
       const params = { path: { call_id: callId } };
@@ -74,6 +69,29 @@ function meetingRoutes(): Pick<
 }
 
 const meetingPath = (meetingId: string) => ({ path: { meeting_id: meetingId } });
+
+/** A delete hides the meeting; a restore within 30 days shows it again. */
+function deletionRoutes(): Pick<LibraryApi, "deleteMeeting" | "restoreMeeting"> {
+  const meeting = meetingPath;
+  return {
+    deleteMeeting: async ({ meetingId }, signal) => {
+      const client = await lifefsClient();
+      const params = meeting(meetingId);
+      await replyOf(client.DELETE("/meetings/{meeting_id}", { params, signal: signal ?? null }));
+      return null;
+    },
+    restoreMeeting: async ({ meetingId }, signal) => {
+      const client = await lifefsClient();
+      const params = meeting(meetingId);
+      const sent = client.POST("/meetings/{meeting_id}/restore", {
+        params,
+        signal: signal ?? null,
+      });
+      await replyOf(sent);
+      return null;
+    },
+  };
+}
 
 function noteRoutes(): Pick<LibraryApi, "note" | "editNote" | "exportNote"> {
   const meeting = meetingPath;
@@ -131,6 +149,7 @@ function chatRoutes(): Pick<LibraryApi, "createChat" | "cancelTurn"> {
 function peopleRoutes(): Omit<
   LibraryApi,
   | keyof ReturnType<typeof meetingRoutes>
+  | keyof ReturnType<typeof deletionRoutes>
   | keyof ReturnType<typeof noteRoutes>
   | keyof ReturnType<typeof chatRoutes>
 > {
@@ -165,6 +184,13 @@ function peopleRoutes(): Omit<
       await replyOf(client.POST(path, { params, body, signal: signal ?? null }));
       return null;
     },
+    markSpeakerUnknown: async ({ meetingId, speaker }, signal) => {
+      const client = await lifefsClient();
+      const params = { path: { id: meetingId, speaker } };
+      const path = "/meetings/{id}/speakers/{speaker}/mark-unknown";
+      await replyOf(client.POST(path, { params, signal: signal ?? null }));
+      return null;
+    },
     mergeSpeakers: async ({ meetingId, fromSpeaker, intoSpeaker }, signal) => {
       const client = await lifefsClient();
       const params = { path: { id: meetingId } };
@@ -177,25 +203,6 @@ function peopleRoutes(): Omit<
   };
 }
 
-/** The data lines of one SSE block, joined; `null` for a block with none, such as a comment. */
-function blockData(block: string): string | null {
-  const dataLines = block
-    .split("\n")
-    .filter((line) => line.startsWith("data:"))
-    .map((line) => line.slice("data:".length).trimStart());
-  return dataLines.length === 0 ? null : dataLines.join("\n");
-}
-
-/** Reports every complete block in `pending` and returns the text after the last one. */
-function drainBlocks(pending: string, onBlock: (block: string) => void): string {
-  let rest = pending;
-  for (let boundary = rest.indexOf("\n\n"); boundary !== -1; boundary = rest.indexOf("\n\n")) {
-    onBlock(rest.slice(0, boundary));
-    rest = rest.slice(boundary + 2);
-  }
-  return rest;
-}
-
 const sendTurn: SendTurn = async ({ chatId, text }, onEvent, signal) => {
   const client = await lifefsClient();
   const params = { path: { chat_id: chatId } };
@@ -203,28 +210,32 @@ const sendTurn: SendTurn = async ({ chatId, text }, onEvent, signal) => {
   const stream = await replyOf(
     client.POST("/chats/{chat_id}/turns", { params, body, signal, parseAs: "stream" }),
   );
-  const onBlock = (block: string) => {
-    const data = blockData(block);
-    const event = data === null ? null : chatEventOf(data);
-    if (event !== null) onEvent(event);
-  };
   if (stream === null) return;
-  const reader = stream.pipeThrough(new TextDecoderStream()).getReader();
-  let pending = "";
-  for (;;) {
-    const chunk = await reader.read();
-    if (chunk.done) {
-      // The last block may end without a blank line after it.
-      if (pending.trim() !== "") onBlock(pending);
-      return;
+  const reader = stream
+    .pipeThrough(new TextDecoderStream())
+    // A malformed SSE field ends the turn with an error rather than dropping part of the answer.
+    .pipeThrough(new EventSourceParserStream({ onError: "terminate" }))
+    .getReader();
+  // A bad event ends the loop early. Cancelling closes the response body, as a Stop's abort does,
+  // so the connection does not stay open for a turn nobody reads.
+  try {
+    for (let read = await reader.read(); !read.done; read = await reader.read()) {
+      onEvent(chatEventOf(read.value.data));
     }
-    pending = drainBlocks(pending + chunk.value.replaceAll("\r\n", "\n"), onBlock);
+  } finally {
+    await reader.cancel();
   }
 };
 
 export function httpLibraryClient(): LibraryClient {
   return {
-    api: { ...meetingRoutes(), ...noteRoutes(), ...peopleRoutes(), ...chatRoutes() },
+    api: {
+      ...meetingRoutes(),
+      ...deletionRoutes(),
+      ...noteRoutes(),
+      ...peopleRoutes(),
+      ...chatRoutes(),
+    },
     sendTurn,
   };
 }

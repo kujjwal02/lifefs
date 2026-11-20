@@ -105,6 +105,7 @@ function identityOf(
 export function speakerOf(view: Schemas["SpeakerView"]): MeetingSpeaker {
   return {
     speaker: view.speaker,
+    spoken_ms: view.spoken_ms,
     ...identityOf(view.assignment),
     name:
       view.display_name ??
@@ -163,14 +164,22 @@ const askEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("error"), code: z.string(), message: z.string() }),
 ]) satisfies z.ZodType<ChatEvent>;
 
-/** The data of one SSE block as a chat event; `null` for a keep-alive or an unknown kind. */
-export function chatEventOf(data: string): ChatEvent | null {
-  let fields: unknown;
-  try {
-    fields = JSON.parse(data);
-  } catch {
-    return null;
+/**
+ * The data of one SSE event as a chat event. Keep-alives are SSE comments, which the parser
+ * never hands on, so any data that is not a known event means the server and app disagree.
+ */
+export function chatEventOf(data: string): ChatEvent {
+  const parsed = askEvent.safeParse(jsonOf(data));
+  if (!parsed.success) {
+    throw new ServerFailure("bad_reply", "The server sent a chat event this app does not know.");
   }
-  const parsed = askEvent.safeParse(fields);
-  return parsed.success ? parsed.data : null;
+  return parsed.data;
+}
+
+function jsonOf(data: string): unknown {
+  try {
+    return JSON.parse(data);
+  } catch {
+    throw new ServerFailure("bad_reply", "The server sent a chat event that is not JSON.");
+  }
 }
