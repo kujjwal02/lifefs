@@ -16,7 +16,9 @@ use lifefs_outbox::Outbox;
 
 use crate::call_job::{JobContext, run_call_job};
 use crate::drive_grant::DriveGrantClient;
-use crate::engines::{LocalModel, deepgram_proxy, is_local_model_installed, load_local_model};
+use crate::engines::{
+    LocalModel, deepgram_proxy, is_local_model_installed, is_local_model_stale, load_local_model,
+};
 use crate::error::DesktopJobError;
 use crate::failure::failure_event;
 use crate::host_lock::HostLock;
@@ -97,7 +99,9 @@ pub fn run_host(options: &HostOptions) -> Result<(), DesktopJobError> {
         };
         // Every log line of the run, the diarise and archive crates' included, carries the job.
         let _job_span = tracing::info_span!("call_media_job", job.id = job.job_id).entered();
-        if let LocalModel::NotInstalled = local_model {
+        if is_local_model_stale(&local_model, &options.models) {
+            // The old model is dropped first, so the host never holds two models at once.
+            local_model = LocalModel::NotInstalled;
             match load_local_model(&options.models) {
                 Ok(loaded) => local_model = loaded,
                 Err(error) => {

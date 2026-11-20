@@ -8,6 +8,7 @@ use lifefs_settings::{CallLanguage, DesktopSettings};
 use lifefs_stt_local::{ModelCatalogue, Parakeet, parakeet_to_load};
 use serde::{Deserialize, Serialize};
 
+use crate::engines::is_local_model_installed;
 use crate::error::DesktopJobError;
 use crate::step_record::{LANGUAGE_FILE_NAME, save_record, saved_record};
 
@@ -113,18 +114,21 @@ const fn route_of(language: CallLanguage, is_covered_on_mac: bool) -> Option<Spe
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NextCallRoute {
     Route(SpeechRoute),
-    /// No Parakeet model is installed, so the host cannot hear any call: it needs the VAD
-    /// even for a Deepgram route.
+    /// The speech set (a Parakeet model and the VAD) is not complete, so the host cannot hear
+    /// any call: it needs the VAD even for a Deepgram route.
     NeedsSpeechModel,
     /// The installed model does not cover the language and Deepgram does not take it.
     NeedsMultilingualModel,
 }
 
 /// The route the next call in `language` takes with the models in `models_dir`, by the rule
-/// `pinned_speech` pins: the model `Parakeet::load` picks, then `route_of`. A host that loaded
-/// its model before an install keeps that model until the app starts again.
+/// `pinned_speech` pins: the model `Parakeet::load` picks, then `route_of`. The host loads that
+/// model again before its next job when an install changed the pick.
 #[must_use]
 pub fn next_call_route(language: CallLanguage, models_dir: &Path) -> NextCallRoute {
+    if !is_local_model_installed(models_dir) {
+        return NextCallRoute::NeedsSpeechModel;
+    }
     let Ok(Some(model)) = parakeet_to_load(models_dir) else {
         return NextCallRoute::NeedsSpeechModel;
     };

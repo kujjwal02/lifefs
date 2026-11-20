@@ -1,11 +1,12 @@
 //! The two speech engines a job uses. The host builds the proxy client once at start and loads
-//! Parakeet when the first job needs it. Each call asks Deepgram in its own language.
+//! Parakeet when the first job needs it, and again when an install changed the model to load.
+//! Each call asks Deepgram in its own language.
 
 use std::path::Path;
 
 use lifefs_device_token::DeviceTokenFile;
 use lifefs_stt::{DEEPGRAM_DEFAULT_LANGUAGE, DEEPGRAM_DEFAULT_MODEL, DeepgramProxy};
-use lifefs_stt_local::{ModelInstall, Parakeet, installed};
+use lifefs_stt_local::{ModelInstall, Parakeet, installed, parakeet_to_load};
 
 use crate::error::DesktopJobError;
 
@@ -26,6 +27,20 @@ pub(crate) fn is_local_model_installed(models: &Path) -> bool {
         | ModelInstall::Verifying
         | ModelInstall::Failed { .. }
         | ModelInstall::Cancelled => false,
+    }
+}
+
+/// Whether `local` is not the model `Parakeet::load` would pick from `models` now: none is
+/// loaded, or the owner installed the wide model after the host loaded the English one. The
+/// host loads again between jobs, so the Settings pane's route is the one the next job takes.
+#[must_use]
+pub(crate) fn is_local_model_stale(local: &LocalModel, models: &Path) -> bool {
+    match local {
+        LocalModel::NotInstalled => true,
+        LocalModel::Loaded(parakeet) => parakeet_to_load(models)
+            .ok()
+            .flatten()
+            .is_some_and(|picked| picked != parakeet.model()),
     }
 }
 
