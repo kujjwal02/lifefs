@@ -75,27 +75,31 @@ impl CaptureNotice {
     }
 }
 
-/// Logs the notice and submits its notification. `send` logs its own failure.
-pub(super) fn notify(app: &AppHandle, notice: CaptureNotice) {
-    log_notice(notice);
+/// Logs the notice with the call's log id and submits its notification. `send` logs its own
+/// failure.
+pub(super) fn notify(app: &AppHandle, notice: CaptureNotice, log_id: &str) {
+    log_notice(notice, log_id);
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         notifications::send(&app, notice.alert()).await.ok();
     });
 }
 
-fn log_notice(notice: CaptureNotice) {
+fn log_notice(notice: CaptureNotice, log_id: &str) {
     match notice {
         CaptureNotice::PermissionMissing(service) => tracing::warn!(
             error.kind = notice.kind(),
+            call.id = log_id,
             permission.service = service.as_str(),
             "a capture permission is missing"
         ),
         CaptureNotice::BothStemsSilent
         | CaptureNotice::SystemAudioSilent
         | CaptureNotice::MicUnavailable
-        | CaptureNotice::VideoFailed => {
-            crate::log::warn(notice.kind(), "a capture problem reached the user")
-        }
+        | CaptureNotice::VideoFailed => tracing::warn!(
+            error.kind = notice.kind(),
+            call.id = log_id,
+            "a capture problem reached the user"
+        ),
     }
 }

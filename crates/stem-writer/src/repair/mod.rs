@@ -47,7 +47,7 @@ pub enum FolderRepair {
 pub fn repair_folder(folder: &Path) -> Result<FolderRepair, StemWriterError> {
     let lock = FolderLock::try_take(folder, LOCK_FILE_NAME)?;
     let Some(_lock) = lock else {
-        tracing::info!(file.directory = %folder.display(), "repair.folder_busy");
+        tracing::info!("repair.folder_busy");
         return Ok(FolderRepair::Busy);
     };
     repair_locked(folder)
@@ -91,11 +91,10 @@ pub(crate) fn repair_locked(folder: &Path) -> Result<FolderRepair, StemWriterErr
         .collect();
     for segment in &segments {
         tracing::info!(
-            file.directory = %folder.display(),
             segment.number = segment.number,
-            call.id = segment.call_id.as_deref(),
-            repair.is_rebuilt_from_files =
-                segment.repair.is_some_and(|repair| repair.is_rebuilt_from_files),
+            repair.is_rebuilt_from_files = segment
+                .repair
+                .is_some_and(|repair| repair.is_rebuilt_from_files),
             "segment.recovered"
         );
     }

@@ -37,7 +37,7 @@ pub enum AudioCommand {
     /// every segment in the folder.
     Start {
         /// The call's log id, a keyed hash of its call key (decision 78). The helper logs it
-        /// and writes it into `audio.json`; it never sees the Meet code or huddle id.
+        /// and writes it into `audio.json`. `folder` still holds the call key in its name.
         call_id: String,
         folder: PathBuf,
         segment: u32,

@@ -6,10 +6,9 @@ use capture_protocol::{VideoCommand, VideoErrorKind, VideoReport, WindowHint};
 
 use super::state::{AudioSegment, CallWindow, VideoFailure, VideoState};
 use super::{VideoTrack, VideoTrackEvent};
-use crate::CaptureReport;
 use crate::helper::{Helper, HelperExit, HelperOutput, VIDEO_SUBCOMMAND};
 use crate::helper_slot::{HelperRole, SlotSpawn};
-use crate::notices::DumpedHelper;
+use crate::notices::{DumpedHelper, OncePerCall};
 use crate::run::{CallRun, Input, PAUSE_LIMIT, STOP_LIMIT};
 
 /// A close mid-call blocks the call thread, which must get back to the audio reports.
@@ -247,15 +246,13 @@ impl CallRun {
         }
     }
 
-    /// Ends the video process's state as `VideoRun::end` does, and tells the app when video
-    /// moved to `Failed`: no frame is recorded until the next audio segment.
+    /// Ends the video process's state as `VideoRun::end` does, and tells the app the first time
+    /// video moves to `Failed` in this call: no frame is recorded until the next audio segment.
     fn end_video(&mut self, event: VideoTrackEvent, due: Instant) -> Option<Helper> {
         let was_failed = matches!(self.video.state, VideoState::Failed);
         let helper = self.video.end(event, due);
         if !was_failed && matches!(self.video.state, VideoState::Failed) {
-            self.report(CaptureReport::VideoFailed {
-                call_key: self.call_key.clone(),
-            });
+            self.note_once(OncePerCall::VideoFailed);
         }
         helper
     }

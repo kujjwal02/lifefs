@@ -76,7 +76,6 @@ pub struct SegmentReport {
 fn repair_earlier_segments(folder: &Path) {
     if let Err(error) = repair::repair_locked(folder) {
         tracing::warn!(
-            file.directory = %folder.display(),
             exception.message = %error,
             "repair.failed"
         );
@@ -122,7 +121,6 @@ impl Segment {
         });
         manifest.store(folder)?;
         tracing::info!(
-            file.directory = %folder.display(),
             segment.number = number,
             call.id = call_id,
             "segment.started"

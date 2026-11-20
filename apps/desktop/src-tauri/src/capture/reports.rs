@@ -60,25 +60,33 @@ impl CaptureDriver {
             }
             CaptureReport::StoppedEmpty { .. } => log_capture_ended_empty(),
             CaptureReport::Failed { call_key } => self.refuse_failed_call(&call_key),
-            CaptureReport::BothStemsSilent { .. } => {
-                notices::notify(&self.app, CaptureNotice::BothStemsSilent);
+            CaptureReport::BothStemsSilent { call_key } => {
+                self.notify(&call_key, CaptureNotice::BothStemsSilent);
             }
-            CaptureReport::SystemAudioSilent { .. } => {
-                notices::notify(&self.app, CaptureNotice::SystemAudioSilent);
+            CaptureReport::SystemAudioSilent { call_key } => {
+                self.notify(&call_key, CaptureNotice::SystemAudioSilent);
             }
-            CaptureReport::PermissionMissing { service, .. } => {
-                notices::notify(&self.app, CaptureNotice::PermissionMissing(service));
+            CaptureReport::PermissionMissing { call_key, service } => {
+                self.notify(&call_key, CaptureNotice::PermissionMissing(service));
             }
-            CaptureReport::MicUnavailable { .. } => {
-                notices::notify(&self.app, CaptureNotice::MicUnavailable);
+            CaptureReport::MicUnavailable { call_key } => {
+                self.notify(&call_key, CaptureNotice::MicUnavailable);
             }
-            CaptureReport::VideoFailed { .. } => {
-                notices::notify(&self.app, CaptureNotice::VideoFailed);
+            CaptureReport::VideoFailed { call_key } => {
+                self.notify(&call_key, CaptureNotice::VideoFailed);
             }
         }
     }
 
     /// Queues the folder's job when the stop ended the call.
+    fn notify(&self, call_key: &CallKey, notice: CaptureNotice) {
+        notices::notify(
+            &self.app,
+            notice,
+            &self.call_log_key.log_id(call_key.as_str()),
+        );
+    }
+
     fn enqueue_ended_call(&self, call_key: CallKey, folder: PathBuf) {
         // The reconcile holds this lock for a whole pass and forgets a call it stops,
         // so a call that still holds a capture here was paused, not ended: its folder is

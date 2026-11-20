@@ -76,6 +76,8 @@ pub struct CaptureDriver {
     huddle: Arc<HuddleControl>,
     call_media: PathBuf,
     driven: Mutex<Driven>,
+    /// Names a call in the desktop's own capture lines, as the supervisor does in its lines.
+    call_log_key: CallLogKey,
     video_permission: Arc<Mutex<VideoPermission>>,
     /// Stopped call folders whose job the queue refused. Each reconcile tries them again.
     unqueued_folders: Mutex<Vec<(CallKey, PathBuf)>>,
@@ -153,7 +155,7 @@ fn driver(
         supervisor_outbox,
         &dirs.capture_segments(),
         &dirs.call_media(),
-        call_log_key,
+        call_log_key.clone(),
     ) {
         Ok(supervisor) => supervisor,
         Err(error) => {
@@ -181,6 +183,7 @@ fn driver(
             folders: BTreeMap::new(),
             windows: BTreeMap::new(),
         })),
+        call_log_key,
         video_permission: Arc::new(Mutex::new(VideoPermission::Unread)),
         unqueued_folders: Mutex::new(Vec::new()),
     })
@@ -292,7 +295,8 @@ impl CaptureDriver {
             | CallAudio::ResumeDue { .. }
             | CallAudio::GaveUp => return,
         }
-        if !video_permission::allows_video(&self.app, &self.video_permission) {
+        let log_id = || self.call_log_key.log_id(call_key.as_str());
+        if !video_permission::allows_video(&self.app, &self.video_permission, log_id) {
             return;
         }
         let HuddleWindowSeen::Seen { huddle_id, window } = self.huddle.window_seen() else {

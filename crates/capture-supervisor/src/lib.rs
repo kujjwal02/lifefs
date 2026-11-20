@@ -86,7 +86,7 @@ pub enum CaptureReport {
     Failed { call_key: CallKey },
     /// Both stems were silent for five minutes. The capture goes on.
     BothStemsSilent { call_key: CallKey },
-    /// The call audio stem was silent for one minute. The capture goes on.
+    /// The call audio stem was silent for one minute, sent once per call. The capture goes on.
     SystemAudioSilent { call_key: CallKey },
     /// A helper read a permission the capture needs as denied or restricted. Sent when the
     /// state changes, not at each segment start.
@@ -98,7 +98,7 @@ pub enum CaptureReport {
     /// per loss.
     MicUnavailable { call_key: CallKey },
     /// Window video stopped until the next audio segment: macOS refused it or its restarts ran
-    /// out. The audio goes on.
+    /// out. Sent once per call. The audio goes on.
     VideoFailed { call_key: CallKey },
 }
 
@@ -145,6 +145,7 @@ impl Supervisor {
         let (reports, _) = broadcast::channel(REPORT_BACKLOG);
         let segments = segments::SegmentStore::open(segments_db)?;
         recovery::recover(&segments, &outbox);
+        notices::prune_recorder_dumps(&helper_log_folders.debug);
         Ok(Self {
             shared: Arc::new(Shared {
                 helper: helper.to_owned(),

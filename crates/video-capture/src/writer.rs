@@ -291,7 +291,6 @@ impl VideoSegmentWriter {
         self.checkpoint()?;
         let record = self.record().clone();
         tracing::info!(
-            file.directory = %self.folder.display(),
             segment.number = record.number,
             video.fragment_count = record.fragments.len(),
             video.frames_encoded = record.frames.encoded,

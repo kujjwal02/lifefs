@@ -83,7 +83,6 @@ impl VideoSegmentWriter {
         manifest.segments.push(record);
         manifest.store(folder)?;
         tracing::info!(
-            file.directory = %folder.display(),
             segment.number = number,
             call.id = call_id,
             video.source = source.as_str(),
@@ -118,7 +117,6 @@ fn lock_and_repair(folder: &Path) -> Result<FolderLock, VideoWriterError> {
         })?;
     if let Err(error) = crate::repair::repair_locked(folder) {
         tracing::warn!(
-            file.directory = %folder.display(),
             exception.message = %error,
             "video.repair_failed"
         );

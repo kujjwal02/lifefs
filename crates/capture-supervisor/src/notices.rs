@@ -1,9 +1,12 @@
 //! What the user hears about a running capture, and the flight recorder dumps behind it. A
 //! notice goes out when a condition starts, not at every helper line that repeats it: the
-//! helpers read permissions at each segment start and retry a missing mic every 15 s.
+//! helpers read permissions at each segment start and retry a missing mic every 15 s. Silent
+//! call audio and failed video are common and need no new act after the first notice, so each
+//! goes out once per call.
 
-use std::collections::HashMap;
-use std::path::PathBuf;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
 
 use capture_protocol::{AudioCommand, PermissionService, PermissionState, VideoCommand};
 
@@ -18,6 +21,36 @@ pub(crate) enum MicInput {
     Available,
     /// The helper reported no safe input. A `recording` or `device_changed` on the mic ends it.
     Unavailable,
+}
+
+/// A call's recorder dumps are kept as long as the daily logs they explain.
+const RECORDER_DUMPS_KEPT_FOR: Duration = Duration::from_hours(14 * 24);
+/// A call's dump folder is named by its log id: 32 lowercase hex characters.
+const LOG_ID_LEN: usize = 32;
+
+/// A notice the user gets at most once per call.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum OncePerCall {
+    SystemAudioSilent,
+    VideoFailed,
+}
+
+/// Whether the user can act on a permission state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Access {
+    Missing,
+    NotMissing,
+}
+
+impl Access {
+    const fn of(state: PermissionState) -> Self {
+        match state {
+            PermissionState::Denied | PermissionState::Restricted => Self::Missing,
+            PermissionState::Granted
+            | PermissionState::NotDetermined
+            | PermissionState::Unknown => Self::NotMissing,
+        }
+    }
 }
 
 /// Which helper a recorder dump asks.
@@ -39,8 +72,9 @@ impl DumpedHelper {
 /// The conditions of one call the user was told about.
 #[derive(Debug)]
 pub(crate) struct Notices {
-    permissions: HashMap<PermissionService, PermissionState>,
+    permissions: HashMap<PermissionService, Access>,
     mic: MicInput,
+    told: HashSet<OncePerCall>,
 }
 
 impl Notices {
@@ -48,6 +82,7 @@ impl Notices {
         Self {
             permissions: HashMap::new(),
             mic: MicInput::Available,
+            told: HashSet::new(),
         }
     }
 }
@@ -63,29 +98,36 @@ impl CallRun {
                     self.ask_recorder_dump(DumpedHelper::Audio);
                     self.report(CaptureReport::BothStemsSilent { call_key });
                 }
-                SilenceWarning::SystemAudio => {
-                    self.report(CaptureReport::SystemAudioSilent { call_key });
-                }
+                SilenceWarning::SystemAudio => self.note_once(OncePerCall::SystemAudioSilent),
             }
         }
     }
 
-    /// A helper read a permission. A denied or restricted one is reported when its state
-    /// changes; the other states need nothing from the user.
-    pub(crate) fn note_permission(&mut self, service: PermissionService, state: PermissionState) {
-        if self.notices.permissions.insert(service, state) == Some(state) {
+    /// Reports a notice the first time its condition comes up in this call.
+    pub(crate) fn note_once(&mut self, notice: OncePerCall) {
+        if !self.notices.told.insert(notice) {
             return;
         }
-        match state {
-            PermissionState::Denied | PermissionState::Restricted => {
-                self.report(CaptureReport::PermissionMissing {
-                    call_key: self.call_key.clone(),
-                    service,
-                });
-            }
-            PermissionState::Granted
-            | PermissionState::NotDetermined
-            | PermissionState::Unknown => {}
+        let call_key = self.call_key.clone();
+        self.report(match notice {
+            OncePerCall::SystemAudioSilent => CaptureReport::SystemAudioSilent { call_key },
+            OncePerCall::VideoFailed => CaptureReport::VideoFailed { call_key },
+        });
+    }
+
+    /// A helper read a permission. A denied or restricted one is reported when access goes
+    /// missing; the other states need nothing from the user.
+    pub(crate) fn note_permission(&mut self, service: PermissionService, state: PermissionState) {
+        let access = Access::of(state);
+        if self.notices.permissions.insert(service, access) == Some(access) {
+            return;
+        }
+        match access {
+            Access::Missing => self.report(CaptureReport::PermissionMissing {
+                call_key: self.call_key.clone(),
+                service,
+            }),
+            Access::NotMissing => {}
         }
     }
 
@@ -132,5 +174,35 @@ impl CallRun {
             return None;
         }
         Some(folder.join(dumped.file_name()))
+    }
+}
+
+/// Deletes the dump folders of calls last written before the retention. Only folders named by a
+/// log id are touched: the debug folder also holds the panic dumps of every process.
+pub(crate) fn prune_recorder_dumps(debug: &Path) {
+    let Ok(entries) = std::fs::read_dir(debug) else {
+        return;
+    };
+    let Some(cutoff) = SystemTime::now().checked_sub(RECORDER_DUMPS_KEPT_FOR) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let is_call_folder = name.to_str().is_some_and(|name| {
+            name.len() == LOG_ID_LEN
+                && name
+                    .bytes()
+                    .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+        });
+        let is_old = entry
+            .metadata()
+            .and_then(|metadata| metadata.modified())
+            .is_ok_and(|modified| modified < cutoff);
+        if !(is_call_folder && is_old && entry.path().is_dir()) {
+            continue;
+        }
+        if let Err(error) = std::fs::remove_dir_all(entry.path()) {
+            tracing::warn!(exception.message = %error, "an old capture recorder folder was not deleted");
+        }
     }
 }

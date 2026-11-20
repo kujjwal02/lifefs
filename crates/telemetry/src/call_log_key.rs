@@ -3,7 +3,6 @@
 //! The key stays in the app data folder, so the backend can join one call's lines but cannot test
 //! a guessed code against them.
 
-use std::fmt::Write as _;
 use std::io::{Error, ErrorKind, Write as _};
 use std::path::Path;
 
@@ -13,16 +12,16 @@ use sha2::Sha256;
 use crate::private_file;
 
 const KEY_FILE_NAME: &str = "call-log-key";
-const KEY_BYTES: usize = 32;
-/// The id is the MAC's first 16 bytes as hex: no two calls of one install meet in 2^64 ids.
+/// SHA-256's block size: HMAC uses a key of this length as it is.
+const KEY_BYTES: usize = 64;
+/// The id is the MAC's first 16 bytes, one `u128`, as hex: no two calls of one install meet in
+/// 2^64 ids.
 const LOG_ID_BYTES: usize = 16;
 
 #[derive(Debug, thiserror::Error)]
 pub enum CallLogKeyError {
     #[error("could not make a random call log key: {0}")]
     Random(getrandom::Error),
-    #[error("the call log key does not fit HMAC-SHA256")]
-    KeyLength,
 }
 
 /// Turns a call key into the id a log line carries.
@@ -32,10 +31,10 @@ pub struct CallLogKey {
 }
 
 impl CallLogKey {
-    /// Reads the key in `data_dir`, or makes it on first use. The desktop and the native host
-    /// both call this; the first to link its file wins and the other reads that one. A key file
-    /// that cannot be read or written gives a key for this process alone: its lines then join no
-    /// other process's lines, but they still never name the call.
+    /// Reads the key in `data_dir`, or makes it on first use. Two processes that make it at once
+    /// agree on one: the first to link its file wins and the other reads that one. A damaged key
+    /// file is replaced. A key file that cannot be read or written gives a key for this process
+    /// alone: its lines then join no other process's lines, but they still never name the call.
     ///
     /// # Errors
     ///
@@ -48,8 +47,9 @@ impl CallLogKey {
                 random_key()?
             }
         };
-        let mac = Hmac::<Sha256>::new_from_slice(&key).map_err(|_| CallLogKeyError::KeyLength)?;
-        Ok(Self { mac })
+        Ok(Self {
+            mac: Hmac::<Sha256>::new(&key.into()),
+        })
     }
 
     /// The id the lines about `call_key` carry as `call.id`: 32 lowercase hex characters.
@@ -57,14 +57,13 @@ impl CallLogKey {
     pub fn log_id(&self, call_key: &str) -> String {
         let mut mac = self.mac.clone();
         mac.update(call_key.as_bytes());
-        mac.finalize().into_bytes().iter().take(LOG_ID_BYTES).fold(
-            String::with_capacity(2 * LOG_ID_BYTES),
-            |mut hex, byte| {
-                // Writing to a `String` cannot fail.
-                let _infallible = write!(hex, "{byte:02x}");
-                hex
-            },
-        )
+        let head = mac
+            .finalize()
+            .into_bytes()
+            .iter()
+            .take(LOG_ID_BYTES)
+            .fold(0_u128, |head, byte| (head << 8) | u128::from(*byte));
+        format!("{head:032x}")
     }
 }
 
@@ -76,9 +75,12 @@ fn random_key() -> Result<[u8; KEY_BYTES], CallLogKeyError> {
 
 fn stored_key(data_dir: &Path) -> std::io::Result<[u8; KEY_BYTES]> {
     let path = data_dir.join(KEY_FILE_NAME);
-    if let Some(key) = read_key(&path)? {
-        return Ok(key);
-    }
+    let is_damaged = match read_key(&path) {
+        Ok(Some(key)) => return Ok(key),
+        Ok(None) => false,
+        Err(error) if error.kind() == ErrorKind::InvalidData => true,
+        Err(error) => return Err(error),
+    };
     let key = random_key().map_err(Error::other)?;
     private_file::create_folder(data_dir)?;
     // The key is written whole to a private temp file and linked only if no file exists, so a
@@ -86,6 +88,11 @@ fn stored_key(data_dir: &Path) -> std::io::Result<[u8; KEY_BYTES]> {
     let mut temp = tempfile::NamedTempFile::new_in(data_dir)?;
     temp.write_all(&key)?;
     temp.as_file().sync_all()?;
+    if is_damaged {
+        tracing::warn!("the call log key file was damaged, so a new key replaces it");
+        temp.persist(&path).map_err(|error| error.error)?;
+        return Ok(key);
+    }
     match temp.persist_noclobber(&path) {
         Ok(_) => Ok(key),
         Err(error) if error.error.kind() == ErrorKind::AlreadyExists => read_key(&path)?

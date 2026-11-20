@@ -47,7 +47,7 @@ fn dump_recorder_to(path: &Path) {
 
 fn log_recorder_dumped(path: &Path, line_count: usize) {
     tracing::info!(
-        file.path = %path.display(),
+        file.path = %dump_name(path),
         recorder.line_count = line_count,
         "recorder.dumped"
     );
@@ -55,7 +55,7 @@ fn log_recorder_dumped(path: &Path, line_count: usize) {
 
 fn log_recorder_dump_failed(path: &Path, error: &dyn std::fmt::Display) {
     tracing::warn!(
-        file.path = %path.display(),
+        file.path = %dump_name(path),
         exception.message = %error,
         "recorder.dump_failed"
     );
@@ -82,5 +82,14 @@ pub(crate) fn join_recorder_dumps() {
         if dump.join().is_err() {
             tracing::warn!("recorder.dump_panicked");
         }
+    }
+}
+
+/// The dump's folder and file name. The full path holds the user's home folder.
+fn dump_name(path: &Path) -> String {
+    let file = path.file_name().unwrap_or_default().display();
+    match path.parent().and_then(Path::file_name) {
+        Some(folder) => format!("{}/{file}", folder.display()),
+        None => file.to_string(),
     }
 }

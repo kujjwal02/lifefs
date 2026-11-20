@@ -49,8 +49,8 @@ pub const LOCK_FILE_NAME: &str = "audio.lock";
 /// milliseconds. The rest is headroom for a slow disk.
 const LOCK_WAIT: Duration = Duration::from_secs(3);
 
-/// A message names no path: a call folder's name holds the call key, and these messages reach
-/// logs that leave the Mac.
+/// A message names no path: a call folder's name holds the call key, and a message is kept in
+/// `audio.json` as a `skipped_reason` and sent in the helper's error reports.
 #[derive(Debug, thiserror::Error)]
 pub enum StemWriterError {
     #[error("a call folder file could not be read or written: {source}")]

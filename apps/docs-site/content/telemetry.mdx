@@ -20,8 +20,9 @@ pipeline run's trace is a hash of its `meeting.id` and `input.revision`. The hel
 Capture lines never name the Meet code or the huddle id. Their `call.id` is an HMAC-SHA256 of the
 call key under a per-install key, `CallLogKey`, kept in the app data folder as `call-log-key`. The
 capture supervisor sends that id to its helpers, which write it into `audio.json` and
-`video.json`; the native host reads it from there. Paths in capture lines name a file inside the
-call folder, never the folder, whose name holds the call key.
+`video.json`; the native host reads it from there. Capture lines name a file inside the call
+folder, never the folder, whose name holds the call key. A helper still gets the folder path in its
+`start` command, and an error message with a path goes only to the text file.
 
 ## Which fields a line may carry
 

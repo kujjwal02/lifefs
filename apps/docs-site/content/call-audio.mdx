@@ -44,8 +44,8 @@ counts as a pause: the supervisor killed the helper, and the next resume writes 
 folder. `GaveUp` follows a helper that failed after the supervisor's restarts.
 
 The first huddle that records reads Screen Recording. When the user never answered, the app asks
-macOS once. With it denied, no huddle video starts and the app logs
-`capture.screen_recording_denied`.
+macOS once. With it denied, no huddle video starts and the app posts one notification, logged as
+`capture.permission_missing`.
 
 ## Capture
 
@@ -75,12 +75,12 @@ At a sleep the helper closes its segment and the capture moves to `Asleep`. No t
 while asleep, so a dark wake does not count as a failure. At the wake the supervisor sends `start`
 for the next segment, unless the helper still holds one from before the sleep.
 
-The supervisor tells the app when a capture needs the user, and the app posts one notification
-each time a condition starts: both stems silent for 5 min, the call audio stem silent for 60 s, a
-permission read as denied or restricted, no safe mic, or video that failed. A click opens the menu
-bar menu. A lost stream, a helper error, a missing mic and both stems silent also ask the helper to
-dump its flight recorder. Lines and helper commands name the call by its log id, a keyed hash of
-the call key.
+The supervisor tells the app when a capture needs the user, and the app posts one notification each
+time a condition starts: both stems silent for 5 min, the call audio stem silent for 60 s, a
+permission read as denied or restricted, no safe mic, or video that failed. Silent call audio and
+failed video post once per call. A click opens the menu bar menu. A lost stream, a helper error, a
+missing mic and both stems silent also ask the helper to dump its flight recorder. Capture lines
+name the call by its log id, a keyed hash of the call key.
 
 The supervisor writes a `capture_started` line and a `capture_ended` line for the call into the
 outbox. If no sample arrived, it writes neither. A `capture_ended` the outbox refused stays owed in
