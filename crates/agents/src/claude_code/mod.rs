@@ -54,8 +54,7 @@ impl ClaudeModel {
 
     /// The context window, in tokens, of the model the alias runs. A bare alias, without the
     /// `[1m]` suffix, gets the 200,000-token window in Claude Code for every family.
-    #[must_use]
-    pub const fn context_window_tokens(self) -> u32 {
+    const fn context_window_tokens(self) -> u32 {
         match self {
             Self::Opus | Self::Sonnet | Self::Haiku => 200_000,
         }
