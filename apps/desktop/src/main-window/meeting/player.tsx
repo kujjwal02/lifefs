@@ -5,6 +5,7 @@ import { istDate } from "../../format";
 import { failureMessage } from "../../server/api";
 import type { PlayedMedia } from "../../gen/bindings";
 import type { CallMedia, MediaFile, MeetingDetail } from "../client/schema";
+import { reportFailure } from "../app-log";
 import { mediaUrl } from "../media";
 import type { Playback } from "./playback";
 import { type PlayedClock, playedFile } from "./played-file";
@@ -143,7 +144,11 @@ function MediaElement({
         if (shown === null) return;
         shown.currentTime = positionMs / 1000;
         // A refused play leaves the element paused at the new place, which its controls show.
-        if (then === "play") void shown.play().catch(() => undefined);
+        if (then === "play") {
+          shown.play().catch(() => {
+            reportFailure("play_refused");
+          });
+        }
       }),
     [playback],
   );

@@ -4,6 +4,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { type Backends, backendsFor } from "./backends";
 import { InspectorWindow } from "./inspector/inspector-window";
+import { reportCrash } from "./main-window/app-log";
 import { MainWindow } from "./main-window/main-window";
 import { ServerProvider } from "./server/provider";
 import { useAppearance } from "./shell/appearance";
@@ -24,6 +25,18 @@ function Page({ route, backends }: { readonly route: Route; readonly backends: B
   }
 }
 
+/** Only the main window may log through the app; Settings and the inspector have no grant. */
+function windowCrashReport(route: Route): () => void {
+  switch (route.window) {
+    case "main":
+      return reportCrash;
+    case "settings":
+    case "inspector":
+      return () => undefined;
+  }
+}
+
+const route = routeFrom(window.location.search);
 const root = document.getElementById("root");
 if (root === null) throw new Error("index.html has no #root");
 const backends = await backendsFor(window.location.search);
@@ -31,8 +44,8 @@ createRoot(root).render(
   <StrictMode>
     <UiProvider>
       <ServerProvider api={backends.server}>
-        <CrashBoundary subject="This window">
-          <Page route={routeFrom(window.location.search)} backends={backends} />
+        <CrashBoundary subject="This window" onCrash={windowCrashReport(route)}>
+          <Page route={route} backends={backends} />
         </CrashBoundary>
       </ServerProvider>
     </UiProvider>

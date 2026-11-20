@@ -1,7 +1,8 @@
 import { Confirm, cn } from "@lifefs/ui";
-import { useMemo, useReducer, useState } from "react";
+import { useEffect, useMemo, useReducer, useState } from "react";
 import { commands as appCommands } from "../gen/bindings";
 import { CrashBoundary } from "../shell/crash-boundary";
+import { reportCrash, reportDraft } from "./app-log";
 import { AskPanel } from "./ask/ask-panel";
 import { ChatSessionContext, createChatSession } from "./ask/chat-session";
 import type { LibraryClient } from "./client/api";
@@ -158,6 +159,11 @@ function useShell(initialView: MainView) {
     [offer],
   );
   useCommandKeys(keyAccess(state));
+  // On mount too, so a reloaded page clears a draft the app still holds from before.
+  const draft = state.drafts > 0 ? "unsaved" : "none";
+  useEffect(() => {
+    reportDraft(draft);
+  }, [draft]);
   return { state, dispatch, navigation, controls, holds, undo };
 }
 
@@ -209,7 +215,7 @@ function Shell({ initialView }: { readonly initialView: MainView }) {
             />
             <main className="min-h-0 min-w-0 overflow-hidden">
               {/* A new screen is a new boundary, so leaving a crashed screen clears the crash. */}
-              <CrashBoundary key={screenKey(view)} subject="This screen">
+              <CrashBoundary key={screenKey(view)} subject="This screen" onCrash={reportCrash}>
                 <Screen view={view} />
               </CrashBoundary>
             </main>

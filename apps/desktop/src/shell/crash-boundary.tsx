@@ -7,11 +7,17 @@ import { ErrorBoundary } from "react-error-boundary";
 interface CrashBoundaryProps {
   /** What crashed, in the owner's words, such as "This screen" or "Settings". */
   readonly subject: string;
+  /** Reports the crash where a log can hold it. */
+  readonly onCrash: () => void;
   readonly children: ReactNode;
 }
 
-export function CrashBoundary({ subject, children }: CrashBoundaryProps) {
-  return <ErrorBoundary fallback={<CrashNotice subject={subject} />}>{children}</ErrorBoundary>;
+export function CrashBoundary({ subject, onCrash, children }: CrashBoundaryProps) {
+  return (
+    <ErrorBoundary fallback={<CrashNotice subject={subject} />} onError={onCrash}>
+      {children}
+    </ErrorBoundary>
+  );
 }
 
 function CrashNotice({ subject }: { readonly subject: string }) {

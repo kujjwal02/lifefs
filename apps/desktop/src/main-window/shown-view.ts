@@ -2,6 +2,7 @@
 import { isTauri } from "@tauri-apps/api/core";
 import { useEffect } from "react";
 import { commands as appCommands, events, type MainTarget } from "../gen/bindings";
+import { reportFailure } from "./app-log";
 import type { ViewArrival } from "./shell-state";
 import { atPosition, type MainView } from "./view";
 
@@ -37,7 +38,10 @@ export function useAppViewRequests(
     const showPending = (arrival: "app_mount" | "app_event") => {
       void appCommands
         .takePendingMainView()
-        .catch(() => null)
+        .catch(() => {
+          reportFailure("pending_view_unread");
+          return null;
+        })
         .then((target) => {
           if (target !== null) request(viewOf(target), arrival);
         });
