@@ -97,10 +97,23 @@ differ from the configured database. The scratch database is dropped whether the
 or not. When that drop fails after a passing check, the run stays `verified` and the next sweep
 drops the database.
 
+## Server config
+
+The server reads both folders from the `[backups]` table of its config file. Both are optional
+and must be absolute paths.
+
+```toml
+[backups]
+dir = "/Users/me/.config/lifefs/backups"
+pg_bin_dir = "/opt/homebrew/opt/postgresql@17/bin"
+```
+
+With no `dir`, dumps go to `backups` beside the secrets key file. With no `pg_bin_dir`, the
+server finds the tools on `PATH`, which a server started by launchd may not have. The CLI takes
+`--dir` and `--pg-bin-dir` instead.
+
 ## Known limits
 
-- The server finds the tools on `PATH` and puts dumps next to the secrets key file. There is no
-  setting for either folder yet. The CLI takes `--dir` and `--pg-bin-dir`.
 - A run that a crash or a shutdown stopped shows `running` or `verifying` until the next
   operation sweeps it.
 - Retention prunes only once a folder holds 5 verified runs. Without verifications, files stay.
