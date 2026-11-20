@@ -53,6 +53,7 @@ pub struct AppState {
     /// The pool the speakers pipeline reads and writes people and speakers through.
     pub speaker_store: Store,
     pub backups: Arc<crate::routes::backups::ServerBackups>,
+    pub drive_tokens: Arc<drive_token::DriveTokenLimit>,
 }
 
 /// The `OpenAPI` name of the bearer scheme every route lists.
@@ -278,6 +279,14 @@ fn backup_routes() -> OpenApiRouter<AppState> {
         .merge(guarded(
             ApiRoute::VerifyBackup,
             routes!(crate::routes::backups::verify_backup),
+        ))
+        .merge(guarded(
+            ApiRoute::ListBackups,
+            routes!(crate::routes::backups::list_backups),
+        ))
+        .merge(guarded(
+            ApiRoute::GetBackup,
+            routes!(crate::routes::backups::get_backup),
         ))
 }
 

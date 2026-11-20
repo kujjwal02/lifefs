@@ -29,6 +29,7 @@ impl From<Error> for StoreError {
             | Error::MeetingNotFound(_)
             | Error::CallNotFound(_)
             | Error::CallTransition(_)
+            | Error::CallMediaTransition(_)
             | Error::StoredVariant(_)
             | Error::StoredPipelineVersion(_)
             | Error::Corrupt { .. }

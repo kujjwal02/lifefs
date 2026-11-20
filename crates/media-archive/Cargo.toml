@@ -1,6 +1,6 @@
 [package]
 name = "lifefs-media-archive"
-description = "Uploads a finalized call folder to Google Drive, verifies each file, and restores it"
+description = "Uploads a finalized call folder to Google Drive, verifies it, restores it, and erases it"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,17 +8,21 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
+backon.workspace = true
+jiff.workspace = true
+lifefs-call-finalize = { path = "../call-finalize" }
 lifefs-core = { path = "../core" }
-lifefs-source-google-calendar = { path = "../sources/google-calendar" }
-lifefs-source-sdk = { path = "../source-sdk" }
 oauth2.workspace = true
 # `query` builds the Drive list and field parameters.
 reqwest = { workspace = true, features = ["query"] }
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
+stem-timing.workspace = true
+stem-writer.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
+tracing.workspace = true
 
 [lints]
 workspace = true

@@ -1,0 +1,148 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT call_id, call_key, media_at, state, manifest, drive_folder_id, call_folder,\n                    finalized_at, archived_at, purge_marked_at, purged_at\n             FROM call_media WHERE call_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "call_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "call_media",
+            "name": "call_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "call_key",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "call_media",
+            "name": "call_key"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "media_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "call_media",
+            "name": "media_at"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "state",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "call_media",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "manifest",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "call_media",
+            "name": "manifest"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "drive_folder_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "call_media",
+            "name": "drive_folder_id"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "call_folder",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "call_media",
+            "name": "call_folder"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "finalized_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "call_media",
+            "name": "finalized_at"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "archived_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "call_media",
+            "name": "archived_at"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "purge_marked_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "call_media",
+            "name": "purge_marked_at"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "purged_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "call_media",
+            "name": "purged_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "b8894c762c735d2eb02b9e0089d5deb0bd6b9dd572a6040e59a79307705f16ab"
+}

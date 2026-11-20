@@ -3,23 +3,24 @@ model {
     media-archive = module 'media-archive' {
       #crate
       technology 'Rust, reqwest, Google Drive API'
-      description 'The Google Drive copy of a finalized call folder. archive_call hashes each local file against the manifest, finds or creates the call folder under the Drive root folder, sends each file through a resumable session in 8 MiB chunks, then reads the size and SHA-256 back from Drive and compares them. A file Drive already holds with the right content is not sent again. The ArchiveReceipt it returns is the only proof of a verified archive. restore_call downloads each receipt file, checks size and SHA-256, then renames it into place. The crate asks for the drive.file scope and never deletes or replaces a local media file.'
-      summary 'Drive upload, verify, restore'
+      description 'The Google Drive copy of a finalized call folder. archive_call takes the call folder lock, reuses any Drive copy with the manifest content, sends other files through resumable sessions that survive a killed run, hashes each file while it is sent, then lists each Drive folder once and checks size and SHA-256. Faults that clear by themselves are retried with backoff (backon). verify_call repeats the check later; rebuild_receipt rebuilds a lost receipt. restore_call checks Drive, downloads, verifies and links each file into place. erase_call_media deletes a call Drive folder and local call folder. The client holds one short-lived access token. Also CallFolderMedia::scan, stem_of and PurgeRecord.'
+      summary 'Drive upload, verify, restore, erase'
       metadata { cargo 'lifefs-media-archive' }
     }
   }
 
   lifefs.check -> lifefs.media-archive 'clippy, cargo deny' { #runtime }
-  lifefs.media-archive -> lifefs.core 'MediaManifest, MediaFile'
-  lifefs.media-archive -> lifefs.source-google-calendar 'OAuthClient for the Google access token'
-  lifefs.media-archive -> lifefs.source-sdk 'secret values for the refresh token'
+  lifefs.media-archive -> lifefs.core 'MediaManifest, MediaFile, CallFolderName, Stem'
+  lifefs.media-archive -> lifefs.stem-writer 'stem_file_name for the stems a call folder holds'
+  lifefs.media-archive -> lifefs.stem-timing 'Stem, as the stem writer names files'
+  lifefs.media-archive -> lifefs.call-finalize 'OUTPUT_FILE_NAME, the call video'
 }
 
 views {
   view media-archive of lifefs.media-archive {
     title 'media-archive'
-    description 'The Drive archive, the Google sign-in code it reuses and the job host that calls it.'
-    include *, lifefs.core, lifefs.source-google-calendar, lifefs.source-sdk, lifefs.desktop-jobs
+    description 'The Drive archive and the job host that calls it.'
+    include *, lifefs.core, lifefs.stem-writer, lifefs.stem-timing, lifefs.call-finalize, lifefs.desktop-jobs
     autoLayout LeftRight
   }
 }

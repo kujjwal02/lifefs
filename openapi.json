@@ -65,13 +65,75 @@
       }
     },
     "/backups": {
-      "post": {
+      "get": {
         "tags": ["backups"],
-        "summary": "Dumps the database with `pg_dump -Fc` into the server's backup folder. A dump that fails\nstill returns 200, with the run in `failed`.",
-        "operationId": "create_backup",
+        "summary": "The newest backup runs, newest first, at most 50.",
+        "operationId": "list_backups",
         "responses": {
           "200": {
-            "description": "The recorded run",
+            "description": "The newest runs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupRunList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token has no admin scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The run could not be recorded or read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": ["backups"],
+        "summary": "Starts `pg_dump -Fc` into the server's backup folder and returns the run in `running`.",
+        "operationId": "create_backup",
+        "responses": {
+          "202": {
+            "description": "The run, recorded and started",
             "content": {
               "application/json": {
                 "schema": {
@@ -92,6 +154,122 @@
           },
           "403": {
             "description": "The token has no admin scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another backup operation is running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The run could not be recorded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database, the backup folder or a Postgres tool is not available",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/backups/{backup_id}": {
+      "get": {
+        "tags": ["backups"],
+        "summary": "One backup run as it now stands.",
+        "operationId": "get_backup",
+        "parameters": [
+          {
+            "name": "backup_id",
+            "in": "path",
+            "description": "The backup run's id, as `POST /backups` returned it.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The run",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupRunView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token has no admin scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No backup has this id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The id is not a UUID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The run could not be recorded or read",
             "content": {
               "application/json": {
                 "schema": {
@@ -121,7 +299,7 @@
     "/backups/{backup_id}/verify": {
       "post": {
         "tags": ["backups"],
-        "summary": "Restores the backup into a scratch database, checks that it holds tables, and drops the\nscratch database. A check that fails still returns 200, with the run in `failed`.",
+        "summary": "Starts a restore of the run's file into a scratch database and returns the run in\n`verifying`. The check compares the restored schema with the live one.",
         "operationId": "verify_backup",
         "parameters": [
           {
@@ -136,8 +314,8 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "The run after the verification",
+          "202": {
+            "description": "The run, moved to verifying",
             "content": {
               "application/json": {
                 "schema": {
@@ -177,7 +355,7 @@
             }
           },
           "409": {
-            "description": "No file to verify, or a verification is running",
+            "description": "No file to verify, or another backup operation is running",
             "content": {
               "application/json": {
                 "schema": {
@@ -196,8 +374,18 @@
               }
             }
           },
+          "500": {
+            "description": "The run could not be recorded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
           "503": {
-            "description": "The database cannot be reached",
+            "description": "The database, the backup folder or a Postgres tool is not available",
             "content": {
               "application/json": {
                 "schema": {
@@ -1226,6 +1414,16 @@
           },
           "409": {
             "description": "The Google OAuth client id or secret is not set",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many token requests in the last minute",
             "content": {
               "application/json": {
                 "schema": {
@@ -4337,48 +4535,207 @@
         "description": "Why a connection needs a sign-in.",
         "enum": ["not_signed_in", "revoked", "missing_scope", "client_refused"]
       },
-      "BackupRunView": {
+      "BackupRunList": {
         "type": "object",
-        "description": "One backup run. No field holds the database URL or tool output.",
-        "required": ["id", "state", "started_at"],
+        "description": "Up to 50 runs, newest first.",
+        "required": ["runs"],
         "properties": {
-          "bytes": {
-            "type": ["integer", "null"],
-            "format": "int64",
-            "minimum": 0
-          },
-          "created_at": {
-            "type": ["string", "null"],
-            "format": "date-time"
-          },
-          "failure": {
-            "type": ["string", "null"],
-            "description": "The failed tool and its exit status."
-          },
-          "file_path": {
-            "type": ["string", "null"],
-            "description": "The dump file on the server, once written."
-          },
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "sha256": {
-            "type": ["string", "null"]
-          },
-          "started_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "state": {
-            "type": "string",
-            "description": "`running`, `created`, `verifying`, `verified` or `failed`."
-          },
-          "verified_at": {
-            "type": ["string", "null"],
-            "format": "date-time"
+          "runs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BackupRunView"
+            }
           }
         }
+      },
+      "BackupRunView": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "`pg_dump` writes the partial file beside `file_path`.",
+            "required": ["id", "started_at", "file_path", "state"],
+            "properties": {
+              "file_path": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "started_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "state": {
+                "type": "string",
+                "enum": ["running"]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["id", "started_at", "dump", "created_at", "state"],
+            "properties": {
+              "created_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "dump": {
+                "$ref": "#/components/schemas/DumpFileView"
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "started_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "state": {
+                "type": "string",
+                "enum": ["created"]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["id", "started_at", "dump", "created_at", "state"],
+            "properties": {
+              "created_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "dump": {
+                "$ref": "#/components/schemas/DumpFileView"
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "started_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "state": {
+                "type": "string",
+                "enum": ["verifying"]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["id", "started_at", "dump", "created_at", "verified_at", "state"],
+            "properties": {
+              "created_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "dump": {
+                "$ref": "#/components/schemas/DumpFileView"
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "started_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "state": {
+                "type": "string",
+                "enum": ["verified"]
+              },
+              "verified_at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The verification failed. `POST /backups/{backup_id}/verify` may run it again.",
+            "required": ["id", "started_at", "dump", "created_at", "failure", "state"],
+            "properties": {
+              "created_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "dump": {
+                "$ref": "#/components/schemas/DumpFileView"
+              },
+              "failure": {
+                "type": "string",
+                "description": "The tool's exit and the tail of its stderr. Can quote stored rows."
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "started_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "state": {
+                "type": "string",
+                "enum": ["verify_failed"]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The dump failed and left no file. Final.",
+            "required": ["id", "started_at", "failure", "state"],
+            "properties": {
+              "failure": {
+                "type": "string",
+                "description": "The tool's exit and the tail of its stderr. Can quote stored rows."
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "started_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "state": {
+                "type": "string",
+                "enum": ["dump_failed"]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Retention deleted the file. Final.",
+            "required": ["id", "started_at", "dump", "created_at", "pruned_at", "state"],
+            "properties": {
+              "created_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "dump": {
+                "$ref": "#/components/schemas/DumpFileView"
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "pruned_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "started_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "state": {
+                "type": "string",
+                "enum": ["pruned"]
+              }
+            }
+          }
+        ],
+        "description": "One backup run, by state. No field holds the database URL."
       },
       "BundledCallView": {
         "type": "object",
@@ -4474,6 +4831,10 @@
               "archived_at": {
                 "type": ["string", "null"],
                 "format": "date-time"
+              },
+              "call_folder": {
+                "type": ["string", "null"],
+                "description": "The name of the call's folder on the Mac. Absent for a record whose finalize line did not\ncarry it."
               },
               "call_id": {
                 "type": "string",
@@ -5126,6 +5487,25 @@
             "type": "string",
             "format": "date-time",
             "description": "UTC. Send it back with the claim."
+          }
+        }
+      },
+      "DumpFileView": {
+        "type": "object",
+        "description": "A finished dump file on the server.",
+        "required": ["file_path", "bytes", "sha256"],
+        "properties": {
+          "bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "file_path": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string",
+            "description": "Lowercase hex."
           }
         }
       },

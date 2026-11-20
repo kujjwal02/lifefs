@@ -3,16 +3,18 @@
 //! `media.purge_enabled` is on, and the setting starts off. The mark is the `PurgeDue` event
 //! through `core::call_media::step`, which accepts it from `Archived` only, so a call with no
 //! verified archive is never marked. The job deletes nothing: the desktop reads the marked
-//! records and deletes the files.
+//! records and deletes the files. Each sweep first applies the stored finalize and archive lines
+//! whose record has not taken them, such as a line that came before its call.
 
 use std::sync::Arc;
 use std::time::Duration;
 
+use lifefs_core::ObservationId;
 use lifefs_settings::SettingsService;
 use lifefs_store::Store;
 use tokio::sync::watch;
 
-use super::MediaStore;
+use super::{MediaReplay, MediaStore};
 use crate::call_port::CallStoreError;
 
 /// How long a call's media stays on the Mac after the call (decision D2).
@@ -49,6 +51,11 @@ impl MediaPurgeJob {
     }
 
     async fn sweep(&self) {
+        // The replay runs whatever the purge switch says: it only applies lines the desktop sent.
+        match self.media.replay_media_lines().await {
+            Ok(replay) => log_replay(&replay),
+            Err(error) => log_replay_failed(error),
+        }
         // Settings that cannot be read count as off: an unreadable switch marks nothing.
         let Ok(settings) = self.settings.settings().await else {
             log_settings_unreadable();
@@ -73,6 +80,46 @@ fn log_marked(count: usize) {
         lifecycle.to = "purged",
         "call media marked due for purge"
     );
+}
+
+fn log_replay(replay: &MediaReplay) {
+    if replay.applied > 0 {
+        log_replayed(replay.applied);
+    }
+    if replay.waiting > 0 {
+        log_waiting(replay.waiting);
+    }
+    for &observation in &replay.unreadable {
+        log_unreadable_line(observation);
+    }
+}
+
+fn log_replayed(applied: usize) {
+    tracing::info!(
+        media.line_count = applied,
+        lifecycle.name = "call_media",
+        "stored media lines applied to their records"
+    );
+}
+
+fn log_waiting(waiting: usize) {
+    tracing::info!(
+        media.waiting_count = waiting,
+        lifecycle.name = "call_media",
+        "stored media lines still find no call or record, or the record refuses them"
+    );
+}
+
+fn log_unreadable_line(observation: ObservationId) {
+    tracing::warn!(
+        observation.id = %observation,
+        error.kind = "call_media_unreadable_line",
+        "a stored media line is no call-audio line; the replay skips it"
+    );
+}
+
+fn log_replay_failed(error: CallStoreError) {
+    tracing::warn!(error.kind = error.kind(), "media line replay failed");
 }
 
 fn log_settings_unreadable() {
