@@ -16,6 +16,10 @@ use crate::SpeakersError;
 use crate::speakers::locked_identity;
 
 /// Alias speaker to the speaker that replaced it, for one call.
+///
+/// # Errors
+/// [`SpeakersError::Stored`] for a speaker number outside 0 to 255, or
+/// [`SpeakersError::Database`].
 pub async fn canonical_speakers(
     pool: &PgPool,
     call_id: Uuid,
@@ -31,6 +35,11 @@ pub async fn canonical_speakers(
 
 /// Merges speaker `from` into `into`. The `from` row leaves `speakers`. When the owner had
 /// confirmed `from` and had made no decision on `into`, `into` takes the confirmed person.
+///
+/// # Errors
+/// [`SpeakersError::UnknownSpeaker`] when the call has no row for either speaker,
+/// [`SpeakersError::Invalid`] as [`with_merge`], [`SpeakersError::Stored`] for a stored value
+/// outside its range, or [`SpeakersError::Database`].
 pub async fn merge_speakers(
     pool: &PgPool,
     call_id: Uuid,
@@ -72,6 +81,9 @@ pub async fn merge_speakers(
 
 /// The alias map after `from` is merged into `into`. Fails closed on a self merge, on a speaker
 /// that is already an alias, and on a stored chain.
+///
+/// # Errors
+/// [`SpeakersError::Invalid`] in each of those three cases.
 pub fn with_merge(
     mut aliases: BTreeMap<u8, u8>,
     from: u8,
