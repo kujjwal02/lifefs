@@ -274,39 +274,55 @@ pub(super) struct NextMeeting {
     /// Their first line and their newest line, by capture time.
     pub first_at: Timestamp,
     pub last_at: Timestamp,
+    /// How each of them stands now.
+    pub sessions: Vec<CallSession>,
 }
 
-/// The attached sessions of `call` whose first line, by capture time, came after `ended_at`.
+/// The next meeting inside `call`, when its deliberate end at `ended_at` ended the meeting: the
+/// sessions whose first line, by capture time, came after the end. None when no session started
+/// after it, or when a session that was there before it kept the meeting going past it
+/// ([`CallSession::kept_meeting_past`]), as a tab that reloaded after a sibling left.
 pub(super) async fn started_after(
     connection: &mut PgConnection,
     call: CallId,
     ended_at: Timestamp,
 ) -> Result<Option<NextMeeting>> {
-    let ended_at = clock::to_db(ended_at, "ended_at")?;
     let rows = sqlx::query!(
-        r#"SELECT s.stream_key, seen.first_at AS "first_at!", seen.last_at AS "last_at!"
+        r#"SELECT s.stream_key, s.state, s.end_reason, s.ended_at,
+                  seen.first_at AS "first_at!", seen.last_at AS "last_at!"
            FROM call_sessions s
            JOIN LATERAL (SELECT min(o.observed_at) AS first_at, max(o.observed_at) AS last_at
                          FROM observations o
                          WHERE o.source_id = s.source_kind AND o.stream_key = s.stream_key) seen
              ON true
-           WHERE s.call_id = $1 AND s.state = 'attached' AND seen.first_at > $2"#,
+           WHERE s.call_id = $1"#,
         call.as_uuid(),
-        ended_at,
     )
     .fetch_all(connection)
     .await?;
-    let (Some(first_at), Some(last_at)) = (
-        rows.iter().map(|found| found.first_at).min(),
-        rows.iter().map(|found| found.last_at).max(),
-    ) else {
-        return Ok(None);
-    };
-    Ok(Some(NextMeeting {
-        stream_keys: rows.into_iter().map(|found| found.stream_key).collect(),
-        first_at: clock::from_db(first_at, "first_at")?,
-        last_at: clock::from_db(last_at, "last_at")?,
-    }))
+    let mut next_meeting: Option<NextMeeting> = None;
+    for found in rows {
+        let session = from_columns(&found.state, found.end_reason, found.ended_at)?;
+        let first_at = clock::from_db(found.first_at, "first_at")?;
+        let last_at = clock::from_db(found.last_at, "last_at")?;
+        if first_at <= ended_at {
+            if session.kept_meeting_past(last_at, ended_at) {
+                return Ok(None);
+            }
+            continue;
+        }
+        let later = next_meeting.get_or_insert_with(|| NextMeeting {
+            stream_keys: Vec::new(),
+            first_at,
+            last_at,
+            sessions: Vec::new(),
+        });
+        later.first_at = later.first_at.min(first_at);
+        later.last_at = later.last_at.max(last_at);
+        later.sessions.push(session);
+        later.stream_keys.push(found.stream_key);
+    }
+    Ok(next_meeting)
 }
 
 /// Moves the sessions `stream_keys` of `source` from call `from` to call `to`, with the lines

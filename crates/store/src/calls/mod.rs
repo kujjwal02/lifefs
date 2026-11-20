@@ -13,6 +13,7 @@ pub(crate) mod read;
 mod row;
 mod sessions;
 mod settle;
+mod split;
 
 use jiff::Timestamp;
 use lifefs_core::{
@@ -209,15 +210,15 @@ impl Store {
             // stays as it is.
             if let Ok(ended @ Call::Ended { .. }) = moved {
                 ended_count += 1;
-                let refused = settle::settle_idle_end(
+                let settled = settle::settle_idle_end(
                     &mut transaction,
                     &open.row,
-                    &ended,
+                    ended,
                     version,
                     self.call_limits,
                 )
                 .await?;
-                refused_settles.extend(refused);
+                refused_settles.extend(settled.refused);
             }
         }
         transaction.commit().await?;

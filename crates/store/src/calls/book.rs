@@ -56,7 +56,7 @@ pub(super) async fn route(
     let new = arrival.new;
     let linked = row::linked(connection, new.source_kind, &new.stream_key).await?;
     let Some(linked) = linked else {
-        let (joined, current) = join::join_or_open(connection, arrival).await?;
+        let (joined, current, refused) = join::join_or_open(connection, arrival).await?;
         row::link_session(
             connection,
             new.source_kind,
@@ -65,7 +65,7 @@ pub(super) async fn route(
         )
         .await?;
         step_line(connection, arrival, &joined, current).await?;
-        return Ok(None);
+        return Ok(refused);
     };
     match linked.call()? {
         Call::Ended { reason, ended_at } => {
@@ -88,7 +88,7 @@ async fn step_line(
 ) -> Result<()> {
     add_line(connection, arrival, call_row, UseInNote::Yes).await?;
     retitle(connection, arrival, call_row).await?;
-    for event in events_for(connection, arrival, call_row).await? {
+    for event in events_for(connection, arrival, call_row, &current).await? {
         let moved = row::apply(
             connection,
             call_row,
@@ -298,6 +298,7 @@ async fn events_for(
     connection: &mut PgConnection,
     arrival: &Arrival<'_>,
     call_row: &CallRow,
+    current: &Call,
 ) -> Result<Vec<CallEvent>> {
     let at = arrival.intake.at;
     let event = match &arrival.intake.line {
@@ -319,7 +320,7 @@ async fn events_for(
         CallLine::ResumeRequested => CallEvent::ResumeRequested { at },
         // A popup Stop ends the call only when no other tab holds it, like a tab's own end.
         CallLine::SourceEnded(_) | CallLine::UserStopped => {
-            let ended = settle::end_open_call(connection, arrival, call_row).await?;
+            let ended = settle::end_open_call(connection, arrival, call_row, current).await?;
             return Ok(ended.into_iter().collect());
         }
         CallLine::Unrecognised => return Ok(Vec::new()),
