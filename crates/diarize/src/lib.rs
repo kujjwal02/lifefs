@@ -5,10 +5,12 @@
 
 mod bounds;
 mod engine;
+mod join;
 mod pyannote;
 mod types;
 
-pub use pyannote::Pyannote;
+pub use join::StemSegment;
+pub use pyannote::{Pyannote, models_installed};
 pub use types::DiarizeError;
 
 /// Input sample rate the models need (mono, finite f32 in [-1, 1]).

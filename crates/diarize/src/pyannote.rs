@@ -19,6 +19,26 @@ const EMBEDDING_MODEL: &str = "3dspeaker-campplus-en";
 const EMBEDDING_MODEL_FILE: &str = "3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx";
 const INFERENCE_THREADS: u8 = 4;
 
+/// Whether both model files are in the models folder `models`, so `Pyannote::load` finds them.
+/// Loads nothing.
+#[must_use]
+pub fn models_installed(models: &Path) -> bool {
+    let (segmentation_folder, segmentation_file) = SEGMENTATION_MODEL;
+    models
+        .join(segmentation_folder)
+        .join(segmentation_file)
+        .is_file()
+        && models
+            .join(EMBEDDING_MODEL)
+            .join(EMBEDDING_MODEL_FILE)
+            .is_file()
+}
+
+/// The embedding model's name, as each `VoiceEmbedding` stores it.
+pub(crate) const fn embedding_model() -> &'static str {
+    EMBEDDING_MODEL
+}
+
 /// Loaded pyannote diarizer with its embedding extractor.
 pub struct Pyannote {
     // The native calls need exclusive access, and one job thread at a time runs inference.
@@ -111,7 +131,10 @@ fn core_types(
         // A speaker without clean speech has no vector, and an empty one must never be enrolled.
         .filter(|speaker| !speaker.embedding.is_empty())
         .map(|speaker| {
-            if speaker.embedding.len() != VOICE_EMBEDDING_DIMS {
+            // A non-finite number would serialise as `null`, and the server refuses that line.
+            if speaker.embedding.len() != VOICE_EMBEDDING_DIMS
+                || !speaker.embedding.iter().all(|value| value.is_finite())
+            {
                 return Err(DiarizeError::InvalidOutput);
             }
             Ok(VoiceEmbedding {

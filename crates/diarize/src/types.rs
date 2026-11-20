@@ -31,6 +31,9 @@ pub enum DiarizeError {
     /// The native output breaks a bound, so none of it is trusted.
     #[error("The local speaker model returned an invalid result.")]
     InvalidOutput,
+    /// The segments of one call hold more than 256 speakers, past what a speaker number holds.
+    #[error("The call holds more speakers than a speaker number can count.")]
+    TooManySpeakers,
     /// An earlier inference panicked while it held the native models.
     #[error("The local speaker model is unusable after an earlier failure.")]
     EnginePoisoned,
