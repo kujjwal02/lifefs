@@ -8,7 +8,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::erasure::{self, ErasureRefusal, MeetingErasure, MeetingErasureEvent};
-use crate::call_audio::{calls_sharing_key, owning_call, read_body, said_at};
+use crate::call_audio::{key_book, read_body, said_at};
 use crate::meeting_pipeline::cancel_active_jobs;
 use crate::{Error, Result, Store, calls, clock};
 
@@ -229,7 +229,7 @@ pub(super) async fn owned_call_audio(
     };
     let call = CallId::from_uuid(row.try_get("id")?);
     let key: String = row.try_get("meeting_key")?;
-    let calls_of_key = calls_sharing_key(connection, &key).await?;
+    let book = key_book(connection, &key).await?;
     let stored_lines = sqlx::query(
         "SELECT id, raw FROM observations WHERE source_id = $1 AND stream_key = $2
          ORDER BY id FOR UPDATE",
@@ -241,7 +241,7 @@ pub(super) async fn owned_call_audio(
     let mut owned = Vec::new();
     for stored_line in stored_lines {
         let raw: Vec<u8> = stored_line.try_get("raw")?;
-        if owning_call(&calls_of_key, said_at(&read_body(&raw)?)) == Some(call) {
+        if book.owning_call(said_at(&read_body(&raw)?)) == Some(call) {
             owned.push((stored_line.try_get("id")?, raw));
         }
     }

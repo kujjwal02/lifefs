@@ -42,6 +42,7 @@ impl From<lifefs_store::Error> for SpeakersError {
             | lifefs_store::Error::MeetingNotFound(_)
             | lifefs_store::Error::CallNotFound(_)
             | lifefs_store::Error::CallTransition(_)
+            | lifefs_store::Error::CallMediaTransition(_)
             | lifefs_store::Error::StoredVariant(_)
             | lifefs_store::Error::StoredPipelineVersion(_)
             | lifefs_store::Error::Corrupt { .. }
