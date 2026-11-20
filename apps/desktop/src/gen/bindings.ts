@@ -9,16 +9,12 @@ import * as __TAURI_EVENT from "@tauri-apps/api/event";
 /** Commands */
 export const commands = {
 	serverConnection: (options?: InvokeOptions) => __TAURI_INVOKE<ServerConnection>("server_connection", undefined, options),
-	/**  Reads the token file again after the user added the token, and wakes a paused drainer. */
-	reconnectServer: (options?: InvokeOptions) => __TAURI_INVOKE<ServerConnection>("reconnect_server", undefined, options),
 	desktopPreferences: (options?: InvokeOptions) => __TAURI_INVOKE<DesktopPreferences>("desktop_preferences", undefined, options),
 	setAppearance: (appearance: Appearance, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_appearance", { appearance }, options),
 	setNotifyNoteReady: (isOn: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_notify_note_ready", { isOn }, options),
 	/**  Turns the login item (a `LaunchAgent`) on or off and returns the state macOS now reports. */
 	setOpenAtLogin: (isOn: boolean, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("set_open_at_login", { isOn }, options),
 	openSettings: (pane: SettingsPane, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_settings", { pane }, options),
-	openInspector: (options?: InvokeOptions) => __TAURI_INVOKE<void>("open_inspector", undefined, options),
-	openMain: (target: MainTarget, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_main", { target }, options),
 	/**
 	 *  The view the main window was asked to show while it had no listener. The page calls this when
 	 *  it mounts and on each `ShowMainView`.
@@ -31,19 +27,6 @@ export const commands = {
 	 *  opens it in Finder and returns its path. `state_json` is the inspector's own snapshot.
 	 */
 	writeDebugBundle: (stateJson: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("write_debug_bundle", { stateJson }, options),
-	/**
-	 *  Asks the Meet tab capturing `session_id` to stop: the native host reads the request from the
-	 *  outbox and tells the extension. The server has already ended the call.
-	 */
-	requestTabStop: (sessionId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("request_tab_stop", { sessionId }, options),
-	/**
-	 *  Stops sending the huddle whose id is `session_id`, after the server ended its call. A huddle
-	 *  the reader no longer follows is left alone.
-	 */
-	requestHuddleStop: (sessionId: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("request_huddle_stop", { sessionId }, options),
-	outboxStatus: (options?: InvokeOptions) => __TAURI_INVOKE<OutboxStatus>("outbox_status", undefined, options),
-	/**  Sends every refused row again, for example after a server fix. Returns how many went back. */
-	requeueRejectedUploads: (options?: InvokeOptions) => __TAURI_INVOKE<number>("requeue_rejected_uploads", undefined, options),
 	/**
 	 *  The settings pane's switch for one source. It goes through the same switch log as the tray,
 	 *  so a pause stops the native host and the huddle reader before any server I/O.
@@ -137,58 +120,11 @@ export type DesktopPreferences = {
 	open_at_login: boolean,
 };
 
-/**  The drainer's lifecycle between batches. */
-export type Drain = 
-/**  The last batch was full: more rows are waiting. */
-{ state: "draining" } | 
-/**  No row was due. */
-{ state: "idle" } | 
-/**
- *  The server could not be reached or its database was down, or the outbox file failed, this
- *  many times in a row.
- */
-{ state: "backing_off"; failures: number } | { state: "paused"; cause: PauseCause };
-
-/**
- *  Whether the huddle reader can use its channel secret file. `Unreadable` means huddle capture
- *  is off until the user fixes the file at `path` and restarts lifefs.
- */
-export type HuddleKey = { state: "usable" } | { state: "unreadable"; path: string };
-
 /**  What the main window shows. A media link names a call folder; the page finds its meeting. */
 export type MainTarget = { view: "today" } | { view: "meetings" } | { view: "people" } | { view: "meeting"; meeting_id: MeetingId; at_ms: number } | { view: "call"; folder_name: CallFolderName; at_ms: number };
 
 /**  A meeting's id: a UUID in its hyphenated text form. */
 export type MeetingId = string;
-
-/**  The drainer's state and the rows it holds, for the tray and the inspector. */
-export type OutboxStatus = {
-	drain: Drain,
-	/**  Rows waiting for the drainer, deferred rows included. */
-	pending: number,
-	/**
-	 *  Rows the server refused for good, by fault. They stay on this Mac and never hold the rows
-	 *  behind them. `requeue_rejected_uploads` sends them again.
-	 */
-	refused: RefusedUpload[],
-	/**  Sessions held behind a row the server keeps failing on, oldest first. */
-	stuck: StuckUpload[],
-	huddle_key: HuddleKey,
-};
-
-/**  Why the drainer stopped sending. Each needs the user, so rows wait `Pending` meanwhile. */
-export type PauseCause = 
-/**  The device token file is missing or empty. */
-"no_token" | 
-/**  Group or others can read the device token file, or another user owns it. */
-"token_file_exposed" | 
-/**  The server answered 401 or 403. */
-"token_refused" | 
-/**
- *  The server answered 404 or another 4xx no lifefs server sends for a valid upload: an older
- *  server, a wrong `LIFEFS_SERVER_URL`, or another program on the port.
- */
-"not_lifefs";
 
 export type PermissionAnswer = "granted" | "denied" | "not_determined" | "unknown";
 
@@ -197,14 +133,6 @@ export type PermissionKind = "microphone" | "system_audio" | "screen_recording" 
 export type PermissionRow = {
 	permission: PermissionKind,
 	answer: PermissionAnswer,
-};
-
-/**  The rows the server refused for one fault. */
-export type RefusedUpload = {
-	fault: UploadFault,
-	rows: number,
-	/**  UTC, RFC 3339: when the oldest of them was enqueued. */
-	since: string,
 };
 
 /**
@@ -242,16 +170,6 @@ export type SpeechModel = {
 };
 
 export type SpeechModelInstall = { state: "not_installed" } | { state: "installing"; downloaded_megabytes: number; total_megabytes: number } | { state: "installed" } | { state: "failed"; message: string };
-
-/**  One session whose oldest row failed on a working server and is being retried. */
-export type StuckUpload = {
-	waiting_rows: number,
-	/**  UTC, RFC 3339: when its oldest waiting row was enqueued. */
-	waiting_since: string,
-};
-
-/**  Why the server refuses a row for good, in the tray's words. */
-export type UploadFault = "invalid" | "conflict" | "too_large";
 
 /* Tauri Specta runtime */
 type EventEmit<T> = [T] extends [null] ? () => Promise<void> : (payload: T) => Promise<void>;

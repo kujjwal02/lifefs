@@ -17,7 +17,7 @@ use tauri::{AppHandle, Manager as _};
 use self::icon::{CallIndicator, IDLE_ICON, MenuBarPicture};
 use self::model::{CallNow, Feed, MenuEntry, TrayAction, TrayState};
 use crate::windows::{self, MainTarget, SettingsPane};
-use crate::{pause_menu, updater};
+use crate::{call_stop, pause_menu, server_watch, updater, uploads};
 
 const TRAY_ID: &str = "lifefs";
 
@@ -101,31 +101,51 @@ pub fn update(app: &AppHandle, rebuild: Rebuild, change: impl FnOnce(&mut TraySt
         change(&mut shown.state);
         let entries = model::menu(&shown.state);
         let is_changed = entries != shown.entries;
+        // A failed read keeps the dot as it was: a server that goes down mid-call does not stop
+        // Meet capturing into the outbox.
         let call = match &shown.state.call {
-            Feed::Read(CallNow::Live(_)) => CallIndicator::Live,
-            Feed::Loading | Feed::Unreachable | Feed::Read(CallNow::Idle) => CallIndicator::Idle,
+            Feed::Read(CallNow::Live { .. }) => Some(CallIndicator::Live),
+            Feed::Loading | Feed::Read(CallNow::Idle) => Some(CallIndicator::Idle),
+            Feed::Failed(_) => None,
         };
         match rebuild {
             Rebuild::WhenChanged if !is_changed => (call, None),
             Rebuild::WhenChanged | Rebuild::Always => (call, Some(entries)),
         }
     };
-    menu.picture.show_call(call);
+    if let Some(call) = call {
+        menu.picture.show_call(call);
+    }
     let Some(entries) = entries else {
         return;
     };
-    let installed = native::build(app, &entries).and_then(|built| {
-        menu.picture.icon.set_menu(Some(built.menu))?;
-        Ok(built.actions)
-    });
-    match installed {
-        Ok(actions) => {
-            let mut shown = menu.shown.lock().unwrap_or_else(PoisonError::into_inner);
-            shown.entries = entries;
-            shown.actions = actions;
+    let built = match native::build(app, &entries) {
+        Ok(built) => built,
+        Err(error) => {
+            crate::log::warn(
+                "tray.menu_update_failed",
+                &format!("could not build the menu, so it keeps its old rows: {error}"),
+            );
+            return;
         }
-        Err(_) => crate::log::debug("tray.menu_update_failed", "could not rebuild the menu"),
+    };
+    // The new ids join the map before the new menu shows, so a click on it always finds its
+    // action; ids name actions, so the old menu's clicks still resolve meanwhile.
+    menu.shown
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .actions
+        .extend(built.actions.clone());
+    if let Err(error) = menu.picture.icon.set_menu(Some(built.menu)) {
+        crate::log::warn(
+            "tray.menu_update_failed",
+            &format!("could not show the rebuilt menu, so it keeps its old rows: {error}"),
+        );
+        return;
     }
+    let mut shown = menu.shown.lock().unwrap_or_else(PoisonError::into_inner);
+    shown.entries = entries;
+    shown.actions = built.actions;
 }
 
 /// Opens the menu under the icon, as a click on it does.
@@ -185,6 +205,29 @@ fn on_menu_event(app: &AppHandle, event: MenuEvent) {
         return;
     };
     match action {
+        TrayAction::StopCall(target) => {
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move {
+                call_stop::stop(&app, &target).await;
+                server_watch::refresh(&app).await;
+            });
+        }
+        TrayAction::Reconnect => {
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move { server_watch::reconnect(&app).await });
+        }
+        TrayAction::RetryUploads => {
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move {
+                if uploads::requeue_rejected(&app).await.is_none() {
+                    crate::log::warn(
+                        "outbox.requeue_failed",
+                        "the rejected uploads could not be queued again",
+                    );
+                }
+                server_watch::refresh(&app).await;
+            });
+        }
         TrayAction::OpenMain => windows::open_main(app, MainTarget::Today),
         TrayAction::OpenMeeting(meeting_id) => windows::open_main(
             app,
@@ -204,9 +247,9 @@ fn on_menu_event(app: &AppHandle, event: MenuEvent) {
             });
         }
         TrayAction::OpenSourceSettings => windows::open_settings(app, SettingsPane::Sources),
-        TrayAction::TogglePauseAll => {
+        TrayAction::SwitchAll(to) => {
             let app = app.clone();
-            tauri::async_runtime::spawn(async move { pause_menu::toggle_pause(&app).await });
+            tauri::async_runtime::spawn(async move { pause_menu::switch_all(&app, to).await });
         }
         TrayAction::OpenSettings => windows::open_settings(app, SettingsPane::General),
         TrayAction::OpenInspector => windows::open_inspector(app, None),

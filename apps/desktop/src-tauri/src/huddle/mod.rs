@@ -21,7 +21,6 @@ use tokio::sync::{mpsc, watch};
 
 use crate::DesktopState;
 use crate::capture::CaptureWish;
-use crate::commands::outbox::HuddleKey;
 use crate::server::ServerClient;
 use crate::source_switches::SourceSwitches;
 use cursor::HuddleCursor;
@@ -54,7 +53,15 @@ pub enum HuddleWindowSeen {
     },
 }
 
-/// What the reader thread reads before each poll, and what the tray's Stop changes.
+/// Whether the huddle reader can use its channel secret file. `Unreadable` means huddle capture
+/// is off until the user fixes or removes the file at `path` and restarts lifefs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HuddleKey {
+    Usable,
+    Unreadable { path: String },
+}
+
+/// What the reader thread reads before each poll, and what the menu's Stop changes.
 pub struct HuddleControl {
     view: Mutex<ReaderView>,
     window: Mutex<HuddleWindowSeen>,
@@ -63,7 +70,7 @@ pub struct HuddleControl {
 }
 
 impl HuddleControl {
-    /// The tray's Stop on a huddle call: the reader keeps reading but sends nothing more.
+    /// The menu's Stop on a huddle call: the reader keeps reading but sends nothing more.
     pub fn stop(&self, session_id: String) {
         self.messages
             .send(ReaderMessage::View(ReaderEvent::StopRequested {
@@ -183,7 +190,7 @@ pub fn start(
                     "huddle.channel_secret_unavailable",
                     "the huddle reader does not start without its channel secret",
                 );
-                // The tray shows this, so the user knows capture is off and what to fix.
+                // The menu shows this, so the user knows capture is off and what to fix.
                 control.apply(ReaderEvent::KeyUnreadable {
                     path: channel_secret::secret_path(&data_dir).display().to_string(),
                 });

@@ -4,6 +4,7 @@
 
 pub mod app_dirs;
 mod bundle;
+mod call_stop;
 mod capture;
 mod commands;
 mod device_token;
@@ -32,6 +33,7 @@ mod state;
 mod tray;
 mod updater;
 mod upload_policy;
+mod uploads;
 mod windows;
 
 use std::path::{Path, PathBuf};
@@ -78,21 +80,14 @@ fn bindings() -> tauri_specta::Builder<tauri::Wry> {
     tauri_specta::Builder::<tauri::Wry>::new()
         .commands(collect_commands![
             commands::server_connection,
-            commands::reconnect_server,
             commands::desktop_preferences,
             commands::set_appearance,
             commands::set_notify_note_ready,
             commands::set_open_at_login,
             commands::open_settings,
-            commands::open_inspector,
-            commands::open_main,
             commands::take_pending_main_view,
             commands::choose_notes_folder,
             bundle::write_debug_bundle,
-            commands::outbox::request_tab_stop,
-            commands::outbox::request_huddle_stop,
-            commands::outbox::outbox_status,
-            commands::outbox::requeue_rejected_uploads,
             pause_menu::set_source_switch,
             permission_rows::permission_rows,
             permission_rows::request_permission,
@@ -245,8 +240,8 @@ fn start_drainer(app: &tauri::AppHandle) {
     };
     let outbox = Arc::new(outbox);
     let drain = Arc::new(outbox_drain::DrainControl::default());
-    // The tray's Stop writes stop requests into the same file, and reads the drainer's state.
-    app.manage(commands::outbox::SharedOutbox {
+    // The menu's Stop writes stop requests into the same file, and reads the drainer's state.
+    app.manage(uploads::SharedOutbox {
         outbox: Arc::clone(&outbox),
         drain: Arc::clone(&drain),
     });

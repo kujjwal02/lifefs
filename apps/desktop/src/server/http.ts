@@ -24,7 +24,7 @@ async function failureFrom(response: Response): Promise<ServerFailure> {
   if (response.status === 401 || response.status === 403) {
     return new ServerFailure(
       "refused",
-      "The server refused this Mac's device token. Add a new token, then reconnect.",
+      "The server refused this Mac's device token. Add a new token, then choose Reconnect to server in the lifefs menu.",
     );
   }
   const notBuilt = new ServerFailure(
@@ -58,7 +58,7 @@ export async function request(
   if (connection.status === "no_token") {
     throw new ServerFailure(
       "no_token",
-      "This Mac has no device token file yet. Write one to ~/.config/lifefs/device.token, then reconnect.",
+      "This Mac has no device token file yet. Write one to ~/.config/lifefs/device.token, then choose Reconnect to server in the lifefs menu.",
     );
   }
   if (connection.status === "token_file_exposed") {
@@ -143,7 +143,6 @@ async function inspectorCalls(signal?: AbortSignal): Promise<InspectorCall[]> {
 export function httpServerApi(): ServerApi {
   return {
     liveCalls: (_params, signal) => read("/calls/live", liveCalls, signal),
-    stopCall: ({ callId }) => act("POST", `/calls/${segment(callId)}/stop`),
     sourcesHealth: (_params, signal) => read("/sources/health", sourcesHealth, signal),
     setSourcePaused: ({ source, isPaused }) =>
       act("POST", `/sources/${segment(source)}/${isPaused ? "pause" : "resume"}`),

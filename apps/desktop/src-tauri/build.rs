@@ -5,21 +5,14 @@
 /// window's capability, so a window reaches only the commands its capability file grants.
 const COMMANDS: &[&str] = &[
     "server_connection",
-    "reconnect_server",
     "desktop_preferences",
     "set_appearance",
     "set_notify_note_ready",
     "set_open_at_login",
     "open_settings",
-    "open_inspector",
-    "open_main",
     "take_pending_main_view",
     "choose_notes_folder",
     "write_debug_bundle",
-    "request_tab_stop",
-    "request_huddle_stop",
-    "outbox_status",
-    "requeue_rejected_uploads",
 ];
 
 fn main() {

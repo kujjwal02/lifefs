@@ -38,7 +38,7 @@ impl PauseLabel {
         }
     }
 
-    const fn is_resume(self) -> bool {
+    pub(crate) const fn is_resume(self) -> bool {
         match self {
             Self::PauseAll | Self::PauseFailed => false,
             Self::ResumeAll | Self::ResumeAllServerOwed | Self::ResumeFailed => true,
@@ -74,10 +74,9 @@ impl PauseLabel {
     }
 }
 
-pub async fn toggle_pause(app: &AppHandle) {
-    let Some(state) = tray::state(app) else {
-        return;
-    };
+/// Pauses or resumes every source the user can switch. `to` comes from the row the user clicked,
+/// not from the state now, so a stale row never does the opposite of its label.
+pub async fn switch_all(app: &AppHandle, to: SwitchTo) {
     let Some(switches) = app.try_state::<Arc<SourceSwitches>>() else {
         return;
     };
@@ -85,10 +84,9 @@ pub async fn toggle_pause(app: &AppHandle) {
     // Every source the user can pause, not the server's list: a source with no connection row
     // yet must pause too, and a pause must apply with the server down.
     let sources: Vec<_> = switchable().collect();
-    let report = if state.pause.is_resume() {
-        switches.resume(&sources, &server).await
-    } else {
-        switches.pause(&sources, &server).await
+    let report = match to {
+        SwitchTo::Pause => switches.pause(&sources, &server).await,
+        SwitchTo::Resume => switches.resume(&sources, &server).await,
     };
     show_switches(
         app,

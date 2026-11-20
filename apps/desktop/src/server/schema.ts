@@ -33,7 +33,7 @@ export const liveCall = z.strictObject({
   updated_at: timestamp,
   /** The capture session linked to the call last. */
   session_id: z.string().min(1),
-  /** Every capture session still attached to the call. The tray's Stop relays to each. */
+  /** Every capture session still attached to the call. The menu's Stop relays to each. */
   session_ids: z.array(z.string().min(1)),
   observation_count: z.int().nonnegative(),
 });

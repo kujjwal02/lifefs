@@ -42,15 +42,11 @@ function populatedSources(): SourceHealth[] {
 
 function handlers(scenario: DataScenario): MockHandlers<ServerOperations> {
   const isPopulated = scenario === "populated";
-  let calls = isPopulated ? populatedCalls() : [];
+  const calls = isPopulated ? populatedCalls() : [];
   let sources = isPopulated ? populatedSources() : [];
   let settings: NotesSettings = { folder: FOLDER, file_name: "YYYY/MM/yyyy-mm-dd-hhmm-<title>.md" };
   return {
     liveCalls: () => calls,
-    stopCall: ({ callId }) => {
-      calls = calls.filter((call) => call.id !== callId);
-      return null;
-    },
     sourcesHealth: () => sources,
     setSourcePaused: ({ source, isPaused }) => {
       sources = sources.map((health) =>
@@ -75,7 +71,6 @@ export function mockServerApi(scenario: Scenario): ServerApi {
   const engine = createMockEngine<ServerOperations>({ scenario, handlers, latencyMs: 120 });
   return {
     liveCalls: (params, signal) => engine.call("liveCalls", params, signal),
-    stopCall: (params, signal) => engine.call("stopCall", params, signal),
     sourcesHealth: (params, signal) => engine.call("sourcesHealth", params, signal),
     setSourcePaused: (params, signal) => engine.call("setSourcePaused", params, signal),
     retryJob: (params, signal) => engine.call("retryJob", params, signal),

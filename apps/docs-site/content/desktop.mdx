@@ -13,9 +13,13 @@ API draws it as an `NSMenu`. An Option-click opens the inspector instead.
 
 | Row | Shows or does |
 |---|---|
-| Status (disabled) | `● Recording: <title> · since <IST time>`, `Call detected: …` or `Paused: …` for the live call. `No call right now` when idle, `Server not reachable` when the server does not answer |
+| Status (disabled) | `● Recording: <title> · since <IST time>`, `Call detected: …` or `Paused: …` for the first live call, with `(+N)` when more are live. `No call right now` when idle. When a read fails it names the cause: `Server unreachable`, `No device token: …`, `Device token file is readable by others: …`, `The server refused this Mac's device token`, a server error, or a reply the app does not understand |
+| Stop recording | Shows while a call is live; with several live calls, one `Stop recording: <title>` row each. Sends `POST /calls/{id}/stop` first (decision 54), then tells each session the server returns to stop: a stop request in the outbox for each Meet tab, or a stop to the huddle reader. When the server says the call already ended, it relays to the sessions from the last poll. When the server does not end the call, nothing stops and the row stays |
+| Reconnect to server | Shows when a server read fails or the drainer is paused. Reads `LIFEFS_SERVER_URL` and the token file again, wakes the drainer and reads the server at once |
+| Upload rows (disabled) | Show only when they apply: `Uploads paused: <cause> · N lines waiting`, `Uploads retrying · N lines waiting`, `Huddle capture is off: fix or remove <path>, then restart`, or `Uploads off: the outbox could not be read` |
+| Retry N rejected uploads | Shows when the server refused rows for good. Queues every rejected row again and wakes the drainer |
 | Open lifefs ⌘O | Opens the main window on Today |
-| Recent notes › | The last five meetings with their note state: Note ready, Writing note, Too short for a note, Summary failed or Note failed. A row opens the meeting in the main window. Open notes folder opens the server's notes folder in Finder |
+| Recent notes › | The last five meetings with their note state: Note ready, Writing note, Too short for a note, Summary failed, Note failed or Cancelled. A row opens the meeting in the main window. Open notes folder opens the server's notes folder in Finder |
 | Sources › | One row per source the server lists. A checkmark means Healthy; `(Paused)` and `(Needs attention)` say the rest. A row pauses or resumes that source through the switch log; a source this Mac cannot switch opens Settings at Sources. Without the server, the switchable sources still show and still switch |
 | Pause all sources | Pauses or resumes every switchable source. The label says when a switch went only part way |
 | Settings… ⌘, | Opens Settings |
@@ -24,16 +28,18 @@ API draws it as an `NSMenu`. An Option-click opens the inspector instead.
 | Quit lifefs ⌘Q | Quits |
 
 The menu is a pure function of one `TrayState` (`tray/model.rs`): the server's live call, recent
-notes and source health from the 10 s poll, and the pauses in the switch log on the Mac. The app
+notes and source health and the outbox state from the 10 s poll, and the pauses in the switch log
+on the Mac. Stop, Reconnect and Retry read the server and the outbox again at once. The app
 rebuilds the menu only when that model changes. Titles are cut to keep the menu narrow. The
 shortcuts are shown for each row; they work while the menu is open.
 
-The icon shows a red record dot while a call is live. The idle icon is a template image that macOS
-colours to the menu bar. The live icon is not, so the dot stays red: its lines are black on a light
-menu bar and white on a dark one. The menu bar's shade follows the wallpaper as well as the light or
-dark setting, so the app reads it from the status item's own button: `desktop-macos` observes the
-button's `effectiveAppearance` and the app swaps the file on each change.
-The Rust side polls the server every 10 s for this, for the menu and for notes to announce.
+The icon shows a red record dot while a call is live, and keeps it while the server does not answer.
+The idle icon is a template image that macOS colours to the menu bar. The live icon is not, so the
+dot stays red: its lines are black on a light menu bar and white on a dark one. The menu bar's shade
+follows the wallpaper as well as the light or dark setting, so the app reads it from the status
+item's own button: `desktop-macos` observes the button's `effectiveAppearance` and the app swaps the
+file on each change. The Rust side polls the server every 10 s for this, for the menu and for notes
+to announce.
 
 ## Settings
 
@@ -96,9 +102,8 @@ and the drainer backs off from 1 s, doubling to 60 s. When the server is healthy
 row's own: the row waits 1 s, doubling per failure to at most 5 min, with the rest of its session
 behind it, while other sessions drain. The outbox keeps that order. A rejected row
 leaves its session's order at once, so the lines behind it upload and the call ends on its own
-clock. The row stays in the outbox file; the `outbox_status` and `requeue_rejected_uploads`
-commands read and resend the rejected rows, and no window calls them yet. A paused drainer
-checks again every 60 s, and at once after Reconnect.
+clock. The row stays in the outbox file, and the menu's Retry row sends it again. A paused drainer
+checks again every 60 s, and at once after Reconnect to server.
 
 Pause stops content, not the call's life (decision 54): no caption, chat or roster line is
 recorded, and the call's start, end and heartbeats still reach the server, so it keeps the call
@@ -115,10 +120,6 @@ unreachable)" after a failed resume; the settings switch shows the same as its e
 cannot be read, every source counts as paused. The gates judge a line by when it was captured: a
 line captured before the pause uploads as normal, and one captured during it is refused even if
 it arrives after the resume. The drainer uploads every row it has.
-
-`requeue_rejected_uploads` sends every rejected row again, for use from Settings or the inspector
-after a server fix. `outbox_status` returns the drainer's state and the pending and rejected
-counts.
 
 The server address comes from `LIFEFS_SERVER_URL`. It must be `https`, or `http` to `127.0.0.1`,
 `::1` or `localhost`, because the device token goes in every request.
@@ -139,7 +140,7 @@ not send its end again. The key of the hash is a random secret in the app data f
 (`huddle-channel-secret`, mode 600), never sent to the server. A file of the wrong size is moved
 aside as `huddle-channel-secret.damaged-<UTC stamp>` and a new secret replaces it, so only the
 resume of the open huddle is lost. When the file cannot be read or written (permissions, disk),
-huddle capture is off and `outbox_status` reports it with the file's path. Five seconds
+huddle capture is off and the menu names the file. Five seconds
 after start with no huddle open, the log says `no huddle window`.
 
 ## Windows and commands
@@ -170,8 +171,8 @@ The app and host mode share one folder: `~/Library/Application Support/app.lifef
    (`chmod 600`). The app refuses a file that group or others can read, or that another user owns.
    It opens the file once and checks the open handle.
 2. Open lifefs. The menu bar icon appears; the app has no Dock icon.
-3. Click the icon. Without a token the first row says Server not reachable. Write the token,
-   then quit and reopen lifefs.
+3. Click the icon. Without a token the first row says No device token. Write the token, then
+   choose Reconnect to server.
 4. Open Settings with ⌘, and pick the notes folder.
 
 A settings file that does not parse is kept as `settings.json.unreadable` next to it, and the app
@@ -191,9 +192,9 @@ The data dir and the notes folder stay. Delete them by hand to remove every note
 - Updates are off until a release endpoint is set. `tauri.updater-test.conf.json` points a
   build at a local endpoint for testing.
 - Debug builds do not install the native messaging manifest.
-- No window or menu row offers Stop, Reconnect or the upload status yet. Their commands stay
-  (`request_tab_stop`, `request_huddle_stop`, `reconnect_server`, `outbox_status`,
-  `requeue_rejected_uploads`). Retry is in the inspector.
+- When the server refuses Stop with an error while it still answers reads, the call keeps
+  recording and only the log names the error. The Stop row stays for another try. When the server
+  does not answer at all, the first row says Server unreachable.
 - The notes folder is a path on the Mac. A server on another machine cannot write there.
 - When the server cannot be reached at start, the huddle reader starts without its cursor, and a
   huddle open before the restart gets a new id.

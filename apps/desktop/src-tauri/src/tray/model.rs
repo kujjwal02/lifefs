@@ -1,49 +1,27 @@
 //! What the menu bar menu shows (decision 71), as a pure function of one `TrayState`. The menu is
 //! rebuilt from this model whenever the model changes, so no menu item keeps state of its own.
 
+mod call_rows;
+mod feed;
+mod upload_rows;
+
 use std::collections::BTreeSet;
 
-use jiff::Timestamp;
 use lifefs_core::SourceKind;
 
 use crate::main_view_ids::MeetingId;
 use crate::pause_menu::PauseLabel;
 use crate::server::SourceConnection;
 use crate::source_switches::switchable;
+use crate::uploads::UploadsStatus;
+
+pub use self::call_rows::{CallNow, CallPhase, LiveCallRow};
+pub use self::feed::{Feed, ReadFailure};
+use crate::call_stop::StopTarget;
 
 /// macOS widens a menu to its longest row, so long titles are cut to keep the menu narrow.
 const STATUS_TITLE_CHARS: usize = 24;
 const NOTE_TITLE_CHARS: usize = 40;
-
-/// One server read as the menu last saw it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Feed<T> {
-    /// No answer yet since the app started.
-    Loading,
-    /// The last read failed.
-    Unreachable,
-    Read(T),
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CallNow {
-    Idle,
-    Live(LiveCallRow),
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LiveCallRow {
-    pub phase: CallPhase,
-    pub title: Option<String>,
-    pub started_at: Timestamp,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CallPhase {
-    Detected,
-    Recording,
-    Paused,
-}
 
 /// One of the last notes. The note's file path stays out: the row opens the meeting.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -60,6 +38,7 @@ pub enum NoteProgress {
     TooShort,
     SummaryFailed,
     NoteFailed,
+    Cancelled,
 }
 
 /// Whether the menu offers an update.
@@ -69,13 +48,14 @@ pub enum UpdateOffer {
     Ready { version: String },
 }
 
-/// Everything the menu shows. Server rows come from the 10 s poll; `paused_here` and `pause`
-/// come from the switch log on this Mac, which the capture gates read.
+/// Everything the menu shows. Server rows and `uploads` come from the 10 s poll; `paused_here`
+/// and `pause` come from the switch log on this Mac, which the capture gates read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TrayState {
     pub call: Feed<CallNow>,
     pub notes: Feed<Vec<NoteRow>>,
     pub sources: Feed<Vec<(SourceKind, SourceConnection)>>,
+    pub uploads: Feed<UploadsStatus>,
     pub paused_here: BTreeSet<SourceKind>,
     pub pause: PauseLabel,
     pub update: UpdateOffer,
@@ -87,6 +67,7 @@ impl Default for TrayState {
             call: Feed::Loading,
             notes: Feed::Loading,
             sources: Feed::Loading,
+            uploads: Feed::Loading,
             paused_here: BTreeSet::new(),
             pause: PauseLabel::PauseAll,
             update: UpdateOffer::NoneReady,
@@ -103,12 +84,15 @@ pub enum SwitchTo {
 /// What a click on a menu row does.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TrayAction {
+    StopCall(StopTarget),
+    Reconnect,
+    RetryUploads,
     OpenMain,
     OpenMeeting(MeetingId),
     OpenNotesFolder,
     SwitchSource { source: SourceKind, to: SwitchTo },
     OpenSourceSettings,
-    TogglePauseAll,
+    SwitchAll(SwitchTo),
     OpenSettings,
     OpenInspector,
     InstallUpdate,
@@ -121,6 +105,9 @@ impl TrayAction {
     #[must_use]
     pub fn menu_id(&self) -> String {
         match self {
+            Self::StopCall(target) => format!("stop:{}", target.call_id),
+            Self::Reconnect => "reconnect".to_owned(),
+            Self::RetryUploads => "retry-uploads".to_owned(),
             Self::OpenMain => "main".to_owned(),
             Self::OpenMeeting(meeting_id) => format!("meeting:{}", meeting_id.as_str()),
             Self::OpenNotesFolder => "notes-folder".to_owned(),
@@ -132,7 +119,8 @@ impl TrayAction {
                 format!("source:{verb}:{source}")
             }
             Self::OpenSourceSettings => "settings-sources".to_owned(),
-            Self::TogglePauseAll => "pause-all".to_owned(),
+            Self::SwitchAll(SwitchTo::Pause) => "pause-all".to_owned(),
+            Self::SwitchAll(SwitchTo::Resume) => "resume-all".to_owned(),
             Self::OpenSettings => "settings".to_owned(),
             Self::OpenInspector => "inspector".to_owned(),
             Self::InstallUpdate => "install-update".to_owned(),
@@ -174,9 +162,15 @@ fn action(text: &str, action: TrayAction, accelerator: Option<&'static str>) -> 
 /// The whole menu for `state`.
 #[must_use]
 pub fn menu(state: &TrayState) -> Vec<MenuEntry> {
-    let mut entries = vec![
-        MenuEntry::Status(status_line(&state.call)),
-        MenuEntry::Separator,
+    let mut entries = vec![MenuEntry::Status(call_rows::status_line(&state.call))];
+    entries.extend(call_rows::call_entries(state));
+    entries.push(MenuEntry::Separator);
+    let upload_entries = upload_rows::upload_entries(&state.uploads);
+    if !upload_entries.is_empty() {
+        entries.extend(upload_entries);
+        entries.push(MenuEntry::Separator);
+    }
+    entries.extend([
         action("Open lifefs", TrayAction::OpenMain, Some("Cmd+O")),
         MenuEntry::Submenu {
             text: "Recent notes".to_owned(),
@@ -187,11 +181,19 @@ pub fn menu(state: &TrayState) -> Vec<MenuEntry> {
             text: "Sources".to_owned(),
             entries: source_entries(&state.sources, &state.paused_here),
         },
-        action(state.pause.text(), TrayAction::TogglePauseAll, None),
+        action(
+            state.pause.text(),
+            TrayAction::SwitchAll(if state.pause.is_resume() {
+                SwitchTo::Resume
+            } else {
+                SwitchTo::Pause
+            }),
+            None,
+        ),
         MenuEntry::Separator,
         action("Settings…", TrayAction::OpenSettings, Some("Cmd+,")),
         action("Inspector", TrayAction::OpenInspector, Some("Alt+Cmd+I")),
-    ];
+    ]);
     match &state.update {
         UpdateOffer::NoneReady => {}
         UpdateOffer::Ready { version } => entries.push(MenuEntry::Action {
@@ -205,35 +207,10 @@ pub fn menu(state: &TrayState) -> Vec<MenuEntry> {
     entries
 }
 
-/// The disabled first row: the live call with its start time in IST, or why there is none.
-fn status_line(call: &Feed<CallNow>) -> String {
-    match call {
-        Feed::Loading => "Checking for a call…".to_owned(),
-        Feed::Unreachable => "Server not reachable".to_owned(),
-        Feed::Read(CallNow::Idle) => "No call right now".to_owned(),
-        Feed::Read(CallNow::Live(live)) => {
-            let phase = match live.phase {
-                CallPhase::Detected => "Call detected",
-                CallPhase::Recording => "● Recording",
-                CallPhase::Paused => "Paused",
-            };
-            let title = live.title.as_deref().unwrap_or("Untitled call");
-            let since = live
-                .started_at
-                .to_zoned(telemetry::timeline::ist())
-                .strftime("%H:%M");
-            format!(
-                "{phase}: {} · since {since}",
-                shorten(title, STATUS_TITLE_CHARS)
-            )
-        }
-    }
-}
-
 fn note_entries(notes: &Feed<Vec<NoteRow>>) -> Vec<MenuEntry> {
     let mut entries = match notes {
         Feed::Loading => vec![MenuEntry::Status("Loading…".to_owned())],
-        Feed::Unreachable => vec![MenuEntry::Status("Server not reachable".to_owned())],
+        Feed::Failed(failure) => vec![MenuEntry::Status(failure.text().to_owned())],
         Feed::Read(rows) if rows.is_empty() => vec![MenuEntry::Status("No notes yet".to_owned())],
         Feed::Read(rows) => rows
             .iter()
@@ -264,6 +241,7 @@ const fn progress_text(progress: NoteProgress) -> &'static str {
         NoteProgress::TooShort => "Too short for a note",
         NoteProgress::SummaryFailed => "Summary failed",
         NoteProgress::NoteFailed => "Note failed",
+        NoteProgress::Cancelled => "Cancelled",
     }
 }
 
@@ -308,7 +286,7 @@ fn source_entries(
                 .collect();
         }
         Feed::Loading => "Loading…",
-        Feed::Unreachable => "Server not reachable",
+        Feed::Failed(failure) => failure.text(),
     };
     // Without the server, the sources this Mac can pause still show and still switch.
     std::iter::once(MenuEntry::Status(notice.to_owned()))

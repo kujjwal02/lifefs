@@ -6,12 +6,8 @@
   "permissions": [
     "core:event:default",
     "allow-server-connection",
-    "allow-reconnect-server",
     "allow-desktop-preferences",
     "allow-open-settings",
-    "allow-open-main",
-    "allow-take-pending-main-view",
-    "allow-request-tab-stop",
-    "allow-request-huddle-stop"
+    "allow-take-pending-main-view"
   ]
 }

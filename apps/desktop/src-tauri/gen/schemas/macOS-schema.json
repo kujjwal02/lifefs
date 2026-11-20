@@ -495,82 +495,10 @@
           "markdownDescription": "Enables the desktop_preferences command without any pre-configured scope."
         },
         {
-          "description": "Enables the hide_tray command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-hide-tray",
-          "markdownDescription": "Enables the hide_tray command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the open_inspector command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-open-inspector",
-          "markdownDescription": "Enables the open_inspector command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the open_main command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-open-main",
-          "markdownDescription": "Enables the open_main command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the open_note command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-open-note",
-          "markdownDescription": "Enables the open_note command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the open_notes_folder command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-open-notes-folder",
-          "markdownDescription": "Enables the open_notes_folder command without any pre-configured scope."
-        },
-        {
           "description": "Enables the open_settings command without any pre-configured scope.",
           "type": "string",
           "const": "allow-open-settings",
           "markdownDescription": "Enables the open_settings command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the outbox_status command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-outbox-status",
-          "markdownDescription": "Enables the outbox_status command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the quit command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-quit",
-          "markdownDescription": "Enables the quit command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the reconnect_server command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-reconnect-server",
-          "markdownDescription": "Enables the reconnect_server command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the refresh_source_switches command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-refresh-source-switches",
-          "markdownDescription": "Enables the refresh_source_switches command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the request_huddle_stop command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-request-huddle-stop",
-          "markdownDescription": "Enables the request_huddle_stop command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the request_tab_stop command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-request-tab-stop",
-          "markdownDescription": "Enables the request_tab_stop command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the requeue_rejected_uploads command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-requeue-rejected-uploads",
-          "markdownDescription": "Enables the requeue_rejected_uploads command without any pre-configured scope."
         },
         {
           "description": "Enables the server_connection command without any pre-configured scope.",
@@ -621,82 +549,10 @@
           "markdownDescription": "Denies the desktop_preferences command without any pre-configured scope."
         },
         {
-          "description": "Denies the hide_tray command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-hide-tray",
-          "markdownDescription": "Denies the hide_tray command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the open_inspector command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-open-inspector",
-          "markdownDescription": "Denies the open_inspector command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the open_main command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-open-main",
-          "markdownDescription": "Denies the open_main command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the open_note command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-open-note",
-          "markdownDescription": "Denies the open_note command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the open_notes_folder command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-open-notes-folder",
-          "markdownDescription": "Denies the open_notes_folder command without any pre-configured scope."
-        },
-        {
           "description": "Denies the open_settings command without any pre-configured scope.",
           "type": "string",
           "const": "deny-open-settings",
           "markdownDescription": "Denies the open_settings command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the outbox_status command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-outbox-status",
-          "markdownDescription": "Denies the outbox_status command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the quit command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-quit",
-          "markdownDescription": "Denies the quit command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the reconnect_server command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-reconnect-server",
-          "markdownDescription": "Denies the reconnect_server command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the refresh_source_switches command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-refresh-source-switches",
-          "markdownDescription": "Denies the refresh_source_switches command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the request_huddle_stop command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-request-huddle-stop",
-          "markdownDescription": "Denies the request_huddle_stop command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the request_tab_stop command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-request-tab-stop",
-          "markdownDescription": "Denies the request_tab_stop command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the requeue_rejected_uploads command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-requeue-rejected-uploads",
-          "markdownDescription": "Denies the requeue_rejected_uploads command without any pre-configured scope."
         },
         {
           "description": "Denies the server_connection command without any pre-configured scope.",

@@ -11,8 +11,7 @@ import { isTauri } from "@tauri-apps/api/core";
 import { createContext, useContext } from "react";
 import { commands } from "../gen/bindings";
 import { failureMessage, type ServerApi } from "./api";
-import type { LiveCall, SourceKind } from "./schema";
-import { relayStop } from "./stop-relay";
+import type { SourceKind } from "./schema";
 
 export const ServerApiContext = createContext<ServerApi | null>(null);
 
@@ -73,18 +72,6 @@ export function useAgentHealth() {
 
 function refresh(client: QueryClient, key: readonly string[]): Promise<void> {
   return client.invalidateQueries({ queryKey: key });
-}
-
-export function useStopCall() {
-  const api = useServerApi();
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: async (call: LiveCall) => {
-      await api.stopCall({ callId: call.id });
-      await relayStop(call);
-    },
-    onSettled: () => refresh(client, keys.liveCalls),
-  });
 }
 
 export function useSetSourcePaused() {

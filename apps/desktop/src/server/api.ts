@@ -14,7 +14,6 @@ import type { AgentHealth, LiveCall, NotesSettings, SourceHealth, SourceKind } f
 /** Each operation's input and reply. The mock engine and the HTTP client both implement it. */
 export interface ServerOperations {
   readonly liveCalls: { readonly params: null; readonly output: LiveCall[] };
-  readonly stopCall: { readonly params: { readonly callId: string }; readonly output: null };
   readonly sourcesHealth: { readonly params: null; readonly output: SourceHealth[] };
   readonly setSourcePaused: {
     readonly params: { readonly source: SourceKind; readonly isPaused: boolean };

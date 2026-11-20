@@ -20,7 +20,7 @@ pub enum ReaderView {
     Recording {
         huddle_id: HuddleId,
     },
-    /// The user stopped this huddle in the tray. Lines are read but not sent until it ends.
+    /// The user stopped this huddle from the menu. Lines are read but not sent until it ends.
     Stopped {
         huddle_id: HuddleId,
     },

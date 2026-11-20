@@ -49,7 +49,7 @@ fn append_all(
     for entry in entries {
         match entry {
             MenuEntry::Status(text) => {
-                parent.append(&MenuItem::new(app, text, false, None::<&str>)?)?;
+                parent.append(&MenuItem::new(app, literal(text), false, None::<&str>)?)?;
             }
             MenuEntry::Separator => parent.append(&PredefinedMenuItem::separator(app)?)?,
             MenuEntry::Action {
@@ -58,7 +58,13 @@ fn append_all(
                 accelerator,
             } => {
                 let id = action.menu_id();
-                parent.append(&MenuItem::with_id(app, &id, text, true, *accelerator)?)?;
+                parent.append(&MenuItem::with_id(
+                    app,
+                    &id,
+                    literal(text),
+                    true,
+                    *accelerator,
+                )?)?;
                 actions.insert(id, action.clone());
             }
             MenuEntry::Check {
@@ -70,7 +76,7 @@ fn append_all(
                 parent.append(&CheckMenuItem::with_id(
                     app,
                     &id,
-                    text,
+                    literal(text),
                     true,
                     *is_checked,
                     None::<&str>,
@@ -78,11 +84,17 @@ fn append_all(
                 actions.insert(id, action.clone());
             }
             MenuEntry::Submenu { text, entries } => {
-                let submenu = Submenu::new(app, text, true)?;
+                let submenu = Submenu::new(app, literal(text), true)?;
                 append_all(app, &Parent::Submenu(&submenu), entries, actions)?;
                 parent.append(&submenu)?;
             }
         }
     }
     Ok(())
+}
+
+/// The menu library reads `&` as a mnemonic marker and drops it, so a title like "R&D sync" keeps
+/// its `&` only when doubled.
+fn literal(text: &str) -> String {
+    text.replace('&', "&&")
 }

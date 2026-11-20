@@ -6,14 +6,11 @@
   "permissions": [
     "core:event:default",
     "allow-server-connection",
-    "allow-reconnect-server",
     "allow-desktop-preferences",
     "allow-set-appearance",
     "allow-set-notify-note-ready",
     "allow-set-open-at-login",
     "allow-open-settings",
-    "allow-choose-notes-folder",
-    "allow-outbox-status",
-    "allow-requeue-rejected-uploads"
+    "allow-choose-notes-folder"
   ]
 }

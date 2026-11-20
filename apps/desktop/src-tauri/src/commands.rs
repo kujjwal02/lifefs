@@ -4,18 +4,15 @@
 // Tauri hands commands their `State` and `AppHandle` by value.
 #![allow(clippy::needless_pass_by_value)]
 
-pub mod outbox;
-
 use lifefs_settings::Appearance;
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Manager as _, State};
+use tauri::{AppHandle, State};
 use tauri_plugin_autostart::ManagerExt as _;
 use tauri_plugin_dialog::DialogExt as _;
 
 use crate::device_token::{DeviceToken, TokenFile};
 use crate::state::{DesktopState, apply_appearance};
 use crate::windows::{self, MainTarget, SettingsPane};
-use outbox::SharedOutbox;
 
 /// A failed command, with a message for the user.
 #[derive(Debug, Serialize, specta::Type)]
@@ -66,22 +63,6 @@ fn connection_of(server: &crate::server::ServerClient) -> ServerConnection {
             path: path.display().to_string(),
         },
     }
-}
-
-/// Reads the token file again after the user added the token, and wakes a paused drainer.
-#[tauri::command]
-#[specta::specta]
-pub fn reconnect_server(
-    app: AppHandle,
-    state: State<'_, DesktopState>,
-) -> Result<ServerConnection, CommandError> {
-    let server = state
-        .reconnect()
-        .map_err(|error| CommandError::new(error.to_string()))?;
-    if let Some(shared) = app.try_state::<SharedOutbox>() {
-        shared.drain.wake();
-    }
-    Ok(connection_of(&server))
 }
 
 /// The per-Mac settings and the login item's state.
@@ -152,24 +133,12 @@ pub fn open_settings(app: AppHandle, pane: SettingsPane) {
     windows::open_settings(&app, pane);
 }
 
-#[tauri::command]
-#[specta::specta]
-pub fn open_main(app: AppHandle, target: MainTarget) {
-    windows::open_main(&app, target);
-}
-
 /// The view the main window was asked to show while it had no listener. The page calls this when
 /// it mounts and on each `ShowMainView`.
 #[tauri::command]
 #[specta::specta]
 pub fn take_pending_main_view(pending: State<'_, windows::PendingMainView>) -> Option<MainTarget> {
     pending.take()
-}
-
-#[tauri::command]
-#[specta::specta]
-pub fn open_inspector(app: AppHandle) {
-    windows::open_inspector(&app, None);
 }
 
 /// Asks for a new notes folder. `None` when the user cancels.
