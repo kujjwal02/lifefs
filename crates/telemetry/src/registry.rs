@@ -111,6 +111,7 @@ static FIELDS: &[FieldSpec] = &[
     field("lifecycle.from", FieldClass::Code, "State before a transition"),
     field("lifecycle.name", FieldClass::Code, "Lifecycle enum name, such as call or job"),
     field("lifecycle.to", FieldClass::Code, "State after a transition"),
+    field("log.held_count", FieldClass::Count, "Lines of one error kind a rate limit held back since its last line"),
     field("log.line_bytes", FieldClass::Bytes, "Size of a line dropped for the line cap"),
     field("meet.caption.channel.age_ms", FieldClass::DurationMs, "Age of a caption channel when it was first read"),
     field("meet.caption.channel.id", FieldClass::Id, "Data channel id Meet gave a caption channel"),

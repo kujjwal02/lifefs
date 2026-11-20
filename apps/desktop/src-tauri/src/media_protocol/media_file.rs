@@ -1,11 +1,13 @@
 //! Which file a media request names: a path inside one call folder, of a media kind the player
 //! reads.
 
-use std::path::{Component, Path, PathBuf};
+use std::ffi::OsStr;
+use std::path::{Component, Path};
 
 use lifefs_core::{MediaLink, MediaTarget};
 
 use super::MediaRequestError;
+use crate::call_folder_file::{CallFolderFile, OpenRefusal};
 
 /// The media kinds the player may read. A file of any other kind in a call folder (notes,
 /// transcripts, manifests) is not served.
@@ -62,7 +64,7 @@ impl MediaKind {
         }
     }
 
-    pub(super) fn of(path: &Path) -> Result<Self, MediaRequestError> {
+    fn of(path: &Path) -> Result<Self, MediaRequestError> {
         let extension = path
             .extension()
             .and_then(|extension| extension.to_str())
@@ -74,55 +76,62 @@ impl MediaKind {
     }
 }
 
-/// The file a request names, as a canonical path inside its call folder under `calls_dir`.
-///
-/// # Errors
-///
-/// Fails when the path is not `<call folder>/<plain components>`, names a file type the player
-/// does not read, leaves its call folder through a symlink, or is not a regular file.
-pub fn resolve(calls_dir: &Path, request_path: &str) -> Result<PathBuf, MediaRequestError> {
-    if request_path.contains(['\\', '\0']) {
-        return Err(MediaRequestError::BadPath);
-    }
-    let (folder_name, relative_path) = request_path
-        .split_once('/')
-        .ok_or(MediaRequestError::BadPath)?;
-    // The link type owns the rule for a call folder name: one plain component, no leading dot.
-    MediaLink::new(folder_name, MediaTarget::Folder).map_err(|_| MediaRequestError::BadPath)?;
-    if relative_path.is_empty() || !relative_path.split('/').all(is_plain_component) {
-        return Err(MediaRequestError::BadPath);
-    }
-    // Checked before any file system call, so a refused type never reveals whether a file exists.
-    MediaKind::of(Path::new(relative_path))?;
+/// The file a request names: `<call folder>/<relative path>`, in plain components, of a kind
+/// the player reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct RequestedFile<'request> {
+    folder_name: &'request str,
+    relative_path: &'request str,
+    kind: MediaKind,
+}
 
-    let canonical_calls_dir = calls_dir
-        .canonicalize()
-        .map_err(|_| MediaRequestError::NotFound)?;
-    let canonical_folder = canonical_calls_dir
-        .join(folder_name)
-        .canonicalize()
-        .map_err(|_| MediaRequestError::NotFound)?;
-    let canonical_file = canonical_folder
-        .join(relative_path)
-        .canonicalize()
-        .map_err(|_| MediaRequestError::NotFound)?;
-    // `canonicalize` follows symlinks, so a link that points out of the folder fails here.
-    if !canonical_folder.starts_with(&canonical_calls_dir)
-        || canonical_folder == canonical_calls_dir
-        || !canonical_file.starts_with(&canonical_folder)
-    {
-        return Err(MediaRequestError::OutsideCallMedia);
+impl<'request> RequestedFile<'request> {
+    /// # Errors
+    ///
+    /// `BadPath` when the path is not `<call folder>/<plain components>`, `TypeNotAllowed` when
+    /// it names a file type the player does not read.
+    pub(super) fn parse(request_path: &'request str) -> Result<Self, MediaRequestError> {
+        if request_path.contains(['\\', '\0']) {
+            return Err(MediaRequestError::BadPath);
+        }
+        let (folder_name, relative_path) = request_path
+            .split_once('/')
+            .ok_or(MediaRequestError::BadPath)?;
+        // The link type owns the rule for a call folder name: one plain component, no leading dot.
+        MediaLink::new(folder_name, MediaTarget::Folder).map_err(|_| MediaRequestError::BadPath)?;
+        if relative_path.is_empty() || !relative_path.split('/').all(is_plain_component) {
+            return Err(MediaRequestError::BadPath);
+        }
+        // Checked before any file system call, so a refused type never reveals whether a file
+        // exists.
+        let kind = MediaKind::of(Path::new(relative_path))?;
+        Ok(Self {
+            folder_name,
+            relative_path,
+            kind,
+        })
     }
-    // A symlink named `x.mp4` may point at a file of another type in the same folder.
-    MediaKind::of(&canonical_file)?;
-    let is_regular_file = canonical_file
-        .metadata()
-        .map_err(|_| MediaRequestError::NotFound)?
-        .is_file();
-    if is_regular_file {
-        Ok(canonical_file)
-    } else {
-        Err(MediaRequestError::NotFound)
+
+    pub(super) fn kind(&self) -> MediaKind {
+        self.kind
+    }
+
+    /// Opens the file under `calls_dir`. No symlink below `calls_dir` is followed, so the name
+    /// checked here is the file read, and its kind is the kind of its own name.
+    ///
+    /// # Errors
+    ///
+    /// `NotFound` when no regular file is at the path, `SymlinkInPath` when a component is a
+    /// symlink.
+    pub(super) fn open(&self, calls_dir: &Path) -> Result<CallFolderFile, MediaRequestError> {
+        let components: Vec<&OsStr> = std::iter::once(self.folder_name)
+            .chain(self.relative_path.split('/'))
+            .map(OsStr::new)
+            .collect();
+        CallFolderFile::open(calls_dir, &components).map_err(|refusal| match refusal {
+            OpenRefusal::Missing | OpenRefusal::NotAFile => MediaRequestError::NotFound,
+            OpenRefusal::SymlinkInPath => MediaRequestError::SymlinkInPath,
+        })
     }
 }
 

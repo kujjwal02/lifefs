@@ -46,7 +46,7 @@ impl CaptureDriver {
             let call_key = folder
                 .file_name()
                 .and_then(|name| name.to_str())
-                .and_then(call_key_of_folder);
+                .and_then(lifefs_capture_supervisor::call_key_of_folder);
             if let Some(call_key) = call_key {
                 self.enqueue_if_audio(call_key, folder);
             }
@@ -90,25 +90,6 @@ impl CaptureDriver {
             !is_queued
         });
     }
-}
-
-/// The call key of a call folder. `Supervisor::start` names the folder `{call_key}-{started_at}`
-/// with the start as `%Y%m%dT%H%M%SZ`. A call key may hold `-`, so the split is at the last one.
-fn call_key_of_folder(folder_name: &str) -> Option<CallKey> {
-    let (call_key, started_at) = folder_name.rsplit_once('-')?;
-    let is_start_time = started_at.len() == 16
-        && started_at
-            .bytes()
-            .enumerate()
-            .all(|(index, byte)| match index {
-                8 => byte == b'T',
-                15 => byte == b'Z',
-                _ => byte.is_ascii_digit(),
-            });
-    if !is_start_time {
-        return None;
-    }
-    CallKey::parse(call_key).ok()
 }
 
 fn log_refused_folder(error: &dyn std::fmt::Display) {

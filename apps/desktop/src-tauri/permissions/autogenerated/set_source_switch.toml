@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-source-switch"
+description = "Enables the set_source_switch command without any pre-configured scope."
+commands.allow = ["set_source_switch"]
+
+[[permission]]
+identifier = "deny-set-source-switch"
+description = "Denies the set_source_switch command without any pre-configured scope."
+commands.deny = ["set_source_switch"]

@@ -4,6 +4,7 @@
 
 pub mod app_dirs;
 mod bundle;
+mod call_folder_file;
 mod capture;
 mod commands;
 mod device_token;
@@ -33,6 +34,7 @@ mod state;
 mod tray;
 mod updater;
 mod upload_policy;
+mod warn_limit;
 mod windows;
 
 use std::path::{Path, PathBuf};
@@ -149,7 +151,11 @@ pub fn run() -> anyhow::Result<()> {
         .unwrap_or_else(|_| set_aside_unreadable(&dirs.desktop_settings()));
     let server = server::ServerClient::from_environment()?;
     let bindings = bindings();
-    let app = media_protocol::register(tauri::Builder::default())
+    let builder = media_protocol::register(tauri::Builder::default());
+    // Managed before the app runs: macOS may hand over the launching link before setup.
+    #[cfg(target_os = "macos")]
+    let builder = builder.manage(media_links::OpenedLinks::default());
+    let app = builder
         // First, so a second launch hands over and exits before anything else starts.
         .plugin(tauri_plugin_single_instance::init(
             |app, arguments, _cwd| {
@@ -210,6 +216,8 @@ fn on_run_event(app: &tauri::AppHandle, event: RunEvent) {
         }
         #[cfg(target_os = "macos")]
         RunEvent::Opened { urls } => media_links::open_all(app, &urls),
+        #[cfg(target_os = "macos")]
+        RunEvent::Ready => media_links::on_ready(app),
         RunEvent::Exit => {
             // A helper or a job host must not outlive the app. The quit stopped the captures
             // already, unless the exit came another way.

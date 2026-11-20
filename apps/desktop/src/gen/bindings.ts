@@ -171,7 +171,7 @@ export type FocusNote = {
 export type HuddleKey = { state: "usable" } | { state: "unreadable"; path: string };
 
 /**  What the main window shows. A media link names a call folder; the page finds its meeting. */
-export type MainTarget = { view: "today" } | { view: "meetings" } | { view: "people" } | { view: "meeting"; meeting_id: MeetingId; at_ms: number } | { view: "call"; folder_name: CallFolderName; at_ms: number };
+export type MainTarget = { view: "today" } | { view: "meetings" } | { view: "people" } | { view: "meeting"; meeting_id: MeetingId; at_ms: number } | { view: "call"; folder_name: CallFolderName; media: PlayedMedia; at_ms: number };
 
 /**  A meeting's id: a UUID in its hyphenated text form. */
 export type MeetingId = string;
@@ -213,6 +213,15 @@ export type PermissionRow = {
 	permission: PermissionKind,
 	answer: PermissionAnswer,
 };
+
+/**  The call file the player opens: what the media link named. */
+export type PlayedMedia = 
+/**  `call.mp4`. */
+{ file: "video" } | 
+/**  One stem file of one segment. */
+{ file: "stem"; segment: number; side: StemSide } | 
+/**  The call as a whole: the player picks its file. */
+{ file: "folder" };
 
 /**  The rows the server refused for one fault. */
 export type RefusedUpload = {
@@ -257,6 +266,9 @@ export type SpeechModel = {
 };
 
 export type SpeechModelInstall = { state: "not_installed" } | { state: "installing"; downloaded_megabytes: number; total_megabytes: number } | { state: "installed" } | { state: "failed"; message: string };
+
+/**  One audio side of a call, as the main window names it. */
+export type StemSide = "local" | "remote";
 
 /**  One session whose oldest row failed on a working server and is being retried. */
 export type StuckUpload = {
