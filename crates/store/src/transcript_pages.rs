@@ -1,5 +1,6 @@
 //! Pages of a meeting's current transcript, for the library and for citation checks. A deleted
-//! meeting has no page.
+//! meeting has no page. Postgres pages the stored segments, so a page never loads the whole
+//! transcript into the server.
 
 use lifefs_core::{MeetingId, Segment};
 use sqlx::Row;
@@ -35,8 +36,14 @@ impl Store {
         offset: u32,
         limit: u32,
     ) -> Result<Option<TranscriptPage>> {
+        // Postgres cuts the page out of the stored JSON, so only the page's segments reach Rust.
         let Some(row) = sqlx::query(
-            "SELECT t.transcript -> 'segments' AS segments
+            "SELECT coalesce(jsonb_array_length(t.transcript -> 'segments'), 0) AS total_lines,
+                    (SELECT coalesce(jsonb_agg(page.segment ORDER BY page.position), '[]')
+                     FROM (SELECT segment, position
+                           FROM jsonb_array_elements(t.transcript -> 'segments')
+                             WITH ORDINALITY AS segments (segment, position)
+                           ORDER BY position OFFSET $2 LIMIT $3) AS page) AS segments
              FROM meetings m
              LEFT JOIN meeting_transcripts t
                ON t.meeting_id = m.id AND t.input_revision = m.input_revision
@@ -44,40 +51,51 @@ impl Store {
                AND NOT EXISTS (SELECT 1 FROM meeting_deletions d WHERE d.meeting_id = m.id)",
         )
         .bind(meeting.as_uuid())
+        .bind(i64::from(offset))
+        .bind(i64::from(limit))
         .fetch_optional(&self.pool)
         .await?
         else {
             return Ok(None);
         };
-        let stored: Option<serde_json::Value> = row.try_get("segments")?;
-        let segments: Vec<Segment> = match stored {
-            Some(segments) => serde_json::from_value(segments)?,
-            None => Vec::new(),
-        };
-        let total_lines = u32::try_from(segments.len()).unwrap_or(u32::MAX);
+        let total_lines: i32 = row.try_get("total_lines")?;
+        let segments: Vec<Segment> = serde_json::from_value(row.try_get("segments")?)?;
         let lines = segments
             .into_iter()
-            .enumerate()
-            .skip(offset as usize)
-            .take(limit as usize)
-            .map(|(index, segment)| transcript_line(index, segment))
+            .zip(offset..)
+            .map(|(segment, seq)| transcript_line(seq, segment))
             .collect();
-        Ok(Some(TranscriptPage { lines, total_lines }))
+        Ok(Some(TranscriptPage {
+            lines,
+            total_lines: u32::try_from(total_lines).unwrap_or(0),
+        }))
     }
 
-    /// Whether transcript line `seq` exists, for a citation check.
+    /// Whether transcript line `seq` exists, for a citation check. Counts the stored segments
+    /// without reading them.
     ///
     /// # Errors
     /// [`crate::Error::Database`].
     pub async fn transcript_line_exists(&self, meeting: MeetingId, seq: u32) -> Result<bool> {
-        let page = self.transcript_page(meeting, seq, 1).await?;
-        Ok(page.is_some_and(|page| !page.lines.is_empty()))
+        let exists: Option<bool> = sqlx::query_scalar(
+            "SELECT coalesce(jsonb_array_length(t.transcript -> 'segments') > $2, false)
+             FROM meetings m
+             JOIN meeting_transcripts t
+               ON t.meeting_id = m.id AND t.input_revision = m.input_revision
+             WHERE m.id = $1
+               AND NOT EXISTS (SELECT 1 FROM meeting_deletions d WHERE d.meeting_id = m.id)",
+        )
+        .bind(meeting.as_uuid())
+        .bind(i64::from(seq))
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(exists == Some(true))
     }
 }
 
-fn transcript_line(index: usize, segment: Segment) -> TranscriptLine {
+fn transcript_line(seq: u32, segment: Segment) -> TranscriptLine {
     TranscriptLine {
-        seq: u32::try_from(index).unwrap_or(u32::MAX),
+        seq,
         speaker: segment.speaker,
         start_ms: seconds_to_ms(segment.start_s),
         end_ms: seconds_to_ms(segment.end_s),
