@@ -83,8 +83,7 @@ impl PipelineSweep {
                 log_failed("store_failed");
                 continue;
             };
-            // The title step logs and counts its own failure, so its result has no reader here.
-            drop(generate_title(&self.store, meeting, record.input_revision, &settings).await);
+            generate_title(&self.store, meeting, record.input_revision, &settings).await;
         }
     }
 

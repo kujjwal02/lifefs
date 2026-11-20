@@ -21,9 +21,7 @@ export function journeyText(journey: Journey): string {
   lines.push("jobs");
   if (journey.jobs.length === 0) lines.push("  no jobs");
   for (const { job, transitions } of journey.jobs) {
-    // The server sends `null` where the schema says the field is absent, so `??` reads both.
-    const failure = job.failure_kind ?? "none";
-    const kind = failure === "none" ? "" : ` (${failure})`;
+    const kind = job.failure_kind === null ? "" : ` (${job.failure_kind})`;
     lines.push(
       `  job ${String(job.id)} ${jobKindWord(job.kind)}: ${jobStateWord(job.state)}${kind}`,
     );

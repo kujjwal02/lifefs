@@ -70,12 +70,12 @@ pub use meeting_pipeline::{
     StoredNoteProjection, StoredTranscript, Submission, TranscriptVerdict, UnreadableProbe,
     WhenDone,
 };
-pub use meeting_titles::{GeneratedTitleOutcome, MeetingTitle, TitleFailure};
+pub use meeting_titles::{GeneratedTitleOutcome, MeetingTitle, TitleFailure, UserTitleOutcome};
 pub use meetings::NewMeeting;
 pub use note_revisions::{
-    KeepsNoteShape, NoteCorrection, NoteCorrectionOutcome, NoteRevision, NoteRevisionOrigin,
-    RenderedNote, RenderedNoteOutcome, StaleCorrection, StaleReason, StoredCorrection,
-    reapply_corrections,
+    CorrectionFault, KeepsNoteShape, MAX_CORRECTION_TEXT_CHARS, NoteCorrection,
+    NoteCorrectionOutcome, NoteRevision, NoteRevisionOrigin, RenderedNote, RenderedNoteOutcome,
+    StaleCorrection, StaleReason, StoredCorrection, reapply_corrections,
 };
 pub use observations::{NewObservation, ObservationWrite};
 pub use projection_files::{NewProjectionFile, ProjectionFile};

@@ -268,7 +268,9 @@ async fn erase_derived(connection: &mut PgConnection, meeting: MeetingId) -> Res
         // A tombstone's note path carries the imported note's title.
         "DELETE FROM projection_tombstones
          WHERE legacy_mc_id = (SELECT legacy_mc_id FROM legacy_mc_meetings WHERE meeting_id = $1)",
-        "UPDATE meetings SET title = NULL WHERE id = $1",
+        "DELETE FROM meeting_title_edits WHERE meeting_id = $1",
+        // With its edits gone, the meeting no longer has an owner title.
+        "UPDATE meetings SET title = NULL, title_source = 'captured' WHERE id = $1",
         // The call book keeps its own copy of the title; a captured meeting's key is its call.
         "UPDATE calls SET title = NULL
          WHERE id::text = (SELECT stream_key FROM meetings WHERE id = $1)",

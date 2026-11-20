@@ -1,7 +1,7 @@
-//! The steps of a chat: append, read back without deleted meetings, and the purge erase.
+//! The steps of a chat: append, and read back without deleted meetings. The meeting purge erases
+//! a meeting's steps in `library::erase`.
 
 use lifefs_core::{ChatId, MeetingId};
-use sqlx::Row as _;
 use uuid::Uuid;
 
 use crate::{Error, Result, Store};
@@ -68,31 +68,30 @@ impl Store {
     pub async fn append_chat_step(&self, chat: ChatId, step: NewChatStep<'_>) -> Result<i64> {
         let mut transaction = self.pool.begin().await?;
         // A chat runs one turn at a time, so one writer appends and the max is stable.
-        let row = sqlx::query(
+        let seq = sqlx::query_scalar!(
             "INSERT INTO chat_steps (chat_id, seq, kind, body)
              SELECT $1, COALESCE(MAX(seq), 0) + 1, $2, $3 FROM chat_steps WHERE chat_id = $1
              RETURNING seq",
+            chat.as_uuid(),
+            step.kind.as_str(),
+            step.body,
         )
-        .bind(chat.as_uuid())
-        .bind(step.kind.as_str())
-        .bind(step.body)
         .fetch_one(&mut *transaction)
         .await?;
-        let seq: i64 = row.try_get("seq")?;
         if !step.named_meetings.is_empty() {
             let meetings: Vec<Uuid> = step
                 .named_meetings
                 .iter()
                 .map(|meeting| meeting.as_uuid())
                 .collect();
-            sqlx::query(
+            sqlx::query!(
                 "INSERT INTO chat_step_meetings (chat_id, seq, meeting_id)
                  SELECT $1, $2, id FROM meetings WHERE id = ANY($3)
                  ON CONFLICT DO NOTHING",
+                chat.as_uuid(),
+                seq,
+                &meetings,
             )
-            .bind(chat.as_uuid())
-            .bind(seq)
-            .bind(&meetings)
             .execute(&mut *transaction)
             .await?;
         }
@@ -105,23 +104,23 @@ impl Store {
     /// # Errors
     /// [`Error::Database`], [`Error::Corrupt`].
     pub async fn chat_steps(&self, chat: ChatId) -> Result<Vec<ChatStep>> {
-        let rows = sqlx::query(
+        let rows = sqlx::query!(
             "SELECT s.seq, s.kind, s.body FROM chat_steps s
              WHERE s.chat_id = $1 AND NOT EXISTS (
                SELECT 1 FROM chat_step_meetings m
                JOIN meeting_deletions d ON d.meeting_id = m.meeting_id
                WHERE m.chat_id = s.chat_id AND m.seq = s.seq)
              ORDER BY s.seq",
+            chat.as_uuid(),
         )
-        .bind(chat.as_uuid())
         .fetch_all(&self.pool)
         .await?;
         rows.into_iter()
             .map(|row| {
                 Ok(ChatStep {
-                    seq: row.try_get("seq")?,
-                    kind: ChatStepKind::from_stored(row.try_get::<&str, _>("kind")?)?,
-                    body: row.try_get("body")?,
+                    seq: row.seq,
+                    kind: ChatStepKind::from_stored(&row.kind)?,
+                    body: row.body,
                 })
             })
             .collect()
@@ -133,16 +132,14 @@ impl Store {
     /// # Errors
     /// [`Error::Database`].
     pub async fn chat_meetings(&self, chat: ChatId) -> Result<Vec<MeetingId>> {
-        let rows = sqlx::query(
+        let meetings = sqlx::query_scalar!(
             "SELECT DISTINCT m.meeting_id FROM chat_step_meetings m
              WHERE m.chat_id = $1 AND NOT EXISTS (
                SELECT 1 FROM meeting_deletions d WHERE d.meeting_id = m.meeting_id)",
+            chat.as_uuid(),
         )
-        .bind(chat.as_uuid())
         .fetch_all(&self.pool)
         .await?;
-        rows.into_iter()
-            .map(|row| Ok(MeetingId::from_uuid(row.try_get("meeting_id")?)))
-            .collect()
+        Ok(meetings.into_iter().map(MeetingId::from_uuid).collect())
     }
 }

@@ -6,6 +6,7 @@
 use std::collections::BTreeSet;
 
 use lifefs_core::TokenScope;
+use lifefs_store::MAX_CORRECTION_TEXT_CHARS;
 use serde_json::{Map, Value, json};
 
 use crate::access::ApiRoute;
@@ -158,7 +159,8 @@ impl MeetingTool {
             }
             Self::GetNote => "Get a meeting's note as Markdown, with its revision.",
             Self::EditNote => {
-                "Replace old_text with new_text in a meeting's note. Send the revision you read."
+                "Replace old_text with new_text in a meeting's note. Send the revision you read. \
+                 old_text must occur once, and the edit must stay inside one section."
             }
             Self::StopRecording => "Stop the recording of a live call.",
         }
@@ -189,8 +191,12 @@ impl MeetingTool {
                 json!({
                     "meeting_id": meeting_id,
                     "expected_revision": { "type": "integer", "minimum": 0 },
-                    "old_text": { "type": "string" },
-                    "new_text": { "type": "string" },
+                    "old_text": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": MAX_CORRECTION_TEXT_CHARS,
+                    },
+                    "new_text": { "type": "string", "maxLength": MAX_CORRECTION_TEXT_CHARS },
                 }),
                 json!(["meeting_id", "expected_revision", "old_text", "new_text"]),
             ),

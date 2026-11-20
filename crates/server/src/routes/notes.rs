@@ -7,10 +7,9 @@ use axum::extract::{Path, State};
 use axum::{Extension, Json};
 use jiff::Timestamp;
 use lifefs_core::{MeetingId, TokenScope};
-use lifefs_projector::changes_only_section_text;
 use lifefs_store::{
-    NoteCorrection, NoteCorrectionOutcome, NoteRevision, NoteRevisionOrigin, StaleCorrection,
-    StaleReason,
+    CorrectionFault, MAX_CORRECTION_TEXT_CHARS, NoteCorrection, NoteCorrectionOutcome,
+    NoteRevision, NoteRevisionOrigin, StaleCorrection, StaleReason,
 };
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -19,8 +18,7 @@ use super::meetings::{MeetingKey, invalid, library_failure, meeting_id, no_such_
 use crate::api_error::{ApiError, ErrorCode};
 use crate::app::AppState;
 use crate::guard::Caller;
-
-const MAX_EDIT_TEXT_CHARS: usize = 20_000;
+use crate::library_port::CurrentNote;
 
 /// Who wrote a revision.
 #[derive(Debug, Clone, Copy, Serialize, ToSchema)]
@@ -122,43 +120,18 @@ pub(crate) async fn note_view(app: &AppState, note: NoteRevision) -> Result<Note
     })
 }
 
-/// The newest revision of the note. A note that exists only as the rendered file is stored as
-/// revision 1 first, so every reader and editor sees the same revision number.
-pub(crate) async fn current_note(
-    app: &AppState,
-    meeting: MeetingId,
-    note_path: Option<&str>,
-) -> Result<Option<NoteRevision>, ApiError> {
-    let stored = app
+/// The newest revision, seeded from the rendered file when the note has no stored revision.
+pub(super) async fn note_of(app: &AppState, meeting: MeetingId) -> Result<NoteRevision, ApiError> {
+    match app
         .library
-        .current_note_revision(meeting)
-        .await
-        .map_err(library_failure)?;
-    if stored.is_some() {
-        return Ok(stored);
-    }
-    let Some(note_path) = note_path else {
-        return Ok(None);
-    };
-    // A missing or unreadable file is a meeting with no note yet.
-    let Ok(rendered) = tokio::fs::read_to_string(note_path).await else {
-        return Ok(None);
-    };
-    app.library
-        .seed_note_revision(meeting, &rendered)
-        .await
-        .map(Some)
-        .map_err(library_failure)
-}
-
-async fn note_of(app: &AppState, meeting: MeetingId) -> Result<Option<NoteRevision>, ApiError> {
-    let detail = app
-        .library
-        .meeting_detail(meeting)
+        .current_note(meeting)
         .await
         .map_err(library_failure)?
-        .ok_or_else(no_such_meeting)?;
-    current_note(app, meeting, detail.note_path.as_deref()).await
+    {
+        CurrentNote::Revision(note) => Ok(note),
+        CurrentNote::NoMeeting => Err(no_such_meeting()),
+        CurrentNote::NoNote => Err(no_note()),
+    }
 }
 
 fn no_note() -> ApiError {
@@ -185,24 +158,8 @@ pub async fn get_note(
     path: Result<Path<MeetingKey>, PathRejection>,
 ) -> Result<Json<NoteView>, ApiError> {
     let meeting = meeting_id(path)?;
-    let note = note_of(&app, meeting).await?.ok_or_else(no_note)?;
+    let note = note_of(&app, meeting).await?;
     note_view(&app, note).await.map(Json)
-}
-
-fn checked_edit(edit: &NoteEditRequest) -> Result<(), ApiError> {
-    if edit.old_text.is_empty() {
-        return Err(invalid("old_text must not be empty."));
-    }
-    if edit.old_text == edit.new_text {
-        return Err(invalid("new_text must differ from old_text."));
-    }
-    let is_too_long = |text: &str| text.chars().count() > MAX_EDIT_TEXT_CHARS;
-    if is_too_long(&edit.old_text) || is_too_long(&edit.new_text) {
-        return Err(invalid(format!(
-            "old_text and new_text must be at most {MAX_EDIT_TEXT_CHARS} characters."
-        )));
-    }
-    Ok(())
 }
 
 /// Replaces one text in the note and stores the outcome as the next revision.
@@ -219,7 +176,7 @@ fn checked_edit(edit: &NoteEditRequest) -> Result<(), ApiError> {
         (status = 403, description = "The token lacks the scope", body = ApiError),
         (status = 404, description = "No such meeting, or it has no note", body = ApiError),
         (status = 409, description = "The revision moved, old_text does not occur exactly once, or the edit reaches outside a section", body = ApiError),
-        (status = 422, description = "The body is invalid", body = ApiError),
+        (status = 422, description = "The body is invalid, or the edit would leave the note blank", body = ApiError),
         (status = 503, description = "The database cannot be reached", body = ApiError),
     )
 )]
@@ -234,9 +191,8 @@ pub async fn edit_note(
     let Json(edit) = body.map_err(|_rejection| {
         invalid("The body must be JSON with expected_revision, old_text and new_text only.")
     })?;
-    checked_edit(&edit)?;
     // Seeds revision 1 from the rendered file when the note has no stored revision.
-    note_of(&app, meeting).await?.ok_or_else(no_note)?;
+    note_of(&app, meeting).await?;
     let correction = NoteCorrection {
         meeting,
         expected_revision: edit.expected_revision,
@@ -246,7 +202,7 @@ pub async fn edit_note(
     };
     let outcome = app
         .library
-        .correct_note(&correction, &changes_only_section_text)
+        .correct_note(&correction)
         .await
         .map_err(library_failure)?;
     let saved = saved_revision(outcome)?;
@@ -281,5 +237,17 @@ fn saved_revision(outcome: NoteCorrectionOutcome) -> Result<NoteRevision, ApiErr
             "The edit must change text inside one section only, between its %% mc: lines."
                 .to_owned(),
         )),
+        NoteCorrectionOutcome::LeavesNoteBlank => Err(invalid(
+            "The edit would leave the note blank. Keep at least one line.",
+        )),
+        NoteCorrectionOutcome::Refused(CorrectionFault::OldTextEmpty) => {
+            Err(invalid("old_text must not be empty."))
+        }
+        NoteCorrectionOutcome::Refused(CorrectionFault::Unchanged) => {
+            Err(invalid("new_text must differ from old_text."))
+        }
+        NoteCorrectionOutcome::Refused(CorrectionFault::TooLong) => Err(invalid(format!(
+            "old_text and new_text must be at most {MAX_CORRECTION_TEXT_CHARS} characters."
+        ))),
     }
 }

@@ -39,6 +39,10 @@ clock: every event carries its time. A table beside `step` lists every legal mov
 refuses a move missing from it. It also refuses an event from a worker whose lease no longer
 holds the job, so a worker that was presumed dead cannot overwrite newer work.
 
+`OutputStale` moves a `Succeeded` or `Leased` job back to `Queued` on the same input revision,
+with its counters at zero. A leased worker loses its lease, as it does when new input arrives.
+The store sends it to a meeting's render when the title changes after the note was written.
+
 Retry delays are data. A transient error waits 5 minutes, 30 minutes, then 2 hours, and then
 fails. A network fault uses the same start, then retries every 5 minutes for a day; a service that
 repeats the same error doubles its wait up to 24 hours. A held resource is tried 12 times, 5

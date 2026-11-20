@@ -66,9 +66,7 @@ pub async fn export_note(
         .await
         .map_err(library_failure)?
         .ok_or_else(no_such_meeting)?;
-    let note = notes::current_note(&app, meeting, detail.note_path.as_deref())
-        .await?
-        .ok_or_else(|| ApiError::new(ErrorCode::NotFound, "The meeting has no note."))?;
+    let note = notes::note_of(&app, meeting).await?;
     let settings = app
         .settings
         .settings()

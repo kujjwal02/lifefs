@@ -11,6 +11,7 @@ list of tools, each behind a token scope.
 | Part | Where | Crate |
 |---|---|---|
 | Meeting list, one meeting, transcript pages, delete and undo | server | `lifefs-store` (library) |
+| The library port the routes, meeting tools and Ask share | server | `lifefs-server` (library port) |
 | The purge of deleted meetings | server | `lifefs-server` (meeting purge), `lifefs-store` (library) |
 | Meeting titles | server | `lifefs-store` (meeting titles) |
 | Note revisions | server | `lifefs-store` (note revisions) |
@@ -25,12 +26,27 @@ one page of meetings for a query. `meeting_detail` returns one meeting with its 
 `transcript_page` returns one page of transcript lines. Postgres cuts the page out of the stored
 transcript, and a citation check counts the stored segments without reading them.
 
+The library routes, the meeting tools and Ask reach the library through one trait,
+`MeetingLibrary`, with store types in and out. Its Postgres side also stores a note that exists
+only as the rendered file as revision 1, so both transports read the same revision numbers.
+
 A meeting can get a title after capture. When the extract step ran and the meeting has no title,
 the model names it. A failed title call is counted in `meeting_title_retries`, and the pipeline
 sweep tries it again, up to 3 meetings a sweep, after a wait that starts at 30 minutes and
-doubles up to 8 hours, for at most 5 tries. Each failure logs a warning; the last one says no
-tries are left. The rendered note's title is the owner's title, else the calendar
-event's, else the call app's, else the generated one.
+doubles up to 8 hours, for at most 5 tries. The title step logs each failure once; the last
+warning says no tries are left. `PATCH /meetings/{meeting_id}` with `{"title": ...}` appends the
+owner's title, 1 to 256 characters, to `meeting_title_edits` with its time. The edits are the
+only source of an owner title: the meeting's title is the newest edit's, and older edits stay. No
+later step replaces it. No route reads the history yet. Main window and `agent_control` tokens
+may set it. The rendered note's title is the owner's title, else the calendar event's, else the
+call app's, else the generated one.
+
+A title stored after the note was rendered reaches the note at the next render, which the store
+queues. In the title's transaction, the store steps the render job on the current revision from
+`succeeded` or `leased` to `queued` with the job event `output_stale`, so the render runs again on
+the same input. A leased render loses its lease and runs again, so the note ends with the new
+title. A render still to run reads the new title anyway. A held meeting (decision 53) or a failed
+render queues nothing. The same owner title again changes nothing.
 
 ## Delete, undo and purge
 
@@ -55,9 +71,10 @@ steps tried longest ago first, so a step that fails on every sweep holds back no
   `~/knowledge`). An imported note file is deleted only when its hash is one mc recorded; the
   owner's changed file stays. Then the store erases the transcript, its echo judgements and merged
   audio list, extraction, calendar match, note revisions and corrections, export records, imported
-  note records, search rows, the meeting and call titles, the call's speakers, speaker aliases and
-  voices (decision 67), the imported note's tombstone, job error texts, the chat steps that cite the
-  meeting and an mc-imported meeting's extraction and calendar match, in one transaction.
+  note records, search rows, the owner's title edits, the meeting and call titles, the call's
+  speakers, speaker aliases and voices (decision 67), the imported note's tombstone, job error
+  texts, the chat steps that cite the meeting and an mc-imported meeting's extraction and calendar
+  match, in one transaction.
 - Observations follow the redaction pattern of decision 58. Each row keeps its id, times and
   keys. A Meet or huddle line becomes `{"erased":true}`. A call audio line keeps its shape
   without its words and voice vectors, because every call of one Meet code reads every line of
@@ -69,6 +86,14 @@ steps tried longest ago first, so a step that fails on every sweep holds back no
 A note is a list of revisions. The store appends a revision and never changes one. A correction
 names the revision it read, so two editors cannot overwrite each other. An edit by a token with
 `main_window` or `admin` is a `user_edit`; an edit by any other token is an `agent_edit`.
+
+The store's `correct_note` checks every edit rule, so `POST /meetings/{meeting_id}/note/edits`
+and the `edit_note` tool refuse the same edits. `old_text` must not be empty, `new_text` must
+differ from it, and each holds at most 20,000 characters. An edit that would leave the note
+blank, whitespace only, is refused: no later edit could anchor on it. HTTP answers these with
+422. The tool answers them, and an edit outside one section, as invalid arguments, so an agent
+sends other text instead of reading the note again. A moved revision or an `old_text` that does
+not occur once is a conflict.
 
 Decision 76. The store keeps each correction's old and new text in `note_corrections`. Each render
 replays the corrections, oldest first, on the fresh note before the projector writes it, so the file
@@ -107,7 +132,8 @@ revision of each note, one hit per meeting. Notes are searched through an expres
 `note_revisions`, so a note edit writes no index row. A note word weighs `B`, a title word `A`
 and a transcript word `D`.
 `POST /mcp` refuses a request that carries an `Origin` header with 403, since no browser page
-calls it. The tools read meetings through one trait, the meeting port.
+calls it. The tools read meetings through the library port. Decision 94 records the stateless
+transport. `rmcp` logs below ERROR are dropped: it writes two INFO lines per request.
 
 `lifefs mcp` relays stdio JSON-RPC to `POST /mcp`. It reads the token from the file that
 `LIFEFS_TOKEN_FILE` names, which must be owner-only, and refuses a `LIFEFS_TOKEN` value. Plain
@@ -134,7 +160,7 @@ tool call and an answer name every meeting the chat's history holds, since the m
 any of it. A step that names a deleted meeting is not read back.
 
 An answer cites a transcript line as `[meeting:<uuid>:seq:N]`.
-`MeetingPort::stored_transcript_lines` checks the distinct citations, at most 32 per answer, in
+`MeetingLibrary::stored_transcript_lines` checks the distinct citations, at most 32 per answer, in
 one query, and the answer drops a mark that fails.
 
 In the desktop main window, the Ask panel shows one chat for the life of the window. Closing the
@@ -148,14 +174,20 @@ checks each tool's scope.
 
 ## Known limits
 
-- `lifefs mcp` sends `Accept: application/json` only, so `POST /mcp` answers it with 406.
 - Search ranks are not normalized for length: a long note that repeats a word can outrank a
   title match.
 - Ask needs `llm.provider = claude-code`. Another provider fails the turn with `no_runner`.
 - An answer arrives whole, not token by token.
 - A correction reaches the note file at the next render, not at the edit.
+- A title change re-runs the render. When the owner edited the note file so that the markers no
+  longer line up, that render fails as `needs_user`, as any render of the note would.
+- A title set while the meeting is held reaches the note only at the meeting's next render: the
+  retry that releases the hold runs the stopped jobs, not a render that had finished.
+- A title set while a newer input revision is on its way reaches the note only when that revision
+  renders. A revision that stops before the render leaves the older note's title.
+- The tray's recent calls and `lifefs meetings` read the call's captured title, not the owner's or
+  the generated one.
 - A stale correction stays listed until a render applies it; nothing retires it yet.
-- A title that a sweep retry generates reaches the note at the meeting's next render.
 - The purge keeps an mc-imported meeting's raw call log in the mc data folder and its path in
   `legacy_mc_meetings.input_file`.
 - After the purge erases a chat's newest steps, the chat's next step reuses their numbers.

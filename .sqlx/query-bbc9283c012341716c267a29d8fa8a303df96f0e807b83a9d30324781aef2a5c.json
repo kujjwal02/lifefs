@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO meeting_title_edits (meeting_id, title)\n             SELECT $1, $2\n             WHERE (SELECT e.title FROM meeting_title_edits e\n                    WHERE e.meeting_id = $1 ORDER BY e.id DESC LIMIT 1) IS DISTINCT FROM $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "bbc9283c012341716c267a29d8fa8a303df96f0e807b83a9d30324781aef2a5c"
+}

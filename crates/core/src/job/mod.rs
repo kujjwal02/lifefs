@@ -229,6 +229,9 @@ pub enum JobEvent {
     PipelineDeployed {
         version: PipelineVersion,
     },
+    /// A fact the step reads beside its input changed on the same revision, such as the
+    /// meeting's title, so its finished output is out of date.
+    OutputStale,
     /// The user did what a `NeedsUser` failure asked for.
     UserActed,
     ManualRetry,
@@ -247,6 +250,7 @@ impl JobEvent {
             JobEvent::RetryDue { .. } => JobEventKind::RetryDue,
             JobEvent::InputRevised { .. } => JobEventKind::InputRevised,
             JobEvent::PipelineDeployed { .. } => JobEventKind::PipelineDeployed,
+            JobEvent::OutputStale => JobEventKind::OutputStale,
             JobEvent::UserActed => JobEventKind::UserActed,
             JobEvent::ManualRetry => JobEventKind::ManualRetry,
             JobEvent::CancelRequested => JobEventKind::CancelRequested,
@@ -270,6 +274,7 @@ pub enum JobEventKind {
     RetryDue,
     InputRevised,
     PipelineDeployed,
+    OutputStale,
     UserActed,
     ManualRetry,
     CancelRequested,

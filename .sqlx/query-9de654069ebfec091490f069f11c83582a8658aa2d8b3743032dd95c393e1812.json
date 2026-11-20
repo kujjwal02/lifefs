@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO chat_steps (chat_id, seq, kind, body)\n             SELECT $1, COALESCE(MAX(seq), 0) + 1, $2, $3 FROM chat_steps WHERE chat_id = $1\n             RETURNING seq",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "seq",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "chat_steps",
+            "name": "seq"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Jsonb"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "9de654069ebfec091490f069f11c83582a8658aa2d8b3743032dd95c393e1812"
+}

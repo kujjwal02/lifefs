@@ -13,6 +13,7 @@ mod chain;
 mod guard;
 mod notes;
 mod records;
+mod rerender;
 
 use lifefs_core::{
     ClosedSet, InputRevision, JobKind, JobState, MeetingId, ObservationId, SourceKind,
@@ -23,6 +24,7 @@ use crate::{Error, Result, Store};
 
 use chain::{Queue, cancel, is_held, lock_meeting, queue_on, retry, submit};
 pub(crate) use chain::{cancel_active_jobs, submit_input_in};
+pub(crate) use rerender::rerender_note_in;
 
 pub use guard::MeetingHold;
 pub use notes::{NewNoteWrite, NoteState, NoteStatus, NoteWriteOutcome, StoredNoteProjection};

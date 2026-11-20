@@ -59,8 +59,13 @@ model {
       }
       mcp-tools = module 'Meeting tools' {
         technology 'Rust'
-        description 'MeetingTool is the closed list of tools an agent calls: search_meetings, list_meetings, get_meeting, get_transcript and get_note need AgentRead; edit_note needs AgentControl; stop_recording follows the StopCall route, so over MCP only admin opens it (decision 56). MeetingTool::permit returns a PermittedTool, the only value call_tool runs. POST /mcp is rmcp\'s stateless streamable HTTP service; the handler reads the caller the route guard left in the request\'s HTTP parts. The meeting port is the trait the tools read meetings through.'
+        description 'MeetingTool is the closed list of tools an agent calls: search_meetings, list_meetings, get_meeting, get_transcript and get_note need AgentRead; edit_note needs AgentControl; stop_recording follows the StopCall route, so over MCP only admin opens it (decision 56). MeetingTool::permit returns a PermittedTool, the only value call_tool runs. POST /mcp is rmcp\'s stateless streamable HTTP service; the handler reads the caller the route guard left in the request\'s HTTP parts. The tools read meetings through the library port. Store edit rules refused for other text answer as invalid arguments, a moved note as a conflict.'
         summary 'Seven tools, a scope per tool'
+      }
+      library-port = module 'Library port' {
+        technology 'Rust trait'
+        description 'MeetingLibrary: the one trait the library routes, the meeting tools and Ask read and change the meeting library through, with lifefs-store types in and out. Its Postgres side stores a note that exists only as the rendered file as revision 1, so both transports see the same revision numbers. PATCH /meetings/{meeting_id} sets the owner title through it.'
+        summary 'Meetings, notes, titles, citations'
       }
       ask = module 'Ask' {
         technology 'tokio, axum SSE'
@@ -113,7 +118,11 @@ model {
   lifefs.server.reminders -> lifefs.core 'ReminderDelivery step, due list, wording' { #runtime }
   lifefs.server.reminders -> lifefs.store 'reminder deliveries' { #runtime }
   lifefs.server.people -> lifefs.speakers 'assign, merge, people, voiceprints' { #runtime }
-  lifefs.server.mcp-tools -> lifefs.server.store-port 'reads meetings, transcripts and notes' { #runtime }
+  lifefs.server.mcp-tools -> lifefs.server.library-port 'reads meetings, transcripts and notes, edits notes' { #runtime }
+  lifefs.server.mcp-tools -> lifefs.server.store-port 'title and transcript search' { #runtime }
+  lifefs.server.routes -> lifefs.server.library-port 'meeting list, detail, transcript, delete, title, note, export' { #runtime }
+  lifefs.server.ask -> lifefs.server.library-port 'checks citations in one query' { #runtime }
+  lifefs.server.library-port -> lifefs.store 'library, note revisions, titles, note search' { #runtime }
   lifefs.server.routes -> lifefs.server.ask 'chat routes' { #runtime }
   lifefs.server.ask -> lifefs.server.mcp-tools 'read tools inside a turn' { #runtime }
   lifefs.server.ask -> lifefs.agents 'one model call per move, claude-code runner' { #runtime }

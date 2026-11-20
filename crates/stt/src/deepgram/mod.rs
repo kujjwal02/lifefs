@@ -5,6 +5,7 @@
 
 use std::time::Duration;
 
+use lifefs_core::UPSTREAM_HEADER;
 use serde::Deserialize;
 use url::Url;
 
@@ -36,10 +37,6 @@ pub const DEEPGRAM_DEFAULT_MODEL: &str = "nova-3";
 /// covers Hindi-English code-switching.
 pub const DEEPGRAM_DEFAULT_LANGUAGE: &str = "multi";
 
-/// The header the server's proxy route sets on every reply that came from Deepgram
-/// (`UPSTREAM_HEADER` in `lifefs-server`'s `stt_proxy`). Without it, the status is the server's
-/// own: both can answer 401, 403 and 409, and each means another fix.
-const UPSTREAM_HEADER: &str = "lifefs-upstream";
 /// The longest budget wait taken from a reply: the byte budget refills in a day.
 const MAX_RETRY_AFTER_S: u64 = 24 * 60 * 60;
 

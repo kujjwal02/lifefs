@@ -584,7 +584,11 @@ export interface paths {
         delete: operations["delete_meeting"];
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Sets the owner's title. The library and search show it at once, and the note from a render
+         *     the server queues.
+         */
+        patch: operations["rename_meeting"];
         trace?: never;
     };
     "/meetings/{meeting_id}/export": {
@@ -1508,7 +1512,7 @@ export interface components {
             /** Format: date-time */
             at: string;
             /** @enum {string} */
-            cause: "lease_taken" | "lease_renewed" | "lease_expired" | "step_succeeded" | "step_failed" | "retry_due" | "input_revised" | "pipeline_deployed" | "user_acted" | "manual_retry" | "cancel_requested";
+            cause: "lease_taken" | "lease_renewed" | "lease_expired" | "step_succeeded" | "step_failed" | "retry_due" | "input_revised" | "pipeline_deployed" | "output_stale" | "user_acted" | "manual_retry" | "cancel_requested";
             /** @enum {string} */
             from: "queued" | "leased" | "waiting_retry" | "succeeded" | "failed" | "cancelled";
             /** @enum {string} */
@@ -1524,9 +1528,12 @@ export interface components {
              * Format: date-time
              * @description When a waiting job runs again, UTC.
              */
-            due_at?: string | null;
-            /** @enum {string} */
-            failure_kind?: "transient" | "needs_user" | "needs_code_fix";
+            due_at: string | null;
+            /**
+             * @description Set while the state is `failed`.
+             * @enum {string|null}
+             */
+            failure_kind: "transient" | "needs_user" | "needs_code_fix" | null;
             /** Format: int64 */
             id: number;
             /** Format: int64 */
@@ -1633,6 +1640,10 @@ export interface components {
              * @description Meetings that match, over every page.
              */
             total_count: number;
+        };
+        MeetingRename: {
+            /** @description The owner's title, 1 to 256 characters after trimming. No later step replaces it. */
+            title: string;
         };
         MeetingSummaryView: {
             attendees: string[];
@@ -4247,6 +4258,76 @@ export interface operations {
             };
         };
     };
+    rename_meeting: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The meeting's id. */
+                meeting_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MeetingRename"];
+            };
+        };
+        responses: {
+            /** @description The title is stored */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token lacks the scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No such meeting */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The body is invalid */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The database cannot be reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     export_note: {
         parameters: {
             query?: never;
@@ -4426,7 +4507,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description The body is invalid */
+            /** @description The body is invalid, or the edit would leave the note blank */
             422: {
                 headers: {
                     [name: string]: unknown;

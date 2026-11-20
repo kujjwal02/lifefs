@@ -149,12 +149,11 @@ fn app_state(
             )?,
         }),
         settings: settings.clone(),
-        library: meetings.clone(),
+        library: store.clone(),
         pipeline_version: pipeline_version.clone(),
         started_at: Timestamp::now(),
         agent_health: Arc::default(),
         logs: config.logs.clone(),
-        meetings: store.clone(),
         ask: Arc::new(crate::ask::AskService::new(
             Arc::new(meetings.clone()),
             settings.clone(),

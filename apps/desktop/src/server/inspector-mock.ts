@@ -103,19 +103,19 @@ function job(
   state: JobView["state"],
   attempts: number,
   updatedMinutesAgo: number,
-  failureKind: JobView["failure_kind"] | "none" = "none",
+  failureKind: JobView["failure_kind"] = null,
 ): JobView {
-  const view: JobView = {
+  return {
     id,
     meeting_id: meetingId,
     kind,
     state,
     attempts,
     input_revision: 1,
+    failure_kind: failureKind,
     due_at: null,
     updated_at: minutesAgo(updatedMinutesAgo),
   };
-  return failureKind === "none" ? view : { ...view, failure_kind: failureKind };
 }
 
 function jobList(): JobView[] {

@@ -11,6 +11,7 @@ pub mod health;
 pub mod jobs;
 pub mod journey;
 pub mod meeting_views;
+pub mod meeting_writes;
 pub mod meetings;
 pub mod notes;
 pub mod observations;

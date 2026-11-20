@@ -1,0 +1,44 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH q AS (SELECT to_tsquery('simple', $1) AS q),\n             best AS (\n               SELECT n.meeting_id, n.markdown,\n                      ts_rank_cd(setweight(to_tsvector('simple', n.markdown), 'B'), q.q) AS rank\n               FROM note_revisions n, q\n               WHERE to_tsvector('simple', n.markdown) @@ q.q\n                 AND n.revision = (\n                   SELECT max(newest.revision) FROM note_revisions newest\n                   WHERE newest.meeting_id = n.meeting_id)\n                 AND NOT EXISTS (\n                   SELECT 1 FROM meeting_deletions gone WHERE gone.meeting_id = n.meeting_id)\n               ORDER BY rank DESC, n.meeting_id\n               LIMIT $2)\n             SELECT best.meeting_id AS \"meeting_id!\", best.rank AS \"rank!\",\n                    ts_headline('simple', best.markdown, q.q, $3) AS \"marked!\"\n             FROM best CROSS JOIN q\n             ORDER BY best.rank DESC, best.meeting_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "meeting_id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "note_revisions",
+            "name": "meeting_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "rank!",
+        "type_info": "Float4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "marked!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "44b5d656c232d34b3c496851eb5070186e0372fe948f76340ae5ce36d88eaedb"
+}

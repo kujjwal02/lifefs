@@ -20,6 +20,7 @@ mod media_manifest;
 mod pause;
 pub mod reminder;
 pub mod speaker;
+mod stt_proxy;
 mod transcript;
 
 pub use call::{
@@ -60,6 +61,7 @@ pub use pause::{
     CallAdmission, PauseSpan, SourcePause, SourcePauseEvent, SourcePauseTransitionError,
 };
 pub use speaker::{Separation, SpeakerIdentity, SpeakerTurn, VOICE_EMBEDDING_DIMS, VoiceEmbedding};
+pub use stt_proxy::UPSTREAM_HEADER;
 pub use transcript::{
     Attendee, ChatMessage, HuddleHealth, Platform, Segment, SlackHuddle, SpeakerNaming, Transcript,
     TranscriptOrigin,
