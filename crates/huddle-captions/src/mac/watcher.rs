@@ -18,7 +18,7 @@ use crate::outbox::LineOutbox;
 use crate::profile::{self, LayoutProfile};
 use crate::state::ReaderState;
 use crate::tracker::{HealthChange, Moment, WindowTitle};
-use crate::{Capture, ChannelKeys, HuddleStart, HuddleWindow, Notice, WatchPaths, WatchSettings};
+use crate::{ChannelKeys, HuddleStart, HuddleWindow, Notice, WatchPaths, WatchSettings};
 
 // Walking a window costs one IPC call per attribute per node, so windows are walked less often
 // than the cached caption list is read.
@@ -95,7 +95,7 @@ impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
             self.discover(settings);
         }
         if let Some(huddle) = &mut self.huddle {
-            huddle.read_captions(settings.capture);
+            huddle.read_captions(settings);
             huddle.tracker.beat(Moment::now());
         }
         self.send_lines();
@@ -205,13 +205,7 @@ impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
             if profile.is_none() && !tree::is_in_huddle(windows, Some(window), &self.profiles) {
                 return false;
             }
-            if !self.attach_window(
-                slack,
-                window,
-                window_title,
-                profile.clone(),
-                settings.capture,
-            ) {
+            if !self.attach_window(slack, window, window_title, profile.clone(), settings) {
                 return false;
             }
         }
@@ -281,12 +275,12 @@ impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
         window: &Element,
         window_title: WindowTitle,
         profile: Option<Rc<LayoutProfile>>,
-        capture: Capture,
+        settings: &WatchSettings,
     ) -> bool {
         if let Some(huddle) = &mut self.huddle {
             return huddle.reopen_window(window, window_title);
         }
-        self.start_huddle(slack, window, window_title, profile, capture);
+        self.start_huddle(slack, window, window_title, profile, settings);
         true
     }
 
@@ -296,7 +290,7 @@ impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
         window: &Element,
         window_title: WindowTitle,
         profile: Option<Rc<LayoutProfile>>,
-        capture: Capture,
+        settings: &WatchSettings,
     ) {
         let resumed = self.take_resume(&window_title.channel);
         let start = if resumed.is_some() {
@@ -311,7 +305,7 @@ impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
             window,
             window_title,
             profile,
-            capture,
+            settings,
             &self.channel_keys,
         );
         tracing::info!(

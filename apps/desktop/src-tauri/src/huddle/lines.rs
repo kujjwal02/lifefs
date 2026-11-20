@@ -9,16 +9,20 @@ use lifefs_huddle_captions::{
     Enqueued, HuddleId, LineOutbox, OutboxRefused, OutboxUnreadable, PendingUpload, StoredHuddle,
 };
 use lifefs_outbox::Outbox;
+use tokio::sync::watch;
 
+use super::cursor::HuddleCursor;
 use crate::source_switches::SourceSwitches;
 
 /// The reader's own gate holds content back while the huddle is stopped or paused. This adapter
-/// is the second gate (decision 54): it asks whether the huddle was paused when the line was
-/// seen, so a race with the pause switch or a reader bug cannot upload a name, a line read late
-/// is judged by when Slack showed it, and a withheld line leaves no gap.
+/// is the second gate (decision 54): it asks whether the huddle was paused or stopped in the tray
+/// when the line was seen, so a race with a switch or a reader bug cannot upload a name, a line
+/// read late is judged by when Slack showed it, and a withheld line leaves no gap.
 pub struct OutboxLines {
     pub outbox: Arc<Outbox>,
     pub switches: Arc<SourceSwitches>,
+    /// Holds the tray's Stop and when it came.
+    pub cursor: watch::Receiver<HuddleCursor>,
 }
 
 impl LineOutbox for OutboxLines {
@@ -31,9 +35,10 @@ impl LineOutbox for OutboxLines {
             body,
         } = upload;
         if body.is_content()
-            && self
+            && (self
                 .switches
                 .was_paused_at(SourceKind::SlackHuddle, observed_at)
+                || self.cursor.borrow().is_stopped_at(&stream_key, observed_at))
         {
             return Ok(Enqueued::Withheld);
         }
@@ -64,14 +69,9 @@ impl LineOutbox for OutboxLines {
             .map_err(|error| OutboxUnreadable {
                 reason: error.to_string(),
             })?;
-        let seq_prefix = format!("{}:", huddle_id.as_str());
         let mut stored = StoredHuddle::default();
         for row in rows {
-            if let Some(seq) = row
-                .external_id
-                .strip_prefix(&seq_prefix)
-                .and_then(|seq| seq.parse::<u64>().ok())
-            {
+            if let Some(seq) = huddle_id.seq_of(&row.external_id) {
                 stored.highest_seq = stored.highest_seq.max(seq);
             }
             if let Ok(line) = serde_json::from_str::<HuddleLine>(&row.body) {

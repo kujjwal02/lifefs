@@ -15,7 +15,7 @@ use crate::state::{HuddleId, ReaderState};
 use crate::tracker::{
     HealthChange, HuddleTracker, ListMatch, Moment, RowSight, Tile, WindowSight, WindowTitle,
 };
-use crate::{Capture, ChannelKeys, WatchSettings};
+use crate::{ChannelKeys, WatchSettings};
 
 pub(super) struct Huddle {
     pub(super) channel: String,
@@ -52,7 +52,7 @@ impl Huddle {
         window: &Element,
         window_title: WindowTitle,
         profile: Option<Rc<LayoutProfile>>,
-        capture: Capture,
+        settings: &WatchSettings,
         channel_keys: &ChannelKeys,
     ) -> Self {
         let moment = Moment::now();
@@ -74,7 +74,7 @@ impl Huddle {
             slack.version.clone(),
             profile,
             window_title,
-            capture,
+            settings.capture_of(emitter.huddle_id()),
         );
         Self {
             channel,
@@ -124,7 +124,7 @@ impl Huddle {
             .iter()
             .find(|node| node.has_class(&profile.overlay.class))
             .map(|node| node.element.clone());
-        if self.list.is_none() && settings.auto_start_captions {
+        if self.list.is_none() && settings.presses_captions_of(self.tracker.huddle_id()) {
             self.press_captions_tab(&profile, nodes, moment);
         }
         let sight = WindowSight {
@@ -199,7 +199,8 @@ impl Huddle {
 
     /// Reads the cached caption list, or the overlay while the list is missing. While the user
     /// has the huddle stopped or paused, the rows are read so they count as seen, but not logged.
-    pub(super) fn read_captions(&mut self, capture: Capture) {
+    pub(super) fn read_captions(&mut self, settings: &WatchSettings) {
+        let capture = settings.capture_of(self.tracker.huddle_id());
         self.tracker.set_capture(capture, Timestamp::now());
         let Some(profile) = self.tracker.profile() else {
             return;
