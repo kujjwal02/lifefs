@@ -121,7 +121,9 @@ The host answers a refused event `rejected` with a reason. `declined`, `unjudged
 and logged at debug; only `invalid` records the `event_rejected` fault. Raw page frames for the
 debug report (`frame_failed`, `page_snapshot`, `telemetry_frames`) go to the host only for a
 session that captures. While the tab video waits for the user to click the extension, the
-toolbar shows `VID`. The offscreen capture steps through `running`, `stopping` (it sends what the
+toolbar shows `VID` and a notification asks for the click. Chrome grants the tab's stream on a
+click of the icon, its "Record this tab's video" menu entry, or the `record-tab-video` shortcut
+(Command+Shift+U on a Mac, Alt+Shift+V elsewhere, changed in chrome://extensions/shortcuts). The offscreen capture steps through `running`, `stopping` (it sends what the
 encoder still holds) and `torn_down` in `capture-step.ts`. A tab that leaves Meet goes straight to
 `torn_down`, so its last frames, which may show another page, are dropped. The tab keeps the newest 1000 chat ids of a session; a replay of an older one
 is judged by when it arrives.

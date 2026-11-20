@@ -3,7 +3,8 @@
 // native host, which writes them into the call folder. It owns one capture at a time.
 //
 // Chrome hands out a tab's stream id only after an invocation of the extension on that tab (the
-// popup or the context menu entry). Until then the capture sits in `needs_click`.
+// popup, the context menu entry or the shortcut). Until then the capture sits in `needs_click`,
+// and a notification asks for the click.
 //
 // chrome.storage.session key `video_capture` holds the lifecycle (capture-rules.ts `TabCapture`).
 import { MEET_ORIGIN, MEET_TABS } from "../shared/names";
@@ -15,6 +16,7 @@ import {
   type OffscreenToWorker,
   offscreenToWorkerSchema,
 } from "./offscreen-messages";
+import { RECORD_TAB_COMMAND } from "./click-notice";
 import { capturingSignature } from "./wanted-tab";
 
 const MENU_ID = "lifefs-meet-record-tab";
@@ -85,7 +87,7 @@ function takeOffscreenMessage(
   }
 }
 
-function addRecordMenu(onInvoked: (tabId: number) => void): void {
+function addRecordInvocations(onInvoked: (tabId: number) => void): void {
   chrome.runtime.onInstalled.addListener(() => {
     chrome.contextMenus.removeAll(() => {
       chrome.contextMenus.create(
@@ -107,6 +109,9 @@ function addRecordMenu(onInvoked: (tabId: number) => void): void {
   });
   chrome.contextMenus.onClicked.addListener((clicked, tab) => {
     if (clicked.menuItemId === MENU_ID && tab?.id !== undefined) onInvoked(tab.id);
+  });
+  chrome.commands.onCommand.addListener((command, tab) => {
+    if (command === RECORD_TAB_COMMAND && tab?.id !== undefined) onInvoked(tab.id);
   });
 }
 
@@ -150,7 +155,7 @@ export function createTabVideo(host: TabVideoHost): TabVideo {
     takeOffscreenMessage(driver, raw, sender);
     return undefined;
   });
-  addRecordMenu(onInvoked);
+  addRecordInvocations(onInvoked);
   watchTabs(driver);
 
   function onAppWelcomed(): void {

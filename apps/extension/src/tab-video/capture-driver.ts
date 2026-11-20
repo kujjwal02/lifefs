@@ -12,6 +12,7 @@ import {
   type TabCapture,
   tabCaptureSchema,
 } from "./capture-rules";
+import { followClickNotice } from "./click-notice";
 import { closeOffscreen, offscreenStatus, startOffscreen, stopOffscreen } from "./offscreen-link";
 import { wantedTab } from "./wanted-tab";
 
@@ -102,8 +103,10 @@ async function run(
 }
 
 export async function dispatch(driver: CaptureDriver, event: CaptureEvent): Promise<void> {
-  const step = stepCapture(await readCapture(), event);
+  const before = await readCapture();
+  const step = stepCapture(before, event);
   await chrome.storage.session.set({ [VIDEO_CAPTURE_KEY]: step.state });
+  await followClickNotice(before, step.state);
   for (const effect of step.effects) {
     const answer = await run(driver, effect);
     if (answer !== undefined) await dispatch(driver, answer);
