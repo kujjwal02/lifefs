@@ -33,6 +33,7 @@ mod search;
 mod settings;
 mod sources;
 mod token;
+mod transcript_pages;
 pub mod voice_redaction;
 
 use std::time::Duration;
@@ -55,7 +56,7 @@ pub use jobs::{ControlEvent, JobChange, JobFilter, JobLease, JobSummary, JobTran
 pub use journey::{JobJourney, Journey, JourneySubject, MeetingRecord, SourceObservations};
 pub use library::{
     MeetingDeletion, MeetingDetail, MeetingListPage, MeetingListQuery, MeetingMedia,
-    MeetingSummary, MeetingTitleSource, TranscriptLine, TranscriptPage,
+    MeetingSummary, MeetingTitleSource,
 };
 pub use meeting_pipeline::{
     Advance, CalendarMatchRecord, InputObservation, MeetingHold, NewNoteWrite, NewTranscript,
@@ -73,6 +74,7 @@ pub use reminder_deliveries::{OpenCall, OpenCallPause, ReminderClaim, ReminderOu
 pub use search::{SearchHit, SearchQuery, SearchTarget};
 pub use sources::StoredObservation;
 pub use token::{MintError, MintedToken, SecretHash, TOKEN_PREFIX};
+pub use transcript_pages::{TranscriptLine, TranscriptPage};
 
 /// How long a caller waits for a free connection before the call fails.
 const ACQUIRE_TIMEOUT: Duration = Duration::from_secs(5);
