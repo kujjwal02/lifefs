@@ -35,6 +35,7 @@ pub enum ApiRoute {
     ResumeSource,
     SttDeepgram,
     DriveToken,
+    DriveConnection,
     DueReminders,
     ClaimReminder,
     ReminderOutcome,
@@ -56,6 +57,7 @@ pub enum ApiRoute {
     ForgetVoice,
     CallMedia,
     MediaPurgeDue,
+    MediaPurgeKept,
     CreateBackup,
     VerifyBackup,
     ListBackups,
@@ -112,7 +114,8 @@ impl ApiRoute {
             | Self::DueReminders
             | Self::AgentsHealth
             | Self::CallMedia
-            | Self::MediaPurgeDue
+            | Self::MediaPurgeKept
+            | Self::DriveConnection
             | Self::ListMeetings
             | Self::GetMeeting
             | Self::MeetingByCallFolder
@@ -144,7 +147,8 @@ impl ApiRoute {
             | Self::MergeSpeakers
             | Self::CreateBackup
             | Self::VerifyBackup
-            | Self::RestoreMeeting => "POST",
+            | Self::RestoreMeeting
+            | Self::MediaPurgeDue => "POST",
             Self::RenamePerson => "PATCH",
             Self::DeleteMeeting
             | Self::StopChatTurn
@@ -179,6 +183,7 @@ impl ApiRoute {
             Self::ResumeSource => "/sources/{source}/resume",
             Self::SttDeepgram => "/stt/deepgram",
             Self::DriveToken => "/google/drive/token",
+            Self::DriveConnection => "/google/drive/connection",
             Self::DueReminders => "/reminders/due",
             Self::ClaimReminder => "/reminders/claim",
             Self::ReminderOutcome => "/reminders/outcome",
@@ -196,6 +201,7 @@ impl ApiRoute {
             Self::ForgetVoice => "/people/{id}/voice",
             Self::CallMedia => "/calls/{call_id}/media",
             Self::MediaPurgeDue => "/media/purge-due",
+            Self::MediaPurgeKept => "/media/purge-kept",
             Self::CreateBackup | Self::ListBackups => "/backups",
             Self::GetBackup => "/backups/{backup_id}",
             Self::VerifyBackup => "/backups/{backup_id}/verify",
@@ -240,6 +246,9 @@ impl ApiRoute {
             // writes a server file, and the rest change people, speaker names and stored voices.
             // The main window and admin only.
             Self::CallMedia
+            // Settings shows the refused purges and the Drive sign-in state.
+            | Self::MediaPurgeKept
+            | Self::DriveConnection
             | Self::CreateChat
             | Self::ListChats
             | Self::ChatHistory

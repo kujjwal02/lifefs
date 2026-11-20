@@ -16,6 +16,7 @@ mod job;
 mod kinds;
 pub mod legacy;
 mod media_link;
+mod media_manifest;
 mod pause;
 pub mod reminder;
 pub mod speaker;
@@ -32,7 +33,8 @@ pub use call_audio::{
     TRANSCRIPT_WINDOW_MS, TimedWord, WindowAudio, WindowSpan,
 };
 pub use call_media::{
-    CallMedia, CallMediaError, CallMediaEvent, MediaFile, MediaManifest, MediaRole, VideoPresence,
+    CallMedia, CallMediaError, CallMediaEvent, CaptureEnd, MediaFile, MediaManifest, MediaPath,
+    MediaPathError, MediaRole, PurgeKept, Sha256Hex, Sha256HexError, VideoPresence,
 };
 pub use chat::{ChatTurn, ChatTurnError, ChatTurnEvent, chat_step};
 pub use closed_set::{ClosedSet, UnknownVariant, VariantArray};
@@ -42,8 +44,8 @@ pub use connection::{
     SourceConnectionTransitionRule,
 };
 pub use ids::{
-    CallId, ChatId, DeviceId, InputRevision, InvalidId, JobId, LeaseToken, MeetingId,
-    ObservationId, TokenId,
+    CallId, ChatId, DeviceId, DriveFileId, DriveFileIdError, InputRevision, InvalidId, JobId,
+    LeaseToken, MeetingId, ObservationId, TokenId,
 };
 pub use job::{
     FailureKind, JOB_TRANSITIONS, Job, JobEvent, JobEventKind, JobProgress, JobState,

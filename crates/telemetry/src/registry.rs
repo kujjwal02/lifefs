@@ -124,6 +124,7 @@ static FIELDS: &[FieldSpec] = &[
     field("log.held_count", FieldClass::Count, "Lines of one error kind a rate limit held back since its last line"),
     field("log.line_bytes", FieldClass::Bytes, "Size of a line dropped for the line cap"),
     field("media.line_count", FieldClass::Count, "Stored call media lines a replay applied to their records"),
+    field("media.purge_kept", FieldClass::Code, "Why the desktop kept a call's media files that were due for purge"),
     field("media.waiting_count", FieldClass::Count, "Stored call media lines a replay found no call or record for, or the record refused"),
     field("meet.caption.channel.age_ms", FieldClass::DurationMs, "Age of a caption channel when it was first read"),
     field("meet.caption.channel.id", FieldClass::Id, "Data channel id Meet gave a caption channel"),

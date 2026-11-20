@@ -117,6 +117,10 @@ fn intake_routes() -> OpenApiRouter<AppState> {
             ApiRoute::DriveToken,
             routes!(drive_token::drive_token),
         ))
+        .merge(guarded(
+            ApiRoute::DriveConnection,
+            routes!(drive_token::drive_connection),
+        ))
 }
 
 fn job_routes() -> OpenApiRouter<AppState> {
@@ -276,6 +280,10 @@ fn media_routes() -> OpenApiRouter<AppState> {
         .merge(guarded(
             ApiRoute::MediaPurgeDue,
             routes!(crate::media::routes::media_purge_due),
+        ))
+        .merge(guarded(
+            ApiRoute::MediaPurgeKept,
+            routes!(crate::media::routes::media_purge_kept),
         ))
 }
 

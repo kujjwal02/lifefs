@@ -282,6 +282,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/google/drive/connection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The Google Drive connection of the media archive (decision 77). */
+        get: operations["drive_connection"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/google/drive/token": {
         parameters: {
             query?: never;
@@ -402,12 +419,36 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        get?: never;
+        put?: never;
         /**
-         * The records marked due for purge whose delete the desktop has not reported, oldest first.
-         *     Each is in state `purged` with a verified Drive copy. Empty while `media.purge_enabled` is
-         *     off, also for a record marked before the switch went off: off means no file is deleted.
+         * Marks every `archived` record whose capture ended, and whose last restore happened,
+         *     `retention_days` ago or longer as due for purge, then lists the records marked due whose
+         *     delete the desktop has not reported, oldest first. Each is in state `purged` with a verified
+         *     Drive copy. Marks nothing and lists nothing while `media.purge_enabled` is off, also for a
+         *     record marked before the switch went off: off means no file is deleted. A repeat with the
+         *     same days marks nothing new. It is a POST because the mark moves records.
          */
-        get: operations["media_purge_due"];
+        post: operations["media_purge_due"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/media/purge-kept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The records due for purge whose files the desktop kept, oldest first, for the Settings list
+         *     of refused purges (decision 79). Retry runs the desktop's purge pass again. Empty while
+         *     `media.purge_enabled` is off.
+         */
+        get: operations["media_purge_kept"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1056,13 +1097,16 @@ export interface components {
             call_key: string;
             /** @description Absent until Drive holds a verified copy. */
             drive_folder_id?: string | null;
-            /** Format: date-time */
-            finalized_at: string;
+            /**
+             * Format: date-time
+             * @description Absent in state `finalize_failed`.
+             */
+            finalized_at?: string | null;
             /**
              * @description core's `MediaManifest`: `files` (role, `relative_path`, bytes, sha256), `duration_ms`,
-             *     `video`.
+             *     `video`. Absent in state `finalize_failed`, where no file was written.
              */
-            manifest: Record<string, never>;
+            manifest?: Record<string, never> | null;
             /**
              * Format: date-time
              * @description The end of the capture's last sample: the `at` of the call's media lines.
@@ -1271,6 +1315,23 @@ export interface components {
             sources: components["schemas"]["BundledSourceView"][];
         };
         /**
+         * @description The Drive connection for Settings: whether Drive needs a new sign-in ("Reconnect Google
+         *     Drive"). Absent state means no token was asked for yet.
+         */
+        DriveConnectionReply: {
+            /** @enum {string} */
+            drive: "not_checked";
+        } | {
+            /**
+             * @description The account whose grant the last token request used, or the one the owner must
+             *     sign in with. Absent when no Google account is set.
+             */
+            account?: string | null;
+            connection: components["schemas"]["ConnectionStatus"];
+            /** @enum {string} */
+            drive: "known";
+        };
+        /**
          * @description Why the stored Google grant cannot give a Drive token.
          * @enum {string}
          */
@@ -1431,7 +1492,13 @@ export interface components {
             local_files: "delete_due";
             /** Format: date-time */
             marked_at: string;
-        } | {
+        } | (components["schemas"]["PurgeKeptView"] & {
+            /** Format: date-time */
+            marked_at: string;
+        } & {
+            /** @enum {string} */
+            local_files: "kept";
+        }) | {
             /** Format: date-time */
             deleted_at: string;
             /** @enum {string} */
@@ -1601,6 +1668,21 @@ export interface components {
          * @enum {string}
          */
         PullFaultView: "network" | "rate_limited" | "service" | "unreadable";
+        /** @description `POST /media/purge-due` body: the desktop's retention setting. */
+        PurgeDueRequest: {
+            /**
+             * Format: int32
+             * @description The desktop's `media_retention_days`, from 1 to 3650 (decision 84).
+             */
+            retention_days: number;
+        };
+        /** @description Why the desktop kept the files of a record due for purge, and when it said so. */
+        PurgeKeptView: {
+            /** Format: date-time */
+            kept_at: string;
+            /** @enum {string} */
+            reason: "too_recent" | "no_archive_folder" | "duplicate_path" | "no_media" | "no_matching_folder" | "archive_not_verified" | "job_open" | "delete_failed";
+        };
         RecentCallView: {
             call: components["schemas"]["CallView"];
             /**
@@ -2308,7 +2390,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description No call has this id, or it has no finalized media */
+            /** @description No call has this id, or the desktop reported no finalize for it */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -2941,6 +3023,53 @@ export interface operations {
             };
         };
     };
+    drive_connection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Drive connection */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DriveConnectionReply"];
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token's scopes do not open this route */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The database or the settings cannot be read */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     drive_token: {
         parameters: {
             query?: never;
@@ -3332,7 +3461,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PurgeDueRequest"];
+            };
+        };
         responses: {
             /** @description Records the desktop may delete files for */
             200: {
@@ -3361,7 +3494,63 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description The database cannot be reached */
+            /** @description The body is no JSON object with retention_days from 1 to 3650 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The database or the settings cannot be read */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    media_purge_kept: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Records whose files the desktop kept */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CallMediaView"][];
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token's scopes do not open this route */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The database or the settings cannot be read */
             503: {
                 headers: {
                     [name: string]: unknown;

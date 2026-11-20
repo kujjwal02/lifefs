@@ -20,10 +20,13 @@ pub(crate) enum LineKind {
     Diarization,
     MediaArchived,
     MediaPurged,
+    MediaFinalizeFailed,
+    MediaPurgeKept,
+    MediaRestored,
 }
 
 impl LineKind {
-    pub(crate) const ALL: [Self; 8] = [
+    pub(crate) const ALL: [Self; 11] = [
         Self::CaptureStarted,
         Self::CaptureEnded,
         Self::TranscriptWindow,
@@ -32,6 +35,9 @@ impl LineKind {
         Self::Diarization,
         Self::MediaArchived,
         Self::MediaPurged,
+        Self::MediaFinalizeFailed,
+        Self::MediaPurgeKept,
+        Self::MediaRestored,
     ];
 
     pub(crate) const fn of(line: &CallAudioLine) -> Self {
@@ -44,6 +50,9 @@ impl LineKind {
             CallAudioLine::Diarization { .. } => Self::Diarization,
             CallAudioLine::MediaArchived { .. } => Self::MediaArchived,
             CallAudioLine::MediaPurged { .. } => Self::MediaPurged,
+            CallAudioLine::MediaFinalizeFailed { .. } => Self::MediaFinalizeFailed,
+            CallAudioLine::MediaPurgeKept { .. } => Self::MediaPurgeKept,
+            CallAudioLine::MediaRestored { .. } => Self::MediaRestored,
         }
     }
 
@@ -58,6 +67,9 @@ impl LineKind {
             Self::Diarization => "diarization",
             Self::MediaArchived => "media_archived",
             Self::MediaPurged => "media_purged",
+            Self::MediaFinalizeFailed => "media_finalize_failed",
+            Self::MediaPurgeKept => "media_purge_kept",
+            Self::MediaRestored => "media_restored",
         }
     }
 }
@@ -192,10 +204,13 @@ pub(crate) const fn said_at(line: &CallAudioLine) -> Timestamp {
         CallAudioLine::CaptureStarted { at, .. }
         | CallAudioLine::CaptureEnded { at, .. }
         | CallAudioLine::TranscriptsComplete { at, .. }
-        | CallAudioLine::MediaFinalized { at, .. }
-        | CallAudioLine::Diarization { at, .. }
+        | CallAudioLine::Diarization { at, .. } => *at,
+        CallAudioLine::MediaFinalized { at, .. }
+        | CallAudioLine::MediaFinalizeFailed { at, .. }
         | CallAudioLine::MediaArchived { at, .. }
-        | CallAudioLine::MediaPurged { at, .. } => *at,
+        | CallAudioLine::MediaPurged { at, .. }
+        | CallAudioLine::MediaPurgeKept { at, .. }
+        | CallAudioLine::MediaRestored { at, .. } => at.timestamp(),
         CallAudioLine::TranscriptWindow {
             window_started_at, ..
         } => *window_started_at,

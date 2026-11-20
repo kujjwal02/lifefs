@@ -108,7 +108,10 @@ fn turns_of(line: &CallAudioLine) -> &[SpeakerTurn] {
         | CallAudioLine::TranscriptsComplete { .. }
         | CallAudioLine::MediaFinalized { .. }
         | CallAudioLine::MediaArchived { .. }
-        | CallAudioLine::MediaPurged { .. } => &[],
+        | CallAudioLine::MediaPurged { .. }
+        | CallAudioLine::MediaFinalizeFailed { .. }
+        | CallAudioLine::MediaPurgeKept { .. }
+        | CallAudioLine::MediaRestored { .. } => &[],
     }
 }
 

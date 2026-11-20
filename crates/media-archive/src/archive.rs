@@ -74,7 +74,7 @@ struct ArchiveRun<'run> {
 
 impl ArchiveRun<'_> {
     async fn archive_file(&mut self, file: &MediaFile) -> Result<ArchivedFile, ArchiveError> {
-        let parts = path_parts(&file.relative_path)?;
+        let parts = path_parts(file.relative_path.as_str())?;
         let Some((name, parent_names)) = parts.split_last() else {
             return Err(ArchiveError::PathOutsideFolder);
         };
@@ -82,7 +82,7 @@ impl ArchiveRun<'_> {
         for parent_name in parent_names {
             parent = self.drive.ensure_folder(parent_name, &parent).await?;
         }
-        let sha256 = file.sha256.to_ascii_lowercase();
+        let sha256 = file.sha256.as_str().to_owned();
         if !self.held.contains_key(&parent) {
             let held = self.drive.children(&parent).await?;
             self.held.insert(parent.clone(), held);
@@ -98,12 +98,12 @@ impl ArchiveRun<'_> {
             })
             .map(|held| held.id.clone());
         let drive_file_id = if let Some(id) = reused {
-            self.sessions.finish(&file.relative_path)?;
+            self.sessions.finish(file.relative_path.as_str())?;
             id
         } else {
             let upload = UploadFile {
                 local_path: &local_path(self.folder, &parts),
-                relative_path: &file.relative_path,
+                relative_path: file.relative_path.as_str(),
                 name,
                 parent: &parent,
                 role: file.role,
@@ -113,7 +113,7 @@ impl ArchiveRun<'_> {
             self.drive.upload(&upload, &mut self.sessions).await?.id
         };
         Ok(ArchivedFile {
-            relative_path: file.relative_path.clone(),
+            relative_path: file.relative_path.as_str().to_owned(),
             drive_file_id,
             bytes: file.bytes,
             sha256,
@@ -135,7 +135,12 @@ pub(crate) fn require_call_media(manifest: &MediaManifest) -> Result<(), Archive
 fn is_call_media(role: MediaRole) -> bool {
     match role {
         MediaRole::CallVideo | MediaRole::MixedAudio => true,
-        MediaRole::LocalStem | MediaRole::RemoteStem | MediaRole::FinalizeRecord => false,
+        MediaRole::LocalStem
+        | MediaRole::RemoteStem
+        | MediaRole::FinalizeRecord
+        | MediaRole::VideoFragment
+        | MediaRole::AudioManifest
+        | MediaRole::VideoManifest => false,
     }
 }
 

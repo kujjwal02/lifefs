@@ -587,7 +587,7 @@
             }
           },
           "404": {
-            "description": "No call has this id, or it has no finalized media",
+            "description": "No call has this id, or the desktop reported no finalize for it",
             "content": {
               "application/json": {
                 "schema": {
@@ -1376,6 +1376,60 @@
         ]
       }
     },
+    "/google/drive/connection": {
+      "get": {
+        "tags": ["google"],
+        "summary": "The Google Drive connection of the media archive (decision 77).",
+        "operationId": "drive_connection",
+        "responses": {
+          "200": {
+            "description": "The Drive connection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriveConnectionReply"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token's scopes do not open this route",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database or the settings cannot be read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/google/drive/token": {
       "post": {
         "tags": ["google"],
@@ -1839,10 +1893,20 @@
       }
     },
     "/media/purge-due": {
-      "get": {
+      "post": {
         "tags": ["media"],
-        "summary": "The records marked due for purge whose delete the desktop has not reported, oldest first.\nEach is in state `purged` with a verified Drive copy. Empty while `media.purge_enabled` is\noff, also for a record marked before the switch went off: off means no file is deleted.",
+        "summary": "Marks every `archived` record whose capture ended, and whose last restore happened,\n`retention_days` ago or longer as due for purge, then lists the records marked due whose\ndelete the desktop has not reported, oldest first. Each is in state `purged` with a verified\nDrive copy. Marks nothing and lists nothing while `media.purge_enabled` is off, also for a\nrecord marked before the switch went off: off means no file is deleted. A repeat with the\nsame days marks nothing new. It is a POST because the mark moves records.",
         "operationId": "media_purge_due",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PurgeDueRequest"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "description": "Records the desktop may delete files for",
@@ -1877,8 +1941,75 @@
               }
             }
           },
+          "422": {
+            "description": "The body is no JSON object with retention_days from 1 to 3650",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
           "503": {
-            "description": "The database cannot be reached",
+            "description": "The database or the settings cannot be read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/media/purge-kept": {
+      "get": {
+        "tags": ["media"],
+        "summary": "The records due for purge whose files the desktop kept, oldest first, for the Settings list\nof refused purges (decision 79). Retry runs the desktop's purge pass again. Empty while\n`media.purge_enabled` is off.",
+        "operationId": "media_purge_kept",
+        "responses": {
+          "200": {
+            "description": "Records whose files the desktop kept",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CallMediaView"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token's scopes do not open this route",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database or the settings cannot be read",
             "content": {
               "application/json": {
                 "schema": {
@@ -4751,7 +4882,7 @@
           },
           {
             "type": "object",
-            "required": ["call_id", "call_key", "media_at", "state", "manifest", "finalized_at"],
+            "required": ["call_id", "call_key", "media_at", "state"],
             "properties": {
               "archived_at": {
                 "type": ["string", "null"],
@@ -4774,12 +4905,13 @@
                 "description": "Absent until Drive holds a verified copy."
               },
               "finalized_at": {
-                "type": "string",
-                "format": "date-time"
+                "type": ["string", "null"],
+                "format": "date-time",
+                "description": "Absent in state `finalize_failed`."
               },
               "manifest": {
-                "type": "object",
-                "description": "core's `MediaManifest`: `files` (role, `relative_path`, bytes, sha256), `duration_ms`,\n`video`."
+                "type": ["object", "null"],
+                "description": "core's `MediaManifest`: `files` (role, `relative_path`, bytes, sha256), `duration_ms`,\n`video`. Absent in state `finalize_failed`, where no file was written."
               },
               "media_at": {
                 "type": "string",
@@ -5324,6 +5456,39 @@
           }
         }
       },
+      "DriveConnectionReply": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "No Drive token was asked for yet.",
+            "required": ["drive"],
+            "properties": {
+              "drive": {
+                "type": "string",
+                "enum": ["not_checked"]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["connection", "drive"],
+            "properties": {
+              "account": {
+                "type": ["string", "null"],
+                "description": "The account whose grant the last token request used, or the one the owner must\nsign in with. Absent when no Google account is set."
+              },
+              "connection": {
+                "$ref": "#/components/schemas/ConnectionStatus"
+              },
+              "drive": {
+                "type": "string",
+                "enum": ["known"]
+              }
+            }
+          }
+        ],
+        "description": "The Drive connection for Settings: whether Drive needs a new sign-in (\"Reconnect Google\nDrive\"). Absent state means no token was asked for yet."
+      },
       "DriveConsentProblem": {
         "type": "string",
         "description": "Why the stored Google grant cannot give a Drive token.",
@@ -5744,6 +5909,35 @@
             }
           },
           {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PurgeKeptView"
+              },
+              {
+                "type": "object",
+                "required": ["marked_at"],
+                "properties": {
+                  "marked_at": {
+                    "type": "string",
+                    "format": "date-time"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "description": "Due for purge, and the desktop's last purge pass kept the files: the meeting page shows\n\"Kept on this Mac\" with the reason. The next pass tries again.",
+                "required": ["local_files"],
+                "properties": {
+                  "local_files": {
+                    "type": "string",
+                    "enum": ["kept"]
+                  }
+                }
+              }
+            ],
+            "description": "Due for purge, and the desktop's last purge pass kept the files: the meeting page shows\n\"Kept on this Mac\" with the reason. The next pass tries again."
+          },
+          {
             "type": "object",
             "required": ["deleted_at", "local_files"],
             "properties": {
@@ -6097,6 +6291,45 @@
         "type": "string",
         "description": "A pull failure that clears by itself.",
         "enum": ["network", "rate_limited", "service", "unreadable"]
+      },
+      "PurgeDueRequest": {
+        "type": "object",
+        "description": "`POST /media/purge-due` body: the desktop's retention setting.",
+        "required": ["retention_days"],
+        "properties": {
+          "retention_days": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The desktop's `media_retention_days`, from 1 to 3650 (decision 84).",
+            "maximum": 3650,
+            "minimum": 1
+          }
+        },
+        "additionalProperties": false
+      },
+      "PurgeKeptView": {
+        "type": "object",
+        "description": "Why the desktop kept the files of a record due for purge, and when it said so.",
+        "required": ["reason", "kept_at"],
+        "properties": {
+          "kept_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "too_recent",
+              "no_archive_folder",
+              "duplicate_path",
+              "no_media",
+              "no_matching_folder",
+              "archive_not_verified",
+              "job_open",
+              "delete_failed"
+            ]
+          }
+        }
       },
       "RecentCallView": {
         "type": "object",

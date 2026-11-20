@@ -193,7 +193,10 @@ fn from_capture_start(captions: &Transcript, lines: &[CallAudioInput]) -> Transc
             | CallAudioLine::TranscriptsComplete { .. }
             | CallAudioLine::MediaFinalized { .. }
             | CallAudioLine::MediaArchived { .. }
-            | CallAudioLine::MediaPurged { .. } => None,
+            | CallAudioLine::MediaPurged { .. }
+            | CallAudioLine::MediaFinalizeFailed { .. }
+            | CallAudioLine::MediaPurgeKept { .. }
+            | CallAudioLine::MediaRestored { .. } => None,
         })
         .min();
     let mut transcript = captions.clone();
@@ -276,7 +279,10 @@ fn speech_windows(
             | CallAudioLine::MediaFinalized { .. }
             | CallAudioLine::Diarization { .. }
             | CallAudioLine::MediaArchived { .. }
-            | CallAudioLine::MediaPurged { .. } => {}
+            | CallAudioLine::MediaPurged { .. }
+            | CallAudioLine::MediaFinalizeFailed { .. }
+            | CallAudioLine::MediaPurgeKept { .. }
+            | CallAudioLine::MediaRestored { .. } => {}
         }
     }
     let mut windows: Vec<SpeechWindow> = by_number.into_values().collect();

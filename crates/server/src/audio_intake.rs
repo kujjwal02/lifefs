@@ -5,7 +5,7 @@
 //! and moves none. A source pause never reaches here: the desktop records audio only for a call
 //! it admitted at its start (decision 72).
 
-use lifefs_core::{CallAudioLine, CallId, ClosedSet};
+use lifefs_core::{CallAudioLine, CallId, ClosedSet, DriveFileId};
 use lifefs_speakers::intake::DiarizationIntake;
 use lifefs_store::call_audio::{AudioLineWrite, TranscriptRerun};
 
@@ -136,7 +136,10 @@ async fn write_speakers(
         | CallAudioLine::TranscriptsComplete { .. }
         | CallAudioLine::MediaFinalized { .. }
         | CallAudioLine::MediaArchived { .. }
-        | CallAudioLine::MediaPurged { .. } => Ok(None),
+        | CallAudioLine::MediaFinalizeFailed { .. }
+        | CallAudioLine::MediaPurged { .. }
+        | CallAudioLine::MediaPurgeKept { .. }
+        | CallAudioLine::MediaRestored { .. } => Ok(None),
     }
 }
 
@@ -149,7 +152,10 @@ const fn has_no_turns(line: &CallAudioLine) -> bool {
         | CallAudioLine::TranscriptsComplete { .. }
         | CallAudioLine::MediaFinalized { .. }
         | CallAudioLine::MediaArchived { .. }
-        | CallAudioLine::MediaPurged { .. } => false,
+        | CallAudioLine::MediaFinalizeFailed { .. }
+        | CallAudioLine::MediaPurged { .. }
+        | CallAudioLine::MediaPurgeKept { .. }
+        | CallAudioLine::MediaRestored { .. } => false,
     }
 }
 
@@ -169,7 +175,8 @@ fn checked_line(observation: &NewObservation) -> Result<CallAudioLine, ApiError>
             format!(
                 "body field `payload.{}` is not a call audio line. `payload.type` is one of \
                  capture_started, capture_ended, transcript_window, transcripts_complete, \
-                 media_finalized, diarization, media_archived, media_purged.",
+                 media_finalized, media_finalize_failed, diarization, media_archived, \
+                 media_purged, media_purge_kept, media_restored.",
                 error.path()
             ),
         )
@@ -188,7 +195,38 @@ fn checked_line(observation: &NewObservation) -> Result<CallAudioLine, ApiError>
         ));
     }
     checked_diarization(&line)?;
+    checked_drive_folder_id(&line)?;
     Ok(line)
+}
+
+/// An archive line whose folder id is no Drive id can never move its record, so it is refused
+/// before the write and the desktop sees a 422. The line type keeps the id as text so that a
+/// line stored before this check still reads.
+fn checked_drive_folder_id(line: &CallAudioLine) -> Result<(), ApiError> {
+    let drive_folder_id = match line {
+        CallAudioLine::MediaArchived {
+            drive_folder_id, ..
+        } => drive_folder_id,
+        CallAudioLine::CaptureStarted { .. }
+        | CallAudioLine::CaptureEnded { .. }
+        | CallAudioLine::TranscriptWindow { .. }
+        | CallAudioLine::TranscriptsComplete { .. }
+        | CallAudioLine::MediaFinalized { .. }
+        | CallAudioLine::MediaFinalizeFailed { .. }
+        | CallAudioLine::Diarization { .. }
+        | CallAudioLine::MediaPurged { .. }
+        | CallAudioLine::MediaPurgeKept { .. }
+        | CallAudioLine::MediaRestored { .. } => return Ok(()),
+    };
+    DriveFileId::parse(drive_folder_id)
+        .map(|_| ())
+        .map_err(|_| {
+            ApiError::new(
+                ErrorCode::InvalidParams,
+                "body field `payload.drive_folder_id` must be a Drive id: letters, digits, `-` \
+                 and `_` only.",
+            )
+        })
 }
 
 /// A diarization line that can never be used is refused before the write, so the desktop gets
@@ -202,7 +240,10 @@ fn checked_diarization(line: &CallAudioLine) -> Result<(), ApiError> {
         | CallAudioLine::TranscriptsComplete { .. }
         | CallAudioLine::MediaFinalized { .. }
         | CallAudioLine::MediaArchived { .. }
-        | CallAudioLine::MediaPurged { .. } => return Ok(()),
+        | CallAudioLine::MediaFinalizeFailed { .. }
+        | CallAudioLine::MediaPurged { .. }
+        | CallAudioLine::MediaPurgeKept { .. }
+        | CallAudioLine::MediaRestored { .. } => return Ok(()),
     };
     lifefs_speakers::intake::checked_diarization(turns, voices).map_err(|refusal| {
         ApiError::new(

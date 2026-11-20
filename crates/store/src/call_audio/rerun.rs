@@ -91,7 +91,10 @@ pub(super) async fn rerun_after_put(
             | CallAudioLine::TranscriptWindow { .. }
             | CallAudioLine::MediaFinalized { .. }
             | CallAudioLine::MediaArchived { .. }
-            | CallAudioLine::MediaPurged { .. },
+            | CallAudioLine::MediaPurged { .. }
+            | CallAudioLine::MediaFinalizeFailed { .. }
+            | CallAudioLine::MediaPurgeKept { .. }
+            | CallAudioLine::MediaRestored { .. },
             _,
         )
         | (ObservationWrite::Unchanged(_) | ObservationWrite::Conflict(_), _, _) => {

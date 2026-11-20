@@ -6,7 +6,8 @@
 //!   extractions are commands of their own, never side effects of a save.
 //! - Secrets are sealed with XChaCha20-Poly1305 under a key file of mode 0600 (decision 28).
 //! - `SettingsService` runs it all over a `SettingsRepository`, which the store implements.
-//! - `DesktopSettings` is the per-Mac file: the theme and the note notification.
+//! - `DesktopSettings` is the per-Mac file: the theme, the notifications, the call language and
+//!   the media retention.
 //! - `McSettings` reads meeting-capture's settings file for `lifefs import mc`.
 
 mod call_language;
@@ -33,7 +34,7 @@ pub use document::{
 };
 pub use key_file::SecretKey;
 pub use mc_import::{McDesktopSwitches, McSettings};
-pub use media::MediaSettings;
+pub use media::{MediaRetention, MediaRetentionError, MediaSettings};
 pub use notes::{DEFAULT_NOTES_FOLDER, NoteFileName, NotesSettings};
 pub use repository::{SettingsRepository, SettingsRevision, SettingsRow, SettingsWrite};
 pub use secret::{SealedSecret, SecretKind, SecretSlot, SecretValue};

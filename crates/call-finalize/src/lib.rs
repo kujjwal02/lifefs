@@ -84,6 +84,9 @@ pub enum FinalizeError {
     Recording,
     #[error("the call folder holds no video segment and no stem that can be placed")]
     NoMedia,
+    /// The audio manifest names a stem file whose name is no plain path in the call folder.
+    #[error(transparent)]
+    MediaPath(#[from] lifefs_core::MediaPathError),
 }
 
 /// Repairs what a dead writer left open, then writes `call.mp4` from every closed or recovered

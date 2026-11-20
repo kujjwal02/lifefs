@@ -168,3 +168,54 @@ impl InputRevision {
         Self(self.0.saturating_add(1))
     }
 }
+
+/// A Google Drive file id, such as the id of a call's archive folder: letters, digits, `-` and
+/// `_`. Drive gives a folder an id of the same form, so this type names folders too. An id of any
+/// other form never names a Drive file, and a URL or query built from it could name another
+/// file. The `call_media` table's CHECK holds the same rule.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, JsonSchema)]
+#[serde(transparent)]
+pub struct DriveFileId(String);
+
+/// A text that is no Drive file id.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("drive file id {found:?} is not valid: use letters, digits, '-' and '_' only")]
+pub struct DriveFileIdError {
+    pub found: String,
+}
+
+impl DriveFileId {
+    /// # Errors
+    /// Returns [`DriveFileIdError`] for an empty id, or one with a character other than a
+    /// letter, a digit, `-` or `_`.
+    pub fn parse(raw: &str) -> Result<Self, DriveFileIdError> {
+        let is_drive_id = !raw.is_empty()
+            && raw
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'));
+        if !is_drive_id {
+            return Err(DriveFileIdError {
+                found: raw.to_owned(),
+            });
+        }
+        Ok(Self(raw.to_owned()))
+    }
+
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl ::core::fmt::Display for DriveFileId {
+    fn fmt(&self, formatter: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl<'de> Deserialize<'de> for DriveFileId {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        Self::parse(&text).map_err(serde::de::Error::custom)
+    }
+}

@@ -221,7 +221,10 @@ async fn captures_of_key(connection: &mut PgConnection, key: &str) -> Result<Vec
             | CallAudioLine::MediaFinalized { .. }
             | CallAudioLine::Diarization { .. }
             | CallAudioLine::MediaArchived { .. }
-            | CallAudioLine::MediaPurged { .. } => continue,
+            | CallAudioLine::MediaPurged { .. }
+            | CallAudioLine::MediaFinalizeFailed { .. }
+            | CallAudioLine::MediaPurgeKept { .. }
+            | CallAudioLine::MediaRestored { .. } => continue,
         };
         edges.push((said_at(&line), edge));
     }

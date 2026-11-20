@@ -30,12 +30,12 @@ pub async fn verify_call(
     require_call_media(manifest)?;
     let mut listing = FolderListing::new(&receipt.drive_folder_id);
     for wanted in &manifest.files {
-        let sha256 = wanted.sha256.to_ascii_lowercase();
+        let sha256 = wanted.sha256.as_str();
         let file = receipt
             .files
             .iter()
             .find(|file| {
-                file.relative_path == wanted.relative_path
+                file.relative_path == wanted.relative_path.as_str()
                     && file.bytes == wanted.bytes
                     && file.sha256 == sha256
             })
@@ -69,8 +69,10 @@ pub async fn rebuild_receipt(
     let mut listing = FolderListing::new(drive_folder_id);
     let mut files = Vec::with_capacity(manifest.files.len());
     for file in &manifest.files {
-        let sha256 = file.sha256.to_ascii_lowercase();
-        let (name, held) = listing.files_beside(&file.relative_path, drive).await?;
+        let sha256 = file.sha256.as_str().to_owned();
+        let (name, held) = listing
+            .files_beside(file.relative_path.as_str(), drive)
+            .await?;
         let stored = held
             .iter()
             .find(|stored| stored.name == name && stored.has_content(file.bytes, &sha256))
@@ -78,7 +80,7 @@ pub async fn rebuild_receipt(
                 what: "a copy of a manifest file in the call's Drive folder",
             })?;
         files.push(ArchivedFile {
-            relative_path: file.relative_path.clone(),
+            relative_path: file.relative_path.as_str().to_owned(),
             drive_file_id: stored.id.clone(),
             bytes: file.bytes,
             sha256,
