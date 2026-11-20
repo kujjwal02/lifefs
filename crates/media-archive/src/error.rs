@@ -13,8 +13,9 @@ pub enum DriveError {
     Network { message: String },
     #[error("the Google account needs to sign in again with Drive access")]
     SignInAgain,
-    /// The client holds one short-lived access token. The caller gets a new token and runs
-    /// again; files Drive already holds are not sent twice.
+    /// Drive refused the access token, and refused the one the token source renewed too, or the
+    /// token was blank. The caller runs again later; files Drive already holds are not sent
+    /// twice.
     #[error("the Google Drive access token ran out")]
     AccessTokenExpired,
     #[error("the Google Drive is full")]

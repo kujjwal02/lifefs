@@ -16,9 +16,12 @@
 //!   a regular file with the manifest's size and SHA-256.
 //! - Drive holds every manifest file now, in the record's Drive folder, by the receipt the
 //!   archive step left in the folder (`ArchiveCheck::verify`, through `verify_call`). A folder
-//!   the owner trashed on Drive keeps its local copy.
+//!   with no receipt, archived before receipts stayed in the folder, gets it built again from
+//!   the Drive folder first. A folder the owner trashed on Drive keeps its local copy.
 //! - The folder's desktop job is done, and `close_for_purge` marks it so no run starts again
 //!   and writes records after the purge.
+//! - The purge holds the folder's `archive.lock` from the Drive check to the last delete, so no
+//!   archive, restore or erase run works in the folder meanwhile.
 //! - The file's name still names the file that was hashed, unchanged, just before the delete.
 //!
 //! Anything else skips the record and deletes nothing. A folder where some media files are gone
@@ -43,7 +46,7 @@ use jiff::Timestamp;
 use lifefs_core::{CallAudioLine, SourceKind};
 use lifefs_desktop_jobs::{ArchiveCheck, DesktopJobQueue, delete_job_records};
 use lifefs_device_token::DeviceTokenFile;
-use lifefs_media_archive::PurgeRecord;
+use lifefs_media_archive::{ArchiveLock, PurgeRecord};
 use lifefs_outbox::{Outbox, PendingUpload};
 
 use crate::call_folder_file::{CallFolderFile, RemoveOutcome};
@@ -134,7 +137,8 @@ fn report_purged(outbox: &Outbox, record: &PurgeDueRecord) -> bool {
 }
 
 /// What a check needs beside the record: the Drive check, the job queue, and the runtime the
-/// Drive check runs on from the purge's blocking thread.
+/// Drive check runs on from the purge's blocking thread. One gate serves one run, so the run
+/// asks the server for one Drive grant.
 struct PurgeGate {
     archive: ArchiveCheck,
     queue: DesktopJobQueue,
@@ -187,6 +191,17 @@ fn purge_record(calls_dir: &Path, outbox: &Outbox, gate: &PurgeGate, record: &Pu
         PurgePlan::ReportOnly { folder } => (folder, Vec::new(), FolderLeft::RecordsOnly),
         PurgePlan::Keep(kept) => {
             crate::log::warn(kept.kind(), "a call's media is not purged; its files stay");
+            return;
+        }
+    };
+    // Held to the last delete. A run that finds the folder busy tries again at the next check.
+    let _lock = match ArchiveLock::take(&folder) {
+        Ok(lock) => lock,
+        Err(error) => {
+            crate::log::warn(
+                error.log_fields().error_kind,
+                "a call folder is busy or its archive lock failed; its media is not purged now",
+            );
             return;
         }
     };

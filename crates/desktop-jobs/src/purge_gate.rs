@@ -8,22 +8,21 @@ use jiff::Timestamp;
 use lifefs_core::CallKey;
 use lifefs_core::MediaManifest;
 use lifefs_device_token::DeviceTokenFile;
-use lifefs_media_archive::{ArchiveError, ArchiveReceipt, DriveClient, verify_call};
+use lifefs_media_archive::{ArchiveError, ArchiveReceipt, DriveClient, rebuild_receipt, verify_call};
 use rusqlite::{TransactionBehavior, params};
+use tokio::sync::OnceCell;
 
-use crate::drive_grant::{DriveGrant, DriveGrantClient};
+use crate::drive_grant::{DriveAccess, DriveGrantClient};
 use crate::error::DesktopJobError;
 use crate::job::{DesktopJob, DesktopJobEvent};
 use crate::job_transitions::step;
 use crate::queue::{DesktopJobQueue, parse_state, state_json, write_state};
 use crate::speaker_models::{SpeakerStep, SpeakerStepSkip};
-use crate::step_record::{RECEIPT_FILE_NAME, saved_record};
+use crate::step_record::{RECEIPT_FILE_NAME, save_record, saved_record};
 
 /// Why the purge must keep a folder's media.
 #[derive(Debug, thiserror::Error)]
 pub enum PurgeRefusal {
-    #[error("the call folder holds no archive receipt")]
-    NoReceipt,
     #[error("the folder's receipt names another Drive folder than the server's record")]
     OtherDriveFolder,
     #[error("the archive setting is off, so Drive cannot be checked")]
@@ -44,7 +43,6 @@ impl PurgeRefusal {
     #[must_use]
     pub const fn kind(&self) -> &'static str {
         match self {
-            Self::NoReceipt => "media_purge.no_receipt",
             Self::OtherDriveFolder => "media_purge.other_drive_folder",
             Self::ArchiveOff => "media_purge.archive_off",
             Self::DriveNeedsConsent => "media_purge.drive_needs_consent",
@@ -55,10 +53,15 @@ impl PurgeRefusal {
     }
 }
 
-/// Checks the archive of a call folder against Drive, for the purge.
-#[derive(Debug, Clone)]
+/// Checks the archive of call folders against Drive, for one purge run. The run asks the server
+/// for one Drive grant, at its first check, and the client renews the token when Drive refuses
+/// it.
+#[derive(Debug)]
 pub struct ArchiveCheck {
     grants: DriveGrantClient,
+    /// The run's grant, set at the first check. A grant request that failed in a way that may
+    /// pass leaves it unset, so the next check asks again.
+    drive: OnceCell<DriveAccess>,
 }
 
 impl ArchiveCheck {
@@ -70,11 +73,14 @@ impl ArchiveCheck {
     pub fn new(server: &str, device_token: DeviceTokenFile) -> Result<Self, DesktopJobError> {
         Ok(Self {
             grants: DriveGrantClient::new(server, device_token)?,
+            drive: OnceCell::new(),
         })
     }
 
     /// Checks that Drive holds every file of `manifest` now, in `drive_folder_id`, by the
-    /// receipt the archive step left in `folder`.
+    /// receipt the archive step left in `folder`. A folder with no receipt, as one archived
+    /// before receipts stayed in the folder, gets the receipt built again from the Drive folder
+    /// and saved, so a restore can read it after the purge.
     ///
     /// # Errors
     ///
@@ -85,23 +91,34 @@ impl ArchiveCheck {
         manifest: &MediaManifest,
         drive_folder_id: &str,
     ) -> Result<(), PurgeRefusal> {
-        let receipt: ArchiveReceipt =
-            saved_record(folder, RECEIPT_FILE_NAME)?.ok_or(PurgeRefusal::NoReceipt)?;
-        if receipt.drive_folder_id != drive_folder_id {
+        let saved: Option<ArchiveReceipt> = saved_record(folder, RECEIPT_FILE_NAME)?;
+        if let Some(receipt) = &saved
+            && receipt.drive_folder_id != drive_folder_id
+        {
             return Err(PurgeRefusal::OtherDriveFolder);
         }
-        let drive = match self.grants.request().await? {
-            DriveGrant::ArchiveOff => return Err(PurgeRefusal::ArchiveOff),
-            DriveGrant::NeedsConsent { .. } => return Err(PurgeRefusal::DriveNeedsConsent),
-            DriveGrant::Granted {
-                access_token,
-                root_folder,
-            } => DriveClient::with_access_token(access_token, root_folder)
-                .map_err(|error| PurgeRefusal::Drive(ArchiveError::Drive(error)))?,
+        let drive = self.drive().await?;
+        let receipt = if let Some(receipt) = saved {
+            receipt
+        } else {
+            let receipt = rebuild_receipt(drive_folder_id, manifest, drive)
+                .await
+                .map_err(PurgeRefusal::Drive)?;
+            save_record(folder, RECEIPT_FILE_NAME, &receipt)?;
+            receipt
         };
-        verify_call(manifest, &receipt, &drive)
+        verify_call(manifest, &receipt, drive)
             .await
             .map_err(PurgeRefusal::Drive)
+    }
+
+    /// The run's Drive client.
+    async fn drive(&self) -> Result<&DriveClient, PurgeRefusal> {
+        match self.drive.get_or_try_init(|| self.grants.drive()).await? {
+            DriveAccess::Granted(drive) => Ok(drive),
+            DriveAccess::ArchiveOff => Err(PurgeRefusal::ArchiveOff),
+            DriveAccess::NeedsConsent { .. } => Err(PurgeRefusal::DriveNeedsConsent),
+        }
     }
 }
 

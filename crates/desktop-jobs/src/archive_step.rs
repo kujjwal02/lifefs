@@ -5,10 +5,10 @@
 //! while the setting `media.archive_enabled` is off.
 
 use lifefs_core::{CallAudioLine, MediaManifest};
-use lifefs_media_archive::{ArchiveError, ArchiveReceipt, DriveClient, archive_call};
+use lifefs_media_archive::{ArchiveReceipt, archive_call};
 use lifefs_outbox::Outbox;
 
-use crate::drive_grant::{DriveGrant, DriveGrantClient};
+use crate::drive_grant::{DriveAccess, DriveGrantClient};
 use crate::error::DesktopJobError;
 use crate::queue::ClaimedJob;
 use crate::stems::CaptureSpan;
@@ -63,16 +63,9 @@ async fn upload_call(
     manifest: &MediaManifest,
     grants: &DriveGrantClient,
 ) -> Result<Option<ArchiveReceipt>, DesktopJobError> {
-    match grants.request().await? {
-        DriveGrant::ArchiveOff => Ok(None),
-        DriveGrant::NeedsConsent { reason } => Err(DesktopJobError::DriveNeedsConsent { reason }),
-        DriveGrant::Granted {
-            access_token,
-            root_folder,
-        } => {
-            let drive = DriveClient::with_access_token(access_token, root_folder)
-                .map_err(ArchiveError::Drive)?;
-            Ok(Some(archive_call(&job.folder, manifest, &drive).await?))
-        }
+    match grants.drive().await? {
+        DriveAccess::ArchiveOff => Ok(None),
+        DriveAccess::NeedsConsent { reason } => Err(DesktopJobError::DriveNeedsConsent { reason }),
+        DriveAccess::Granted(drive) => Ok(Some(archive_call(&job.folder, manifest, &drive).await?)),
     }
 }

@@ -26,6 +26,9 @@ CREATE TABLE IF NOT EXISTS call_media_jobs (
     enqueued_at  TEXT NOT NULL,
     updated_at   TEXT NOT NULL
 );
+-- Older hosts kept archive receipts here, and nothing reads them: the receipt lives in the call
+-- folder, and the purge builds a missing one again from Drive.
+DROP TABLE IF EXISTS archive_receipts;
 ";
 
 /// A job the host holds, in `DesktopJob::Running`.

@@ -1,7 +1,10 @@
-//! The Google Drive v3 client: the access token, retries and the reply rules. From mc
+//! The Google Drive v3 client: the access token and its renewal, retries and the reply rules. From mc
 //! `crates/pipeline/src/drive.rs`, on the async HTTP client. A log line here names an error kind
 //! and a wait, never a URL: a request URL can hold an upload session, which is a credential.
 
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::{Arc, PoisonError, RwLock};
 use std::time::Duration;
 
 use backon::{ExponentialBuilder, Retryable as _};
@@ -22,11 +25,27 @@ const RETRY_TIMES: usize = 5;
 const RETRY_MIN_DELAY: Duration = Duration::from_secs(1);
 const RETRY_MAX_DELAY: Duration = Duration::from_secs(32);
 
-/// One signed-in account's Drive, with one short-lived access token. `Debug` hides the token.
+/// One signed-in account's Drive, with one short-lived access token at a time. `Debug` hides
+/// the token.
 pub struct DriveClient {
     pub(crate) http: reqwest::Client,
-    access_token: AccessToken,
+    access_token: RwLock<AccessToken>,
+    token_source: Arc<dyn AccessTokenSource>,
     pub(crate) root_folder: String,
+}
+
+/// A new access token on its way, from [`AccessTokenSource::renew`].
+pub type TokenRenewal<'source> =
+    Pin<Box<dyn Future<Output = Result<String, DriveError>> + Send + 'source>>;
+
+/// Where a [`DriveClient`] gets a new access token when Drive refuses the one it holds, as when
+/// an archive run outlives the token's hour. The caller owns the grant: this crate never holds a
+/// refresh token.
+pub trait AccessTokenSource: Send + Sync {
+    /// A new short-lived access token. The error ends the request that met the refusal:
+    /// [`DriveError::SignInAgain`] when only the owner can fix the grant, and
+    /// [`DriveError::Network`] for a fault that may pass.
+    fn renew(&self) -> TokenRenewal<'_>;
 }
 
 #[derive(Deserialize)]
@@ -49,8 +68,8 @@ struct ErrorReason {
 impl DriveClient {
     /// `access_token` is the short-lived token the server's `POST /google/drive/token`
     /// returned; `root_folder` is the setting `drive.root_folder`. When Drive refuses the token,
-    /// a call fails with [`DriveError::AccessTokenExpired`] and the caller asks the server for a
-    /// new one. No request is sent here.
+    /// the client asks `token_source` for a new one and sends the request once more. No request
+    /// is sent here.
     ///
     /// # Errors
     /// [`DriveError::Other`] when the HTTP client cannot be built or `root_folder` is blank,
@@ -58,6 +77,7 @@ impl DriveClient {
     pub fn with_access_token(
         access_token: String,
         root_folder: String,
+        token_source: Arc<dyn AccessTokenSource>,
     ) -> Result<Self, DriveError> {
         if access_token.trim().is_empty() {
             return Err(DriveError::AccessTokenExpired);
@@ -78,22 +98,43 @@ impl DriveClient {
             })?;
         Ok(Self {
             http,
-            access_token: AccessToken::new(access_token),
+            access_token: RwLock::new(AccessToken::new(access_token)),
+            token_source,
             root_folder,
         })
     }
 
     /// Sends a Drive API request with the bearer token, and again after a fault that clears by
-    /// itself (a network fault, a 5xx, a rate limit). `request` builds the request anew for each
-    /// try. `what` names the thing a 404 says is missing.
+    /// itself (a network fault, a 5xx, a rate limit). A refused token is renewed once and the
+    /// request sent again. `request` builds the request anew for each try. `what` names the
+    /// thing a 404 says is missing.
     pub(crate) async fn call(
         &self,
         what: &'static str,
         request: impl Fn(&reqwest::Client) -> RequestBuilder,
     ) -> Result<Response, DriveError> {
+        match self.send(what, &request).await {
+            Err(DriveError::AccessTokenExpired) => {
+                self.renew_token().await?;
+                self.send(what, &request).await
+            }
+            sent => sent,
+        }
+    }
+
+    async fn send(
+        &self,
+        what: &'static str,
+        request: &impl Fn(&reqwest::Client) -> RequestBuilder,
+    ) -> Result<Response, DriveError> {
         let send = || async {
+            let access_token = self
+                .access_token
+                .read()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone();
             let response = request(&self.http)
-                .bearer_auth(self.access_token.secret())
+                .bearer_auth(access_token.secret())
                 .send()
                 .await
                 .map_err(network_error)?;
@@ -103,6 +144,20 @@ impl DriveClient {
             .when(is_transient)
             .notify(log_retry)
             .await
+    }
+
+    async fn renew_token(&self) -> Result<(), DriveError> {
+        let renewed = self.token_source.renew().await?;
+        if renewed.trim().is_empty() {
+            return Err(DriveError::AccessTokenExpired);
+        }
+        // A token is one value; a panic elsewhere cannot leave it half-written.
+        *self
+            .access_token
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) = AccessToken::new(renewed);
+        tracing::info!("Drive refused the access token; a new one was granted");
+        Ok(())
     }
 }
 
@@ -168,7 +223,7 @@ pub(crate) async fn refusal(response: Response, what: &'static str) -> DriveErro
         .unwrap_or_default();
     match (status, reason.as_str()) {
         (StatusCode::NOT_FOUND, _) => DriveError::NotFound { what },
-        // The client holds one access token and no way to renew it.
+        // `call` renews the token once and sends again.
         (StatusCode::UNAUTHORIZED, _) => DriveError::AccessTokenExpired,
         (StatusCode::FORBIDDEN, "insufficientPermissions" | "insufficientFilePermissions") => {
             DriveError::SignInAgain

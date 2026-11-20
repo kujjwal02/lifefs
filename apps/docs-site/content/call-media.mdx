@@ -100,8 +100,8 @@ the next sweep marks it again and the desktop reports the delete again.
 
 ## Archive
 
-`archive_call` copies a finalized call folder to Google Drive. One archive, restore or erase runs
-per call folder at a time: a second run gets `Busy` from the folder's `archive.lock`. The step finds
+`archive_call` copies a finalized call folder to Google Drive. One archive, restore, erase or purge
+runs per call folder at a time: a second run gets `Busy` from the folder's `archive.lock`. The step finds
 or creates the call folder under the Drive root folder. Any copy of a file name with the manifest's
 size and SHA-256 is reused, so a retry sends no extra copy. Other files go through a resumable
 session in 8 MiB chunks, hashed while they are sent. A file whose bytes differ from the manifest is
@@ -147,7 +147,9 @@ turns it on with no `drive.account` is refused.
 The archive step gets its Google token from `POST /google/drive/token`, with the device token.
 The server answers with one of three replies. `granted` holds a short-lived `drive.file` access
 token and the Drive root folder. `archive_off` means the archive setting is off. `needs_consent`
-holds the reason. The refresh token and the client secret
+holds the reason. When Drive refuses the access token, as when a run outlives the token's hour,
+the Drive client asks the server for a new one through the same route and sends the request once
+more. The refresh token and the client secret
 stay on the server. The route stores nothing, logs nothing and sends `Cache-Control: no-store`.
 It answers 409 when the OAuth client is not set and 503 when Google cannot be reached. It answers
 429 after 6 requests in one minute, from all callers together. The server narrows the token to
@@ -156,7 +158,7 @@ skips the call on `archive_off` and fails with `DriveNeedsConsent` on `needs_con
 
 | Archive failure | What the job does |
 |---|---|
-| Drive cannot be reached, or the token ran out | Retries, as a network fault |
+| Drive cannot be reached, or Drive refused the renewed token too | Retries, as a network fault |
 | The Google sign-in has no Drive access | Fails as `drive_needs_consent`; the owner signs in, then requeues |
 | Drive is full, or a folder is missing or trashed | Fails as `Refused` |
 | A local file or Drive's copy does not match its hash | Fails as `Local` |
@@ -172,9 +174,12 @@ deletes no file. `GET /media/purge-due` lists the marked records for the desktop
 only `archived` records, which `step` always moves; a refusal means the table and the lifecycle
 disagree, so the sweep fails and marks nothing.
 
-The desktop deletes the files of a marked record when one call folder matches its manifest. Before
-the first delete it checks three things. Drive holds every manifest file, by the folder's
-`archive-receipt.json` and `verify_call`. The receipt names the record's Drive folder. The folder's
+The desktop deletes the files of a marked record when one call folder matches its manifest. It takes
+the folder's `archive.lock` and holds it to the last delete. Before the first delete it checks three
+things. Drive holds every manifest file, by the folder's `archive-receipt.json` and `verify_call`.
+A folder with no receipt, as one archived before the receipt stayed in the folder, gets it built
+again with `rebuild_receipt` from the record's Drive folder and saved. The receipt names the
+record's Drive folder. One purge pass asks the server for one Drive grant. The folder's
 desktop job is done, and `close_for_purge` marks it so no run starts again. A folder with no job
 gets a done row, so the app's start does not queue it. A failed check keeps every file. The desktop
 then writes `media-purge.json`, deletes the media files, and deletes the records that hold call
@@ -183,11 +188,9 @@ with its `.partial` file. The manifest copy and the receipt stay; they hold name
 ids only. The `media_purged` line goes out only when every delete succeeded. The finalize record
 stays, so a run killed before the line finds the folder again.
 
-`lifefs-media-archive` also reads a call folder for a person: `CallFolderMedia::scan` lists the
-video and the stems, `stem_of` reads a stem file name, and `PurgeRecord` says when the media
-went (decision 60). The video and stem file names come from `lifefs-call-finalize` and
-`lifefs-stem-writer`, the crates that write them. `PurgeRecord::write` writes the record under a
-staged name and renames it, so a crash leaves no half record.
+`PurgeRecord` in `lifefs-media-archive` says when the media went (decision 60).
+`PurgeRecord::write` writes the record under a staged name and renames it, so a crash leaves no
+half record.
 
 The migration `20261121050000` moves an `archived` record whose Drive folder id is no Drive id
 back to `finalized`. Its stored archive line holds the same id, so it stays `finalized`. If an
@@ -200,10 +203,7 @@ files on disk although the desktop deleted them.
 ## Known limits
 
 - No lifefs screen signs in to Google with the `drive.file` scope.
-- No step calls `rebuild_receipt` or `erase_call_media` yet.
-- A call archived before the desktop kept its receipt is never purged on the desktop.
-- The desktop purge does not take the archive lock, so it relies on the closed job: no archive
-  run starts for the folder once the job is done.
+- No step calls `erase_call_media` or `restore_call` yet.
 - A purge the desktop refuses shows only as a warning in the desktop log, every 6 hours. It
   refuses while the archive setting is off, while Drive needs consent, and while the call's job
   has not finished.
