@@ -3268,6 +3268,7 @@ dependencies = [
  "lifefs-desktop-macos",
  "lifefs-device-token",
  "lifefs-huddle-captions",
+ "lifefs-media-archive",
  "lifefs-native-host",
  "lifefs-outbox",
  "lifefs-permissions",

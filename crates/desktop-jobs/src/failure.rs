@@ -113,20 +113,24 @@ fn archive_outcome(error: &ArchiveError) -> RunOutcome {
         ArchiveError::Drive(DriveError::Network { .. } | DriveError::AccessTokenExpired) => {
             RunOutcome::Passing
         }
+        // A restore or erase of the same folder holds `archive.lock`; it ends soon.
+        ArchiveError::Busy => RunOutcome::Passing,
         // A full Drive, a missing or trashed folder, or Drive's refusal: a retry meets the same.
         ArchiveError::Drive(
             DriveError::QuotaExceeded
             | DriveError::NotFound { .. }
-            | DriveError::Trashed { .. }
+            | DriveError::Trashed
             | DriveError::Other { .. },
         ) => RunOutcome::ForGood(JobFailure::Refused),
         // A checksum that does not match repeats on every run: the local file or Drive's copy
         // changed, and the owner must look.
         ArchiveError::LocalFile { .. }
-        | ArchiveError::PathOutsideFolder { .. }
+        | ArchiveError::PathOutsideFolder
         | ArchiveError::LocalMismatch { .. }
         | ArchiveError::VerificationFailed { .. }
         | ArchiveError::LocalFileDiffers { .. }
-        | ArchiveError::NoCallMedia => RunOutcome::ForGood(JobFailure::Local),
+        | ArchiveError::NoCallMedia
+        | ArchiveError::ReceiptIncomplete
+        | ArchiveError::NotACallFolder => RunOutcome::ForGood(JobFailure::Local),
     }
 }

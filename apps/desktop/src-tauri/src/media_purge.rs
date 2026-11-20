@@ -24,7 +24,8 @@
 //! manifest, and it lets a run that was killed between the delete and the outbox write find the
 //! folder again and write the line. No folder is removed.
 //!
-//! Once the media is gone, the records the desktop job left in the folder go too, through
+//! Before the first delete, the folder gets its purge record (`media-purge.json`), so it still
+//! says what it held and when the media went. Once the media is gone, the records the desktop job left in the folder go too, through
 //! `lifefs_desktop_jobs::delete_job_records`: they hold words, voice vectors and the call
 //! language. The line is written only after both deletes.
 
@@ -40,6 +41,7 @@ use jiff::{SignedDuration, Timestamp};
 use lifefs_core::call_media::step;
 use lifefs_core::{CallAudioLine, CallKey, CallMedia, CallMediaEvent, MediaManifest, SourceKind};
 use lifefs_desktop_jobs::delete_job_records;
+use lifefs_media_archive::PurgeRecord;
 use lifefs_outbox::{Outbox, PendingUpload};
 use serde::Deserialize;
 
@@ -222,6 +224,24 @@ fn delete_error_kind(error: &std::io::Error) -> &'static str {
     }
 }
 
+/// Whether `folder` holds its purge record, written now when it does not. A record a killed
+/// run wrote stays, with its first purge time.
+fn has_purge_record(folder: &Path, record: &PurgeDueRecord) -> bool {
+    if PurgeRecord::read(folder).is_some() {
+        return true;
+    }
+    match PurgeRecord::new(Timestamp::now(), record.media_at).write(folder) {
+        Ok(()) => true,
+        Err(error) => {
+            crate::log::warn(
+                error.log_fields().error_kind,
+                "the purge record could not be written; the call's media stays",
+            );
+            false
+        }
+    }
+}
+
 /// Queues the `media_purged` line, with the record's capture end time so the server joins it
 /// to the same call.
 fn report_purged(outbox: &Outbox, record: &PurgeDueRecord) -> bool {
@@ -253,6 +273,7 @@ fn report_purged(outbox: &Outbox, record: &PurgeDueRecord) -> bool {
 /// check.
 fn purge_record(calls_dir: &Path, outbox: &Outbox, record: &PurgeDueRecord) {
     let (folder, is_deleted) = match plan(calls_dir, record) {
+        PurgePlan::Delete { folder, .. } if !has_purge_record(&folder, record) => return,
         // Every file is tried, so one failure leaves no more files than it must.
         PurgePlan::Delete { folder, media } => {
             let failed_count = media

@@ -120,7 +120,7 @@ impl DesktopJobError {
             Self::LineJson(_) => "line_json",
             Self::Finalize(error) => finalize_kind(error),
             Self::Diarize(_) => "diarize",
-            Self::Archive(error) => archive_kind(error),
+            Self::Archive(error) => error.log_fields().error_kind,
             Self::DriveGrant { .. } => "drive_grant",
             Self::DriveNeedsConsent { .. } => "drive_needs_consent",
             Self::ArchiveRuntime(_) => "archive_runtime",
@@ -150,26 +150,5 @@ const fn finalize_kind(error: &call_finalize::FinalizeError) -> &'static str {
         FinalizeError::Busy => "finalize_busy",
         FinalizeError::Recording => "finalize_recording",
         FinalizeError::NoMedia => "finalize_no_media",
-    }
-}
-
-const fn archive_kind(error: &lifefs_media_archive::ArchiveError) -> &'static str {
-    use lifefs_media_archive::{ArchiveError, DriveError};
-    match error {
-        ArchiveError::Drive(drive) => match drive {
-            DriveError::Network { .. } => "drive_network",
-            DriveError::SignInAgain => "drive_sign_in_again",
-            DriveError::AccessTokenExpired => "drive_access_token_expired",
-            DriveError::QuotaExceeded => "drive_quota_exceeded",
-            DriveError::NotFound { .. } => "drive_not_found",
-            DriveError::Trashed { .. } => "drive_trashed",
-            DriveError::Other { .. } => "drive_other",
-        },
-        ArchiveError::LocalFile { .. } => "archive_local_file",
-        ArchiveError::PathOutsideFolder { .. } => "archive_path_outside_folder",
-        ArchiveError::LocalMismatch { .. } => "archive_local_mismatch",
-        ArchiveError::VerificationFailed { .. } => "archive_verification_failed",
-        ArchiveError::LocalFileDiffers { .. } => "archive_local_file_differs",
-        ArchiveError::NoCallMedia => "archive_no_call_media",
     }
 }
