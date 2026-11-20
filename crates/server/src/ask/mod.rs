@@ -1,250 +1,299 @@
-//! Ask: chat turns over meetings. A chat runs one turn at a time (`lifefs_core::ChatTurn`); the
-//! turn runs in its own task, so a client that leaves does not strand the chat in `Running`.
+//! Ask: chat turns over meetings. A chat runs one turn at a time (`lifefs_core::ChatTurn`), and
+//! the token that created a chat owns it.
+//!
+//! Each turn runs in its own task, from its first state change to its last, so a client that
+//! leaves never strands a chat in `Running`. The `running` map lists the chats that a task
+//! changes: a live turn, or a stop repairing a turn no task runs. Its lock is held only to read
+//! or change the map, never across a store call.
 
-pub mod citations;
+mod answer;
+mod budget;
+pub mod chat_port;
+mod citations;
 pub mod event;
-pub mod turn;
+mod lifecycle;
+mod postgres_chats;
+pub mod runners;
+mod turn;
+pub mod views;
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use lifefs_agents::{ClaudeCode, ClaudeModel};
-use lifefs_core::{ChatTurn, ChatTurnEvent};
-use lifefs_store::{ChatStepKind, ChatTurnChange, Store};
-use serde_json::json;
-use tokio::sync::{Mutex, OnceCell, mpsc};
+use lifefs_core::{ChatId, ChatTurn, ChatTurnEvent};
+use lifefs_settings::SettingsService;
+use lifefs_store::Store;
+use tokio::sync::{Mutex, Semaphore, mpsc};
 use tokio_util::sync::CancellationToken;
-use uuid::Uuid;
+use tracing::Instrument as _;
 
-use self::event::{AskEvent, AskFailure};
-use self::turn::{TurnEnd, TurnScope, run_turn};
+use self::chat_port::{ChatDeletion, ChatListScope, ChatOwner, ChatStep, ChatStore, ChatSummary};
+use self::event::AskEvent;
+use self::runners::AskRunners;
 use crate::app::AppState;
+use crate::guard::Caller;
+use crate::store_port::StoreError;
 
 /// Events buffered for a slow client before the turn waits for it.
 const EVENT_BUFFER_LEN: usize = 64;
 
-/// Why a turn request was refused.
+/// Turns that run at once, across every chat. A turn makes up to 8 model calls of 2 minutes
+/// each, and every call spends the owner's model budget.
+const MAX_RUNNING_TURNS: usize = 2;
+
+/// Why a chat request was refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TurnRefusal {
+    /// No chat has this id, or the caller does not own it.
     NoChat,
     /// The chat's state does not take the request: a turn already runs, or none runs to stop.
     WrongState(ChatTurn),
+    /// [`MAX_RUNNING_TURNS`] turns already run.
+    Busy,
     Store,
 }
 
+/// Who changes a chat's turn now. A chat with no entry is changed by no task.
+enum ChatTask {
+    /// A turn's task runs; the token stops it.
+    Turn(CancellationToken),
+    /// A stop request is ending a turn the store shows open with no task.
+    Repair,
+}
+
 pub struct AskService {
-    chats: Store,
-    runner: ClaudeCode,
-    /// The stop signal of each running turn. Held across a turn's state change and its entry
-    /// here, so a stop request never finds a `Running` chat without its signal.
-    running: Mutex<HashMap<Uuid, CancellationToken>>,
-    /// Turns a server stop left open are ended once, before the first request.
-    recovered: OnceCell<()>,
+    chats: Arc<dyn ChatStore>,
+    settings: Arc<SettingsService<Store>>,
+    runners: AskRunners,
+    running: Mutex<HashMap<ChatId, ChatTask>>,
+    turn_slots: Arc<Semaphore>,
 }
 
 impl AskService {
     #[must_use]
-    pub fn new(chats: Store) -> Self {
+    pub fn new(
+        chats: Arc<dyn ChatStore>,
+        settings: Arc<SettingsService<Store>>,
+        runners: AskRunners,
+    ) -> Self {
         Self {
             chats,
-            runner: ClaudeCode::new(ClaudeModel::default()),
+            settings,
+            runners,
             running: Mutex::new(HashMap::new()),
-            recovered: OnceCell::new(),
+            turn_slots: Arc::new(Semaphore::new(MAX_RUNNING_TURNS)),
         }
     }
 
-    async fn recover(&self) -> Result<(), TurnRefusal> {
-        self.recovered
-            .get_or_try_init(|| async {
-                self.chats
-                    .end_interrupted_chat_turns()
-                    .await
-                    .map(|_ended_count| ())
-            })
-            .await
-            .map(|_done| ())
-            .map_err(store_refusal)
+    /// Ends the turns a server stop left open and records a `failure` step for each turn that
+    /// was running. `serve.rs` calls it once, before the router serves.
+    ///
+    /// # Errors
+    /// [`StoreError`] when the store fails.
+    pub async fn recover_interrupted(&self) -> Result<(), StoreError> {
+        let ended = self.chats.end_interrupted_turns().await?;
+        for turn in &ended {
+            lifecycle::log_transition(turn.chat, turn.now);
+            match turn.was {
+                ChatTurn::Running => {
+                    lifecycle::record_failure(
+                        self.chats.as_ref(),
+                        turn.chat,
+                        event::AskFailure::ServerRestart,
+                    )
+                    .await;
+                }
+                // The owner asked to stop: the turn ends `Idle`, as `chat_step` decides for a
+                // turn that fails while it is cancelling.
+                ChatTurn::Cancelling | ChatTurn::Idle | ChatTurn::Failed => {}
+            }
+        }
+        lifecycle::log_recovered(ended.len());
+        Ok(())
     }
 
-    /// Creates an idle chat.
+    /// Creates an idle chat that the caller's token owns.
     ///
     /// # Errors
     /// [`TurnRefusal::Store`].
-    pub async fn create_chat(&self) -> Result<Uuid, TurnRefusal> {
-        self.chats.create_chat().await.map_err(store_refusal)
+    pub async fn create_chat(&self, caller: &Caller) -> Result<ChatId, TurnRefusal> {
+        self.chats
+            .create_chat(caller.token)
+            .await
+            .map_err(store_refusal)
     }
 
-    /// Starts a turn and returns its events. The turn runs to its end even when the receiver
+    /// The caller's chats, newest first. An admin token sees every chat.
+    ///
+    /// # Errors
+    /// [`TurnRefusal::Store`].
+    pub async fn list_chats(&self, caller: &Caller) -> Result<Vec<ChatSummary>, TurnRefusal> {
+        let scope = if caller.is_admin() {
+            ChatListScope::Every
+        } else {
+            ChatListScope::OwnedBy(caller.token)
+        };
+        self.chats.list_chats(scope).await.map_err(store_refusal)
+    }
+
+    /// The chat's turn state and its steps.
+    ///
+    /// # Errors
+    /// [`TurnRefusal::NoChat`] or [`TurnRefusal::Store`].
+    pub async fn history(
+        &self,
+        caller: &Caller,
+        chat: ChatId,
+    ) -> Result<(ChatTurn, Vec<ChatStep>), TurnRefusal> {
+        self.authorize(caller, chat).await?;
+        let turn = self
+            .chats
+            .turn(chat)
+            .await
+            .map_err(store_refusal)?
+            .ok_or(TurnRefusal::NoChat)?;
+        let steps = self.chats.steps(chat).await.map_err(store_refusal)?;
+        Ok((turn, steps))
+    }
+
+    /// Deletes a chat with no open turn, and its steps.
+    ///
+    /// # Errors
+    /// [`TurnRefusal`] when the chat is unknown, has a turn open, or the store fails.
+    pub async fn delete_chat(&self, caller: &Caller, chat: ChatId) -> Result<(), TurnRefusal> {
+        self.authorize(caller, chat).await?;
+        if self.running.lock().await.contains_key(&chat) {
+            return Err(TurnRefusal::WrongState(ChatTurn::Running));
+        }
+        match self.chats.delete_chat(chat).await.map_err(store_refusal)? {
+            ChatDeletion::Deleted => Ok(()),
+            ChatDeletion::TurnOpen(turn) => Err(TurnRefusal::WrongState(turn)),
+            ChatDeletion::NoChat => Err(TurnRefusal::NoChat),
+        }
+    }
+
+    /// Starts a turn in its own task and returns its events. The turn stops when the receiver
     /// is dropped.
     ///
     /// # Errors
-    /// [`TurnRefusal`] when the chat is unknown, already runs a turn, or the store fails.
+    /// [`TurnRefusal`] when the chat is unknown, already runs a turn, too many turns run, or
+    /// the store fails.
     pub async fn start_turn(
         self: &Arc<Self>,
         app: AppState,
-        chat: Uuid,
-        question: &str,
+        caller: &Caller,
+        chat: ChatId,
+        question: String,
     ) -> Result<mpsc::Receiver<AskEvent>, TurnRefusal> {
-        self.recover().await?;
-        let mut running = self.running.lock().await;
-        if !running.contains_key(&chat) {
-            self.end_orphaned_turn(chat).await?;
-        }
-        self.apply(chat, ChatTurnEvent::TurnStarted).await?;
-        let question_step = json!({ "text": question });
-        if let Err(error) = self
-            .chats
-            .append_chat_step(chat, ChatStepKind::Question, &question_step)
-            .await
-        {
-            let refusal = store_refusal(error);
-            self.apply(chat, ChatTurnEvent::TurnFailed).await?;
-            return Err(refusal);
-        }
+        self.authorize(caller, chat).await?;
         let cancelled = CancellationToken::new();
-        running.insert(chat, cancelled.clone());
-        drop(running);
+        let slot = {
+            let mut running = self.running.lock().await;
+            if running.contains_key(&chat) {
+                return Err(TurnRefusal::WrongState(ChatTurn::Running));
+            }
+            // After the state check, so a second question to a running chat gets 409, not 429.
+            let slot = Arc::clone(&self.turn_slots)
+                .try_acquire_owned()
+                .map_err(|_none_free| TurnRefusal::Busy)?;
+            running.insert(chat, ChatTask::Turn(cancelled.clone()));
+            slot
+        };
         let (events, receiver) = mpsc::channel(EVENT_BUFFER_LEN);
-        let service = Arc::clone(self);
-        tokio::spawn(async move {
-            let scope = TurnScope {
-                runner: &service.runner,
-                app: &app,
-                chats: &service.chats,
+        // The request's span, so the turn's lines keep its trace id.
+        tokio::spawn(
+            lifecycle::supervise(lifecycle::TurnStart {
+                service: Arc::clone(self),
+                app,
                 chat,
-                events: &events,
-                cancelled: &cancelled,
-            };
-            let end = run_turn(&scope).await;
-            service.end_turn(chat, end, &events).await;
-        });
+                question,
+                events,
+                cancelled,
+                slot,
+            })
+            .in_current_span(),
+        );
         Ok(receiver)
     }
 
-    /// Asks the chat's running turn to stop. A chat with no live task is stepped to `Idle`
-    /// here, since no task is left to complete the cancel.
+    /// Asks the chat's running turn to stop. A chat the store shows open with no live task is
+    /// stepped to `Idle` here, since no task is left to complete the cancel.
     ///
     /// # Errors
     /// [`TurnRefusal`] when the chat is unknown, runs no turn, or the store fails.
-    pub async fn stop_turn(&self, chat: Uuid) -> Result<ChatTurn, TurnRefusal> {
-        self.recover().await?;
-        let running = self.running.lock().await;
-        if let Some(cancelled) = running.get(&chat) {
-            let turn = self.apply(chat, ChatTurnEvent::CancelRequested).await?;
-            cancelled.cancel();
-            return Ok(turn);
-        }
-        match self.apply(chat, ChatTurnEvent::CancelRequested).await {
-            Ok(_) | Err(TurnRefusal::WrongState(ChatTurn::Cancelling)) => {
-                self.apply(chat, ChatTurnEvent::CancelCompleted).await
-            }
-            Err(refusal) => Err(refusal),
-        }
-    }
-
-    /// Ends a turn the store shows as open while no task runs it. The caller holds the
-    /// `running` lock and has checked that the chat has no entry.
-    async fn end_orphaned_turn(&self, chat: Uuid) -> Result<(), TurnRefusal> {
-        let event = match self.chats.chat_turn(chat).await.map_err(store_refusal)? {
-            Some(ChatTurn::Running) => ChatTurnEvent::TurnFailed,
-            Some(ChatTurn::Cancelling) => ChatTurnEvent::CancelCompleted,
-            Some(ChatTurn::Idle | ChatTurn::Failed) | None => return Ok(()),
-        };
-        self.apply(chat, event).await.map(|_ended| ())
-    }
-
-    async fn end_turn(&self, chat: Uuid, end: TurnEnd, events: &mpsc::Sender<AskEvent>) {
-        let (turn_event, last_event) = match end {
-            TurnEnd::Completed {
-                citations,
-                dropped_citation_count,
-            } => (
-                ChatTurnEvent::TurnCompleted,
-                AskEvent::MessageEnd {
-                    citations,
-                    dropped_citation_count,
-                },
-            ),
-            TurnEnd::Cancelled => (
-                ChatTurnEvent::CancelCompleted,
-                AskEvent::Error {
-                    code: "cancelled".to_owned(),
-                    message: "The turn was stopped.".to_owned(),
-                },
-            ),
-            TurnEnd::Failed(failure) => {
-                self.record_failure(chat, failure).await;
-                (
-                    ChatTurnEvent::TurnFailed,
-                    AskEvent::Error {
-                        code: failure.kind().to_owned(),
-                        message: failure.message(),
-                    },
-                )
-            }
-        };
-        let mut running = self.running.lock().await;
-        running.remove(&chat);
-        let applied = self.apply(chat, turn_event).await;
-        drop(running);
-        if applied.is_err() {
-            log_end_refused(turn_event);
-        }
-        // The last event goes out after the state change, so the chat accepts the next turn
-        // when the client reads it. A closed stream means the client left.
-        let _closed = events.send(last_event).await;
-    }
-
-    async fn record_failure(&self, chat: Uuid, failure: AskFailure) {
-        log_turn_failed(failure);
-        let body = json!({ "kind": failure.kind() });
-        if let Err(error) = self
-            .chats
-            .append_chat_step(chat, ChatStepKind::Failure, &body)
-            .await
+    pub async fn stop_turn(
+        self: &Arc<Self>,
+        caller: &Caller,
+        chat: ChatId,
+    ) -> Result<ChatTurn, TurnRefusal> {
+        self.authorize(caller, chat).await?;
         {
-            let _refusal = store_refusal(error);
+            let mut running = self.running.lock().await;
+            match running.get(&chat) {
+                Some(ChatTask::Turn(cancelled)) => {
+                    // The turn's task steps the store through `Cancelling` when it sees the
+                    // signal.
+                    cancelled.cancel();
+                    return Ok(ChatTurn::Cancelling);
+                }
+                Some(ChatTask::Repair) => return Ok(ChatTurn::Cancelling),
+                None => {
+                    // Reserved, so no turn starts while the store is stepped below.
+                    running.insert(chat, ChatTask::Repair);
+                }
+            }
         }
+        // Its own task, so a client that leaves mid-repair cannot drop it before the
+        // reservation is freed.
+        let service = Arc::clone(self);
+        tokio::spawn(
+            async move {
+                let chats = service.chats.as_ref();
+                let repaired =
+                    match lifecycle::apply(chats, chat, ChatTurnEvent::CancelRequested).await {
+                        Ok(_) | Err(TurnRefusal::WrongState(ChatTurn::Cancelling)) => {
+                            lifecycle::apply(chats, chat, ChatTurnEvent::CancelCompleted).await
+                        }
+                        Err(refusal) => Err(refusal),
+                    };
+                service.running.lock().await.remove(&chat);
+                repaired
+            }
+            .in_current_span(),
+        )
+        .await
+        .unwrap_or_else(|_panicked| {
+            tracing::error!(
+                error.kind = "chat_repair_panicked",
+                "chat stop repair panicked"
+            );
+            Err(TurnRefusal::Store)
+        })
     }
 
-    async fn apply(&self, chat: Uuid, event: ChatTurnEvent) -> Result<ChatTurn, TurnRefusal> {
-        match self.chats.apply_chat_turn_event(chat, event).await {
-            Ok(ChatTurnChange::Changed(turn)) => {
-                log_transition(turn);
-                Ok(turn)
-            }
-            Ok(ChatTurnChange::Refused(refusal)) => Err(TurnRefusal::WrongState(refusal.current)),
-            Ok(ChatTurnChange::NoChat) => Err(TurnRefusal::NoChat),
-            Err(error) => Err(store_refusal(error)),
+    /// Refuses a chat the caller's token does not own as if it did not exist. An admin token
+    /// opens every chat.
+    async fn authorize(&self, caller: &Caller, chat: ChatId) -> Result<(), TurnRefusal> {
+        let owner = self
+            .chats
+            .chat_owner(chat)
+            .await
+            .map_err(store_refusal)?
+            .ok_or(TurnRefusal::NoChat)?;
+        let is_owner = match owner {
+            ChatOwner::Token(token) => token == caller.token,
+            ChatOwner::Unowned => false,
+        };
+        if is_owner || caller.is_admin() {
+            Ok(())
+        } else {
+            Err(TurnRefusal::NoChat)
         }
     }
 }
 
 /// Logs the store failure's kind. The store's own text never leaves this function.
-fn store_refusal(error: lifefs_store::Error) -> TurnRefusal {
-    let kind = crate::store_port::StoreError::from(error).kind();
-    tracing::warn!(error.kind = kind, "chat store call failed");
+fn store_refusal(error: StoreError) -> TurnRefusal {
+    tracing::warn!(error.kind = error.kind(), "chat store call failed");
     TurnRefusal::Store
-}
-
-fn log_transition(turn: ChatTurn) {
-    let to: &'static str = turn.into();
-    tracing::info!(
-        lifecycle.name = "chat_turn",
-        lifecycle.to = to,
-        "chat turn changed"
-    );
-}
-
-fn log_turn_failed(failure: AskFailure) {
-    tracing::warn!(error.kind = failure.kind(), "chat turn failed");
-}
-
-fn log_end_refused(event: ChatTurnEvent) {
-    let event: &'static str = event.into();
-    tracing::error!(
-        lifecycle.name = "chat_turn",
-        error.kind = event,
-        "chat turn end was refused"
-    );
 }

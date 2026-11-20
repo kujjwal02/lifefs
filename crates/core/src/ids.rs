@@ -84,6 +84,11 @@ uuid_v7_id!(
     TokenId,
     "token_id"
 );
+uuid_v7_id!(
+    /// One Ask chat: its turn lifecycle and its steps.
+    ChatId,
+    "chat_id"
+);
 
 /// One job row: a (meeting, step) pair. A database sequence, as in mrec, so a person can type it
 /// in `lifefs retry <job>`.

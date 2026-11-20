@@ -77,12 +77,6 @@ pub const PAGE_SIZE: u32 = 100;
 
 #[async_trait::async_trait]
 pub trait MeetingPort: Send + Sync + 'static {
-    async fn search_meetings(
-        &self,
-        text: &str,
-        limit: u32,
-    ) -> Result<Vec<MeetingSummary>, MeetingPortError>;
-
     /// Newest first, [`PAGE_SIZE`] meetings per page, pages from 0.
     async fn list_meetings(&self, page: u32) -> Result<Vec<MeetingSummary>, MeetingPortError>;
 

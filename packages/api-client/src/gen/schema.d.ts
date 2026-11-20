@@ -159,11 +159,30 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** The calling token's chats, newest first, at most 200. An admin token sees every chat. */
+        get: operations["list_chats"];
         put?: never;
-        /** Creates an empty chat. */
+        /** Creates an empty chat that the calling token owns. */
         post: operations["create_chat"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/chats/{chat_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One chat's turn state and steps in order. */
+        get: operations["chat_history"];
+        put?: never;
+        post?: never;
+        /** Deletes a chat and its steps. A chat whose turn runs or is stopping is kept. */
+        delete: operations["delete_chat"];
         options?: never;
         head?: never;
         patch?: never;
@@ -180,7 +199,8 @@ export interface paths {
         put?: never;
         /**
          * Asks a question. The reply is an SSE stream of `delta`, `tool_start`, `tool_end`,
-         *     `message_end` and `error` events; each event's data is an `AskEvent` as JSON.
+         *     `message_end` and `error` events; each event's data is an `AskEvent` as JSON. Closing the
+         *     stream stops the turn.
          */
         post: operations["start_turn"];
         delete?: never;
@@ -348,8 +368,10 @@ export interface paths {
         put?: never;
         /**
          * The MCP endpoint for agents. One JSON-RPC message per request; a notification gets 202.
-         *     `tools/list` shows only the tools the token's scopes open, and `tools/call` refuses the
-         *     others with error -32001.
+         *     Any agent token opens the route: `agent_read` opens the read tools, `agent_control` adds
+         *     `edit_note`, and `stop_recording` needs `admin` (decision 56). `tools/list` shows only the tools
+         *     the token's scopes open, and `tools/call` refuses the others with error -32001. A body that is
+         *     not JSON gets -32700; JSON that is not one request, such as a batch, gets -32600.
          */
         post: operations["mcp"];
         delete?: never;
@@ -1022,6 +1044,62 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
         };
+        ChatHistoryView: {
+            /** Format: uuid */
+            id: string;
+            /** @description In order. A step that copied text from a deleted meeting is left out. */
+            steps: components["schemas"]["ChatStepView"][];
+            turn: string;
+        };
+        /** @description One stored step. Tool steps carry the tool name and outcome only, not the data they read. */
+        ChatStepView: {
+            /** @enum {string} */
+            kind: "question";
+            /** Format: int64 */
+            seq: number;
+            text: string;
+        } | {
+            /** @enum {string} */
+            kind: "tool_call";
+            /** Format: int64 */
+            seq: number;
+            tool: string;
+        } | {
+            /** @enum {string} */
+            kind: "tool_result";
+            outcome: components["schemas"]["ToolOutcome"];
+            /** Format: int64 */
+            seq: number;
+            tool: string;
+            /** @description The result was cut to the stored size cap. */
+            truncated: boolean;
+        } | {
+            citations: components["schemas"]["Citation"][];
+            /** @enum {string} */
+            kind: "answer";
+            /** Format: int64 */
+            seq: number;
+            text: string;
+        } | {
+            /** @description The `AskEvent::Error` code the turn ended with. */
+            code: string;
+            /** @enum {string} */
+            kind: "failure";
+            /** Format: int64 */
+            seq: number;
+        };
+        ChatSummaryView: {
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            id: string;
+            /** @description The chat's first question, up to 120 characters. Empty before the first question. */
+            title: string;
+            /** @description `idle`, `running`, `cancelling` or `failed`. */
+            turn: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
         ChatView: {
             /** Format: uuid */
             id: string;
@@ -1142,7 +1220,7 @@ export interface components {
          * @description Failure kinds. Clients decide wording and retry behaviour from these.
          * @enum {string}
          */
-        ErrorCode: "invalid_params" | "unauthenticated" | "forbidden" | "not_found" | "conflict" | "unavailable" | "timeout" | "cancelled" | "internal";
+        ErrorCode: "invalid_params" | "unauthenticated" | "forbidden" | "not_found" | "conflict" | "unavailable" | "timeout" | "cancelled" | "busy" | "internal";
         ExportView: {
             /** Format: date-time */
             exported_at: string;
@@ -2119,6 +2197,44 @@ export interface operations {
             };
         };
     };
+    list_chats: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The chats */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatSummaryView"][];
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token has no device or main_window scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     create_chat: {
         parameters: {
             query?: never;
@@ -2146,8 +2262,131 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description The token's scopes do not open this route */
+            /** @description The token has no device or main_window scope */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    chat_history: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                chat_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The chat's history */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatHistoryView"];
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token has no device or main_window scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No chat of this token has this id */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description chat_id is not a UUID */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    delete_chat: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                chat_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The chat is deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token has no device or main_window scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No chat of this token has this id */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The chat's turn runs; stop it first */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description chat_id is not a UUID */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2190,7 +2429,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description The token's scopes do not open this route */
+            /** @description The token has no device or main_window scope */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -2199,7 +2438,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description No chat has this id */
+            /** @description No chat of this token has this id */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -2219,6 +2458,15 @@ export interface operations {
             };
             /** @description chat_id or the question is not valid */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Two turns already run; ask again later */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2257,7 +2505,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description The token's scopes do not open this route */
+            /** @description The token has no device or main_window scope */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -2266,7 +2514,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description No chat has this id */
+            /** @description No chat of this token has this id */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -2720,8 +2968,15 @@ export interface operations {
                     "application/json": unknown;
                 };
             };
-            /** @description A notification was accepted */
+            /** @description A notification or a response was accepted */
             202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The MCP-Protocol-Version header names a version this server does not speak */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2736,7 +2991,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description The token's scopes do not open this route */
+            /** @description The token has no agent scope */
             403: {
                 headers: {
                     [name: string]: unknown;

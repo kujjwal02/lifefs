@@ -48,7 +48,10 @@ pub use access::{
 pub use calls::{
     CallIntake, CallRecord, CallTransitionRecord, IdleSweep, IntakeOpen, NoteProgress, RecentCall,
 };
-pub use chats::{ChatStep, ChatStepKind, ChatTurnChange};
+pub use chats::{
+    ChatDeletion, ChatListScope, ChatOwner, ChatStep, ChatStepKind, ChatSummary, ChatTurnChange,
+    EndedTurn, NewChatStep,
+};
 pub use debug_bundle::{BundledCall, BundledJob, DebugSnapshot};
 pub use error::{Error, Result};
 pub use extractions::{ExtractionBody, ExtractionRecord, NewExtraction};
