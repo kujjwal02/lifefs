@@ -3,7 +3,6 @@
 Scheduled on the roadmap under later ports. The owner chose option B (no schema for Ask) and a
 session that lives across the moves of one turn only, so the pool limits question is closed.
 
-
 ## What runs now
 
 - `ask/turn.rs`: each move is one `AgentRunner::run_typed::<AgentReply>` call. It spawns a new
