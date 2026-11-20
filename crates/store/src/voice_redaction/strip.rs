@@ -1,5 +1,6 @@
 //! The strip at intake: a diarization line stored after a forget loses the vectors of the
-//! speakers erased from another line of the same capture.
+//! speakers erased from another line of the same capture, and a line of another capture of the
+//! call loses every vector (decision 89).
 
 use std::collections::BTreeSet;
 
@@ -16,7 +17,9 @@ use crate::{Error, Result};
 /// spoke mostly inside the turns of a speaker erased from another line of the same capture. The
 /// erased voice is gone, so the speakers are matched by when they spoke, and a person the new
 /// line splits in two loses both vectors. A line's time is its capture's end, and turn times
-/// count from the capture's start, so only lines of one capture are compared.
+/// count from the capture's start, so only lines of one capture are compared. Speaker numbers
+/// and turn times do not compare across captures, so a line of another capture of a call that
+/// holds a redaction keeps no vector at all (decision 89).
 ///
 /// # Errors
 /// As [`super::redact_voice_vectors`].
@@ -43,9 +46,11 @@ pub(crate) async fn strip_redacted_in(
     let mut redacted = BTreeSet::new();
     for row in &rows {
         let redacted_line = read_body(&row.try_get::<Vec<u8>, _>("raw")?)?;
-        if said_at(&redacted_line) != said_at(line)
-            || book.owning_call(said_at(&redacted_line)) != Some(call)
-        {
+        if book.owning_call(said_at(&redacted_line)) != Some(call) {
+            continue;
+        }
+        if said_at(&redacted_line) != said_at(line) {
+            redacted.extend(voice_speakers(line));
             continue;
         }
         let speaker =
@@ -71,6 +76,21 @@ fn turns_of(line: &CallAudioLine) -> &[SpeakerTurn] {
         | CallAudioLine::MediaFinalized { .. }
         | CallAudioLine::MediaArchived { .. }
         | CallAudioLine::MediaPurged { .. } => &[],
+    }
+}
+
+fn voice_speakers(line: &CallAudioLine) -> Vec<u8> {
+    match line {
+        CallAudioLine::Diarization { voices, .. } => {
+            voices.iter().map(|voice| voice.speaker).collect()
+        }
+        CallAudioLine::CaptureStarted { .. }
+        | CallAudioLine::CaptureEnded { .. }
+        | CallAudioLine::TranscriptWindow { .. }
+        | CallAudioLine::TranscriptsComplete { .. }
+        | CallAudioLine::MediaFinalized { .. }
+        | CallAudioLine::MediaArchived { .. }
+        | CallAudioLine::MediaPurged { .. } => Vec::new(),
     }
 }
 

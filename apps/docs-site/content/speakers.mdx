@@ -107,8 +107,10 @@ several diarization lines that number speakers apart. The saved voice finds the 
 line: the nearest vector goes when it scores 0.65 and leads the next by 0.08. Without a saved
 voice, the newest line's vector for the speaker is the reference. A diarization line of the same
 capture that arrives later loses the vector of each speaker who spoke mostly at the erased
-speaker's times. Deleting a call row deletes the voices taken from it (decision 67). No route
-deletes a call yet.
+speaker's times. A line of another capture of a call that holds a redaction is stored with no
+vectors (decision 89): speaker numbers and turn times do not compare across captures. That
+capture gets no voice match and cannot save a voice. Deleting a call row deletes the voices
+taken from it (decision 67). No route deletes a call yet.
 
 A diarization line is checked before it is stored: at most 64 voices and 100,000 turns, each turn
 ends after it starts, one voice per speaker, and 512 finite numbers with a direction per vector.
@@ -138,7 +140,6 @@ No vector, name or transcript text reaches a log.
   autovacuum clears them. The WAL holds the old values until its segments are recycled.
 - A forget leaves the Mac's outbox row with the vectors. `desktop_voice_erases` lists every
   redacted line for the desktop, but no route serves the list yet.
-- A diarization line of a later capture of the call, stored after a forget, keeps its vectors.
 - A speaker confirmed without a saved voice is found by its number in the newest line. A newer
   line that numbers speakers apart makes a later forget miss that person.
 - A saved voice of another model than a line's vectors finds nothing in that line.
