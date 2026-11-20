@@ -3,7 +3,6 @@
 //! (decision 29).
 
 use std::collections::BTreeSet;
-use std::fs::File;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -26,7 +25,6 @@ pub(crate) struct TokensIssue {
     #[arg(long, value_parser = parse_name)]
     name: String,
     /// Write the token to this new file, readable by its owner only, instead of printing it.
-    /// The desktop reads `~/.config/lifefs/device.token` and `~/.config/lifefs/main-window.token`.
     #[arg(long, value_name = "FILE")]
     write_to: Option<PathBuf>,
 }
@@ -34,11 +32,9 @@ pub(crate) struct TokensIssue {
 /// Where the token text goes.
 enum TokenOutput {
     Stdout,
-    /// Created before the token is stored, so an existing file fails the command first.
-    File {
-        path: PathBuf,
-        file: File,
-    },
+    /// Written and synced before the token is stored, so a file that exists or a failed write
+    /// stores no token.
+    File(PathBuf),
 }
 
 fn parse_scope(text: &str) -> Result<TokenScope, UnknownVariant> {
@@ -65,10 +61,10 @@ impl RunCommand for TokensIssue {
         let scope_names: Vec<&str> = scopes.iter().map(|scope| scope.as_str()).collect();
         let output = match self.write_to {
             None => TokenOutput::Stdout,
-            Some(path) => TokenOutput::File {
-                file: create_owner_only(&path)?,
-                path,
-            },
+            Some(path) => {
+                write_owner_only(&path, &minted.text)?;
+                TokenOutput::File(path)
+            }
         };
         let issued = context
             .store()
@@ -81,10 +77,16 @@ impl RunCommand for TokensIssue {
             .await;
         let issued = match (issued, &output) {
             (Ok(issued), _) => issued,
-            (Err(error), TokenOutput::File { path, .. }) => {
-                // The file is still empty: no token was stored for it.
-                let _removed = std::fs::remove_file(path);
-                return Err(error.into());
+            (Err(error), TokenOutput::File(path)) => {
+                // No token was stored for the file's text, so it must not stay.
+                let error = anyhow::Error::from(error);
+                return Err(match std::fs::remove_file(path) {
+                    Ok(()) => error,
+                    Err(removal) => error.context(format!(
+                        "the token was not stored; delete {} by hand ({removal})",
+                        path.display()
+                    )),
+                });
             }
             (Err(error), TokenOutput::Stdout) => return Err(error.into()),
         };
@@ -102,9 +104,7 @@ impl RunCommand for TokensIssue {
                 writeln!(out, "{}", minted.text)?;
                 writeln!(out, "Shown once. The store keeps only its SHA-256.")?;
             }
-            TokenOutput::File { path, mut file } => {
-                writeln!(file, "{}", minted.text)?;
-                file.sync_all()?;
+            TokenOutput::File(path) => {
                 writeln!(
                     out,
                     "Written to {}, mode 600. The store keeps only its SHA-256.",
@@ -116,8 +116,9 @@ impl RunCommand for TokensIssue {
     }
 }
 
-/// A new file only its owner can read or write. Its folder is made owner-only when missing.
-fn create_owner_only(path: &Path) -> anyhow::Result<File> {
+/// Writes `token` to a new file only its owner can read or write, and syncs it. Its folder is
+/// made owner-only when missing.
+fn write_owner_only(path: &Path, token: &str) -> anyhow::Result<()> {
     use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
     if let Some(folder) = path
         .parent()
@@ -129,10 +130,24 @@ fn create_owner_only(path: &Path) -> anyhow::Result<File> {
             .create(folder)
             .with_context(|| format!("could not create {}", folder.display()))?;
     }
-    std::fs::OpenOptions::new()
+    let mut file = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .mode(0o600)
         .open(path)
-        .with_context(|| format!("could not create {}; it must not exist yet", path.display()))
+        .with_context(|| format!("could not create {}; it must not exist yet", path.display()))?;
+    let written = writeln!(file, "{token}").and_then(|()| file.sync_all());
+    drop(file);
+    written.map_err(|error| {
+        // A partial token file is no use to anyone; the store has no token for it yet.
+        let removed = std::fs::remove_file(path);
+        let context = match removed {
+            Ok(()) => format!("could not write {}", path.display()),
+            Err(removal) => format!(
+                "could not write {}, and could not delete it ({removal})",
+                path.display()
+            ),
+        };
+        anyhow::Error::from(error).context(context)
+    })
 }

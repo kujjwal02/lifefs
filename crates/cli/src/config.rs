@@ -127,7 +127,7 @@ impl CliConfig {
             variable: SERVER_URL_VARIABLE,
             reason,
         };
-        let base = Url::parse(self.server.url.as_deref().unwrap_or(DEFAULT_SERVER_URL))
+        let mut base = Url::parse(self.server.url.as_deref().unwrap_or(DEFAULT_SERVER_URL))
             .map_err(|error| invalid(error.to_string()))?;
         match base.scheme() {
             "https" => {}
@@ -144,8 +144,13 @@ impl CliConfig {
                 )));
             }
         }
+        // A relative join keeps a path prefix, such as a proxy's `/lifefs/`.
+        if !base.path().ends_with('/') {
+            let with_slash = format!("{}/", base.path());
+            base.set_path(&with_slash);
+        }
         let endpoint = base
-            .join("/mcp")
+            .join("mcp")
             .map_err(|error| invalid(error.to_string()))?;
         Ok(ServerTarget {
             endpoint,
