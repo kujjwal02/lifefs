@@ -437,6 +437,5 @@ are not published.
 | Gates | Fix the 6 `arch-check` findings | The LikeC4 model and the code disagree | Handoff gates |
 | Gates | Fix clippy on the VM (19 errors at least) and on the Mac (6 `too_many_lines` in video-capture; four dependent crates not linted yet) | Clippy fails | Handoff gates |
 | Gates | Run `check-oracle`, `diff-openapi`, `diff-extension-types` and `check-tsc-root` | Not run on `phase4` | Handoff gates |
-| Gates | Decide whether `typos.toml` may allow `recongition`, `avarage_bit_rate` and `encoder_propery_keys` (upstream spellings) | The three entries are in the allow list | Handoff gates |
 | Gates | Add a recipe that fails when `bindings.ts` differs from `write_bindings` output | No recipe checks it, though a comment says `just check` does | Handoff gates |
 | Review | Run the `lifefs-review` skill and `/impeccable audit` on phase 4 | Neither has run | Phase 4 close |
