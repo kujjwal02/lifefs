@@ -5,9 +5,10 @@
 
 pub mod align;
 pub mod assign;
-pub mod diarization;
+mod diarization;
 pub mod error;
-pub mod identify;
+pub mod forget;
+mod identify;
 pub mod intake;
 pub mod merge;
 pub mod people;

@@ -26,3 +26,30 @@ pub enum SpeakersError {
     #[error("agent run failed")]
     AgentFailed,
 }
+
+/// A store read keeps its database cause; every other store error is a stored value this crate
+/// cannot use. Store error texts name fields and ids, never a vector or a name.
+impl From<lifefs_store::Error> for SpeakersError {
+    fn from(error: lifefs_store::Error) -> Self {
+        match error {
+            lifefs_store::Error::Database(cause) | lifefs_store::Error::Unreachable(cause) => {
+                Self::Database(cause)
+            }
+            other @ (lifefs_store::Error::Migrate(_)
+            | lifefs_store::Error::LeaseLost
+            | lifefs_store::Error::Transition(_)
+            | lifefs_store::Error::JobNotFound(_)
+            | lifefs_store::Error::MeetingNotFound(_)
+            | lifefs_store::Error::CallNotFound(_)
+            | lifefs_store::Error::CallTransition(_)
+            | lifefs_store::Error::StoredVariant(_)
+            | lifefs_store::Error::StoredPipelineVersion(_)
+            | lifefs_store::Error::Corrupt { .. }
+            | lifefs_store::Error::Invalid { .. }
+            | lifefs_store::Error::Json(_)
+            | lifefs_store::Error::ImportedSecretConflict { .. }
+            | lifefs_store::Error::Settings(_)
+            | lifefs_store::Error::TimeRange { .. }) => Self::Stored(other.to_string()),
+        }
+    }
+}

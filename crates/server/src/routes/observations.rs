@@ -158,14 +158,15 @@ fn receipt(write: ObservationWrite, source: SourceKind) -> (StatusCode, Json<Obs
 
 /// A Meet or huddle line moves its call in the transaction that stores it. `None` when the line
 /// is content captured while its source was paused: the clients gate it first, and this is the
-/// second line for any gap they leave (a late pause, a queue that outlived a resume).
+/// second line for any gap they leave (a late pause, a queue that outlived a resume). A call
+/// audio line follows the pause of its call's source (decision 61).
 async fn store_upload(
     app: &AppState,
     observation: &NewObservation,
 ) -> Result<Option<ObservationWrite>, ApiError> {
     let Some(line) = call_intake(observation) else {
         return match observation.source_kind {
-            SourceKind::CallAudio => put_call_audio(app, observation).await.map(Some),
+            SourceKind::CallAudio => put_call_audio(app, observation).await,
             SourceKind::Meet
             | SourceKind::SlackHuddle
             | SourceKind::GoogleCalendar

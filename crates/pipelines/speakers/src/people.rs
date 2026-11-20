@@ -91,7 +91,7 @@ pub async fn list_people(pool: &PgPool) -> Result<Vec<Person>, SpeakersError> {
     let rows = sqlx::query(
         "select p.id, p.display_name, count(v.id) as voiceprint_count, \
          (select count(distinct s.call_id) from speakers s where s.person_id = p.id \
-          and s.identity in ('confirmed', 'auto_labelled')) as meeting_count \
+          and s.identity = 'confirmed') as meeting_count \
          from people p left join voiceprints v on v.person_id = p.id \
          group by p.id, p.display_name \
          order by lower(p.display_name), p.id",
@@ -116,7 +116,10 @@ pub async fn list_people(pool: &PgPool) -> Result<Vec<Person>, SpeakersError> {
 ///
 /// # Errors
 /// [`SpeakersError::Database`] when the read fails.
-pub async fn person_exists(pool: &PgPool, person_id: PersonId) -> Result<bool, SpeakersError> {
+pub(crate) async fn person_exists(
+    pool: &PgPool,
+    person_id: PersonId,
+) -> Result<bool, SpeakersError> {
     let row = sqlx::query("select exists (select 1 from people where id = $1) as known")
         .bind(person_id.0)
         .fetch_one(pool)

@@ -131,7 +131,6 @@ const fn needs_name(assignment: &SpeakerAssignment) -> bool {
         SpeakerAssignment::Unassigned => true,
         SpeakerAssignment::SuggestedPerson { .. }
         | SpeakerAssignment::SuggestedName { .. }
-        | SpeakerAssignment::AutoLabelled { .. }
         | SpeakerAssignment::Confirmed { .. }
         | SpeakerAssignment::MarkedUnknown => false,
     }

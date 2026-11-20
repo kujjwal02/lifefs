@@ -1,14 +1,14 @@
 //! The tray's Pause and Resume on a source. The server stores the switch on the source's
 //! connections and in its switch log, which intake reads to withhold content captured in a pause.
 //! The desktop pauses its own gates first and may tell the server late, so a pause carries the
-//! time the user made it.
+//! time the user made it. Call audio has no switch (decision 61), so its routes refuse it.
 
 use axum::Json;
 use axum::extract::rejection::{JsonRejection, PathRejection};
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use jiff::{SignedDuration, Timestamp};
-use lifefs_core::SourceConnectionEvent;
+use lifefs_core::{SourceConnectionEvent, SourceKind};
 use serde::Deserialize;
 use utoipa::ToSchema;
 
@@ -42,7 +42,7 @@ pub struct PauseRequest {
         (status = 401, description = "No token, or an unknown one", body = ApiError),
         (status = 403, description = "The token's scopes do not open this route", body = ApiError),
         (status = 404, description = "The source has no connection to pause", body = ApiError),
-        (status = 422, description = "Not a source kind, or `at` is not a time or is ahead of the server's clock", body = ApiError),
+        (status = 422, description = "Not a source kind, `call-audio`, or `at` is not a time or is ahead of the server's clock", body = ApiError),
         (status = 503, description = "The database cannot be reached", body = ApiError),
     )
 )]
@@ -76,7 +76,7 @@ pub async fn pause_source(
         (status = 401, description = "No token, or an unknown one", body = ApiError),
         (status = 403, description = "The token's scopes do not open this route", body = ApiError),
         (status = 404, description = "The source has no connection to resume", body = ApiError),
-        (status = 422, description = "Not a source kind", body = ApiError),
+        (status = 422, description = "Not a source kind, or `call-audio`", body = ApiError),
         (status = 503, description = "The database cannot be reached", body = ApiError),
     )
 )]
@@ -96,6 +96,19 @@ async fn switch(
     event: &SourceConnectionEvent,
 ) -> Result<StatusCode, ApiError> {
     let source = source_of(path)?;
+    match source {
+        SourceKind::CallAudio => {
+            return Err(ApiError::new(
+                ErrorCode::InvalidParams,
+                "path field `source`: call-audio has no switch of its own. It follows the pause \
+                 of its call's source, meet or slack-huddle.",
+            ));
+        }
+        SourceKind::Meet
+        | SourceKind::SlackHuddle
+        | SourceKind::GoogleCalendar
+        | SourceKind::McLegacy => {}
+    }
     let touched = app
         .calls
         .switch_source(source, event)

@@ -4,13 +4,12 @@
 //! No name and no voice vector is logged here; a failure logs nothing but its kind.
 
 use axum::Json;
-use axum::extract::rejection::{JsonRejection, PathRejection};
+use axum::body::Bytes;
+use axum::extract::rejection::PathRejection;
 use axum::extract::{Path, State};
-use lifefs_core::CallId;
 use lifefs_speakers::SpeakersError;
-use lifefs_speakers::assign::{forget_voice, voiced_speakers};
+use lifefs_speakers::forget::forget_voice;
 use lifefs_speakers::people::{Person, PersonId, VoiceEnrollment, create_person, list_people};
-use lifefs_store::voice_redaction::redact_voice_vectors;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -83,10 +82,20 @@ pub(super) fn bad_path<T>(
     Ok(parsed)
 }
 
-pub(super) fn bad_body<T>(body: Result<Json<T>, JsonRejection>) -> Result<T, ApiError> {
-    let Json(parsed) =
-        body.map_err(|rejection| ApiError::new(ErrorCode::InvalidParams, rejection.body_text()))?;
-    Ok(parsed)
+/// The body as `T`. The error names the field path and the rule only, never a value: a body
+/// holds names.
+pub(super) fn parsed_body<T: serde::de::DeserializeOwned>(body: &Bytes) -> Result<T, ApiError> {
+    serde_path_to_error::deserialize(&mut serde_json::Deserializer::from_slice(body)).map_err(
+        |error| {
+            ApiError::new(
+                ErrorCode::InvalidParams,
+                format!(
+                    "body field `{}` is missing, unknown or of the wrong type.",
+                    error.path()
+                ),
+            )
+        },
+    )
 }
 
 /// The reply for a speakers failure. Messages hold ids and counts, never a name or a vector.
@@ -167,17 +176,18 @@ pub async fn get_people(State(app): State<AppState>) -> Result<Json<Vec<PersonVi
 )]
 pub async fn post_person(
     State(app): State<AppState>,
-    body: Result<Json<NewPerson>, JsonRejection>,
+    body: Bytes,
 ) -> Result<Json<PersonView>, ApiError> {
-    let new_person = bad_body(body)?;
+    let new_person: NewPerson = parsed_body(&body)?;
     let person = create_person(app.speaker_store.pool(), &new_person.display_name)
         .await
         .map_err(|error| speakers_failure(&error))?;
     Ok(Json(PersonView::from(&person)))
 }
 
-/// Deletes every stored voice of a person and erases the voice vectors of their speakers from
-/// the stored diarization lines. The person, the speaker turns and the speaker names stay.
+/// Deletes every stored voice of a person, withdraws the voice matches to them, and erases the
+/// voice vectors of their speakers from the stored diarization lines. The person, the speaker
+/// turns and the speakers the owner confirmed as them stay.
 #[utoipa::path(
     delete,
     path = "/people/{id}/voice",
@@ -199,23 +209,11 @@ pub async fn delete_person_voice(
 ) -> Result<Json<VoiceForgotten>, ApiError> {
     let person = bad_path(path, "id must be a UUID.")?;
     let person_id = PersonId(person.id);
-    let pool = app.speaker_store.pool();
-    // The vectors leave the observations first: the enrolment rows that name them are deleted
-    // by `forget_voice`, so a failure here leaves a request that can be sent again.
-    let voiced: Vec<(CallId, u8)> = voiced_speakers(pool, person_id)
-        .await
-        .map_err(|error| speakers_failure(&error))?
-        .into_iter()
-        .map(|(call_id, speaker)| (CallId::from_uuid(call_id), speaker))
-        .collect();
-    let redaction = redact_voice_vectors(&app.speaker_store, &voiced)
-        .await
-        .map_err(|_| ApiError::new(ErrorCode::Unavailable, "The database call failed."))?;
-    let deleted_samples = forget_voice(pool, person_id)
+    let forgotten = forget_voice(app.speaker_store.pool(), person_id)
         .await
         .map_err(|error| speakers_failure(&error))?;
     Ok(Json(VoiceForgotten {
-        deleted_samples,
-        erased_call_vectors: redaction.erased_vectors,
+        deleted_samples: forgotten.deleted_voices,
+        erased_call_vectors: forgotten.erased_vectors,
     }))
 }

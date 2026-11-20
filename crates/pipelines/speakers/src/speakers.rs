@@ -25,9 +25,6 @@ pub enum SpeakerAssignment {
     SuggestedName {
         name: String,
     },
-    AutoLabelled {
-        person_id: PersonId,
-    },
     /// The owner's decision.
     Confirmed {
         person_id: PersonId,
@@ -50,7 +47,6 @@ impl SpeakerAssignment {
         match self {
             Self::Unassigned => SpeakerIdentity::Unassigned,
             Self::SuggestedPerson { .. } | Self::SuggestedName { .. } => SpeakerIdentity::Suggested,
-            Self::AutoLabelled { .. } => SpeakerIdentity::AutoLabelled,
             Self::Confirmed { .. } => SpeakerIdentity::Confirmed,
             Self::MarkedUnknown => SpeakerIdentity::MarkedUnknown,
         }
@@ -62,7 +58,6 @@ impl SpeakerAssignment {
             Self::Unassigned => SpeakerIdentityEvent::MatchWithdrawn,
             Self::SuggestedPerson { .. } => SpeakerIdentityEvent::VoiceSuggested,
             Self::SuggestedName { .. } => SpeakerIdentityEvent::NameSuggested,
-            Self::AutoLabelled { .. } => SpeakerIdentityEvent::AutoLabelled,
             Self::Confirmed { .. } => SpeakerIdentityEvent::OwnerConfirmed,
             Self::MarkedUnknown => SpeakerIdentityEvent::OwnerMarkedUnknown,
         }
@@ -70,9 +65,9 @@ impl SpeakerAssignment {
 
     const fn person_id(&self) -> Option<Uuid> {
         match self {
-            Self::SuggestedPerson { person_id }
-            | Self::AutoLabelled { person_id }
-            | Self::Confirmed { person_id } => Some(person_id.0),
+            Self::SuggestedPerson { person_id } | Self::Confirmed { person_id } => {
+                Some(person_id.0)
+            }
             Self::Unassigned | Self::SuggestedName { .. } | Self::MarkedUnknown => None,
         }
     }
@@ -82,13 +77,14 @@ impl SpeakerAssignment {
             Self::SuggestedName { name } => Some(name),
             Self::Unassigned
             | Self::SuggestedPerson { .. }
-            | Self::AutoLabelled { .. }
             | Self::Confirmed { .. }
             | Self::MarkedUnknown => None,
         }
     }
 
-    /// Reads the three columns back. A shape the CHECK forbids is a stored-value error.
+    /// Reads the three columns back. A shape the CHECK forbids is a stored-value error, and so is
+    /// `auto_labelled`: a voice match alone sets no label (decision 66), and the migration turned
+    /// every stored one into a suggestion.
     fn from_columns(
         identity: &str,
         person_id: Option<Uuid>,
@@ -109,9 +105,6 @@ impl SpeakerAssignment {
                 Ok(Self::SuggestedPerson { person_id })
             }
             (SpeakerIdentity::Suggested, NamedBy::Name(name)) => Ok(Self::SuggestedName { name }),
-            (SpeakerIdentity::AutoLabelled, NamedBy::Person(person_id)) => {
-                Ok(Self::AutoLabelled { person_id })
-            }
             (SpeakerIdentity::Confirmed, NamedBy::Person(person_id)) => {
                 Ok(Self::Confirmed { person_id })
             }
@@ -122,10 +115,16 @@ impl SpeakerAssignment {
             )
             | (SpeakerIdentity::Suggested, NamedBy::Nobody | NamedBy::PersonAndName)
             | (
-                SpeakerIdentity::AutoLabelled | SpeakerIdentity::Confirmed,
+                SpeakerIdentity::Confirmed,
                 NamedBy::Nobody | NamedBy::Name(_) | NamedBy::PersonAndName,
             ) => Err(SpeakersError::Stored(
                 "speaker columns disagree with identity".into(),
+            )),
+            (
+                SpeakerIdentity::AutoLabelled,
+                NamedBy::Nobody | NamedBy::Person(_) | NamedBy::Name(_) | NamedBy::PersonAndName,
+            ) => Err(SpeakersError::Stored(
+                "speaker identity auto_labelled is no longer written".into(),
             )),
         }
     }
@@ -141,7 +140,7 @@ pub struct MeetingSpeaker {
     pub display_name: Option<String>,
 }
 
-fn speaker_number(stored: i16) -> Result<u8, SpeakersError> {
+pub(crate) fn speaker_number(stored: i16) -> Result<u8, SpeakersError> {
     u8::try_from(stored)
         .map_err(|_out_of_range| SpeakersError::Stored("speaker number out of range".into()))
 }
@@ -160,11 +159,12 @@ fn meeting_speaker(call_id: Uuid, row: &PgRow) -> Result<MeetingSpeaker, Speaker
     })
 }
 
-/// Inserts a row as `unassigned` for each speaker the call lacks. Existing rows stay as they are.
+/// Inserts a row as `unassigned` for each speaker the call lacks. Existing rows stay as they are,
+/// and a number merged into another speaker gets no row again.
 ///
 /// # Errors
 /// [`SpeakersError::Database`] when the write fails.
-pub async fn ensure_speakers(
+pub(crate) async fn ensure_speakers(
     pool: &PgPool,
     call_id: Uuid,
     speakers: &[u8],
@@ -173,6 +173,8 @@ pub async fn ensure_speakers(
     sqlx::query(
         "insert into speakers (call_id, speaker, identity) \
          select $1, number, $3 from unnest($2::smallint[]) as number \
+         where not exists (select 1 from speaker_aliases a \
+                           where a.call_id = $1 and a.alias_speaker = number) \
          on conflict (call_id, speaker) do nothing",
     )
     .bind(call_id)
@@ -210,14 +212,29 @@ pub async fn list_speakers(
 /// # Errors
 /// [`SpeakersError::UnknownSpeaker`] when the call has no such speaker row,
 /// [`SpeakersError::Database`] when the write fails.
-pub async fn set_assignment(
+pub(crate) async fn set_assignment(
     pool: &PgPool,
     call_id: Uuid,
     speaker: u8,
     assignment: &SpeakerAssignment,
 ) -> Result<(), SpeakersError> {
     let mut transaction = pool.begin().await?;
-    let current = locked_identity(&mut transaction, call_id, speaker).await?;
+    set_assignment_in(&mut transaction, call_id, speaker, assignment).await?;
+    transaction.commit().await?;
+    Ok(())
+}
+
+/// [`set_assignment`] inside the caller's transaction.
+///
+/// # Errors
+/// As [`set_assignment`].
+pub(crate) async fn set_assignment_in(
+    transaction: &mut Transaction<'_, Postgres>,
+    call_id: Uuid,
+    speaker: u8,
+    assignment: &SpeakerAssignment,
+) -> Result<(), SpeakersError> {
+    let current = locked_identity(transaction, call_id, speaker).await?;
     let next = match speaker_identity_step(current, assignment.event()) {
         Ok(next) => next,
         // The owner's decision is kept; the machine write is dropped, not failed.
@@ -233,10 +250,66 @@ pub async fn set_assignment(
     .bind(identity)
     .bind(assignment.person_id())
     .bind(assignment.suggested_name())
-    .execute(&mut *transaction)
+    .execute(&mut **transaction)
     .await?;
+    Ok(())
+}
+
+/// Withdraws a voice match: a speaker that is `suggested` as a person goes
+/// back to `unassigned`. A name suggestion and the owner's answers stay.
+///
+/// # Errors
+/// As [`set_assignment`].
+pub(crate) async fn withdraw_voice_match(
+    pool: &PgPool,
+    call_id: Uuid,
+    speaker: u8,
+) -> Result<(), SpeakersError> {
+    let mut transaction = pool.begin().await?;
+    match locked_assignment(&mut transaction, call_id, speaker).await? {
+        SpeakerAssignment::SuggestedPerson { .. } => {
+            set_assignment_in(
+                &mut transaction,
+                call_id,
+                speaker,
+                &SpeakerAssignment::Unassigned,
+            )
+            .await?;
+        }
+        SpeakerAssignment::Unassigned
+        | SpeakerAssignment::SuggestedName { .. }
+        | SpeakerAssignment::Confirmed { .. }
+        | SpeakerAssignment::MarkedUnknown => {}
+    }
     transaction.commit().await?;
     Ok(())
+}
+
+/// Locks the speaker's row and reads its whole assignment.
+///
+/// # Errors
+/// [`SpeakersError::UnknownSpeaker`] when the call has no such speaker row,
+/// [`SpeakersError::Stored`] for columns that disagree.
+pub(crate) async fn locked_assignment(
+    transaction: &mut Transaction<'_, Postgres>,
+    call_id: Uuid,
+    speaker: u8,
+) -> Result<SpeakerAssignment, SpeakersError> {
+    let row = sqlx::query(
+        "select identity, person_id, suggested_name from speakers \
+         where call_id = $1 and speaker = $2 for update",
+    )
+    .bind(call_id)
+    .bind(i16::from(speaker))
+    .fetch_optional(&mut **transaction)
+    .await?
+    .ok_or(SpeakersError::UnknownSpeaker { call_id, speaker })?;
+    let identity: String = row.try_get("identity")?;
+    SpeakerAssignment::from_columns(
+        &identity,
+        row.try_get("person_id")?,
+        row.try_get("suggested_name")?,
+    )
 }
 
 /// Locks the speaker's row and reads its identity, so a step and its write see one value.
@@ -262,19 +335,19 @@ pub(crate) async fn locked_identity(
         .map_err(|unknown| SpeakersError::Stored(unknown.to_string()))
 }
 
-/// The name to print for each speaker number: `confirmed` and `auto_labelled` people only. A
+/// The name to print for each speaker number: `confirmed` people only. A
 /// merged-away number gets the name of the speaker it was merged into.
 ///
 /// # Errors
 /// [`SpeakersError::Database`] when a read fails.
-pub async fn display_names(
+pub(crate) async fn display_names(
     pool: &PgPool,
     call_id: Uuid,
 ) -> Result<BTreeMap<u8, String>, SpeakersError> {
     let rows = sqlx::query(
         "select s.speaker, p.display_name from speakers s \
          join people p on p.id = s.person_id \
-         where s.call_id = $1 and s.identity in ('confirmed', 'auto_labelled')",
+         where s.call_id = $1 and s.identity = 'confirmed'",
     )
     .bind(call_id)
     .fetch_all(pool)

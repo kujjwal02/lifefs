@@ -13,14 +13,14 @@ use uuid::Uuid;
 use lifefs_core::speaker::{SpeakerIdentityError, SpeakerIdentityEvent, speaker_identity_step};
 
 use crate::SpeakersError;
-use crate::speakers::locked_identity;
+use crate::speakers::{SpeakerAssignment, locked_assignment, set_assignment_in, speaker_number};
 
 /// Alias speaker to the speaker that replaced it, for one call.
 ///
 /// # Errors
 /// [`SpeakersError::Stored`] for a speaker number outside 0 to 255, or
 /// [`SpeakersError::Database`].
-pub async fn canonical_speakers(
+pub(crate) async fn canonical_speakers(
     pool: &PgPool,
     call_id: Uuid,
 ) -> Result<BTreeMap<u8, u8>, SpeakersError> {
@@ -34,10 +34,13 @@ pub async fn canonical_speakers(
 }
 
 /// Merges speaker `from` into `into`. The `from` row leaves `speakers`. When the owner had
-/// confirmed `from` and had made no decision on `into`, `into` takes the confirmed person.
+/// confirmed `from` and had made no decision on `into`, `into` takes the confirmed person. When
+/// `into` is unassigned it takes a machine suggestion of `from`.
 ///
 /// # Errors
 /// [`SpeakersError::UnknownSpeaker`] when the call has no row for either speaker,
+/// [`SpeakersError::Invalid`] when the owner confirmed the two as two different people, or
+/// confirmed `from` and marked `into` unknown,
 /// [`SpeakersError::Invalid`] as [`with_merge`], [`SpeakersError::Stored`] for a stored value
 /// outside its range, or [`SpeakersError::Database`].
 pub async fn merge_speakers(
@@ -47,8 +50,9 @@ pub async fn merge_speakers(
     into: u8,
 ) -> Result<(), SpeakersError> {
     let mut transaction = pool.begin().await?;
-    locked_identity(&mut transaction, call_id, from).await?;
-    locked_identity(&mut transaction, call_id, into).await?;
+    let from_assignment = locked_assignment(&mut transaction, call_id, from).await?;
+    let into_assignment = locked_assignment(&mut transaction, call_id, into).await?;
+    refuse_lost_decision(&from_assignment, &into_assignment)?;
     let rows = sqlx::query(
         "select alias_speaker, canonical_speaker from speaker_aliases where call_id = $1 for update",
     )
@@ -69,7 +73,14 @@ pub async fn merge_speakers(
         .execute(&mut *transaction)
         .await?;
     }
-    carry_identity(&mut transaction, call_id, from, into).await?;
+    carry_identity(
+        &mut transaction,
+        call_id,
+        &from_assignment,
+        &into_assignment,
+        into,
+    )
+    .await?;
     sqlx::query("delete from speakers where call_id = $1 and speaker = $2")
         .bind(call_id)
         .bind(i16::from(from))
@@ -79,12 +90,71 @@ pub async fn merge_speakers(
     Ok(())
 }
 
+/// Refuses a merge that would drop a decision of the owner: `into` keeps its own decision, so a
+/// confirmation of `from` to another person or onto a speaker marked unknown would be lost, and
+/// `from` marked unknown would leave its turns open to a voice match on an undecided `into`.
+///
+/// # Errors
+/// [`SpeakersError::Invalid`] in those three cases.
+fn refuse_lost_decision(
+    from_assignment: &SpeakerAssignment,
+    into_assignment: &SpeakerAssignment,
+) -> Result<(), SpeakersError> {
+    match (from_assignment, into_assignment) {
+        (
+            SpeakerAssignment::Confirmed {
+                person_id: merged_person,
+            },
+            SpeakerAssignment::Confirmed {
+                person_id: kept_person,
+            },
+        ) if merged_person != kept_person => Err(invalid(
+            "into",
+            "the two speakers are confirmed as two different people",
+        )),
+        (SpeakerAssignment::Confirmed { .. }, SpeakerAssignment::MarkedUnknown) => Err(invalid(
+            "into",
+            "the owner confirmed the merged speaker and marked the kept one unknown",
+        )),
+        (
+            SpeakerAssignment::MarkedUnknown,
+            SpeakerAssignment::Unassigned
+            | SpeakerAssignment::SuggestedPerson { .. }
+            | SpeakerAssignment::SuggestedName { .. },
+        ) => Err(invalid(
+            "from",
+            "the owner marked the merged speaker unknown; mark the kept one first",
+        )),
+        (
+            SpeakerAssignment::Confirmed { .. },
+            SpeakerAssignment::Unassigned
+            | SpeakerAssignment::SuggestedPerson { .. }
+            | SpeakerAssignment::SuggestedName { .. }
+            | SpeakerAssignment::Confirmed { .. },
+        )
+        | (
+            SpeakerAssignment::MarkedUnknown,
+            SpeakerAssignment::Confirmed { .. } | SpeakerAssignment::MarkedUnknown,
+        )
+        | (
+            SpeakerAssignment::Unassigned
+            | SpeakerAssignment::SuggestedPerson { .. }
+            | SpeakerAssignment::SuggestedName { .. },
+            SpeakerAssignment::Unassigned
+            | SpeakerAssignment::SuggestedPerson { .. }
+            | SpeakerAssignment::SuggestedName { .. }
+            | SpeakerAssignment::Confirmed { .. }
+            | SpeakerAssignment::MarkedUnknown,
+        ) => Ok(()),
+    }
+}
+
 /// The alias map after `from` is merged into `into`. Fails closed on a self merge, on a speaker
 /// that is already an alias, and on a stored chain.
 ///
 /// # Errors
 /// [`SpeakersError::Invalid`] in each of those three cases.
-pub fn with_merge(
+fn with_merge(
     mut aliases: BTreeMap<u8, u8>,
     from: u8,
     into: u8,
@@ -124,41 +194,43 @@ fn aliases_from_rows(rows: &[sqlx::postgres::PgRow]) -> Result<BTreeMap<u8, u8>,
     Ok(aliases)
 }
 
-fn speaker_number(stored: i16) -> Result<u8, SpeakersError> {
-    u8::try_from(stored)
-        .map_err(|_| SpeakersError::Stored("speaker number outside 0 to 255".to_owned()))
-}
-
-/// Carries the merged speaker's identity to the kept one where [`speaker_identity_step`] says
-/// so: the owner's confirmation of `from` survives the merge, but never replaces a decision the
-/// owner made on `into`.
+/// Carries the merged speaker's identity to the kept one. The owner's confirmation of `from`
+/// moves through [`speaker_identity_step`], so it never replaces a decision the owner made on
+/// `into`. A machine suggestion of `from` moves only onto an unassigned `into`, as the
+/// same machine event.
 async fn carry_identity(
     transaction: &mut Transaction<'_, Postgres>,
     call_id: Uuid,
-    from: u8,
+    merged: &SpeakerAssignment,
+    kept: &SpeakerAssignment,
     into: u8,
 ) -> Result<(), SpeakersError> {
-    let merged = locked_identity(transaction, call_id, from).await?;
-    let kept = locked_identity(transaction, call_id, into).await?;
-    let next = match speaker_identity_step(kept, SpeakerIdentityEvent::Merged { merged }) {
-        Ok(next) if next != kept => next,
-        Ok(_) | Err(SpeakerIdentityError::OwnerDecided { .. }) => return Ok(()),
-    };
-    // The step moves the kept speaker only to the merged speaker's identity, so the person
-    // columns come from the merged row.
-    sqlx::query(
-        "update speakers kept \
-         set identity = $4, person_id = merged.person_id, \
-             suggested_name = merged.suggested_name, updated_at = now() \
-         from speakers merged \
-         where kept.call_id = $1 and kept.speaker = $3 \
-           and merged.call_id = $1 and merged.speaker = $2",
-    )
-    .bind(call_id)
-    .bind(i16::from(from))
-    .bind(i16::from(into))
-    .bind(<&'static str>::from(next))
-    .execute(&mut **transaction)
-    .await?;
+    match (merged, kept) {
+        (SpeakerAssignment::Confirmed { .. }, _) => {
+            let event = SpeakerIdentityEvent::Merged {
+                merged: merged.identity(),
+            };
+            match speaker_identity_step(kept.identity(), event) {
+                Ok(next) if next != kept.identity() => {
+                    set_assignment_in(transaction, call_id, into, merged).await?;
+                }
+                Ok(_) | Err(SpeakerIdentityError::OwnerDecided { .. }) => {}
+            }
+        }
+        (
+            SpeakerAssignment::SuggestedPerson { .. } | SpeakerAssignment::SuggestedName { .. },
+            SpeakerAssignment::Unassigned,
+        ) => {
+            set_assignment_in(transaction, call_id, into, merged).await?;
+        }
+        (SpeakerAssignment::Unassigned | SpeakerAssignment::MarkedUnknown, _)
+        | (
+            SpeakerAssignment::SuggestedPerson { .. } | SpeakerAssignment::SuggestedName { .. },
+            SpeakerAssignment::SuggestedPerson { .. }
+            | SpeakerAssignment::SuggestedName { .. }
+            | SpeakerAssignment::Confirmed { .. }
+            | SpeakerAssignment::MarkedUnknown,
+        ) => {}
+    }
     Ok(())
 }
