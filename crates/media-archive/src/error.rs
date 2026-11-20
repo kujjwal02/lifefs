@@ -31,7 +31,7 @@ pub enum DriveError {
 impl DriveError {
     /// The `error.kind` log value.
     #[must_use]
-    pub const fn kind(&self) -> &'static str {
+    pub(crate) const fn kind(&self) -> &'static str {
         match self {
             Self::Network { .. } => "drive.network",
             Self::SignInAgain => "drive.sign_in_again",

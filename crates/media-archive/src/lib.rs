@@ -28,8 +28,8 @@ pub use drive::{DRIVE_FILE_SCOPE, DriveClient};
 pub use erase::{ArchivedCopy, EraseTarget, Erased, ErasedMedia, erase_call_media};
 pub use error::{ArchiveError, ArchiveLogFields, DriveError};
 pub use folder_media::{
-    AudioSegment, CallFolderMedia, CallVideo, PURGE_RECORD_FILE_NAME, PURGE_RECORD_SCHEMA_VERSION,
-    PurgeRecord, stem_of,
+    CallFolderMedia, FolderVideo, PURGE_RECORD_FILE_NAME, PURGE_RECORD_SCHEMA_VERSION, PurgeRecord,
+    StemSegment, stem_of,
 };
 pub use receipt::{ArchiveReceipt, ArchivedFile};
 pub use restore::restore_call;

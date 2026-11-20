@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::archive::{local_path, path_parts};
+use crate::archive::path_parts;
 use crate::checksum::local_stamp;
 use crate::drive::DriveClient;
 use crate::error::ArchiveError;
@@ -46,26 +46,19 @@ async fn restore_file(
     drive: &DriveClient,
 ) -> Result<(), ArchiveError> {
     let parts = path_parts(&file.relative_path)?;
-    let target = local_path(root, &parts);
-    let parent = target.parent().ok_or(ArchiveError::PathOutsideFolder)?;
-    tokio::fs::create_dir_all(parent)
-        .await
-        .map_err(ArchiveError::local_file(parent))?;
-    // A symlinked folder inside the target would lead the write out of it.
-    let real_parent = tokio::fs::canonicalize(parent)
-        .await
-        .map_err(ArchiveError::local_file(parent))?;
-    if !real_parent.starts_with(root) {
+    let Some((name, folder_names)) = parts.split_last() else {
         return Err(ArchiveError::PathOutsideFolder);
-    }
-    remove_staged_files(&real_parent).await?;
+    };
+    let real_parent = real_folder(root, folder_names).await?;
+    let target = real_parent.join(name);
+    let staged = staged_path(&target);
+    remove_staged_file(&staged).await?;
     if tokio::fs::symlink_metadata(&target).await.is_ok() {
         return keep_matching(file, target).await;
     }
     // Checked before the download, so a copy that already differs costs no transfer.
     let stored = drive.file(&file.drive_file_id).await?;
     check_content(&stored, file.bytes, &file.sha256)?;
-    let staged = staged_path(&target);
     // `create_new` fails on an existing file or symlink, so the staged file is ours alone.
     tokio::fs::OpenOptions::new()
         .write(true)
@@ -158,27 +151,39 @@ async fn sync_folder(folder: &Path) -> Result<(), ArchiveError> {
         .map_err(ArchiveError::local_file(folder))
 }
 
-/// Removes the staged files a killed restore left in `folder`. The folder lock is held, so no
-/// other restore owns one.
-async fn remove_staged_files(folder: &Path) -> Result<(), ArchiveError> {
-    let mut entries = tokio::fs::read_dir(folder)
-        .await
-        .map_err(ArchiveError::local_file(folder))?;
-    while let Some(entry) = entries
-        .next_entry()
-        .await
-        .map_err(ArchiveError::local_file(folder))?
-    {
-        let is_staged = entry.file_name().to_string_lossy().ends_with(STAGED_SUFFIX);
-        let is_file = entry.file_type().await.is_ok_and(|kind| kind.is_file());
-        if is_staged && is_file {
-            let path = entry.path();
-            tokio::fs::remove_file(&path)
-                .await
-                .map_err(ArchiveError::local_file(&path))?;
+/// The folder `folder_names` under `root`, each part checked before it is created, so a
+/// symlinked part never leads a create or a write out of `root`. The folder lock is held, so no
+/// other lifefs run swaps a part meanwhile.
+async fn real_folder(root: &Path, folder_names: &[&str]) -> Result<PathBuf, ArchiveError> {
+    let mut folder = root.to_path_buf();
+    for name in folder_names {
+        folder.push(name);
+        match tokio::fs::symlink_metadata(&folder).await {
+            Ok(metadata) if metadata.file_type().is_dir() => {}
+            Ok(_) => return Err(ArchiveError::PathOutsideFolder),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                tokio::fs::create_dir(&folder)
+                    .await
+                    .map_err(ArchiveError::local_file(&folder))?;
+            }
+            Err(error) => return Err(ArchiveError::local_file(&folder)(error)),
         }
     }
-    Ok(())
+    Ok(folder)
+}
+
+/// Removes the staged file a killed restore left for this target. Only this receipt file's
+/// staged name is touched, so no file lifefs did not make is removed.
+async fn remove_staged_file(staged: &Path) -> Result<(), ArchiveError> {
+    let is_file = tokio::fs::symlink_metadata(staged)
+        .await
+        .is_ok_and(|metadata| metadata.file_type().is_file());
+    if !is_file {
+        return Ok(());
+    }
+    tokio::fs::remove_file(staged)
+        .await
+        .map_err(ArchiveError::local_file(staged))
 }
 
 async fn keep_matching(file: &ArchivedFile, target: PathBuf) -> Result<(), ArchiveError> {

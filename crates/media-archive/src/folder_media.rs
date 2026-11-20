@@ -9,6 +9,8 @@ use jiff::Timestamp;
 use lifefs_call_finalize::OUTPUT_FILE_NAME;
 use lifefs_core::{Stem, VariantArray as _};
 use serde::{Deserialize, Serialize};
+
+use crate::error::ArchiveError;
 use stem_writer::stem_file_name;
 
 /// In each purged call folder.
@@ -45,21 +47,31 @@ impl PurgeRecord {
             .filter(|record| record.schema_version <= PURGE_RECORD_SCHEMA_VERSION)
     }
 
-    /// Writes the record into `folder` and syncs it, so it is on disk before the first delete.
+    /// Writes the record into `folder` under a staged name, renames it into place and syncs the
+    /// folder, so a whole record is on disk before the first delete and a crash leaves no half
+    /// record.
     ///
     /// # Errors
-    /// Fails when the file cannot be written.
-    pub fn write(&self, folder: &Path) -> std::io::Result<()> {
-        let text = serde_json::to_vec_pretty(self).map_err(std::io::Error::other)?;
+    /// [`ArchiveError::LocalFile`] when the file cannot be written.
+    pub fn write(&self, folder: &Path) -> Result<(), ArchiveError> {
         let path = folder.join(PURGE_RECORD_FILE_NAME);
-        std::fs::write(&path, text)?;
-        std::fs::File::open(&path)?.sync_all()
+        let staged = folder.join(format!("{PURGE_RECORD_FILE_NAME}.writing"));
+        let text = serde_json::to_vec_pretty(self).map_err(std::io::Error::other);
+        let written = text.and_then(|text| {
+            use std::io::Write as _;
+            let mut file = std::fs::File::create(&staged)?;
+            file.write_all(&text)?;
+            file.sync_all()?;
+            std::fs::rename(&staged, &path)?;
+            std::fs::File::open(folder)?.sync_all()
+        });
+        written.map_err(ArchiveError::local_file(&path))
     }
 }
 
 /// The video of a call folder.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CallVideo {
+pub enum FolderVideo {
     Kept {
         bytes: u64,
     },
@@ -72,7 +84,7 @@ pub enum CallVideo {
 
 /// The stems one recording segment left. A call restarted midway has several segments.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AudioSegment {
+pub struct StemSegment {
     pub number: u32,
     /// In [`Stem::VARIANTS`] order.
     pub stems: Vec<Stem>,
@@ -81,17 +93,21 @@ pub struct AudioSegment {
 /// What a call folder holds for a person to open.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CallFolderMedia {
-    pub video: CallVideo,
+    pub video: FolderVideo,
     /// In segment order.
-    pub audio_segments: Vec<AudioSegment>,
+    pub audio_segments: Vec<StemSegment>,
 }
 
 impl CallFolderMedia {
     /// Lists the folder's video and stems.
     ///
     /// # Errors
-    /// Fails when the folder cannot be listed, `NotFound` included.
-    pub fn scan(folder: &Path) -> std::io::Result<Self> {
+    /// [`ArchiveError::LocalFile`] when the folder cannot be listed, `NotFound` included.
+    pub fn scan(folder: &Path) -> Result<Self, ArchiveError> {
+        Self::list(folder).map_err(ArchiveError::local_file(folder))
+    }
+
+    fn list(folder: &Path) -> std::io::Result<Self> {
         let mut video_bytes = None;
         let mut segments: BTreeMap<u32, Vec<Stem>> = BTreeMap::new();
         for entry in std::fs::read_dir(folder)? {
@@ -114,17 +130,17 @@ impl CallFolderMedia {
             }
         }
         let video = match (video_bytes, PurgeRecord::read(folder)) {
-            (Some(bytes), _) => CallVideo::Kept { bytes },
-            (None, Some(record)) => CallVideo::Purged {
+            (Some(bytes), _) => FolderVideo::Kept { bytes },
+            (None, Some(record)) => FolderVideo::Purged {
                 purged_at: record.purged_at,
             },
-            (None, None) => CallVideo::Missing,
+            (None, None) => FolderVideo::Missing,
         };
         let audio_segments = segments
             .into_iter()
             .map(|(number, mut stems)| {
                 stems.sort_unstable();
-                AudioSegment { number, stems }
+                StemSegment { number, stems }
             })
             .collect();
         Ok(Self {

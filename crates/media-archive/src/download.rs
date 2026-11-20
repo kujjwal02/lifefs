@@ -13,7 +13,7 @@ impl DriveClient {
     /// the file on disk and gives it its final name. No total timeout: a 2 GB video takes as long
     /// as the link needs, and the client's read timeout ends a stalled stream.
     pub(crate) async fn download(&self, id: &str, staged_path: &Path) -> Result<(), ArchiveError> {
-        let url = file_url(id);
+        let url = file_url(id)?;
         let mut response = self
             .call("the file", |http| http.get(&url).query(&[("alt", "media")]))
             .await?;

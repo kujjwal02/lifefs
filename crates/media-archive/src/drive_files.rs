@@ -3,7 +3,7 @@
 
 use serde::Deserialize;
 
-use crate::drive::{DriveClient, METADATA_TIMEOUT, network_error};
+use crate::drive::{DriveClient, METADATA_TIMEOUT, reply_error};
 use crate::error::DriveError;
 
 pub(crate) const FILES_URL: &str = "https://www.googleapis.com/drive/v3/files";
@@ -148,6 +148,7 @@ impl DriveClient {
         let fields = format!("nextPageToken,files({FILE_FIELDS})");
         let mut files = Vec::new();
         let mut page_token: Option<String> = None;
+        let mut page_tokens_seen = std::collections::BTreeSet::new();
         loop {
             let response = self
                 .call("the parent folder", |http| {
@@ -164,10 +165,19 @@ impl DriveClient {
                     http.get(FILES_URL).timeout(METADATA_TIMEOUT).query(&params)
                 })
                 .await?;
-            let page: FileList = response.json().await.map_err(network_error)?;
+            let page: FileList = response.json().await.map_err(reply_error)?;
             files.extend(page.files.into_iter().map(RemoteFile::from));
             match page.next_page_token {
-                Some(next) => page_token = Some(next),
+                // A token Drive sent before would list the same pages again, with no end.
+                Some(next) if page_tokens_seen.contains(&next) => {
+                    return Err(DriveError::Other {
+                        message: "Drive repeated a page token while listing a folder".to_owned(),
+                    });
+                }
+                Some(next) => {
+                    page_tokens_seen.insert(next.clone());
+                    page_token = Some(next);
+                }
                 None => return Ok(files),
             }
         }
@@ -175,7 +185,7 @@ impl DriveClient {
 
     /// The metadata Drive holds now for file `id`.
     pub(crate) async fn file(&self, id: &str) -> Result<RemoteFile, DriveError> {
-        let url = file_url(id);
+        let url = file_url(id)?;
         let response = self
             .call("the file", |http| {
                 http.get(&url)
@@ -189,7 +199,7 @@ impl DriveClient {
     /// Deletes file or folder `id` for good, a folder with every file in it. `false` when Drive
     /// no longer holds it.
     pub(crate) async fn delete(&self, id: &str) -> Result<bool, DriveError> {
-        let url = file_url(id);
+        let url = file_url(id)?;
         match self
             .call("the file", |http| {
                 http.delete(&url).timeout(METADATA_TIMEOUT)
@@ -204,17 +214,23 @@ impl DriveClient {
 }
 
 pub(crate) async fn read_file(response: reqwest::Response) -> Result<RemoteFile, DriveError> {
-    let wire: WireFile = response.json().await.map_err(network_error)?;
+    let wire: WireFile = response.json().await.map_err(reply_error)?;
     Ok(wire.into())
 }
 
-pub(crate) fn file_url(id: &str) -> String {
-    // A Drive id holds only letters, digits, `-` and `_`; anything else must not reach the path.
-    let safe_id: String = id
-        .chars()
-        .filter(|character| character.is_ascii_alphanumeric() || matches!(character, '-' | '_'))
-        .collect();
-    format!("{FILES_URL}/{safe_id}")
+/// The URL of Drive file `id`. A Drive id holds only letters, digits, `-` and `_`. Any other id
+/// is refused, never rewritten: a rewritten id could name another real file.
+pub(crate) fn file_url(id: &str) -> Result<String, DriveError> {
+    let is_drive_id = !id.is_empty()
+        && id
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || matches!(character, '-' | '_'));
+    if !is_drive_id {
+        return Err(DriveError::Other {
+            message: "a Drive file id holds only letters, digits, - and _".to_owned(),
+        });
+    }
+    Ok(format!("{FILES_URL}/{id}"))
 }
 
 fn escape_query(value: &str) -> String {

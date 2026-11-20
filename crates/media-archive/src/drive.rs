@@ -194,6 +194,21 @@ pub(crate) async fn refusal(response: Response, what: &'static str) -> DriveErro
     }
 }
 
+/// A JSON reply that does not decode is no fault that clears by itself; a body cut off on the
+/// way is.
+pub(crate) fn reply_error(error: reqwest::Error) -> DriveError {
+    if error.is_decode() {
+        DriveError::Other {
+            message: format!(
+                "Drive sent a reply that does not decode: {}",
+                error.without_url()
+            ),
+        }
+    } else {
+        network_error(error)
+    }
+}
+
 pub(crate) fn network_error(error: reqwest::Error) -> DriveError {
     // `without_url`: an upload session URL is a credential.
     DriveError::Network {
