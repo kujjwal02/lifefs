@@ -178,7 +178,14 @@ fn speech_windows(captions: &Transcript, lines: &[CallAudioLine]) -> Vec<SpeechW
         }
     }
     let mut windows: Vec<SpeechWindow> = by_number.into_values().collect();
-    for window in &mut windows {
+    end_spans(&mut windows);
+    windows
+}
+
+/// Sorts each window's words and ends its span at its last word, clipped to the next window's
+/// start.
+fn end_spans(windows: &mut [SpeechWindow]) {
+    for window in windows.iter_mut() {
         window
             .local
             .sort_by(|first, second| first.start_s.total_cmp(&second.start_s));
@@ -201,7 +208,6 @@ fn speech_windows(captions: &Transcript, lines: &[CallAudioLine]) -> Vec<SpeechW
             .fold(window.span.from_s, f64::max);
         window.span.to_s = last_word_end_s.min(next_start_s).max(window.span.from_s);
     }
-    windows
 }
 
 fn on_call_clock(word: &TimedWord, window_from_s: f64) -> SpokenWord {

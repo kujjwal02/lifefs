@@ -87,35 +87,8 @@ pub(super) fn merged(
     let first_speech_s = lines.iter().map(|line| line.start_s).fold(0.0, f64::min);
     // Zero when no speech word is before the captions' start.
     let before_captions_s = -first_speech_s;
-    let mut segments: Vec<(Segment, LineOrigin)> = kept
-        .into_iter()
-        .map(|segment| (segment, LineOrigin::Caption))
-        .collect();
-    segments.extend(lines.into_iter().zip(names).map(|(line, name)| {
-        let (speaker, origin) = match line.stem {
-            Stem::Local => (my_label.clone(), LineOrigin::MicSpeech),
-            Stem::Remote => (
-                name.unwrap_or_else(|| UNNAMED_SPEAKER.to_owned()),
-                LineOrigin::RemoteSpeech,
-            ),
-        };
-        let segment = Segment {
-            start_s: line.start_s,
-            end_s: line.end_s,
-            speaker,
-            text: joined(&line.words),
-        };
-        (segment, origin)
-    }));
-    segments.sort_by(|first, second| first.0.start_s.total_cmp(&second.0.start_s));
-    if before_captions_s > 0.0 {
-        for (segment, _origin) in &mut segments {
-            segment.start_s += before_captions_s;
-            segment.end_s += before_captions_s;
-        }
-    }
     // The echo step reads each segment's origin by its position.
-    let (segments, origins): (Vec<Segment>, Vec<LineOrigin>) = segments.into_iter().unzip();
+    let (segments, origins) = ordered_segments(kept, lines, names, &my_label, before_captions_s);
 
     let transcript = Transcript {
         source: if caption_lines == 0 {
@@ -145,6 +118,45 @@ pub(super) fn merged(
         counts,
         origins,
     }
+}
+
+/// Caption and speech lines in start order, each with its origin. Every line moves forward by
+/// `before_captions_s`.
+fn ordered_segments(
+    kept: Vec<Segment>,
+    lines: Vec<SpeechLine>,
+    names: Vec<Option<String>>,
+    my_label: &str,
+    before_captions_s: f64,
+) -> (Vec<Segment>, Vec<LineOrigin>) {
+    let mut segments: Vec<(Segment, LineOrigin)> = kept
+        .into_iter()
+        .map(|segment| (segment, LineOrigin::Caption))
+        .collect();
+    segments.extend(lines.into_iter().zip(names).map(|(line, name)| {
+        let (speaker, origin) = match line.stem {
+            Stem::Local => (my_label.to_owned(), LineOrigin::MicSpeech),
+            Stem::Remote => (
+                name.unwrap_or_else(|| UNNAMED_SPEAKER.to_owned()),
+                LineOrigin::RemoteSpeech,
+            ),
+        };
+        let segment = Segment {
+            start_s: line.start_s,
+            end_s: line.end_s,
+            speaker,
+            text: joined(&line.words),
+        };
+        (segment, origin)
+    }));
+    segments.sort_by(|first, second| first.0.start_s.total_cmp(&second.0.start_s));
+    if before_captions_s > 0.0 {
+        for (segment, _origin) in &mut segments {
+            segment.start_s += before_captions_s;
+            segment.end_s += before_captions_s;
+        }
+    }
+    segments.into_iter().unzip()
 }
 
 /// The name the user's own lines carry: the captions' own, else the attendee marked as the user.
