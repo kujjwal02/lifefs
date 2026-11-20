@@ -12,6 +12,7 @@ async-trait = { workspace = true }
 axum = { workspace = true }
 clap = { workspace = true }
 futures = { workspace = true }
+governor = { workspace = true }
 jiff = { workspace = true }
 lifefs-agents = { path = "../agents" }
 lifefs-backup = { path = "../backup" }
