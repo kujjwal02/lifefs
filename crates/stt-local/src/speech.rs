@@ -4,10 +4,10 @@
 use crate::{
     InferenceError, SAMPLE_RATE_HZ,
     catalogue::{ModelCatalogue, ModelId},
+    detector::{SpeechDetector, normalized, span_of},
     download::installed_folder,
     milliseconds,
     parakeet::{SpeechSegment, TdtRecognizer},
-    vad::Silero,
 };
 use lifefs_stt::{
     EncodedAudio, LocalReply, SpeechSpan, SpeechToText, SttError, SttProvider, Utterance, Word,
@@ -57,12 +57,8 @@ pub struct Parakeet {
     model: ModelId,
     /// ISO 639-1 codes of the languages the loaded model covers, from the catalogue.
     languages: Vec<String>,
-    engines: Mutex<Engines>,
-}
-
-struct Engines {
-    recognizer: TdtRecognizer,
-    vad: Silero,
+    detector: SpeechDetector,
+    recognizer: Mutex<TdtRecognizer>,
 }
 
 impl Parakeet {
@@ -78,7 +74,7 @@ impl Parakeet {
             let model = catalogue.model(id).ok_or(SpeechLoadError::ModelFailed)?;
             installed_folder(dir, model).map_err(|_| SpeechLoadError::UnreadableModels)
         };
-        let vad_folder = folder_of(ModelId::SileroVad)?.ok_or(SpeechLoadError::VadNotInstalled)?;
+        let detector = SpeechDetector::load(dir)?;
         let model = parakeet_to_load(dir)?.ok_or(SpeechLoadError::ParakeetNotInstalled)?;
         let parakeet_folder = folder_of(model)?.ok_or(SpeechLoadError::ParakeetNotInstalled)?;
         let languages = catalogue
@@ -87,12 +83,11 @@ impl Parakeet {
             .ok_or(SpeechLoadError::ModelFailed)?;
         let recognizer =
             TdtRecognizer::load(&parakeet_folder).map_err(|_| SpeechLoadError::ModelFailed)?;
-        let vad = Silero::load(&vad_folder.join("silero_vad.onnx"))
-            .map_err(|_| SpeechLoadError::ModelFailed)?;
         Ok(Self {
             model,
             languages,
-            engines: Mutex::new(Engines { recognizer, vad }),
+            detector,
+            recognizer: Mutex::new(recognizer),
         })
     }
 
@@ -116,13 +111,7 @@ impl Parakeet {
     ///
     /// Returns `SttError::UnreadableReply` when the detector fails; its class is `Local`.
     pub fn speech_spans(&self, samples: &[i16]) -> Result<Vec<SpeechSpan>, SttError> {
-        let normalized = normalized(samples);
-        let mut engines = self.engines().map_err(|error| self.failed(&error))?;
-        let regions = engines
-            .vad
-            .regions(&normalized)
-            .map_err(|error| self.failed(&error))?;
-        Ok(regions.iter().map(span_of).collect())
+        self.detector.speech_spans(samples)
     }
 
     /// Transcribes one stretch of 16 kHz mono samples. Times count from its first sample.
@@ -147,14 +136,14 @@ impl Parakeet {
         &self,
         samples: &[f32],
     ) -> Result<(Vec<SpeechSegment>, Vec<SpeechSpan>), InferenceError> {
-        let mut engines = self.engines()?;
-        let regions = engines.vad.regions(samples)?;
+        let regions = self.detector.regions(samples)?;
+        let recognizer = self.recognizer()?;
         let mut segments = Vec::new();
         let speech_spans = regions.iter().map(span_of).collect();
         for region in regions {
             let offset_ms = milliseconds(region.start);
             let speech = samples.get(region).ok_or(InferenceError::ModelFailed)?;
-            for mut segment in engines.recognizer.transcribe(speech)? {
+            for mut segment in recognizer.transcribe(speech)? {
                 segment.shift(offset_ms);
                 segments.push(segment);
             }
@@ -162,9 +151,11 @@ impl Parakeet {
         Ok((segments, speech_spans))
     }
 
-    fn engines(&self) -> Result<std::sync::MutexGuard<'_, Engines>, InferenceError> {
+    fn recognizer(&self) -> Result<std::sync::MutexGuard<'_, TdtRecognizer>, InferenceError> {
         // A poisoned lock means an earlier window panicked inside the native model.
-        self.engines.lock().map_err(|_| InferenceError::ModelFailed)
+        self.recognizer
+            .lock()
+            .map_err(|_| InferenceError::ModelFailed)
     }
 
     fn failed(&self, error: &InferenceError) -> SttError {
@@ -172,20 +163,6 @@ impl Parakeet {
             provider: self.label(),
             detail: error.to_string(),
         }
-    }
-}
-
-fn normalized(samples: &[i16]) -> Vec<f32> {
-    samples
-        .iter()
-        .map(|sample| f32::from(*sample) / 32768.0)
-        .collect()
-}
-
-fn span_of(region: &std::ops::Range<usize>) -> SpeechSpan {
-    SpeechSpan {
-        start_ms: milliseconds(region.start),
-        end_ms: milliseconds(region.end),
     }
 }
 
