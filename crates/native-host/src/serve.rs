@@ -91,6 +91,25 @@ impl Port {
             self.held_sessions.push(session_id.to_owned());
         }
     }
+
+    /// Answers a hello. Only a hello at this host's protocol opens the port.
+    fn greet(&mut self, protocol: u32, sessions: &[String]) -> HostMessage {
+        if protocol != PROTOCOL_VERSION {
+            return HostMessage::ProtocolMismatch {
+                host_protocol: PROTOCOL_VERSION,
+                app_version: env!("CARGO_PKG_VERSION"),
+            };
+        }
+        self.is_welcomed = true;
+        for session_id in sessions {
+            self.hold(session_id);
+        }
+        HostMessage::Welcome {
+            protocol: PROTOCOL_VERSION,
+            app_version: env!("CARGO_PKG_VERSION"),
+            open_sessions: Vec::new(),
+        }
+    }
 }
 
 /// Reads frames from `from_extension` until it ends and answers each on `to_extension`. An
@@ -276,23 +295,9 @@ fn answer(
     };
     Ok(Some(match message {
         ExtensionMessage::Ping => HostMessage::Pong,
-        ExtensionMessage::Hello { protocol, .. } if protocol != PROTOCOL_VERSION => {
-            HostMessage::ProtocolMismatch {
-                host_protocol: PROTOCOL_VERSION,
-                app_version: env!("CARGO_PKG_VERSION"),
-            }
-        }
-        ExtensionMessage::Hello { sessions, .. } => {
-            port.is_welcomed = true;
-            for session_id in &sessions {
-                port.hold(session_id);
-            }
-            HostMessage::Welcome {
-                protocol: PROTOCOL_VERSION,
-                app_version: env!("CARGO_PKG_VERSION"),
-                open_sessions: Vec::new(),
-            }
-        }
+        ExtensionMessage::Hello {
+            protocol, sessions, ..
+        } => port.greet(protocol, &sessions),
         ExtensionMessage::GetAppearance => HostMessage::Appearance {
             appearance: read_appearance(data_dir),
         },
