@@ -126,7 +126,10 @@ pub(super) fn speakers_failure(error: &SpeakersError) -> ApiError {
         ),
         SpeakersError::NoVoiceForSpeaker { speaker, .. } => ApiError::new(
             ErrorCode::Conflict,
-            format!("Speaker {speaker} has no voice to remember."),
+            format!(
+                "Speaker {speaker} has no voice to remember: the separation gave none, or a \
+                 forgotten voice in this meeting's call removed it."
+            ),
         ),
         SpeakersError::Invalid { field, reason } => {
             ApiError::new(ErrorCode::InvalidParams, format!("{field}: {reason}"))

@@ -107,9 +107,11 @@ several diarization lines that number speakers apart. The saved voice finds the 
 line: the nearest vector goes when it scores 0.65 and leads the next by 0.08. Without a saved
 voice, the newest line's vector for the speaker is the reference. A diarization line of the same
 capture that arrives later loses the vector of each speaker who spoke mostly at the erased
-speaker's times. A line of another capture of a call that holds a redaction is stored with no
-vectors (decision 89): speaker numbers and turn times do not compare across captures. That
-capture gets no voice match and cannot save a voice. Deleting a call row deletes the voices
+speaker's times. A line of another capture of a call that holds a forget is stored with no
+vectors (decision 89): speaker numbers and turn times do not compare across captures. When that
+line is the call's newest, the call gets no voice match and no speaker of it can save a voice.
+`observation_voice_redactions.cause` tells these rows from a forget's, and only a forget's rows
+strip another capture. Deleting a call row deletes the voices
 taken from it (decision 67). No route deletes a call yet.
 
 A diarization line is checked before it is stored: at most 64 voices and 100,000 turns, each turn
@@ -143,4 +145,8 @@ No vector, name or transcript text reaches a log.
 - A speaker confirmed without a saved voice is found by its number in the newest line. A newer
   line that numbers speakers apart makes a later forget miss that person.
 - A saved voice of another model than a line's vectors finds nothing in that line.
+- The strip at intake reads the call that owns the line when it is stored. A line that a rejoin
+  or a later `capture_ended` moves into a call with a forget keeps its vectors.
+- After a stripped line becomes the call's newest, a later forget of a person confirmed without
+  a saved voice finds no reference and erases nothing.
 - The strip at intake keeps applying to a capture after the owner saves the person's voice again.

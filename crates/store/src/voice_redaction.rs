@@ -92,7 +92,7 @@ pub async fn redact_voice_vectors_in(
     Ok(VoiceRedaction { erased_vectors })
 }
 
-fn voices_of(line: &CallAudioLine) -> &[VoiceEmbedding] {
+pub(super) fn voices_of(line: &CallAudioLine) -> &[VoiceEmbedding] {
     match line {
         CallAudioLine::Diarization { voices, .. } => voices,
         CallAudioLine::CaptureStarted { .. }
@@ -131,6 +131,7 @@ async fn redact_call(
             diarization.observation,
             &redacted_line,
             &erased_speakers,
+            RedactionCause::Forget,
         )
         .await?;
         erased_vectors += u64::try_from(erased_speakers.len()).unwrap_or(u64::MAX);
@@ -231,14 +232,33 @@ pub(super) fn without_voices(
     }
 }
 
+/// Why a vector was erased: `observation_voice_redactions.cause`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum RedactionCause {
+    /// A forget, directly or through the same-capture match at intake.
+    Forget,
+    /// The line is of another capture of a call that holds a forget (decision 89).
+    OtherCapture,
+}
+
+impl RedactionCause {
+    const fn as_str(self) -> &'static str {
+        match self {
+            Self::Forget => "forget",
+            Self::OtherCapture => "other_capture",
+        }
+    }
+}
+
 /// Replaces the observation's bytes, body and hash with the redacted line and records each
-/// erased speaker. The hash still covers the stored bytes, so the desktop's copy of the first
+/// erased speaker with `cause`. The hash still covers the stored bytes, so the desktop's copy of the first
 /// line, sent again, is a conflict and is never applied.
 pub(super) async fn write_redacted(
     connection: &mut PgConnection,
     observation: Uuid,
     redacted_line: &CallAudioLine,
     erased_speakers: &BTreeSet<u8>,
+    cause: RedactionCause,
 ) -> Result<()> {
     let raw = serde_json::to_vec(redacted_line)?;
     let body = serde_json::to_value(redacted_line)?;
@@ -252,11 +272,12 @@ pub(super) async fn write_redacted(
         .await?;
     for speaker in erased_speakers {
         sqlx::query(
-            "INSERT INTO observation_voice_redactions (observation_id, speaker)
-             VALUES ($1, $2) ON CONFLICT (observation_id, speaker) DO NOTHING",
+            "INSERT INTO observation_voice_redactions (observation_id, speaker, cause)
+             VALUES ($1, $2, $3) ON CONFLICT (observation_id, speaker) DO NOTHING",
         )
         .bind(observation)
         .bind(i16::from(*speaker))
+        .bind(cause.as_str())
         .execute(&mut *connection)
         .await?;
     }
