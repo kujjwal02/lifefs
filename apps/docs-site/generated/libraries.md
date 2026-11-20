@@ -49,7 +49,7 @@ members that use it. `just check-arch` writes this page from `cargo metadata` an
 | `rtrb` | 0.4.1 | MIT OR Apache-2.0 | `lifefs-capture-audio` |
 | `rubato` | 5.1.0 | MIT OR Apache-2.0 | `lifefs-stem-writer` |
 | `rusqlite` | 0.42.0 | MIT | `lifefs-capture-supervisor`, `lifefs-desktop-jobs`, `lifefs-import-mc`, `lifefs-outbox` |
-| `rustix` | 1.1.6 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | `lifefs-desktop`, `lifefs-live` |
+| `rustix` | 1.1.6 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | `lifefs-cli`, `lifefs-desktop`, `lifefs-live` |
 | `schemars` | 1.2.3 | MIT | `lifefs-agents`, `lifefs-core`, `lifefs-extraction`, `lifefs-meetings`, `lifefs-server`, `lifefs-settings`, `lifefs-speakers` |
 | `serde` | 1.0.229 | MIT OR Apache-2.0 | `lifefs-agents`, `lifefs-call-finalize`, `lifefs-capture-audio`, `lifefs-capture-helper`, `lifefs-capture-protocol`, `lifefs-capture-supervisor`, `lifefs-core`, `lifefs-desktop`, `lifefs-desktop-jobs`, `lifefs-extraction`, `lifefs-huddle-captions`, `lifefs-import-mc`, `lifefs-live`, `lifefs-media-archive`, `lifefs-meetings`, `lifefs-native-host`, `lifefs-permissions`, `lifefs-projector`, `lifefs-server`, `lifefs-settings`, `lifefs-source-google-calendar`, `lifefs-source-meet`, `lifefs-source-sdk`, `lifefs-source-slack-huddle`, `lifefs-speakers`, `lifefs-stem-timing`, `lifefs-stem-writer`, `lifefs-stt`, `lifefs-stt-local`, `lifefs-telemetry`, `lifefs-video-capture` |
 | `serde_json` | 1.0.154 | MIT OR Apache-2.0 | `lifefs-agents`, `lifefs-call-finalize`, `lifefs-capture-helper`, `lifefs-capture-protocol`, `lifefs-capture-supervisor`, `lifefs-cli`, `lifefs-desktop`, `lifefs-desktop-jobs`, `lifefs-extraction`, `lifefs-huddle-captions`, `lifefs-import-mc`, `lifefs-live`, `lifefs-media-archive`, `lifefs-meetings`, `lifefs-native-host`, `lifefs-outbox`, `lifefs-permissions`, `lifefs-projector`, `lifefs-server`, `lifefs-settings`, `lifefs-source-google-calendar`, `lifefs-source-meet`, `lifefs-source-sdk`, `lifefs-source-slack-huddle`, `lifefs-speakers`, `lifefs-stem-writer`, `lifefs-store`, `lifefs-store-import-mc`, `lifefs-stt`, `lifefs-stt-local`, `lifefs-telemetry`, `lifefs-video-capture` |
@@ -61,7 +61,7 @@ members that use it. `just check-arch` writes this page from `cargo metadata` an
 | `specta` | 2.0.0-rc.28 | MIT | `lifefs-desktop`, `lifefs-settings` |
 | `specta-typescript` | 0.0.15 | MIT | `lifefs-desktop` |
 | `sqlx` | 0.9.1 | MIT OR Apache-2.0 | `lifefs-backup`, `lifefs-live`, `lifefs-speakers`, `lifefs-store`, `lifefs-store-import-mc` |
-| `strum` | 0.28.0 | MIT | `lifefs-core`, `lifefs-import-mc` |
+| `strum` | 0.28.0 | MIT | `lifefs-core`, `lifefs-import-mc`, `lifefs-source-meet` |
 | `subtle` | 2.6.1 | BSD-3-Clause | `lifefs-source-google-calendar` |
 | `tar` | 0.4.46 | MIT OR Apache-2.0 | `lifefs-stt-local` |
 | `tauri` | 2.12.7 | Apache-2.0 OR MIT | `lifefs-desktop` |

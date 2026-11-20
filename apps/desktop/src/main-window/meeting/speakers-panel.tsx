@@ -27,8 +27,6 @@ function identityBadge(identity: SpeakerIdentity): { tone: BadgeTone; word: stri
       return { tone: "neutral", word: "Not named" };
     case "suggested":
       return { tone: "info", word: "Suggested" };
-    case "auto_labelled":
-      return { tone: "working", word: "Matched by voice" };
     case "confirmed":
       return { tone: "success", word: "Confirmed" };
     case "marked_unknown":

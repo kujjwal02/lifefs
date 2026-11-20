@@ -64,12 +64,7 @@ export interface Person {
   readonly meeting_count: number;
 }
 
-export type SpeakerIdentity =
-  | "unassigned"
-  | "suggested"
-  | "auto_labelled"
-  | "confirmed"
-  | "marked_unknown";
+export type SpeakerIdentity = "unassigned" | "suggested" | "confirmed" | "marked_unknown";
 
 export interface MeetingSpeaker {
   readonly speaker: number;
