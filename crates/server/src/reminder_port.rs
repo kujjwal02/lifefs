@@ -3,7 +3,6 @@
 //! `due`. No call to Google; the server's pull keeps the events fresh.
 
 use jiff::{SignedDuration, Timestamp};
-use lifefs_core::SourceKind;
 use lifefs_core::reminder::{
     CalendarOccurrence, DueReminder, FOLLOW_UP_AFTER_MS, LiveRecording, OccurrenceKey,
     RecordedEvent, ReminderDelivery, ReminderStage, STAGE_GRACE_MS, due,
@@ -12,6 +11,20 @@ use lifefs_source_google_calendar::{CalendarEvent, EventStatus, latest_events};
 use lifefs_store::{OpenCall, OpenCallPause, ReminderClaim, ReminderOutcome, Store};
 
 use crate::call_port::CallStoreError;
+
+/// People often join a few minutes before an event starts.
+const EARLY_JOIN_MS: i64 = 15 * 60 * 1_000;
+
+/// What a claim request got. The server decides the stage's band from its own due list, so a
+/// client cannot claim a reminder that is not due or move its band.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClaimAnswer {
+    Claim(ReminderClaim),
+    /// No due reminder has this occurrence and stage now.
+    NotDue,
+    /// The request's `stage_closes_at` is not the band the server computed.
+    BandMismatch,
+}
 
 #[async_trait::async_trait]
 pub trait ReminderStore: Send + Sync + 'static {
@@ -23,7 +36,7 @@ pub trait ReminderStore: Send + Sync + 'static {
         occurrence_key: &OccurrenceKey,
         stage: ReminderStage,
         stage_closes_at: Timestamp,
-    ) -> Result<ReminderClaim, CallStoreError>;
+    ) -> Result<ClaimAnswer, CallStoreError>;
 
     async fn record_reminder_outcome(
         &self,
@@ -41,7 +54,7 @@ impl ReminderStore for Store {
         let earliest_start = now - SignedDuration::from_millis(FOLLOW_UP_AFTER_MS + STAGE_GRACE_MS);
         let latest_start = now + SignedDuration::from_millis(STAGE_GRACE_MS);
         let histories = self
-            .stream_histories(SourceKind::GoogleCalendar, earliest_start, latest_start)
+            .latest_calendar_versions(earliest_start, latest_start)
             .await?;
         let (events, unreadable_count) = latest_events(
             histories
@@ -71,8 +84,29 @@ impl ReminderStore for Store {
         occurrence_key: &OccurrenceKey,
         stage: ReminderStage,
         stage_closes_at: Timestamp,
-    ) -> Result<ReminderClaim, CallStoreError> {
-        Ok(Store::claim_reminder(self, occurrence_key, stage, stage_closes_at).await?)
+    ) -> Result<ClaimAnswer, CallStoreError> {
+        let now = Timestamp::now();
+        let reminder =
+            self.due_reminders(now).await?.into_iter().find(|reminder| {
+                reminder.occurrence_key == *occurrence_key && reminder.stage == stage
+            });
+        let Some(reminder) = reminder else {
+            // The due list leaves out claimed stages, so a second device or a retry after a
+            // lost reply finds the claim here and gets the same answer as before.
+            return Ok(
+                if Store::is_reminder_claimed(self, occurrence_key, stage).await? {
+                    ClaimAnswer::Claim(ReminderClaim::AlreadyHeld)
+                } else {
+                    ClaimAnswer::NotDue
+                },
+            );
+        };
+        if reminder.stage_closes_at != stage_closes_at {
+            return Ok(ClaimAnswer::BandMismatch);
+        }
+        let claim =
+            Store::claim_reminder(self, occurrence_key, stage, reminder.stage_closes_at).await?;
+        Ok(ClaimAnswer::Claim(claim))
     }
 
     async fn record_reminder_outcome(
@@ -110,6 +144,10 @@ fn live_recording(call: &OpenCall, events: &[CalendarEvent]) -> LiveRecording {
                 .meet_codes
                 .iter()
                 .any(|code| code.as_str() == call.meeting_key)
+                && event.timed.is_some_and(|(starts_at, ends_at)| {
+                    let earliest_start = starts_at - SignedDuration::from_millis(EARLY_JOIN_MS);
+                    call.started_at >= earliest_start && call.started_at < ends_at
+                })
         })
         .map_or(RecordedEvent::Unconfirmed, |event| {
             RecordedEvent::Confirmed {

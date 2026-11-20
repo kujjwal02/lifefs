@@ -5,15 +5,15 @@
 //! Queries bind at run time (`sqlx::query`), so the offline cache does not cover them.
 
 use jiff::Timestamp;
-use lifefs_core::ClosedSet as _;
 use lifefs_core::reminder::{
     DeliveryProgress, OccurrenceKey, ReminderDelivery, ReminderDeliveryEvent,
     ReminderDeliveryState, ReminderStage, StoredDelivery, step,
 };
+use lifefs_core::{ClosedSet as _, SourceKind};
 use sqlx::{PgConnection, Row as _};
 use time::OffsetDateTime;
 
-use crate::{Error, Result, Store, clock};
+use crate::{Error, Result, Store, StoredObservation, clock};
 
 /// Whether a claim took the stage.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,6 +38,7 @@ pub enum ReminderOutcome {
 pub struct OpenCall {
     /// The Meet code or the huddle id.
     pub meeting_key: String,
+    pub started_at: Timestamp,
     pub pause: OpenCallPause,
 }
 
@@ -88,6 +89,25 @@ impl Store {
         Ok(claim)
     }
 
+    /// Whether the stage has a delivery row: some device claimed it.
+    ///
+    /// # Errors
+    /// [`Error::Database`].
+    pub async fn is_reminder_claimed(
+        &self,
+        occurrence_key: &OccurrenceKey,
+        stage: ReminderStage,
+    ) -> Result<bool> {
+        Ok(sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM reminder_deliveries
+                            WHERE occurrence_key = $1 AND stage = $2)",
+        )
+        .bind(occurrence_key.as_str())
+        .bind(stage.as_str())
+        .fetch_one(&self.pool)
+        .await?)
+    }
+
     /// Records what became of a claimed submission and returns the new state.
     ///
     /// # Errors
@@ -115,10 +135,19 @@ impl Store {
             },
             ReminderOutcome::Unknown => ReminderDeliveryEvent::OutcomeUnknown,
         };
-        let next = step(&row.progress, &event).map_err(|_| Error::Invalid {
-            field: "outcome",
-            reason: "the delivery is not claimed",
-        })?;
+        let next = match step(&row.progress, &event) {
+            Ok(next) => next,
+            Err(_) if is_left_by(outcome, row.progress.delivery) => {
+                transaction.commit().await?;
+                return Ok(row.progress.delivery);
+            }
+            Err(_) => {
+                return Err(Error::Invalid {
+                    field: "outcome",
+                    reason: "the delivery is not claimed",
+                });
+            }
+        };
         update(&mut transaction, occurrence_key, stage, &next).await?;
         transaction.commit().await?;
         Ok(next.delivery)
@@ -151,6 +180,46 @@ impl Store {
             .collect()
     }
 
+    /// The newest stored version of every Google Calendar event with a version observed in
+    /// `observed_from..=observed_to`. A stream is one event, and a version that moved out of
+    /// the window still wins. Newest is the last stored: observation ids are time-ordered UUIDs,
+    /// and a pull stores an event's versions in the order Google updated them. One row per event,
+    /// so no cap cuts the newest versions.
+    ///
+    /// # Errors
+    /// [`Error::Database`], or a stored-value error.
+    pub async fn latest_calendar_versions(
+        &self,
+        observed_from: Timestamp,
+        observed_to: Timestamp,
+    ) -> Result<Vec<StoredObservation>> {
+        let rows = sqlx::query(
+            "SELECT DISTINCT ON (stream_key) id, external_id, stream_key, observed_at, body
+             FROM observations
+             WHERE source_id = $1 AND stream_key IN (
+                 SELECT stream_key FROM observations
+                 WHERE source_id = $1 AND observed_at BETWEEN $2 AND $3)
+             ORDER BY stream_key, id DESC",
+        )
+        .bind(SourceKind::GoogleCalendar.as_str())
+        .bind(clock::to_db(observed_from, "observed_from")?)
+        .bind(clock::to_db(observed_to, "observed_to")?)
+        .fetch_all(&self.pool)
+        .await?;
+        rows.iter()
+            .map(|row| {
+                let observed_at: OffsetDateTime = row.try_get("observed_at")?;
+                Ok(StoredObservation {
+                    id: lifefs_core::ObservationId::from_uuid(row.try_get("id")?),
+                    external_id: row.try_get("external_id")?,
+                    stream_key: row.try_get("stream_key")?,
+                    observed_at: clock::from_db(observed_at, "observed_at")?,
+                    body: row.try_get("body")?,
+                })
+            })
+            .collect()
+    }
+
     /// Every call that is recording or paused. A detected call records nothing yet, so it
     /// never suppresses a reminder.
     ///
@@ -158,7 +227,7 @@ impl Store {
     /// [`Error::Database`].
     pub async fn open_calls(&self) -> Result<Vec<OpenCall>> {
         let rows = sqlx::query(
-            "SELECT meeting_key, (state = 'paused') AS is_paused FROM calls
+            "SELECT meeting_key, started_at, (state = 'paused') AS is_paused FROM calls
              WHERE state IN ('recording', 'paused')",
         )
         .fetch_all(&self.pool)
@@ -166,8 +235,10 @@ impl Store {
         rows.iter()
             .map(|row| {
                 let is_paused: bool = row.try_get("is_paused")?;
+                let started_at: OffsetDateTime = row.try_get("started_at")?;
                 Ok(OpenCall {
                     meeting_key: row.try_get("meeting_key")?,
+                    started_at: clock::from_db(started_at, "started_at")?,
                     pause: if is_paused {
                         OpenCallPause::Paused
                     } else {
@@ -176,6 +247,20 @@ impl Store {
                 })
             })
             .collect()
+    }
+}
+
+/// Whether `delivery` is a state this outcome leaves a claimed stage in, so a report sent again
+/// after its first copy was stored reads as done, not as a refused event.
+fn is_left_by(outcome: ReminderOutcome, delivery: ReminderDelivery) -> bool {
+    let state = delivery.kind();
+    match outcome {
+        ReminderOutcome::Accepted => state == ReminderDeliveryState::Delivered,
+        ReminderOutcome::Unknown => state == ReminderDeliveryState::GaveUp,
+        ReminderOutcome::Rejected => matches!(
+            state,
+            ReminderDeliveryState::RetryWaiting | ReminderDeliveryState::GaveUp
+        ),
     }
 }
 

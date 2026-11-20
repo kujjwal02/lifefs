@@ -74,6 +74,8 @@ pub(crate) enum EchoFailure {
     TooLarge,
     #[error("the settings name a model the runner does not have")]
     RunnerSettings,
+    #[error("the merge gave a different number of line origins than lines")]
+    OriginMismatch,
 }
 
 impl EchoFailure {
@@ -84,6 +86,7 @@ impl EchoFailure {
             Self::InvalidProposal => "echo_invalid_proposal",
             Self::TooLarge => "echo_too_large",
             Self::RunnerSettings => "echo_runner_settings",
+            Self::OriginMismatch => "echo_origin_mismatch",
         }
     }
 }
@@ -122,8 +125,12 @@ pub(crate) async fn reconciled(merged: Merged, settings: &Settings) -> Transcrip
         origins,
         ..
     } = merged;
-    let lines = echo_lines(&transcript, &origins);
-    let outcome = outcome(&lines, settings).await;
+    // `zip` stops at the shorter side, so a mismatch would judge lines under the wrong origin.
+    let outcome = if origins.len() == transcript.segments.len() {
+        outcome(&echo_lines(&transcript, &origins), settings).await
+    } else {
+        EchoOutcome::Failed(EchoFailure::OriginMismatch)
+    };
     log_outcome(&outcome);
     match outcome {
         EchoOutcome::Judged { muted_seqs } => {

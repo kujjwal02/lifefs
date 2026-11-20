@@ -24,8 +24,6 @@ const MAX_CONTEXT_LINES: usize = 1_024;
 const PROMPT_BUDGET_BYTES: usize = 120_000;
 /// Room kept for the reply and the runner's schema text.
 const REPLY_ROOM_BYTES: usize = 2_048;
-/// The reply size the prompt asks the model to stay under.
-const REPLY_BYTES: usize = 32 * 1024;
 const CHUNK_DEADLINE: Duration = Duration::from_mins(2);
 /// Model calls in flight at once. Small, so one meeting does not take every runner slot.
 const CHUNK_LANES: usize = 3;
@@ -144,16 +142,37 @@ async fn judged_chunk<R: AgentRunner>(
 ) -> Result<Vec<DuplicateMicSpan>, EchoFailure> {
     for attempt in [Attempt::First, Attempt::Repair] {
         let chunk_deadline = (Instant::now() + CHUNK_DEADLINE).min(deadline);
-        let reply: Reply = runner
+        let reply: Reply = match runner
             .run_typed(SYSTEM, &envelope(chunk, attempt), chunk_deadline)
             .await
-            .map_err(|failure| EchoFailure::Agent(failure.failure))?;
+        {
+            Ok(reply) => reply,
+            Err(failure) => match (attempt, failure.failure) {
+                (Attempt::First, lifefs_agents::Failure::InvalidReply) => continue,
+                (
+                    Attempt::First | Attempt::Repair,
+                    lifefs_agents::Failure::NotInstalled
+                    | lifefs_agents::Failure::Environment(_)
+                    | lifefs_agents::Failure::SignIn
+                    | lifefs_agents::Failure::RateLimit
+                    | lifefs_agents::Failure::Unavailable
+                    | lifefs_agents::Failure::Exited
+                    | lifefs_agents::Failure::Timeout
+                    | lifefs_agents::Failure::Truncated
+                    | lifefs_agents::Failure::InvalidReply
+                    | lifefs_agents::Failure::Rejected,
+                ) => return Err(EchoFailure::Agent(failure.failure)),
+            },
+        };
         let is_within_targets = reply.duplicates.len() <= MAX_TARGETS
             && reply
                 .duplicates
                 .iter()
                 .all(|decision| chunk.target_seqs.contains(&decision.mic_seq));
-        if is_within_targets && validate::validate(&reply.duplicates, &chunk.context).is_ok() {
+        if is_within_targets
+            && validate::validate_chunk(&reply.duplicates, &chunk.context, &chunk.target_seqs)
+                .is_ok()
+        {
             return Ok(reply.duplicates);
         }
     }
@@ -172,6 +191,5 @@ fn envelope(chunk: &Chunk, attempt: Attempt) -> serde_json::Value {
             "transcript": chunk.context,
         },
         "repair": is_repair,
-        "output_bytes": REPLY_BYTES,
     })
 }
