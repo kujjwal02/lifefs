@@ -1,136 +1,230 @@
-// The library, people and ask routes over HTTP, through the same token and fetch as the tray.
-import { z } from "zod";
-import { act, parse, read, request, send } from "../../server/http";
+// The library, people and ask routes through the generated client, with the tray's token and
+// fetch. Every call passes the caller's abort signal on.
+import { lifefsClient, replyOf } from "../../server/transport";
 import type { LibraryApi, LibraryClient, SendTurn } from "./api";
-import { chat, type ChatEvent, chatEvent } from "./schema";
 import {
   callMediaOf,
-  callMediaView,
+  chatEventOf,
   exportedNoteOf,
-  exportView,
   meetingDetailOf,
-  meetingDetailView,
-  meetingListView,
   meetingPageOf,
   noteOf,
-  noteView,
-  peopleView,
   personOf,
-  personView,
-  speakersOf,
-  speakersView,
+  speakerOf,
   transcriptPageOf,
-  transcriptPageView,
 } from "./wire";
-
-const segment = encodeURIComponent;
 
 /** Rows per page of the meetings list and lines per page of a transcript. */
 const PAGE_MEETINGS = 50;
 const PAGE_LINES = 500;
 
-function httpLibraryApi(): LibraryApi {
-  const meetingPath = (meetingId: string) => `/meetings/${segment(meetingId)}`;
+function meetingRoutes(): Pick<
+  LibraryApi,
+  "meetings" | "meeting" | "meetingForCall" | "transcript" | "deleteMeeting" | "callMedia"
+> {
+  const meeting = meetingPath;
   return {
-    meetings: async ({ page, query }, signal) => {
-      const offset = (page - 1) * PAGE_MEETINGS;
-      const search = query === "" ? "" : `&q=${segment(query)}`;
-      const path = `/meetings?limit=${String(PAGE_MEETINGS)}&offset=${String(offset)}${search}`;
-      return meetingPageOf(await read(path, meetingListView, signal), page, PAGE_MEETINGS);
+    meetings: async ({ page, query: text }, signal) => {
+      const query = { limit: PAGE_MEETINGS, offset: (page - 1) * PAGE_MEETINGS };
+      const params = { query: text === "" ? query : { ...query, q: text } };
+      const client = await lifefsClient();
+      const view = await replyOf(client.GET("/meetings", { params, signal: signal ?? null }));
+      return meetingPageOf(view, page, PAGE_MEETINGS);
     },
-    meeting: async ({ meetingId }, signal) =>
-      meetingDetailOf(await read(meetingPath(meetingId), meetingDetailView, signal)),
-    meetingForCall: async ({ folderName }, signal) =>
-      meetingDetailOf(
-        await read(`/meetings/by-call-folder/${segment(folderName)}`, meetingDetailView, signal),
-      ),
+    meeting: async ({ meetingId }, signal) => {
+      const client = await lifefsClient();
+      const params = meeting(meetingId);
+      return meetingDetailOf(
+        await replyOf(client.GET("/meetings/{meeting_id}", { params, signal: signal ?? null })),
+      );
+    },
+    meetingForCall: async ({ folderName }, signal) => {
+      const client = await lifefsClient();
+      const params = { path: { folder: folderName } };
+      const sent = client.GET("/meetings/by-call-folder/{folder}", {
+        params,
+        signal: signal ?? null,
+      });
+      return meetingDetailOf(await replyOf(sent));
+    },
     transcript: async ({ meetingId, afterSeq }, signal) => {
-      const offset = afterSeq === null ? 0 : afterSeq + 1;
-      const path = `${meetingPath(meetingId)}/transcript?offset=${String(offset)}&limit=${String(PAGE_LINES)}`;
-      return transcriptPageOf(await read(path, transcriptPageView, signal));
+      const client = await lifefsClient();
+      const query = { offset: afterSeq === null ? 0 : afterSeq + 1, limit: PAGE_LINES };
+      const params = { ...meeting(meetingId), query };
+      const sent = client.GET("/meetings/{meeting_id}/transcript", {
+        params,
+        signal: signal ?? null,
+      });
+      return transcriptPageOf(await replyOf(sent));
     },
-    deleteMeeting: ({ meetingId }) => act("DELETE", meetingPath(meetingId)),
-    note: async ({ meetingId }, signal) =>
-      noteOf(await read(`${meetingPath(meetingId)}/note`, noteView, signal)),
-    editNote: async ({ meetingId, expectedRevision, oldText, newText }) =>
-      noteOf(
-        parse(
-          noteView,
-          await send("POST", `${meetingPath(meetingId)}/note/edits`, {
-            expected_revision: expectedRevision,
-            old_text: oldText,
-            new_text: newText,
-          }),
-        ),
-      ),
-    exportNote: async ({ meetingId }) =>
-      exportedNoteOf(
-        parse(exportView, await send("POST", `${meetingPath(meetingId)}/export`, undefined)),
-      ),
-    callMedia: async ({ callId }, signal) =>
-      callMediaOf(await read(`/calls/${segment(callId)}/media`, callMediaView, signal)),
-    people: async (_params, signal) => (await read("/people", peopleView, signal)).map(personOf),
-    createPerson: async ({ name }) =>
-      personOf(parse(personView, await send("POST", "/people", { display_name: name }))),
-    forgetVoice: ({ personId }) => act("DELETE", `/people/${segment(personId)}/voice`),
-    meetingSpeakers: async ({ meetingId }, signal) =>
-      speakersOf(await read(`${meetingPath(meetingId)}/speakers`, speakersView, signal)),
-    assignSpeaker: ({ meetingId, speaker, personId, voice }) =>
-      act("POST", `${meetingPath(meetingId)}/speakers/${String(speaker)}/assign`, {
-        person_id: personId,
-        remember_voice: voice === "remember" ? "remember" : "do_not_remember",
-      }),
-    mergeSpeakers: ({ meetingId, fromSpeaker, intoSpeaker }) =>
-      act("POST", `${meetingPath(meetingId)}/speakers/merge`, {
-        from: fromSpeaker,
-        into: intoSpeaker,
-      }),
-    createChat: async () => parse(chat, await send("POST", "/chats", undefined)),
-    cancelTurn: ({ chatId }) => act("DELETE", `/chats/${segment(chatId)}/turns/current`),
+    deleteMeeting: async ({ meetingId }, signal) => {
+      const client = await lifefsClient();
+      const params = meeting(meetingId);
+      await replyOf(client.DELETE("/meetings/{meeting_id}", { params, signal: signal ?? null }));
+      return null;
+    },
+    callMedia: async ({ callId }, signal) => {
+      const client = await lifefsClient();
+      const params = { path: { call_id: callId } };
+      return callMediaOf(
+        await replyOf(client.GET("/calls/{call_id}/media", { params, signal: signal ?? null })),
+      );
+    },
   };
 }
 
-/** One `event:` and `data:` block of a server-sent stream, as a chat event. */
-function chatEventFrom(block: string): ChatEvent | null {
-  let name = "";
-  const dataLines: string[] = [];
-  for (const line of block.split("\n")) {
-    if (line.startsWith("event:")) name = line.slice("event:".length).trim();
-    else if (line.startsWith("data:")) dataLines.push(line.slice("data:".length).trimStart());
+const meetingPath = (meetingId: string) => ({ path: { meeting_id: meetingId } });
+
+function noteRoutes(): Pick<LibraryApi, "note" | "editNote" | "exportNote"> {
+  const meeting = meetingPath;
+  return {
+    note: async ({ meetingId }, signal) => {
+      const client = await lifefsClient();
+      const params = meeting(meetingId);
+      return noteOf(
+        await replyOf(
+          client.GET("/meetings/{meeting_id}/note", { params, signal: signal ?? null }),
+        ),
+      );
+    },
+    editNote: async ({ meetingId, expectedRevision, oldText, newText }, signal) => {
+      const client = await lifefsClient();
+      const body = { expected_revision: expectedRevision, old_text: oldText, new_text: newText };
+      const params = meeting(meetingId);
+      const sent = client.POST("/meetings/{meeting_id}/note/edits", {
+        params,
+        body,
+        signal: signal ?? null,
+      });
+      return noteOf(await replyOf(sent));
+    },
+    exportNote: async ({ meetingId }, signal) => {
+      const client = await lifefsClient();
+      const params = meeting(meetingId);
+      const sent = client.POST("/meetings/{meeting_id}/export", { params, signal: signal ?? null });
+      return exportedNoteOf(await replyOf(sent));
+    },
+  };
+}
+
+function chatRoutes(): Pick<LibraryApi, "createChat" | "cancelTurn"> {
+  return {
+    createChat: async (_params, signal) => {
+      const client = await lifefsClient();
+      return { id: (await replyOf(client.POST("/chats", { signal: signal ?? null }))).id };
+    },
+    cancelTurn: async ({ chatId }, signal) => {
+      const client = await lifefsClient();
+      const params = { path: { chat_id: chatId } };
+      const sent = client.DELETE("/chats/{chat_id}/turns/current", {
+        params,
+        signal: signal ?? null,
+      });
+      // 409 means no turn runs now: it ended before the stop arrived.
+      if ((await sent).response.status === 409) return "ended";
+      await replyOf(sent);
+      return "stopping";
+    },
+  };
+}
+
+function peopleRoutes(): Omit<
+  LibraryApi,
+  | keyof ReturnType<typeof meetingRoutes>
+  | keyof ReturnType<typeof noteRoutes>
+  | keyof ReturnType<typeof chatRoutes>
+> {
+  return {
+    people: async (_params, signal) => {
+      const client = await lifefsClient();
+      return (await replyOf(client.GET("/people", { signal: signal ?? null }))).map(personOf);
+    },
+    createPerson: async ({ name }, signal) => {
+      const client = await lifefsClient();
+      const body = { display_name: name };
+      return personOf(await replyOf(client.POST("/people", { body, signal: signal ?? null })));
+    },
+    forgetVoice: async ({ personId }, signal) => {
+      const client = await lifefsClient();
+      const params = { path: { id: personId } };
+      await replyOf(client.DELETE("/people/{id}/voice", { params, signal: signal ?? null }));
+      return null;
+    },
+    meetingSpeakers: async ({ meetingId }, signal) => {
+      const client = await lifefsClient();
+      const params = { path: { id: meetingId } };
+      const sent = client.GET("/meetings/{id}/speakers", { params, signal: signal ?? null });
+      return (await replyOf(sent)).map(speakerOf);
+    },
+    assignSpeaker: async ({ meetingId, speaker, personId, voice }, signal) => {
+      const client = await lifefsClient();
+      const params = { path: { id: meetingId, speaker } };
+      const remember = voice === "remember" ? "remember" : "do_not_remember";
+      const body = { person_id: personId, remember_voice: remember } as const;
+      const path = "/meetings/{id}/speakers/{speaker}/assign";
+      await replyOf(client.POST(path, { params, body, signal: signal ?? null }));
+      return null;
+    },
+    mergeSpeakers: async ({ meetingId, fromSpeaker, intoSpeaker }, signal) => {
+      const client = await lifefsClient();
+      const params = { path: { id: meetingId } };
+      const body = { from: fromSpeaker, into: intoSpeaker };
+      await replyOf(
+        client.POST("/meetings/{id}/speakers/merge", { params, body, signal: signal ?? null }),
+      );
+      return null;
+    },
+  };
+}
+
+/** The data lines of one SSE block, joined; `null` for a block with none, such as a comment. */
+function blockData(block: string): string | null {
+  const dataLines = block
+    .split("\n")
+    .filter((line) => line.startsWith("data:"))
+    .map((line) => line.slice("data:".length).trimStart());
+  return dataLines.length === 0 ? null : dataLines.join("\n");
+}
+
+/** Reports every complete block in `pending` and returns the text after the last one. */
+function drainBlocks(pending: string, onBlock: (block: string) => void): string {
+  let rest = pending;
+  for (let boundary = rest.indexOf("\n\n"); boundary !== -1; boundary = rest.indexOf("\n\n")) {
+    onBlock(rest.slice(0, boundary));
+    rest = rest.slice(boundary + 2);
   }
-  if (name === "") return null;
-  const fields: unknown = dataLines.length === 0 ? {} : JSON.parse(dataLines.join("\n"));
-  const named = z.record(z.string(), z.unknown()).safeParse(fields);
-  if (!named.success) return null;
-  const parsed = chatEvent.safeParse({ ...named.data, event: name });
-  // A keep-alive or an event kind this build does not know is skipped, not fatal.
-  return parsed.success ? parsed.data : null;
+  return rest;
 }
 
 const sendTurn: SendTurn = async ({ chatId, text }, onEvent, signal) => {
-  const response = await request(
-    "POST",
-    `/chats/${segment(chatId)}/turns`,
-    { question: text },
-    signal,
+  const client = await lifefsClient();
+  const params = { path: { chat_id: chatId } };
+  const body = { question: text };
+  const stream = await replyOf(
+    client.POST("/chats/{chat_id}/turns", { params, body, signal, parseAs: "stream" }),
   );
-  const reader = response.body?.pipeThrough(new TextDecoderStream()).getReader();
-  if (reader === undefined) return;
+  const onBlock = (block: string) => {
+    const data = blockData(block);
+    const event = data === null ? null : chatEventOf(data);
+    if (event !== null) onEvent(event);
+  };
+  if (stream === null) return;
+  const reader = stream.pipeThrough(new TextDecoderStream()).getReader();
   let pending = "";
   for (;;) {
     const chunk = await reader.read();
-    if (chunk.done) return;
-    pending += chunk.value.replaceAll("\r\n", "\n");
-    let boundary = pending.indexOf("\n\n");
-    while (boundary !== -1) {
-      const event = chatEventFrom(pending.slice(0, boundary));
-      pending = pending.slice(boundary + 2);
-      if (event !== null) onEvent(event);
-      boundary = pending.indexOf("\n\n");
+    if (chunk.done) {
+      // The last block may end without a blank line after it.
+      if (pending.trim() !== "") onBlock(pending);
+      return;
     }
+    pending = drainBlocks(pending + chunk.value.replaceAll("\r\n", "\n"), onBlock);
   }
 };
 
 export function httpLibraryClient(): LibraryClient {
-  return { api: httpLibraryApi(), sendTurn };
+  return {
+    api: { ...meetingRoutes(), ...noteRoutes(), ...peopleRoutes(), ...chatRoutes() },
+    sendTurn,
+  };
 }

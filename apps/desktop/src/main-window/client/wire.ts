@@ -1,126 +1,42 @@
-// The server's reply shapes for the library, people and media routes, and how each becomes the
-// type a screen reads. A field the server does not send yet has `.default(...)`, so the screen
-// type holds once the server adds it.
+// How each generated API reply becomes the type a screen reads. The replies come from the
+// generated client, so they are trusted; only the parts the API leaves untyped are parsed here.
+import type { components } from "@lifefs/api-client";
 import { z } from "zod";
+import { ServerFailure } from "../../server/api";
 import type {
   CallMedia,
+  ChatEvent,
   ExportedNote,
+  MediaManifest,
+  MediaState,
   MeetingDetail,
   MeetingPage,
   MeetingSpeaker,
   MeetingSummary,
   Note,
   Person,
-  TranscriptLine,
   TranscriptPage,
 } from "./schema";
-import { mediaFile } from "./schema";
 
-const timestamp = z.iso.datetime({ offset: true });
+type Schemas = components["schemas"];
 
-const summaryView = z.object({
-  meeting_id: z.string().min(1),
-  title: z.string().nullable(),
-  started_at: timestamp,
-  duration_ms: z.int().nonnegative().nullable(),
-});
-type SummaryView = z.infer<typeof summaryView>;
+function mediaStateOf(view: Schemas["MediaStateView"]): MediaState {
+  return view === "untracked" ? "none" : view;
+}
 
-export const meetingListView = z.object({
-  meetings: z.array(summaryView),
-  total_count: z.int().nonnegative(),
-});
-
-const noteView = z.object({ revision: z.int().nonnegative(), markdown: z.string() });
-export { noteView };
-
-const mediaStateView = z.enum([
-  "untracked",
-  "stems",
-  "finalizing",
-  "finalized",
-  "archived",
-  "purged",
-  "finalize_failed",
-]);
-
-export const meetingDetailView = z.object({
-  meeting: summaryView,
-  ended_at: timestamp.nullable(),
-  attendees: z.array(z.string()),
-  note: noteView.nullable(),
-  media: mediaStateView,
-  call_id: z.string().nullable().default(null),
-  call_folder: z.string().nullable().default(null),
-});
-
-export const transcriptPageView = z.object({
-  lines: z.array(
-    z.object({
-      seq: z.int().nonnegative(),
-      speaker: z.string(),
-      start_ms: z.int().nonnegative(),
-      text: z.string(),
-    }),
-  ),
-  offset: z.int().nonnegative(),
-  total_lines: z.int().nonnegative(),
-});
-
-export const exportView = z.object({ file_path: z.string().min(1) });
-
-export const personView = z.object({
-  id: z.string().min(1),
-  display_name: z.string().min(1),
-  voice: z.discriminatedUnion("state", [
-    z.object({ state: z.literal("not_enrolled") }),
-    z.object({ state: z.literal("enrolled"), samples: z.int().nonnegative() }),
-  ]),
-});
-export const peopleView = z.array(personView);
-
-const assignmentView = z.discriminatedUnion("identity", [
-  z.object({ identity: z.literal("unassigned") }),
-  z.object({ identity: z.literal("suggested_person"), person_id: z.string() }),
-  z.object({ identity: z.literal("suggested_name"), name: z.string() }),
-  z.object({ identity: z.literal("auto_labelled"), person_id: z.string() }),
-  z.object({ identity: z.literal("confirmed"), person_id: z.string() }),
-  z.object({ identity: z.literal("marked_unknown") }),
-]);
-type AssignmentView = z.infer<typeof assignmentView>;
-
-const speakerView = z.object({
-  speaker: z.int().nonnegative(),
-  assignment: assignmentView,
-  display_name: z.string().nullable(),
-});
-export const speakersView = z.array(speakerView);
-
-export const callMediaView = z.object({
-  state: mediaStateView.exclude(["untracked"]),
-  manifest: z.object({
-    files: z.array(mediaFile),
-    duration_ms: z.int().nonnegative(),
-    video: z.enum(["none", "window", "tab"]),
-  }),
-});
-
-function summaryOf(view: SummaryView): MeetingSummary {
-  const endedAtMs =
-    view.duration_ms === null ? null : Date.parse(view.started_at) + view.duration_ms;
+function summaryOf(view: Schemas["MeetingSummaryView"]): MeetingSummary {
   return {
     id: view.meeting_id,
-    title: view.title ?? "Untitled meeting",
+    title: view.title ?? null,
     started_at: view.started_at,
-    ended_at: endedAtMs === null ? null : new Date(endedAtMs).toISOString(),
-    // The list reply carries neither; the meeting page reads both from the detail reply.
-    attendees: [],
-    media: "none",
+    ended_at: view.ended_at ?? null,
+    attendees: view.attendees,
+    media: mediaStateOf(view.media),
   };
 }
 
 export function meetingPageOf(
-  view: z.infer<typeof meetingListView>,
+  view: Schemas["MeetingListView"],
   page: number,
   pageMeetings: number,
 ): MeetingPage {
@@ -130,39 +46,26 @@ export function meetingPageOf(
   };
 }
 
-export function noteOf(view: z.infer<typeof noteView>): Note {
+export function noteOf(view: Schemas["NoteView"]): Note {
   return { revision: view.revision, markdown: view.markdown };
 }
 
-export function meetingDetailOf(view: z.infer<typeof meetingDetailView>): MeetingDetail {
+export function meetingDetailOf(view: Schemas["MeetingDetailView"]): MeetingDetail {
   return {
     ...summaryOf(view.meeting),
-    ended_at: view.ended_at,
-    attendees: view.attendees,
-    media: view.media === "untracked" ? "none" : view.media,
-    call_id: view.call_id,
-    call_folder: view.call_folder,
-    note: view.note === null ? null : noteOf(view.note),
+    call_id: view.call_id ?? null,
+    call_folder: view.call_folder ?? null,
   };
 }
 
-/** A steady number for a speaker label, so one speaker keeps one colour across pages. */
-function speakerNumberOf(label: string): number {
-  let sum = 0;
-  for (const character of label) sum += character.codePointAt(0) ?? 0;
-  return sum;
-}
-
-export function transcriptPageOf(view: z.infer<typeof transcriptPageView>): TranscriptPage {
-  const lines = view.lines.map(
-    (line): TranscriptLine => ({
-      seq: line.seq,
-      speaker: line.speaker === "" ? null : speakerNumberOf(line.speaker),
-      speaker_name: line.speaker === "" ? null : line.speaker,
-      start_ms: line.start_ms,
-      text: line.text,
-    }),
-  );
+export function transcriptPageOf(view: Schemas["TranscriptPageView"]): TranscriptPage {
+  const lines = view.lines.map((line) => ({
+    seq: line.seq,
+    speaker: line.speaker === "" ? null : line.speaker,
+    start_ms: line.start_ms,
+    end_ms: line.end_ms,
+    text: line.text,
+  }));
   const last = lines.at(-1);
   return {
     lines,
@@ -170,20 +73,22 @@ export function transcriptPageOf(view: z.infer<typeof transcriptPageView>): Tran
   };
 }
 
-export function exportedNoteOf(view: z.infer<typeof exportView>): ExportedNote {
+export function exportedNoteOf(view: Schemas["ExportView"]): ExportedNote {
   return { path: view.file_path };
 }
 
-export function personOf(view: z.infer<typeof personView>): Person {
+export function personOf(view: Schemas["PersonView"]): Person {
   return {
     id: view.id,
     name: view.display_name,
     voice: view.voice.state === "enrolled" ? "enrolled" : "none",
-    meeting_count: null,
+    meeting_count: view.meeting_count,
   };
 }
 
-function identityOf(assignment: AssignmentView): Pick<MeetingSpeaker, "identity" | "person_id"> {
+function identityOf(
+  assignment: Schemas["AssignmentView"],
+): Pick<MeetingSpeaker, "identity" | "person_id"> {
   switch (assignment.identity) {
     case "unassigned":
     case "marked_unknown":
@@ -198,17 +103,75 @@ function identityOf(assignment: AssignmentView): Pick<MeetingSpeaker, "identity"
   }
 }
 
-export function speakersOf(view: z.infer<typeof speakersView>): MeetingSpeaker[] {
-  return view.map((speaker) => ({
-    speaker: speaker.speaker,
-    ...identityOf(speaker.assignment),
+export function speakerOf(view: Schemas["SpeakerView"]): MeetingSpeaker {
+  return {
+    speaker: view.speaker,
+    ...identityOf(view.assignment),
     name:
-      speaker.display_name ??
-      (speaker.assignment.identity === "suggested_name" ? speaker.assignment.name : null),
-    spoken_ms: null,
-  }));
+      view.display_name ??
+      (view.assignment.identity === "suggested_name" ? view.assignment.name : null),
+  };
 }
 
-export function callMediaOf(view: z.infer<typeof callMediaView>): CallMedia {
-  return { state: view.state, manifest: view.manifest };
+// The API types the manifest as an open object (it is core's `MediaManifest` stored as JSON),
+// so it is the one part of a media reply parsed here. Only the fields the player reads are
+// checked, so a change elsewhere in the manifest does not stop playback.
+const manifest = z.object({
+  files: z.array(
+    z.object({
+      role: z.enum(["call_video", "mixed_audio", "local_stem", "remote_stem", "finalize_record"]),
+      relative_path: z.string().min(1),
+    }),
+  ),
+}) satisfies z.ZodType<MediaManifest>;
+
+export function callMediaOf(view: Schemas["CallMediaView"]): CallMedia {
+  const parsed = manifest.safeParse(view.manifest);
+  if (!parsed.success) {
+    throw new ServerFailure("bad_reply", "The call's media manifest is not one this app reads.");
+  }
+  return { state: view.state, local_files: localFilesOf(view), manifest: parsed.data };
+}
+
+function localFilesOf(view: Schemas["LocalFilesView"]): CallMedia["local_files"] {
+  switch (view.local_files) {
+    case "on_disk":
+      return { local_files: "on_disk" };
+    case "delete_due":
+      return { local_files: "delete_due", marked_at: view.marked_at };
+    case "deleted":
+      return { local_files: "deleted", deleted_at: view.deleted_at };
+  }
+}
+
+const citation = z.object({ meeting_id: z.string(), seq: z.int().nonnegative() });
+
+// A turn streams over SSE, outside the generated client, so each event's data is parsed. The
+// schema is checked against the generated `AskEvent`, so a server rename fails the typecheck.
+const askEvent = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("delta"), text: z.string() }),
+  z.object({ type: z.literal("tool_start"), tool: z.string() }),
+  z.object({
+    type: z.literal("tool_end"),
+    tool: z.string(),
+    outcome: z.enum(["succeeded", "failed"]),
+  }),
+  z.object({
+    type: z.literal("message_end"),
+    citations: z.array(citation),
+    dropped_citation_count: z.int().nonnegative(),
+  }),
+  z.object({ type: z.literal("error"), code: z.string(), message: z.string() }),
+]) satisfies z.ZodType<ChatEvent>;
+
+/** The data of one SSE block as a chat event; `null` for a keep-alive or an unknown kind. */
+export function chatEventOf(data: string): ChatEvent | null {
+  let fields: unknown;
+  try {
+    fields = JSON.parse(data);
+  } catch {
+    return null;
+  }
+  const parsed = askEvent.safeParse(fields);
+  return parsed.success ? parsed.data : null;
 }

@@ -17,8 +17,10 @@
     "@tauri-apps/api": "^2.10.0",
     "@tauri-apps/plugin-http": "^2.5.0",
     "motion": "^12.23.0",
+    "openapi-fetch": "^0.17.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "react-markdown": "^10.1.0",
     "zod": "^4.1.0"
   },
   "devDependencies": {

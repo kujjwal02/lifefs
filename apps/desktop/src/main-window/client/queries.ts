@@ -8,9 +8,10 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { createContext, useContext } from "react";
-import { ServerFailure } from "../../server/api";
+import { createContext, useContext, useEffect, useMemo } from "react";
+import { failureMessage, ServerFailure } from "../../server/api";
 import type { LibraryClient, LibraryOperations } from "./api";
+import type { TranscriptLine } from "./schema";
 
 /** A record the server does not have reads as `null`, so its screen shows the empty state. */
 async function absentWhenNotFound<Found>(reading: Promise<Found>): Promise<Found | null> {
@@ -29,13 +30,13 @@ function firstPageAfterSeq(): number | null {
 
 export const LibraryClientContext = createContext<LibraryClient | null>(null);
 
-export function useLibraryClient(): LibraryClient {
+function useLibraryClient(): LibraryClient {
   const client = useContext(LibraryClientContext);
   if (client === null) throw new Error("LibraryClientContext: render inside the main window");
   return client;
 }
 
-export const libraryKeys = {
+const libraryKeys = {
   meetings: (query: string) => ["meetings", "list", query] as const,
   allMeetings: ["meetings"] as const,
   meeting: (meetingId: string) => ["meetings", "detail", meetingId] as const,
@@ -75,15 +76,46 @@ export function useMeetingForCall(folderName: string) {
   });
 }
 
-/** Every transcript page of a meeting, fetched in order. */
-export function useTranscript(meetingId: string) {
+/** A meeting's transcript as the screens read it: every page, fetched in order. */
+export type WholeTranscript =
+  | { readonly status: "loading" }
+  | { readonly status: "failed"; readonly message: string; readonly retry: () => void }
+  /** Some pages are in; the rest are on the way. */
+  | { readonly status: "reading"; readonly lines: readonly TranscriptLine[] }
+  | { readonly status: "complete"; readonly lines: readonly TranscriptLine[] };
+
+/**
+ * Every transcript page of a meeting. The synced scroll and a citation's line need the whole
+ * transcript, so the next page is asked for as soon as one lands.
+ */
+export function useWholeTranscript(meetingId: string): WholeTranscript {
   const { api } = useLibraryClient();
-  return useInfiniteQuery({
+  const transcript = useInfiniteQuery({
     queryKey: libraryKeys.transcript(meetingId),
     queryFn: ({ pageParam, signal }) => api.transcript({ meetingId, afterSeq: pageParam }, signal),
     initialPageParam: firstPageAfterSeq(),
     getNextPageParam: (last) => last.next_after_seq,
   });
+  const { hasNextPage, isFetchingNextPage, fetchNextPage } = transcript;
+  useEffect(() => {
+    if (hasNextPage && !isFetchingNextPage) void fetchNextPage();
+  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
+  const lines = useMemo(
+    () => transcript.data?.pages.flatMap((page) => page.lines) ?? [],
+    [transcript.data],
+  );
+  switch (transcript.status) {
+    case "pending":
+      return { status: "loading" };
+    case "error":
+      return {
+        status: "failed",
+        message: failureMessage(transcript.error),
+        retry: () => void transcript.refetch(),
+      };
+    case "success":
+      return hasNextPage ? { status: "reading", lines } : { status: "complete", lines };
+  }
 }
 
 export function useNote(meetingId: string) {
