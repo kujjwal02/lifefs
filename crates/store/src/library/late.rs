@@ -99,8 +99,9 @@ async fn cover_call_audio(connection: &mut PgConnection, meeting: MeetingId) -> 
 }
 
 /// Covers a new input revision of a meeting, inside the transaction that records it: hides its
-/// observations while the meeting is hidden, and erases them, with the titles the call book
-/// wrote back, once the content is erased. A meeting that is not deleted is left alone.
+/// observations while the meeting is hidden, and erases them once the content is erased. A
+/// meeting that is not deleted is left alone. No title needs erasing here: the purge blanked the
+/// meeting's and the call's titles, and a later call end copies only the call's blank title.
 pub(crate) async fn cover_new_input(
     connection: &mut PgConnection,
     meeting: MeetingId,
@@ -124,17 +125,10 @@ pub(crate) async fn cover_new_input(
                 write_erased(connection, meeting, *observation, ERASED_BODY).await?;
             }
             drop_search_rows(connection, &caption_ids).await?;
-            for statement in [
-                "UPDATE meetings SET title = NULL WHERE id = $1",
-                "UPDATE calls SET title = NULL
-                 WHERE id::text = (SELECT stream_key FROM meetings WHERE id = $1)",
-                "DELETE FROM search_documents WHERE meeting_id = $1",
-            ] {
-                sqlx::query(statement)
-                    .bind(meeting.as_uuid())
-                    .execute(&mut *connection)
-                    .await?;
-            }
+            sqlx::query("DELETE FROM search_documents WHERE meeting_id = $1")
+                .bind(meeting.as_uuid())
+                .execute(&mut *connection)
+                .await?;
             Ok(())
         }
         MeetingErasure::Shown => Ok(()),

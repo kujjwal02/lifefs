@@ -145,26 +145,4 @@ impl Store {
             .map(|row| Ok(MeetingId::from_uuid(row.try_get("meeting_id")?)))
             .collect()
     }
-
-    /// Erases every chat step that names `meeting`, for the meeting purge (decision 65). These
-    /// are the steps [`Store::chat_steps`] already hides. Returns how many steps went. Running it
-    /// again erases nothing more. It erases only once the purge has erased the meeting's content:
-    /// before that, an undo can still restore the meeting, and its steps with it.
-    ///
-    /// # Errors
-    /// [`Error::Database`].
-    pub async fn erase_meeting_chat_steps(&self, meeting: MeetingId) -> Result<u64> {
-        // `chat_step_meetings` rows of the erased steps go with them by cascade.
-        let erased = sqlx::query(
-            "DELETE FROM chat_steps s USING chat_step_meetings m
-             WHERE m.chat_id = s.chat_id AND m.seq = s.seq AND m.meeting_id = $1
-               AND EXISTS (
-                 SELECT 1 FROM meeting_deletions d
-                 WHERE d.meeting_id = $1 AND d.state IN ('content_erased', 'purged'))",
-        )
-        .bind(meeting.as_uuid())
-        .execute(&self.pool)
-        .await?;
-        Ok(erased.rows_affected())
-    }
 }

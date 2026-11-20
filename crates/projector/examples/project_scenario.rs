@@ -15,8 +15,8 @@ use jiff::tz::TimeZone;
 use lifefs_core::{MeetingId, Transcript};
 use lifefs_projector::{
     ActionItem, CalendarEvent, CalendarMatch, CaptionFix, Citation, Commitment, CommitmentStrength,
-    Decision, EditPolicy, ExtractedNotes, Extraction, NoteModel, NoteOwnership, OpenQuestion,
-    OwnershipUpdate, TranscriptionSource, WriteScope, project_note, render_note,
+    Decision, EditPolicy, ExtractedNotes, Extraction, LibraryTitle, NoteModel, NoteOwnership,
+    OpenQuestion, OwnershipUpdate, TranscriptionSource, WriteScope, project_note, render_note,
 };
 use serde::{Deserialize, Serialize};
 
@@ -192,6 +192,7 @@ fn model(path: &Path, as_imported: bool) -> Result<NoteModel> {
         time_zone: TimeZone::get("Asia/Kolkata")?,
         recording: None,
         transcription: TranscriptionSource::Captions,
+        library_title: LibraryTitle::FromCapture,
     })
 }
 

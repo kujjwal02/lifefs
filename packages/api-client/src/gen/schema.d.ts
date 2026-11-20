@@ -1538,6 +1538,11 @@ export interface components {
              * @description From 1. Send it back as `expected_revision` with an edit.
              */
             revision: number;
+            /**
+             * @description Corrections the newest render could not replay on the new note, oldest first. Their
+             *     text is not in `markdown`; the editor may make them again.
+             */
+            stale_corrections: components["schemas"]["StaleCorrectionView"][];
         };
         NotesFolderChange: {
             /** @description An absolute path on the server. */
@@ -1736,6 +1741,28 @@ export interface components {
              */
             spoken_ms: number;
         };
+        /** @description A correction the newest render could not replay. */
+        StaleCorrectionView: {
+            new_text: string;
+            /**
+             * Format: int32
+             * @description How often `old_text` occurs in the new note. Set only for `old_text_repeated`.
+             */
+            occurrence_count?: number | null;
+            old_text: string;
+            origin: components["schemas"]["NoteOriginView"];
+            reason: components["schemas"]["StaleReasonView"];
+            /**
+             * Format: int32
+             * @description The revision the correction made.
+             */
+            revision: number;
+        };
+        /**
+         * @description Why a stored correction did not apply to the newest render.
+         * @enum {string}
+         */
+        StaleReasonView: "old_text_missing" | "old_text_repeated" | "breaks_note_shape";
         /**
          * @description Who gave the meeting its title.
          * @enum {string}
@@ -4012,7 +4039,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description The revision moved, or old_text does not occur exactly once */
+            /** @description The revision moved, old_text does not occur exactly once, or the edit would change a section marker */
             409: {
                 headers: {
                     [name: string]: unknown;

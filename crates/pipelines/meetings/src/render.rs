@@ -1,5 +1,7 @@
 //! `RenderNote`: the projector's plan, the pending hash stored, the lease confirmed, then the
-//! write. A note with no standing extraction is written partial (decision 18).
+//! write. A note with no standing extraction is written partial (decision 18). The plan replays
+//! the editors' stored corrections on the fresh note, and the store records the render as note
+//! revisions (decision 76).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -10,11 +12,15 @@ use jiff::tz::{Offset, TimeZone};
 use lifefs_core::{FailureKind, InputRevision, MeetingId, PipelineVersion, StepFailure};
 use lifefs_extraction::StoredOutcome;
 use lifefs_projector::{
-    EditPolicy, Extraction, NoteModel, NoteOwnership, NotePlan, OwnershipUpdate, ProjectorError,
-    TranscriptionSource, WriteOutcome, WriteScope, plan_note,
+    EditPolicy, Extraction, LibraryTitle, NoteModel, NoteOwnership, NotePlan, OwnershipUpdate,
+    ProjectorError, TranscriptionSource, WriteOutcome, WriteScope, changes_only_section_text,
+    plan_note,
 };
 use lifefs_settings::Settings;
-use lifefs_store::{NewNoteWrite, NoteStatus, NoteWriteOutcome, Store};
+use lifefs_store::{
+    MeetingTitleSource, NewNoteWrite, NoteStatus, NoteWriteOutcome, RenderedNote,
+    RenderedNoteOutcome, Store, StoredCorrection, reapply_corrections,
+};
 
 use crate::extract::complete_extraction;
 use crate::fault::StepFault;
@@ -46,16 +52,12 @@ pub(crate) async fn run<L: LeaseCheck>(
         Extraction::Complete { .. } => NoteStatus::Complete,
         Extraction::Partial => NoteStatus::Partial,
     };
-    let ownership = ownership(store, meeting, &step_settings.notes_folder).await?;
-    let plan = plan_note(
-        &step_settings.notes_folder,
-        &model,
-        &ownership,
-        WriteScope::WholeNote,
-        EditPolicy::Keep,
-        Timestamp::now(),
-    )
-    .map_err(|error| projector_fault(&error))?;
+    let corrections = store
+        .note_corrections(meeting)
+        .await
+        .map_err(|error| StepFault::store(&error))?;
+    let plan = plan(store, &model, &corrections, &step_settings.notes_folder).await?;
+    let rendered_markdown = plan.uncorrected_contents().to_owned();
     let note_path = path_text(plan.note_path())?;
     if let Some(note_sha256) = plan.pending_note_sha256() {
         store
@@ -82,6 +84,7 @@ pub(crate) async fn run<L: LeaseCheck>(
         })
         .await
         .map_err(|error| StepFault::store(&error))?;
+    record_revisions(store, meeting, &rendered_markdown, &corrections).await?;
     let report = RenderReport {
         status,
         outcome: on_disk.outcome,
@@ -89,6 +92,27 @@ pub(crate) async fn run<L: LeaseCheck>(
     };
     log_rendered(report);
     Ok(report)
+}
+
+/// The projector's plan, with the editors' stored corrections replayed on the fresh note.
+async fn plan(
+    store: &Store,
+    model: &NoteModel,
+    corrections: &[StoredCorrection],
+    notes_folder: &std::path::Path,
+) -> Result<NotePlan, StepFault> {
+    let ownership = ownership(store, model.meeting_id, notes_folder).await?;
+    let correct = |note: &str| reapply_corrections(note, corrections, &changes_only_section_text);
+    plan_note(
+        notes_folder,
+        model,
+        &ownership,
+        WriteScope::WholeNote,
+        EditPolicy::Keep,
+        Timestamp::now(),
+        &correct,
+    )
+    .map_err(|error| projector_fault(&error))
 }
 
 struct NoteOnDisk {
@@ -163,6 +187,7 @@ async fn note(
         // Never the host zone: a render on Linux and on the Mac must give the same bytes.
         None => TimeZone::fixed(Offset::constant(5).saturating_add(SignedDuration::from_mins(30))),
     };
+    let library_title = library_title(store, meeting).await?;
     Ok(NoteModel {
         meeting_id: meeting,
         legacy_meeting_id: None,
@@ -173,6 +198,24 @@ async fn note(
         time_zone,
         recording: None,
         transcription: TranscriptionSource::Captions,
+        library_title,
+    })
+}
+
+/// The title the library gave the meeting: a generated or the owner's one.
+async fn library_title(store: &Store, meeting: MeetingId) -> Result<LibraryTitle, StepFault> {
+    let stored_title = store
+        .meeting_title(meeting)
+        .await
+        .map_err(|error| StepFault::store(&error))?;
+    Ok(match stored_title {
+        None => LibraryTitle::FromCapture,
+        Some(title) => match title.source {
+            // The transcript carries the captured title itself.
+            MeetingTitleSource::Captured => LibraryTitle::FromCapture,
+            MeetingTitleSource::Generated => LibraryTitle::Generated(title.text),
+            MeetingTitleSource::User => LibraryTitle::User(title.text),
+        },
     })
 }
 
@@ -228,6 +271,38 @@ fn projector_fault(error: &ProjectorError) -> StepFault {
         | ProjectorError::TemplateMarkers(_) => FailureKind::NeedsCodeFix,
     };
     StepFault::of_kind(kind, error.to_string())
+}
+
+/// The note as revisions: the render, then each correction it replayed.
+async fn record_revisions(
+    store: &Store,
+    meeting: MeetingId,
+    rendered_markdown: &str,
+    corrections: &[StoredCorrection],
+) -> Result<(), StepFault> {
+    let revisions = store
+        .record_rendered_note(&RenderedNote {
+            meeting,
+            rendered_markdown,
+            corrections,
+            keeps_shape: &changes_only_section_text,
+        })
+        .await
+        .map_err(|error| StepFault::store(&error))?;
+    let outcome = match revisions {
+        RenderedNoteOutcome::Appended => "revisions_appended",
+        RenderedNoteOutcome::Unchanged => "revisions_unchanged",
+        RenderedNoteOutcome::MeetingDeleted => "meeting_deleted",
+        RenderedNoteOutcome::CorrectionsChanged => {
+            // The retry renders with the new correction, so the file and the revisions agree.
+            return Err(StepFault::of_kind(
+                FailureKind::Transient,
+                "a correction arrived during the render".to_owned(),
+            ));
+        }
+    };
+    tracing::info!(pipeline.outcome = outcome, "note revisions recorded");
+    Ok(())
 }
 
 fn log_rendered(report: RenderReport) {

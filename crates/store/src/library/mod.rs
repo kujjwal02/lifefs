@@ -13,12 +13,14 @@ use uuid::Uuid;
 use crate::{Error, Result, Store, clock};
 
 mod delete;
+mod due;
 mod erase;
 mod erasure;
 mod late;
 
 pub use delete::{MeetingDeletion, MeetingRestoreOutcome};
-pub use erase::{ContentErasure, DueMeetingPurge, MeetingPurgeStep};
+pub use due::{DueMeetingPurge, ImportedNote, MeetingPurgeStep, StepWait};
+pub use erase::{ContentErasure, MediaGone};
 pub(crate) use late::cover_new_input;
 
 /// Who gave a meeting its title.
@@ -33,7 +35,7 @@ pub enum MeetingTitleSource {
 }
 
 impl MeetingTitleSource {
-    fn parse(stored: &str) -> Result<Self> {
+    pub(crate) fn parse(stored: &str) -> Result<Self> {
         match stored {
             "captured" => Ok(Self::Captured),
             "generated" => Ok(Self::Generated),

@@ -60,9 +60,9 @@ pub use extractions::{ExtractionBody, ExtractionRecord, NewExtraction};
 pub use jobs::{ControlEvent, JobChange, JobFilter, JobLease, JobSummary, JobTransition};
 pub use journey::{JobJourney, Journey, JourneySubject, MeetingRecord, SourceObservations};
 pub use library::{
-    ContentErasure, DueMeetingPurge, MeetingDeletion, MeetingDetail, MeetingListPage,
-    MeetingListQuery, MeetingMedia, MeetingPurgeStep, MeetingRestoreOutcome, MeetingSummary,
-    MeetingTitleSource,
+    ContentErasure, DueMeetingPurge, ImportedNote, MediaGone, MeetingDeletion, MeetingDetail,
+    MeetingListPage, MeetingListQuery, MeetingMedia, MeetingPurgeStep, MeetingRestoreOutcome,
+    MeetingSummary, MeetingTitleSource, StepWait,
 };
 pub use meeting_pipeline::{
     Advance, CalendarMatchRecord, InputObservation, MeetingHold, NewNoteWrite, NewTranscript,
@@ -70,9 +70,13 @@ pub use meeting_pipeline::{
     StoredNoteProjection, StoredTranscript, Submission, TranscriptVerdict, UnreadableProbe,
     WhenDone,
 };
-pub use meeting_titles::GeneratedTitleOutcome;
+pub use meeting_titles::{GeneratedTitleOutcome, MeetingTitle, TitleFailure};
 pub use meetings::NewMeeting;
-pub use note_revisions::{NoteCorrection, NoteCorrectionOutcome, NoteRevision, NoteRevisionOrigin};
+pub use note_revisions::{
+    KeepsNoteShape, NoteCorrection, NoteCorrectionOutcome, NoteRevision, NoteRevisionOrigin,
+    RenderedNote, RenderedNoteOutcome, StaleCorrection, StaleReason, StoredCorrection,
+    reapply_corrections,
+};
 pub use observations::{NewObservation, ObservationWrite};
 pub use projection_files::{NewProjectionFile, ProjectionFile};
 pub use reader_state::ObservationStats;

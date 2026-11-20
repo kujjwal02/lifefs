@@ -32,8 +32,23 @@ pub(super) enum MeetingErasureEvent {
     Restored,
     /// The purge erased the content.
     ContentErased,
-    /// The media module reported the call's media gone, or the call has none.
+    /// The media module reported the call's media gone.
     MediaErased,
+    /// The meeting came from no call, or its call has no media record.
+    NoMedia,
+}
+
+impl MeetingErasureEvent {
+    /// The `event` column value of a transition.
+    pub(super) const fn as_str(self) -> &'static str {
+        match self {
+            Self::Deleted { .. } => "deleted",
+            Self::Restored => "restored",
+            Self::ContentErased => "content_erased",
+            Self::MediaErased => "media_erased",
+            Self::NoMedia => "no_media",
+        }
+    }
 }
 
 impl MeetingErasure {
@@ -101,7 +116,7 @@ pub(super) fn step(
                 Err(ErasureRefusal::UndoWindowOver)
             }
         }
-        (S::Shown, E::Restored | E::ContentErased | E::MediaErased) => {
+        (S::Shown, E::Restored | E::ContentErased | E::MediaErased | E::NoMedia) => {
             Err(ErasureRefusal::NotDeleted)
         }
         (S::ContentErased | S::Purged, E::Restored | E::ContentErased) => {
@@ -114,7 +129,7 @@ pub(super) fn step(
                 Ok(S::ContentErased)
             }
         }
-        (S::Hidden { .. }, E::MediaErased) => Err(ErasureRefusal::ContentNotErased),
-        (S::ContentErased | S::Purged, E::MediaErased) => Ok(S::Purged),
+        (S::Hidden { .. }, E::MediaErased | E::NoMedia) => Err(ErasureRefusal::ContentNotErased),
+        (S::ContentErased | S::Purged, E::MediaErased | E::NoMedia) => Ok(S::Purged),
     }
 }

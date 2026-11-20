@@ -1,12 +1,15 @@
 //! Titles for untitled calls (mrec 6.4): one short title from the start of the kept transcript,
-//! through the configured `AgentRunner`. The store keeps a title that is there already.
+//! through the configured `AgentRunner`. The store keeps a title that is there already. A failed
+//! call is counted in the store, and the pipeline sweep tries it again later.
 
 use std::time::Duration;
 
 use lifefs_agents::{AgentFailure, AgentRunner as _, Failure};
 use lifefs_core::{FailureKind, InputRevision, MeetingId, StepFailure, Transcript};
 use lifefs_settings::{LlmProvider, Settings};
-use lifefs_store::{GeneratedTitleOutcome, Store};
+use lifefs_store::{GeneratedTitleOutcome, Store, TitleFailure};
+use schemars::JsonSchema;
+use serde::Deserialize;
 
 use crate::extract::claude_code;
 use crate::fault::StepFault;
@@ -26,6 +29,14 @@ const SYSTEM_PROMPT: &str = "You name meetings. The user message is a JSON objec
     Reply with exactly one JSON object: {\"title\": \"<title>\"}. The title names the subject of \
     the meeting in at most 8 words, in the language of the transcript, with no quotes, no date \
     and no closing full stop.";
+
+/// The model's reply.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct TitleReply {
+    /// The meeting's subject in at most 8 words.
+    title: String,
+}
 
 /// What the title step did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,11 +64,51 @@ impl TitleUse {
     }
 }
 
-/// Writes a generated title on `meeting` when it has none.
+/// Writes a generated title on `meeting` when it has none. The note carries it from its next
+/// render. A failure is counted in the store, so the pipeline sweep tries the meeting again
+/// later, and its kind is logged here.
 ///
 /// # Errors
 /// [`StepFault`] when the store or the runner fails, or the model gives no usable title.
 pub async fn generate_title(
+    store: &Store,
+    meeting: MeetingId,
+    revision: InputRevision,
+    settings: &Settings,
+) -> Result<TitleUse, StepFault> {
+    let titled = title(store, meeting, revision, settings).await;
+    // A title, a titled meeting, no model and no speech all end the retries; a fault counts.
+    match &titled {
+        Ok(_) => after_title(store, meeting).await,
+        Err(fault) => log_failure(store, meeting, fault.failure).await,
+    }
+    titled
+}
+
+async fn after_title(store: &Store, meeting: MeetingId) {
+    if store.end_title_retries(meeting).await.is_err() {
+        log_not_recorded("title retries not ended");
+    }
+}
+
+async fn log_failure(store: &Store, meeting: MeetingId, failure: StepFailure) {
+    let message = match store.record_title_failure(meeting).await {
+        Ok(TitleFailure::RetryLater) => "meeting title not generated; the sweep tries again",
+        Ok(TitleFailure::GaveUp) => "meeting title not generated; no tries left",
+        Err(_) => return log_not_recorded("title failure not counted"),
+    };
+    tracing::warn!(
+        error.kind = fault_code(failure),
+        meeting.id = %meeting,
+        "{message}"
+    );
+}
+
+fn log_not_recorded(message: &'static str) {
+    tracing::warn!(error.kind = "store_failed", "{message}");
+}
+
+async fn title(
     store: &Store,
     meeting: MeetingId,
     revision: InputRevision,
@@ -93,21 +144,11 @@ pub async fn generate_title(
         }
     };
     let deadline = tokio::time::Instant::now() + TITLE_DEADLINE;
-    // The crate has no `serde` or `schemars` dependency for a reply struct, so the reply is
-    // read as a JSON object and its `title` field is checked here.
     let reply = runner
-        .run_typed::<serde_json::Map<String, serde_json::Value>>(
-            SYSTEM_PROMPT,
-            &title_envelope(&excerpt),
-            deadline,
-        )
+        .run_typed::<TitleReply>(SYSTEM_PROMPT, &title_envelope(&excerpt), deadline)
         .await
         .map_err(|failure| runner_fault(&failure))?;
-    let answer = reply
-        .get("title")
-        .and_then(serde_json::Value::as_str)
-        .unwrap_or_default();
-    let Some(title) = cleaned_title(answer) else {
+    let Some(title) = cleaned_title(&reply.title) else {
         // The text of the answer stays out of the fault: the job row keeps `error_text`.
         return Err(StepFault::of_kind(
             FailureKind::Transient,

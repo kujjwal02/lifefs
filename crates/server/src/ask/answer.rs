@@ -3,11 +3,13 @@
 
 use std::collections::{HashMap, HashSet};
 
+use uuid::Uuid;
+
 use super::citations::{Citation, Mark, find_marks};
 use crate::mcp::meeting_port::MeetingPort;
 
-/// Distinct citations checked per answer. Later distinct marks are removed unchecked, so one
-/// answer costs at most this many store reads.
+/// Distinct citations checked per answer, in one store query. Later distinct marks are removed
+/// unchecked, so a long answer cannot make the query unbounded.
 const MAX_CHECKED_CITATIONS: usize = 32;
 
 /// An answer whose every citation mark names a stored transcript line.
@@ -62,7 +64,7 @@ pub async fn check_citations(meetings: &dyn MeetingPort, answer: &str) -> Checke
     checked
 }
 
-/// Whether each distinct citation names a stored line, checked once per pair.
+/// Whether each distinct citation names a stored line, all checked in one store query.
 async fn stored_citations(
     meetings: &dyn MeetingPort,
     marks: impl Iterator<Item = Mark>,
@@ -74,21 +76,25 @@ async fn stored_citations(
             Mark::Cited(_) | Mark::Malformed => {}
         }
     }
-    let mut stored = HashMap::with_capacity(distinct.len());
-    for citation in distinct.into_iter().take(MAX_CHECKED_CITATIONS) {
-        let is_stored = match meetings
-            .has_transcript_line(citation.meeting_id, citation.seq)
-            .await
-        {
-            Ok(is_stored) => is_stored,
-            Err(error) => {
-                log_check_failed(error.kind());
-                false
-            }
-        };
-        stored.insert(citation, is_stored);
-    }
-    stored
+    distinct.truncate(MAX_CHECKED_CITATIONS);
+    let lines: Vec<(Uuid, i64)> = distinct
+        .iter()
+        .map(|citation| (citation.meeting_id, citation.seq))
+        .collect();
+    let found = match meetings.stored_transcript_lines(&lines).await {
+        Ok(found) => found,
+        Err(error) => {
+            log_check_failed(error.kind());
+            HashSet::new()
+        }
+    };
+    distinct
+        .into_iter()
+        .map(|citation| {
+            let is_stored = found.contains(&(citation.meeting_id, citation.seq));
+            (citation, is_stored)
+        })
+        .collect()
 }
 
 /// A removed mark leaves no doubled or dangling space: "claim [mark]." reads "claim.".

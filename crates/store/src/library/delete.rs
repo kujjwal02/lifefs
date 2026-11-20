@@ -78,17 +78,15 @@ impl Store {
         let MeetingErasure::Hidden { purge_after } = hidden else {
             return Err(refused(ErasureRefusal::AlreadyDeleted));
         };
-        sqlx::query(
-            "INSERT INTO meeting_deletions (meeting_id, deleted_at, purge_after, state)
-             VALUES ($1, $2, $3, $4)",
+        insert_deletion(&mut transaction, meeting, now, (purge_after, hidden)).await?;
+        let deleted = MeetingErasureEvent::Deleted { at: now };
+        record_transition(
+            &mut transaction,
+            meeting,
+            (MeetingErasure::Shown, hidden),
+            deleted,
         )
-        .bind(id)
-        .bind(clock::to_db(now, "deleted_at")?)
-        .bind(clock::to_db(purge_after, "purge_after")?)
-        .bind(hidden.as_str())
-        .execute(&mut *transaction)
         .await?;
-        record_transition(&mut transaction, meeting, MeetingErasure::Shown, hidden).await?;
         cancel_active_jobs(&mut transaction, meeting).await?;
         let observations = meeting_observations(&mut transaction, meeting, &stream_key).await?;
         sqlx::query(
@@ -133,10 +131,31 @@ impl Store {
             .bind(meeting.as_uuid())
             .execute(&mut *transaction)
             .await?;
-        record_transition(&mut transaction, meeting, current, shown).await?;
+        let restored = MeetingErasureEvent::Restored;
+        record_transition(&mut transaction, meeting, (current, shown), restored).await?;
         transaction.commit().await?;
         Ok(Some(MeetingRestoreOutcome::Restored))
     }
+}
+
+/// The delete's row: hidden from `deleted_at` until `purge_after`.
+async fn insert_deletion(
+    connection: &mut PgConnection,
+    meeting: MeetingId,
+    deleted_at: jiff::Timestamp,
+    (purge_after, hidden): (jiff::Timestamp, MeetingErasure),
+) -> Result<()> {
+    sqlx::query(
+        "INSERT INTO meeting_deletions (meeting_id, deleted_at, purge_after, state)
+         VALUES ($1, $2, $3, $4)",
+    )
+    .bind(meeting.as_uuid())
+    .bind(clock::to_db(deleted_at, "deleted_at")?)
+    .bind(clock::to_db(purge_after, "purge_after")?)
+    .bind(hidden.as_str())
+    .execute(connection)
+    .await?;
+    Ok(())
 }
 
 /// The meeting's delete state, with its row locked. `None` when it is not deleted.
@@ -158,20 +177,22 @@ pub(super) async fn locked_erasure(
     MeetingErasure::from_row(&state, clock::from_db(purge_after, "purge_after")?).map(Some)
 }
 
-/// Appends one accepted step to the meeting's erasure history.
+/// Appends one accepted step, `(from, to)`, and the event that caused it to the meeting's
+/// erasure history.
 pub(super) async fn record_transition(
     connection: &mut PgConnection,
     meeting: MeetingId,
-    from: MeetingErasure,
-    to: MeetingErasure,
+    (from, to): (MeetingErasure, MeetingErasure),
+    event: MeetingErasureEvent,
 ) -> Result<()> {
     sqlx::query(
-        "INSERT INTO meeting_erasure_transitions (meeting_id, from_state, to_state)
-         VALUES ($1, $2, $3)",
+        "INSERT INTO meeting_erasure_transitions (meeting_id, from_state, to_state, event)
+         VALUES ($1, $2, $3, $4)",
     )
     .bind(meeting.as_uuid())
     .bind(from.as_str())
     .bind(to.as_str())
+    .bind(event.as_str())
     .execute(connection)
     .await?;
     Ok(())

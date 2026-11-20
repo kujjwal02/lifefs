@@ -9,6 +9,7 @@
 //! The crate reads no store, clock or settings. The caller passes the notes folder, the meeting's
 //! facts as a `NoteModel`, the `NoteOwnership` it stored last time and the current time.
 
+mod correct;
 mod durable_write;
 mod erase;
 mod error;
@@ -21,16 +22,18 @@ mod ownership;
 mod render;
 mod splice;
 mod text;
+mod updated_key;
 mod views;
 mod write;
 
-pub use erase::erase_file;
+pub use correct::changes_only_section_text;
+pub use erase::{OwnedFileErasure, erase_file, erase_owned_file};
 pub use error::ProjectorError;
 pub use export::{ExportedFile, export_file_name, write_export};
 pub use model::{
     ActionItem, CalendarEvent, CalendarMatch, CaptionFix, Citation, Commitment, CommitmentStrength,
-    Decision, ExtractedNotes, Extraction, FallbackReason, NoteModel, OpenQuestion, RecordingLinks,
-    RecordingPart, TranscriptionSource, VideoLink,
+    Decision, ExtractedNotes, Extraction, FallbackReason, LibraryTitle, NoteModel, OpenQuestion,
+    RecordingLinks, RecordingPart, TranscriptionSource, VideoLink,
 };
 pub use ownership::{EditPolicy, NoteOwnership, OwnershipUpdate, SectionName, WriteScope};
 pub use render::render_note;

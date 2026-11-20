@@ -22,13 +22,23 @@ list of tools, each behind a token scope.
 
 The store reads the library from the records the meeting pipeline wrote. `list_meetings` returns
 one page of meetings for a query. `meeting_detail` returns one meeting with its media state.
-`transcript_page` returns one page of transcript lines.
+`transcript_page` returns one page of transcript lines. Postgres cuts the page out of the stored
+transcript, and a citation check counts the stored segments without reading them.
+
+A meeting can get a title after capture. When the extract step ran and the meeting has no title,
+the model names it. A failed title call is counted in `meeting_title_retries`, and the pipeline
+sweep tries it again, up to 3 meetings a sweep, after a wait that starts at 30 minutes and
+doubles up to 8 hours, for at most 5 tries. Each failure logs a warning; the last one says no
+tries are left. The rendered note's title is the owner's title, else the calendar
+event's, else the call app's, else the generated one.
 
 ## Delete, undo and purge
 
 Decision 65. `MeetingErasure` is one enum with a pure `step`: shown, hidden, content erased,
 purged. The store changes a meeting's delete state only through `step`, under a row lock, and
-appends each change to `meeting_erasure_transitions`.
+appends each change, with the event that caused it, to `meeting_erasure_transitions`. The store
+names the one step each meeting is at, and each pipeline sweep runs that step only. It takes the
+steps tried longest ago first, so a step that fails on every sweep holds back no other meeting.
 
 - `DELETE /meetings/{meeting_id}` hides the meeting at once. It cancels the meeting's queued,
   leased and waiting jobs, and records which observations the meeting hides. Library reads,
@@ -40,19 +50,36 @@ appends each change to `meeting_erasure_transitions`.
   the same way on arrival.
 - `POST /meetings/{meeting_id}/restore` undoes the delete until `purge_after`, 30 days after
   the delete. Jobs the delete cancelled stay cancelled until a person retries one.
-- After `purge_after`, the pipeline sweep runs the purge. It deletes the note file and the
-  export files, then the store erases the transcript, extraction, calendar match, note
-  revisions, export records, search rows, the meeting and call titles, job error texts and an
-  mc-imported meeting's extraction and calendar match, in one transaction.
+- After `purge_after`, the pipeline sweep runs the purge. It deletes the note file, the export files
+  and an mc-imported meeting's note files under the mc vault folder (`vault_dir`, else
+  `~/knowledge`). An imported note file is deleted only when its hash is one mc recorded; the
+  owner's changed file stays. Then the store erases the transcript, its echo judgements and merged
+  audio list, extraction, calendar match, note revisions and corrections, export records, imported
+  note records, search rows, the meeting and call titles, the call's speakers, speaker aliases and
+  voices (decision 67), the imported note's tombstone, job error texts, the chat steps that cite the
+  meeting and an mc-imported meeting's extraction and calendar match, in one transaction.
 - Observations follow the redaction pattern of decision 58. Each row keeps its id, times and
   keys. A Meet or huddle line becomes `{"erased":true}`. A call audio line keeps its shape
   without its words and voice vectors, because every call of one Meet code reads every line of
   the code. `observation_erasures` records each rewritten line, with no content.
-- Last, the purge asks the media module to erase the call's media through the
+- On a later sweep, the purge asks the media module to erase the call's media through the
   `DeletedMeetingMedia` port, and marks the meeting purged once the media is gone.
+- A purge step due for 7 days or more logs a warning once a day.
 
 A note is a list of revisions. The store appends a revision and never changes one. A correction
-names the revision it read, so two editors cannot overwrite each other.
+names the revision it read, so two editors cannot overwrite each other. An edit by a token with
+`main_window` or `admin` is a `user_edit`; an edit by any other token is an `agent_edit`.
+
+Decision 76. The store keeps each correction's old and new text in `note_corrections`. Each render
+replays the corrections, oldest first, on the fresh note before the projector writes it, so the file
+carries them. The store then appends a `rendered` revision and one revision per correction that
+applied, unless the newest revision already holds the corrected note. A correction whose old text no
+longer occurs once, or that would change text outside the note's `%% mc:` sections, is kept,
+recorded in `note_correction_replays`, and listed in the note's `stale_corrections`. An edit that
+reaches outside one section is refused with 409: the render takes that text from the file on disk,
+so a replay there would repeat itself. When a correction arrives during a render, the render records
+nothing and runs again. Corrections made before `note_corrections` existed get their changed lines
+from the revision before them.
 
 ## Meeting tools
 
@@ -90,9 +117,8 @@ http goes only to a loopback host.
 
 A chat holds turns. `ChatTurn` is one enum with a pure `chat_step` in `lifefs-core`: idle,
 running, cancelling or failed. The store changes the turn of a chat only through `chat_step`,
-under a row lock. The steps of a chat are append-only, with one exception:
-`Store::erase_meeting_chat_steps` erases every step that names a deleted meeting. The meeting
-purge does not call it yet.
+under a row lock. The steps of a chat are append-only, with one exception: the meeting purge
+erases every step that names the purged meeting.
 
 The token that creates a chat owns it. Another token gets 404 for it; an admin token opens every
 chat. A chat from before owners existed opens for admin only.
@@ -108,8 +134,8 @@ tool call and an answer name every meeting the chat's history holds, since the m
 any of it. A step that names a deleted meeting is not read back.
 
 An answer cites a transcript line as `[meeting:<uuid>:seq:N]`.
-`MeetingPort::has_transcript_line` checks each distinct citation, at most 32 per answer, and the
-answer drops a mark that fails.
+`MeetingPort::stored_transcript_lines` checks the distinct citations, at most 32 per answer, in
+one query, and the answer drops a mark that fails.
 
 In the desktop main window, the Ask panel shows one chat for the life of the window. Closing the
 panel keeps the conversation. Stop asks the server to cancel the turn, and the panel waits for the
@@ -127,7 +153,15 @@ checks each tool's scope.
   title match.
 - Ask needs `llm.provider = claude-code`. Another provider fails the turn with `no_runner`.
 - An answer arrives whole, not token by token.
-- The meeting purge does not yet erase chat steps that name the meeting; reads hide them.
+- A correction reaches the note file at the next render, not at the edit.
+- A stale correction stays listed until a render applies it; nothing retires it yet.
+- A title that a sweep retry generates reaches the note at the meeting's next render.
+- The purge keeps an mc-imported meeting's raw call log in the mc data folder and its path in
+  `legacy_mc_meetings.input_file`.
+- After the purge erases a chat's newest steps, the chat's next step reuses their numbers.
+- The desktop app does not show `stale_corrections` yet.
+- The media module has no erase for a deleted meeting's media yet, so a meeting with media stays
+  content erased.
 - A chat belongs to the token that created it. A new token, such as the desktop's move to a
   `main_window` token, does not see the chats of the old one; admin sees every chat.
 - A tool call or answer names every meeting the chat read before it. Deleting one of them hides
@@ -135,10 +169,7 @@ checks each tool's scope.
 - `GET /chats` lists the newest 200 chats, with no next page.
 - Chat steps stored before step meetings existed name no meeting, so a delete does not hide them.
   Those chats open for admin only.
-- The purge does not erase the meeting's speakers or the chats that cite it.
-- Until the purge, Recent notes in the menu bar menu and `lifefs meetings` still show a deleted
-  meeting's call title and note path.
+- The purge does not erase people the owner made from the meeting's speakers.
 - A call audio line that arrives after a delete shows in search until the next sweep, at most
   5 minutes.
-- The purge does not delete the note file of an mc-imported meeting.
 - A step that started before the delete can still write its result. The purge erases it.

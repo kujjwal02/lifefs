@@ -13,38 +13,26 @@
 
 use std::collections::BTreeMap;
 
-use lifefs_core::{CallAudioLine, CallId, ClosedSet as _, MeetingId, SourceKind};
+use lifefs_core::{CallAudioLine, ClosedSet as _, MeetingId, SourceKind};
 use sha2::{Digest as _, Sha256};
-use sqlx::{PgConnection, Row as _};
-use time::OffsetDateTime;
+use sqlx::PgConnection;
 use uuid::Uuid;
 
 use super::delete::{locked_erasure, owned_call_audio, record_transition, refused};
-use super::erasure::{self, ErasureRefusal, MeetingErasure, MeetingErasureEvent};
+use super::erasure::{self, ErasureRefusal, MeetingErasureEvent};
 use crate::call_audio::read_body;
 use crate::{Result, Store, calls, clock};
 
 /// The body an erased Meet or huddle line keeps.
 pub(super) const ERASED_BODY: &[u8] = br#"{"erased":true}"#;
 
-/// The next thing the purge does for one deleted meeting.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum MeetingPurgeStep {
-    /// The undo window is over. Delete these files lifefs wrote (the note and its exports),
-    /// then call [`Store::erase_meeting_content`]. `call` is as in `EraseMedia`.
-    EraseContent {
-        files: Vec<String>,
-        call: Option<CallId>,
-    },
-    /// The content is erased. Ask the media module to erase the call's media, then call
-    /// [`Store::mark_meeting_purged`]. `None` for a meeting that came from no call.
-    EraseMedia { call: Option<CallId> },
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DueMeetingPurge {
-    pub meeting: MeetingId,
-    pub step: MeetingPurgeStep,
+/// Why the media of a purged meeting is gone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MediaGone {
+    /// The media module erased every copy.
+    Erased,
+    /// The meeting came from no call, or its call has no media record.
+    NoMedia,
 }
 
 /// What [`Store::erase_meeting_content`] erased. Counts only.
@@ -54,61 +42,12 @@ pub struct ContentErasure {
 }
 
 impl Store {
-    /// The deleted meetings whose purge has a step to run now, oldest due first: at most
-    /// `limit` whose content is due for erasure, then at most `limit` waiting for their media.
-    /// Two lists, so meetings that wait on the media module never hold back a content erase.
-    ///
-    /// # Errors
-    /// [`crate::Error::Corrupt`] for a stored state outside the lifecycle,
-    /// [`crate::Error::Database`].
-    pub async fn due_meeting_purges(&self, limit: u32) -> Result<Vec<DueMeetingPurge>> {
-        let mut connection = self.pool.acquire().await?;
-        let mut rows = Vec::new();
-        for due_state in [MeetingErasure::HIDDEN, MeetingErasure::CONTENT_ERASED] {
-            rows.extend(
-                sqlx::query(
-                    "SELECT d.meeting_id, d.state, d.purge_after, c.id AS call_id
-                     FROM meeting_deletions d
-                     JOIN meetings m ON m.id = d.meeting_id
-                     LEFT JOIN calls c ON c.id::text = m.stream_key
-                     WHERE d.state = $2 AND (d.state <> 'hidden' OR d.purge_after <= now())
-                     ORDER BY d.purge_after, d.meeting_id
-                     LIMIT $1",
-                )
-                .bind(i64::from(limit))
-                .bind(due_state)
-                .fetch_all(&mut *connection)
-                .await?,
-            );
-        }
-        let mut due = Vec::with_capacity(rows.len());
-        for row in rows {
-            let meeting = MeetingId::from_uuid(row.try_get("meeting_id")?);
-            let state: String = row.try_get("state")?;
-            let purge_after: OffsetDateTime = row.try_get("purge_after")?;
-            let call: Option<Uuid> = row.try_get("call_id")?;
-            let call = call.map(CallId::from_uuid);
-            let step = match MeetingErasure::from_row(
-                &state,
-                clock::from_db(purge_after, "purge_after")?,
-            )? {
-                MeetingErasure::Hidden { .. } => MeetingPurgeStep::EraseContent {
-                    files: written_files(&mut connection, meeting).await?,
-                    call,
-                },
-                MeetingErasure::ContentErased => MeetingPurgeStep::EraseMedia { call },
-                // The query selects neither.
-                MeetingErasure::Shown | MeetingErasure::Purged => continue,
-            };
-            due.push(DueMeetingPurge { meeting, step });
-        }
-        Ok(due)
-    }
-
     /// Erases the content of a deleted meeting whose undo window is over, in one transaction:
-    /// its transcripts, extractions, calendar match, note revisions, note and export records,
-    /// search entries, title, job error texts and the content of its observations. The files
-    /// on disk are the caller's to delete first.
+    /// its transcripts with their echo judgements and merged audio lists, extractions, calendar
+    /// match, note revisions and corrections, note and export records, imported note records,
+    /// search entries, titles, the call's speakers and voices, job error texts, the chat steps
+    /// that cite it and the content of its observations. The files on disk are the caller's to
+    /// delete first.
     ///
     /// # Errors
     /// [`crate::Error::Invalid`] when the meeting is not deleted or its purge is not due,
@@ -134,7 +73,8 @@ impl Store {
         .bind(erased.as_str())
         .execute(&mut *transaction)
         .await?;
-        record_transition(&mut transaction, meeting, current, erased).await?;
+        let event = MeetingErasureEvent::ContentErased;
+        record_transition(&mut transaction, meeting, (current, erased), event).await?;
         transaction.commit().await?;
         Ok(ContentErasure {
             erased_observations,
@@ -146,14 +86,17 @@ impl Store {
     /// # Errors
     /// [`crate::Error::Invalid`] when the content is not erased yet,
     /// [`crate::Error::Database`].
-    pub async fn mark_meeting_purged(&self, meeting: MeetingId) -> Result<()> {
+    pub async fn mark_meeting_purged(&self, meeting: MeetingId, gone: MediaGone) -> Result<()> {
         let mut transaction = self.pool.begin().await?;
         let current = locked_erasure(&mut transaction, meeting)
             .await?
             .ok_or_else(|| refused(ErasureRefusal::NotDeleted))?;
         let now = clock::now(&mut transaction).await?;
-        let purged =
-            erasure::step(current, MeetingErasureEvent::MediaErased, now).map_err(refused)?;
+        let event = match gone {
+            MediaGone::Erased => MeetingErasureEvent::MediaErased,
+            MediaGone::NoMedia => MeetingErasureEvent::NoMedia,
+        };
+        let purged = erasure::step(current, event, now).map_err(refused)?;
         if purged == current {
             return Ok(());
         }
@@ -164,22 +107,10 @@ impl Store {
         .bind(purged.as_str())
         .execute(&mut *transaction)
         .await?;
-        record_transition(&mut transaction, meeting, current, purged).await?;
+        record_transition(&mut transaction, meeting, (current, purged), event).await?;
         transaction.commit().await?;
         Ok(())
     }
-}
-
-/// The note file and the export files lifefs wrote for the meeting, as stored: absolute paths.
-async fn written_files(connection: &mut PgConnection, meeting: MeetingId) -> Result<Vec<String>> {
-    let files: Vec<String> = sqlx::query_scalar(
-        "SELECT note_path FROM note_projections WHERE meeting_id = $1
-         UNION SELECT file_path FROM projection_files WHERE meeting_id = $1",
-    )
-    .bind(meeting.as_uuid())
-    .fetch_all(connection)
-    .await?;
-    Ok(files)
 }
 
 /// Rewrites every observation of the meeting that still holds content, and drops their search
@@ -308,11 +239,31 @@ async fn erase_derived(connection: &mut PgConnection, meeting: MeetingId) -> Res
     for statement in [
         "DELETE FROM search_documents WHERE meeting_id = $1",
         "DELETE FROM meeting_transcripts WHERE meeting_id = $1",
+        // The echo pass's muted spans and the audio lines a transcript merged describe it.
+        "DELETE FROM echo_judgements WHERE meeting_id = $1",
+        "DELETE FROM meeting_transcript_audio WHERE meeting_id = $1",
         "DELETE FROM meeting_calendar_matches WHERE meeting_id = $1",
         "DELETE FROM extractions WHERE meeting_id = $1",
+        "DELETE FROM note_correction_replays WHERE meeting_id = $1",
+        "DELETE FROM note_corrections WHERE meeting_id = $1",
         "DELETE FROM note_revisions WHERE meeting_id = $1",
         "DELETE FROM projection_files WHERE meeting_id = $1",
         "DELETE FROM note_projections WHERE meeting_id = $1",
+        // An mc-imported meeting's note records; the caller deleted the files.
+        "DELETE FROM projection_sections
+         WHERE projection_id IN (SELECT id FROM projections WHERE meeting_id = $1)",
+        "DELETE FROM projections WHERE meeting_id = $1",
+        // The call's speakers hold the names the owner and the name agent gave its voices.
+        "DELETE FROM speaker_aliases
+         WHERE call_id::text = (SELECT stream_key FROM meetings WHERE id = $1)",
+        "DELETE FROM speakers
+         WHERE call_id::text = (SELECT stream_key FROM meetings WHERE id = $1)",
+        // Decision 67: the voices taken from the call go with it; their enrolments cascade.
+        "DELETE FROM voiceprints
+         WHERE call_id::text = (SELECT stream_key FROM meetings WHERE id = $1)",
+        // A tombstone's note path carries the imported note's title.
+        "DELETE FROM projection_tombstones
+         WHERE legacy_mc_id = (SELECT legacy_mc_id FROM legacy_mc_meetings WHERE meeting_id = $1)",
         "UPDATE meetings SET title = NULL WHERE id = $1",
         // The call book keeps its own copy of the title; a captured meeting's key is its call.
         "UPDATE calls SET title = NULL
@@ -321,6 +272,10 @@ async fn erase_derived(connection: &mut PgConnection, meeting: MeetingId) -> Res
         "DELETE FROM legacy_extractions WHERE meeting_id = $1",
         "DELETE FROM calendar_matches WHERE meeting_id = $1",
         "UPDATE jobs SET last_error = NULL WHERE meeting_id = $1",
+        "DELETE FROM meeting_title_retries WHERE meeting_id = $1",
+        // Chat steps that cite the meeting quote its content; their meeting links cascade.
+        "DELETE FROM chat_steps s USING chat_step_meetings m
+         WHERE m.chat_id = s.chat_id AND m.seq = s.seq AND m.meeting_id = $1",
     ] {
         sqlx::query(statement)
             .bind(meeting.as_uuid())

@@ -1,6 +1,9 @@
 //! [`MeetingPort`] over `lifefs_store`'s library and note revisions.
 
+use std::collections::HashSet;
+
 use lifefs_core::MeetingId;
+use lifefs_projector::changes_only_section_text;
 use lifefs_store::{
     MeetingListQuery, MeetingMedia, NoteCorrection, NoteCorrectionOutcome, NoteRevision,
     NoteRevisionOrigin,
@@ -124,22 +127,33 @@ impl MeetingPort for PostgresStore {
             new_text: edit.new_text.clone(),
             origin: NoteRevisionOrigin::AgentEdit,
         };
-        match self.0.correct_note(&correction).await? {
+        match self
+            .0
+            .correct_note(&correction, &changes_only_section_text)
+            .await?
+        {
             NoteCorrectionOutcome::Saved(revision) => Ok(note_view(revision)),
             NoteCorrectionOutcome::NoNote => Err(MeetingPortError::NotFound),
             NoteCorrectionOutcome::RevisionConflict { .. }
             | NoteCorrectionOutcome::OldTextMissing
-            | NoteCorrectionOutcome::OldTextRepeated { .. } => Err(MeetingPortError::Conflict),
+            | NoteCorrectionOutcome::OldTextRepeated { .. }
+            | NoteCorrectionOutcome::BreaksNoteShape => Err(MeetingPortError::Conflict),
         }
     }
 
-    async fn has_transcript_line(&self, id: Uuid, seq: i64) -> Result<bool, MeetingPortError> {
-        let Ok(seq) = u32::try_from(seq) else {
-            return Ok(false);
-        };
-        Ok(self
-            .0
-            .transcript_line_exists(MeetingId::from_uuid(id), seq)
-            .await?)
+    async fn stored_transcript_lines(
+        &self,
+        lines: &[(Uuid, i64)],
+    ) -> Result<HashSet<(Uuid, i64)>, MeetingPortError> {
+        // A seq outside u32 names no stored line, so it is left out of the query.
+        let cited: Vec<(MeetingId, u32)> = lines
+            .iter()
+            .filter_map(|(id, seq)| Some((MeetingId::from_uuid(*id), u32::try_from(*seq).ok()?)))
+            .collect();
+        let stored = self.0.stored_transcript_lines(&cited).await?;
+        Ok(stored
+            .into_iter()
+            .map(|(meeting, seq)| (meeting.as_uuid(), i64::from(seq)))
+            .collect())
     }
 }
