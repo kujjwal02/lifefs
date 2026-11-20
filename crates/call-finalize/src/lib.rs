@@ -185,7 +185,8 @@ fn write_timeline(
             skipped: timeline.skipped.clone(),
         });
     }
-    write_mp4(folder, timeline)
+    // The platform writer returns the file only; the outcome is stated here on every OS.
+    write_mp4(folder, timeline).map(FinalizeOutcome::Written)
 }
 
 /// What a run killed mid-write left: the partial file and joined parts.
@@ -226,7 +227,7 @@ pub(crate) fn remove_if_present(path: &Path) -> Result<(), FinalizeError> {
 }
 
 #[cfg(target_os = "macos")]
-fn write_mp4(folder: &Path, timeline: &CallTimeline) -> Result<FinalizeOutcome, FinalizeError> {
+fn write_mp4(folder: &Path, timeline: &CallTimeline) -> Result<outcome::Mp4Summary, FinalizeError> {
     let output = folder.join(OUTPUT_FILE_NAME);
     let written = mac::write_call_mp4(folder, &output, timeline)?;
     #[expect(
@@ -234,14 +235,17 @@ fn write_mp4(folder: &Path, timeline: &CallTimeline) -> Result<FinalizeOutcome, 
         reason = "call lengths stay far below 2^52 ns"
     )]
     let length_ms = written.length_ns as f64 / 1e6;
-    Ok(FinalizeOutcome::Written(outcome::Mp4Summary {
+    Ok(outcome::Mp4Summary {
         file: output,
         length_ms,
         skipped: timeline.skipped.clone(),
-    }))
+    })
 }
 
 #[cfg(not(target_os = "macos"))]
-fn write_mp4(_folder: &Path, _timeline: &CallTimeline) -> Result<FinalizeOutcome, FinalizeError> {
+fn write_mp4(
+    _folder: &Path,
+    _timeline: &CallTimeline,
+) -> Result<outcome::Mp4Summary, FinalizeError> {
     Err(FinalizeError::Unsupported)
 }
