@@ -54,17 +54,18 @@ repeat without acting, so a repeat never stops a session the user resumed in the
 also reads the Meet pause the desktop wrote. A pause stops new calls only (decision 72). `gate.rs`
 judges a session once, when its `call_started` arrives, by the call's start time, not the arrival:
 the line can wait in a tab or worker queue across a host outage. A call that started while `meet`
-was paused is declined, unless it rejoins a call this Mac records: another recorded session of the
-same meeting code that started no later, that the user did not stop, and that dropped
-(`page_unload`) or has not ended, with its last line within the rejoin window (10 min,
-`continuation.rs`) of this start. The host stores each judgement, record or decline, in the outbox
-(`session_judgements`, kept 7 days) and answers a declined event `rejected` with reason `declined`.
-Every later event of that session gets the same answer, even after a resume. An event of a session
-with no judgement, whose `call_started` the tab dropped from a full queue, gets the same answer,
-since its start is unknown. A call that started before the pause is stored to its end, and no pause
-reaches inside it. A video fragment of a session not judged yet waits with the fragments that wait
-for a call folder. A content line captured at or after an open desktop Stop of its session is
-`rejected` with reason `stopped`.
+was paused is declined, unless it rejoins a call this Mac records. `continuation.rs` reads every
+line of the other recorded sessions of the same meeting code that started no later, and the one with
+the newest line decides. It continues the call when it dropped (`page_unload`) or has not ended, the
+user did not stop it, and its newest line is within the rejoin window (10 min) of this start. A stop
+holds over a later end, so a stopped tab that unloads leaves nothing to rejoin. The host stores each
+judgement, record or decline, in the outbox (`session_judgements`, kept 7 days) and answers a
+declined event `rejected` with reason `declined`. Every later event of that session gets the same
+answer, even after a resume. An event of a session with no judgement, whose `call_started` the tab
+dropped from a full queue, gets the same answer, since its start is unknown. A call that started
+before the pause is stored to its end, and no pause reaches inside it. A video fragment of a session
+not judged yet waits with the fragments that wait for a call folder. A content line captured at or
+after an open desktop Stop of its session is `rejected` with reason `stopped`.
 
 An event becomes one observation of source `meet`, with `external_id` `<session_id>:<seq>` and
 `stream_key` `<session_id>`. Its body is `{seq, received_at, event}`. The host decodes the body with

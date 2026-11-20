@@ -3,7 +3,7 @@
 //! parses.
 
 use jiff::Timestamp;
-use lifefs_core::CallEndReason;
+use lifefs_core::SourceEndReason;
 use serde::{Deserialize, Deserializer, Serialize};
 use strum::VariantNames;
 use ts_rs::TS;
@@ -231,19 +231,29 @@ pub enum EndReason {
     AppRestarted,
 }
 
+/// What a `call_ended` line means for the call. The server's call lifecycle and the host's
+/// rejoin check both read ends through this one mapping.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MeetEnd {
+    /// The tab saw the call end.
+    Source(SourceEndReason),
+    /// The popup Stop, not resumed within 5 min: the same end as the tray's Stop.
+    UserStopped,
+    /// `idle` or `app_restarted`, which only meeting-capture's app wrote. lifefs never writes
+    /// them; its server decides those ends itself, so the line moves nothing.
+    LeftToServer,
+}
+
 impl EndReason {
-    /// The call end this reason reports. `Stopped`, the popup Stop not resumed in time, is the
-    /// user's Stop. `None` for `Idle` and `AppRestarted`, which meeting-capture's app wrote and
-    /// which lifefs leaves to its server.
     #[must_use]
-    pub const fn call_end_reason(self) -> Option<CallEndReason> {
+    pub const fn end(self) -> MeetEnd {
         match self {
-            Self::Left => Some(CallEndReason::Left),
-            Self::TabClosed => Some(CallEndReason::TabClosed),
-            Self::Kicked => Some(CallEndReason::Kicked),
-            Self::PageUnload => Some(CallEndReason::PageUnload),
-            Self::Stopped => Some(CallEndReason::UserStopped),
-            Self::Idle | Self::AppRestarted => None,
+            Self::Left => MeetEnd::Source(SourceEndReason::Left),
+            Self::TabClosed => MeetEnd::Source(SourceEndReason::TabClosed),
+            Self::Kicked => MeetEnd::Source(SourceEndReason::Kicked),
+            Self::PageUnload => MeetEnd::Source(SourceEndReason::PageUnload),
+            Self::Stopped => MeetEnd::UserStopped,
+            Self::Idle | Self::AppRestarted => MeetEnd::LeftToServer,
         }
     }
 }

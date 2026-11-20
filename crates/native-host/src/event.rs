@@ -76,11 +76,26 @@ impl DecodedEvent {
         })
     }
 
-    /// The meeting code a `call_started` names, when the parser read it.
+    /// The meeting code a `call_started` names, when the parser read one. An empty code names
+    /// no meeting.
     pub fn meeting_code(&self) -> Option<&str> {
         match &self.reading {
-            EventReading::Read(CallEvent::CallStarted { meeting_code, .. }) => Some(meeting_code),
-            EventReading::Read(_) | EventReading::Unreadable => None,
+            EventReading::Read(CallEvent::CallStarted { meeting_code, .. }) => {
+                Some(meeting_code.as_str()).filter(|code| !code.is_empty())
+            }
+            EventReading::Read(
+                CallEvent::CallEnded { .. }
+                | CallEvent::Titled { .. }
+                | CallEvent::Caption { .. }
+                | CallEvent::Chat { .. }
+                | CallEvent::Roster { .. }
+                | CallEvent::Health { .. }
+                | CallEvent::Heartbeat { .. }
+                | CallEvent::RecordingStopped { .. }
+                | CallEvent::RecordingResumed { .. }
+                | CallEvent::Unknown,
+            )
+            | EventReading::Unreadable => None,
         }
     }
 

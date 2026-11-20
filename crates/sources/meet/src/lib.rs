@@ -10,7 +10,8 @@ use lifefs_core::{Platform, SpeakerNaming, Transcript, TranscriptOrigin};
 use strum::VariantNames as _;
 
 pub use event::{
-    CallEvent, CallPlatform, EndReason, HealthSource, MeetLine, ReadSource, RosterParticipant,
+    CallEvent, CallPlatform, EndReason, HealthSource, MeetEnd, MeetLine, ReadSource,
+    RosterParticipant,
 };
 pub use summary::{
     CallStart, CallSummary, CaptionRefusal, caption_refusal, clean_title, summarize,

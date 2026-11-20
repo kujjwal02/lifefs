@@ -82,7 +82,7 @@ fn judge_start(
         CallAdmission::Record => Ok(CallAdmission::Record),
         CallAdmission::Decline => {
             // A start with no code names no meeting to continue.
-            let Some(meeting_code) = meeting_code.filter(|code| !code.is_empty()) else {
+            let Some(meeting_code) = meeting_code else {
                 return Ok(CallAdmission::Decline);
             };
             if continues_recorded_call(outbox, session_id, meeting_code, started_at)? {

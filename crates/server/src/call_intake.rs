@@ -3,7 +3,7 @@
 
 use jiff::Timestamp;
 use lifefs_core::{CallLine, CallSignal, ClosedSet, SourceEndReason, SourceKind};
-use lifefs_source_meet::{CallEvent as MeetEvent, EndReason, clean_title};
+use lifefs_source_meet::{CallEvent as MeetEvent, EndReason, MeetEnd, clean_title};
 use lifefs_source_slack_huddle::{Channel, HuddleEndCause, HuddleLine, UNNAMED_HUDDLE_TITLE};
 use lifefs_store::CallIntake;
 
@@ -58,17 +58,11 @@ fn meet_intake(observation: &NewObservation) -> CallIntake {
     }
 }
 
-/// `idle` and `app_restarted` are ends meeting-capture's app wrote. In lifefs the server decides
-/// those, so a line claiming one moves nothing.
 fn meet_end(reason: EndReason) -> CallLine {
-    match reason {
-        EndReason::Left => CallLine::SourceEnded(SourceEndReason::Left),
-        EndReason::TabClosed => CallLine::SourceEnded(SourceEndReason::TabClosed),
-        EndReason::Kicked => CallLine::SourceEnded(SourceEndReason::Kicked),
-        EndReason::PageUnload => CallLine::SourceEnded(SourceEndReason::PageUnload),
-        // Popup Stop not resumed within 5 min: the same end as the tray's Stop.
-        EndReason::Stopped => CallLine::UserStopped,
-        EndReason::Idle | EndReason::AppRestarted => CallLine::Unrecognised,
+    match reason.end() {
+        MeetEnd::Source(source_end) => CallLine::SourceEnded(source_end),
+        MeetEnd::UserStopped => CallLine::UserStopped,
+        MeetEnd::LeftToServer => CallLine::Unrecognised,
     }
 }
 

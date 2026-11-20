@@ -35,29 +35,6 @@ impl Outbox {
             Ok(rows.collect::<Result<_, _>>()?)
         })
     }
-
-    /// The newest `max` rows of one stream, newest first, in any state.
-    ///
-    /// # Errors
-    ///
-    /// Returns the database error.
-    pub fn newest_stream_rows(
-        &self,
-        source: SourceKind,
-        stream_key: &str,
-        max: usize,
-    ) -> Result<Vec<StoredRow>, OutboxError> {
-        let source: &'static str = source.into();
-        let max = i64::try_from(max).unwrap_or(i64::MAX);
-        self.read(|transaction| {
-            let mut statement = transaction.prepare_cached(
-                "SELECT external_id, body FROM outbox WHERE source = ?1 AND stream_key = ?2
-                 ORDER BY id DESC LIMIT ?3",
-            )?;
-            let rows = statement.query_map(params![source, stream_key, max], stored_row)?;
-            Ok(rows.collect::<Result<_, _>>()?)
-        })
-    }
 }
 
 fn stored_row(row: &Row<'_>) -> rusqlite::Result<StoredRow> {
