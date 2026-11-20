@@ -10,14 +10,39 @@ use lifefs_native_host::{EXTENSION_ORIGIN, HOST_NAME};
 // Chrome reads `<host name>.json`.
 const MANIFEST_FILE_NAME: &str = "app.lifefs.host.json";
 
-// Config folders under ~/Library/Application Support.
-const BROWSER_CONFIG_DIRS: [&str; 6] = [
-    "Google/Chrome",
-    "Google/Chrome Beta",
-    "Google/Chrome Canary",
-    "Chromium",
-    "BraveSoftware/Brave-Browser",
-    "Microsoft Edge",
+/// A Chromium browser the app writes the host manifest for.
+pub struct ChromiumBrowser {
+    pub bundle_id: &'static str,
+    /// Its config folder under `~/Library/Application Support`.
+    pub config_dir: &'static str,
+}
+
+/// The browsers that get the host manifest. The click presser presses only into these.
+pub const CHROMIUM_BROWSERS: [ChromiumBrowser; 6] = [
+    ChromiumBrowser {
+        bundle_id: "com.google.Chrome",
+        config_dir: "Google/Chrome",
+    },
+    ChromiumBrowser {
+        bundle_id: "com.google.Chrome.beta",
+        config_dir: "Google/Chrome Beta",
+    },
+    ChromiumBrowser {
+        bundle_id: "com.google.Chrome.canary",
+        config_dir: "Google/Chrome Canary",
+    },
+    ChromiumBrowser {
+        bundle_id: "org.chromium.Chromium",
+        config_dir: "Chromium",
+    },
+    ChromiumBrowser {
+        bundle_id: "com.brave.Browser",
+        config_dir: "BraveSoftware/Brave-Browser",
+    },
+    ChromiumBrowser {
+        bundle_id: "com.microsoft.edgemac",
+        config_dir: "Microsoft Edge",
+    },
 ];
 
 fn manifest_json(executable: &Path) -> io::Result<String> {
@@ -44,8 +69,8 @@ pub fn install() -> io::Result<usize> {
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no home folder"))?;
     let manifest = manifest_json(&executable)?;
     let mut installed = 0;
-    for config_dir in BROWSER_CONFIG_DIRS {
-        let config_dir = base.data_dir().join(config_dir);
+    for browser in &CHROMIUM_BROWSERS {
+        let config_dir = base.data_dir().join(browser.config_dir);
         if !config_dir.is_dir() {
             continue;
         }

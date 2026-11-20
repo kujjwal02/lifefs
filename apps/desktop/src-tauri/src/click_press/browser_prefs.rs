@@ -7,16 +7,8 @@ use std::path::{Path, PathBuf};
 
 use directories::BaseDirs;
 
-/// The Chromium browsers the app writes the host manifest for, by bundle id, with their config
-/// folder under `~/Library/Application Support`.
-const BROWSERS: [(&str, &str); 6] = [
-    ("com.google.Chrome", "Google/Chrome"),
-    ("com.google.Chrome.beta", "Google/Chrome Beta"),
-    ("com.google.Chrome.canary", "Google/Chrome Canary"),
-    ("org.chromium.Chromium", "Chromium"),
-    ("com.brave.Browser", "BraveSoftware/Brave-Browser"),
-    ("com.microsoft.edgemac", "Microsoft Edge"),
-];
+use crate::native_manifest::CHROMIUM_BROWSERS;
+
 const PREFERENCES_FILE: &str = "Preferences";
 /// Chrome's platform prefix on a Mac binding.
 const MAC_BINDING_PREFIX: &str = "mac:";
@@ -25,8 +17,10 @@ const MAC_BINDING_PREFIX: &str = "mac:";
 /// a known browser gets a key: the pid comes from the outbox, which any process of the user can
 /// write.
 pub(super) fn config_dir(bundle_id: &str) -> Option<PathBuf> {
-    let (_, folder) = BROWSERS.iter().find(|(id, _)| *id == bundle_id)?;
-    BaseDirs::new().map(|dirs| dirs.data_dir().join(folder))
+    let browser = CHROMIUM_BROWSERS
+        .iter()
+        .find(|browser| browser.bundle_id == bundle_id)?;
+    BaseDirs::new().map(|dirs| dirs.data_dir().join(browser.config_dir))
 }
 
 /// The distinct keys the browser's profiles bind to `command` of `extension_id`, such as

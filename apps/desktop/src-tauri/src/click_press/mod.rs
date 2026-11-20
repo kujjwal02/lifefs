@@ -7,11 +7,10 @@
 //! The extension's notification stays the fallback whenever a press cannot go out.
 //!
 //! It needs the Accessibility grant, which the user gives in the Permissions pane; the presser
-//! never raises the prompt.
+//! never raises the prompt. The key event, the grant check and the pid lookup are unsafe calls,
+//! so they live in `lifefs-desktop-macos::key_press`; this module holds the policy.
 
 mod browser_prefs;
-mod key_event;
-mod shortcut;
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -21,7 +20,7 @@ use std::time::{Duration, Instant};
 use jiff::{SignedDuration, Timestamp};
 use lifefs_outbox::{ClickPresses, ClickRequest, Outbox};
 
-use self::shortcut::{Shortcut, ShortcutError};
+use lifefs_desktop_macos::key_press::{self, PressError, Shortcut, ShortcutError};
 
 /// The manifest's `commands` entry in `apps/extension/manifest.json`.
 const RECORD_TAB_COMMAND: &str = "record-tab-video";
@@ -48,7 +47,7 @@ enum Skip {
     /// The shortcut holds neither Command nor Control, so a press in a window where it is not
     /// bound would type a character.
     ShortcutTypesText,
-    PressFailed(key_event::PressError),
+    PressFailed(PressError),
 }
 
 impl Skip {
@@ -60,7 +59,9 @@ impl Skip {
             Self::ShortcutAmbiguous => "click_press.shortcut_ambiguous",
             Self::ShortcutUnmappable => "click_press.shortcut_unmappable",
             Self::ShortcutTypesText => "click_press.shortcut_types_text",
-            Self::PressFailed(error) => error.as_str(),
+            Self::PressFailed(PressError::InvalidPid) => "click_press.invalid_pid",
+            Self::PressFailed(PressError::EventNotCreated) => "click_press.event_not_created",
+            Self::PressFailed(PressError::KeyNotOnLayout) => "click_press.key_not_on_layout",
         }
     }
 
@@ -196,17 +197,17 @@ impl Presser<'_> {
     }
 
     fn press(&self, request: &ClickRequest) -> Result<(), Skip> {
-        if !key_event::is_accessibility_trusted() {
+        if !key_press::is_accessibility_trusted() {
             return Err(Skip::AccessibilityMissing);
         }
-        let config_dir = key_event::bundle_id_of(request.browser_pid)
+        let config_dir = key_press::bundle_id_of(request.browser_pid)
             .and_then(|bundle_id| browser_prefs::config_dir(&bundle_id))
             .ok_or(Skip::BrowserNotChromium)?;
         let shortcut = bound_shortcut(&config_dir, self.extension_id)?;
         if !shortcut.is_text_free() {
             return Err(Skip::ShortcutTypesText);
         }
-        key_event::press(request.browser_pid, shortcut).map_err(Skip::PressFailed)
+        key_press::press(request.browser_pid, shortcut).map_err(Skip::PressFailed)
     }
 }
 

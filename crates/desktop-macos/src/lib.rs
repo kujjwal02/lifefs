@@ -10,7 +10,7 @@ mod app_kit;
 #[cfg(target_os = "macos")]
 mod appearance;
 #[cfg(target_os = "macos")]
-mod click_press;
+pub mod key_press;
 #[cfg(target_os = "macos")]
 mod notifications;
 
@@ -18,7 +18,5 @@ mod notifications;
 pub use app_kit::{activate_app, is_option_held};
 #[cfg(target_os = "macos")]
 pub use appearance::{MenuBarShade, MenuBarShadeWatch};
-#[cfg(target_os = "macos")]
-pub use click_press::start_click_presser;
 #[cfg(target_os = "macos")]
 pub use notifications::{Alert, NotificationCenter, SubmitError};

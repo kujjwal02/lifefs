@@ -3,7 +3,7 @@
 
 /// A shortcut ready to press.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Shortcut {
+pub struct Shortcut {
     pub(super) key: Key,
     pub(super) modifiers: Modifiers,
 }
@@ -65,7 +65,7 @@ pub(super) enum Key {
 
 /// Why a shortcut cannot be pressed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ShortcutError {
+pub enum ShortcutError {
     UnknownKey,
     UnknownModifier,
     /// Chrome needs Ctrl, Alt or Command in a shortcut, so a bare key is not one it took.
@@ -75,7 +75,11 @@ pub(crate) enum ShortcutError {
 impl Shortcut {
     /// Reads Chrome's accelerator text, such as `Command+Shift+U`. Chrome's Mac wording calls
     /// Command `Command` or `Ctrl`, and Control `MacCtrl`.
-    pub(crate) fn from_chrome(text: &str) -> Result<Self, ShortcutError> {
+    ///
+    /// # Errors
+    ///
+    /// A modifier or key Chrome does not name, or a shortcut with no modifier.
+    pub fn from_chrome(text: &str) -> Result<Self, ShortcutError> {
         let mut parts: Vec<&str> = text.trim().split('+').map(str::trim).collect();
         // "Ctrl++" would name the plus key, which Chrome does not allow; it ends empty here.
         let key_text = parts.pop().unwrap_or_default();
@@ -99,7 +103,8 @@ impl Shortcut {
     /// Holds Command or Control. On the Mac such a press inserts no text, so a press that lands
     /// in a window where the command is not bound, such as another Chrome profile, types nothing.
     /// Option and Shift alone type characters: Option+Shift+V types "◊".
-    pub(crate) const fn is_text_free(self) -> bool {
+    #[must_use]
+    pub const fn is_text_free(self) -> bool {
         self.modifiers.is_held(Modifier::Command) || self.modifiers.is_held(Modifier::Control)
     }
 }

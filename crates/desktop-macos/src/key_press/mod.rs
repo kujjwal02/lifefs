@@ -1,40 +1,37 @@
-//! Key events by pid, the Accessibility grant and the app behind a pid. Lifted from
-//! meeting-capture's `browser-shortcut` crate (0.14.0, `mac.rs`).
+//! Key events by pid, the Accessibility grant and the app behind a pid: the unsafe calls the
+//! desktop's click presser makes (decision 91). Lifted from meeting-capture's `browser-shortcut`
+//! crate (0.14.0, `mac.rs`).
+
+mod shortcut;
+
+pub use self::shortcut::{Shortcut, ShortcutError};
 
 use objc2::rc::autoreleasepool;
 use objc2_app_kit::NSRunningApplication;
 use objc2_core_graphics::{CGEvent, CGEventFlags, CGKeyCode};
 
-use super::shortcut::{Key, Modifier, Modifiers, Shortcut};
+use self::shortcut::{Key, Modifier, Modifiers};
 
 /// Why a press did not go out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum PressError {
+pub enum PressError {
     InvalidPid,
     EventNotCreated,
     /// No key on the current keyboard layout types the shortcut's character.
     KeyNotOnLayout,
 }
 
-impl PressError {
-    pub(super) const fn as_str(self) -> &'static str {
-        match self {
-            Self::InvalidPid => "click_press.invalid_pid",
-            Self::EventNotCreated => "click_press.event_not_created",
-            Self::KeyNotOnLayout => "click_press.key_not_on_layout",
-        }
-    }
-}
-
 /// Reads the grant only. Never the variant with the prompt option: the presser must not raise a
 /// permission prompt; the Permissions pane asks.
-pub(super) fn is_accessibility_trusted() -> bool {
+#[must_use]
+pub fn is_accessibility_trusted() -> bool {
     // SAFETY: no arguments; it reads this process's grant.
     unsafe { objc2_application_services::AXIsProcessTrusted() }
 }
 
 /// The bundle id of the app with this pid, or `None` when no app with a bundle has it.
-pub(super) fn bundle_id_of(pid: u32) -> Option<String> {
+#[must_use]
+pub fn bundle_id_of(pid: u32) -> Option<String> {
     let pid = i32::try_from(pid).ok()?;
     // The presser runs on its own thread, which has no autorelease pool.
     autoreleasepool(|_| {
@@ -45,7 +42,12 @@ pub(super) fn bundle_id_of(pid: u32) -> Option<String> {
 
 /// Posts the shortcut's key down and key up to the process `pid`. A posted event can still be
 /// dropped by the process.
-pub(super) fn press(pid: u32, shortcut: Shortcut) -> Result<(), PressError> {
+///
+/// # Errors
+///
+/// The pid does not fit a `pid_t`, Quartz made no event, or no key on the layout types the
+/// shortcut's character.
+pub fn press(pid: u32, shortcut: Shortcut) -> Result<(), PressError> {
     let target = i32::try_from(pid).map_err(|_| PressError::InvalidPid)?;
     let key_code = key_code(shortcut.key, key_translate_state(shortcut.modifiers))?;
     let flags = flags(shortcut.modifiers);
