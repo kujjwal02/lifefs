@@ -75,12 +75,12 @@ pub fn service(app: AppState) -> Arc<McpService> {
     responses(
         (status = 200, description = "The JSON-RPC response, as JSON or as an SSE stream", body = serde_json::Value),
         (status = 202, description = "A notification or a response was accepted"),
-        (status = 400, description = "The body is not one JSON-RPC message, or the MCP-Protocol-Version header names a version this server does not speak"),
+        (status = 400, description = "The MCP-Protocol-Version header names a version this server does not speak"),
         (status = 401, description = "No token, or an unknown one", body = ApiError),
         (status = 403, description = "The token has no agent scope, or the Host header is not a loopback name", body = ApiError),
         (status = 406, description = "The Accept header lacks application/json or text/event-stream"),
         (status = 413, description = "The body is over 4 MiB"),
-        (status = 415, description = "The Content-Type is not application/json"),
+        (status = 415, description = "The Content-Type is not application/json, or the body is not one JSON-RPC message, such as a batch or text that is not JSON"),
     )
 )]
 pub async fn mcp(Extension(service): Extension<Arc<McpService>>, request: Request) -> Response {

@@ -1784,7 +1784,7 @@
             "description": "A notification or a response was accepted"
           },
           "400": {
-            "description": "The body is not one JSON-RPC message, or the MCP-Protocol-Version header names a version this server does not speak"
+            "description": "The MCP-Protocol-Version header names a version this server does not speak"
           },
           "401": {
             "description": "No token, or an unknown one",
@@ -1813,7 +1813,7 @@
             "description": "The body is over 4 MiB"
           },
           "415": {
-            "description": "The Content-Type is not application/json"
+            "description": "The Content-Type is not application/json, or the body is not one JSON-RPC message, such as a batch or text that is not JSON"
           }
         },
         "security": [

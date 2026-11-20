@@ -3237,7 +3237,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The body is not one JSON-RPC message, or the MCP-Protocol-Version header names a version this server does not speak */
+            /** @description The MCP-Protocol-Version header names a version this server does not speak */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -3276,7 +3276,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The Content-Type is not application/json */
+            /** @description The Content-Type is not application/json, or the body is not one JSON-RPC message, such as a batch or text that is not JSON */
             415: {
                 headers: {
                     [name: string]: unknown;
