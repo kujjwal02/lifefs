@@ -14,8 +14,8 @@
 //! call's naming line ([`crate::call_audio::naming_line`]), which the speaker numbers name. A
 //! speaker with neither, such as one erased by an earlier forget, erases nothing; another line's
 //! number may name someone else. With a reference from the naming line, that line loses the
-//! speaker's number. Each line loses the one
-//! vector the caller's `same_voice_in` picks as the reference's voice.
+//! speaker's number. Each line loses the one vector the caller's `same_voice_in` picks as the
+//! reference's voice.
 //!
 //! A diarization line stored after the forget, under another id, is stripped at intake by
 //! [`strip_redacted_in`]. A line that moves into the call later is stripped by
@@ -151,9 +151,12 @@ fn erased_numbers(
     same_voice_in: &impl Fn(&[f32], &[&[f32]]) -> Option<usize>,
 ) -> Vec<BTreeSet<u8>> {
     let mut erased = vec![BTreeSet::new(); stored.len()];
-    let Some((naming_index, naming)) = naming_position(stored.iter().map(|owned| &owned.line))
-        .and_then(|index| Some((index, stored.get(index)?)))
-    else {
+    let Some((naming_index, naming)) = naming_position(
+        stored
+            .iter()
+            .map(|owned| (&owned.line, owned.capture_started_at)),
+    )
+    .and_then(|index| Some((index, stored.get(index)?))) else {
         return erased;
     };
     for voice in voices {

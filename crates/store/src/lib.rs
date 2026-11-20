@@ -65,10 +65,10 @@ pub use library::{
     MeetingSummary, MeetingTitleSource, StepWait,
 };
 pub use meeting_pipeline::{
-    Advance, CalendarMatchRecord, InputObservation, MeetingHold, NewNoteWrite, NewTranscript,
-    NoMatchReason, NoteState, NoteStatus, NoteWriteOutcome, Resubmit, RetryChange, StepTarget,
-    StoredNoteProjection, StoredTranscript, Submission, TranscriptVerdict, UnreadableProbe,
-    WhenDone,
+    Advance, CalendarMatchRecord, ChainLink, ChainScope, InputObservation, MeetingHold,
+    NewNoteWrite, NewTranscript, NoMatchReason, NoteState, NoteStatus, NoteWriteOutcome, Resubmit,
+    RetryChange, StepTarget, StoredNoteProjection, StoredTranscript, Submission, TranscriptVerdict,
+    UnreadableProbe, WhenDone,
 };
 pub use meeting_titles::{GeneratedTitleOutcome, MeetingTitle, TitleFailure};
 pub use meetings::NewMeeting;

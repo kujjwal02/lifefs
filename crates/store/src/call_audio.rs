@@ -49,6 +49,7 @@
 
 mod lines;
 mod moves;
+mod naming;
 mod ownership;
 mod rerun;
 
@@ -69,7 +70,9 @@ pub(crate) use lines::OwnedLine;
 pub use lines::transcript_lines;
 use lines::{LineKind, lines_of_call};
 pub(crate) use lines::{read_body, said_at};
-pub(crate) use moves::{CallSpanChange, OwnJob, after_call_span_change};
+pub(crate) use moves::{CallSpanChange, OwnJob, SpanBefore, after_call_span_change};
+pub use naming::naming_line;
+pub(crate) use naming::naming_position;
 pub(crate) use ownership::{Span, key_book};
 pub use rerun::{TranscriptRerun, rerun_transcript_of_call, rerun_transcript_of_meeting};
 use rerun::{book_before_edge, rerun_after_put};
@@ -232,43 +235,6 @@ pub async fn diarization_lines(
             line: owned.line,
         })
         .collect())
-}
-
-/// The line that numbers a call's speakers, of `lines` newest first: the newest line that still
-/// holds a voice vector, else the newest line. A forget, or the strip of decision 89, can leave
-/// a newer line with no vector; its numbers then name nobody the owner confirmed, and no forget
-/// could find a voice by them. The speaker rows, the labels and the forget's reference all read
-/// this one line.
-#[must_use]
-pub fn naming_line(lines: &[CallAudioInput]) -> Option<&CallAudioInput> {
-    naming_position(lines.iter().map(|input| &input.line)).and_then(|index| lines.get(index))
-}
-
-/// The position in `lines`, newest first, of the line [`naming_line`] picks.
-pub(crate) fn naming_position<'line>(
-    lines: impl IntoIterator<Item = &'line CallAudioLine>,
-) -> Option<usize> {
-    let holds_vector = |line: &CallAudioLine| match line {
-        CallAudioLine::Diarization { voices, .. } => !voices.is_empty(),
-        CallAudioLine::CaptureStarted { .. }
-        | CallAudioLine::CaptureEnded { .. }
-        | CallAudioLine::TranscriptWindow { .. }
-        | CallAudioLine::TranscriptsComplete { .. }
-        | CallAudioLine::MediaFinalized { .. }
-        | CallAudioLine::MediaArchived { .. }
-        | CallAudioLine::MediaPurged { .. }
-        | CallAudioLine::MediaFinalizeFailed { .. }
-        | CallAudioLine::MediaPurgeKept { .. }
-        | CallAudioLine::MediaRestored { .. } => false,
-    };
-    let mut line_count = 0;
-    for (index, line) in lines.into_iter().enumerate() {
-        if holds_vector(line) {
-            return Some(index);
-        }
-        line_count = index + 1;
-    }
-    (line_count > 0).then_some(0)
 }
 
 /// [`diarization_lines`] as the crate reads them. The one order of "newest" for the speakers

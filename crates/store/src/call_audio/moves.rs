@@ -7,13 +7,15 @@
 //! - Each call that gained a diarization line strips its diarization lines again (decision 89):
 //!   the line may bring vectors into a call that holds a forget, or bring a forget into a call
 //!   whose other captures hold vectors.
+//! - Each call that gained a line and whose meeting is deleted hides or erases its call audio
+//!   again (decision 65): the late sweep reads only lines received after its last check.
 //! - Each call on either side queues its transcribe step again, except the call whose own write
 //!   queues its first job or reopens it. A call whose diarization moved writes its speaker rows
 //!   again in that step.
 
 use std::collections::BTreeSet;
 
-use lifefs_core::{CallId, CallKey};
+use lifefs_core::{CallId, CallKey, ClosedSet as _, JobKind, JobState};
 use sqlx::PgConnection;
 
 use super::key_book;
@@ -21,6 +23,7 @@ use super::lines::{LineKind, line_times_of_key};
 use super::ownership::{KeyBook, Span};
 use super::rerun::{TranscriptRerun, rerun_transcript_in};
 use crate::Result;
+use crate::library::cover_moved_call_audio;
 use crate::voice_redaction::strip_call_in;
 
 /// The lines a transcript merges or reads to place the windows, and so the lines whose move
@@ -35,11 +38,18 @@ const MERGED_KINDS: [LineKind; 4] = [
 /// What the call book's write did to one call of a key.
 pub(crate) struct CallSpanChange {
     pub(crate) call: CallId,
-    /// The call's span before the write. `None` for a call the write opened.
-    pub(crate) before: Option<Span>,
+    pub(crate) before: SpanBefore,
     /// Whether the write itself starts the call's next transcript: an end queues its first job,
     /// and a reopened call queues one when it ends again.
     pub(crate) own_job: OwnJob,
+}
+
+/// The call's span before the write.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SpanBefore {
+    /// The write opened the call.
+    Opened,
+    Was(Span),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,7 +57,7 @@ pub(crate) enum OwnJob {
     /// The write queues the call's job, or the call's next end will.
     Queued,
     /// The call's span moved with no job of its own, such as a settled end.
-    None,
+    NotQueued,
 }
 
 /// Moves the lines a call book write moved: `change` names the one call whose span changed,
@@ -62,10 +72,16 @@ pub(crate) async fn after_call_span_change(
     change: &CallSpanChange,
 ) -> Result<()> {
     let after = key_book(connection, key).await?;
-    let before = after.with_call_span(change.call, change.before);
+    let before = after.with_call_span(
+        change.call,
+        match change.before {
+            SpanBefore::Opened => None,
+            SpanBefore::Was(span) => Some(span),
+        },
+    );
     let own_job = match change.own_job {
         OwnJob::Queued => Some(change.call),
-        OwnJob::None => None,
+        OwnJob::NotQueued => None,
     };
     settle_moves(connection, key, &before, &after, own_job).await?;
     Ok(())
@@ -92,6 +108,7 @@ async fn settle_moves(
     own_job: Option<CallId>,
 ) -> Result<TranscriptRerun> {
     let mut moved: BTreeSet<CallId> = BTreeSet::new();
+    let mut gained_line: BTreeSet<CallId> = BTreeSet::new();
     let mut gained_diarization: BTreeSet<CallId> = BTreeSet::new();
     for line in line_times_of_key(connection, key, &MERGED_KINDS).await? {
         let place = |book: &KeyBook| {
@@ -106,16 +123,45 @@ async fn settle_moves(
             continue;
         }
         moved.extend(owner_before.into_iter().chain(owner_after));
-        if line.kind == LineKind::Diarization && owner_before != owner_after {
-            gained_diarization.extend(owner_after);
+        if owner_before != owner_after {
+            gained_line.extend(owner_after);
+            if line.kind == LineKind::Diarization {
+                gained_diarization.extend(owner_after);
+            }
         }
     }
     for call in gained_diarization {
         strip_call_in(connection, call).await?;
     }
+    for call in gained_line {
+        cover_moved_call_audio(connection, call).await?;
+    }
     let mut rerun = TranscriptRerun::NotDue;
     for call in moved.into_iter().filter(|call| Some(*call) != own_job) {
+        if has_transcribe_due(connection, call).await? {
+            continue;
+        }
         rerun = rerun.max(rerun_transcript_in(connection, call).await?);
     }
     Ok(rerun)
+}
+
+/// Whether the latest revision of the call's meeting has a transcribe job that has not run yet.
+/// That job reads the lines where they are when it runs, so a move needs no new revision: an
+/// end that queued the first job and then settled its time in the same write stays one revision.
+async fn has_transcribe_due(connection: &mut PgConnection, call: CallId) -> Result<bool> {
+    let due_states = [JobState::Queued.as_str(), JobState::WaitingRetry.as_str()];
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (
+           SELECT 1 FROM calls c
+           JOIN meetings m ON m.source_id = c.source_kind AND m.stream_key = c.id::text
+           JOIN jobs j ON j.meeting_id = m.id AND j.kind = $2
+            AND j.input_revision = m.input_revision AND j.state = ANY($3)
+           WHERE c.id = $1)",
+    )
+    .bind(call.as_uuid())
+    .bind(JobKind::Transcribe.as_str())
+    .bind(&due_states[..])
+    .fetch_one(&mut *connection)
+    .await?)
 }

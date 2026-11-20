@@ -102,6 +102,24 @@ pub struct InputObservation {
     pub raw: Vec<u8>,
 }
 
+/// One link of the job chain: `next` follows `step` when `step` ends in one of `step_states`.
+pub struct ChainLink<'states> {
+    pub step: JobKind,
+    pub step_states: &'states [JobState],
+    pub next: JobKind,
+    pub scope: ChainScope,
+}
+
+/// The meetings a chain link holds for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChainScope {
+    EveryMeeting,
+    /// The revisions whose transcript merged call audio. The echo pass judges mic lines, which
+    /// only call audio brings, and a transcript from before the echo pass, such as an mc
+    /// import's, records no audio, so its missing echo job is no broken chain.
+    MergedCallAudio,
+}
+
 impl Store {
     /// Records `observations` as the meeting's input and queues the transcribe job on it. A set
     /// that differs from the current one gets the next revision, and every job on an older
@@ -260,20 +278,24 @@ impl Store {
     /// `next` is missing or on an older revision: a chain a crash broke between the two writes.
     /// A too-short transcript has no next step and is skipped. A cancelled `next` on an older
     /// revision is repaired: only a person's retry starts a chain on a held meeting, so the
-    /// chain that reached `next` is one they started. Only meetings of `sources`, since a
-    /// step can follow another for some sources only. At most `limit`.
+    /// chain that reached `next` is one they started. At most `limit`.
     ///
     /// # Errors
     /// [`Error::Database`].
     pub async fn broken_chains(
         &self,
-        link: (JobKind, &[JobState], JobKind),
-        sources: &[SourceKind],
+        link: &ChainLink<'_>,
         limit: u32,
     ) -> Result<Vec<(MeetingId, InputRevision)>> {
-        let (step, step_states, next) = link;
-        let states: Vec<&str> = step_states.iter().map(|state| state.as_str()).collect();
-        let source_kinds: Vec<&str> = sources.iter().map(|source| source.as_str()).collect();
+        let states: Vec<&str> = link
+            .step_states
+            .iter()
+            .map(|state| state.as_str())
+            .collect();
+        let needs_call_audio = match link.scope {
+            ChainScope::EveryMeeting => false,
+            ChainScope::MergedCallAudio => true,
+        };
         let rows = sqlx::query!(
             r#"SELECT meetings.id, meetings.input_revision
                FROM meetings
@@ -282,7 +304,11 @@ impl Store {
                 AND done.input_revision = meetings.input_revision
                LEFT JOIN jobs AS next ON next.meeting_id = meetings.id AND next.kind = $3
                WHERE (next.id IS NULL OR next.input_revision < meetings.input_revision)
-                 AND meetings.source_kind = ANY($5)
+                 AND (NOT $5 OR EXISTS (
+                   SELECT 1 FROM meeting_transcript_audio AS audio
+                   WHERE audio.meeting_id = meetings.id
+                     AND audio.input_revision = meetings.input_revision
+                     AND cardinality(audio.observation_ids) > 0))
                  AND NOT EXISTS (
                    SELECT 1 FROM meeting_deletions AS gone WHERE gone.meeting_id = meetings.id)
                  AND NOT EXISTS (
@@ -292,11 +318,11 @@ impl Store {
                      AND transcript.verdict = 'too_short')
                ORDER BY meetings.id
                LIMIT $4"#,
-            step.as_str(),
+            link.step.as_str(),
             &states as &[&str],
-            next.as_str(),
+            link.next.as_str(),
             i64::from(limit),
-            &source_kinds as &[&str],
+            needs_call_audio,
         )
         .fetch_all(&self.pool)
         .await?;

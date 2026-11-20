@@ -21,7 +21,7 @@ mod late;
 pub use delete::{MeetingDeletion, MeetingRestoreOutcome};
 pub use due::{DueMeetingPurge, ImportedNote, MeetingPurgeStep, StepWait};
 pub use erase::{ContentErasure, MediaGone};
-pub(crate) use late::cover_new_input;
+pub(crate) use late::{cover_moved_call_audio, cover_new_input};
 
 /// Who gave a meeting its title.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

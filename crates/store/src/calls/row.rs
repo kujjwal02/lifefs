@@ -12,7 +12,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::end;
-use crate::call_audio::{CallSpanChange, OwnJob, Span, after_call_span_change};
+use crate::call_audio::{CallSpanChange, OwnJob, Span, SpanBefore, after_call_span_change};
 use crate::{Result, clock};
 
 #[derive(Debug)]
@@ -161,8 +161,8 @@ pub(crate) async fn insert(
     .await?;
     let opened = CallSpanChange {
         call: inserted.call_id(),
-        before: None,
-        own_job: OwnJob::None,
+        before: SpanBefore::Opened,
+        own_job: OwnJob::NotQueued,
     };
     after_call_span_change(connection, meeting_key, &opened).await?;
     Ok(inserted)
@@ -242,11 +242,11 @@ async fn move_lines(
     let is_open_changed = span_before.ended_at.is_some() != span_after.ended_at.is_some();
     let moved = CallSpanChange {
         call: row.call_id(),
-        before: Some(span_before),
+        before: SpanBefore::Was(span_before),
         own_job: if is_open_changed {
             OwnJob::Queued
         } else {
-            OwnJob::None
+            OwnJob::NotQueued
         },
     };
     after_call_span_change(connection, &row.meeting_key, &moved).await
