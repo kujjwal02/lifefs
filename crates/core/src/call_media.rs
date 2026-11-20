@@ -163,6 +163,8 @@ const CALL_MEDIA_TRANSITIONS: &[CallMediaTransitionRule] = {
         rule(S::PurgeDue, E::Restored, S::Archived),
         rule(S::PurgeKept, E::Restored, S::Archived),
         rule(S::Purged, E::Restored, S::Archived),
+        // The server stores no `Stems` or `Finalizing` record today; these rules keep an erase
+        // possible for any record that is not yet archived, should one be stored.
         rule(S::Stems, E::EraseRequested, S::EraseDue),
         rule(S::Finalizing, E::EraseRequested, S::EraseDue),
         rule(S::Finalized, E::EraseRequested, S::EraseDue),

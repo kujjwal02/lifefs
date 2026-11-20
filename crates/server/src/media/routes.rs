@@ -22,7 +22,7 @@ use super::erase_list::{EraseOrder, PurgeDueReply};
 use super::{CallMediaCause, CallMediaRecord, CallMediaTransition, FinalizedFiles, LocalFiles};
 use crate::api_error::{ApiError, ErrorCode};
 use crate::app::AppState;
-use crate::call_port::{CallId, call_failure};
+use crate::call_port::{CallId, CallStoreError, call_failure};
 use crate::routes::closed_set_schema;
 
 fn call_media_schema() -> RefOr<Schema> {
@@ -321,8 +321,8 @@ pub async fn media_purge_due(
         .media
         .desktop_voice_erases()
         .await
-        .unwrap_or_else(|_failure| {
-            log_voice_erases_unread();
+        .unwrap_or_else(|failure| {
+            log_voice_erases_unread(failure);
             Vec::new()
         });
     Ok(Json(PurgeDueReply {
@@ -368,9 +368,9 @@ async fn purge_enabled(app: &AppState) -> Result<bool, ApiError> {
     Ok(settings.media.purge_enabled)
 }
 
-fn log_voice_erases_unread() {
+fn log_voice_erases_unread(failure: CallStoreError) {
     tracing::warn!(
-        error.kind = "media.voice_erases_unread",
+        error.kind = failure.kind(),
         "the redacted voices could not be read; the purge-due reply leaves them out this time"
     );
 }
