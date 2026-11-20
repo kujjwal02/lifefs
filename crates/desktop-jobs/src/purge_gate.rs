@@ -17,8 +17,8 @@ use tokio::sync::OnceCell;
 use crate::drive_grant::{DriveAccess, DriveGrantClient};
 use crate::error::DesktopJobError;
 use crate::job::{DesktopJob, DesktopJobEvent, DesktopJobId};
-use crate::job_transitions::step;
-use crate::queue::{DesktopJobQueue, parse_state, state_json, write_state};
+use crate::job_history::store_step;
+use crate::queue::{DesktopJobQueue, parse_state, state_json};
 use crate::speaker_models::{SpeakerStep, SpeakerStepSkip};
 use crate::step_record::{RECEIPT_FILE_NAME, save_record, saved_record};
 
@@ -158,9 +158,12 @@ impl DesktopJobQueue {
                         reason: SpeakerStepSkip::ModelsNotInstalled,
                     },
             } => {
-                let next = step(&state, DesktopJobEvent::SpeakerMediaGone)
-                    .map_err(DesktopJobError::from)?;
-                write_state(&transaction, job_id, &next)?;
+                store_step(
+                    &transaction,
+                    job_id,
+                    &state,
+                    DesktopJobEvent::SpeakerMediaGone,
+                )?;
             }
             DesktopJob::Done {
                 speakers:

@@ -19,6 +19,14 @@ impl DesktopJobId {
     }
 }
 
+impl std::str::FromStr for DesktopJobId {
+    type Err = std::num::ParseIntError;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        text.parse().map(Self)
+    }
+}
+
 impl std::fmt::Display for DesktopJobId {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         self.0.fmt(formatter)
@@ -81,6 +89,21 @@ pub enum DesktopJob {
     },
     /// A failure that a retry repeats.
     Failed { failure: JobFailure },
+}
+
+impl DesktopJob {
+    /// The state's name, for the transitions table.
+    #[must_use]
+    pub const fn name(&self) -> &'static str {
+        match self {
+            Self::Queued { .. } => "queued",
+            Self::Running { .. } => "running",
+            Self::WaitingRetry { .. } => "waiting_retry",
+            Self::AwaitingOwner { .. } => "awaiting_owner",
+            Self::Done { .. } => "done",
+            Self::Failed { .. } => "failed",
+        }
+    }
 }
 
 /// A `Done` row written before the field existed reads as diarised. Hosts of that time wrote no
@@ -229,6 +252,31 @@ pub enum DesktopJobEvent {
     SpeakerMediaGone,
     /// The job's row holds a call key that is not a call key, so no run can start.
     RowUnreadable,
+}
+
+impl DesktopJobEvent {
+    /// The event's name, for the transitions table.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Claimed => "claimed",
+            Self::HostRestarted => "host_restarted",
+            Self::HostStopped => "host_stopped",
+            Self::StepStarted { .. } => "step_started",
+            Self::RunSucceeded { .. } => "run_succeeded",
+            Self::RunFailedPassing { .. } => "run_failed_passing",
+            Self::RunFailedOverBudget { .. } => "run_failed_over_budget",
+            Self::RunFailedAwaitingOwner { .. } => "run_failed_awaiting_owner",
+            Self::ArchiveHeldForLiveCall { .. } => "archive_held_for_live_call",
+            Self::RunFailedForGood { .. } => "run_failed_for_good",
+            Self::RequeueRequested => "requeue_requested",
+            Self::RetryDue => "retry_due",
+            Self::ModelInstalled => "model_installed",
+            Self::SpeakerModelsInstalled => "speaker_models_installed",
+            Self::SpeakerMediaGone => "speaker_media_gone",
+            Self::RowUnreadable => "row_unreadable",
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
