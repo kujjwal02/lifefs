@@ -148,7 +148,7 @@ impl Store {
 
     /// Erases every chat step that names `meeting`, for the meeting purge (decision 65). These
     /// are the steps [`Store::chat_steps`] already hides. Returns how many steps went. Running it
-    /// again erases nothing more.
+    /// again erases nothing more. A meeting with no delete record keeps its steps.
     ///
     /// # Errors
     /// [`Error::Database`].
@@ -156,7 +156,8 @@ impl Store {
         // `chat_step_meetings` rows of the erased steps go with them by cascade.
         let erased = sqlx::query(
             "DELETE FROM chat_steps s USING chat_step_meetings m
-             WHERE m.chat_id = s.chat_id AND m.seq = s.seq AND m.meeting_id = $1",
+             WHERE m.chat_id = s.chat_id AND m.seq = s.seq AND m.meeting_id = $1
+               AND EXISTS (SELECT 1 FROM meeting_deletions d WHERE d.meeting_id = $1)",
         )
         .bind(meeting.as_uuid())
         .execute(&self.pool)

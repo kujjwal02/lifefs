@@ -17,8 +17,6 @@ pub struct NoteHit {
     pub rank: f32,
     /// Up to 200 characters around the first match.
     pub snippet: String,
-    /// Matches in `snippet` as `[start, end)` Unicode scalar offsets.
-    pub highlights: Vec<[u32; 2]>,
 }
 
 impl Store {
@@ -66,12 +64,12 @@ impl Store {
         .await?;
         rows.into_iter()
             .map(|row| {
-                let (snippet, highlights) = terms::snippet(row.try_get("marked")?);
+                // The only reader, MCP `search_meetings`, returns the snippet without offsets.
+                let (snippet, _) = terms::snippet(row.try_get("marked")?);
                 Ok(NoteHit {
                     meeting: MeetingId::from_uuid(row.try_get("meeting_id")?),
                     rank: row.try_get("rank")?,
                     snippet,
-                    highlights,
                 })
             })
             .collect()
