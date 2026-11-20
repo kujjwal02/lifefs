@@ -1,5 +1,5 @@
 import { Dialog, Input, Kbd, ListboxOption } from "@lifefs/ui";
-import { type KeyboardEvent, useEffect, useId, useState } from "react";
+import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import { type AppCommand, matchCommands, useCommandList } from "./commands";
 
 const groupTitles = {
@@ -68,6 +68,16 @@ function CommandList({
   );
 }
 
+/** The picked option's id, scrolled into view whenever the pick moves. */
+function usePickedInView(listId: string, picked: AppCommand | undefined): string | undefined {
+  const pickedId = picked === undefined ? undefined : `${listId}-${picked.id}`;
+  useEffect(() => {
+    if (pickedId === undefined) return;
+    document.getElementById(pickedId)?.scrollIntoView({ block: "nearest" });
+  }, [pickedId]);
+  return pickedId;
+}
+
 /** Cmd+K: every registered command, filtered as the user types. Enter runs the picked one. */
 export function CommandPalette({ onClose }: { readonly onClose: () => void }) {
   const commands = useCommandList();
@@ -78,15 +88,14 @@ export function CommandPalette({ onClose }: { readonly onClose: () => void }) {
   const pickedIndex = Math.max(0, Math.min(wantedIndex, matches.length - 1));
   const pickedCommand = matches[pickedIndex];
   const listId = useId();
-  const pickedId = pickedCommand === undefined ? undefined : `${listId}-${pickedCommand.id}`;
-  useEffect(() => {
-    if (pickedId === undefined) return;
-    document.getElementById(pickedId)?.scrollIntoView({ block: "nearest" });
-  }, [pickedId]);
+  const pickedId = usePickedInView(listId, pickedCommand);
+  // A command runs once the palette has closed. While it is open it holds focus, so a command
+  // that focuses a field, such as Search meetings, would lose it.
+  const chosen = useRef<AppCommand | null>(null);
   const run = (command: AppCommand | undefined) => {
     if (command === undefined) return;
+    chosen.current = command;
     onClose();
-    command.run();
   };
   const onKey = (event: KeyboardEvent) => {
     if (event.key === "ArrowDown") {
@@ -107,6 +116,9 @@ export function CommandPalette({ onClose }: { readonly onClose: () => void }) {
         if (!isOpen) onClose();
       }}
       title="Commands"
+      onClosed={() => {
+        chosen.current?.run();
+      }}
     >
       {/* The dialog focuses its first field on open, so the search field needs no autoFocus. */}
       <div className="flex flex-col gap-2 pb-1">

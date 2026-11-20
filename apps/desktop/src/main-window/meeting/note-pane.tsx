@@ -1,15 +1,22 @@
 import { AsyncView, Button, Notice, Textarea } from "@lifefs/ui";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { failureMessage } from "../../server/api";
 import { asyncState } from "../../server/queries";
 import { useEditNote, useNote } from "../client/queries";
 import type { Note } from "../client/schema";
+import { useFocusOnMount } from "../focus-on-mount";
 import { useDraftHold } from "../shell-holds";
 import { NoteMarkdown } from "./note-markdown";
 
+/**
+ * Where focus goes when a mode opens. Leaving the editor removes the control that had focus, so
+ * the reading view takes it back on Edit note; a page that just opened leaves focus alone.
+ */
+type FocusOnOpen = "keep" | "edit_button";
+
 /** Reading, or editing a draft that started from one revision of the note and its text. */
 type NoteEditing =
-  | { readonly mode: "reading" }
+  | { readonly mode: "reading"; readonly focus: FocusOnOpen }
   | {
       readonly mode: "editing";
       readonly draft: string;
@@ -17,11 +24,20 @@ type NoteEditing =
       readonly fromText: string;
     };
 
-function NoteReading({ note, onEdit }: { readonly note: Note; readonly onEdit: () => void }) {
+function NoteReading({
+  note,
+  focus,
+  onEdit,
+}: {
+  readonly note: Note;
+  readonly focus: FocusOnOpen;
+  readonly onEdit: () => void;
+}) {
+  const editButton = useFocusOnMount<HTMLButtonElement>({ isWanted: focus === "edit_button" });
   return (
     <div className="flex flex-col gap-3 pb-6">
       <div>
-        <Button size="sm" variant="tinted" onClick={onEdit}>
+        <Button ref={editButton} size="sm" variant="tinted" onClick={onEdit}>
           Edit note
         </Button>
       </div>
@@ -48,6 +64,52 @@ function ChangedUnderDraft({ onKeepDraft }: { readonly onKeepDraft: () => void }
   );
 }
 
+/** `blankHintId` names the line that says why a blank draft cannot be saved, while it shows. */
+function EditorActions({
+  canSave,
+  isSaving,
+  blankHintId,
+  onSave,
+  onCancel,
+}: {
+  readonly canSave: boolean;
+  readonly isSaving: boolean;
+  readonly blankHintId: string | null;
+  readonly onSave: () => void;
+  readonly onCancel: () => void;
+}) {
+  return (
+    <>
+      {blankHintId === null ? null : (
+        <p id={blankHintId} className="text-caption text-muted">
+          A note cannot be empty. Keep at least one line.
+        </p>
+      )}
+      <div className="flex gap-2">
+        <Button size="sm" disabled={!canSave} isPending={isSaving} onClick={onSave}>
+          Save
+        </Button>
+        {/* Leaving mid-save would drop the save's result while the server still writes it. */}
+        <Button size="sm" variant="ghost" isPending={isSaving} onClick={onCancel}>
+          Cancel
+        </Button>
+      </div>
+    </>
+  );
+}
+
+/** Saves `draft` against the revision it started from; `onDone` runs once it is saved. */
+function useSaveDraft(meetingId: string, draft: Draft, onDone: () => void) {
+  const edit = useEditNote(meetingId);
+  const save = () => {
+    edit.mutate(
+      { expectedRevision: draft.fromRevision, oldText: draft.fromText, newText: draft.draft },
+      { onSuccess: onDone },
+    );
+  };
+  return { edit, save };
+}
+
 function NoteEditor({
   meetingId,
   note,
@@ -61,19 +123,18 @@ function NoteEditor({
   readonly onDraft: (draft: Draft) => void;
   readonly onDone: () => void;
 }) {
-  const edit = useEditNote(meetingId);
+  const { edit, save } = useSaveDraft(meetingId, draft, onDone);
   useDraftHold(draft.draft === draft.fromText ? "none" : "unsaved");
+  const editor = useFocusOnMount<HTMLTextAreaElement>();
   const isCurrent = note.revision === draft.fromRevision;
-  const save = () => {
-    edit.mutate(
-      { expectedRevision: draft.fromRevision, oldText: draft.fromText, newText: draft.draft },
-      { onSuccess: onDone },
-    );
-  };
+  const isEmpty = isBlankNote(draft.draft);
+  const emptyHintId = useId();
   return (
     <div className="flex flex-col gap-3 pb-6">
       <Textarea
+        ref={editor}
         aria-label="Note"
+        aria-describedby={isEmpty ? emptyHintId : undefined}
         className="min-h-[40dvh] max-w-note font-mono"
         value={draft.draft}
         onChange={(event) => {
@@ -85,6 +146,8 @@ function NoteEditor({
           onKeepDraft={() => {
             edit.reset();
             onDraft({ ...draft, fromRevision: note.revision, fromText: note.markdown });
+            // The notice and its button go, so focus returns to the draft it kept.
+            editor.current?.focus();
           }}
         />
       )}
@@ -93,29 +156,33 @@ function NoteEditor({
           {failureMessage(edit.error)}
         </p>
       ) : null}
-      <div className="flex gap-2">
-        <Button
-          size="sm"
-          disabled={edit.isPending || !isCurrent || draft.draft === note.markdown}
-          onClick={save}
-        >
-          Save
-        </Button>
-        <Button size="sm" variant="ghost" onClick={onDone}>
-          Cancel
-        </Button>
-      </div>
+      <EditorActions
+        canSave={isCurrent && !isEmpty && draft.draft !== note.markdown}
+        isSaving={edit.isPending}
+        blankHintId={isEmpty ? emptyHintId : null}
+        onSave={save}
+        onCancel={onDone}
+      />
     </div>
   );
 }
 
+/**
+ * A blank note shows as "No note yet", which has no Edit button. So a blank draft cannot be
+ * saved: nothing could reopen it.
+ */
+function isBlankNote(markdown: string): boolean {
+  return markdown.trim() === "";
+}
+
 function NoteBody({ meetingId, note }: { readonly meetingId: string; readonly note: Note }) {
-  const [editing, setEditing] = useState<NoteEditing>({ mode: "reading" });
+  const [editing, setEditing] = useState<NoteEditing>({ mode: "reading", focus: "keep" });
   switch (editing.mode) {
     case "reading":
       return (
         <NoteReading
           note={note}
+          focus={editing.focus}
           onEdit={() => {
             setEditing({
               mode: "editing",
@@ -134,7 +201,7 @@ function NoteBody({ meetingId, note }: { readonly meetingId: string; readonly no
           draft={editing}
           onDraft={setEditing}
           onDone={() => {
-            setEditing({ mode: "reading" });
+            setEditing({ mode: "reading", focus: "edit_button" });
           }}
         />
       );
@@ -146,7 +213,7 @@ export function NotePane({ meetingId }: { readonly meetingId: string }) {
   const note = useNote(meetingId);
   return (
     <AsyncView
-      state={asyncState(note, (read) => read === null || read.markdown.trim() === "")}
+      state={asyncState(note, (read) => read === null || isBlankNote(read.markdown))}
       loadingLabel="Reading the note"
       empty={{ title: "No note yet", children: "It appears here when the summary is written." }}
     >

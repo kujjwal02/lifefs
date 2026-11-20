@@ -1,9 +1,10 @@
 import { Badge, Button, Confirm } from "@lifefs/ui";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { failureMessage } from "../../server/api";
 import { useForgetVoice } from "../client/queries";
 import type { Person } from "../client/schema";
 import { DialogHold } from "../shell-holds";
+import { focusUnlessMoved } from "../focus-on-mount";
 
 type ForgetPrompt = "closed" | "asking";
 
@@ -13,19 +14,22 @@ function meetingCountLabel(meetingCount: number | null): string {
   return meetingCount === 1 ? "1 meeting" : `${String(meetingCount)} meetings`;
 }
 
-function ForgetVoice({ person }: { readonly person: Person }): ReactNode {
-  const forgetVoice = useForgetVoice();
+/** Asks before the stored voice goes. The row owns the request, because this button goes with it. */
+function ForgetVoice({
+  person,
+  isForgetting,
+  onForget,
+}: {
+  readonly person: Person;
+  readonly isForgetting: boolean;
+  readonly onForget: () => void;
+}): ReactNode {
   const [prompt, setPrompt] = useState<ForgetPrompt>("closed");
   return (
     <>
-      {forgetVoice.isError ? (
-        <span role="alert" className="text-caption text-danger">
-          {failureMessage(forgetVoice.error)}
-        </span>
-      ) : null}
       <Button
         size="sm"
-        disabled={forgetVoice.isPending}
+        isPending={isForgetting}
         onClick={() => {
           setPrompt("asking");
         }}
@@ -45,7 +49,7 @@ function ForgetVoice({ person }: { readonly person: Person }): ReactNode {
             tone="danger"
             onConfirm={() => {
               setPrompt("closed");
-              forgetVoice.mutate(person.id);
+              onForget();
             }}
           />
         </DialogHold>
@@ -54,13 +58,21 @@ function ForgetVoice({ person }: { readonly person: Person }): ReactNode {
   );
 }
 
-function VoiceControl({ person }: { readonly person: Person }): ReactNode {
+function VoiceControl({
+  person,
+  isForgetting,
+  onForget,
+}: {
+  readonly person: Person;
+  readonly isForgetting: boolean;
+  readonly onForget: () => void;
+}): ReactNode {
   switch (person.voice) {
     case "enrolled":
       return (
         <>
           <Badge tone="success">Voice enrolled</Badge>
-          <ForgetVoice person={person} />
+          <ForgetVoice person={person} isForgetting={isForgetting} onForget={onForget} />
         </>
       );
     case "none":
@@ -70,16 +82,39 @@ function VoiceControl({ person }: { readonly person: Person }): ReactNode {
 
 /** One person: the name, the meetings they spoke in, and the voice enrolment. */
 export function PersonRow({ person }: { readonly person: Person }): ReactNode {
+  // The row owns the request: a request's own callbacks fire only while its owner is mounted,
+  // and the row outlives the Forget voice button.
+  const forgetVoice = useForgetVoice();
+  const name = useRef<HTMLSpanElement>(null);
+  const row = useRef<HTMLLIElement>(null);
   return (
-    <li className="flex min-h-12 items-center justify-between gap-4 px-3 py-2.5">
+    <li ref={row} className="flex min-h-12 items-center justify-between gap-4 px-3 py-2.5">
       <div className="flex min-w-0 flex-col gap-0.5">
-        <span className="truncate font-medium">{person.name}</span>
+        <span ref={name} tabIndex={-1} className="truncate font-medium">
+          {person.name}
+        </span>
         <span className="text-caption text-muted tabular-nums">
           {meetingCountLabel(person.meeting_count)}
         </span>
       </div>
       <div className="flex shrink-0 items-center gap-2">
-        <VoiceControl person={person} />
+        {forgetVoice.isError ? (
+          <span role="alert" className="text-caption text-danger">
+            {failureMessage(forgetVoice.error)}
+          </span>
+        ) : null}
+        <VoiceControl
+          person={person}
+          isForgetting={forgetVoice.isPending}
+          onForget={() => {
+            // The voice goes, and the button with it, so focus moves to the person's name.
+            forgetVoice.mutate(person.id, {
+              onSuccess: () => {
+                focusUnlessMoved(name.current, row.current);
+              },
+            });
+          }}
+        />
       </div>
     </li>
   );

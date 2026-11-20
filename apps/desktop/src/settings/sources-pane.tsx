@@ -3,6 +3,7 @@ import { isTauri } from "@tauri-apps/api/core";
 import { failureMessage } from "../server/api";
 import {
   asyncState,
+  DEVICE_PAUSE_OUTSIDE_APP,
   isDeviceSource,
   useSetSourcePaused,
   useSourcesHealth,
@@ -21,9 +22,6 @@ function pauseScope(health: SourceHealth): string {
     : " · Turning off stops new calls; a call in progress records to its end";
 }
 
-/** Only the app holds a device source's pause, so a window outside it cannot change one. */
-const DEVICE_PAUSE_OUTSIDE_APP = "Pause this source in the lifefs app on the Mac that records it.";
-
 function SourceSwitch({ health }: { readonly health: SourceHealth }) {
   const setPaused = useSetSourcePaused();
   const isOutsideApp = isDeviceSource(health.source) && !isTauri();
@@ -40,13 +38,13 @@ function SourceSwitch({ health }: { readonly health: SourceHealth }) {
             <Badge tone={badge.tone}>{badge.word}</Badge>
           </span>
         }
-        hint={
-          isOutsideApp
-            ? DEVICE_PAUSE_OUTSIDE_APP
-            : `${sourcePurpose(health.source)}${synced}${pauseScope(health)}`
-        }
+        // Outside the app the switch cannot act, but the source's job and sync time still hold.
+        hint={`${sourcePurpose(health.source)}${synced}${
+          isOutsideApp ? ` · ${DEVICE_PAUSE_OUTSIDE_APP}` : pauseScope(health)
+        }`}
         checked={health.connection !== "paused"}
-        disabled={isOutsideApp || setPaused.isPending}
+        disabled={isOutsideApp}
+        isPending={setPaused.isPending}
         onCheckedChange={(isOn) => {
           setPaused.mutate({ source: health.source, isPaused: !isOn });
         }}

@@ -1,5 +1,6 @@
 // A speaker's name, how sure lifefs is of it, and how long they spoke.
 import { Badge, type BadgeTone } from "@lifefs/ui";
+import { type Ref, useRef } from "react";
 import { talkTime } from "../../format";
 import type { MeetingSpeaker, SpeakerIdentity } from "../client/schema";
 
@@ -32,19 +33,52 @@ function TalkTime({ spokenMs, totalMs }: { readonly spokenMs: number; readonly t
   );
 }
 
+/**
+ * The heading takes focus through `headingRef` after an action removes the control that had it,
+ * as Mark unknown and a merge do.
+ */
 export function SpeakerHeading({
   speaker,
   totalMs,
+  headingRef,
 }: {
   readonly speaker: MeetingSpeaker;
   readonly totalMs: number;
+  readonly headingRef: Ref<HTMLHeadingElement>;
 }) {
   const badge = identityBadge(speaker.identity);
   return (
     <div className="flex items-center gap-2">
-      <span className="font-semibold">{speakerTitle(speaker)}</span>
+      <h2 ref={headingRef} tabIndex={-1} className="font-semibold">
+        {speakerTitle(speaker)}
+      </h2>
       <Badge tone={badge.tone}>{badge.word}</Badge>
       <TalkTime spokenMs={speaker.spoken_ms} totalMs={totalMs} />
     </div>
   );
+}
+
+/** Each speaker's heading, so focus can move to a heading whose row did not ask for it. */
+export interface SpeakerHeadings {
+  readonly refFor: (speaker: number) => (heading: HTMLHeadingElement | null) => void;
+  readonly heading: (speaker: number) => HTMLHeadingElement | null;
+}
+
+export function useSpeakerHeadings(): SpeakerHeadings {
+  const headings = useRef(new Map<number, HTMLHeadingElement>());
+  // One callback per speaker, so React does not detach and reattach each heading on every render.
+  const refs = useRef(new Map<number, (heading: HTMLHeadingElement | null) => void>());
+  return {
+    refFor: (speaker) => {
+      const known = refs.current.get(speaker);
+      if (known !== undefined) return known;
+      const ref = (heading: HTMLHeadingElement | null) => {
+        if (heading === null) headings.current.delete(speaker);
+        else headings.current.set(speaker, heading);
+      };
+      refs.current.set(speaker, ref);
+      return ref;
+    },
+    heading: (speaker) => headings.current.get(speaker) ?? null,
+  };
 }

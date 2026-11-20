@@ -3,6 +3,7 @@ import { IconPlus } from "@tabler/icons-react";
 import { type ReactNode, type RefObject, useState } from "react";
 import { failureMessage } from "../../server/api";
 import { useCreatePerson } from "../client/queries";
+import { focusUnlessMoved } from "../focus-on-mount";
 
 /** Adds a person by name, so a speaker can be assigned to them later. */
 export function NewPerson({
@@ -18,9 +19,12 @@ export function NewPerson({
       onSubmit={(event) => {
         event.preventDefault();
         if (name === "" || createPerson.isPending) return;
+        const form = event.currentTarget;
         createPerson.mutate(name, {
           onSuccess: () => {
             setDraftName("");
+            // An empty name disables Add person, which drops focus, so it returns to the field.
+            focusUnlessMoved(nameInput.current, form);
           },
         });
       }}
@@ -43,7 +47,7 @@ export function NewPerson({
               }}
               className="max-w-field flex-1"
             />
-            <Button type="submit" disabled={name === "" || createPerson.isPending}>
+            <Button type="submit" disabled={name === ""} isPending={createPerson.isPending}>
               <IconPlus aria-hidden />
               Add person
             </Button>

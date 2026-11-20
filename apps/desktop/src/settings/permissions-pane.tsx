@@ -122,7 +122,7 @@ function PermissionRows({ rows }: { readonly rows: readonly PermissionRow[] }) {
                 row.answer === "granted" ? undefined : (
                   <Button
                     size="sm"
-                    disabled={request.isPending}
+                    isPending={request.isPending}
                     onClick={() => {
                       request.mutate(row.permission);
                     }}

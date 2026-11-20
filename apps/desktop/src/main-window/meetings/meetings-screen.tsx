@@ -86,6 +86,7 @@ export function MeetingsScreen(): ReactNode {
   const [searchText, setSearchText] = useState("");
   const [deletePrompt, setDeletePrompt] = useState<DeletePrompt>(closedPrompt);
   const searchInput = useRef<HTMLInputElement>(null);
+  const results = useRef<HTMLDivElement>(null);
   const query = useSettledText(searchText.trim(), SEARCH_DEBOUNCE_MS);
   const deleteMeeting = useDeleteMeeting(useMeetingDeleted(meetingsView));
 
@@ -95,21 +96,23 @@ export function MeetingsScreen(): ReactNode {
     <Page title="Meetings">
       <div className="flex flex-col gap-5">
         <SearchBox inputRef={searchInput} text={searchText} onText={setSearchText} />
-        <UndoDeleteNotice />
+        <UndoDeleteNotice deleteScope={results} focusAfterRestore={searchInput} />
         {deleteMeeting.isError ? (
           <p role="alert" className="text-caption text-danger">
             {failureMessage(deleteMeeting.error)}
           </p>
         ) : null}
-        <MeetingResults
-          query={query}
-          onClearSearch={() => {
-            setSearchText("");
-          }}
-          onDelete={(meeting) => {
-            setDeletePrompt({ step: "confirming", meeting });
-          }}
-        />
+        <div ref={results} className="contents">
+          <MeetingResults
+            query={query}
+            onClearSearch={() => {
+              setSearchText("");
+            }}
+            onDelete={(meeting) => {
+              setDeletePrompt({ step: "confirming", meeting });
+            }}
+          />
+        </div>
       </div>
       <DeleteMeetingConfirm
         prompt={deletePrompt}

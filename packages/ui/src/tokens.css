@@ -121,7 +121,7 @@
   /* Speaker colours label people in transcripts. None is red, so none reads as recording. */
   --speaker-1: light-dark(#386254, #8fc7b3);
   --speaker-2: light-dark(#7b5ea7, #c3aee6);
-  --speaker-3: light-dark(#a1662f, #e8b98a);
+  --speaker-3: light-dark(#94592a, #e8b98a);
   --speaker-4: light-dark(#2f6f8f, #9ccbe3);
   --speaker-5: light-dark(#8a4f6a, #e3aac4);
   --speaker-6: light-dark(#5d6b2f, #cfd89a);

@@ -49,7 +49,7 @@ function JobRow({
         {job.state === "failed" ? (
           <Button
             size="sm"
-            disabled={isRetrying}
+            isPending={isRetrying}
             onClick={() => {
               onRetry(job);
             }}

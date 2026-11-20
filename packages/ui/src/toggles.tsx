@@ -13,6 +13,14 @@ interface ToggleProps {
   readonly className?: string;
 }
 
+interface SwitchProps extends ToggleProps {
+  /**
+   * The last change is still being applied. The switch ignores presses until it ends. Unlike
+   * `disabled`, it keeps focus, so a keyboard user stays where they acted.
+   */
+  readonly isPending?: boolean;
+}
+
 function ToggleText({ id, label, hint }: { id: string; label: ReactNode; hint: ReactNode }) {
   return (
     <span className="flex min-w-0 flex-col gap-0.5">
@@ -35,8 +43,9 @@ export function Switch({
   checked,
   onCheckedChange,
   disabled,
+  isPending = false,
   className,
-}: ToggleProps) {
+}: SwitchProps) {
   const id = useId();
   return (
     <div className={cn("flex items-start justify-between gap-6", className)}>
@@ -44,10 +53,14 @@ export function Switch({
       <SwitchPrimitive.Root
         id={id}
         checked={checked}
-        onCheckedChange={onCheckedChange}
+        onCheckedChange={(isOn) => {
+          if (!isPending) onCheckedChange(isOn);
+        }}
         disabled={disabled ?? false}
+        aria-disabled={isPending || undefined}
+        aria-busy={isPending || undefined}
         aria-describedby={hint === undefined ? undefined : `${id}-hint`}
-        className="relative mt-0.5 inline-flex h-5 w-8.5 shrink-0 items-center rounded-full bg-control transition-colors duration-(--duration-change) ease-out data-[state=checked]:bg-accent disabled:opacity-50"
+        className="relative mt-0.5 inline-flex h-5 w-8.5 shrink-0 items-center rounded-full bg-control transition-colors duration-(--duration-change) ease-out data-[state=checked]:bg-accent disabled:opacity-50 aria-disabled:opacity-50"
       >
         <SwitchPrimitive.Thumb className="block size-4 translate-x-0.5 rounded-full bg-thumb shadow-control transition-transform duration-(--duration-change) ease-out data-[state=checked]:translate-x-4 motion-reduce:transition-none" />
       </SwitchPrimitive.Root>

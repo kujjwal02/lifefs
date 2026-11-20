@@ -179,7 +179,7 @@ function NeedsYouRows({ jobs }: { readonly jobs: readonly CallJob[] }) {
                     size="sm"
                     variant="tinted"
                     aria-label={`Try again: ${job.call_key}`}
-                    disabled={requeue.isPending && requeue.variables === job.folder}
+                    isPending={requeue.isPending && requeue.variables === job.folder}
                     onClick={() => {
                       requeue.mutate(job.folder);
                     }}

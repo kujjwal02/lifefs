@@ -7,7 +7,8 @@ import type { PlayedMedia } from "../../gen/bindings";
 import type { CallMedia, MediaFile, MeetingDetail } from "../client/schema";
 import { mediaUrl } from "../media";
 import type { Playback } from "./playback";
-import { type PlayedClock, playedFile, sideWords } from "./played-file";
+import { type PlayedClock, playedFile } from "./played-file";
+import { type PlayableLocalFiles, RemovalNote, StemNote } from "./player-notes";
 
 /** What the player can show for a meeting. Exactly one holds. */
 export type PlayerMedia =
@@ -25,7 +26,7 @@ export type PlayerMedia =
       readonly file: MediaFile;
       readonly clock: PlayedClock;
       /** `delete_due`: the files are still here, marked for removal from this Mac. */
-      readonly localFiles: "on_disk" | "delete_due";
+      readonly localFiles: PlayableLocalFiles;
     };
 
 type Playable = Extract<PlayerMedia, { kind: "playable" }>;
@@ -123,45 +124,6 @@ export function playerMediaOf(
 /** Whether the element could open its file. A missing file shows a reason, not a dead control. */
 type ElementState = "openable" | "unplayable";
 
-/** Says which stem plays and offers the whole call, whose clock the transcript follows. */
-function StemNote({
-  clock,
-  onPlayWholeCall,
-}: {
-  readonly clock: PlayedClock;
-  readonly onPlayWholeCall: () => void;
-}) {
-  switch (clock.kind) {
-    case "call":
-      return null;
-    case "stem":
-      return (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <p className="text-caption text-muted">
-            Playing segment {clock.segment} of {sideWords(clock.side)}, as the link asked. The
-            transcript does not follow a single segment.
-          </p>
-          <Button size="sm" variant="ghost" onClick={onPlayWholeCall}>
-            Play the whole call
-          </Button>
-        </div>
-      );
-  }
-}
-
-function RemovalNote({ localFiles }: { readonly localFiles: Playable["localFiles"] }) {
-  switch (localFiles) {
-    case "on_disk":
-      return null;
-    case "delete_due":
-      return (
-        <p className="text-caption text-muted">
-          These files are marked for removal from this Mac. The Drive archive keeps a copy.
-        </p>
-      );
-  }
-}
-
 function MediaElement({
   media,
   playback,
@@ -223,17 +185,36 @@ function MediaElement({
   );
 }
 
-/**
- * The meeting's recording, or one line that says why there is none. `playback` is the clock of
- * the file shown: the page's shared one for the call, a separate one for a stem.
- */
-export function Player({
+function LoadFailed({
+  message,
+  onRetry,
+}: {
+  readonly message: string;
+  readonly onRetry: () => void;
+}) {
+  return (
+    <Notice
+      tone="danger"
+      action={
+        <Button size="sm" variant="tinted" onClick={onRetry}>
+          Try again
+        </Button>
+      }
+    >
+      The recording did not load. {message}
+    </Notice>
+  );
+}
+
+function PlayerBody({
   media,
   playback,
+  focusPlayer,
   onPlayWholeCall,
 }: {
   readonly media: PlayerMedia;
   readonly playback: Playback;
+  readonly focusPlayer: () => void;
   readonly onPlayWholeCall: (folderName: string) => void;
 }) {
   switch (media.kind) {
@@ -241,16 +222,13 @@ export function Player({
       return <Skeleton className="h-10 w-full rounded-md" />;
     case "failed":
       return (
-        <Notice
-          tone="danger"
-          action={
-            <Button size="sm" variant="tinted" onClick={media.retry}>
-              Try again
-            </Button>
-          }
-        >
-          The recording did not load. {media.message}
-        </Notice>
+        <LoadFailed
+          message={media.message}
+          onRetry={() => {
+            focusPlayer();
+            media.retry();
+          }}
+        />
       );
     case "absent":
       return <Notice>{media.reason}</Notice>;
@@ -285,4 +263,37 @@ export function Player({
         />
       );
   }
+}
+
+/**
+ * The meeting's recording, or one line that says why there is none. `playback` is the clock of
+ * the file shown: the page's shared one for the call, a separate one for a stem.
+ */
+export function Player({
+  media,
+  playback,
+  onPlayWholeCall,
+}: {
+  readonly media: PlayerMedia;
+  readonly playback: Playback;
+  readonly onPlayWholeCall: (folderName: string) => void;
+}) {
+  // Try again and Play the whole call replace the player's content, their own buttons with it,
+  // so focus moves to the player, which stays.
+  const region = useRef<HTMLDivElement>(null);
+  return (
+    <div ref={region} tabIndex={-1} role="group" aria-label="Recording">
+      <PlayerBody
+        media={media}
+        playback={playback}
+        focusPlayer={() => {
+          region.current?.focus();
+        }}
+        onPlayWholeCall={(folderName) => {
+          region.current?.focus();
+          onPlayWholeCall(folderName);
+        }}
+      />
+    </div>
+  );
 }

@@ -112,7 +112,7 @@ function SpeechModelRows({ model }: { readonly model: SpeechModel }) {
             canInstall(model.install) ? (
               <Button
                 size="sm"
-                disabled={install.isPending}
+                isPending={install.isPending}
                 onClick={() => {
                   install.mutate();
                 }}

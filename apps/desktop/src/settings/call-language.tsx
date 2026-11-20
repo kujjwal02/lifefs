@@ -103,7 +103,7 @@ function CallLanguageRow({ preferences }: { readonly preferences: DesktopPrefere
               className="w-48"
               value={preferences.call_language}
               options={languageOptions}
-              disabled={change.isPending}
+              isPending={change.isPending}
               onValueChange={(language) => {
                 change.mutate({ setting: "call_language", language });
               }}
