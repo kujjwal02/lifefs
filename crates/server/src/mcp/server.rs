@@ -75,7 +75,7 @@ pub(crate) fn service(app: AppState) -> Arc<McpService> {
     security(("bearer" = [])),
     request_body(content = serde_json::Value, description = "One JSON-RPC 2.0 message", content_type = "application/json"),
     responses(
-        (status = 200, description = "The JSON-RPC response, as JSON or as an SSE stream", body = serde_json::Value),
+        (status = 200, description = "The JSON-RPC response, as JSON or as an SSE stream of JSON-RPC messages", content((serde_json::Value = "application/json"), (String = "text/event-stream"))),
         (status = 202, description = "A notification or a response was accepted"),
         (status = 400, description = "The MCP-Protocol-Version header names a version this server does not speak"),
         (status = 401, description = "No token, or an unknown one", body = ApiError),

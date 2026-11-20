@@ -172,7 +172,7 @@ impl MeetingTool {
         let (properties, required) = match self {
             Self::SearchMeetings => (
                 json!({
-                    "query": { "type": "string" },
+                    "query": { "type": "string", "minLength": 1, "maxLength": 128 },
                     "limit": { "type": "integer", "minimum": 1, "maximum": 50 },
                 }),
                 json!(["query"]),

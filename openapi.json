@@ -1773,10 +1773,15 @@
         },
         "responses": {
           "200": {
-            "description": "The JSON-RPC response, as JSON or as an SSE stream",
+            "description": "The JSON-RPC response, as JSON or as an SSE stream of JSON-RPC messages",
             "content": {
               "application/json": {
                 "schema": {}
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
               }
             }
           },

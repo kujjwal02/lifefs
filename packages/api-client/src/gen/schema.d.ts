@@ -3221,13 +3221,14 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The JSON-RPC response, as JSON or as an SSE stream */
+            /** @description The JSON-RPC response, as JSON or as an SSE stream of JSON-RPC messages */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": unknown;
+                    "text/event-stream": string;
                 };
             };
             /** @description A notification or a response was accepted */
