@@ -1,7 +1,7 @@
 // The server API of the tray, Settings and the inspector, through the generated client.
 import { ServerFailure, type ServerApi } from "./api";
 import type { InspectorCall } from "./inspector-schema";
-import type { LiveCall } from "./schema";
+import type { CallMediaView, KeptRecording, LiveCall } from "./schema";
 import { lifefsClient, replyOf } from "./transport";
 
 /** Calls in the inspector's list: every live call, then the most recent ended ones. */
@@ -24,6 +24,18 @@ function liveCallOf(view: CallView): LiveCall {
       return { ...view, status };
     case "ended":
       throw new ServerFailure("bad_reply", "The server listed an ended call as live.");
+  }
+}
+
+/** The kept list holds kept records only; any other is a broken reply, not a row to show. */
+function keptRecordingOf(view: CallMediaView): KeptRecording {
+  switch (view.local_files) {
+    case "kept":
+      return view;
+    case "on_disk":
+    case "delete_due":
+    case "deleted":
+      throw new ServerFailure("bad_reply", "The server listed a recording it did not keep.");
   }
 }
 
@@ -73,6 +85,13 @@ export function httpServerApi(): ServerApi {
       const params = { path: { job_id: jobNumber(jobId) } };
       await replyOf(client.POST("/jobs/{job_id}/retry", { params }));
       return null;
+    },
+    driveConnection: async (_params, signal) =>
+      replyOf((await lifefsClient()).GET("/google/drive/connection", { signal: signal ?? null })),
+    keptRecordings: async (_params, signal) => {
+      const client = await lifefsClient();
+      const kept = await replyOf(client.GET("/media/purge-kept", { signal: signal ?? null }));
+      return kept.map(keptRecordingOf);
     },
     notesSettings: async (_params, signal) =>
       replyOf((await lifefsClient()).GET("/settings/notes", { signal: signal ?? null })),

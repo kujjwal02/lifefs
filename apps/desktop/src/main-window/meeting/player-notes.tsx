@@ -1,6 +1,10 @@
-// The lines under a playing file: which stem plays, and whether its files are due for removal.
+// The lines under a playing file: which stem plays, and whether its files leave this Mac.
 import { Button } from "@lifefs/ui";
+import { isTauri } from "@tauri-apps/api/core";
+import { commands as appCommands } from "../../gen/bindings";
+import { keptReasonText } from "../../media-kept";
 import { type PlayedClock, sideWords } from "./played-file";
+import type { PlayableLocalFiles } from "./player-media";
 
 /** Says which stem plays and offers the whole call, whose clock the transcript follows. */
 export function StemNote({
@@ -28,11 +32,9 @@ export function StemNote({
   }
 }
 
-/** A playable file is on this Mac, maybe marked for removal; a deleted one does not play. */
-export type PlayableLocalFiles = "on_disk" | "delete_due" | "kept";
-
+/** Says when the files on show are due to leave this Mac, or why the last removal kept them. */
 export function RemovalNote({ localFiles }: { readonly localFiles: PlayableLocalFiles }) {
-  switch (localFiles) {
+  switch (localFiles.local_files) {
     case "on_disk":
       return null;
     case "delete_due":
@@ -43,10 +45,24 @@ export function RemovalNote({ localFiles }: { readonly localFiles: PlayableLocal
       );
     case "kept":
       return (
-        <p className="text-caption text-muted">
-          Kept on this Mac: the last removal check did not delete these files. The next check tries
-          again.
-        </p>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <p className="text-caption text-muted">
+            <span className="font-medium text-ink">Kept on this Mac:</span>{" "}
+            {keptReasonText(localFiles.reason)}
+          </p>
+          {/* Outside the app there is no Settings window to open. */}
+          {isTauri() ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                void appCommands.openSettings("sources");
+              }}
+            >
+              Open Settings
+            </Button>
+          ) : null}
+        </div>
       );
   }
 }

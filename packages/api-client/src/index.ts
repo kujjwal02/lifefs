@@ -16,7 +16,18 @@ export type SearchHit = Schemas["SearchHitView"];
 
 export type LifefsClient = ReturnType<typeof createClient<paths>>;
 
-/** A client that sends `token` (`lfs_...`) as the bearer on every request. */
-export function createLifefsClient(baseUrl: string, token: string): LifefsClient {
-  return createClient<paths>({ baseUrl, headers: { Authorization: `Bearer ${token}` } });
+/** How the client sends a request. A webview passes its host's fetch, such as Tauri's. */
+export type RequestSender = (request: Request) => Promise<Response>;
+
+/** A client that sends `token` (`lfs_...`) as the bearer on every request, through `send`. */
+export function createLifefsClient(
+  baseUrl: string,
+  token: string,
+  send: RequestSender,
+): LifefsClient {
+  return createClient<paths>({
+    baseUrl,
+    headers: { Authorization: `Bearer ${token}` },
+    fetch: send,
+  });
 }

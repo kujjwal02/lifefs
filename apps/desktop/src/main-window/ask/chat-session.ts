@@ -4,6 +4,7 @@
 // turn in flight synchronously, with no second copy to disagree.
 import { createContext, useContext, useSyncExternalStore } from "react";
 import { failureMessage } from "../../server/api";
+import { reportFailure } from "../app-log";
 import type { LibraryClient } from "../client/api";
 import { type Conversation, emptyConversation, step, type TurnEvent } from "./turn";
 
@@ -82,6 +83,7 @@ function stopTurn(cell: SessionCell): void {
       cell.dispatch({ type: "stop_confirmed", stream });
     },
     (error: unknown) => {
+      reportFailure("cancel_refused");
       stream.abort();
       cell.dispatch({ type: "request_failed", stream, message: failureMessage(error) });
     },
@@ -95,8 +97,10 @@ function abandonTurn(cell: SessionCell): void {
   turn.stream.abort();
   const chat = cell.chat();
   if (chat.status === "not_created") return;
-  // The turn's ending has no screen to show on, so a refused cancel is dropped.
-  cell.client.api.cancelTurn({ chatId: chat.chatId }).catch(() => undefined);
+  // The turn's ending has no screen to show on, so a refused cancel goes to the log only.
+  cell.client.api.cancelTurn({ chatId: chat.chatId }).catch(() => {
+    reportFailure("cancel_refused");
+  });
 }
 
 export function createChatSession(client: LibraryClient): ChatSession {

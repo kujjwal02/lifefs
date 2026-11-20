@@ -8,7 +8,7 @@ import {
 } from "@lifefs/ui/mock";
 import type { ServerApi, ServerOperations } from "./api";
 import { inspectorHandlers } from "./inspector-mock";
-import type { LiveCall, NotesSettings, SourceHealth } from "./schema";
+import type { KeptRecording, LiveCall, NotesSettings, SourceHealth } from "./schema";
 
 const FOLDER = "/Users/you/Documents/lifefs/Meetings";
 
@@ -40,6 +40,30 @@ function populatedSources(): SourceHealth[] {
   ];
 }
 
+function keptMock(
+  callKey: string,
+  daysOld: number,
+  reason: KeptRecording["reason"],
+): KeptRecording {
+  return {
+    local_files: "kept",
+    call_id: crypto.randomUUID(),
+    call_key: callKey,
+    media_at: minutesAgo(60 * 24 * daysOld),
+    state: "archived",
+    marked_at: minutesAgo(60),
+    reason,
+    kept_at: minutesAgo(40),
+  };
+}
+
+function populatedKept(): KeptRecording[] {
+  return [
+    keptMock("abc-defg-hij", 95, "archive_not_verified"),
+    keptMock("huddle-T0123-C0456", 92, "job_open"),
+  ];
+}
+
 function handlers(scenario: DataScenario): MockHandlers<ServerOperations> {
   const isPopulated = scenario === "populated";
   const calls = isPopulated ? populatedCalls() : [];
@@ -62,6 +86,15 @@ function handlers(scenario: DataScenario): MockHandlers<ServerOperations> {
       return settings;
     },
     agentHealth: () => ({ runner: "Claude Code", status: "ready", checked_at: minutesAgo(1) }),
+    driveConnection: () =>
+      isPopulated
+        ? {
+            drive: "known",
+            account: "you@example.com",
+            connection: { state: "needs_auth", problem: "revoked", since: minutesAgo(180) },
+          }
+        : { drive: "not_checked" },
+    keptRecordings: () => (isPopulated ? populatedKept() : []),
     ...inspectorHandlers(isPopulated),
   };
 }
@@ -77,6 +110,8 @@ export function mockServerApi(scenario: Scenario): ServerApi {
     notesSettings: (params, signal) => engine.call("notesSettings", params, signal),
     setNotesFolder: (params, signal) => engine.call("setNotesFolder", params, signal),
     agentHealth: (params, signal) => engine.call("agentHealth", params, signal),
+    driveConnection: (params, signal) => engine.call("driveConnection", params, signal),
+    keptRecordings: (params, signal) => engine.call("keptRecordings", params, signal),
     inspectorCalls: (params, signal) => engine.call("inspectorCalls", params, signal),
     callTransitions: (params, signal) => engine.call("callTransitions", params, signal),
     jobs: (params, signal) => engine.call("jobs", params, signal),

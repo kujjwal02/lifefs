@@ -549,6 +549,12 @@
           "markdownDescription": "Enables the requeue_call_job command without any pre-configured scope."
         },
         {
+          "description": "Enables the retry_media_purge command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-retry-media-purge",
+          "markdownDescription": "Enables the retry_media_purge command without any pre-configured scope."
+        },
+        {
           "description": "Enables the server_connection command without any pre-configured scope.",
           "type": "string",
           "const": "allow-server-connection",
@@ -577,6 +583,12 @@
           "type": "string",
           "const": "allow-set-main-window-draft",
           "markdownDescription": "Enables the set_main_window_draft command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the set_media_retention_days command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-media-retention-days",
+          "markdownDescription": "Enables the set_media_retention_days command without any pre-configured scope."
         },
         {
           "description": "Enables the set_notify_note_ready command without any pre-configured scope.",
@@ -681,6 +693,12 @@
           "markdownDescription": "Denies the requeue_call_job command without any pre-configured scope."
         },
         {
+          "description": "Denies the retry_media_purge command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-retry-media-purge",
+          "markdownDescription": "Denies the retry_media_purge command without any pre-configured scope."
+        },
+        {
           "description": "Denies the server_connection command without any pre-configured scope.",
           "type": "string",
           "const": "deny-server-connection",
@@ -709,6 +727,12 @@
           "type": "string",
           "const": "deny-set-main-window-draft",
           "markdownDescription": "Denies the set_main_window_draft command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_media_retention_days command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-media-retention-days",
+          "markdownDescription": "Denies the set_media_retention_days command without any pre-configured scope."
         },
         {
           "description": "Denies the set_notify_note_ready command without any pre-configured scope.",

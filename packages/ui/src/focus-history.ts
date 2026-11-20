@@ -2,7 +2,7 @@
 // option opens after that item is gone, so the element focused at open is the page. Closing the
 // dialog walks back to the newest element still on the page, such as the menu's trigger.
 // Radix keeps no such history: it returns focus only to a `Dialog.Trigger`.
-import { useEffect } from "react";
+import { type PointerEvent, useEffect } from "react";
 
 const HISTORY_SIZE = 16;
 const recent: WeakRef<HTMLElement>[] = [];
@@ -30,4 +30,13 @@ export function lastFocusedOnPage(closing: Element | null): HTMLElement | null {
     if (element?.isConnected === true && closing?.contains(element) !== true) return element;
   }
   return null;
+}
+
+/**
+ * Focuses a menu or select trigger on a mouse press. Radix keeps focus off the trigger when a
+ * pointer opens it, so the history never holds it, and a dialog opened from the menu would
+ * return focus to the control before it.
+ */
+export function focusOnPress(event: PointerEvent<HTMLElement>) {
+  event.currentTarget.focus({ preventScroll: true });
 }

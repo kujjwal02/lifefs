@@ -45,6 +45,12 @@ item's own button: `desktop-macos` observes the button's `effectiveAppearance` a
 file on each change. The Rust side polls the server every 10 s for this, for the menu and for notes
 to announce.
 
+The live calls are one read, `live_calls.rs`: one task sends `GET /calls/live` every 10 s, redraws
+the menu's call rows and hands the read to the capture driver through a `tokio::sync::watch`
+channel. It runs apart from the menu's other reads, so a slow notes read never delays the
+capture's view of a call the server ended. Stop, Reconnect and Retry wake it for a read at once.
+Reads never overlap, so an older read never replaces a newer one.
+
 ## Settings
 
 | Pane | Setting | Stored in |
@@ -52,9 +58,13 @@ to announce.
 | General | Appearance: System, Light or Dark | `settings.json` in the app's data folder |
 | General | Open at login | A macOS login item (`LaunchAgent`) |
 | General | Notify when a note is ready | `settings.json` |
+| General | Remind me when a calendar event starts | `settings.json`, `remind_calendar_events` |
 | Sources | Pause or resume each source | The outbox on this Mac for Meet and Slack huddles; the server for the rest |
 | Sources | Notes folder | The server settings, `notes.folder` |
 | Sources | File names | Fixed: `YYYY/MM/yyyy-mm-dd-hhmm-<title>.md` |
+| Sources | Keep recordings on this Mac: 7, 14, 30, 60, 90, 180 or 365 days | `settings.json`, `media_retention_days` |
+| Sources | Google Drive: the server's Drive connection and its account, read only | The server, `GET /google/drive/connection` |
+| Sources | Kept on this Mac: the calls the last purge kept, each with its reason, and Try again | The server, `GET /media/purge-kept` |
 | Permissions | Microphone, system audio, screen recording, accessibility, input monitoring, calendar, notifications | macOS. The pane only reads and requests. macOS reads system audio as unknown, so a refusal the capture helper met shows as denied |
 | Speech model | The local Parakeet model set: install and its progress | The models folder in the data folder |
 
@@ -64,6 +74,13 @@ focus. Request calls `request_permission`. The first ask may show the macOS prom
 opens System Settings. The Speech model pane reads the pinned catalogue and the models folder
 with `speech_model`, with no network. Install calls `install_speech_model`, which returns at
 once. The pane then polls every second until the set is installed or failed.
+
+The Call recordings group in Sources reads the server. The retention days go in each media purge
+request. When Drive needs a sign-in, the row says so. No lifefs screen or command signs in with
+the Drive scope yet. The kept list reads the server every 15 s while it holds a call. Try again
+calls `retry_media_purge`, which wakes the purge loop for a pass now; a wake during a pass queues
+one more pass. A browser page shows the retention text with no control, as the number is a
+setting of each Mac.
 
 Appearance applies to every window at once. System removes `data-theme`, so the tokens follow
 macOS as it changes. The native messaging host reads the same `settings.json`, so the extension
@@ -215,7 +232,13 @@ and it closes the palette.
 | People | Add a person, search by name. The speakers panel can also add a person and assign the speaker in one step. |
 
 The player reads `local_files` from the call media as the fact (decision 70): files on disk or
-marked for removal still play, and a purged record says when its files left the Mac.
+marked for removal still play, and a purged record says when its files left the Mac. Files the
+purge kept play too, and the page says why they stayed, with a button that opens Settings at
+Sources.
+
+A crash in a screen shows a fallback in that screen only, and the main window reports it as
+`screen_crashed`. Focus stays in the Ask composer across a turn. Load more keeps focus on its
+button while pages remain, and the last page moves focus to its first meeting.
 
 A dev build with `?scenario=` swaps both server clients for the mock engine. A release build never
 imports it, so the mock data is not in the bundle.
@@ -307,7 +330,9 @@ The data dir and the notes folder stay. Delete them by hand to remove every note
 - Updates are off until a release endpoint is set. `tauri.updater-test.conf.json` points a
   build at a local endpoint for testing.
 - Debug builds do not install the native messaging manifest.
-- No Settings pane shows a switch for `remind_calendar_events` yet. It is set in `settings.json`.
+- Settings reads the Drive connection and the kept recordings with the device token. The server
+  grants those routes to the main window and admin scopes only, so the rows show a refusal until
+  it grants the device scope too.
 - First run needs a second CLI step for the main window token. No pairing in the app writes it.
 - A page reload or a crashed main window does not stop its Ask turn; only a close does. The close
   stops running turns in the 200 newest chats only, as `GET /chats` lists no more.

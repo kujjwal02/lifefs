@@ -19,6 +19,7 @@ const COMMANDS: &[&str] = &[
     "set_appearance",
     "set_notify_note_ready",
     "set_remind_calendar_events",
+    "set_media_retention_days",
     "set_call_language",
     "call_language_route",
     "set_open_at_login",
@@ -34,6 +35,7 @@ const COMMANDS: &[&str] = &[
     "install_speech_model",
     "list_call_jobs",
     "requeue_call_job",
+    "retry_media_purge",
     "report_webview_failure",
     "set_main_window_draft",
 ];

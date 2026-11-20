@@ -1,5 +1,7 @@
 //! One read of the server or the outbox as the menu last saw it, and why a read failed.
 
+use crate::server::ServerError;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Feed<T> {
     /// No answer yet since the app started.
@@ -35,6 +37,18 @@ impl ReadFailure {
             | Self::TokenFileExposed
             | Self::TokenRefused => true,
             Self::OutboxUnreadable => false,
+        }
+    }
+
+    /// Why a server read failed, as the menu says it.
+    pub const fn of(error: &ServerError) -> Self {
+        match error {
+            ServerError::Transport(_) => Self::ServerUnreachable,
+            ServerError::Status(_) => Self::ServerFailed,
+            ServerError::Reply(_) => Self::ServerReplyUnknown,
+            ServerError::NoToken => Self::NoToken,
+            ServerError::TokenFileExposed => Self::TokenFileExposed,
+            ServerError::Refused(_) => Self::TokenRefused,
         }
     }
 }

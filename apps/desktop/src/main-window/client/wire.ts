@@ -138,7 +138,16 @@ export function speakerOf(view: Schemas["SpeakerView"]): MeetingSpeaker {
 const manifest = z.object({
   files: z.array(
     z.object({
-      role: z.enum(["call_video", "mixed_audio", "local_stem", "remote_stem", "finalize_record"]),
+      role: z.enum([
+        "call_video",
+        "mixed_audio",
+        "local_stem",
+        "remote_stem",
+        "finalize_record",
+        "video_fragment",
+        "audio_manifest",
+        "video_manifest",
+      ]),
       relative_path: z.string().min(1),
     }),
   ),
@@ -162,9 +171,13 @@ function localFilesOf(view: Schemas["LocalFilesView"]): CallMedia["local_files"]
       return { local_files: "on_disk" };
     case "delete_due":
       return { local_files: "delete_due", marked_at: view.marked_at };
-    // The meeting page has no "kept" view yet; the files are still due for delete.
     case "kept":
-      return { local_files: "delete_due", marked_at: view.marked_at };
+      return {
+        local_files: "kept",
+        marked_at: view.marked_at,
+        reason: view.reason,
+        kept_at: view.kept_at,
+      };
     case "deleted":
       return { local_files: "deleted", deleted_at: view.deleted_at };
     // A purged meeting's media is still on this Mac until the desktop erases it.

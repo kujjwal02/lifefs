@@ -88,7 +88,16 @@ export interface MeetingSpeaker {
   readonly spoken_ms: number;
 }
 
-type MediaRole = "call_video" | "mixed_audio" | "local_stem" | "remote_stem" | "finalize_record";
+/** core's `MediaRole`. Tab video is kept as fragments with manifests beside the call video. */
+type MediaRole =
+  | "call_video"
+  | "mixed_audio"
+  | "local_stem"
+  | "remote_stem"
+  | "finalize_record"
+  | "video_fragment"
+  | "audio_manifest"
+  | "video_manifest";
 
 export interface MediaFile {
   readonly role: MediaRole;

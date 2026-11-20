@@ -5,6 +5,7 @@ import {
 } from "radix-ui";
 import type { ReactElement, ReactNode } from "react";
 import { cn } from "./cn";
+import { focusOnPress } from "./focus-history";
 import { popupClass, popupRowClass, tooltipClass } from "./surfaces";
 
 type Side = "top" | "right" | "bottom" | "left";
@@ -126,7 +127,9 @@ export interface MenuProps {
 export function Menu({ trigger, entries, align = "end" }: MenuProps) {
   return (
     <MenuPrimitive.Root>
-      <MenuPrimitive.Trigger asChild>{trigger}</MenuPrimitive.Trigger>
+      <MenuPrimitive.Trigger asChild onPointerDown={focusOnPress}>
+        {trigger}
+      </MenuPrimitive.Trigger>
       <MenuPrimitive.Portal>
         <MenuPrimitive.Content
           data-ui="popup"

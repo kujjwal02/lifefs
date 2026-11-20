@@ -29,6 +29,8 @@ const keys = {
   sourcesHealth: ["sources", "health"],
   notesSettings: ["settings", "notes"],
   agentHealth: ["agents", "health"],
+  driveConnection: ["google", "drive", "connection"],
+  keptRecordings: ["media", "purge-kept"],
 } as const;
 
 export function useLiveCalls() {
@@ -95,6 +97,37 @@ export function useNotesSettings() {
   return useQuery({
     queryKey: keys.notesSettings,
     queryFn: ({ signal }) => api.notesSettings(null, signal),
+  });
+}
+
+export function useDriveConnection() {
+  const api = useServerApi();
+  return useQuery({
+    queryKey: keys.driveConnection,
+    queryFn: ({ signal }) => api.driveConnection(null, signal),
+  });
+}
+
+/** A purge pass hashes every file of a call, so its outcome lands seconds to minutes later. */
+const KEPT_POLL_MS = 15_000;
+
+export function useKeptRecordings() {
+  const api = useServerApi();
+  return useQuery({
+    queryKey: keys.keptRecordings,
+    queryFn: ({ signal }) => api.keptRecordings(null, signal),
+    // Only a purge pass changes the list, and with nothing kept there is nothing to watch.
+    refetchInterval: (query) => ((query.state.data?.length ?? 0) > 0 ? KEPT_POLL_MS : false),
+  });
+}
+
+/** Runs the media purge pass on this Mac now. The kept list rereads on its own poll. */
+export function useRetryPurge() {
+  return useMutation({
+    mutationFn: () =>
+      isTauri()
+        ? commands.retryMediaPurge()
+        : Promise.reject(new Error("Only the lifefs app on the Mac can run the purge again.")),
   });
 }
 

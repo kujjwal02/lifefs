@@ -37,8 +37,39 @@ const appearances = [
   },
 ] as const satisfies readonly { value: Appearance; label: ReactNode }[];
 
+type SwitchSetting = "open_at_login" | "notify_note_ready" | "remind_calendar_events";
+
+/** One switch with its own save, so a press waits for that save and no other. */
+function PreferenceSwitch({
+  preferences,
+  setting,
+  label,
+  hint,
+}: {
+  readonly preferences: DesktopPreferences;
+  readonly setting: SwitchSetting;
+  readonly label: string;
+  readonly hint: string;
+}) {
+  const change = useChangePreference();
+  return (
+    <SettingCell>
+      <Switch
+        label={label}
+        hint={hint}
+        checked={preferences[setting]}
+        isPending={change.isPending}
+        onCheckedChange={(isOn) => {
+          change.mutate({ setting, isOn });
+        }}
+      />
+      <SettingError message={change.isError ? failureMessage(change.error) : null} />
+    </SettingCell>
+  );
+}
+
 function GeneralRows({ preferences }: { readonly preferences: DesktopPreferences }) {
-  const change = useChangePreference(preferences);
+  const change = useChangePreference();
   return (
     <div className="flex flex-col gap-2">
       <SettingList label="General">
@@ -56,26 +87,24 @@ function GeneralRows({ preferences }: { readonly preferences: DesktopPreferences
             />
           }
         />
-        <SettingCell>
-          <Switch
-            label="Open at login"
-            hint="Starts lifefs in the menu bar"
-            checked={preferences.open_at_login}
-            onCheckedChange={(isOn) => {
-              change.mutate({ setting: "open_at_login", isOn });
-            }}
-          />
-        </SettingCell>
-        <SettingCell>
-          <Switch
-            label="Notify when a note is ready"
-            hint="Click the notification to open the note"
-            checked={preferences.notify_note_ready}
-            onCheckedChange={(isOn) => {
-              change.mutate({ setting: "notify_note_ready", isOn });
-            }}
-          />
-        </SettingCell>
+        <PreferenceSwitch
+          preferences={preferences}
+          setting="open_at_login"
+          label="Open at login"
+          hint="Starts lifefs in the menu bar"
+        />
+        <PreferenceSwitch
+          preferences={preferences}
+          setting="notify_note_ready"
+          label="Notify when a note is ready"
+          hint="Click the notification to open the note"
+        />
+        <PreferenceSwitch
+          preferences={preferences}
+          setting="remind_calendar_events"
+          label="Remind me when a calendar event starts"
+          hint="Only when no recording of it runs. Needs notifications on in System Settings"
+        />
       </SettingList>
       <SettingError message={change.isError ? failureMessage(change.error) : null} />
     </div>

@@ -38,10 +38,14 @@ function NoteReading({
     <div className="flex flex-col gap-3 pb-6">
       <div>
         <Button ref={editButton} size="sm" variant="tinted" onClick={onEdit}>
-          Edit note
+          {isBlankNote(note.markdown) ? "Write note" : "Edit note"}
         </Button>
       </div>
-      <NoteMarkdown markdown={note.markdown} />
+      {isBlankNote(note.markdown) ? (
+        <p className="text-muted">The note is blank.</p>
+      ) : (
+        <NoteMarkdown markdown={note.markdown} />
+      )}
     </div>
   );
 }
@@ -168,8 +172,8 @@ function NoteEditor({
 }
 
 /**
- * A blank note shows as "No note yet", which has no Edit button. So a blank draft cannot be
- * saved: nothing could reopen it.
+ * A blank note, as from another client or an empty summary, still shows Write note. A blank
+ * draft is not saved, as the server has no rule for a blank edit.
  */
 function isBlankNote(markdown: string): boolean {
   return markdown.trim() === "";
@@ -213,7 +217,7 @@ export function NotePane({ meetingId }: { readonly meetingId: string }) {
   const note = useNote(meetingId);
   return (
     <AsyncView
-      state={asyncState(note, (read) => read === null || isBlankNote(read.markdown))}
+      state={asyncState(note, (read) => read === null)}
       loadingLabel="Reading the note"
       empty={{ title: "No note yet", children: "It appears here when the summary is written." }}
     >
