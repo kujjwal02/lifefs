@@ -43,7 +43,7 @@ pub fn admit(
         (None, Some(started_at)) => {
             let meeting_code = decoded.meeting_code();
             let judged = judge_start(outbox, session_id, meeting_code, started_at)?;
-            let admission = outbox.judge_session(session_id, meeting_code, judged)?;
+            let admission = outbox.judge_session(session_id, meeting_code, started_at, judged)?;
             if admission == CallAdmission::Decline {
                 log_declined();
             }
@@ -81,7 +81,8 @@ fn judge_start(
     match outbox.source_pause(SourceKind::Meet)?.admits(started_at) {
         CallAdmission::Record => Ok(CallAdmission::Record),
         CallAdmission::Decline => {
-            let Some(meeting_code) = meeting_code else {
+            // A start with no code names no meeting to continue.
+            let Some(meeting_code) = meeting_code.filter(|code| !code.is_empty()) else {
                 return Ok(CallAdmission::Decline);
             };
             if continues_recorded_call(outbox, session_id, meeting_code, started_at)? {

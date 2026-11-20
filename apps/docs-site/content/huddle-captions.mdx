@@ -127,6 +127,11 @@ app implements the trait over the real outbox and stores each `StateAdvanced` va
 - A new huddle in the same channel, started while the app was down and shown within
   `RESUME_GAP_LIMIT` of the old huddle's last sight, continues the old huddle's call and takes
   its pause decision. After a declined huddle, it stays declined at any gap.
+- An app restart that takes longer than `RESUME_GAP_LIMIT` (a reboot or an update mid-huddle)
+  ends the huddle as lost, and its window becomes a new huddle, which a pause declines.
+- The server joins lines to an idle-ended call up to about 15 min after its last line (5 min idle
+  plus the 10 min rejoin window). The reader cuts at 10 min, so between the two it makes a new
+  huddle where the server would have joined the old call.
 - A held huddle's waiting lines live in memory, so an app restart loses them, and the huddle
   resumes from its stored cursor.
 - A cursor stored before the e6 format does not parse. A huddle open across that upgrade starts a

@@ -70,7 +70,7 @@ impl Outbox {
     }
 
     /// Stores the one judgement of the Meet session `session_id`, made at its `call_started`, with
-    /// the meeting code it names (`None` when the host could not read the start).
+    /// the meeting code it names (`None` when the host could not read the start) and its start.
     /// The first judgement holds: a replayed start does not judge again. Drops judgements past
     /// the kept span. Commits before it returns, and returns the judgement that holds.
     ///
@@ -81,19 +81,22 @@ impl Outbox {
         &self,
         session_id: &str,
         meeting_code: Option<&str>,
+        started_at: Timestamp,
         admission: CallAdmission,
     ) -> Result<CallAdmission, OutboxError> {
         let now = Timestamp::now();
         let oldest_kept_ms = oldest_judged_ms(now);
         self.write(|transaction| {
             transaction.execute(
-                "INSERT INTO session_judgements (session_id, admission, judged_at_ms, meeting_code)
-                 VALUES (?1, ?2, ?3, ?4) ON CONFLICT (session_id) DO NOTHING",
+                "INSERT INTO session_judgements
+                     (session_id, admission, judged_at_ms, meeting_code, started_at_ms)
+                 VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT (session_id) DO NOTHING",
                 params![
                     session_id,
                     admission_name(admission),
                     now.as_millisecond(),
-                    meeting_code
+                    meeting_code,
+                    started_at.as_millisecond()
                 ],
             )?;
             transaction.execute(
@@ -119,8 +122,9 @@ impl Outbox {
 }
 
 impl Outbox {
-    /// The other recorded Meet sessions of `meeting_code` judged in the kept span, for the host
-    /// to tell whether a new session continues one of their calls.
+    /// The other recorded Meet sessions of `meeting_code` judged in the kept span that started at
+    /// or before `started_at`, for the host to tell whether a session starting then continues one
+    /// of their calls. A session the upgrade judged with no stored start counts as earlier.
     ///
     /// # Errors
     ///
@@ -129,15 +133,20 @@ impl Outbox {
         &self,
         meeting_code: &str,
         session_id: &str,
+        started_at: Timestamp,
     ) -> Result<Vec<String>, OutboxError> {
         self.read(|transaction| {
             let mut statement = transaction.prepare_cached(
                 "SELECT session_id FROM session_judgements
                  WHERE meeting_code = ?1 AND admission = 'record' AND session_id <> ?2
+                   AND (started_at_ms IS NULL OR started_at_ms <= ?3)
                  ORDER BY judged_at_ms DESC",
             )?;
             let sessions = statement
-                .query_map(params![meeting_code, session_id], |row| row.get(0))?
+                .query_map(
+                    params![meeting_code, session_id, started_at.as_millisecond()],
+                    |row| row.get(0),
+                )?
                 .collect::<Result<Vec<String>, _>>()?;
             Ok(sessions)
         })

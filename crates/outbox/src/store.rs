@@ -188,6 +188,33 @@ impl Outbox {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
+    /// The newest `max` rows of one stream, newest first, in any state.
+    ///
+    /// # Errors
+    ///
+    /// Returns the database error.
+    pub fn newest_stream_rows(
+        &self,
+        source: SourceKind,
+        stream_key: &str,
+        max: usize,
+    ) -> Result<Vec<StoredRow>, OutboxError> {
+        let source: &'static str = source.into();
+        let max = i64::try_from(max).unwrap_or(i64::MAX);
+        let connection = self.lock();
+        let mut statement = connection.prepare_cached(
+            "SELECT external_id, body FROM outbox WHERE source = ?1 AND stream_key = ?2
+             ORDER BY id DESC LIMIT ?3",
+        )?;
+        let rows = statement.query_map(params![source, stream_key, max], |row| {
+            Ok(StoredRow {
+                external_id: row.get(0)?,
+                body: row.get(1)?,
+            })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
     /// Takes up to `max` pending rows that are due, oldest first, and marks them `Sending`. A row
     /// put off by `defer` waits, and later rows of its session wait with it, so a session's lines
     /// stay in order; other sessions go on. When an upload fails mid-batch, `defer` takes back

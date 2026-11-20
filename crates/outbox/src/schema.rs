@@ -102,10 +102,11 @@ CREATE TABLE session_judgements (
     session_id   TEXT PRIMARY KEY,
     admission    TEXT NOT NULL CHECK (admission IN ('record', 'decline')),
     judged_at_ms INTEGER NOT NULL,
-    meeting_code TEXT
+    meeting_code TEXT,
+    started_at_ms INTEGER
 );
 CREATE INDEX session_judgements_by_meeting ON session_judgements (meeting_code, admission);
-INSERT INTO session_judgements (session_id, admission, judged_at_ms, meeting_code)
+INSERT INTO session_judgements (session_id, admission, judged_at_ms, meeting_code, started_at_ms)
 SELECT sessions.stream_key,
     CASE WHEN EXISTS (
         SELECT 1 FROM source_pause_spans AS pause
@@ -113,7 +114,8 @@ SELECT sessions.stream_key,
           AND (pause.resumed_at_ms IS NULL OR sessions.started_at_ms < pause.resumed_at_ms)
     ) THEN 'decline' ELSE 'record' END,
     CAST(unixepoch('now', 'subsec') * 1000 AS INTEGER),
-    sessions.meeting_code
+    sessions.meeting_code,
+    sessions.started_at_ms
 FROM (
     SELECT stream_key, MIN(CAST(unixepoch(CASE WHEN json_valid(body)
             AND json_extract(body, '$.event.kind') = 'call_started'

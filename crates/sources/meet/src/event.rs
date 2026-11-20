@@ -3,7 +3,7 @@
 //! parses.
 
 use jiff::Timestamp;
-use lifefs_core::EndKind;
+use lifefs_core::CallEndReason;
 use serde::{Deserialize, Deserializer, Serialize};
 use strum::VariantNames;
 use ts_rs::TS;
@@ -232,13 +232,18 @@ pub enum EndReason {
 }
 
 impl EndReason {
-    /// Whether the call ended by an act of the person or by a loss, as decision 55 reads it: a
-    /// call that dropped may continue in a rejoin. `Stopped` is the user's Stop, an act.
+    /// The call end this reason reports. `Stopped`, the popup Stop not resumed in time, is the
+    /// user's Stop. `None` for `Idle` and `AppRestarted`, which meeting-capture's app wrote and
+    /// which lifefs leaves to its server.
     #[must_use]
-    pub const fn end_kind(self) -> EndKind {
+    pub const fn call_end_reason(self) -> Option<CallEndReason> {
         match self {
-            Self::Left | Self::TabClosed | Self::Kicked | Self::Stopped => EndKind::Deliberate,
-            Self::PageUnload | Self::Idle | Self::AppRestarted => EndKind::Drop,
+            Self::Left => Some(CallEndReason::Left),
+            Self::TabClosed => Some(CallEndReason::TabClosed),
+            Self::Kicked => Some(CallEndReason::Kicked),
+            Self::PageUnload => Some(CallEndReason::PageUnload),
+            Self::Stopped => Some(CallEndReason::UserStopped),
+            Self::Idle | Self::AppRestarted => None,
         }
     }
 }
