@@ -134,11 +134,13 @@ fn app_state(
         reminders: Arc::new(meetings.clone()),
         media: store.clone(),
         backups: Arc::new(crate::routes::backups::ServerBackups {
-            service: lifefs_backup::BackupService::new(
+            // No tool folder until the config has one: the tools come from `PATH`.
+            service: lifefs_backup::BackupService::start(
                 meetings.clone(),
                 config.database_url.as_str(),
+                &backup_dir(config),
+                None,
             )?,
-            backup_dir: backup_dir(config),
         }),
         settings: settings.clone(),
         library: meetings.clone(),

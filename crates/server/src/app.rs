@@ -266,6 +266,14 @@ fn backup_routes() -> OpenApiRouter<AppState> {
             ApiRoute::VerifyBackup,
             routes!(crate::routes::backups::verify_backup),
         ))
+        .merge(guarded(
+            ApiRoute::ListBackups,
+            routes!(crate::routes::backups::list_backups),
+        ))
+        .merge(guarded(
+            ApiRoute::GetBackup,
+            routes!(crate::routes::backups::get_backup),
+        ))
 }
 
 fn library_routes() -> OpenApiRouter<AppState> {

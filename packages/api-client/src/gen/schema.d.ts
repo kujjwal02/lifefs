@@ -31,13 +31,28 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** The newest backup runs, newest first, at most 50. */
+        get: operations["list_backups"];
         put?: never;
-        /**
-         * Dumps the database with `pg_dump -Fc` into the server's backup folder. A dump that fails
-         *     still returns 200, with the run in `failed`.
-         */
+        /** Starts `pg_dump -Fc` into the server's backup folder and returns the run in `running`. */
         post: operations["create_backup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/backups/{backup_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One backup run as it now stands. */
+        get: operations["get_backup"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -54,8 +69,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Restores the backup into a scratch database, checks that it holds tables, and drops the
-         *     scratch database. A check that fails still returns 200, with the run in `failed`.
+         * Starts a restore of the run's file into a scratch database and returns the run in
+         *     `verifying`. The check compares the restored schema with the live one.
          */
         post: operations["verify_backup"];
         delete?: never;
@@ -882,25 +897,84 @@ export interface components {
          * @enum {string}
          */
         AuthProblemView: "not_signed_in" | "revoked" | "missing_scope" | "client_refused";
-        /** @description One backup run. No field holds the database URL or tool output. */
+        /** @description Up to 50 runs, newest first. */
+        BackupRunList: {
+            runs: components["schemas"]["BackupRunView"][];
+        };
+        /** @description One backup run, by state. No field holds the database URL. */
         BackupRunView: {
-            /** Format: int64 */
-            bytes?: number | null;
-            /** Format: date-time */
-            created_at?: string | null;
-            /** @description The failed tool and its exit status. */
-            failure?: string | null;
-            /** @description The dump file on the server, once written. */
-            file_path?: string | null;
+            file_path: string;
             /** Format: uuid */
             id: string;
-            sha256?: string | null;
             /** Format: date-time */
             started_at: string;
-            /** @description `running`, `created`, `verifying`, `verified` or `failed`. */
-            state: string;
+            /** @enum {string} */
+            state: "running";
+        } | {
             /** Format: date-time */
-            verified_at?: string | null;
+            created_at: string;
+            dump: components["schemas"]["DumpFileView"];
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            started_at: string;
+            /** @enum {string} */
+            state: "created";
+        } | {
+            /** Format: date-time */
+            created_at: string;
+            dump: components["schemas"]["DumpFileView"];
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            started_at: string;
+            /** @enum {string} */
+            state: "verifying";
+        } | {
+            /** Format: date-time */
+            created_at: string;
+            dump: components["schemas"]["DumpFileView"];
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            started_at: string;
+            /** @enum {string} */
+            state: "verified";
+            /** Format: date-time */
+            verified_at: string;
+        } | {
+            /** Format: date-time */
+            created_at: string;
+            dump: components["schemas"]["DumpFileView"];
+            /** @description The tool's exit and the tail of its stderr. Can quote stored rows. */
+            failure: string;
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            started_at: string;
+            /** @enum {string} */
+            state: "verify_failed";
+        } | {
+            /** @description The tool's exit and the tail of its stderr. Can quote stored rows. */
+            failure: string;
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            started_at: string;
+            /** @enum {string} */
+            state: "dump_failed";
+        } | {
+            /** Format: date-time */
+            created_at: string;
+            dump: components["schemas"]["DumpFileView"];
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            pruned_at: string;
+            /** Format: date-time */
+            started_at: string;
+            /** @enum {string} */
+            state: "pruned";
         };
         BundledCallView: {
             /** Format: uuid */
@@ -1142,6 +1216,14 @@ export interface components {
              * @description UTC. Send it back with the claim.
              */
             stage_closes_at: string;
+        };
+        /** @description A finished dump file on the server. */
+        DumpFileView: {
+            /** Format: int64 */
+            bytes: number;
+            file_path: string;
+            /** @description Lowercase hex. */
+            sha256: string;
         };
         /**
          * @description Failure kinds. Clients decide wording and retry behaviour from these.
@@ -1684,6 +1766,62 @@ export interface operations {
             };
         };
     };
+    list_backups: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The newest runs */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupRunList"];
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token has no admin scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The run could not be recorded or read */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The database cannot be reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     create_backup: {
         parameters: {
             query?: never;
@@ -1693,8 +1831,8 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The recorded run */
-            200: {
+            /** @description The run, recorded and started */
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1720,7 +1858,25 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description The database cannot be reached */
+            /** @description Another backup operation is running */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The run could not be recorded */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The database, the backup folder or a Postgres tool is not available */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -1731,7 +1887,7 @@ export interface operations {
             };
         };
     };
-    verify_backup: {
+    get_backup: {
         parameters: {
             query?: never;
             header?: never;
@@ -1743,7 +1899,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The run after the verification */
+            /** @description The run */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1779,7 +1935,84 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description No file to verify, or a verification is running */
+            /** @description The id is not a UUID */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The run could not be recorded or read */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The database cannot be reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    verify_backup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The backup run's id, as `POST /backups` returned it. */
+                backup_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The run, moved to verifying */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupRunView"];
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token has no admin scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No backup has this id */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No file to verify, or another backup operation is running */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -1797,7 +2030,16 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description The database cannot be reached */
+            /** @description The run could not be recorded */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The database, the backup folder or a Postgres tool is not available */
             503: {
                 headers: {
                     [name: string]: unknown;

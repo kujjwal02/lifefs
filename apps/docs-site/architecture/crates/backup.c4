@@ -2,8 +2,8 @@ model {
   extend lifefs {
     backup = module 'backup' {
       #crate
-      technology 'Rust, pg_dump, pg_restore'
-      description 'Postgres backups. create runs pg_dump -Fc into lifefs-<id>.dump in the backup folder and records the byte count and SHA-256. verify checks the SHA-256, restores the file into a scratch database, checks that it holds tables, and drops the scratch database whether the check passed or not. The crate makes the scratch database name itself and checks it again before dropdb runs. Each run is one backup_runs row whose state steps through a pure step function: Running, Created, Verifying, Verified or Failed.'
+      technology 'Rust, pg_dump, pg_restore, createdb, dropdb'
+      description 'Postgres backups. One operation runs at a time under a Postgres advisory lock that the server and the CLI share. Each operation first sweeps: it adopts or fails runs a dead operation left in Running or Verifying, removes the partial files of its own runs, drops the leaked scratch databases named with its own database oid, and prunes runs older than the newest 5 verified ones. The dump or the restore then runs on a task the service owns. create runs pg_dump -Fc into lifefs-<id>.dump.partial (0600, in a 0700 folder) and renames it after exit 0, the SHA-256 and an fsync. verify checks the SHA-256, restores into a scratch database made from template0, checks that the live database applied its latest migration and, at the same migration, has the same public tables, and drops the scratch database. Tools get the URL without its password as --dbname and read the password from a PGPASSFILE. Each run is one backup_runs row parsed into one enum whose variants carry their fields: Running, Created, Verifying, Verified, VerifyFailed, DumpFailed or Pruned. Each state change also writes a backup_run_transitions row.'
       summary 'pg_dump, verify by restore'
       metadata { cargo 'lifefs-backup' }
     }

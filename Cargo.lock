@@ -3075,8 +3075,10 @@ dependencies = [
  "percent-encoding",
  "sha2 0.11.1",
  "sqlx",
+ "tempfile",
  "thiserror 2.0.21",
  "tokio",
+ "tracing",
  "url",
  "uuid",
 ]

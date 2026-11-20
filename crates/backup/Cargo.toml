@@ -10,12 +10,15 @@ license.workspace = true
 [dependencies]
 jiff = { workspace = true }
 lifefs-store = { path = "../store" }
-# A database URL holds its password percent-encoded; PGPASSWORD needs the decoded text.
+# A database URL holds its password percent-encoded; the PGPASSFILE needs the decoded text.
 percent-encoding = "2.3"
 sha2 = { workspace = true }
 sqlx = { workspace = true }
+# The private folder for the PGPASSFILE of one operation, removed on drop.
+tempfile = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
+tracing = { workspace = true }
 url = { workspace = true }
 uuid = { workspace = true }
 
