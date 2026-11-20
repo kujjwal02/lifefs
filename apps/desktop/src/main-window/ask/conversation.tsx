@@ -3,51 +3,88 @@ import { IconMessageCircle } from "@tabler/icons-react";
 import { type ReactNode, useEffect, useRef } from "react";
 import { CitationChip } from "./citation-chip";
 import { splitCitations } from "./citations";
-import type { ChatMessage, ChatTurn, Conversation } from "./turn";
+import type { AssistantMessage, ChatMessage, ChatTurn, Conversation } from "./turn";
 
 /** Within this distance of the end, new text keeps the view at the end. */
 const stickToEndPx = 48;
 
-const toolActivity: Readonly<Record<string, string>> = {
-  search_meetings: "Searching meetings…",
-  list_meetings: "Listing meetings…",
-  get_meeting: "Reading a meeting…",
-  get_transcript: "Reading a transcript…",
-  get_note: "Reading a note…",
-  edit_note: "Editing a note…",
-  stop_recording: "Stopping the recording…",
+/** What a tool does, as the line shown while it runs and the name used when it fails. */
+const toolWords: Readonly<Record<string, { readonly running: string; readonly name: string }>> = {
+  search_meetings: { running: "Searching meetings…", name: "The meeting search" },
+  list_meetings: { running: "Listing meetings…", name: "The meeting list" },
+  get_meeting: { running: "Reading a meeting…", name: "Reading a meeting" },
+  get_transcript: { running: "Reading a transcript…", name: "Reading a transcript" },
+  get_note: { running: "Reading a note…", name: "Reading a note" },
+  edit_note: { running: "Editing a note…", name: "The note edit" },
+  stop_recording: { running: "Stopping the recording…", name: "Stopping the recording" },
 };
 
-function Answer({ message }: { readonly message: ChatMessage }): ReactNode {
+function toolRunning(tool: string): string {
+  return toolWords[tool]?.running ?? "Working…";
+}
+
+function toolName(tool: string): string {
+  return toolWords[tool]?.name ?? "A tool";
+}
+
+function AnswerText({ message }: { readonly message: AssistantMessage }): ReactNode {
+  if (message.text === "") return null;
+  const listed = message.end.kind === "complete" ? message.end.citations : null;
   return (
-    <div className="flex flex-col gap-1.5">
-      {message.text === "" ? null : (
-        <p className="whitespace-pre-wrap text-body text-ink">
-          {splitCitations(message.text).map((part, position) => {
-            switch (part.kind) {
-              case "text":
-                // biome-ignore lint/suspicious/noArrayIndexKey: parts of one text never reorder
-                return <span key={position}>{part.text}</span>;
-              case "citation":
-                return (
-                  <CitationChip
-                    // biome-ignore lint/suspicious/noArrayIndexKey: parts of one text never reorder
-                    key={position}
-                    meetingId={part.meetingId}
-                    seq={part.seq}
-                    chipNumber={part.chipNumber}
-                  />
-                );
-            }
-          })}
-        </p>
-      )}
-      {message.tools.map((tool, position) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: one tool can run twice at once
-        <p key={position} className="text-caption text-muted motion-safe:animate-pulse">
-          {toolActivity[tool] ?? "Working…"}
+    <p className="whitespace-pre-wrap text-body text-ink">
+      {splitCitations(message.text, listed).map((part) => {
+        switch (part.kind) {
+          case "text":
+            return <span key={part.start}>{part.text}</span>;
+          case "citation":
+            return (
+              <CitationChip
+                key={part.start}
+                meetingId={part.meetingId}
+                seq={part.seq}
+                chipNumber={part.chipNumber}
+              />
+            );
+        }
+      })}
+    </p>
+  );
+}
+
+/** The quiet facts under an answer: failed tools, dropped sources, a stop. */
+function AnswerNotes({ message }: { readonly message: AssistantMessage }): ReactNode {
+  const dropped = message.end.kind === "complete" ? message.end.droppedCitationCount : 0;
+  return (
+    <>
+      {/* One tool can fail twice, so its name is not a key; the list only grows. */}
+      {message.failedTools.map((tool, position) => (
+        <p key={position} className="text-caption text-warning">
+          {toolName(tool)} failed, so the answer may miss what it would have found.
         </p>
       ))}
+      {dropped === 0 ? null : (
+        <p className="text-caption text-muted">
+          {dropped === 1
+            ? "1 source was removed: no stored transcript line matches it."
+            : `${String(dropped)} sources were removed: no stored transcript line matches them.`}
+        </p>
+      )}
+      {message.end.kind === "stopped" ? <p className="text-caption text-muted">Stopped.</p> : null}
+    </>
+  );
+}
+
+function Answer({ message }: { readonly message: AssistantMessage }): ReactNode {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <AnswerText message={message} />
+      {/* One tool can run twice at once, so its name is not a key. */}
+      {message.runningTools.map((tool, position) => (
+        <p key={position} className="text-caption text-muted motion-safe:animate-pulse">
+          {toolRunning(tool)}
+        </p>
+      ))}
+      <AnswerNotes message={message} />
     </div>
   );
 }
@@ -77,7 +114,9 @@ function TurnStatus({
       return null;
     case "running":
       // Text or a tool line already shows progress.
-      return answer?.text !== "" || answer.tools.length > 0 ? null : (
+      return answer?.role !== "assistant" ||
+        answer.text !== "" ||
+        answer.runningTools.length > 0 ? null : (
         <p className="text-caption text-muted motion-safe:animate-pulse">Thinking…</p>
       );
     case "cancelling":
@@ -100,7 +139,7 @@ export function ConversationView({
   const scrollerRef = useRef<HTMLDivElement>(null);
   const distanceFromEndPxRef = useRef(0);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the conversation grows
+  // The conversation is the trigger: each new part of an answer may need the view moved.
   useEffect(() => {
     const scroller = scrollerRef.current;
     // The owner scrolled up to read, so new text must not pull the view away.
@@ -124,9 +163,14 @@ export function ConversationView({
           cites.
         </Empty>
       ) : (
-        <div className="flex flex-col gap-3" aria-live="polite">
+        // Busy while an answer streams, so a screen reader reads it once, not per fragment.
+        <div
+          className="flex flex-col gap-3"
+          aria-live="polite"
+          aria-busy={conversation.turn.status === "running"}
+        >
+          {/* Messages are only appended, and a cleared chat drops them all, so a position names one message. */}
           {conversation.messages.map((message, position) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: messages are only appended
             <Message key={position} message={message} />
           ))}
           <TurnStatus turn={conversation.turn} answer={conversation.messages.at(-1)} />
