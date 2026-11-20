@@ -28,6 +28,8 @@ license = "MIT"
 [workspace.dependencies]
 anyhow = "1.0"
 async-trait = "0.1"
+# Retries with backoff for the Drive archive (`lifefs-media-archive`).
+backon = { version = "1.6", default-features = false, features = ["std", "tokio-sleep"] }
 axum = { version = "0.8", features = ["macros"] }
 base64 = "0.22"
 block2 = { version = "0.6", default-features = false, features = ["std"] }

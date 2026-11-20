@@ -1,28 +1,29 @@
-//! Errors of the Drive client and of an archive or restore run. No message carries a token.
+//! Errors of the Drive client and of an archive, verify, restore or erase run. No message holds a
+//! token, a Drive id, a path or a file name: a call folder name can hold a meeting title.
 
 use std::path::PathBuf;
 
 use lifefs_core::MediaRole;
 
-/// From mc `DriveError`. Messages name Drive ids and local paths, never file content.
+/// From mc `DriveError`.
 #[derive(Debug, thiserror::Error)]
 pub enum DriveError {
-    /// Clears by itself; the caller may try again later.
+    /// Clears by itself; the caller may try again later. The client already retried it.
     #[error("Google Drive could not be reached: {message}")]
     Network { message: String },
     #[error("the Google account needs to sign in again with Drive access")]
     SignInAgain,
-    /// The client holds a short-lived access token and no refresh token. The caller gets a new
-    /// token and runs again; files Drive already holds are not sent twice.
+    /// The client holds one short-lived access token. The caller gets a new token and runs
+    /// again; files Drive already holds are not sent twice.
     #[error("the Google Drive access token ran out")]
     AccessTokenExpired,
     #[error("the Google Drive is full")]
     QuotaExceeded,
     #[error("Google Drive has no {what}")]
-    NotFound { what: String },
+    NotFound { what: &'static str },
     /// Drive empties the trash after 30 days, so a trashed file is no copy to rely on.
-    #[error("Drive file {file_id} is in the trash")]
-    Trashed { file_id: String },
+    #[error("a Drive file of the call is in the trash")]
+    Trashed,
     #[error("Google Drive refused the request: {message}")]
     Other { message: String },
 }
@@ -35,8 +36,22 @@ impl DriveError {
             Self::SignInAgain
             | Self::QuotaExceeded
             | Self::NotFound { .. }
-            | Self::Trashed { .. }
+            | Self::Trashed
             | Self::Other { .. } => false,
+        }
+    }
+
+    /// The `error.kind` log value.
+    #[must_use]
+    pub const fn kind(&self) -> &'static str {
+        match self {
+            Self::Network { .. } => "drive.network",
+            Self::SignInAgain => "drive.sign_in_again",
+            Self::AccessTokenExpired => "drive.access_token_expired",
+            Self::QuotaExceeded => "drive.quota_exceeded",
+            Self::NotFound { .. } => "drive.not_found",
+            Self::Trashed => "drive.trashed",
+            Self::Other { .. } => "drive.other",
         }
     }
 }
@@ -45,8 +60,7 @@ impl DriveError {
 pub enum ArchiveError {
     #[error(transparent)]
     Drive(#[from] DriveError),
-    /// `path` is for the owner's screen only. A call folder name can hold a meeting title, so
-    /// the message leaves it out.
+    /// `path` is for the owner's screen only; the message leaves it out.
     #[error("could not use a local file: {source}")]
     LocalFile {
         path: PathBuf,
@@ -54,19 +68,17 @@ pub enum ArchiveError {
     },
     /// The manifest or receipt names a path that leaves the call folder.
     #[error("a manifest or receipt path does not stay inside the call folder")]
-    PathOutsideFolder { relative_path: String },
-    /// The local file changed after finalize wrote the manifest. Nothing was uploaded for it.
+    PathOutsideFolder,
+    /// The local file changed after finalize wrote the manifest. No receipt names it.
     #[error("{field} of the local {role} file does not match the manifest")]
     LocalMismatch {
         role: MediaRole,
-        relative_path: String,
         field: &'static str,
     },
     /// The copy at Drive, or a download of it, differs from the manifest or receipt. `actual` is
     /// "none" when Drive reports no value.
     #[error("{field} of a file at Drive does not match: expected {expected}, got {actual}")]
     VerificationFailed {
-        relative_path: String,
         field: &'static str,
         expected: String,
         actual: String,
@@ -78,9 +90,42 @@ pub enum ArchiveError {
     /// or mixed audio must never produce one.
     #[error("the manifest lists no call video and no mixed audio; nothing was archived")]
     NoCallMedia,
+    /// Another archive, restore or erase run holds the call folder's `archive.lock`.
+    #[error("another archive, restore or erase run works on the call folder")]
+    Busy,
+    /// An erase refuses a folder that is no call folder, so it never removes another folder.
+    #[error("the folder to erase is not a call folder")]
+    NotACallFolder,
+}
+
+/// The registry fields of an [`ArchiveError`]: `error.kind` and, when one file is at fault,
+/// `media.role`. A log line uses these, never the error's `Debug` or the path it holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ArchiveLogFields {
+    pub error_kind: &'static str,
+    pub media_role: Option<MediaRole>,
 }
 
 impl ArchiveError {
+    #[must_use]
+    pub const fn log_fields(&self) -> ArchiveLogFields {
+        let (error_kind, media_role) = match self {
+            Self::Drive(drive) => (drive.kind(), None),
+            Self::LocalFile { .. } => ("archive.local_file", None),
+            Self::PathOutsideFolder => ("archive.path_outside_folder", None),
+            Self::LocalMismatch { role, .. } => ("archive.local_mismatch", Some(*role)),
+            Self::VerificationFailed { .. } => ("archive.verification_failed", None),
+            Self::LocalFileDiffers { .. } => ("archive.local_file_differs", None),
+            Self::NoCallMedia => ("archive.no_call_media", None),
+            Self::Busy => ("archive.busy", None),
+            Self::NotACallFolder => ("archive.not_a_call_folder", None),
+        };
+        ArchiveLogFields {
+            error_kind,
+            media_role,
+        }
+    }
+
     pub(crate) fn local_file(path: &std::path::Path) -> impl FnOnce(std::io::Error) -> Self + '_ {
         move |source| Self::LocalFile {
             path: path.to_owned(),

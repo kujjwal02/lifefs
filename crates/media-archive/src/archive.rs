@@ -1,24 +1,31 @@
 //! Upload of one finalized call folder. From mc `crates/pipeline/src/archive/mod.rs`, without
 //! the FLAC step and the `drive.json` state: the caller owns the `CallMedia` state.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use lifefs_core::{MediaFile, MediaManifest, MediaRole};
 
-use crate::checksum::local_stamp;
-use crate::drive::{DriveClient, RemoteFile};
+use crate::drive::DriveClient;
+use crate::drive_files::RemoteFile;
 use crate::error::{ArchiveError, DriveError};
+use crate::lock::ArchiveLock;
 use crate::receipt::{ArchiveReceipt, ArchivedFile};
+use crate::sessions::SessionBook;
+use crate::upload::UploadFile;
+use crate::verify::verify_call;
 
-/// Uploads every file of `manifest` from `folder` into one Drive folder, and checks the size and
-/// SHA-256 that Drive reports for each against the manifest. Local files are only read. A file
-/// that Drive already holds with the right content is not sent again, so a failed run can be
-/// repeated. The receipt covers the manifest's files only, not other files in `folder`.
+/// Uploads every file of `manifest` from `folder` into one Drive folder, then lists that folder
+/// and checks the size and SHA-256 Drive reports for each file against the manifest. Local
+/// files are only read. A file that Drive already holds with the manifest's content is not sent
+/// again, and a send cut off by a killed run goes on from the bytes Drive holds, so a failed run
+/// can be repeated. The receipt covers the manifest's files only, not other files in `folder`.
 ///
 /// # Errors
 /// [`ArchiveError`] when the manifest lists no call video and no mixed audio (an empty manifest
-/// included), a local file differs from the manifest, Drive refuses a request, or a
-/// copy at Drive differs from the manifest. No receipt means the archive is not verified.
+/// included), another run holds the folder (`Busy`), a local file differs from the manifest,
+/// Drive refuses a request, or a copy at Drive differs from the manifest. No receipt means the
+/// archive is not verified.
 pub async fn archive_call(
     folder: &Path,
     manifest: &MediaManifest,
@@ -28,6 +35,7 @@ pub async fn archive_call(
     if !manifest.files.iter().any(|file| is_call_media(file.role)) {
         return Err(ArchiveError::NoCallMedia);
     }
+    let _lock = ArchiveLock::take(folder)?;
     let call_folder_name = folder
         .file_name()
         .and_then(|name| name.to_str())
@@ -35,110 +43,89 @@ pub async fn archive_call(
             message: "the call folder has no readable name".to_owned(),
         })?;
     let drive_folder_id = drive.ensure_call_folder(call_folder_name).await?;
+    let mut run = ArchiveRun {
+        folder,
+        drive_folder_id: &drive_folder_id,
+        drive,
+        sessions: SessionBook::open(folder).await,
+        held: BTreeMap::new(),
+    };
     let mut files = Vec::with_capacity(manifest.files.len());
     for file in &manifest.files {
-        files.push(archive_file(folder, file, &drive_folder_id, drive).await?);
+        files.push(run.archive_file(file).await?);
     }
-    Ok(ArchiveReceipt {
+    let receipt = ArchiveReceipt {
         drive_folder_id,
         files,
-    })
+    };
+    // The check rests on what Drive stores after the whole run, not on upload replies: a file
+    // moved or trashed during a long run fails it.
+    verify_call(&receipt, drive).await?;
+    Ok(receipt)
 }
 
-async fn archive_file(
-    folder: &Path,
-    file: &MediaFile,
-    drive_folder_id: &str,
-    drive: &DriveClient,
-) -> Result<ArchivedFile, ArchiveError> {
-    let parts = path_parts(&file.relative_path)?;
-    let local_path = local_path(folder, &parts);
-    let expected_sha256 = file.sha256.to_ascii_lowercase();
-    // A file that changed after finalize must not be recorded as the manifest's file.
-    let local = local_stamp(&local_path).await?;
-    if local.bytes != file.bytes {
-        return Err(local_mismatch(file, "size"));
+/// One archive run under the folder lock.
+struct ArchiveRun<'run> {
+    folder: &'run Path,
+    drive_folder_id: &'run str,
+    drive: &'run DriveClient,
+    sessions: SessionBook,
+    /// What each Drive folder held when the run first looked, by folder id.
+    held: BTreeMap<String, Vec<RemoteFile>>,
+}
+
+impl ArchiveRun<'_> {
+    async fn archive_file(&mut self, file: &MediaFile) -> Result<ArchivedFile, ArchiveError> {
+        let parts = path_parts(&file.relative_path)?;
+        let Some((name, parent_names)) = parts.split_last() else {
+            return Err(ArchiveError::PathOutsideFolder);
+        };
+        let mut parent = self.drive_folder_id.to_owned();
+        for parent_name in parent_names {
+            parent = self.drive.ensure_folder(parent_name, &parent).await?;
+        }
+        let sha256 = file.sha256.to_ascii_lowercase();
+        if !self.held.contains_key(&parent) {
+            let held = self.drive.children(&parent).await?;
+            self.held.insert(parent.clone(), held);
+        }
+        // Any copy of the name with the manifest's content will do: a retry after a lost reply
+        // reuses it instead of sending one more full copy.
+        let reused = self
+            .held
+            .get(&parent)
+            .and_then(|held| {
+                held.iter()
+                    .find(|held| held.name == *name && held.has_content(file.bytes, &sha256))
+            })
+            .map(|held| held.id.clone());
+        let drive_file_id = if let Some(id) = reused {
+            id
+        } else {
+            let upload = UploadFile {
+                local_path: &local_path(self.folder, &parts),
+                relative_path: &file.relative_path,
+                name,
+                parent: &parent,
+                role: file.role,
+                bytes: file.bytes,
+                sha256: &sha256,
+            };
+            self.drive.upload(&upload, &mut self.sessions).await?.id
+        };
+        Ok(ArchivedFile {
+            relative_path: file.relative_path.clone(),
+            drive_file_id,
+            bytes: file.bytes,
+            sha256,
+        })
     }
-    if local.sha256 != expected_sha256 {
-        return Err(local_mismatch(file, "SHA-256"));
-    }
-    let Some((name, parent_names)) = parts.split_last() else {
-        return Err(outside_folder(&file.relative_path));
-    };
-    let mut parent = drive_folder_id.to_owned();
-    for parent_name in parent_names {
-        parent = drive.ensure_folder(parent_name, &parent).await?;
-    }
-    let held = drive.find_file(name, &parent).await?;
-    let uploaded = match held {
-        Some(held) if has_content(&held, file.bytes, &expected_sha256) => held,
-        Some(_) | None => drive.upload(&local_path, name, &parent, file.bytes).await?,
-    };
-    // Read the metadata again: the check must rest on what Drive stores, not on an upload reply.
-    let stored = drive.file(&uploaded.id).await?;
-    verify_stored(&stored, file, &expected_sha256)?;
-    Ok(ArchivedFile {
-        relative_path: file.relative_path.clone(),
-        drive_file_id: stored.id,
-        bytes: file.bytes,
-        sha256: expected_sha256,
-    })
 }
 
 fn is_call_media(role: MediaRole) -> bool {
     match role {
         MediaRole::CallVideo | MediaRole::MixedAudio => true,
         MediaRole::LocalStem | MediaRole::RemoteStem | MediaRole::FinalizeRecord => false,
-    }
-}
-
-fn has_content(remote: &RemoteFile, bytes: u64, sha256: &str) -> bool {
-    remote.size_bytes == Some(bytes) && remote.sha256.as_deref() == Some(sha256)
-}
-
-fn verify_stored(
-    stored: &RemoteFile,
-    file: &MediaFile,
-    expected_sha256: &str,
-) -> Result<(), ArchiveError> {
-    if stored.is_trashed {
-        return Err(DriveError::Trashed {
-            file_id: stored.id.clone(),
-        }
-        .into());
-    }
-    if stored.size_bytes != Some(file.bytes) {
-        return Err(ArchiveError::VerificationFailed {
-            relative_path: file.relative_path.clone(),
-            field: "size",
-            expected: file.bytes.to_string(),
-            actual: stored
-                .size_bytes
-                .map_or_else(|| "none".to_owned(), |bytes| bytes.to_string()),
-        });
-    }
-    if stored.sha256.as_deref() != Some(expected_sha256) {
-        return Err(ArchiveError::VerificationFailed {
-            relative_path: file.relative_path.clone(),
-            field: "SHA-256",
-            expected: expected_sha256.to_owned(),
-            actual: stored.sha256.clone().unwrap_or_else(|| "none".to_owned()),
-        });
-    }
-    Ok(())
-}
-
-fn local_mismatch(file: &MediaFile, field: &'static str) -> ArchiveError {
-    ArchiveError::LocalMismatch {
-        role: file.role,
-        relative_path: file.relative_path.clone(),
-        field,
-    }
-}
-
-fn outside_folder(relative_path: &str) -> ArchiveError {
-    ArchiveError::PathOutsideFolder {
-        relative_path: relative_path.to_owned(),
     }
 }
 
@@ -152,7 +139,7 @@ pub(crate) fn path_parts(relative_path: &str) -> Result<Vec<&str>, ArchiveError>
     if is_inside {
         Ok(parts)
     } else {
-        Err(outside_folder(relative_path))
+        Err(ArchiveError::PathOutsideFolder)
     }
 }
 
