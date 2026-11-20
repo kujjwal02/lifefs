@@ -59,6 +59,8 @@ impl RunCommand for TokensIssue {
         let scopes: BTreeSet<TokenScope> = self.scopes.into_iter().collect();
         let minted = MintedToken::mint()?;
         let scope_names: Vec<&str> = scopes.iter().map(|scope| scope.as_str()).collect();
+        // Opened first, so a missing or unreachable database leaves no token file behind.
+        let store = context.store().await?;
         let output = match self.write_to {
             None => TokenOutput::Stdout,
             Some(path) => {
@@ -66,9 +68,7 @@ impl RunCommand for TokensIssue {
                 TokenOutput::File(path)
             }
         };
-        let issued = context
-            .store()
-            .await?
+        let issued = store
             .issue_token(&NewToken {
                 scopes: scopes.clone(),
                 label: self.name.clone(),
@@ -116,8 +116,15 @@ impl RunCommand for TokensIssue {
     }
 }
 
+/// Owner-only modes need Unix permissions, as `lifefs mcp` does to read the file back.
+#[cfg(not(unix))]
+fn write_owner_only(path: &Path, _token: &str) -> anyhow::Result<()> {
+    anyhow::bail!("--write-to {} needs Unix file modes", path.display())
+}
+
 /// Writes `token` to a new file only its owner can read or write, and syncs it. Its folder is
 /// made owner-only when missing.
+#[cfg(unix)]
 fn write_owner_only(path: &Path, token: &str) -> anyhow::Result<()> {
     use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
     if let Some(folder) = path

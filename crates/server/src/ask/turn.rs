@@ -24,6 +24,7 @@ use super::budget::{history, tool_result_body};
 use super::chat_port::{ChatStepKind, ChatStore, NewChatStep};
 use super::citations::Citation;
 use super::event::{AskEvent, AskFailure, ToolOutcome};
+use super::store_refusal;
 use crate::app::AppState;
 use crate::mcp::calls::call_tool;
 use crate::mcp::tool::MeetingTool;
@@ -120,7 +121,10 @@ pub async fn run_turn<R: AgentRunner>(scope: &TurnScope<R>) -> TurnEnd {
     // then this turn's tool results. Every step the model writes names them all.
     let mut named: BTreeSet<MeetingId> = match scope.chats.meetings(scope.chat).await {
         Ok(meetings) => meetings.into_iter().collect(),
-        Err(_) => return TurnEnd::Failed(AskFailure::Store),
+        Err(error) => {
+            let _refusal = store_refusal(error);
+            return TurnEnd::Failed(AskFailure::Store);
+        }
     };
     for _ in 0..MAX_MOVE_COUNT {
         match one_move(scope, &mut named).await {
@@ -163,11 +167,10 @@ async fn interruptible<R, F: Future>(
 }
 
 async fn next_reply<R: AgentRunner>(scope: &TurnScope<R>) -> Result<AgentReply, AskFailure> {
-    let steps = scope
-        .chats
-        .steps(scope.chat)
-        .await
-        .map_err(|_| AskFailure::Store)?;
+    let steps = scope.chats.steps(scope.chat).await.map_err(|error| {
+        let _refusal = store_refusal(error);
+        AskFailure::Store
+    })?;
     let envelope = json!({ "tools": read_tools(), "steps": history(&steps) });
     scope
         .runner
@@ -323,7 +326,10 @@ async fn append<R>(
         .append_step(scope.chat, step)
         .await
         .map(|_seq| ())
-        .map_err(|_| Interrupt::Failed(AskFailure::Store))
+        .map_err(|error| {
+            let _refusal = store_refusal(error);
+            Interrupt::Failed(AskFailure::Store)
+        })
 }
 
 /// Sends one event. A stop request ends the wait for a stalled reader, and a closed stream

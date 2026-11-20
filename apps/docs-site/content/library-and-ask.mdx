@@ -81,6 +81,8 @@ answer drops a mark that fails.
 - `search_meetings` does not search note text.
 - A chat belongs to the token that created it. A new token, such as the desktop's move to a
   `main_window` token, does not see the chats of the old one; admin sees every chat.
+- A tool call or answer names every meeting the chat read before it. Deleting one of them hides
+  every later tool call and answer of the chat, from the model and from `GET /chats/{id}`.
 - `GET /chats` lists the newest 200 chats, with no next page.
 - Chat steps stored before step meetings existed name no meeting, so a delete does not hide them.
   Those chats open for admin only.

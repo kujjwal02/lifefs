@@ -221,7 +221,11 @@ impl AskService {
     ///
     /// # Errors
     /// [`TurnRefusal`] when the chat is unknown, runs no turn, or the store fails.
-    pub async fn stop_turn(&self, caller: &Caller, chat: ChatId) -> Result<ChatTurn, TurnRefusal> {
+    pub async fn stop_turn(
+        self: &Arc<Self>,
+        caller: &Caller,
+        chat: ChatId,
+    ) -> Result<ChatTurn, TurnRefusal> {
         self.authorize(caller, chat).await?;
         {
             let mut running = self.running.lock().await;
@@ -239,15 +243,32 @@ impl AskService {
                 }
             }
         }
-        let chats = self.chats.as_ref();
-        let repaired = match lifecycle::apply(chats, chat, ChatTurnEvent::CancelRequested).await {
-            Ok(_) | Err(TurnRefusal::WrongState(ChatTurn::Cancelling)) => {
-                lifecycle::apply(chats, chat, ChatTurnEvent::CancelCompleted).await
+        // Its own task, so a client that leaves mid-repair cannot drop it before the
+        // reservation is freed.
+        let service = Arc::clone(self);
+        tokio::spawn(
+            async move {
+                let chats = service.chats.as_ref();
+                let repaired =
+                    match lifecycle::apply(chats, chat, ChatTurnEvent::CancelRequested).await {
+                        Ok(_) | Err(TurnRefusal::WrongState(ChatTurn::Cancelling)) => {
+                            lifecycle::apply(chats, chat, ChatTurnEvent::CancelCompleted).await
+                        }
+                        Err(refusal) => Err(refusal),
+                    };
+                service.running.lock().await.remove(&chat);
+                repaired
             }
-            Err(refusal) => Err(refusal),
-        };
-        self.running.lock().await.remove(&chat);
-        repaired
+            .in_current_span(),
+        )
+        .await
+        .unwrap_or_else(|_panicked| {
+            tracing::error!(
+                error.kind = "chat_repair_panicked",
+                "chat stop repair panicked"
+            );
+            Err(TurnRefusal::Store)
+        })
     }
 
     /// Refuses a chat the caller's token does not own as if it did not exist. An admin token

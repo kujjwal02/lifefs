@@ -132,42 +132,69 @@ async fn open_turn(chats: &dyn ChatStore, chat: ChatId) -> Result<(), TurnRefusa
 /// entry in the `running` map. Returns the event that ends the stream.
 async fn end_turn(service: &AskService, chat: ChatId, end: TurnEnd) -> AskEvent {
     let chats = service.chats.as_ref();
-    let (turn_events, last_event): (&[ChatTurnEvent], AskEvent) = match end {
-        TurnEnd::Completed {
-            citations,
-            dropped_citation_count,
-        } => (
-            &[ChatTurnEvent::TurnCompleted],
-            AskEvent::MessageEnd {
+    let (turn_events, last_event, failure): (&[ChatTurnEvent], AskEvent, Option<AskFailure>) =
+        match end {
+            TurnEnd::Completed {
                 citations,
                 dropped_citation_count,
-            },
-        ),
-        TurnEnd::Cancelled => (
-            &[
-                ChatTurnEvent::CancelRequested,
-                ChatTurnEvent::CancelCompleted,
-            ],
-            AskEvent::Error {
-                code: "cancelled".to_owned(),
-                message: "The turn was stopped.".to_owned(),
-            },
-        ),
-        TurnEnd::Failed(failure) => {
-            log_turn_failed(chat, failure);
-            record_failure(chats, chat, failure).await;
-            (&[ChatTurnEvent::TurnFailed], failure_event(failure))
-        }
-        TurnEnd::NotStarted(failure) => {
-            log_turn_failed(chat, failure);
-            (&[], failure_event(failure))
-        }
-    };
+            } => (
+                &[ChatTurnEvent::TurnCompleted],
+                AskEvent::MessageEnd {
+                    citations,
+                    dropped_citation_count,
+                },
+                None,
+            ),
+            TurnEnd::Cancelled => (
+                &[
+                    ChatTurnEvent::CancelRequested,
+                    ChatTurnEvent::CancelCompleted,
+                ],
+                AskEvent::Error {
+                    code: "cancelled".to_owned(),
+                    message: "The turn was stopped.".to_owned(),
+                },
+                None,
+            ),
+            TurnEnd::Failed(failure) => {
+                log_turn_failed(chat, failure);
+                (
+                    &[ChatTurnEvent::TurnFailed],
+                    failure_event(failure),
+                    Some(failure),
+                )
+            }
+            TurnEnd::NotStarted(failure) => {
+                log_turn_failed(chat, failure);
+                (&[], failure_event(failure), None)
+            }
+        };
+    let mut stored = EndStored::Changed;
     for event in turn_events {
-        apply_until_stored(chats, chat, *event).await;
+        stored = apply_until_stored(chats, chat, *event).await;
+        match stored {
+            EndStored::Changed => {}
+            // The next event would be refused or wait again; the repair paths end the chat.
+            EndStored::Refused | EndStored::Abandoned => break,
+        }
+    }
+    // Only a turn that reached `Failed` gets its failure step, so a turn that never left `Idle`
+    // has none.
+    if let (Some(failure), EndStored::Changed) = (failure, stored) {
+        record_failure(chats, chat, failure).await;
     }
     service.running.lock().await.remove(&chat);
     last_event
+}
+
+/// What [`apply_until_stored`] did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum EndStored {
+    Changed,
+    /// The state does not take the event.
+    Refused,
+    /// The store failed on every try.
+    Abandoned,
 }
 
 fn failure_event(failure: AskFailure) -> AskEvent {
@@ -180,17 +207,21 @@ fn failure_event(failure: AskFailure) -> AskEvent {
 /// Applies one end event. A store error is retried with a doubling wait, up to
 /// [`END_ATTEMPT_COUNT`] tries; a refusal is logged once, since the state no longer takes the
 /// event.
-async fn apply_until_stored(chats: &dyn ChatStore, chat: ChatId, event: ChatTurnEvent) {
+async fn apply_until_stored(
+    chats: &dyn ChatStore,
+    chat: ChatId,
+    event: ChatTurnEvent,
+) -> EndStored {
     let mut wait = END_RETRY_FIRST_WAIT;
     for _ in 0..END_ATTEMPT_COUNT {
         match chats.apply_turn_event(chat, event).await {
             Ok(ChatTurnChange::Changed(turn)) => {
                 log_transition(chat, turn);
-                return;
+                return EndStored::Changed;
             }
             Ok(ChatTurnChange::Refused(_) | ChatTurnChange::NoChat) => {
                 log_end_refused(chat, event);
-                return;
+                return EndStored::Refused;
             }
             Err(error) => {
                 let _refusal = store_refusal(error);
@@ -200,6 +231,7 @@ async fn apply_until_stored(chats: &dyn ChatStore, chat: ChatId, event: ChatTurn
         }
     }
     log_end_abandoned(chat, event);
+    EndStored::Abandoned
 }
 
 /// Stores a `failure` step with the failure's kind. A store error here is logged only: the
