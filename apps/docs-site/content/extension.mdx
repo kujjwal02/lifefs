@@ -87,6 +87,12 @@ so the worker can close the session. The popup shows "Not recorded" with the lin
 when this call started", and has no Stop or Resume for it. A call that started before the pause
 records to its end, and the next call after a resume records.
 
+Two cases are declined that the user may not expect. A drop that rejoins (`page_unload`) starts a
+new session, so a call that started before the pause and drops during it is declined from the
+rejoin on. A session whose `call_started` the tab dropped from a full queue (5000 events held
+across a long host outage) has no judgement on the Mac, so the host declines all of it, and the
+popup still says Meet was paused.
+
 ## Stop and resume
 
 Stop marks the session stopped and tells the tab, which drops captions and chat until Resume.

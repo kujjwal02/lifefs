@@ -92,6 +92,19 @@ impl DevicePauses {
         }
     }
 
+    /// The pause of `source` for a call start being judged now. An unread outbox is read again
+    /// first, blocking, so a passing read fault does not decline a call for its whole life. For
+    /// threads that may block, such as the huddle reader's.
+    #[must_use]
+    pub fn pause_of_now(&self, source: DeviceSource) -> SourcePause {
+        let is_unread = matches!(*self.lock(), Known::Unread);
+        // The first failed read logged; a read on each reader poll would repeat it.
+        if is_unread && let Some(known) = read_quietly(&self.outbox) {
+            *self.lock() = known;
+        }
+        self.pause_of(source)
+    }
+
     #[must_use]
     pub fn is_paused(&self, source: DeviceSource) -> bool {
         self.pause_of(source).is_paused()
@@ -174,19 +187,20 @@ impl DevicePauses {
 }
 
 fn read_known(outbox: &Outbox) -> Known {
-    let read = outbox.source_pause(SourceKind::Meet).and_then(|meet| {
-        Ok(Known::Read {
-            meet,
-            slack_huddle: outbox.source_pause(SourceKind::SlackHuddle)?,
-        })
-    });
-    read.unwrap_or_else(|_| {
+    read_quietly(outbox).unwrap_or_else(|| {
         crate::log::error(
             "outbox.pause_read_failed",
             "could not read the paused sources from the outbox; new calls are not recorded",
         );
         Known::Unread
     })
+}
+
+/// The stored pauses, or `None` when the outbox cannot be read. The caller logs.
+fn read_quietly(outbox: &Outbox) -> Option<Known> {
+    let meet = outbox.source_pause(SourceKind::Meet).ok()?;
+    let slack_huddle = outbox.source_pause(SourceKind::SlackHuddle).ok()?;
+    Some(Known::Read { meet, slack_huddle })
 }
 
 fn log_step(source: SourceKind, event: SourcePauseEvent) {

@@ -68,7 +68,10 @@ impl HuddleCursor {
     #[must_use]
     pub fn step(self, event: CursorEvent) -> Self {
         match (self, event) {
-            (_, CursorEvent::Declined(reader)) => Self::Declined { reader },
+            (
+                Self::Open { .. } | Self::Stopped { .. } | Self::Declined { .. } | Self::Closed,
+                CursorEvent::Declined(reader),
+            ) => Self::Declined { reader },
             // A declined huddle sends no lines, so a move names another huddle.
             (Self::Declined { reader }, CursorEvent::Moved(moved)) => {
                 if moved.huddle_id == reader.huddle_id {
@@ -113,22 +116,30 @@ impl HuddleCursor {
         }
     }
 
-    /// The huddle to continue after a restart, with its admission. A recorded huddle is judged
-    /// again by the start its id holds, as at first sight: the answer is the same for a huddle
-    /// this build admitted, and a cursor an earlier build stored for a huddle that started while
-    /// `pause` held stays unrecorded.
+    /// The huddle to continue after a restart, with its admission. A cursor from the outbox
+    /// keeps the judgement this build made at first sight. A cursor an earlier build stored on
+    /// the server never judged its huddle, so a recorded one is judged here by the start its id
+    /// holds, and one that started while `pause` held stays unrecorded.
     #[must_use]
-    pub fn resume(self, pause: &SourcePause) -> Option<Resume> {
-        match self {
-            Self::Open { reader } | Self::Stopped { reader, .. } => {
+    pub fn resume(self, origin: CursorOrigin, pause: &SourcePause) -> Option<Resume> {
+        match (self, origin) {
+            (Self::Open { reader } | Self::Stopped { reader, .. }, CursorOrigin::Outbox) => {
+                Some(Resume {
+                    reader,
+                    admission: CallAdmission::Record,
+                })
+            }
+            (Self::Open { reader } | Self::Stopped { reader, .. }, CursorOrigin::Server) => {
                 let admission = reader.huddle_id.admission(pause);
                 Some(Resume { reader, admission })
             }
-            Self::Declined { reader } => Some(Resume {
-                reader,
-                admission: CallAdmission::Decline,
-            }),
-            Self::Closed => None,
+            (Self::Declined { reader }, CursorOrigin::Outbox | CursorOrigin::Server) => {
+                Some(Resume {
+                    reader,
+                    admission: CallAdmission::Decline,
+                })
+            }
+            (Self::Closed, CursorOrigin::Outbox | CursorOrigin::Server) => None,
         }
     }
 
@@ -164,28 +175,48 @@ fn reader_state_path() -> String {
     format!("/sources/{}/reader-state", SourceKind::SlackHuddle.as_str())
 }
 
-/// The cursor the outbox holds. The server's copy when the outbox never stored one, the first
-/// start after an upgrade. `Closed` when the outbox cannot be read: the pause reads as paused then
-/// too, so a huddle seen as new is declined.
-pub async fn load(outbox: &Arc<Outbox>, server: &ServerClient) -> HuddleCursor {
-    let stored = tokio::task::spawn_blocking({
-        let outbox = Arc::clone(outbox);
-        move || outbox.reader_state(SourceKind::SlackHuddle)
-    })
-    .await;
-    let cursor = match stored {
-        Ok(Ok(Some(stored))) => parse(stored),
-        Ok(Ok(None)) => return load_from_server_with_retries(server).await,
-        Ok(Err(_)) | Err(_) => {
-            crate::log::error(
-                "huddle.cursor_unreadable",
-                "could not read the huddle cursor from the outbox; starting fresh",
-            );
-            HuddleCursor::Closed
+/// Where the loaded cursor came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CursorOrigin {
+    /// This build stored it, with its judgement.
+    Outbox,
+    /// The outbox never stored one, the first start after an upgrade: the earlier build's copy,
+    /// or `Closed`.
+    Server,
+}
+
+/// The cursor the outbox holds, or the server's when the outbox never stored one. A failed
+/// outbox read is tried again until it works, so the reader never starts without a stored
+/// judgement: a broken outbox takes no huddle line either.
+pub async fn load(outbox: &Arc<Outbox>, server: &ServerClient) -> (HuddleCursor, CursorOrigin) {
+    let mut retry = FIRST_RETRY;
+    loop {
+        let stored = on_outbox(outbox, |outbox| {
+            outbox.reader_state(SourceKind::SlackHuddle)
+        })
+        .await;
+        match stored {
+            Some(Some(stored)) => {
+                let cursor = parse(stored);
+                log_cursor_read(&cursor, "read the huddle cursor from the outbox");
+                return (cursor, CursorOrigin::Outbox);
+            }
+            Some(None) => {
+                return (
+                    load_from_server_with_retries(server).await,
+                    CursorOrigin::Server,
+                );
+            }
+            None => {
+                crate::log::error(
+                    "huddle.cursor_unreadable",
+                    "could not read the huddle cursor from the outbox; the reader waits",
+                );
+                tokio::time::sleep(retry).await;
+                retry = retry.saturating_mul(2).min(MAX_RETRY);
+            }
         }
-    };
-    log_cursor_read(&cursor, "read the huddle cursor from the outbox");
-    cursor
+    }
 }
 
 fn parse(stored: serde_json::Value) -> HuddleCursor {
@@ -249,9 +280,10 @@ async fn load_from_server_with_retries(server: &ServerClient) -> HuddleCursor {
 }
 
 /// Writes each new cursor to the outbox at once, until the app quits. A failed write keeps the
-/// newest value and tries again.
+/// newest value and tries again, backing off.
 pub async fn keep_on_mac(outbox: Arc<Outbox>, mut cursors: watch::Receiver<HuddleCursor>) {
     while cursors.changed().await.is_ok() {
+        let mut retry = LOCAL_RETRY;
         loop {
             let cursor = cursors.borrow_and_update().clone();
             let Ok(stored) = serde_json::to_value(&cursor) else {
@@ -266,11 +298,15 @@ pub async fn keep_on_mac(outbox: Arc<Outbox>, mut cursors: watch::Receiver<Huddl
             if is_kept {
                 break;
             }
-            crate::log::error(
-                "huddle.cursor_write_failed",
-                "could not store the huddle cursor in the outbox",
-            );
-            tokio::time::sleep(LOCAL_RETRY).await;
+            // Logged once per change: the retries repeat the same fault.
+            if retry == LOCAL_RETRY {
+                crate::log::error(
+                    "huddle.cursor_write_failed",
+                    "could not store the huddle cursor in the outbox",
+                );
+            }
+            tokio::time::sleep(retry).await;
+            retry = retry.saturating_mul(2).min(MAX_RETRY);
         }
     }
 }

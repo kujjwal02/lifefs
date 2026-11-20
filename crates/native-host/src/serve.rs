@@ -89,7 +89,7 @@ impl Port {
 /// hello, the host also sends a `stop_session` for each stop request of a session it holds (kept
 /// until the worker confirms its id), checked on a 1 s timer. A session whose `call_started` came
 /// while Meet was paused is declined, and each of its events is answered `rejected` with reason
-/// `declined` and not stored. A `hello` on another protocol version is answered `protocol_mismatch`
+/// `declined` and not stored; so is each event of a session whose `call_started` never came. A `hello` on another protocol version is answered `protocol_mismatch`
 /// and the host ends. An event the Meet parser cannot read is stored as it came, so a newer
 /// extension loses no line.
 ///
@@ -297,7 +297,8 @@ fn take_event(
             return Ok(HostMessage::Ack { session_id, seq });
         }
         Admission::Refused(Refusal::Stopped) => RejectionReason::Stopped,
-        Admission::Refused(Refusal::Declined) => RejectionReason::Declined,
+        // The tab treats both as a call lifefs does not record, and sends nothing more of it.
+        Admission::Refused(Refusal::Declined | Refusal::Unjudged) => RejectionReason::Declined,
     };
     Ok(HostMessage::Rejected {
         session_id,

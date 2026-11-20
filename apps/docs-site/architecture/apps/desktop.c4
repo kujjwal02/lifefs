@@ -117,7 +117,8 @@ model {
   lifefs.desktop.outbox-drain -> lifefs.server 'GET /health after an unexplained failure' { #runtime }
   lifefs.desktop -> lifefs.huddle-captions 'runs the reader, LineOutbox over the outbox'
   lifefs.desktop.huddle-reader -> lifefs.huddle-captions 'starts with the stored cursor' { #runtime }
-  lifefs.desktop.huddle-reader -> lifefs.server 'reader state of slack-huddle' { #runtime }
+  lifefs.desktop.huddle-reader -> lifefs.server 'copy of the slack-huddle reader state' { #runtime }
+  lifefs.desktop.huddle-reader -> lifefs.outbox.reader-states 'stores and loads its cursor' { #runtime }
   lifefs.desktop.shell -> lifefs.server 'polls live calls and notes for alerts and the update guard' { #runtime }
   lifefs.desktop.tray -> lifefs.desktop.main-window 'open_main' { #runtime }
   lifefs.desktop.main-window -> lifefs.desktop.media-protocol 'plays call media' { #runtime }

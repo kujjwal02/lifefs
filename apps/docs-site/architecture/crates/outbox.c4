@@ -19,8 +19,13 @@ model {
       }
       source-pauses = module 'Source pauses' {
         technology 'rusqlite'
-        description 'The pause of meet and slack-huddle on this Mac as core SourcePause, stepped by its pure step and committed before return (decision 72). Holds the Meet sessions the host declined at their call_started, for 7 days, so every later event of a declined session is refused.'
-        summary 'Pauses and declined sessions'
+        description 'The pause of meet and slack-huddle on this Mac as core SourcePause, stepped by its pure step and committed before return (decision 72). Each pause is a span row; closed spans are kept 7 days, so a late call start is judged by the span it fell in. Holds the judgement, record or decline, the host made for each Meet session at its call_started, for 7 days, so every later event of the session is judged the same.'
+        summary 'Pause spans and session judgements'
+      }
+      reader-states = module 'Reader states' {
+        technology 'rusqlite'
+        description 'The cursor a device source resumes from after an app restart, one JSON object per source, stored as given. The huddle reader keeps its cursor here, so a declined huddle stays declined while the server is down.'
+        summary 'Reader cursors on the Mac'
       }
     }
   }

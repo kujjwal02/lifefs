@@ -1,5 +1,5 @@
 //! Migrations, tracked in `PRAGMA user_version`. One step per entry. `rusqlite_migration` is not a
-//! workspace dependency and four tables do not justify adding it.
+//! workspace dependency and five small tables do not justify adding it.
 
 use rusqlite::Connection;
 
@@ -69,10 +69,11 @@ CREATE INDEX outbox_by_state_age ON outbox (state, enqueued_at);
 ",
     // A pause stops new calls only (decision 72), so pause spans per device source replace the
     // switch log. A resume closes its span and keeps it, so a call start that arrives late is
-    // still judged by the span it fell in. A declined Meet session stays declined for its life. A
-    // Meet call an earlier build stored while paused, and still open at the upgrade, is declined
-    // here, since that build stored its start with no judgement. The huddle reader's cursor moves
-    // here from the server, so a declined huddle stays declined while the server is down.
+    // still judged by the span it fell in. A Meet session keeps its judgement for its life. Each
+    // Meet session in the outbox is judged here, since an earlier build stored it unjudged: a
+    // session whose start fell in a pause is declined and its rows go, and any other records,
+    // also one whose start row is gone. The huddle reader's cursor moves here from the server, so
+    // a declined huddle stays declined while the server is down.
     "
 CREATE TABLE source_pause_spans (
     source        TEXT NOT NULL,
@@ -97,23 +98,28 @@ WHERE pause.switched_to = 'paused'
   AND (pause.switched_before IS NULL OR pause.switched_before <> 'paused')
 ON CONFLICT DO NOTHING;
 DROP TABLE source_switches;
-CREATE TABLE declined_sessions (
-    session_id     TEXT PRIMARY KEY,
-    started_at_ms  INTEGER NOT NULL,
-    declined_at_ms INTEGER NOT NULL
+CREATE TABLE session_judgements (
+    session_id   TEXT PRIMARY KEY,
+    admission    TEXT NOT NULL CHECK (admission IN ('record', 'decline')),
+    judged_at_ms INTEGER NOT NULL
 );
-INSERT INTO declined_sessions (session_id, started_at_ms, declined_at_ms)
-SELECT starts.stream_key, MIN(starts.started_at_ms), CAST(unixepoch('now', 'subsec') * 1000 AS INTEGER)
+INSERT INTO session_judgements (session_id, admission, judged_at_ms)
+SELECT sessions.stream_key,
+    CASE WHEN EXISTS (
+        SELECT 1 FROM source_pause_spans AS pause
+        WHERE pause.source = 'meet' AND sessions.started_at_ms >= pause.paused_at_ms
+          AND (pause.resumed_at_ms IS NULL OR sessions.started_at_ms < pause.resumed_at_ms)
+    ) THEN 'decline' ELSE 'record' END,
+    CAST(unixepoch('now', 'subsec') * 1000 AS INTEGER)
 FROM (
-    SELECT stream_key, CAST(unixepoch(CASE WHEN json_valid(body)
+    SELECT stream_key, MIN(CAST(unixepoch(CASE WHEN json_valid(body)
             AND json_extract(body, '$.event.kind') = 'call_started'
-        THEN json_extract(body, '$.event.at') END, 'subsec') * 1000 AS INTEGER) AS started_at_ms
-    FROM outbox WHERE source = 'meet'
-) AS starts
-JOIN source_pause_spans AS pause ON pause.source = 'meet'
-WHERE starts.started_at_ms >= pause.paused_at_ms
-  AND (pause.resumed_at_ms IS NULL OR starts.started_at_ms < pause.resumed_at_ms)
-GROUP BY starts.stream_key;
+        THEN json_extract(body, '$.event.at') END, 'subsec') * 1000 AS INTEGER)) AS started_at_ms
+    FROM outbox WHERE source = 'meet' GROUP BY stream_key
+) AS sessions;
+DELETE FROM outbox WHERE source = 'meet' AND stream_key IN (
+    SELECT session_id FROM session_judgements WHERE admission = 'decline'
+);
 CREATE TABLE reader_states (
     source       TEXT PRIMARY KEY,
     reader_state TEXT NOT NULL CHECK (json_valid(reader_state))

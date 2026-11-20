@@ -26,6 +26,8 @@ pub enum OutboxError {
         source_kind: &'static str,
         field: &'static str,
     },
+    #[error("a Meet session judgement has an invalid admission column")]
+    CorruptJudgement,
     #[error("the reader state of source {source_kind} is not JSON")]
     CorruptReaderState { source_kind: &'static str },
     #[error(transparent)]

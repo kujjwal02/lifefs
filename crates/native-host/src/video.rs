@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use jiff::Timestamp;
+use lifefs_core::CallAdmission;
 use lifefs_outbox::{Outbox, OutboxError};
 use serde::Deserialize;
 use ts_rs::TS;
@@ -26,7 +27,8 @@ use call_folder::{FolderWanted, open_writer};
 /// The folder under the data folder that holds one folder per call, as the desktop names it.
 const CALLS_FOLDER: &str = "calls";
 
-/// Fragments one session holds while its call folder does not exist yet, oldest dropped first.
+/// Fragments one session holds while its call is not judged or its call folder does not exist
+/// yet, oldest dropped first.
 /// The extension holds as many while the host is away, about a second of video each.
 const MAX_HELD_FRAGMENTS: usize = 30;
 
@@ -102,6 +104,8 @@ enum TabVideoError {
     MeetingCode,
     #[error("no call folder exists for the meeting yet")]
     NoCallFolder,
+    #[error("the session's call start has not reached the host yet")]
+    Unjudged,
     #[error("cannot list the calls folder: {0}")]
     ListCalls(#[source] std::io::Error),
     #[error("a base64 field does not decode: {0}")]
@@ -160,7 +164,8 @@ impl TabVideos {
     /// Writes one fragment unless the session was declined at its start (decision 72) or got a
     /// stop. The extension stops its capture in both cases; the host refuses here so a late or
     /// wrong fragment of such a session never reaches disk. A refusal also ends the session's open
-    /// segment.
+    /// segment. A fragment of a session not judged yet waits: the tab sends video apart from the
+    /// events, so it can come before the `call_started` that judges the session.
     ///
     /// # Errors
     ///
@@ -170,14 +175,43 @@ impl TabVideos {
         outbox: &Outbox,
         frame: &VideoFragmentFrame,
     ) -> Result<(), OutboxError> {
-        let is_recorded = !outbox.is_session_declined(&frame.session_id)?
-            && outbox.stop_requested_at(&frame.session_id)?.is_none();
-        if is_recorded {
-            self.take_fragment(frame);
-        } else if let Some(session) = self.sessions.remove(&frame.session_id) {
-            close(session);
+        let is_stopped = outbox.stop_requested_at(&frame.session_id)?.is_some();
+        match (outbox.session_judgement(&frame.session_id)?, is_stopped) {
+            (Some(CallAdmission::Record), false) => self.take_fragment(frame),
+            (None, false) => self.hold_unjudged(frame),
+            (Some(CallAdmission::Decline), _) | (Some(CallAdmission::Record) | None, true) => {
+                if let Some(session) = self.sessions.remove(&frame.session_id) {
+                    close(session);
+                }
+            }
         }
         Ok(())
+    }
+
+    /// Holds a fragment of a session whose call start the host has not judged, with the
+    /// fragments that wait for a call folder. The first fragment after a `Record` judgement
+    /// writes them; a `Decline` drops them.
+    fn hold_unjudged(&mut self, frame: &VideoFragmentFrame) {
+        let fragment = match decode(frame) {
+            Ok(fragment) => fragment,
+            Err(error) => return log_lost_fragment(&error),
+        };
+        let session =
+            self.sessions
+                .remove(&frame.session_id)
+                .unwrap_or(SessionVideo::AwaitingFolder {
+                    held: VecDeque::new(),
+                    drops: HeldDrops::None,
+                });
+        let next = match session {
+            SessionVideo::AwaitingFolder { held, drops } => {
+                let (held, drops) = hold(held, drops, fragment, &TabVideoError::Unjudged);
+                SessionVideo::AwaitingFolder { held, drops }
+            }
+            // A session writes only after its judgement, which is never taken back.
+            writing @ SessionVideo::Writing { .. } => writing,
+        };
+        self.sessions.insert(frame.session_id.clone(), next);
     }
 
     /// Writes one fragment into its call folder, or holds it until the folder exists. A fault is
@@ -244,12 +278,7 @@ fn step_fragment(
                 SessionVideo::Writing { writer, audio }
             }
             Err(TabVideoError::NoCallFolder) => {
-                let mut drops = drops;
-                if held.len() == MAX_HELD_FRAGMENTS {
-                    held.pop_front();
-                    drops = note_drop(drops, &TabVideoError::NoCallFolder);
-                }
-                held.push_back(fragment);
+                let (held, drops) = hold(held, drops, fragment, &TabVideoError::NoCallFolder);
                 SessionVideo::AwaitingFolder { held, drops }
             }
             Err(error) => SessionVideo::AwaitingFolder {
@@ -258,6 +287,22 @@ fn step_fragment(
             },
         },
     }
+}
+
+/// Adds a fragment to a waiting session's queue, dropping the oldest when it is full.
+fn hold(
+    mut held: VecDeque<TabFragment>,
+    drops: HeldDrops,
+    fragment: TabFragment,
+    waiting_for: &TabVideoError,
+) -> (VecDeque<TabFragment>, HeldDrops) {
+    let mut drops = drops;
+    if held.len() == MAX_HELD_FRAGMENTS {
+        held.pop_front();
+        drops = note_drop(drops, waiting_for);
+    }
+    held.push_back(fragment);
+    (held, drops)
 }
 
 /// Logs the first lost fragment of a waiting session only: a folder that never comes, or a code

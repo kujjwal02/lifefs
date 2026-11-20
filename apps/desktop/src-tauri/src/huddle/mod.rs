@@ -22,7 +22,7 @@ use tokio::sync::{Notify, mpsc, watch};
 use crate::DesktopState;
 use crate::capture::CaptureWish;
 use crate::device_pauses::{DevicePauses, DeviceSource};
-use cursor::{CursorEvent, HuddleCursor};
+use cursor::{CursorEvent, CursorOrigin, HuddleCursor};
 use reader_view::{ReaderEvent, ReaderView};
 
 /// The example's wait before it says no huddle is open, kept for the same live check.
@@ -140,7 +140,7 @@ impl HuddleControl {
         WatchSettings {
             read_captions: true,
             auto_start_captions: true,
-            pause: self.pauses.pause_of(DeviceSource::SlackHuddle),
+            pause: self.pauses.pause_of_now(DeviceSource::SlackHuddle),
             stopped: self.cursor.borrow().stopped_huddle(),
         }
     }
@@ -188,11 +188,16 @@ pub fn start(
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let server = || app.state::<DesktopState>().server();
-        let loaded = cursor::load(&outbox, &server()).await;
-        // Subscribed before the loaded cursor is set, so the outbox keeps a cursor read from the
-        // server; the server task subscribes after, so it does not store its own copy again.
-        let newest_on_mac = control.cursor.subscribe();
+        let (loaded, origin) = cursor::load(&outbox, &server()).await;
+        // A cursor read from the server goes into the outbox at once, so the outbox task
+        // subscribes before it is set; one read from the outbox is not written back. The server
+        // task subscribes after, so it does not store the loaded cursor again.
+        let early_on_mac = match origin {
+            CursorOrigin::Server => Some(control.cursor.subscribe()),
+            CursorOrigin::Outbox => None,
+        };
         control.cursor.send_replace(loaded.clone());
+        let newest_on_mac = early_on_mac.unwrap_or_else(|| control.cursor.subscribe());
         let newest = control.cursor.subscribe();
         let data_dir = app.state::<DesktopState>().dirs().data_dir().to_path_buf();
         let paths = WatchPaths {
@@ -202,7 +207,7 @@ pub fn start(
         if !spawn_reader(
             &control,
             paths,
-            loaded.resume(&control.pauses.pause_of(DeviceSource::SlackHuddle)),
+            loaded.resume(origin, &control.pauses.pause_of(DeviceSource::SlackHuddle)),
             Arc::clone(&outbox),
         ) {
             return;

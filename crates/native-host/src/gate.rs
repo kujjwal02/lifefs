@@ -1,7 +1,8 @@
 //! What the host does with one decoded event: store it or refuse it. A session is judged once, at
-//! its `call_started`, against the Meet pause (decision 72): a call that started while Meet was
-//! paused is declined, and the decline is stored, so every later event of it is refused whatever
-//! the pause says by then. A pause never reaches inside a call that records.
+//! its `call_started`, against the Meet pause (decision 72), and the judgement is stored: every
+//! later event of a declined call is refused whatever the pause says by then, and a pause never
+//! reaches inside a call that records. A session whose `call_started` never reached this Mac (the
+//! tab dropped it from a full queue) has no judgement, and its events are refused as declined.
 //!
 //! The user's Stop is separate: content captured after the desktop's Stop is refused by its
 //! capture time, since a line can wait in a tab or worker queue across a host outage.
@@ -22,6 +23,8 @@ pub enum Refusal {
     Stopped,
     /// The session's call started while Meet was paused.
     Declined,
+    /// The session's `call_started` never reached this Mac, so its start time is unknown.
+    Unjudged,
 }
 
 /// The gate for one event of `session_id`.
@@ -30,18 +33,27 @@ pub fn admit(
     session_id: &str,
     decoded: DecodedEvent,
 ) -> Result<Admission, OutboxError> {
-    if outbox.is_session_declined(session_id)? {
-        return Ok(Admission::Refused(Refusal::Declined));
-    }
-    if let Some(started_at) = decoded.call_start_at() {
-        match outbox.source_pause(SourceKind::Meet)?.admits(started_at) {
-            CallAdmission::Record => {}
-            CallAdmission::Decline => {
-                outbox.decline_session(session_id, started_at)?;
+    let admission = match (
+        outbox.session_judgement(session_id)?,
+        decoded.call_start_at(),
+    ) {
+        (Some(admission), _) => admission,
+        (None, Some(started_at)) => {
+            let judged = outbox.source_pause(SourceKind::Meet)?.admits(started_at);
+            let admission = outbox.judge_session(session_id, judged)?;
+            if admission == CallAdmission::Decline {
                 log_declined();
-                return Ok(Admission::Refused(Refusal::Declined));
             }
+            admission
         }
+        (None, None) => {
+            log_unjudged();
+            return Ok(Admission::Refused(Refusal::Unjudged));
+        }
+    };
+    match admission {
+        CallAdmission::Record => {}
+        CallAdmission::Decline => return Ok(Admission::Refused(Refusal::Declined)),
     }
     if decoded.content() != EventContent::NoContent
         && is_stopped_when_captured(outbox, session_id, &decoded)?
@@ -73,6 +85,13 @@ fn is_stopped_when_captured(
 
 fn log_declined() {
     tracing::info!("declined a Meet call that started while Meet was paused");
+}
+
+fn log_unjudged() {
+    tracing::warn!(
+        error.kind = "native_host.session_unjudged",
+        "refused a Meet event of a session whose call start never reached the host"
+    );
 }
 
 fn log_unreadable() {

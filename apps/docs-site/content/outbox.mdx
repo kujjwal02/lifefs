@@ -53,10 +53,12 @@ Every other pair is an `InvalidTransition` error and changes nothing.
   until its resume. A resume keeps the closed span, so a start that reaches the host late is
   judged by the span it fell in. A step drops closed spans that ended over 7 days ago, the same
   age past which a call start is never judged.
-- Declined sessions: the host writes `decline_session(session_id, started_at)` for a Meet call
-  that started while Meet was paused, and asks `is_session_declined` for every later event of the
-  session. A decline is kept 7 days. The upgrade to this table declines each Meet session whose
-  stored `call_started` falls in a pause span, since the build before stored it unjudged.
+- Session judgements: the host writes `judge_session(session_id, admission)` when a Meet
+  session's `call_started` arrives, and asks `session_judgement` for every later event of the
+  session. The first judgement holds, and each is kept 7 days. The upgrade to this table judges
+  each Meet session in the outbox, since the build before stored it unjudged: a session whose
+  stored `call_started` falls in a pause span is declined and its rows are deleted, and any other
+  records.
 - Reader states: `reader_state(source)` and `put_reader_state(source, value)` keep the cursor a
   device source resumes from after a restart. The huddle reader is the one user. The outbox
   stores the JSON object as given.

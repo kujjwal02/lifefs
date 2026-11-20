@@ -1,21 +1,22 @@
-//! The pause of each device source on this Mac (decision 72), and the Meet sessions it declined.
-//! The desktop writes a pause or a resume; the native host, another process, reads it once per
-//! Meet session at `call_started`. A declined session is stored, so a replay or a later event of it
-//! is refused whatever the pause says by then.
+//! The pause of each device source on this Mac (decision 72), and the judgement of each Meet
+//! session. The desktop writes a pause or a resume; the native host, another process, reads it
+//! once per Meet session at `call_started` and stores the judgement, so a later event of the
+//! session is judged the same whatever the pause says by then. A session with no judgement never
+//! showed its start to this Mac, and records nothing.
 //!
 //! A pause is stored as spans, one row each, with the open span's `resumed_at_ms` empty. Every
 //! closed span a call start could still fall in is kept, so a start that waited in a tab across a
 //! host outage and two pauses is judged by its own span.
 
 use jiff::{SignedDuration, Timestamp};
-use lifefs_core::{PauseSpan, SourceKind, SourcePause, SourcePauseEvent};
+use lifefs_core::{CallAdmission, PauseSpan, SourceKind, SourcePause, SourcePauseEvent};
 use rusqlite::{OptionalExtension as _, params};
 
 use crate::{Outbox, OutboxError};
 
 // A tab keeps an unsent `call_started` in memory for as long as it stays open, which the Mac
 // cannot see. A Meet session lasts hours and a tab open for a week is not a call, so a start older
-// than this is never judged: its span and its decline are dropped.
+// than this is never judged: its span and its judgement are dropped.
 const JUDGED_STARTS_SPAN: SignedDuration = SignedDuration::from_hours(7 * 24);
 
 fn oldest_judged_ms(now: Timestamp) -> i64 {
@@ -68,57 +69,77 @@ impl Outbox {
         })
     }
 
-    /// Records that the Meet session `session_id`, which started at `started_at`, is not
-    /// recorded. Drops declines past the kept span. Commits before it returns.
+    /// Stores the one judgement of the Meet session `session_id`, made at its `call_started`.
+    /// The first judgement holds: a replayed start does not judge again. Drops judgements past
+    /// the kept span. Commits before it returns, and returns the judgement that holds.
     ///
     /// # Errors
     ///
-    /// Returns the database error.
-    pub fn decline_session(
+    /// Returns the database error, or `CorruptJudgement`.
+    pub fn judge_session(
         &self,
         session_id: &str,
-        started_at: Timestamp,
-    ) -> Result<(), OutboxError> {
+        admission: CallAdmission,
+    ) -> Result<CallAdmission, OutboxError> {
         let now = Timestamp::now();
         let oldest_kept_ms = oldest_judged_ms(now);
         self.write(|transaction| {
             transaction.execute(
-                "INSERT INTO declined_sessions (session_id, started_at_ms, declined_at_ms)
+                "INSERT INTO session_judgements (session_id, admission, judged_at_ms)
                  VALUES (?1, ?2, ?3) ON CONFLICT (session_id) DO NOTHING",
-                params![
-                    session_id,
-                    started_at.as_millisecond(),
-                    now.as_millisecond()
-                ],
+                params![session_id, admission_name(admission), now.as_millisecond()],
             )?;
             transaction.execute(
-                "DELETE FROM declined_sessions WHERE declined_at_ms < ?1",
+                "DELETE FROM session_judgements WHERE judged_at_ms < ?1",
                 params![oldest_kept_ms],
             )?;
-            Ok(())
+            read_judgement(transaction, session_id)?.ok_or(OutboxError::CorruptJudgement)
         })
     }
 
-    /// Whether the Meet session `session_id` was declined at its start.
+    /// The judgement of the Meet session `session_id`, or `None` when its `call_started` never
+    /// reached this Mac.
     ///
     /// # Errors
     ///
-    /// Returns the database error.
-    pub fn is_session_declined(&self, session_id: &str) -> Result<bool, OutboxError> {
-        self.read(|transaction| {
-            Ok(transaction
-                .query_row(
-                    "SELECT 1 FROM declined_sessions WHERE session_id = ?1",
-                    params![session_id],
-                    |_| Ok(()),
-                )
-                .optional()?
-                .is_some())
-        })
+    /// Returns the database error, or `CorruptJudgement` for a value this build cannot read.
+    pub fn session_judgement(
+        &self,
+        session_id: &str,
+    ) -> Result<Option<CallAdmission>, OutboxError> {
+        self.read(|transaction| read_judgement(transaction, session_id))
     }
 }
 
-/// The stored spans of `source` as one state. Only the newest span may be open.
+const fn admission_name(admission: CallAdmission) -> &'static str {
+    match admission {
+        CallAdmission::Record => "record",
+        CallAdmission::Decline => "decline",
+    }
+}
+
+fn read_judgement(
+    transaction: &rusqlite::Transaction<'_>,
+    session_id: &str,
+) -> Result<Option<CallAdmission>, OutboxError> {
+    let stored = transaction
+        .query_row(
+            "SELECT admission FROM session_judgements WHERE session_id = ?1",
+            params![session_id],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()?;
+    stored
+        .map(|name| match name.as_str() {
+            "record" => Ok(CallAdmission::Record),
+            "decline" => Ok(CallAdmission::Decline),
+            _ => Err(OutboxError::CorruptJudgement),
+        })
+        .transpose()
+}
+
+/// The stored spans of `source` as one state, in the order the user made them, so a clock set
+/// back between two pauses still reads. Only the newest span may be open.
 fn read_pause(
     transaction: &rusqlite::Transaction<'_>,
     source: SourceKind,
@@ -130,7 +151,7 @@ fn read_pause(
     };
     let mut statement = transaction.prepare_cached(
         "SELECT paused_at_ms, resumed_at_ms FROM source_pause_spans
-         WHERE source = ?1 ORDER BY paused_at_ms",
+         WHERE source = ?1 ORDER BY rowid",
     )?;
     let rows = statement
         .query_map(params![name], |row| {

@@ -76,9 +76,9 @@ follows one huddle.
 The reader keeps no state in statics. After each batch the outbox accepts, it reports
 `Notice::StateAdvanced(ReaderState)`: the huddle id, `channel_key` (an HMAC-SHA256 of the channel
 under a random secret that stays on the Mac, so the cursor holds no name), the last seq and the
-time it was last seen. The app stores that value on the server and passes it to `spawn` after a
-restart. The cursor only names the huddle to continue: the app stores it every 2 s at most, so it
-can lag the outbox. The cursor also holds the user's Stop: `HuddleCursor::Stopped` names the
+time it was last seen. The app stores that value in the outbox at once and passes it to `spawn`
+after a restart. The cursor only names the huddle to continue, so it can lag the outbox by the
+lines of one batch. The cursor also holds the user's Stop: `HuddleCursor::Stopped` names the
 stopped huddle and when the Stop came, so a restart keeps the Stop. `HuddleCursor::Declined` names
 a declined huddle, so a restart keeps it unrecorded. Both last until the huddle ends.
 A fixed channel secret file loads on the menu's next 10 s poll, with no restart.
@@ -106,7 +106,7 @@ leaves no gap. A withheld outcome is expected and is not logged as a failure.
 
 The reader advances its seq only after `Stored`. On a refusal (`OutboxRefused`, a real failure) it
 keeps the line, reports `Notice::OutboxRefused` once, and tries again on the next poll. The desktop
-app implements the trait over the real outbox and stores each `StateAdvanced` value on the server
+app implements the trait over the real outbox and stores each `StateAdvanced` value in the outbox
 (the desktop page, Slack huddles).
 
 ## Known limits
@@ -121,6 +121,9 @@ app implements the trait over the real outbox and stores each `StateAdvanced` va
 - A restart resumes the waiting huddle when Slack shows a huddle window in the same channel. A
   new huddle in that channel, started while the app was down, continues the old huddle's call
   and takes its pause decision.
+- A huddle the reader loses while the outbox still refuses its lines ends as lost. When Slack
+  shows it again, it is a new huddle with a new id, judged by the pause at that time, so a huddle
+  that started before a pause stops recording.
 - A cursor stored before the e6 format does not parse. A huddle open across that upgrade starts a
   new call, and the old one ends by idle after 5 min. No line is lost.
 - Slack busy on every read turns the health `Degraded` after the 10 s warning settle.
