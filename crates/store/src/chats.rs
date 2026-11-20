@@ -337,6 +337,25 @@ impl Store {
             .collect()
     }
 
+    /// The meetings the chat's readable steps copy text from. A step written from this history
+    /// names them all, since the model may repeat any of it.
+    ///
+    /// # Errors
+    /// [`Error::Database`].
+    pub async fn chat_meetings(&self, chat: ChatId) -> Result<Vec<MeetingId>> {
+        let rows = sqlx::query(
+            "SELECT DISTINCT m.meeting_id FROM chat_step_meetings m
+             WHERE m.chat_id = $1 AND NOT EXISTS (
+               SELECT 1 FROM meeting_deletions d WHERE d.meeting_id = m.meeting_id)",
+        )
+        .bind(chat.as_uuid())
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter()
+            .map(|row| Ok(MeetingId::from_uuid(row.try_get("meeting_id")?)))
+            .collect()
+    }
+
     /// Ends the turns a server stop left open: no task runs them after a restart. `Running`
     /// takes `TurnFailed` and `Cancelling` takes `CancelCompleted`, each through `chat_step`.
     ///

@@ -116,8 +116,12 @@ impl AgentMove {
 
 /// Runs the turn to its end. The question is already stored as the chat's last step.
 pub async fn run_turn<R: AgentRunner>(scope: &TurnScope<R>) -> TurnEnd {
-    // The meetings this turn's tool results copied text from; the answer names them too.
-    let mut named = BTreeSet::new();
+    // The meetings the history the model reads copies text from: the chat's earlier steps,
+    // then this turn's tool results. Every step the model writes names them all.
+    let mut named: BTreeSet<MeetingId> = match scope.chats.meetings(scope.chat).await {
+        Ok(meetings) => meetings.into_iter().collect(),
+        Err(_) => return TurnEnd::Failed(AskFailure::Store),
+    };
     for _ in 0..MAX_MOVE_COUNT {
         match one_move(scope, &mut named).await {
             Ok(Some(end)) => return end,
@@ -197,7 +201,10 @@ async fn run_tool<R>(
     let known = MeetingTool::from_name(raw_name);
     let name = known.map_or(UNKNOWN_TOOL, MeetingTool::name);
     let call_body = json!({ "tool": name, "arguments": arguments });
-    append(scope, ChatStepKind::ToolCall, &call_body, &[]).await?;
+    // The model wrote the arguments from its history, so they may quote any meeting in it.
+    let mut call_named: Vec<MeetingId> = named.iter().copied().collect();
+    call_named.extend(argument_meeting(arguments));
+    append(scope, ChatStepKind::ToolCall, &call_body, &call_named).await?;
     send(
         scope,
         AskEvent::ToolStart {
@@ -240,12 +247,17 @@ async fn run_tool<R>(
     .await
 }
 
+fn parse_meeting(id: Option<&Value>) -> Option<MeetingId> {
+    id.and_then(Value::as_str)
+        .and_then(|text| text.parse::<MeetingId>().ok())
+}
+
+fn argument_meeting(arguments: &Value) -> Option<MeetingId> {
+    parse_meeting(arguments.get("meeting_id"))
+}
+
 /// The meetings a tool result copies text from.
 fn named_meetings(tool: MeetingTool, arguments: &Value, result: &Value) -> Vec<MeetingId> {
-    let parse = |id: Option<&Value>| {
-        id.and_then(Value::as_str)
-            .and_then(|text| text.parse::<MeetingId>().ok())
-    };
     match tool {
         MeetingTool::SearchMeetings | MeetingTool::ListMeetings => result
             .get("meetings")
@@ -253,14 +265,14 @@ fn named_meetings(tool: MeetingTool, arguments: &Value, result: &Value) -> Vec<M
             .map(|meetings| {
                 meetings
                     .iter()
-                    .filter_map(|meeting| parse(meeting.get("id")))
+                    .filter_map(|meeting| parse_meeting(meeting.get("id")))
                     .collect()
             })
             .unwrap_or_default(),
         MeetingTool::GetMeeting
         | MeetingTool::GetTranscript
         | MeetingTool::GetNote
-        | MeetingTool::EditNote => parse(arguments.get("meeting_id")).into_iter().collect(),
+        | MeetingTool::EditNote => argument_meeting(arguments).into_iter().collect(),
         MeetingTool::StopRecording => Vec::new(),
     }
 }

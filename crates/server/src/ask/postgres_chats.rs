@@ -1,6 +1,6 @@
 //! [`ChatStore`] over `lifefs_store`'s chats.
 
-use lifefs_core::{ChatId, ChatTurn, ChatTurnEvent, TokenId};
+use lifefs_core::{ChatId, ChatTurn, ChatTurnEvent, MeetingId, TokenId};
 use lifefs_store::Store;
 
 use super::chat_port::{
@@ -45,6 +45,10 @@ impl ChatStore for Store {
 
     async fn steps(&self, chat: ChatId) -> Result<Vec<ChatStep>, StoreError> {
         Ok(self.chat_steps(chat).await?)
+    }
+
+    async fn meetings(&self, chat: ChatId) -> Result<Vec<MeetingId>, StoreError> {
+        Ok(self.chat_meetings(chat).await?)
     }
 
     async fn end_interrupted_turns(&self) -> Result<Vec<EndedTurn>, StoreError> {

@@ -8,6 +8,7 @@ use lifefs_core::{ChatId, ChatTurn, ChatTurnEvent};
 use serde_json::json;
 use tokio::sync::{OwnedSemaphorePermit, mpsc};
 use tokio_util::sync::CancellationToken;
+use tracing::Instrument as _;
 
 use super::chat_port::{ChatStepKind, ChatStore, ChatTurnChange, NewChatStep};
 use super::event::{AskEvent, AskFailure};
@@ -19,6 +20,9 @@ use crate::app::AppState;
 const LAST_EVENT_WAIT: Duration = Duration::from_secs(10);
 const END_RETRY_FIRST_WAIT: Duration = Duration::from_millis(200);
 const END_RETRY_MAX_WAIT: Duration = Duration::from_secs(30);
+/// About 2 minutes of waits. After them the chat stays open in the store: the next start or
+/// stop of the chat, or the next server start, ends it.
+const END_ATTEMPT_COUNT: u32 = 10;
 
 /// What a turn's task starts with.
 pub struct TurnStart {
@@ -43,14 +47,17 @@ pub async fn supervise(start: TurnStart) {
         cancelled,
         slot,
     } = start;
-    let child = tokio::spawn(open_and_run(
-        Arc::clone(&service),
-        app,
-        chat,
-        question,
-        events.clone(),
-        cancelled,
-    ));
+    let child = tokio::spawn(
+        open_and_run(
+            Arc::clone(&service),
+            app,
+            chat,
+            question,
+            events.clone(),
+            cancelled,
+        )
+        .in_current_span(),
+    );
     let end = child.await.unwrap_or(TurnEnd::Failed(AskFailure::Panicked));
     let last_event = end_turn(&service, chat, end).await;
     drop(slot);
@@ -74,13 +81,14 @@ async fn open_and_run(
         Err(_unreadable) => return TurnEnd::NotStarted(AskFailure::Settings),
     };
     let chats = service.chats.as_ref();
-    if let Err(refusal) = open_turn(chats, chat).await {
-        return TurnEnd::NotStarted(match refusal {
-            TurnRefusal::NoChat | TurnRefusal::WrongState(_) | TurnRefusal::Busy => {
-                AskFailure::ChatChanged
-            }
-            TurnRefusal::Store => AskFailure::Store,
-        });
+    match open_turn(chats, chat).await {
+        Ok(()) => {}
+        Err(TurnRefusal::NoChat | TurnRefusal::WrongState(_) | TurnRefusal::Busy) => {
+            return TurnEnd::NotStarted(AskFailure::ChatChanged);
+        }
+        // `TurnStarted` may have committed before the error, so the end steps the chat out of
+        // `Running`; a refusal there means it never left `Idle`.
+        Err(TurnRefusal::Store) => return TurnEnd::Failed(AskFailure::Store),
     }
     let question_step = json!({ "text": question });
     let step = NewChatStep {
@@ -120,8 +128,8 @@ async fn open_turn(chats: &dyn ChatStore, chat: ChatId) -> Result<(), TurnRefusa
         .map(|_running| ())
 }
 
-/// Steps the chat out of `Running`, retrying a store error until it succeeds, and only then
-/// frees the chat's entry in the `running` map. Returns the event that ends the stream.
+/// Steps the chat out of `Running`, retrying a store error, and only then frees the chat's
+/// entry in the `running` map. Returns the event that ends the stream.
 async fn end_turn(service: &AskService, chat: ChatId, end: TurnEnd) -> AskEvent {
     let chats = service.chats.as_ref();
     let (turn_events, last_event): (&[ChatTurnEvent], AskEvent) = match end {
@@ -146,12 +154,12 @@ async fn end_turn(service: &AskService, chat: ChatId, end: TurnEnd) -> AskEvent 
             },
         ),
         TurnEnd::Failed(failure) => {
-            log_turn_failed(failure);
+            log_turn_failed(chat, failure);
             record_failure(chats, chat, failure).await;
             (&[ChatTurnEvent::TurnFailed], failure_event(failure))
         }
         TurnEnd::NotStarted(failure) => {
-            log_turn_failed(failure);
+            log_turn_failed(chat, failure);
             (&[], failure_event(failure))
         }
     };
@@ -169,18 +177,19 @@ fn failure_event(failure: AskFailure) -> AskEvent {
     }
 }
 
-/// Applies one end event. A store error is retried with a doubling wait; a refusal is logged
-/// once, since the state no longer takes the event.
+/// Applies one end event. A store error is retried with a doubling wait, up to
+/// [`END_ATTEMPT_COUNT`] tries; a refusal is logged once, since the state no longer takes the
+/// event.
 async fn apply_until_stored(chats: &dyn ChatStore, chat: ChatId, event: ChatTurnEvent) {
     let mut wait = END_RETRY_FIRST_WAIT;
-    loop {
+    for _ in 0..END_ATTEMPT_COUNT {
         match chats.apply_turn_event(chat, event).await {
             Ok(ChatTurnChange::Changed(turn)) => {
-                log_transition(turn);
+                log_transition(chat, turn);
                 return;
             }
             Ok(ChatTurnChange::Refused(_) | ChatTurnChange::NoChat) => {
-                log_end_refused(event);
+                log_end_refused(chat, event);
                 return;
             }
             Err(error) => {
@@ -190,6 +199,7 @@ async fn apply_until_stored(chats: &dyn ChatStore, chat: ChatId, event: ChatTurn
             }
         }
     }
+    log_end_abandoned(chat, event);
 }
 
 /// Stores a `failure` step with the failure's kind. A store error here is logged only: the
@@ -213,7 +223,7 @@ pub async fn apply(
 ) -> Result<ChatTurn, TurnRefusal> {
     match chats.apply_turn_event(chat, event).await {
         Ok(ChatTurnChange::Changed(turn)) => {
-            log_transition(turn);
+            log_transition(chat, turn);
             Ok(turn)
         }
         Ok(ChatTurnChange::Refused(refusal)) => Err(TurnRefusal::WrongState(refusal.current)),
@@ -222,9 +232,10 @@ pub async fn apply(
     }
 }
 
-pub fn log_transition(turn: ChatTurn) {
+pub fn log_transition(chat: ChatId, turn: ChatTurn) {
     let to: &'static str = turn.into();
     tracing::info!(
+        chat.id = %chat,
         lifecycle.name = "chat_turn",
         lifecycle.to = to,
         "chat turn changed"
@@ -238,16 +249,28 @@ pub fn log_recovered(chat_count: usize) {
     );
 }
 
-fn log_turn_failed(failure: AskFailure) {
-    tracing::warn!(error.kind = failure.kind(), "chat turn failed");
+fn log_turn_failed(chat: ChatId, failure: AskFailure) {
+    tracing::warn!(chat.id = %chat, error.kind = failure.kind(), "chat turn failed");
 }
 
-fn log_end_refused(event: ChatTurnEvent) {
+fn log_end_refused(chat: ChatId, event: ChatTurnEvent) {
     let event: &'static str = event.into();
     tracing::error!(
+        chat.id = %chat,
         lifecycle.name = "chat_turn",
         lifecycle.event = event,
         error.kind = "chat_turn_end_refused",
         "chat turn end was refused"
+    );
+}
+
+fn log_end_abandoned(chat: ChatId, event: ChatTurnEvent) {
+    let event: &'static str = event.into();
+    tracing::error!(
+        chat.id = %chat,
+        lifecycle.name = "chat_turn",
+        lifecycle.event = event,
+        error.kind = "chat_turn_end_abandoned",
+        "chat turn end was not stored; the chat stays open until it is repaired"
     );
 }

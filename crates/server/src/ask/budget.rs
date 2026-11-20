@@ -1,7 +1,7 @@
 //! Byte budgets that keep a chat inside the model's context: one cap per stored tool result and
 //! one cap on the history each move sends.
 
-use lifefs_store::ChatStep;
+use lifefs_store::{ChatStep, ChatStepKind};
 use serde_json::{Value, json};
 
 /// The largest tool result stored whole. A longer one is cut to this many bytes of its JSON
@@ -30,20 +30,30 @@ pub fn tool_result_body(tool: &str, result: &Value) -> Value {
     })
 }
 
-/// The newest steps that fit [`MAX_HISTORY_BYTES`], oldest first. The last step, the question,
-/// always goes. When older steps are left out, the first entry says how many.
+/// The current turn from its question on, then the newest older steps that fit
+/// [`MAX_HISTORY_BYTES`], oldest first. The question always goes, so the model knows what it
+/// answers. When older steps are left out, the first entry says how many.
 #[must_use]
 pub fn history(steps: &[ChatStep]) -> Vec<Value> {
-    let mut kept = Vec::new();
-    let mut byte_count = 0_usize;
-    for step in steps.iter().rev() {
-        let entry = json!({ "kind": step.kind.as_str(), "body": step.body });
-        let entry_bytes = entry.to_string().len();
-        if !kept.is_empty() && byte_count.saturating_add(entry_bytes) > MAX_HISTORY_BYTES {
+    let entry = |step: &ChatStep| json!({ "kind": step.kind.as_str(), "body": step.body });
+    let question_index = steps
+        .iter()
+        .rposition(|step| step.kind == ChatStepKind::Question)
+        .unwrap_or(0);
+    let (older, current) = steps.split_at(question_index);
+    let mut kept: Vec<Value> = current.iter().rev().map(entry).collect();
+    let mut byte_count = kept
+        .iter()
+        .map(|kept_entry| kept_entry.to_string().len())
+        .sum::<usize>();
+    for step in older.iter().rev() {
+        let older_entry = entry(step);
+        let entry_bytes = older_entry.to_string().len();
+        if byte_count.saturating_add(entry_bytes) > MAX_HISTORY_BYTES {
             break;
         }
         byte_count = byte_count.saturating_add(entry_bytes);
-        kept.push(entry);
+        kept.push(older_entry);
     }
     let omitted_count = steps.len().saturating_sub(kept.len());
     if omitted_count > 0 {

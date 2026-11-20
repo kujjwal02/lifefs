@@ -70,6 +70,7 @@ static FIELDS: &[FieldSpec] = &[
     field("caption.rows", FieldClass::Count, "Caption rows a huddle sent"),
     field("capture.stem", FieldClass::Code, "Stem a line is about: mic or remote"),
     field("chat.count", FieldClass::Count, "Ask chats a server start ended a turn for"),
+    field("chat.id", FieldClass::Id, "Ask chat id, a UUID v7"),
     field("cli.command", FieldClass::Code, "CLI subcommand path, such as tokens issue"),
     field("code.column", FieldClass::Count, "Source column of a panic"),
     field("code.filepath", FieldClass::PathRedacted, "Source file of a panic"),

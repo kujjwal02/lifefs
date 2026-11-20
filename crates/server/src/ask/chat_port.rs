@@ -1,7 +1,7 @@
 //! What Ask needs from chat storage, and nothing more. [`super::postgres_chats`] implements it
 //! over `lifefs_store`'s chats; plain data types come from `lifefs-store` as they are.
 
-use lifefs_core::{ChatId, ChatTurnEvent, TokenId};
+use lifefs_core::{ChatId, ChatTurnEvent, MeetingId, TokenId};
 pub use lifefs_store::{
     ChatDeletion, ChatListScope, ChatOwner, ChatStep, ChatStepKind, ChatSummary, ChatTurnChange,
     EndedTurn, NewChatStep,
@@ -33,6 +33,9 @@ pub trait ChatStore: Send + Sync + 'static {
 
     /// In seq order, without the steps that name a deleted meeting.
     async fn steps(&self, chat: ChatId) -> Result<Vec<ChatStep>, StoreError>;
+
+    /// The meetings the chat's readable steps copy text from.
+    async fn meetings(&self, chat: ChatId) -> Result<Vec<MeetingId>, StoreError>;
 
     /// Ends the turns a server stop left open.
     async fn end_interrupted_turns(&self) -> Result<Vec<EndedTurn>, StoreError>;
