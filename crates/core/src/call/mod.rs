@@ -8,11 +8,13 @@
 //! `step` only decides what the event does to that call.
 
 mod intake;
+mod limits;
 mod line;
+mod session;
 mod step;
 mod table;
 
-use jiff::{SignedDuration, Timestamp};
+use jiff::Timestamp;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use strum::{Display, EnumString, IntoStaticStr, VariantArray};
@@ -20,64 +22,11 @@ use strum::{Display, EnumString, IntoStaticStr, VariantArray};
 use crate::{ClosedSet, UnknownVariant};
 
 pub use intake::LineIntake;
+pub use limits::{CallLimits, IdleFloor, IdleTimeoutBelowFloor};
 pub use line::{CallLine, LineClass};
+pub use session::{CallSession, SessionSpan, idle_settle_end, meeting_boundary};
 pub use step::{CallRejection, CallTransitionError, latest_session_end, step};
 pub use table::{CALL_TRANSITIONS, CallTransitionRule};
-
-/// The two time limits `step` applies, passed in as input so the lifecycle stays pure. The server
-/// reads the idle limit from its config; the rejoin window follows from it.
-///
-/// A call whose newest line, by its own time and by the time the server received it, is
-/// [`idle_timeout`](Self::idle_timeout) old ends with [`CallEndReason::Idle`]: the browser quit
-/// or crashed without a `call_ended`. A live Meet tab sends a heartbeat every minute, so a silent
-/// meeting stays open. The server must also have been able to store the call's lines for this
-/// long: quiet time starts when its [`LineIntake`] opened. A paused tab keeps its heartbeat, so a
-/// pause of any length keeps the call open, and a browser that dies in a pause ends it idle.
-///
-/// A call that ended [`rejoin_window`](Self::rejoin_window) ago or less, with an end that was a
-/// [`EndKind::Drop`], opens again on a rejoin or a late line and keeps its id. The window is twice the idle limit, so a rejoin stays
-/// possible for one full idle limit after the end whatever the limit is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct CallLimits {
-    idle_timeout: SignedDuration,
-}
-
-impl CallLimits {
-    /// The idle limit when the server config sets none: 5 min.
-    pub const DEFAULT_IDLE_TIMEOUT_MS: u32 = 300_000;
-    /// How often a live Meet tab sends a heartbeat. The extension's `HEARTBEAT_EVERY_MS`.
-    pub const SESSION_HEARTBEAT_MS: u32 = 60_000;
-
-    /// How close to another session's end, by capture time, a sibling's newest line must be for
-    /// the sibling to hold the call: two heartbeats, so one late beat does not count as dead.
-    #[must_use]
-    pub fn sibling_live_window(self) -> SignedDuration {
-        SignedDuration::from_millis(i64::from(Self::SESSION_HEARTBEAT_MS) * 2)
-    }
-
-    #[must_use]
-    pub fn from_idle_timeout_ms(idle_timeout_ms: u32) -> Self {
-        Self {
-            idle_timeout: SignedDuration::from_millis(i64::from(idle_timeout_ms)),
-        }
-    }
-
-    #[must_use]
-    pub fn idle_timeout(self) -> SignedDuration {
-        self.idle_timeout
-    }
-
-    #[must_use]
-    pub fn rejoin_window(self) -> SignedDuration {
-        self.idle_timeout * 2
-    }
-}
-
-impl Default for CallLimits {
-    fn default() -> Self {
-        Self::from_idle_timeout_ms(Self::DEFAULT_IDLE_TIMEOUT_MS)
-    }
-}
 
 /// Where a call is. Every change goes through [`step`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -302,7 +251,8 @@ pub enum CallEvent {
         reason: SourceEndReason,
         at: Timestamp,
     },
-    /// The shell's periodic check of every open call. `last_received_at` is when the server
+    /// The shell's periodic check of every open call. A call quiet for the idle limit ends
+    /// `Idle` at its last line. `last_received_at` is when the server
     /// last received a line for the call, on its own clock: a backlog upload carries old line
     /// times, and must not read as a quiet call. `intake` says whether the server could store
     /// lines, and since when: lines that waited out an outage are not quiet time either. A
@@ -325,6 +275,13 @@ pub enum CallEvent {
     SessionStartedAfterSilence {
         at: Timestamp,
     },
+    /// The sessions of the next meeting with the same key moved to a call of their own
+    /// (decision 55): they joined this call only because its deliberate end arrived late.
+    /// `last_line_at` is the newest line left in this call, so an open call is heard then, and an
+    /// idle end lands there.
+    NextMeetingSplit {
+        last_line_at: Timestamp,
+    },
 }
 
 impl CallEvent {
@@ -341,6 +298,7 @@ impl CallEvent {
             CallEvent::SessionStartedAfterSilence { .. } => {
                 CallEventKind::SessionStartedAfterSilence
             }
+            CallEvent::NextMeetingSplit { .. } => CallEventKind::NextMeetingSplit,
         }
     }
 }
@@ -361,6 +319,7 @@ pub enum CallEventKind {
     UserStopped,
     Rejoined,
     SessionStartedAfterSilence,
+    NextMeetingSplit,
 }
 
 impl CallEvent {

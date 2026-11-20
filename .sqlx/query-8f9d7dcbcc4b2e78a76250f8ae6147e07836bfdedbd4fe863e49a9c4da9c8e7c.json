@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT max(o.observed_at) FROM call_lines l\n         JOIN observations o ON o.id = l.observation_id\n         WHERE l.call_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "max",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "8f9d7dcbcc4b2e78a76250f8ae6147e07836bfdedbd4fe863e49a9c4da9c8e7c"
+}

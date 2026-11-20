@@ -55,72 +55,125 @@ impl ClosedSet for CallMediaEvent {
     const FIELD: &'static str = "call_media_event";
 }
 
-/// An event the current state does not accept.
+/// An event the current state does not accept. Names the state, the event and why.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-#[error("call media in state {current} does not accept event {event}")]
+#[error("call media in state {current} does not accept event {event}: {reason}")]
 pub struct CallMediaError {
     pub current: CallMedia,
     pub event: CallMediaEvent,
+    pub reason: CallMediaRejection,
 }
 
-/// Every allowed transition as (from, event, to). `Purged` appears as a target only from
-/// `Archived`, so no path deletes media that Drive has not verified.
-pub const CALL_MEDIA_TRANSITIONS: &[(CallMedia, CallMediaEvent, CallMedia)] = &[
-    (
-        CallMedia::Stems,
-        CallMediaEvent::FinalizeStarted,
-        CallMedia::Finalizing,
-    ),
-    (
-        CallMedia::Finalizing,
-        CallMediaEvent::FinalizeSucceeded,
-        CallMedia::Finalized,
-    ),
-    (
-        CallMedia::Finalizing,
-        CallMediaEvent::FinalizeFailed,
-        CallMedia::FinalizeFailed,
-    ),
-    // A failed finalize job can be queued again.
-    (
-        CallMedia::FinalizeFailed,
-        CallMediaEvent::FinalizeStarted,
-        CallMedia::Finalizing,
-    ),
-    (
-        CallMedia::Finalized,
-        CallMediaEvent::ArchiveVerified,
-        CallMedia::Archived,
-    ),
-    (
-        CallMedia::Archived,
-        CallMediaEvent::Restored,
-        CallMedia::Archived,
-    ),
-    (
-        CallMedia::Archived,
-        CallMediaEvent::PurgeDue,
-        CallMedia::Purged,
-    ),
-    // A restore after a purge puts the files back on disk next to the Drive copy.
-    (
-        CallMedia::Purged,
-        CallMediaEvent::Restored,
-        CallMedia::Archived,
-    ),
-];
+/// Why [`step`] refused an event.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum CallMediaRejection {
+    #[error("the transition table has no such move")]
+    NotInTable,
+    /// Decision 64: the mixed audio, the video and the manifest are written, so a finalize does
+    /// not run again.
+    #[error("the call's media is finalized already")]
+    AlreadyFinalized,
+    #[error("no finalize runs")]
+    NotFinalizing,
+    #[error("the call's media is not finalized yet")]
+    NotFinalized,
+    #[error("Drive holds no verified copy")]
+    NotArchived,
+    #[error("Drive holds a verified copy already")]
+    AlreadyArchived,
+    #[error("the local files are purged already")]
+    AlreadyPurged,
+}
+
+/// One legal move: in state `from`, event `event` leads to state `to`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct CallMediaTransitionRule {
+    from: CallMedia,
+    event: CallMediaEvent,
+    to: CallMedia,
+}
+
+const fn rule(from: CallMedia, event: CallMediaEvent, to: CallMedia) -> CallMediaTransitionRule {
+    CallMediaTransitionRule { from, event, to }
+}
+
+/// Every legal move. [`step`] rejects a move missing from this table. `Purged` is a target only from `Archived`, so no path deletes media
+/// that Drive has not verified.
+const CALL_MEDIA_TRANSITIONS: &[CallMediaTransitionRule] = {
+    use CallMedia as S;
+    use CallMediaEvent as E;
+    &[
+        rule(S::Stems, E::FinalizeStarted, S::Finalizing),
+        // Decision 64: a host killed during the mux leaves a stored `Finalizing`, and the resumed
+        // job starts the finalize again.
+        rule(S::Finalizing, E::FinalizeStarted, S::Finalizing),
+        rule(S::Finalizing, E::FinalizeSucceeded, S::Finalized),
+        rule(S::Finalizing, E::FinalizeFailed, S::FinalizeFailed),
+        // A failed finalize job can be queued again.
+        rule(S::FinalizeFailed, E::FinalizeStarted, S::Finalizing),
+        rule(S::Finalized, E::ArchiveVerified, S::Archived),
+        rule(S::Archived, E::Restored, S::Archived),
+        rule(S::Archived, E::PurgeDue, S::Purged),
+        // A restore after a purge puts the files back on disk next to the Drive copy.
+        rule(S::Purged, E::Restored, S::Archived),
+    ]
+};
 
 /// # Errors
-/// Returns [`CallMediaError`] when `current` does not accept `event`.
+/// Returns [`CallMediaError`] when `current` does not accept `event`, with the reason.
 pub fn step(current: &CallMedia, event: &CallMediaEvent) -> Result<CallMedia, CallMediaError> {
-    CALL_MEDIA_TRANSITIONS
+    let refuse = |reason| CallMediaError {
+        current: *current,
+        event: *event,
+        reason,
+    };
+    let next = propose(*current, *event).map_err(refuse)?;
+    let is_legal = CALL_MEDIA_TRANSITIONS
         .iter()
-        .find(|(from, accepted, _)| from == current && accepted == event)
-        .map(|(_, _, next)| *next)
-        .ok_or(CallMediaError {
-            current: *current,
-            event: *event,
-        })
+        .any(|candidate| *candidate == rule(*current, *event, next));
+    if !is_legal {
+        return Err(refuse(CallMediaRejection::NotInTable));
+    }
+    Ok(next)
+}
+
+fn propose(current: CallMedia, event: CallMediaEvent) -> Result<CallMedia, CallMediaRejection> {
+    use CallMedia as S;
+    use CallMediaEvent as E;
+    use CallMediaRejection as R;
+    match event {
+        E::FinalizeStarted => match current {
+            S::Stems | S::Finalizing | S::FinalizeFailed => Ok(S::Finalizing),
+            S::Finalized | S::Archived | S::Purged => Err(R::AlreadyFinalized),
+        },
+        E::FinalizeSucceeded => finalize_ended(current, S::Finalized),
+        E::FinalizeFailed => finalize_ended(current, S::FinalizeFailed),
+        E::ArchiveVerified => match current {
+            S::Finalized => Ok(S::Archived),
+            S::Stems | S::Finalizing | S::FinalizeFailed => Err(R::NotFinalized),
+            S::Archived | S::Purged => Err(R::AlreadyArchived),
+        },
+        E::Restored => match current {
+            S::Archived | S::Purged => Ok(S::Archived),
+            S::Stems | S::Finalizing | S::Finalized | S::FinalizeFailed => Err(R::NotArchived),
+        },
+        E::PurgeDue => match current {
+            S::Archived => Ok(S::Purged),
+            S::Purged => Err(R::AlreadyPurged),
+            S::Stems | S::Finalizing | S::Finalized | S::FinalizeFailed => Err(R::NotArchived),
+        },
+    }
+}
+
+/// A running finalize ended in `outcome`.
+fn finalize_ended(current: CallMedia, outcome: CallMedia) -> Result<CallMedia, CallMediaRejection> {
+    match current {
+        CallMedia::Finalizing => Ok(outcome),
+        CallMedia::Stems | CallMedia::FinalizeFailed => Err(CallMediaRejection::NotFinalizing),
+        CallMedia::Finalized | CallMedia::Archived | CallMedia::Purged => {
+            Err(CallMediaRejection::AlreadyFinalized)
+        }
+    }
 }
 
 /// What one file in a call folder is.

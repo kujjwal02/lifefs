@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT end_reason AS \"end_reason!\", ended_at AS \"ended_at!\" FROM call_sessions\n           WHERE call_id = $1 AND end_reason IS NOT NULL AND ended_at IS NOT NULL",
+  "query": "SELECT end_reason AS \"end_reason!\", ended_at AS \"ended_at!\" FROM call_sessions\n           WHERE call_id = $1 AND state = 'ended'",
   "describe": {
     "columns": [
       {
@@ -36,5 +36,5 @@
       true
     ]
   },
-  "hash": "8e4482dc395f8e8f37c69aa1f31cac78f4796196ef2b173d0c6b0964fd3260cd"
+  "hash": "ad277bb534a15814757d1e8dce4f20729efd48b7f12941b1f23d2cd11e72a4c6"
 }

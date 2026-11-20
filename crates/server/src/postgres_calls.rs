@@ -2,7 +2,8 @@
 
 use jiff::Timestamp;
 use lifefs_core::{
-    CallAudioLine, PipelineVersion, SourceConnectionEvent, SourceKind, VariantArray as _,
+    CallAudioLine, CallTransitionError, ClosedSet as _, PipelineVersion, SourceConnectionEvent,
+    SourceKind, VariantArray as _,
 };
 use lifefs_source_sdk::SourceRepository as _;
 use lifefs_store::Error;
@@ -47,10 +48,15 @@ impl CallStore for PostgresStore {
         intake: &CallIntake,
         version: &PipelineVersion,
     ) -> Result<ObservationWrite, CallStoreError> {
-        self.0
+        let written = self
+            .0
             .put_call_observation(observation, intake, version)
             .await
-            .map_err(CallStoreError::from)
+            .map_err(CallStoreError::from)?;
+        if let Some(refused) = &written.refused_settle {
+            log_refused_settle(refused.call, &refused.error);
+        }
+        Ok(written.observation)
     }
 
     async fn put_call_audio(
@@ -79,10 +85,15 @@ impl CallStore for PostgresStore {
         version: &PipelineVersion,
         intake: IntakeOpen,
     ) -> Result<IdleSweep, CallStoreError> {
-        self.0
+        let sweep = self
+            .0
             .end_idle_calls(version, intake)
             .await
-            .map_err(CallStoreError::from)
+            .map_err(CallStoreError::from)?;
+        for refused in &sweep.refused_settles {
+            log_refused_settle(refused.call, &refused.error);
+        }
+        Ok(sweep)
     }
 
     async fn live_calls(&self) -> Result<Vec<CallRecord>, CallStoreError> {
@@ -198,4 +209,17 @@ const fn is_desktop_source(source: SourceKind) -> bool {
         SourceKind::Meet | SourceKind::SlackHuddle => true,
         SourceKind::GoogleCalendar | SourceKind::McLegacy | SourceKind::CallAudio => false,
     }
+}
+
+/// A refused settle writes no transition row, so this line is its only trace. The stored end
+/// stands.
+fn log_refused_settle(call: CallId, refusal: &CallTransitionError) {
+    tracing::info!(
+        call.id = %call,
+        lifecycle.name = "call",
+        lifecycle.from = refusal.from.as_str(),
+        lifecycle.event = refusal.event.as_str(),
+        error.kind = refusal.reason.code(),
+        "a call end did not settle; the stored end stands"
+    );
 }

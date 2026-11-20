@@ -164,11 +164,25 @@ impl ClosedSet for SttProvider {
 }
 
 /// One word with its times, counted in milliseconds from the window's `window_started_at`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+/// `Debug` prints the times and the word's length, never the word, so a `?line` of a
+/// [`CallAudioLine`] in a log holds no transcript.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct TimedWord {
     pub text: String,
     pub start_ms: u32,
     pub end_ms: u32,
+}
+
+/// Hand-written to leave the word out; see [`TimedWord`].
+impl std::fmt::Debug for TimedWord {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("TimedWord")
+            .field("text_chars", &self.text.chars().count())
+            .field("start_ms", &self.start_ms)
+            .field("end_ms", &self.end_ms)
+            .finish()
+    }
 }
 
 /// One line the desktop writes to the outbox for source `call-audio`. It is not `Eq`: a

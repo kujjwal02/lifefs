@@ -79,7 +79,10 @@ impl CallSweeper {
     /// Sweeps every `interval` until `shutdown` turns true.
     pub async fn run(self, mut shutdown: watch::Receiver<bool>) {
         let stopping = async move {
-            let _stopped = shutdown.wait_for(|is_stopping| *is_stopping).await;
+            match shutdown.wait_for(|is_stopping| *is_stopping).await {
+                // A dropped sender stops the sweeper too: no shutdown can come after it.
+                Ok(_) | Err(_) => {}
+            }
         };
         tokio::select! {
             () = stopping => {}

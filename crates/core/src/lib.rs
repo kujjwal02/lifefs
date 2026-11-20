@@ -22,18 +22,18 @@ mod transcript;
 
 pub use call::{
     CALL_TRANSITIONS, Call, CallEndReason, CallEvent, CallEventKind, CallLimits, CallLine,
-    CallRejection, CallSignal, CallState, CallTransitionError, CallTransitionRule, EndKind,
-    EndPrecision, LineClass, LineIntake, SourceEndReason, latest_session_end,
+    CallRejection, CallSession, CallSignal, CallState, CallTransitionError, CallTransitionRule,
+    EndKind, EndPrecision, IdleFloor, IdleTimeoutBelowFloor, LineClass, LineIntake, SessionSpan,
+    SourceEndReason, idle_settle_end, latest_session_end, meeting_boundary,
 };
 pub use call_audio::{
     CallAudioLine, CallFolderName, CallFolderNameError, CallKey, CallKeyError, Stem, SttProvider,
     TRANSCRIPT_WINDOW_MS, TimedWord,
 };
 pub use call_media::{
-    CALL_MEDIA_TRANSITIONS, CallMedia, CallMediaError, CallMediaEvent, MediaFile, MediaManifest,
-    MediaRole, VideoPresence,
+    CallMedia, CallMediaError, CallMediaEvent, MediaFile, MediaManifest, MediaRole, VideoPresence,
 };
-pub use chat::{CHAT_TURN_TRANSITIONS, ChatTurn, ChatTurnError, ChatTurnEvent, chat_step};
+pub use chat::{ChatTurn, ChatTurnError, ChatTurnEvent, chat_step};
 pub use closed_set::{ClosedSet, UnknownVariant, VariantArray};
 pub use connection::{
     AuthProblem, PullFault, SOURCE_CONNECTION_TRANSITIONS, SourceConnection, SourceConnectionEvent,

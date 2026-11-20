@@ -110,7 +110,7 @@ static FIELDS: &[FieldSpec] = &[
     field("job.count", FieldClass::Count, "Jobs a deploy or a lease sweep moved"),
     field("job.id", FieldClass::Id, "Job row id"),
     field("job.kind", FieldClass::Code, "Job kind"),
-    field("lifecycle.event", FieldClass::Code, "Event a lifecycle step was given"),
+    field("lifecycle.event", FieldClass::Code, "Event a lifecycle step was given or refused"),
     field("lifecycle.from", FieldClass::Code, "State before a transition"),
     field("lifecycle.name", FieldClass::Code, "Lifecycle enum name, such as call or job"),
     field("lifecycle.to", FieldClass::Code, "State after a transition"),

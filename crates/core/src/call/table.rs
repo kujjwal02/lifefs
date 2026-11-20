@@ -45,6 +45,12 @@ pub const CALL_TRANSITIONS: &[CallTransitionRule] = &[
     rule(S::Detected, E::SessionStartedAfterSilence, S::Ended),
     rule(S::Recording, E::SessionStartedAfterSilence, S::Ended),
     rule(S::Paused, E::SessionStartedAfterSilence, S::Ended),
+    // A split moves lines out and changes no state: it only pulls the last heard time, or an
+    // idle end, back to the call's own newest line.
+    rule(S::Detected, E::NextMeetingSplit, S::Detected),
+    rule(S::Recording, E::NextMeetingSplit, S::Recording),
+    rule(S::Paused, E::NextMeetingSplit, S::Paused),
+    rule(S::Ended, E::NextMeetingSplit, S::Ended),
 ];
 
 /// Whether the table holds the move.

@@ -1,6 +1,7 @@
 //! The pure transition function for [`Call`]. No IO, no clock: time comes in with the event.
 
 use jiff::Timestamp;
+use strum::IntoStaticStr;
 
 use super::table::is_legal;
 use super::{
@@ -17,8 +18,9 @@ pub struct CallTransitionError {
     pub reason: CallRejection,
 }
 
-/// Why `step` refused an event.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+/// Why `step` refused an event. `code` is the snake case name, for the `error.kind` log field.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error, IntoStaticStr)]
+#[strum(serialize_all = "snake_case")]
 pub enum CallRejection {
     #[error("the transition table has no such move")]
     NotInTable,
@@ -40,6 +42,14 @@ pub enum CallRejection {
     /// A later end of an ended call knows no more than its stored reason.
     #[error("the end reason is no more precise than the stored one")]
     EndNoMorePrecise,
+}
+
+impl CallRejection {
+    /// The closed name of the rejection, such as `end_no_more_precise`.
+    #[must_use]
+    pub fn code(self) -> &'static str {
+        self.into()
+    }
 }
 
 /// Applies `event` to `current` and returns the state to write. The caller writes it and one
@@ -93,6 +103,9 @@ fn propose(current: &Call, event: &CallEvent, limits: CallLimits) -> Result<Call
         } => idle_checked(current, *at, *last_received_at, *intake, limits),
         CallEvent::UserStopped { at } => end(current, CallEndReason::UserStopped, *at, limits),
         CallEvent::SessionStartedAfterSilence { at } => started_after_silence(current, *at, limits),
+        CallEvent::NextMeetingSplit { last_line_at } => {
+            Ok(next_meeting_split(current, *last_line_at))
+        }
         CallEvent::Rejoined { at } => {
             let Call::Ended { reason, ended_at } = current else {
                 return Err(CallRejection::NotInTable);
@@ -129,9 +142,11 @@ fn idle_checked(
     if is_heard_recently || is_received_recently {
         return Err(CallRejection::NotIdleYet);
     }
+    // The call went quiet at its last line, not when the sweep looked: a late sweep must not
+    // move the end, and with it the rejoin and settle windows.
     Ok(Call::Ended {
         reason: CallEndReason::Idle,
-        ended_at: at,
+        ended_at: last_heard_at,
     })
 }
 
@@ -172,6 +187,30 @@ fn heard(current: &Call, signal: CallSignal, at: Timestamp) -> Result<Call, Call
             last_heard_at: (*last_heard_at).max(at),
         }),
         Call::Ended { .. } => Err(CallRejection::NotInTable),
+    }
+}
+
+/// The call once the next meeting's lines left it. A time only moves back, never forward. A
+/// deliberate or source end keeps its time: a session said it.
+fn next_meeting_split(current: &Call, last_line_at: Timestamp) -> Call {
+    match *current {
+        Call::Detected { last_heard_at } => Call::Detected {
+            last_heard_at: last_heard_at.min(last_line_at),
+        },
+        Call::Recording { last_heard_at } => Call::Recording {
+            last_heard_at: last_heard_at.min(last_line_at),
+        },
+        Call::Paused { last_heard_at } => Call::Paused {
+            last_heard_at: last_heard_at.min(last_line_at),
+        },
+        Call::Ended {
+            reason: CallEndReason::Idle,
+            ended_at,
+        } => Call::Ended {
+            reason: CallEndReason::Idle,
+            ended_at: ended_at.min(last_line_at),
+        },
+        Call::Ended { reason, ended_at } => Call::Ended { reason, ended_at },
     }
 }
 

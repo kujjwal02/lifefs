@@ -1,6 +1,6 @@
 //! A `calls` row to and from core's `Call`, and the one write path: `core::call::step`, then the
-//! row update, a `call_transitions` row when the state name changed, and the first job when the
-//! call ended. All in the caller's transaction, under the call book lock.
+//! row update, a `call_transitions` row when the state name changed, an end settled or a split
+//! happened, and the first job when the call ended. All in the caller's transaction, under the call book lock.
 
 use jiff::Timestamp;
 use lifefs_core::{
@@ -207,7 +207,9 @@ pub(crate) async fn apply(
     .await?;
     // A settled end keeps the state name and changes the reason, so it is a transition too.
     let is_end_settled = matches!((current, &next), (Call::Ended { .. }, Call::Ended { .. }));
-    if next.kind() != current.kind() || is_end_settled {
+    // A split changes no state name either, and is the only trace of why the next call exists.
+    let is_split = matches!(event, CallEvent::NextMeetingSplit { .. });
+    if next.kind() != current.kind() || is_end_settled || is_split {
         record_transition(connection, row, current, &next, event, observation).await?;
     }
     let has_ended = matches!(next, Call::Ended { .. }) && !matches!(current, Call::Ended { .. });
@@ -253,5 +255,7 @@ fn event_at(event: &CallEvent) -> Timestamp {
         | CallEvent::UserStopped { at }
         | CallEvent::Rejoined { at }
         | CallEvent::SessionStartedAfterSilence { at } => *at,
+        // The split happens on the server's clock; its trace sits at the call's own last line.
+        CallEvent::NextMeetingSplit { last_line_at } => *last_line_at,
     }
 }

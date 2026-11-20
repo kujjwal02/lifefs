@@ -1,0 +1,78 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.stream_key, s.state, s.end_reason, s.ended_at,\n                  seen.first_at AS \"first_at!\", seen.last_at AS \"last_at!\"\n           FROM call_sessions s\n           JOIN LATERAL (SELECT min(o.observed_at) AS first_at, max(o.observed_at) AS last_at\n                         FROM observations o\n                         WHERE o.source_id = s.source_kind AND o.stream_key = s.stream_key) seen\n             ON true\n           WHERE s.call_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "stream_key",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "call_sessions",
+            "name": "stream_key"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "state",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "call_sessions",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "end_reason",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "call_sessions",
+            "name": "end_reason"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "ended_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "call_sessions",
+            "name": "ended_at"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "first_at!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "last_at!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      null,
+      null
+    ]
+  },
+  "hash": "d2e3edf84863f62ac385fd56c5f0f436294787ba06349f2fe6756e86ecf87db5"
+}
