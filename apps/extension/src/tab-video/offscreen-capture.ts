@@ -19,14 +19,6 @@ const KEYFRAME_INTERVAL_US = 2_000_000;
 const MAX_ENCODE_QUEUE = 15;
 const CLOCK_STEP_LIMIT_MS = 1000;
 
-// lib.dom does not declare the processor that turns a track into frames.
-interface FrameSource {
-  readonly readable: ReadableStream<VideoFrame>;
-}
-type FrameSourceMaker = new (init: { track: MediaStreamTrack }) => FrameSource;
-const TrackProcessor = (globalThis as unknown as { MediaStreamTrackProcessor: FrameSourceMaker })
-  .MediaStreamTrackProcessor;
-
 // Each async step checks the capture's phase, since a stop or a failure can land while it waits.
 let running: Slot<Capture> = EMPTY;
 
@@ -41,9 +33,11 @@ export function status(): StatusReply {
 }
 
 function openTabStream(streamId: string): Promise<MediaStream> {
-  const source = { chromeMediaSource: "tab", chromeMediaSourceId: streamId };
-  // Chrome's tab capture reads the legacy `mandatory` constraints, which lib.dom does not type.
-  const constraints = {
+  const source: ChromeTabCaptureConstraints = {
+    chromeMediaSource: "tab",
+    chromeMediaSourceId: streamId,
+  };
+  const constraints: MediaStreamConstraints = {
     audio: { mandatory: source },
     video: {
       mandatory: {
@@ -56,7 +50,7 @@ function openTabStream(streamId: string): Promise<MediaStream> {
         maxFrameRate: FRAME_RATE,
       },
     },
-  } as unknown as MediaStreamConstraints;
+  };
   return navigator.mediaDevices.getUserMedia(constraints);
 }
 
@@ -106,7 +100,7 @@ export async function start(streamId: string, sessionId: string, captureId: stri
 }
 
 async function readFrames(current: Capture): Promise<void> {
-  const reader = new TrackProcessor({ track: current.videoTrack }).readable.getReader();
+  const reader = new MediaStreamTrackProcessor({ track: current.videoTrack }).readable.getReader();
   current.reader = held(reader);
   for (;;) {
     const { value: frame, done } = await reader.read();
@@ -200,7 +194,7 @@ async function encodeFrame(current: Capture, frame: VideoFrame): Promise<void> {
 async function openEncoder(current: Capture, widthPx: number, heightPx: number): Promise<void> {
   const chosen = await pickEncoder(widthPx, heightPx);
   if (chosen === undefined) {
-    throw new Error(`no supported video encoder for ${widthPx}x${heightPx}`);
+    throw new Error(`no supported video encoder for ${String(widthPx)}x${String(heightPx)}`);
   }
   if (current.phase !== "running") return;
   const encoder = new VideoEncoder({
