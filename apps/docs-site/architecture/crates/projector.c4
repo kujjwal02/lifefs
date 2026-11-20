@@ -27,6 +27,11 @@ model {
         description 'Stages the note next to its final path, syncs it, renames it and syncs the folder. A write that finds the same text writes nothing.'
         summary 'Stage, rename, fsync'
       }
+      note-erase = module 'Note erase' {
+        technology 'std::fs'
+        description 'Deletes one note or export file at an absolute path the store recorded, for the purge of a deleted meeting. A missing file is no error, so the purge can run again.'
+        summary 'Delete a written file'
+      }
     }
 
     notes-folder = tool 'Notes folder' {
@@ -42,6 +47,7 @@ model {
   lifefs.projector.note-splice -> lifefs.projector.note-path 'takes a new path from' { #runtime }
   lifefs.projector.durable-write -> lifefs.projector.note-splice 'writes the result of' { #runtime }
   lifefs.projector.durable-write -> lifefs.notes-folder 'renames the note into' { #runtime }
+  lifefs.projector.note-erase -> lifefs.notes-folder 'deletes a purged meeting\'s files from' { #runtime }
 }
 
 views {

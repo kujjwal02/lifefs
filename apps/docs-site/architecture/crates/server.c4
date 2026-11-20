@@ -69,8 +69,13 @@ model {
       }
       pipeline-sweep = module 'Pipeline sweep' {
         technology 'tokio'
-        description 'At start and every 5 min: queues the next step of meeting chains a crash broke, then pulls Google Calendar for each signed-in account that is due.'
-        summary 'Repair chains, pull calendars'
+        description 'At start and every 5 min: queues the next step of meeting chains a crash broke, runs the meeting purge, then pulls Google Calendar for each signed-in account that is due.'
+        summary 'Repair chains, purge, pull calendars'
+      }
+      meeting-purge = module 'Meeting purge' {
+        technology 'Rust'
+        description 'Decision 65. For each deleted meeting whose 30-day undo window is over: deletes the note file and the export files, then the store erases the content in one transaction. Then it asks the media module, through the DeletedMeetingMedia port, to erase the call media, and marks the meeting purged once that is done or the call has no media. At most 20 meetings per sweep. Each step can run again after a crash.'
+        summary 'Erase deleted meetings after 30 days'
       }
       store-port = module 'ServerStore' {
         technology 'Rust trait'
@@ -113,6 +118,10 @@ model {
   lifefs.server -> lifefs.slack-huddle.huddle-parser 'reads a huddle body into a call line'
   lifefs.server.pipeline-sweep -> lifefs.meetings 'repair_chains' { #runtime }
   lifefs.server.pipeline-sweep -> lifefs.source-google-calendar 'pull_once per account' { #runtime }
+  lifefs.server.pipeline-sweep -> lifefs.server.meeting-purge 'purge_due' { #runtime }
+  lifefs.server.meeting-purge -> lifefs.projector.note-erase 'deletes note and export files' { #runtime }
+  lifefs.server.meeting-purge -> lifefs.store 'due purges, erase content, mark purged' { #runtime }
+  lifefs.server.meeting-purge -> lifefs.server.media 'erases a deleted meeting\'s call media' { #runtime }
 }
 
 views {
