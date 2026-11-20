@@ -21,7 +21,7 @@ import {
   decide,
   initialCaptionSource,
 } from "./caption-source";
-import { type CallExit, type ExitFact, inCall, stepExit } from "./call-exit";
+import { type CallExit, type Click, type ExitFact, inCall, stepExit } from "./call-exit";
 import { SESSION_HEARTBEAT_MS } from "../gen/SessionHeartbeat";
 import { CaptionsControlReader, healthReading } from "./captions-control";
 import { CaptionsPresser, type HeldTelemetry } from "./captions-press";
@@ -106,7 +106,9 @@ export class CallTracker {
 
   noteClick(target: EventTarget | null): void {
     const landed = clickTarget(target, this.#exit.dialogsAtLeave);
-    this.#followExit({ kind: "click", target: landed, dialogsShown: shownDialogs() });
+    const click: Click =
+      landed === "leave" ? { target: landed, dialogsShown: shownDialogs() } : { target: landed };
+    this.#followExit({ kind: "click", click });
   }
 
   /** The page is unloading: a reload, a navigation or a close. */

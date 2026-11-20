@@ -265,8 +265,12 @@ function tearDown(current: Capture): void {
 }
 
 function fail(current: Capture, error: unknown): void {
-  if (follow(current, { kind: "failed" }) !== "tear_down") return;
   const text = errorText(error);
+  if (follow(current, { kind: "failed" }) !== "tear_down") {
+    // The capture already ended and the worker heard how; the error is kept for the log only.
+    console.info("lifefs-meet video: error after the capture ended:", text);
+    return;
+  }
   console.info("lifefs-meet video: failed:", text);
   tellState(current, "failed", text);
 }

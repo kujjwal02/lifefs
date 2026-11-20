@@ -40,11 +40,11 @@ impl Outbox {
 
 impl Outbox {
     /// The rows of the Meet session `session_id` captured at or before `until`, oldest first:
-    /// each end, stop and resume, and the newest row of any kind. That is all a rejoin judgement
-    /// reads, so the read does not hand back every line of a long session. The newest row is the
-    /// newest with an event time (`$.event.at`): a row the reader cannot time, such as an event
-    /// kind a newer extension wrote, must not hide the newest line it can. The host writes every
-    /// body as JSON, so the JSON functions never meet a malformed one.
+    /// each row whose event kind (`$.event.kind`) is in `marks`, and the newest row whose kind is
+    /// in `timed`. That is all a rejoin judgement reads, so the read does not hand back every
+    /// line of a long session. The caller owns the event schema and names both kind lists, so a
+    /// kind its parser cannot time never hides the newest line it can. The host writes every body
+    /// as JSON, so the JSON functions never meet a malformed one.
     ///
     /// # Errors
     ///
@@ -53,7 +53,10 @@ impl Outbox {
         &self,
         session_id: &str,
         until: Timestamp,
+        kinds: MarkKinds<'_>,
     ) -> Result<Vec<StoredRow>, OutboxError> {
+        let marks = kind_list(kinds.marks);
+        let timed = kind_list(kinds.timed);
         let source: &'static str = SourceKind::Meet.into();
         // Rounding fails only at the ends of the time range, where the unrounded time serves.
         let until_ms = until
@@ -72,18 +75,35 @@ impl Outbox {
                      FROM outbox WHERE source = ?1 AND stream_key = ?2)
                  SELECT external_id, body FROM session
                  WHERE observed_ms <= ?3
-                   AND (json_extract(body, '$.event.kind')
-                            IN ('call_ended', 'recording_stopped', 'recording_resumed')
+                   AND (json_extract(body, '$.event.kind') IN (SELECT value FROM json_each(?4))
                         OR id = (SELECT id FROM session
                                  WHERE observed_ms <= ?3
-                                   AND json_extract(body, '$.event.at') IS NOT NULL
+                                   AND json_extract(body, '$.event.kind')
+                                       IN (SELECT value FROM json_each(?5))
                                  ORDER BY observed_ms DESC, id DESC LIMIT 1))
                  ORDER BY id",
             )?;
-            let rows = statement.query_map(params![source, session_id, until_ms], stored_row)?;
+            let rows = statement.query_map(
+                params![source, session_id, until_ms, marks, timed],
+                stored_row,
+            )?;
             Ok(rows.collect::<Result<_, _>>()?)
         })
     }
+}
+
+/// The event kinds a stream read picks, as the producer's parser names them.
+#[derive(Debug, Clone, Copy)]
+pub struct MarkKinds<'a> {
+    /// Every row of these kinds is read.
+    pub marks: &'a [&'a str],
+    /// The newest row of these kinds is read.
+    pub timed: &'a [&'a str],
+}
+
+/// A JSON array of the kinds, for `json_each`: SQLite binds no list.
+fn kind_list(kinds: &[&str]) -> String {
+    serde_json::Value::from(kinds.to_vec()).to_string()
 }
 
 fn stored_row(row: &Row<'_>) -> rusqlite::Result<StoredRow> {

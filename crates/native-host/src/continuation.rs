@@ -7,8 +7,9 @@
 
 use jiff::{SignedDuration, Timestamp};
 use lifefs_core::{CallEndReason, CallLimits, EndKind};
-use lifefs_outbox::{Outbox, OutboxError};
+use lifefs_outbox::{MarkKinds, Outbox, OutboxError};
 use lifefs_source_meet::{CallEvent, MeetEnd, read_lines};
+use strum::VariantNames;
 
 /// The server's rejoin window under its default idle limit. The host cannot read the server's
 /// config, so a server with another idle limit joins over a slightly other window.
@@ -74,6 +75,12 @@ pub fn continues_recorded_call(
     Ok(newest.is_some_and(|state| state.is_continued_by(started_at)))
 }
 
+/// The wire kinds of the events `session_state` matches below, other than the newest line.
+const MARK_KINDS: [&str; 3] = ["call_ended", "recording_stopped", "recording_resumed"];
+
+/// The one `CallEvent::VARIANTS` entry with no time (`CallEvent::at` is `None` for it).
+const UNTIMED_KIND: &str = "unknown";
+
 /// The state of `session_id` at `until` from its stored lines up to then, or `None` when the
 /// outbox holds no line of it the parser reads. The outbox hands back only its ends, stops,
 /// resumes and newest line, which are all the state needs.
@@ -90,7 +97,16 @@ fn session_state(
     let mut line_stopped_at: Option<Timestamp> = None;
     let mut ended: Option<(EndKind, Timestamp)> = None;
     let mut last_at: Option<Timestamp> = None;
-    for row in outbox.meet_session_marks_until(session_id, until)? {
+    let timed: Vec<&str> = CallEvent::VARIANTS
+        .iter()
+        .copied()
+        .filter(|kind| *kind != UNTIMED_KIND)
+        .collect();
+    let kinds = MarkKinds {
+        marks: &MARK_KINDS,
+        timed: &timed,
+    };
+    for row in outbox.meet_session_marks_until(session_id, until, kinds)? {
         // One line the parser cannot read must not hide the others.
         let Ok(lines) = read_lines(&[row.body.as_bytes()]) else {
             continue;

@@ -25,6 +25,11 @@ type Removal = "none" | "removed";
 /** Where a click in the page landed: Leave, inside a dialog Leave opened, or anywhere else. */
 export type ClickTarget = "leave" | "dialog" | "other";
 
+/** A click, with the dialogs shown at a Leave press, which only that press needs. */
+export type Click =
+  | { readonly target: "leave"; readonly dialogsShown: ReadonlySet<Element> }
+  | { readonly target: "dialog" | "other" };
+
 export interface CallExit {
   readonly controls: Controls;
   readonly leave: LeaveIntent;
@@ -39,12 +44,7 @@ export interface CallExit {
 export type ExitFact =
   | { readonly kind: "controls_seen"; readonly isDialogShown: boolean }
   | { readonly kind: "controls_missing"; readonly nowMs: number }
-  | {
-      readonly kind: "click";
-      readonly target: ClickTarget;
-      /** The dialogs shown when the click landed. */
-      readonly dialogsShown: ReadonlySet<Element>;
-    }
+  | { readonly kind: "click"; readonly click: Click }
   | { readonly kind: "self_removed" }
   | { readonly kind: "unloading"; readonly nowMs: number };
 
@@ -86,10 +86,10 @@ function endOfVanish(exit: CallExit, atMs: number, nowMs: number): ExitDecision 
   }
 }
 
-function exitAfterClick(exit: CallExit, fact: Extract<ExitFact, { kind: "click" }>): CallExit {
-  switch (fact.target) {
+function exitAfterClick(exit: CallExit, click: Click): CallExit {
+  switch (click.target) {
     case "leave":
-      return { ...exit, leave: "pressed", dialogsAtLeave: fact.dialogsShown };
+      return { ...exit, leave: "pressed", dialogsAtLeave: click.dialogsShown };
     case "dialog":
       return exit;
     case "other":
@@ -126,7 +126,7 @@ export function stepExit(
       return { exit: next, decision: endOfVanish(next, atMs, fact.nowMs) };
     }
     case "click":
-      return { exit: exitAfterClick(exit, fact), decision: stay };
+      return { exit: exitAfterClick(exit, fact.click), decision: stay };
     case "self_removed": {
       const next: CallExit = { ...exit, removal: "removed" };
       // The controls went first and the notice came after: end now, at the vanish.
