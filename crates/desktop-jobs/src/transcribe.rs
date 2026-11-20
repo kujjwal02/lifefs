@@ -108,7 +108,7 @@ pub(crate) fn transcribe_call(
             Heard::Words { provider, words } => {
                 let line = CallAudioLine::TranscriptWindow {
                     call_key: job.call_key.clone(),
-                    stem: line_stem(window.stem),
+                    stem: stem_writer::core_stem(window.stem),
                     window: window.window,
                     window_started_at: window.window_started_at,
                     provider,
@@ -301,13 +301,6 @@ fn log_route(job_id: DesktopJobId, speech: CallSpeech) {
         stt.route = speech.route.as_str(),
         "the call language picked the speech route"
     );
-}
-
-fn line_stem(stem: stem_timing::Stem) -> lifefs_core::Stem {
-    match stem {
-        stem_timing::Stem::Mic => lifefs_core::Stem::Local,
-        stem_timing::Stem::Remote => lifefs_core::Stem::Remote,
-    }
 }
 
 /// Puts the line in the outbox. The outbox keeps one row per `(source, external_id)`, so a line
