@@ -49,7 +49,7 @@ an error that names the variable.
 | Variable | Use | Default |
 |---|---|---|
 | `DATABASE_URL` | The Postgres database for `jobs`, `retry`, `search`, `debug journey`, `tokens` and `import mc`. `postgres://` or `postgresql://`. The CLI does not migrate it | Unset. Only those commands need it |
-| `LIFEFS_SERVER_URL` | The server `lifefs mcp` talks to. http only to a loopback host; https to any host | Unset. `mcp` needs it |
+| `LIFEFS_SERVER_URL` | The server `lifefs mcp` talks to. http only to a loopback host; https to any host | `http://127.0.0.1:7420` |
 | `LIFEFS_TOKEN_FILE` | The owner-only file holding the token for `lifefs mcp`. `LIFEFS_TOKEN` is refused, so the token stays out of the environment | Unset. `mcp` needs it |
 | `LIFEFS_LOG_DIR` | Where every service writes its daily log files | The desktop app's dev log folder, as `just logs` reads it |
 

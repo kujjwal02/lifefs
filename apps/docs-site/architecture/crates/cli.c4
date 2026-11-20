@@ -3,7 +3,7 @@ model {
     cli = module 'cli' {
       #crate
       technology 'Rust, clap'
-      description 'The lifefs binary. One file per command in a registry. Lists and retries jobs, searches, traces a call, issues, lists and revokes API tokens, and creates the secrets key. Reads DATABASE_URL and LIFEFS_LOG_DIR once at start, logs as service cli, and prints every time in IST.'
+      description 'The lifefs binary. One file per command in a registry. Lists and retries jobs, searches, traces a call, issues, lists and revokes API tokens, creates the secrets key, and relays MCP from stdio to the server. Reads DATABASE_URL, LIFEFS_LOG_DIR, LIFEFS_SERVER_URL and LIFEFS_TOKEN_FILE once at start, logs as service cli, and prints every time in IST.'
       summary 'The lifefs command line'
       metadata { cargo 'lifefs-cli' }
     }
@@ -18,6 +18,7 @@ model {
   lifefs.cli -> lifefs.store-import-mc 'import mc into Postgres'
   lifefs.cli -> lifefs.projector 'note export writes the export file'
   lifefs.cli -> lifefs.backup 'backup create and backup verify'
+  lifefs.cli -> lifefs.server 'lifefs mcp relays JSON-RPC to POST /mcp' { #runtime }
   lifefs.check -> lifefs.cli 'clippy, cargo deny' { #runtime }
   owner -> lifefs.cli 'runs' { #runtime }
 }
@@ -26,7 +27,7 @@ views {
   view cli of lifefs.cli {
     title 'CLI'
     description 'The lifefs command line and the crates its commands call.'
-    include lifefs.cli, owner, lifefs.agents, lifefs.core, lifefs.store, lifefs.settings, lifefs.import-mc, lifefs.store-import-mc, lifefs.telemetry, lifefs.telemetry.timeline, lifefs.projector, lifefs.backup
+    include lifefs.cli, owner, lifefs.agents, lifefs.core, lifefs.store, lifefs.settings, lifefs.import-mc, lifefs.store-import-mc, lifefs.telemetry, lifefs.telemetry.timeline, lifefs.projector, lifefs.backup, lifefs.server
     autoLayout LeftRight
   }
 }

@@ -27,8 +27,8 @@ such as `ANTHROPIC_API_KEY`, are removed. When the shell sets no `USER`, the run
 `id -un`: Claude Code finds its sign-in in the macOS keychain by `USER`.
 
 The environment has three states: `Unknown`, `Captured` and `Failed`. The first call captures it.
-A failure stays until `refresh_environment` runs, so a broken shell file costs one 30 s capture,
-not one per call.
+A failure stays until the process restarts, so a broken shell file costs one 30 s capture, not
+one per call. After a fix to the shell file, restart the server.
 
 ## Failures
 

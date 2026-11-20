@@ -39,7 +39,7 @@ names the revision it read, so two editors cannot overwrite each other.
 | `get_transcript` | AgentRead |
 | `get_note` | AgentRead |
 | `edit_note` | AgentControl |
-| `stop_recording` | Device or admin, as the `StopCall` route (decision 56) |
+| `stop_recording` | Admin. It follows the `StopCall` route, and no agent scope stops a call (decision 56) |
 
 One route, `POST /mcp`, carries every tool, so the route table cannot tell the tools apart.
 `MeetingTool::permit` checks the scope and returns a `PermittedTool`, the only value
@@ -65,11 +65,13 @@ tool result up to 24 KiB and marks a longer one `truncated`. A move sends the ne
 history. Closing the event stream stops the turn. A failed turn records a `failure` step with
 its code. At start the server ends every turn a restart left open.
 
-Each step records the meetings it copies text from. A step that names a deleted meeting is not
-read back.
+Each step records the meetings it copies text from. A tool result names the meetings it read. A
+tool call and an answer name every meeting the chat's history holds, since the model may repeat
+any of it. A step that names a deleted meeting is not read back.
 
-An answer cites a transcript line as `[meeting:<uuid>:seq:N]`. `transcript_line_exists` checks
-each distinct citation, at most 32 per answer, and the answer drops a mark that fails.
+An answer cites a transcript line as `[meeting:<uuid>:seq:N]`.
+`MeetingPort::has_transcript_line` checks each distinct citation, at most 32 per answer, and the
+answer drops a mark that fails.
 
 ## Known limits
 
@@ -77,3 +79,8 @@ each distinct citation, at most 32 per answer, and the answer drops a mark that 
 - An answer arrives whole, not token by token.
 - The meeting purge does not yet erase chat steps that name the meeting; reads hide them.
 - `search_meetings` does not search note text.
+- A chat belongs to the token that created it. A new token, such as the desktop's move to a
+  `main_window` token, does not see the chats of the old one; admin sees every chat.
+- `GET /chats` lists the newest 200 chats, with no next page.
+- Chat steps stored before step meetings existed name no meeting, so a delete does not hide them.
+  Those chats open for admin only.

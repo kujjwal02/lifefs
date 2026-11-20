@@ -54,7 +54,7 @@ model {
       }
       mcp-tools = module 'Meeting tools' {
         technology 'Rust'
-        description 'MeetingTool is the closed list of tools an agent calls: search_meetings, list_meetings, get_meeting, get_transcript and get_note need AgentRead; edit_note needs AgentControl; stop_recording follows the StopCall route (device or admin, decision 56). MeetingTool::permit returns a PermittedTool, the only value call_tool runs. POST /mcp takes the caller from the route guard and answers JSON-RPC: -32700 for a body that is not JSON, -32600 for JSON that is not a request. The meeting port is the trait the tools read meetings through.'
+        description 'MeetingTool is the closed list of tools an agent calls: search_meetings, list_meetings, get_meeting, get_transcript and get_note need AgentRead; edit_note needs AgentControl; stop_recording follows the StopCall route, so over MCP only admin opens it (decision 56). MeetingTool::permit returns a PermittedTool, the only value call_tool runs. POST /mcp takes the caller from the route guard and answers JSON-RPC: -32700 for a body that is not JSON, -32600 for JSON that is not a request. The meeting port is the trait the tools read meetings through.'
         summary 'Seven tools, a scope per tool'
       }
       ask = module 'Ask' {
@@ -105,6 +105,7 @@ model {
   lifefs.server.routes -> lifefs.server.ask 'chat routes' { #runtime }
   lifefs.server.ask -> lifefs.server.mcp-tools 'read tools inside a turn' { #runtime }
   lifefs.server.ask -> lifefs.agents 'one model call per move, claude-code runner' { #runtime }
+  lifefs.server.ask -> lifefs.store 'chats, turn events, steps and their meetings' { #runtime }
   lifefs.check -> lifefs.server 'clippy, openapi.json up to date' { #runtime }
   lifefs.server.guard -> lifefs.server.routes 'passes authorized requests' { #runtime }
   lifefs.server.guard -> lifefs.server.store-port 'looks tokens up by hash' { #runtime }
