@@ -18,7 +18,7 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse as _, Response};
 use governor::clock::Clock as _;
 use governor::{DefaultKeyedRateLimiter, Quota, RateLimiter};
-use lifefs_core::TokenId;
+use lifefs_core::{TokenId, UPSTREAM_HEADER};
 use lifefs_settings::{SecretKind, SecretSlot};
 
 use crate::api_error::{ApiError, ErrorCode};
@@ -55,11 +55,6 @@ const REQUESTS_PER_MINUTE: NonZeroU32 = NonZeroU32::MIN.saturating_add(29);
 /// Audio one device token may send per day: about 400 hours of call audio at 24 kbps Opus.
 const DAILY_BUDGET_BYTES: NonZeroU32 = NonZeroU32::MIN.saturating_add(512 * 1024 * 1024 - 1);
 const BUDGET_REFILL: Duration = Duration::from_hours(24);
-
-/// Set on every reply that came from Deepgram, whatever its status. The desktop's Deepgram
-/// client (`crates/stt/src/deepgram`) reads it: the server's own refusals use 401, 403, 409 and
-/// 429 too, and each needs another fix.
-const UPSTREAM_HEADER: &str = "lifefs-upstream";
 
 /// The per-device limits of the proxy route. The router makes one and hands it to this route
 /// alone. Keys are device tokens, and `retain_recent` drops each one whose limits are full again,
