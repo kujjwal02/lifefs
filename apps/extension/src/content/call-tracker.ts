@@ -21,12 +21,19 @@ import {
   decide,
   initialCaptionSource,
 } from "./caption-source";
-import { type CallExit, type ClickTarget, type ExitFact, inCall, stepExit } from "./call-exit";
+import { type CallExit, type ExitFact, inCall, stepExit } from "./call-exit";
 import { SESSION_HEARTBEAT_MS } from "../gen/SessionHeartbeat";
 import { CaptionsControlReader, healthReading } from "./captions-control";
 import { CaptionsPresser, type HeldTelemetry } from "./captions-press";
 import { DomCaptions, readDomRoster } from "./dom-readers";
-import { captionsTextCode, findIconButton, isDialogShown, selectors } from "./selectors";
+import {
+  captionsTextCode,
+  clickTarget,
+  findIconButton,
+  isLeaveDialogShown,
+  selectors,
+  shownDialogs,
+} from "./selectors";
 import { TabSession } from "./tab-session";
 import type { WorkerPort } from "./worker-port";
 
@@ -54,6 +61,8 @@ export class CallTracker {
   #liveUtterances = new Set<string>();
   readonly #cutUtterances = new Set<string>();
   #exit: CallExit = inCall;
+  /** The dialogs shown at the last Leave press, so only a dialog Leave opened keeps the press. */
+  #dialogsAtLeave: ReadonlySet<Element> = new Set();
   #selfName = "";
   #rosterSource: RosterSource = "dom";
   #channelRoster: readonly RosterParticipant[] = [];
@@ -97,8 +106,10 @@ export class CallTracker {
     this.#followExit({ kind: "self_removed" });
   }
 
-  noteClick(target: ClickTarget): void {
-    this.#followExit({ kind: "click", target });
+  noteClick(target: EventTarget | null): void {
+    const landed = clickTarget(target, this.#dialogsAtLeave);
+    if (landed === "leave") this.#dialogsAtLeave = shownDialogs();
+    this.#followExit({ kind: "click", target: landed });
   }
 
   /** The page is unloading: a reload, a navigation or a close. */
@@ -234,7 +245,11 @@ export class CallTracker {
 
   #followLeaveButton(isInCall: boolean, nowMs: number): void {
     if (isInCall && this.call.kind === "idle") this.#begin(nowMs);
-    else if (isInCall) this.#followExit({ kind: "controls_seen", isDialogShown: isDialogShown() });
+    else if (isInCall)
+      this.#followExit({
+        kind: "controls_seen",
+        isDialogShown: isLeaveDialogShown(this.#dialogsAtLeave),
+      });
     else this.#followExit({ kind: "controls_missing", nowMs });
   }
 

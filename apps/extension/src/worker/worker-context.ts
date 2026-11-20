@@ -1,11 +1,11 @@
 // The worker's in-memory parts, shared by its modules. Chrome may stop the worker at any time;
 // nothing here outlives that, and storage holds everything that must.
-import { LINK_KEY } from "../shared/worker-state";
+import { LINK_KEY, readSessionValue } from "../shared/worker-state";
 import { linkStatusSchema, type LinkStatus } from "../shared/native-messages";
 import type { WorkerToTab } from "../shared/tab-messages";
 import type { NativeConnection } from "./native-port";
 import { hasOpenSessions } from "./session-book";
-import { readBook, readSessionValue, unackedCounts } from "./worker-storage";
+import { readBook, unackedCounts } from "./worker-storage";
 import { needsClickTabId } from "../tab-video/capture-driver";
 import { showLooks } from "./toolbar";
 

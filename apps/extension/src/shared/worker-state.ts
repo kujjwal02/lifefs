@@ -38,3 +38,13 @@ export const popupToWorkerSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("resume_recording"), tab_id: z.number() }),
 ]);
 export type PopupToWorker = z.infer<typeof popupToWorkerSchema>;
+
+/** The chrome.storage.session value at `key`, or undefined when it is missing or does not parse. */
+export async function readSessionValue<T>(
+  key: string,
+  schema: z.ZodType<T>,
+): Promise<T | undefined> {
+  const stored = await chrome.storage.session.get(key);
+  const parsed = schema.safeParse(stored[key]);
+  return parsed.success ? parsed.data : undefined;
+}

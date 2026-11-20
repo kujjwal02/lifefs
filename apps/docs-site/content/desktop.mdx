@@ -182,8 +182,9 @@ start does not send its end again. The key of the hash is a random secret in the
 aside as `huddle-channel-secret.damaged-<UTC stamp>-<random>` and a new secret replaces it, so only
 the resume of the open huddle is lost. The newest three asides are kept. When the file cannot be
 read or written (permissions, disk), huddle capture is off and the menu shows "Huddle capture is
-off" with the file's path. Each 10 s menu poll tries the file again, so a fixed file needs no
-restart. A menu Stop of a huddle is stored with the cursor at once and lasts until the huddle ends.
+off" with the file's path. The reader tries the file again every 5 s, so a fixed file needs no
+restart. A menu Stop whose session id is not a huddle id logs `huddle.stop_session_invalid` and
+stops nothing. A menu Stop of a huddle is stored with the cursor at once and lasts until the huddle ends.
 Five seconds after start with no huddle open, the log says `no huddle window`.
 
 ## Main window

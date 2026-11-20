@@ -17,7 +17,7 @@ use lifefs_huddle_captions::{
 };
 use lifefs_outbox::Outbox;
 use tauri::{AppHandle, Manager as _};
-use tokio::sync::{Notify, mpsc, watch};
+use tokio::sync::{mpsc, watch};
 
 use crate::DesktopState;
 use crate::capture::CaptureWish;
@@ -27,6 +27,8 @@ use reader_view::{ReaderEvent, ReaderView};
 
 /// The example's wait before it says no huddle is open, kept for the same live check.
 const NO_WINDOW_AFTER: Duration = Duration::from_secs(5);
+/// How often an unusable channel secret file is read again, so a fixed file needs no restart.
+const KEY_RETRY: Duration = Duration::from_secs(5);
 
 /// What reaches the notice task, in the reader's order.
 enum ReaderMessage {
@@ -53,8 +55,8 @@ pub enum HuddleWindowSeen {
 }
 
 /// What the menu tells the user about huddle capture. `KeyUnreadable` means huddle capture is
-/// off until the user fixes or removes the channel secret file at `path`; the next status poll
-/// loads it. `Declined` means the open huddle started while Slack huddles was paused.
+/// off until the user fixes or removes the channel secret file at `path`; the reader reads it
+/// again every few seconds. `Declined` means the open huddle started while Slack huddles was paused.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HuddleNotice {
     Nothing,
@@ -72,8 +74,6 @@ pub struct HuddleControl {
     window: Mutex<HuddleWindowSeen>,
     /// The newest cursor, with the menu's Stop in it. The outbox and the server store it.
     cursor: watch::Sender<HuddleCursor>,
-    /// Wakes the start task to load an unreadable channel secret again.
-    key_retry: Notify,
     pauses: Arc<DevicePauses>,
     messages: mpsc::UnboundedSender<ReaderMessage>,
 }
@@ -81,10 +81,18 @@ pub struct HuddleControl {
 impl HuddleControl {
     /// The menu's Stop on a huddle call: the reader keeps reading but sends nothing more.
     /// The cursor steps here, not on the notice task, so no line seen after the Stop's time
-    /// passes the outbox gate while the step waits in a queue.
-    pub fn stop(&self, session_id: String) {
+    /// passes the outbox gate while the step waits in a queue. A session id that is no huddle
+    /// id names no huddle this reader follows.
+    pub fn stop(&self, session_id: impl AsRef<str>) {
+        let Ok(huddle_id) = HuddleId::parse(session_id.as_ref()) else {
+            crate::log::warn(
+                "huddle.stop_session_invalid",
+                "the menu stopped a huddle call whose session id is not a huddle id",
+            );
+            return;
+        };
         let event = CursorEvent::StopRequested {
-            session_id,
+            huddle_id,
             at: Timestamp::now(),
         };
         self.cursor
@@ -103,14 +111,10 @@ impl HuddleControl {
             .clone()
     }
 
-    /// What the menu shows about huddle capture. The menu polls this, so each poll also tries
-    /// an unusable channel secret file again: a fixed file needs no restart.
+    /// What the menu shows about huddle capture.
     pub fn notice(&self) -> HuddleNotice {
         match &*self.view.lock().unwrap_or_else(PoisonError::into_inner) {
-            ReaderView::KeyUnreadable { path } => {
-                self.key_retry.notify_one();
-                HuddleNotice::KeyUnreadable { path: path.clone() }
-            }
+            ReaderView::KeyUnreadable { path } => HuddleNotice::KeyUnreadable { path: path.clone() },
             ReaderView::Declined { .. } => HuddleNotice::Declined,
             ReaderView::CursorUnreadable => HuddleNotice::OutboxUnreadable,
             ReaderView::Starting
@@ -185,7 +189,6 @@ pub fn start(
         view: Mutex::new(ReaderView::Starting),
         window: Mutex::new(HuddleWindowSeen::Unseen),
         cursor: watch::Sender::new(HuddleCursor::Closed),
-        key_retry: Notify::new(),
         pauses,
         messages,
     });
@@ -219,24 +222,21 @@ pub fn start(
     held
 }
 
-/// Loads the channel secret, and while it cannot, waits for the menu's next status poll to try
-/// again. The menu shows the unreadable file, so the user knows capture is off and what to fix.
+/// Loads the channel secret, and while it cannot, tries again every `KEY_RETRY`. The menu shows
+/// the unreadable file, so the user knows capture is off and what to fix.
 async fn load_channel_keys(control: &HuddleControl, data_dir: &std::path::Path) -> ChannelKeys {
-    let mut failures: u32 = 0;
+    let error = match channel_secret::load_or_create(data_dir) {
+        Ok(keys) => return keys,
+        Err(error) => error,
+    };
+    // The first failure is the fault; the retries only repeat it.
+    note_key_unreadable(control, data_dir, &error);
     loop {
-        match channel_secret::load_or_create(data_dir) {
-            Ok(keys) => {
-                if failures > 0 {
-                    control.apply(ReaderEvent::KeyLoaded);
-                }
-                return keys;
-            }
-            // The first failure is the fault; the retries on each menu poll only repeat it.
-            Err(error) if failures == 0 => note_key_unreadable(control, data_dir, &error),
-            Err(_) => {}
+        tokio::time::sleep(KEY_RETRY).await;
+        if let Ok(keys) = channel_secret::load_or_create(data_dir) {
+            control.apply(ReaderEvent::KeyLoaded);
+            return keys;
         }
-        failures = failures.saturating_add(1);
-        control.key_retry.notified().await;
     }
 }
 

@@ -3,6 +3,7 @@ import { callEnded, type CallEndReason, type CallEvent } from "../shared/call-ev
 import { JUDGED_STARTS_SPAN_MS } from "../gen/JudgedStartsSpan";
 import { RESUME_WINDOW_MS } from "../shared/names";
 import type { Capture } from "../shared/tab-messages";
+import type { CapturingSession } from "../tab-video/wanted-tab";
 import type { ErrorKind } from "../shared/worker-state";
 
 // An ended session is kept so a late event of it is numbered after the worker's own end, not
@@ -147,7 +148,16 @@ export function isOpen(session: Session): boolean {
   return session.phase !== "ended";
 }
 
-/** Whether the session records content now: not stopped, not declined, not ended. */
+/** The sessions that capture now, with their tabs. Tab video records one of them. */
+export function capturingSessions(book: SessionBook): CapturingSession[] {
+  return Object.entries(book.sessions).flatMap(([sessionId, session]) =>
+    session.phase === "attached" && session.recording.kind === "capturing"
+      ? [{ sessionId, tabId: session.tabId }]
+      : [],
+  );
+}
+
+/** Whether the session records content now: not stopped, refused or ended. */
 export function isCapturing(book: SessionBook, sessionId: string): boolean {
   const session = book.sessions[sessionId];
   if (session === undefined || session.phase === "ended") return false;

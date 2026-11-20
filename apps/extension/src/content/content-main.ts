@@ -21,7 +21,6 @@ import {
 import { CallTracker } from "./call-tracker";
 import { HeldTelemetry } from "./captions-press";
 import { installCaptionBoxHider } from "./dom-readers";
-import { clickTarget } from "./selectors";
 import { SnapshotRequests } from "./snapshot";
 import { tabStatus } from "./tab-status";
 import { WorkerPort } from "./worker-port";
@@ -226,7 +225,7 @@ function start(): void {
   document.addEventListener(
     "click",
     (event) => {
-      tracker.noteClick(clickTarget(event.target));
+      tracker.noteClick(event.target);
     },
     true,
   );

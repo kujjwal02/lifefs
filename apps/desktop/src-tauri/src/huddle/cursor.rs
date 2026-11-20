@@ -51,10 +51,7 @@ pub enum CursorEvent {
     /// The reader declined the huddle `ReaderState` names.
     Declined(ReaderState),
     /// The menu's Stop, for the call whose session id is the huddle id.
-    StopRequested {
-        session_id: String,
-        at: Timestamp,
-    },
+    StopRequested { huddle_id: HuddleId, at: Timestamp },
     Ended,
 }
 
@@ -89,8 +86,8 @@ impl HuddleCursor {
             (Self::Open { .. } | Self::Closed, CursorEvent::Moved(moved)) => {
                 Self::Open { reader: moved }
             }
-            (Self::Open { reader }, CursorEvent::StopRequested { session_id, at }) => {
-                if reader.huddle_id.as_str() == session_id {
+            (Self::Open { reader }, CursorEvent::StopRequested { huddle_id, at }) => {
+                if reader.huddle_id == huddle_id {
                     Self::Stopped {
                         reader,
                         stopped_at: at,

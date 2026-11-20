@@ -41,7 +41,8 @@ silent or stopped meeting open. The `call_started` event carries the meeting's t
 
 The tab ends a call `left` only after it saw a click on Meet's Leave button and the call controls
 then vanished. A click inside the dialog Leave opens keeps the press, and any other click clears
-it. A press whose dialog then closes while the controls still show for two checks in a row (a
+it. The tab knows that dialog by when it opened: one shown at the press, such as a settings
+dialog, does not count, since Meet names the end-call dialog only in the UI language. A press whose dialog then closes while the controls still show for two checks in a row (a
 Cancel or Escape) is cleared too. Controls that vanish with no
 recent click (a lost-connection page, a meeting Meet ended) end it `page_unload`, a drop that
 rejoins (decision 55). A removed participant ends it `kicked`. The worker ends a call `tab_closed`

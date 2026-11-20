@@ -60,25 +60,39 @@ export function findIconButton(iconText: string): HTMLElement | null {
 }
 
 /**
- * Where a click landed, for the call's end. A click inside a dialog, such as the host's "End call
- * for everyone" choice that Leave opens, keeps a Leave press: its buttons carry no leave icon.
+ * Where a click landed, for the call's end. A click inside a dialog that opened after the Leave
+ * press (`atLeave` holds the dialogs shown then), the host's "End call for everyone" choice, keeps
+ * the press: its buttons carry no leave icon.
  */
-export function clickTarget(target: EventTarget | null): ClickTarget {
+export function clickTarget(
+  target: EventTarget | null,
+  atLeave: ReadonlySet<Element>,
+): ClickTarget {
   if (isLeaveCallPress(target)) return "leave";
-  const isInDialog = target instanceof Element && target.closest(DIALOG) !== null;
-  return isInDialog ? "dialog" : "other";
+  const dialog = target instanceof Element ? target.closest(DIALOG) : null;
+  return dialog !== null && !atLeave.has(dialog) ? "dialog" : "other";
 }
 
 const DIALOG = "[role='dialog'], [role='alertdialog']";
 
 /**
- * Whether the page shows a dialog, such as the host's "End call for everyone" choice. A dialog
- * node Meet keeps mounted but hidden renders no box, so it does not count.
+ * The dialogs the page shows now. A dialog node Meet keeps mounted but hidden renders no box, so it
+ * does not count.
  */
-export function isDialogShown(): boolean {
-  return [...document.querySelectorAll(DIALOG)].some(
-    (dialog) => dialog.getClientRects().length > 0,
+export function shownDialogs(): ReadonlySet<Element> {
+  return new Set(
+    [...document.querySelectorAll(DIALOG)].filter((dialog) => dialog.getClientRects().length > 0),
   );
+}
+
+/**
+ * Whether the page shows a dialog that `atLeave` (the dialogs shown at the Leave press) lacks: the
+ * host's "End call for everyone" choice that Leave opens. Meet's markup names that dialog only in
+ * the UI language, so the dialog is known by when it opened. One open before the press, such as
+ * a settings dialog, does not keep the press.
+ */
+export function isLeaveDialogShown(atLeave: ReadonlySet<Element>): boolean {
+  return [...shownDialogs()].some((dialog) => !atLeave.has(dialog));
 }
 
 /**

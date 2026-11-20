@@ -165,15 +165,6 @@ export async function unackedCounts(): Promise<Map<string, number>> {
   return counts;
 }
 
-export async function readSessionValue<T>(
-  key: string,
-  schema: z.ZodType<T>,
-): Promise<T | undefined> {
-  const stored = await chrome.storage.session.get(key);
-  const parsed = schema.safeParse(stored[key]);
-  return parsed.success ? parsed.data : undefined;
-}
-
 export async function readLocalValue<T>(key: string, schema: z.ZodType<T>): Promise<T | undefined> {
   const stored = await chrome.storage.local.get(key);
   const parsed = schema.safeParse(stored[key]);
