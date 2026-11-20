@@ -103,10 +103,9 @@ fn propose(current: &JobProgress, event: &JobEvent) -> Result<JobProgress, Rejec
         // leased run may have read the old fact already, so it loses its lease, as with new input.
         JobEvent::OutputStale => match current.state {
             Job::Succeeded | Job::Leased { .. } => Ok(fresh(current.input_revision)),
-            Job::Queued
-            | Job::WaitingRetry { .. }
-            | Job::Failed { .. }
-            | Job::Cancelled => Err(Rejection::NotInTable),
+            Job::Queued | Job::WaitingRetry { .. } | Job::Failed { .. } | Job::Cancelled => {
+                Err(Rejection::NotInTable)
+            }
         },
         JobEvent::UserActed => requeue_failed(current, Some(FailureKind::NeedsUser)),
         JobEvent::ManualRetry => requeue_stopped(current),
