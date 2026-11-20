@@ -4,6 +4,7 @@
 
 pub mod app_dirs;
 mod bundle;
+mod call_folder_file;
 mod capture;
 mod commands;
 mod device_token;
@@ -32,6 +33,7 @@ mod state;
 mod tray;
 mod updater;
 mod upload_policy;
+mod warn_limit;
 mod windows;
 
 use std::path::{Path, PathBuf};
@@ -148,7 +150,11 @@ pub fn run() -> anyhow::Result<()> {
         .unwrap_or_else(|_| set_aside_unreadable(&dirs.desktop_settings()));
     let server = server::ServerClient::from_environment()?;
     let bindings = bindings();
-    let app = media_protocol::register(tauri::Builder::default())
+    let builder = media_protocol::register(tauri::Builder::default());
+    // Managed before the app runs: macOS may hand over the launching link before setup.
+    #[cfg(target_os = "macos")]
+    let builder = builder.manage(media_links::OpenedLinks::default());
+    let app = builder
         // First, so a second launch hands over and exits before anything else starts.
         .plugin(tauri_plugin_single_instance::init(
             |app, arguments, _cwd| {
@@ -181,13 +187,20 @@ pub fn run() -> anyhow::Result<()> {
         })
         .build(tauri::generate_context!())
         .context("build the Tauri app")?;
-    app.run(|app, event| match event {
+    app.run(on_run_event);
+    Ok(())
+}
+
+fn on_run_event(app: &tauri::AppHandle, event: RunEvent) {
+    match event {
         // Closing the last window must not quit a menu bar app; only Quit does.
         RunEvent::ExitRequested {
             code: None, api, ..
         } => api.prevent_exit(),
         #[cfg(target_os = "macos")]
         RunEvent::Opened { urls } => media_links::open_all(app, &urls),
+        #[cfg(target_os = "macos")]
+        RunEvent::Ready => media_links::on_ready(app),
         RunEvent::Exit => {
             // A helper or a job host must not outlive the app.
             if let Some(driver) = app.try_state::<Arc<capture::CaptureDriver>>() {
@@ -199,8 +212,7 @@ pub fn run() -> anyhow::Result<()> {
             updater::install_at_quit(app);
         }
         _ => {}
-    });
-    Ok(())
+    }
 }
 
 /// Keeps an unreadable settings file as `settings.json.unreadable`, so the first save of the

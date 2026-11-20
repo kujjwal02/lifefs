@@ -105,7 +105,7 @@ pub fn open_settings(app: &AppHandle, pane: SettingsPane) {
         .min_inner_size(640.0, 420.0)
         .center()
         .build();
-    open_regular(app, built);
+    open_regular(app, SETTINGS, built);
 }
 
 /// Opens the dev inspector, on a job when a failed-job notification was clicked. An open window
@@ -135,23 +135,36 @@ pub fn open_inspector(app: &AppHandle, job_id: Option<i64>) {
         .min_inner_size(820.0, 520.0)
         .center()
         .build();
-    open_regular(app, built);
+    open_regular(app, INSPECTOR, built);
 }
 
-fn open_regular(app: &AppHandle, built: tauri::Result<WebviewWindow>) {
-    if let Ok(window) = built {
-        focus(app, &window);
-    } else {
-        tracing::error!(
-            error.kind = "window.create_failed",
-            "could not open a window"
-        );
+/// Focuses the built window. A build fails when a second call built the same label first; that
+/// window is focused instead.
+fn open_regular(app: &AppHandle, label: &str, built: tauri::Result<WebviewWindow>) {
+    match built {
+        Ok(window) => focus(app, &window),
+        // The error's text may hold the page URL, which names the call, so it stays out of the log.
+        Err(_) => {
+            if let Some(window) = app.get_webview_window(label) {
+                focus(app, &window);
+            } else {
+                tracing::error!(
+                    error.kind = "window.create_failed",
+                    "could not open a window"
+                );
+            }
+        }
     }
 }
 
 fn focus(app: &AppHandle, window: &WebviewWindow) {
     set_dock_icon(app, true);
-    if window.show().and_then(|()| window.set_focus()).is_err() {
+    // `show` alone leaves a minimised window in the Dock.
+    let shown = window
+        .unminimize()
+        .and_then(|()| window.show())
+        .and_then(|()| window.set_focus());
+    if shown.is_err() {
         tracing::debug!(
             error.kind = "window.focus_failed",
             "could not focus a window"

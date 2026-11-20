@@ -11,50 +11,19 @@ use std::path::{Path, PathBuf};
 
 use crate::{Stem, VariantArray};
 
-/// The call's playable file, in its call folder. Only a meeting-capture call folder has one.
-pub const VIDEO_FILE_NAME: &str = "call.mp4";
+/// The prefixes a media link starts with: `lifefs://` in links lifefs writes, `meetingcapture://`
+/// in notes meeting-capture wrote. The app registers both schemes.
+const LINK_PREFIXES: [&str; 2] = ["lifefs://call/", "meetingcapture://call/"];
 
-/// The URL scheme a media link carries. The app registers both.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum MediaLinkScheme {
-    /// `lifefs://`, in every link lifefs writes.
-    Lifefs,
-    /// `meetingcapture://`, in notes meeting-capture wrote.
-    MeetingCapture,
-}
+/// The longest file name APFS and ext4 store.
+const MAX_FOLDER_NAME_BYTES: usize = 255;
 
-impl MediaLinkScheme {
-    pub const ALL: [Self; 2] = [Self::Lifefs, Self::MeetingCapture];
-
-    /// The scheme name, with no `://`.
-    #[must_use]
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Lifefs => "lifefs",
-            Self::MeetingCapture => "meetingcapture",
-        }
-    }
-
-    fn link_prefix(self) -> &'static str {
-        match self {
-            Self::Lifefs => "lifefs://call/",
-            Self::MeetingCapture => "meetingcapture://call/",
-        }
-    }
-}
-
-// The stem's name in a link and in a stem file name, as meeting-capture's stem writer set them.
+// The stem's name in a link, as meeting-capture set it.
 fn stem_link_name(stem: Stem) -> &'static str {
     match stem {
         Stem::Local => "mic",
         Stem::Remote => "remote",
     }
-}
-
-/// The stem's file name in segment `number`, such as `001-mic.wav`.
-#[must_use]
-pub fn stem_file_name(stem: Stem, number: u32) -> String {
-    format!("{number:03}-{}.wav", stem_link_name(stem))
 }
 
 /// What a media link opens in its call folder.
@@ -65,32 +34,22 @@ pub enum MediaTarget {
     Folder,
 }
 
-/// A clickable link to a call's media. Built by the note writer, parsed by the app.
+/// A clickable link to a call's media, parsed by the app.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MediaLink {
-    scheme: MediaLinkScheme,
     folder_name: String,
     pub target: MediaTarget,
 }
 
 impl MediaLink {
-    /// A `lifefs://` link into the call folder `folder_name`.
+    /// A link into the call folder `folder_name`.
     ///
     /// # Errors
     ///
     /// Fails when `folder_name` is not a plain call folder name.
     pub fn new(folder_name: &str, target: MediaTarget) -> Result<Self, MediaLinkError> {
-        Self::with_scheme(MediaLinkScheme::Lifefs, folder_name, target)
-    }
-
-    fn with_scheme(
-        scheme: MediaLinkScheme,
-        folder_name: &str,
-        target: MediaTarget,
-    ) -> Result<Self, MediaLinkError> {
         check_folder_name(folder_name)?;
         Ok(Self {
-            scheme,
             folder_name: folder_name.to_owned(),
             target,
         })
@@ -103,9 +62,9 @@ impl MediaLink {
     ///
     /// Fails with what is wrong in the URL and the forms it may take.
     pub fn parse(url: &str) -> Result<Self, MediaLinkError> {
-        let (scheme, rest) = MediaLinkScheme::ALL
+        let rest = LINK_PREFIXES
             .into_iter()
-            .find_map(|scheme| Some((scheme, url.strip_prefix(scheme.link_prefix())?)))
+            .find_map(|prefix| url.strip_prefix(prefix))
             .ok_or(MediaLinkError::NotAMediaLink)?;
         let parts: Vec<&str> = rest.trim_end_matches('/').split('/').collect();
         let (folder, target) = match parts.as_slice() {
@@ -126,22 +85,7 @@ impl MediaLink {
             }
             _ => return Err(MediaLinkError::UnknownTarget),
         };
-        Self::with_scheme(scheme, folder, target)
-    }
-
-    /// A link to another target in the same call folder.
-    #[must_use]
-    pub fn with_target(&self, target: MediaTarget) -> Self {
-        Self {
-            scheme: self.scheme,
-            folder_name: self.folder_name.clone(),
-            target,
-        }
-    }
-
-    #[must_use]
-    pub fn scheme(&self) -> MediaLinkScheme {
-        self.scheme
+        Self::new(folder, target)
     }
 
     #[must_use]
@@ -149,32 +93,10 @@ impl MediaLink {
         &self.folder_name
     }
 
-    /// The link as text, in the scheme it was built or parsed with.
-    #[must_use]
-    pub fn url(&self) -> String {
-        let target = match self.target {
-            MediaTarget::Video => "video".to_owned(),
-            MediaTarget::Folder => "folder".to_owned(),
-            MediaTarget::Stem { number, stem } => format!("{}/{number}", stem_link_name(stem)),
-        };
-        format!("{}{}/{target}", self.scheme.link_prefix(), self.folder_name)
-    }
-
     /// The call folder under `calls_dir`.
     #[must_use]
     pub fn folder_in(&self, calls_dir: &Path) -> PathBuf {
         calls_dir.join(&self.folder_name)
-    }
-
-    /// The file or folder the link opens, under `calls_dir`.
-    #[must_use]
-    pub fn path_in(&self, calls_dir: &Path) -> PathBuf {
-        let folder = self.folder_in(calls_dir);
-        match self.target {
-            MediaTarget::Video => folder.join(VIDEO_FILE_NAME),
-            MediaTarget::Stem { number, stem } => folder.join(stem_file_name(stem, number)),
-            MediaTarget::Folder => folder,
-        }
     }
 }
 
@@ -182,6 +104,7 @@ impl MediaLink {
 // else in a link could reach outside the calls folder.
 fn check_folder_name(folder_name: &str) -> Result<(), MediaLinkError> {
     let is_plain = !folder_name.is_empty()
+        && folder_name.len() <= MAX_FOLDER_NAME_BYTES
         && !folder_name.starts_with('.')
         && folder_name
             .bytes()
@@ -207,7 +130,7 @@ impl fmt::Display for MediaLinkError {
                 "the link does not start with lifefs://call/ or meetingcapture://call/"
             }
             MediaLinkError::BadFolderName => {
-                "the call folder name may hold only letters, digits, '.', '_' and '-'"
+                "the call folder name must be 1 to 255 bytes of letters, digits, '.', '_' and '-'"
             }
             MediaLinkError::UnknownTarget => {
                 "the link must end in /video, /folder, /mic/<segment> or /remote/<segment>"
