@@ -97,3 +97,5 @@ deletes no file. `GET /media/purge-due` lists the marked records for the desktop
 - A failed finalize stays in the job queue row and `finalize.json`. The server record does not
   show it.
 - The database backup crate is not in the workspace.
+- A video process that fails is restarted with no message to the user. After the restart count
+  of the call runs out, each new audio segment tries video once.

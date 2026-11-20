@@ -149,3 +149,11 @@ transcript changed: an equal transcript reuses the extraction and writes no note
   one line and one name.
 - A job that fails as `RetriesSpent` or `Refused` writes no closing line, so the server does not
   queue `transcribe` again for that call.
+- `Asleep` has no time limit. If the helper's wake report is lost, the call records nothing
+  until it is paused, resumed or stopped. The log shows "capture process moved" to `asleep` with
+  no move out.
+- If the app dies after `capture_started` reaches the outbox and before its end-line row is
+  stored, no `capture_ended` is written for that folder.
+- A failing capture retries for about an hour before it reports `Failed`. The tray shows nothing
+  in that hour.
+- Two calls with the same key that start within one second share a call folder.
