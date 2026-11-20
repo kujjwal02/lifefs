@@ -12,6 +12,11 @@ export const commands = {
 	desktopPreferences: (options?: InvokeOptions) => __TAURI_INVOKE<DesktopPreferences>("desktop_preferences", undefined, options),
 	setAppearance: (appearance: Appearance, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_appearance", { appearance }, options),
 	setNotifyNoteReady: (isOn: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_notify_note_ready", { isOn }, options),
+	/**
+	 *  Sets the language of this Mac's calls. A call whose job has started keeps the language it
+	 *  pinned; the next call reads this one.
+	 */
+	setCallLanguage: (language: CallLanguage, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_call_language", { language }, options),
 	/**  Turns the login item (a `LaunchAgent`) on or off and returns the state macOS now reports. */
 	setOpenAtLogin: (isOn: boolean, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("set_open_at_login", { isOn }, options),
 	openSettings: (pane: SettingsPane, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_settings", { pane }, options),
@@ -75,8 +80,14 @@ export const commands = {
 	installSpeechModel: (options?: InvokeOptions) => __TAURI_INVOKE<null>("install_speech_model", undefined, options),
 	/**  Every call job on this Mac, oldest first. */
 	listCallJobs: (options?: InvokeOptions) => __TAURI_INVOKE<CallJob[]>("list_call_jobs", undefined, options),
-	/**  Queues the failed job of `folder` again. Finished steps are not repeated. */
+	/**
+	 *  Queues the job of `folder` again when it failed or waits for a retry or the owner. Finished
+	 *  steps are not repeated. A job that waits on the settings file gets the file written first,
+	 *  from the settings this app holds, so the run that follows reads it.
+	 */
 	requeueCallJob: (folder: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("requeue_call_job", { folder }, options),
+	/**  The route of the next call in `language`. */
+	callLanguageRoute: (language: CallLanguage, options?: InvokeOptions) => __TAURI_INVOKE<CallRoute>("call_language_route", { language }, options),
 };
 
 /** Events */
@@ -102,15 +113,65 @@ export type CallFolderName = string;
 /**  One call's job as the job list shows it. */
 export type CallJob = {
 	call_key: string,
+	/**  The folder, which the requeue names. */
 	folder: string,
+	started: CallStart,
 	progress: CallJobProgress,
 	/**  UTC, RFC 3339. The webview shows it in IST. */
 	updated_at: string,
 };
 
-export type CallJobFailure = "refused" | "local" | "model_not_installed" | "retries_spent";
+export type CallJobFailure = "refused" | "local" | "model_not_installed" | "retries_spent" | 
+/**  The owner signs in to Google with Drive access, then requeues. */
+"drive_needs_consent";
 
-export type CallJobProgress = { state: "queued" } | { state: "running" } | { state: "waiting_retry" } | { state: "done" } | { state: "failed"; reason: CallJobFailure };
+/**  What the owner does so a waiting job can run. */
+export type CallJobOwnerAction = "pair_device" | "set_server_key" | "fix_settings_file" | "install_multilingual_model";
+
+export type CallJobProgress = { state: "queued" } | { state: "running"; step: CallJobStep } | { state: "waiting_retry" } | 
+/**  Only the owner clears the wait, by `action`. A requeue runs the job at once. */
+{ state: "awaiting_owner"; action: CallJobOwnerAction } | { state: "done"; speakers: CallJobSpeakers } | { state: "failed"; reason: CallJobFailure } | 
+/**  A newer build wrote the stored state. The host leaves the row as it is. */
+{ state: "unreadable" };
+
+/**  Whether a done job got its speakers. */
+export type CallJobSpeakers = "diarized" | 
+/**  The diarise models are not installed. The job runs again once they are. */
+"skipped_models_not_installed" | 
+/**  The models came after the stems were deleted. Nothing is left to diarise. */
+"skipped_media_gone";
+
+/**  The step a running job is at. `window` counts from 0. */
+export type CallJobStep = { name: "repair" } | { name: "transcribe"; window: number; windows: number } | { name: "finalize" } | { name: "diarize" } | { name: "archive" };
+
+/**
+ *  The 25 languages of Parakeet TDT 0.6B v3, then the languages only Deepgram takes. The serde
+ *  name is the ISO 639-1 code the model catalogue lists, or `multi`. Deepgram takes the same
+ *  code for every language but Maltese.
+ */
+export type CallLanguage = "bg" | "hr" | "cs" | "da" | "nl" | "en" | "et" | "fi" | "fr" | "de" | "el" | "hu" | "it" | "lv" | "lt" | "mt" | "pl" | "pt" | "ro" | "sk" | "sl" | "es" | "sv" | "ru" | "uk" | "hi" | 
+/**  Several languages in one call, such as Hindi and English. Deepgram's `multi` mode. */
+"multi";
+
+/**  Where the next call in a language is heard, with the models installed now. */
+export type CallRoute = 
+/**  On this Mac. Deepgram hears only a stretch the Mac found speech in and no words. */
+"on_mac" | 
+/**  On this Mac. Deepgram does not take the language. */
+"on_mac_only" | 
+/**  Deepgram hears every stretch of speech. Silence is not sent. */
+"deepgram" | 
+/**  No speech model is installed; every call waits for it. */
+"needs_speech_model" | 
+/**  No installed model covers the language and Deepgram does not take it. */
+"needs_multilingual_model";
+
+/**  When the call started, from its folder name. */
+export type CallStart = 
+/**  UTC, RFC 3339. The webview shows it in IST. */
+{ state: "known"; at: string } | 
+/**  The folder is named another way. */
+{ state: "unknown" };
 
 /**  A failed command, with a message for the user. */
 export type CommandError = {
@@ -121,6 +182,7 @@ export type CommandError = {
 export type DesktopPreferences = {
 	appearance: Appearance,
 	notify_note_ready: boolean,
+	call_language: CallLanguage,
 	open_at_login: boolean,
 };
 
@@ -154,12 +216,9 @@ export type PlayedMedia =
 /**  The call as a whole: the player picks its file. */
 { file: "folder" };
 
-/**
- *  How the webview reaches the server. The token is a `DeviceToken`, so `Debug` prints it as
- *  `<set>` and only serializing it for the webview writes the text.
- */
+/**  How the webview reaches the server. `Debug` prints the token as `<set>`. */
 export type ServerConnection = { status: "ready"; base_url: string; token: string } | 
-/**  No device token file yet. */
+/**  No device token yet, or a file that is empty, unreadable or malformed. */
 { status: "no_token"; base_url: string } | 
 /**  Group or others can read the token file, or another user owns it, so the app refuses it. */
 { status: "token_file_exposed"; base_url: string; path: string };

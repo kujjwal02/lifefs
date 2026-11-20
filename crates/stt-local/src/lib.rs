@@ -1,5 +1,5 @@
 //! Speech-to-text on this Mac, in process. A pinned model catalogue, an installer that verifies
-//! each download before it publishes it, and Parakeet with Silero VAD behind
+//! each model archive before it publishes it, and Parakeet with Silero VAD behind
 //! `lifefs_stt::SpeechToText`. Nothing here downloads on load.
 
 mod catalogue;
@@ -11,11 +11,11 @@ mod speech;
 mod vad;
 
 pub use crate::catalogue::{Artifact, Model, ModelCatalogue, ModelId, ModelKind, UnknownModelId};
-pub use crate::download::{InstallError, InstallProgress, Installer, install};
+pub use crate::download::{InstallError, InstallProgress, Installer, install, uninstall};
 pub use crate::install_state::{
     InstallEvent, InstallFailure, InstallStepError, ModelInstall, installed, installed_model, step,
 };
-pub use crate::speech::{Parakeet, SpeechLoadError};
+pub use crate::speech::{Parakeet, SpeechLoadError, parakeet_to_load};
 
 /// The sample rate every model here takes.
 pub const SAMPLE_RATE_HZ: usize = 16_000;

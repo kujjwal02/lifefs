@@ -1,0 +1,252 @@
+//! The job host loop: claims the oldest due job, runs it, stores the event its run gives. One job
+//! at a time.
+//!
+//! An app quit is not a crash. The app holds the host's stdin open and closes it at quit; the
+//! host then puts its running job back in the queue with `HostStopped`, which counts no
+//! interrupted run, and exits. A host that dies leaves its job `Running`, and the next host's
+//! `requeue_interrupted` counts it.
+
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+use jiff::Timestamp;
+use lifefs_device_token::DeviceTokenFile;
+use lifefs_outbox::Outbox;
+
+use crate::call_job::{JobContext, run_call_job};
+use crate::drive_grant::DriveGrantClient;
+use crate::engines::{
+    LocalModel, deepgram_proxy, is_local_model_installed, is_local_model_stale, load_local_model,
+};
+use crate::error::DesktopJobError;
+use crate::failure::failure_event;
+use crate::host_lock::HostLock;
+use crate::job::{DesktopJobEvent, JobFailure, OwnerAction};
+use crate::queue::{ClaimedJob, DesktopJobQueue};
+use crate::speaker_models::{SpeakerModels, SpeakerStep, SpeakerStepSkip};
+
+/// How long the host waits before it looks at an empty queue again.
+const IDLE_POLL: Duration = Duration::from_secs(2);
+
+/// What the host runs with.
+pub struct HostOptions {
+    /// The job queue's SQLite file.
+    pub queue: PathBuf,
+    /// The outbox's SQLite file.
+    pub outbox: PathBuf,
+    /// The folder the speech and diarise models are installed in.
+    pub models: PathBuf,
+    /// The lifefs server's base URL.
+    pub server: String,
+    /// The file that holds the device token. Read before each request.
+    pub device_token_file: PathBuf,
+    /// The desktop settings file the call language is read from. `None` takes English.
+    pub desktop_settings: Option<PathBuf>,
+    pub app_link: AppLink,
+}
+
+/// How the app tells the host to stop.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AppLink {
+    /// The app holds stdin open and closes it at quit.
+    StdinPipe,
+    /// Run by hand: only a kill stops the host.
+    Detached,
+}
+
+/// The job the host runs now, shared with the thread that waits for the app's quit.
+#[derive(Debug, Clone, Copy)]
+enum JobSlot {
+    Idle,
+    Running { job_id: i64 },
+}
+
+type SharedSlot = Arc<Mutex<JobSlot>>;
+
+/// Runs the queue until the app quits or a queue write fails.
+///
+/// # Errors
+///
+/// Returns the error that stopped the host: the queue or outbox did not open, another host's
+/// lock could not be waited for, or a queue write failed.
+pub fn run_host(options: &HostOptions) -> Result<(), DesktopJobError> {
+    // Before anything reads the queue: a second host must not requeue the first one's job.
+    let _host_lock = HostLock::take(&options.queue)?;
+    let queue = Arc::new(DesktopJobQueue::open(&options.queue)?);
+    let outbox = Outbox::open(&options.outbox)?;
+    let device_token = DeviceTokenFile::at(options.device_token_file.clone());
+    let deepgram = deepgram_proxy(&options.server, device_token.clone())?;
+    let drive_grants = DriveGrantClient::new(&options.server, device_token)?;
+    let mut speaker_models = SpeakerModels::new(options.models.clone());
+    let mut local_model = LocalModel::NotInstalled;
+    let slot: SharedSlot = Arc::new(Mutex::new(JobSlot::Idle));
+    queue.requeue_interrupted()?;
+    match options.app_link {
+        AppLink::StdinPipe => stop_when_stdin_closes(Arc::clone(&queue), Arc::clone(&slot))?,
+        AppLink::Detached => {}
+    }
+    loop {
+        let Some(job) = claim(&queue, &slot)? else {
+            if is_local_model_installed(&options.models) {
+                queue.requeue_waiting_for_model()?;
+            }
+            if speaker_models.are_on_disk() {
+                queue.requeue_speakerless_done()?;
+            }
+            std::thread::sleep(IDLE_POLL);
+            continue;
+        };
+        // Every log line of the run, the diarise and archive crates' included, carries the job.
+        let _job_span = tracing::info_span!("call_media_job", job.id = job.job_id).entered();
+        if is_local_model_stale(&local_model, &options.models) {
+            // The old model is dropped first, so the host never holds two models at once.
+            local_model = LocalModel::NotInstalled;
+            match load_local_model(&options.models) {
+                Ok(loaded) => local_model = loaded,
+                Err(error) => {
+                    log_failed_run(job.job_id, &error);
+                    finish(
+                        &queue,
+                        &slot,
+                        job.job_id,
+                        failure_event(&error, Timestamp::now()),
+                    )?;
+                    continue;
+                }
+            }
+        }
+        let event = match &local_model {
+            LocalModel::NotInstalled => DesktopJobEvent::RunFailedForGood {
+                failure: JobFailure::ModelNotInstalled,
+            },
+            LocalModel::Loaded(parakeet) => {
+                let context = JobContext {
+                    parakeet,
+                    deepgram: &deepgram,
+                    outbox: &outbox,
+                    drive_grants: &drive_grants,
+                    queue: &queue,
+                    desktop_settings: options.desktop_settings.as_deref(),
+                };
+                finished_event(&job, run_call_job(&job, &context, &mut speaker_models))
+            }
+        };
+        finish(&queue, &slot, job.job_id, event)?;
+    }
+}
+
+fn hold(slot: &Mutex<JobSlot>) -> MutexGuard<'_, JobSlot> {
+    // The slot is one copied value; a panic cannot leave it half-written.
+    slot.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Claims under the slot lock, so a quit never misses a job claimed in the same instant.
+fn claim(
+    queue: &DesktopJobQueue,
+    slot: &Mutex<JobSlot>,
+) -> Result<Option<ClaimedJob>, DesktopJobError> {
+    let mut held = hold(slot);
+    let claimed = queue.claim_due(Timestamp::now())?;
+    if let Some(job) = &claimed {
+        *held = JobSlot::Running { job_id: job.job_id };
+    }
+    Ok(claimed)
+}
+
+fn finish(
+    queue: &DesktopJobQueue,
+    slot: &Mutex<JobSlot>,
+    job_id: i64,
+    event: DesktopJobEvent,
+) -> Result<(), DesktopJobError> {
+    let mut held = hold(slot);
+    queue.apply(job_id, event)?;
+    *held = JobSlot::Idle;
+    Ok(())
+}
+
+/// Starts the thread that waits for the app to close stdin, then queues the running job again
+/// and ends the process. It holds the slot lock to the end, so the job's own last write cannot
+/// land after `HostStopped`.
+fn stop_when_stdin_closes(
+    queue: Arc<DesktopJobQueue>,
+    slot: SharedSlot,
+) -> Result<(), DesktopJobError> {
+    std::thread::Builder::new()
+        .name("app-quit-watch".to_owned())
+        .spawn(move || {
+            // A read error ends the wait the same as end of file: the app is gone either way.
+            std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink()).ok();
+            let held = hold(&slot);
+            if let JobSlot::Running { job_id } = *held
+                && let Err(error) = queue.apply(job_id, DesktopJobEvent::HostStopped)
+            {
+                log_stop_failed(job_id, &error);
+            }
+            log_app_quit();
+            std::process::exit(0);
+        })
+        .map(drop)
+        .map_err(DesktopJobError::QuitWatch)
+}
+
+fn finished_event(job: &ClaimedJob, run: Result<SpeakerStep, DesktopJobError>) -> DesktopJobEvent {
+    match run {
+        Ok(speakers) => {
+            match speakers {
+                SpeakerStep::Diarized => log_job_done(job.job_id),
+                SpeakerStep::Skipped {
+                    reason: SpeakerStepSkip::ModelsNotInstalled | SpeakerStepSkip::MediaGone,
+                } => log_diarize_skipped(job.job_id),
+            }
+            DesktopJobEvent::RunSucceeded { speakers }
+        }
+        Err(error) => {
+            log_failed_run(job.job_id, &error);
+            let event = failure_event(&error, Timestamp::now());
+            if let DesktopJobEvent::RunFailedAwaitingOwner { action, .. } = event {
+                log_awaiting_owner(job.job_id, action);
+            }
+            event
+        }
+    }
+}
+
+// One tracing macro per function: with `tracing/log` on, each macro adds enough branches to push
+// a caller over the cognitive complexity limit.
+fn log_job_done(job_id: i64) {
+    tracing::info!(job.id = job_id, "call media job done");
+}
+
+fn log_diarize_skipped(job_id: i64) {
+    tracing::info!(job.id = job_id, "call media job done; diarise skipped");
+}
+
+fn log_awaiting_owner(job_id: i64, action: OwnerAction) {
+    tracing::warn!(
+        job.id = job_id,
+        job.owner_action = action.as_str(),
+        "call media job waits for the owner"
+    );
+}
+
+fn log_failed_run(job_id: i64, error: &DesktopJobError) {
+    tracing::warn!(
+        job.id = job_id,
+        error.kind = error.kind(),
+        "call media job failed"
+    );
+}
+
+fn log_stop_failed(job_id: i64, error: &DesktopJobError) {
+    tracing::error!(
+        job.id = job_id,
+        error.kind = error.kind(),
+        "could not queue the running job again at the app's quit"
+    );
+}
+
+fn log_app_quit() {
+    tracing::info!("the app closed the job host's stdin; stopping");
+}

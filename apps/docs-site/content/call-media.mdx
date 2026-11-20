@@ -45,9 +45,24 @@ the user is not restarted: video stays off until the next audio segment.
 
 ## Finalize
 
-The job host runs one job per call folder. The job runs four steps in order: speech-to-text,
-finalize, diarise, archive. Each step leaves a record in the call folder, and a job that runs
-again skips a step whose record exists.
+The job host runs one job per call folder. The job repairs the folder, then runs four steps in
+order: speech-to-text, finalize, diarise, archive. Each step leaves a record in the call folder,
+and a job that runs again skips a step whose record exists. The job saves each record whole and
+syncs it to disk. A record that exists and does not read stops the job as `Local`, so no step
+muxes or uploads twice. Finalize also stops when the archive receipt exists and the manifest
+does not. The queue row names the step that runs now.
+
+A folder with video and no stamped stem still runs. The job takes the call's times from the
+video, writes an empty `transcripts_complete` line, and finalizes and archives the video.
+
+The diarise step separates each remote stem segment, then joins the speakers of different
+segments whose voices match. One person gets one speaker number across a restarted capture.
+On a Mac without the diarise models the step is skipped and the job is done. Once the models
+are installed, the host queues those jobs again, and the rerun only diarises. A job whose stems
+are gone, as after a purge, is marked `media_gone` instead and not queued.
+
+A queue row whose state this build cannot read, such as one a newer build wrote, stays as it is.
+The host passes over it, and the job list shows it as unreadable.
 
 `finalize_folder` writes `call.mp4`. The video segments become one track, and the video passes
 through as it was encoded. The mic and remote stems become one mixed AAC track. Each input lands
@@ -139,6 +154,13 @@ It answers 409 when the OAuth client is not set and 503 when Google cannot be re
 the `drive.file` scope itself. The step
 skips the call on `archive_off` and fails with `DriveNeedsConsent` on `needs_consent`.
 
+| Archive failure | What the job does |
+|---|---|
+| Drive cannot be reached, or the token ran out | Retries, as a network fault |
+| The Google sign-in has no Drive access | Fails as `drive_needs_consent`; the owner signs in, then requeues |
+| Drive is full, or a folder is missing or trashed | Fails as `Refused` |
+| A local file or Drive's copy does not match its hash | Fails as `Local` |
+
 ## Purge
 
 Purge frees disk space on the Mac only when Drive holds a verified copy. `step` accepts the
@@ -149,6 +171,17 @@ setting starts off. The job marks a record due for purge 90 days after the call.
 deletes no file. `GET /media/purge-due` lists the marked records for the desktop. The sweep reads
 only `archived` records, which `step` always moves; a refusal means the table and the lifecycle
 disagree, so the sweep fails and marks nothing.
+
+The desktop deletes the files of a marked record when one call folder matches its manifest. Before
+the first delete it checks three things. Drive holds every manifest file, by the folder's
+`archive-receipt.json` and `verify_call`. The receipt names the record's Drive folder. The folder's
+desktop job is done, and `close_for_purge` marks it so no run starts again. A folder with no job
+gets a done row, so the app's start does not queue it. A failed check keeps every file. The desktop
+then writes `media-purge.json`, deletes the media files, and deletes the records that hold call
+content: the transcript record, the diarisation, the pinned language and the saved replies, each
+with its `.partial` file. The manifest copy and the receipt stay; they hold names, hashes and Drive
+ids only. The `media_purged` line goes out only when every delete succeeded. The finalize record
+stays, so a run killed before the line finds the folder again.
 
 `lifefs-media-archive` also reads a call folder for a person: `CallFolderMedia::scan` lists the
 video and the stems, `stem_of` reads a stem file name, and `PurgeRecord` says when the media
@@ -166,11 +199,14 @@ files on disk although the desktop deleted them.
 
 ## Known limits
 
-- The archive step is off in the job host: the host holds no Drive sign-in, and it does not read
-  `media.archive_enabled`.
 - No lifefs screen signs in to Google with the `drive.file` scope.
-- The desktop purge does not call `verify_call` before a delete, and no step calls
-  `rebuild_receipt`, `erase_call_media` or `PurgeRecord::write` yet.
+- No step calls `rebuild_receipt` or `erase_call_media` yet.
+- A call archived before the desktop kept its receipt is never purged on the desktop.
+- The desktop purge does not take the archive lock, so it relies on the closed job: no archive
+  run starts for the folder once the job is done.
+- A purge the desktop refuses shows only as a warning in the desktop log, every 6 hours. It
+  refuses while the archive setting is off, while Drive needs consent, and while the call's job
+  has not finished.
 - An erase does not check for a capture that still writes the folder. It runs 30 days after the
   delete, when no capture can.
 - A Drive outage longer than the retries fails the run. The job runs it again later.

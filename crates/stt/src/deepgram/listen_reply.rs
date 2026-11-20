@@ -1,8 +1,8 @@
-//! Deepgram's reply to a prerecorded request, read into utterances and word languages.
+//! Deepgram's reply to a prerecorded request, read into utterances.
 
 use serde::Deserialize;
 
-use crate::{ProviderKind, SttError, TaggedWord, Utterance, Word};
+use crate::{SttError, SttProvider, Utterance, Word};
 
 #[derive(Deserialize)]
 struct ListenReply {
@@ -12,8 +12,6 @@ struct ListenReply {
 #[derive(Deserialize)]
 struct ListenResults {
     utterances: Option<Vec<ListenUtterance>>,
-    #[serde(default)]
-    channels: Vec<ListenChannel>,
 }
 
 #[derive(Deserialize)]
@@ -27,28 +25,16 @@ struct ListenUtterance {
 }
 
 #[derive(Deserialize)]
-struct ListenChannel {
-    alternatives: Vec<ListenAlternative>,
-}
-
-#[derive(Deserialize)]
-struct ListenAlternative {
-    #[serde(default)]
-    words: Vec<ListenWord>,
-}
-
-#[derive(Deserialize)]
 struct ListenWord {
     word: String,
     start: f64,
     end: f64,
     punctuated_word: Option<String>,
-    language: Option<String>,
 }
 
 fn unreadable(detail: String) -> SttError {
     SttError::UnreadableReply {
-        provider: ProviderKind::Deepgram.as_str().to_owned(),
+        provider: SttProvider::Deepgram.to_string(),
         detail,
     }
 }
@@ -77,32 +63,6 @@ pub(crate) fn read_utterances(reply: &serde_json::Value) -> Result<Vec<Utterance
                     text: word.punctuated_word.unwrap_or(word.word),
                 })
                 .collect(),
-        })
-        .collect())
-}
-
-pub(crate) fn read_word_languages(reply: &serde_json::Value) -> Result<Vec<TaggedWord>, SttError> {
-    let reply = ListenReply::deserialize(reply)
-        .map_err(|error| unreadable(crate::json_error_place(&error)))?;
-    let channel = reply
-        .results
-        .channels
-        .into_iter()
-        .next()
-        .ok_or_else(|| unreadable("no results.channels".to_owned()))?;
-    let alternative = channel
-        .alternatives
-        .into_iter()
-        .next()
-        .ok_or_else(|| unreadable("no results.channels[0].alternatives".to_owned()))?;
-    Ok(alternative
-        .words
-        .into_iter()
-        .filter_map(|word| {
-            word.language.map(|language| TaggedWord {
-                start_s: word.start,
-                language,
-            })
         })
         .collect())
 }

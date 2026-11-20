@@ -3,7 +3,7 @@ model {
     diarize = module 'diarize' {
       #crate
       technology 'Rust, sherpa-onnx'
-      description 'Local speaker separation. Pyannote::load reads the model folder, and Pyannote::separate turns one stem into speaker turns and one CAM++ voice vector of 512 numbers per speaker. It runs in process through the sherpa-onnx bindings, and it blocks, so the caller gives it its own thread. It downloads nothing, stores nothing, reads no transcript text and names no person.'
+      description 'Local speaker separation. Pyannote::load reads the model folder, and Pyannote::separate turns one stem into speaker turns and one CAM++ voice vector of 512 numbers per speaker. separate_segments joins the speakers of several segment files whose voices match. models_installed checks the files are on disk. It runs in process through the sherpa-onnx bindings, and it blocks, so the caller gives it its own thread. It downloads nothing, stores nothing, reads no transcript text and names no person.'
       summary 'Speaker turns and voice vectors'
       metadata { cargo 'lifefs-diarize' }
     }

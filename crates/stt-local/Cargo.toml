@@ -7,7 +7,13 @@ rust-version.workspace = true
 publish.workspace = true
 license.workspace = true
 
+[[bin]]
+name = "lifefs-models"
+path = "src/bin/lifefs-models.rs"
+
 [dependencies]
+anyhow.workspace = true
+clap.workspace = true
 bzip2.workspace = true
 futures.workspace = true
 lifefs-stt = { path = "../stt" }

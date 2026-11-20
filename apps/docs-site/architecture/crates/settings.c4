@@ -22,6 +22,11 @@ model {
         description 'Seals each secret with a new random 24-byte nonce, bound to its kind and account. Refuses a key file whose mode is not 0600.'
         summary 'XChaCha20-Poly1305'
       }
+      desktop-settings = module 'Desktop settings' {
+        technology 'serde'
+        description 'DesktopSettings: the settings.json of one Mac. Appearance, note notifications, calendar reminders and CallLanguage, the language of the Mac\'s calls: one of the 25 Parakeet v3 languages, Hindi or multi, English by default. The app writes it; the job host reads the call language when a call\'s job starts.'
+        summary 'Per-Mac settings and call language'
+      }
       mc-settings = module 'mc settings reader' {
         technology 'toml'
         description 'Reads meeting-capture settings.toml read-only and splits it into settings, secrets and the desktop switches phase 2 takes.'

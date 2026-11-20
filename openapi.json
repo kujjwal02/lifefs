@@ -4248,7 +4248,7 @@
         },
         "responses": {
           "200": {
-            "description": "Deepgram's reply, unchanged. Another Deepgram status passes through with its JSON body",
+            "description": "Deepgram's reply, unchanged. Another Deepgram status passes through with its JSON body. Every reply from Deepgram carries the header lifefs-upstream: deepgram",
             "content": {
               "application/json": {}
             }
@@ -4285,6 +4285,16 @@
           },
           "422": {
             "description": "The content type or a query key is not allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "The token is over its request rate or daily byte budget. Retry-After gives the wait in seconds",
             "content": {
               "application/json": {
                 "schema": {

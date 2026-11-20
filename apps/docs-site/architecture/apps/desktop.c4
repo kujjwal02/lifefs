@@ -17,7 +17,7 @@ model {
       }
       settings-window = module 'Settings window' {
         technology 'React'
-        description 'General: appearance, open at login, note notifications. Sources: pause per source, notes folder, file names, the summary runner. Permissions: reads the seven macOS permissions through the capture helper and requests one. Speech model: the local Parakeet set and its install.'
+        description 'General: appearance, open at login, note notifications. Sources: pause per source, notes folder, file names, the summary runner. Permissions: reads the seven macOS permissions through the capture helper and requests one. Speech model: the local Parakeet set and its install, the call language, and the call jobs of this Mac: those that wait for the owner or failed, each with what to do and Try again, then those queued or running with their step.'
         summary 'General, Sources, Permissions, Speech model'
       }
       main-window = module 'Main window' {
@@ -72,9 +72,20 @@ model {
       }
       job-host = module 'Job host keeper' {
         technology 'Rust, tokio'
-        description 'Spawns lifefs-jobs, starts it again when it exits and kills it when the app quits. A notification names a job that failed, and its click opens the inspector on the job.'
+        description 'Spawns lifefs-jobs with the desktop settings file, starts it again when it exits, and at quit closes its stdin and kills it after 6 s if it has not exited. A host left by a crashed app sees its stdin close and exits; the new host waits for the queue lock. A notification names a server job that failed, and its click opens the inspector on the job. Every 10 s it reads the call job queue; a job that starts to wait for the owner sends one notification per action, and its click opens Settings on Speech.'
         summary 'Keeps lifefs-jobs running'
       }
+      media-purge = module 'Media purge' {
+        technology 'Rust, tokio'
+        description 'Every 6 h reads GET /media/purge-due. For each record 90 days old by this Mac too, with a verified archive, it finds the one call folder whose files match the manifest. Before the first delete it checks on Drive that the archive is whole, by the folder\'s archive receipt, closes the folder\'s desktop job, and writes the purge record. Then it deletes the media files, then the job\'s content records, then queues the media_purged line. Any failed check keeps every file.'
+        summary 'Deletes archived call media'
+      }
+    }
+
+    call-folders = tool 'Call folders' {
+      technology 'Files on the Mac'
+      description 'One folder per call: the stems, the video, the manifest, the archive receipt, the job records and, after the purge, media-purge.json.'
+      summary 'Call media on this Mac'
     }
   }
 
@@ -88,7 +99,18 @@ model {
   lifefs.desktop.capture-driver -> lifefs.desktop.huddle-reader 'reads the live huddle from' { #runtime }
   lifefs.desktop.capture-driver -> lifefs.desktop-jobs 'enqueues the call folder at the end' { #runtime }
   lifefs.desktop.job-host -> lifefs.desktop-jobs 'spawns lifefs-jobs' { #runtime }
-  lifefs.desktop -> lifefs.settings 'reads appearance and notes settings'
+  lifefs.desktop -> lifefs.settings 'reads appearance, notes settings and the call language'
+  lifefs.desktop -> lifefs.device-token 'reads the device token file'
+  lifefs.desktop -> lifefs.media-archive 'writes the purge record before the media purge'
+  lifefs.desktop.media-purge -> lifefs.server 'GET /media/purge-due' { #runtime }
+  lifefs.desktop.media-purge -> lifefs.desktop-jobs 'verifies the archive on Drive, closes the job, deletes its records' { #runtime }
+  lifefs.desktop.media-purge -> lifefs.call-folders 'deletes the media files' { #runtime }
+  lifefs.desktop-jobs -> lifefs.server 'POST /google/drive/token for an archive or its check' { #runtime }
+  lifefs.desktop.media-purge -> lifefs.media-archive 'writes the purge record' { #runtime }
+  lifefs.desktop.media-purge -> lifefs.outbox 'queues the media_purged line' { #runtime }
+  lifefs.desktop.settings-window -> lifefs.desktop-jobs 'reads the route of the call language' { #runtime }
+  lifefs.desktop.job-host -> lifefs.desktop-jobs 'reads the queue for jobs that wait for the owner' { #runtime }
+  lifefs.desktop.settings-window -> lifefs.desktop-jobs 'lists call jobs, requeues one' { #runtime }
   lifefs.desktop -> lifefs.core 'source kinds'
   lifefs.desktop -> lifefs.desktop-macos 'notifications, activation, modifier keys'
   lifefs.desktop -> lifefs.native-host 'host mode, host name, extension origin'
@@ -136,5 +158,28 @@ views {
     description 'The menu bar menu, Settings, the main window and the dev inspector over the native shell, and what each reads from the server.'
     include *, lifefs.server
     autoLayout LeftRight
+  }
+
+  dynamic view desktop-media-purge {
+    title 'Desktop media purge order'
+    description 'What the purge does for one record, in order. A failed step keeps every file and the next check, 6 h on, starts again.'
+    lifefs.desktop.media-purge -> lifefs.server 'GET /media/purge-due'
+    lifefs.desktop.media-purge -> lifefs.desktop-jobs 'verify the archive by the folder receipt'
+    lifefs.desktop-jobs -> lifefs.server 'POST /google/drive/token'
+    lifefs.desktop-jobs -> lifefs.media-archive 'verify_call on Drive'
+    lifefs.desktop.media-purge -> lifefs.desktop-jobs 'close the folder job'
+    lifefs.desktop.media-purge -> lifefs.media-archive 'write media-purge.json'
+    lifefs.desktop.media-purge -> lifefs.call-folders 'delete the media files'
+    lifefs.desktop.media-purge -> lifefs.desktop-jobs 'delete the job content records'
+    lifefs.desktop.media-purge -> lifefs.outbox 'queue media_purged'
+  }
+
+  dynamic view desktop-owner-alert {
+    title 'Call job owner alert'
+    description 'A call job that waits on the owner, from the alert to the requeue.'
+    lifefs.desktop.job-host -> lifefs.desktop-jobs 'read the queue every 10 s'
+    lifefs.desktop.job-host -> lifefs.desktop-macos 'one notification per job and action'
+    owner -> lifefs.desktop.settings-window 'clicks it; Settings opens on Speech'
+    lifefs.desktop.settings-window -> lifefs.desktop-jobs 'Try again requeues the job'
   }
 }

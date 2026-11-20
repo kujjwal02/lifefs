@@ -1,9 +1,10 @@
 //! One call folder's job: repair, speech-to-text, finalize, diarise, then the archive when it is
 //! on.
 //!
-//! Each step leaves its output in the call folder (`stt/`, `media-manifest.json`,
-//! `diarization.json`, `archive-receipt.json`) and the outbox keeps one row per line id. A job
-//! that runs again, after a kill or a failure, repeats no finished step and writes no line twice.
+//! Each step leaves a record in the call folder (`transcript-record.json`,
+//! `media-manifest.json`, `diarization.json`, `archive-receipt.json`) and the outbox keeps one
+//! row per line id. A job that runs again, after a kill or a failure, repeats no finished step
+//! and writes no line twice.
 //!
 //! The repair runs before anything reads the stems: it rewrites `audio.json` and the WAV headers
 //! a dead writer left open, and every line id holds the capture's end time. A run that starts
@@ -11,8 +12,11 @@
 //!
 //! Speech-to-text runs before the mux and a failed step does not stop the steps that do not need
 //! its output: a call whose mux fails still gets its transcript and its speakers, and a finalized
-//! call is archived whatever the transcript or the speakers did. The job then ends with the first
-//! failure, so the queue's retry rule and `requeue_failed` run the rest later.
+//! call is archived whatever the transcript or the speakers did. Each failed step is logged with
+//! its kind. The job then ends with the first failure, so the queue's retry rule and
+//! `requeue_failed` run the rest later.
+
+use std::path::Path;
 
 use lifefs_outbox::Outbox;
 use lifefs_stt::DeepgramProxy;
@@ -23,10 +27,40 @@ use crate::diarize_step::diarize_call;
 use crate::drive_grant::DriveGrantClient;
 use crate::error::DesktopJobError;
 use crate::finalize_step::finalize_call;
+use crate::job::{DesktopJobEvent, JobStep};
 use crate::queue::{ClaimedJob, DesktopJobQueue};
 use crate::speaker_models::{SpeakerModels, SpeakerStep};
 use crate::stems::capture_span;
-use crate::transcribe::run_call_media;
+use crate::transcribe::{CallEngines, transcribe_call};
+
+/// What a job runs with: the host's engines and stores.
+pub(crate) struct JobContext<'host> {
+    pub parakeet: &'host Parakeet,
+    pub deepgram: &'host DeepgramProxy,
+    pub outbox: &'host Outbox,
+    pub drive_grants: &'host DriveGrantClient,
+    pub queue: &'host DesktopJobQueue,
+    /// The desktop settings file the call language is read from.
+    pub desktop_settings: Option<&'host Path>,
+}
+
+/// Writes the running job's step to its queue row, for the app's job list.
+pub(crate) struct JobProgress<'host> {
+    queue: &'host DesktopJobQueue,
+    job_id: i64,
+}
+
+impl JobProgress<'_> {
+    /// # Errors
+    ///
+    /// Returns the database error, or `InvalidStep` when the app stopped the host meanwhile.
+    pub(crate) fn started(&self, step: JobStep) -> Result<(), DesktopJobError> {
+        log_step(self.job_id, step);
+        self.queue
+            .apply(self.job_id, DesktopJobEvent::StepStarted { step })
+            .map(drop)
+    }
+}
 
 /// Runs every step of the job and returns what the diarise step did: a Mac with no diarise
 /// models skips that step, and its job is done.
@@ -37,33 +71,87 @@ use crate::transcribe::run_call_media;
 /// or another finalize run holds the folder. Otherwise the first failure in step order, after
 /// every step that could run has run. `Speech` carries the provider's failure, which decides
 /// whether the job is tried again.
-pub fn run_call_job(
+pub(crate) fn run_call_job(
     job: &ClaimedJob,
-    parakeet: &Parakeet,
-    deepgram: &DeepgramProxy,
-    outbox: &Outbox,
+    context: &JobContext<'_>,
     speaker_models: &mut SpeakerModels,
-    drive_grants: &DriveGrantClient,
-    queue: &DesktopJobQueue,
 ) -> Result<SpeakerStep, DesktopJobError> {
+    let progress = JobProgress {
+        queue: context.queue,
+        job_id: job.job_id,
+    };
+    // `claim_due` stored the repair step, so no `StepStarted` is written for it.
     call_finalize::repair_call_folder(&job.folder)?;
-    // Every later line's id holds the capture's end time, so a folder with no stamped audio
-    // has no line to write.
+    // Every later line's id holds the capture's end time, so a folder with nothing placed on
+    // the wall clock has no line to write.
     let capture = capture_span(&job.folder)?;
-    let transcribed = run_call_media(job, parakeet, deepgram, outbox);
-    let finalized = finalize_call(job, outbox, capture.ended_at);
-    let diarized = diarize_call(job, speaker_models, outbox, &capture);
+    let engines = CallEngines {
+        parakeet: context.parakeet,
+        deepgram: context.deepgram,
+        desktop_settings: context.desktop_settings,
+    };
+    let transcribed = transcribe_call(job, &engines, context.outbox, &capture, &progress);
+    log_failed_step(job.job_id, "transcribe", &transcribed);
+    let finalized = progress
+        .started(JobStep::Finalize)
+        .and_then(|()| finalize_call(job, context.outbox, capture.ended_at));
+    log_failed_step(job.job_id, JobStep::Finalize.as_str(), &finalized);
+    let diarized = progress
+        .started(JobStep::Diarize)
+        .and_then(|()| diarize_call(job, speaker_models, context.outbox, &capture));
+    log_failed_step(job.job_id, JobStep::Diarize.as_str(), &diarized);
     // The archive needs the manifest alone, so a call with no speakers is still archived.
     let archived = match &finalized {
-        Ok(manifest) => {
-            archive_finalized_call(job, manifest, drive_grants, queue, outbox, &capture)
-        }
+        Ok(manifest) => progress.started(JobStep::Archive).and_then(|()| {
+            archive_finalized_call(
+                job,
+                manifest,
+                context.drive_grants,
+                context.outbox,
+                &capture,
+            )
+        }),
         // Nothing to archive. The finalize failure is returned below.
         Err(_) => Ok(()),
     };
-    transcribed?;
+    log_failed_step(job.job_id, JobStep::Archive.as_str(), &archived);
+    let window_count = transcribed?;
     finalized?;
     let speaker_step = diarized?;
     archived?;
+    log_window_count(job.job_id, window_count);
     Ok(speaker_step)
+}
+
+// One tracing macro per function: with `tracing/log` on, each macro adds enough branches to push
+// a caller over the cognitive complexity limit.
+fn log_step(job_id: i64, step: JobStep) {
+    tracing::debug!(
+        job.id = job_id,
+        job.step = step.as_str(),
+        "a job step started"
+    );
+}
+
+fn log_failed_step<Output>(
+    job_id: i64,
+    step: &'static str,
+    outcome: &Result<Output, DesktopJobError>,
+) {
+    if let Err(error) = outcome {
+        tracing::warn!(
+            job.id = job_id,
+            job.step = step,
+            error.kind = error.kind(),
+            "a job step failed"
+        );
+    }
+}
+
+fn log_window_count(job_id: i64, window_count: u32) {
+    tracing::info!(
+        job.id = job_id,
+        job.window_count = window_count,
+        "call transcribed"
+    );
 }

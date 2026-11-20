@@ -1,19 +1,28 @@
 //! `POST /stt/deepgram`: sends one Ogg Opus file to Deepgram's prerecorded API with the server's
-//! key, so the key never leaves the server. Nothing is stored and nothing is logged: the audio,
-//! the transcript, the key and the query values pass through memory only.
+//! key, so the key never leaves the server. Nothing is stored: the audio, the transcript, the key
+//! and the query values pass through memory only. The log holds byte counts, statuses and
+//! durations.
+//!
+//! Each device token has a request rate and a daily byte budget, so one token cannot spend the
+//! key without limit. Both live in this process and start full at each server start.
 
+use std::num::NonZeroU32;
 use std::sync::LazyLock;
 use std::time::Duration;
 
 use axum::body::Bytes;
-use axum::extract::{RawQuery, State};
-use axum::http::header::CONTENT_TYPE;
+use axum::extract::{Extension, RawQuery, State};
+use axum::http::header::{CONTENT_TYPE, HeaderName, RETRY_AFTER};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse as _, Response};
-use lifefs_settings::SecretSlot;
+use governor::clock::Clock as _;
+use governor::{DefaultKeyedRateLimiter, Quota, RateLimiter};
+use lifefs_core::TokenId;
+use lifefs_settings::{SecretKind, SecretSlot};
 
 use crate::api_error::{ApiError, ErrorCode};
 use crate::app::AppState;
+use crate::guard::Caller;
 
 const LISTEN_URL: &str = "https://api.deepgram.com/v1/listen";
 
@@ -36,8 +45,34 @@ const ALLOWED_QUERY_KEYS: &[&str] = &[
     "diarize_model",
 ];
 
-/// The name the secrets store holds the Deepgram key under (`SecretKind::as_str`).
-const KEY_SECRET_NAME: &str = "transcription_api_key";
+/// The name the secrets store holds the Deepgram key under.
+const KEY_SECRET_NAME: &str = SecretKind::TranscriptionApiKey.as_str();
+
+/// Requests one device token may send per minute. The job host sends one request at a time and
+/// each takes seconds, so one host stays under it; a stuck retry loop does not.
+const REQUESTS_PER_MINUTE: NonZeroU32 = NonZeroU32::MIN.saturating_add(29);
+/// Audio one device token may send per day: about 400 hours of call audio at 24 kbps Opus.
+const DAILY_BUDGET_BYTES: NonZeroU32 = NonZeroU32::MIN.saturating_add(512 * 1024 * 1024 - 1);
+const BUDGET_REFILL: Duration = Duration::from_hours(24);
+
+/// Set on every reply that came from Deepgram, whatever its status. The desktop's Deepgram
+/// client (`crates/stt/src/deepgram`) reads it: the server's own refusals use 401, 403, 409 and
+/// 429 too, and each needs another fix.
+const UPSTREAM_HEADER: &str = "lifefs-upstream";
+
+// Next to the client below, for the same reason: one per process. A limit that starts full at a
+// server start is enough to bound the spend. Keys are device tokens, and `retain_recent` drops
+// each one whose limits are full again, so the maps stay as small as the active devices.
+static REQUEST_LIMITER: LazyLock<DefaultKeyedRateLimiter<TokenId>> =
+    LazyLock::new(|| RateLimiter::keyed(Quota::per_minute(REQUESTS_PER_MINUTE)));
+static BYTE_LIMITER: LazyLock<DefaultKeyedRateLimiter<TokenId>> = LazyLock::new(|| {
+    // One byte back every day / budget, so an empty budget is full again after a day.
+    let per_byte = BUDGET_REFILL / DAILY_BUDGET_BYTES.get();
+    let quota = Quota::with_period(per_byte)
+        .unwrap_or_else(|| Quota::per_second(DAILY_BUDGET_BYTES))
+        .allow_burst(DAILY_BUDGET_BYTES);
+    RateLimiter::keyed(quota)
+});
 
 // One client for the process, so requests share its connection pool and TLS sessions.
 static DEEPGRAM_CLIENT: LazyLock<reqwest::Client> = LazyLock::new(reqwest::Client::new);
@@ -58,17 +93,19 @@ static DEEPGRAM_CLIENT: LazyLock<reqwest::Client> = LazyLock::new(reqwest::Clien
     ),
     request_body(content = Vec<u8>, description = "One Ogg Opus file, at most 8 MiB", content_type = "audio/ogg"),
     responses(
-        (status = 200, description = "Deepgram's reply, unchanged. Another Deepgram status passes through with its JSON body", content_type = "application/json"),
+        (status = 200, description = "Deepgram's reply, unchanged. Another Deepgram status passes through with its JSON body. Every reply from Deepgram carries the header lifefs-upstream: deepgram", content_type = "application/json"),
         (status = 401, description = "No token, or an unknown one", body = ApiError),
         (status = 403, description = "The token has no device scope", body = ApiError),
         (status = 409, description = "The transcription_api_key secret is not set", body = ApiError),
         (status = 422, description = "The content type or a query key is not allowed", body = ApiError),
+        (status = 429, description = "The token is over its request rate or daily byte budget. Retry-After gives the wait in seconds", body = ApiError),
         (status = 503, description = "Deepgram cannot be reached", body = ApiError),
         (status = 504, description = "Deepgram did not answer in time", body = ApiError),
     )
 )]
 pub async fn deepgram_listen(
     State(app): State<AppState>,
+    Extension(caller): Extension<Caller>,
     RawQuery(raw_query): RawQuery,
     headers: HeaderMap,
     audio: Bytes,
@@ -76,6 +113,13 @@ pub async fn deepgram_listen(
     check_content_type(&headers)?;
     let allowed_query = allowed_query(&raw_query.unwrap_or_default())?;
     let authorization = deepgram_authorization(&app).await?;
+    // After the checks and the key read, so a request refused for its form or for a missing key
+    // spends nothing.
+    if let Some(refusal) = limit_refusal_for(&caller, audio.len()) {
+        return Ok(refusal);
+    }
+    let started = std::time::Instant::now();
+    let upload_bytes = audio.len();
 
     let upstream = DEEPGRAM_CLIENT
         .post(format!("{LISTEN_URL}?{allowed_query}"))
@@ -98,12 +142,89 @@ pub async fn deepgram_listen(
             "Deepgram replied with an invalid status.",
         )
     })?;
+    tracing::info!(
+        stt.upload_bytes = upload_bytes,
+        stt.upstream_status = upstream_status,
+        duration_ms = started.elapsed().as_millis(),
+        "Deepgram answered a proxied request"
+    );
     Ok((
         status,
-        [(CONTENT_TYPE, HeaderValue::from_static("application/json"))],
+        [
+            (CONTENT_TYPE, HeaderValue::from_static("application/json")),
+            (
+                HeaderName::from_static(UPSTREAM_HEADER),
+                HeaderValue::from_static("deepgram"),
+            ),
+        ],
         reply_json,
     )
         .into_response())
+}
+
+/// Which per-device limit refused a request.
+#[derive(Debug, Clone, Copy)]
+enum ProxyLimit {
+    Requests,
+    Bytes,
+}
+
+impl ProxyLimit {
+    const fn as_str(self) -> &'static str {
+        match self {
+            Self::Requests => "requests",
+            Self::Bytes => "bytes",
+        }
+    }
+
+    const fn message(self) -> &'static str {
+        match self {
+            Self::Requests => "This device sent too many speech-to-text requests; try again later.",
+            Self::Bytes => {
+                "This device spent its daily speech-to-text audio budget; it refills over a day."
+            }
+        }
+    }
+}
+
+/// The refusal when `caller` is over a limit, or `None` when the request may go. The byte
+/// budget is charged here, before the upstream call.
+fn limit_refusal_for(caller: &Caller, audio_length: usize) -> Option<Response> {
+    REQUEST_LIMITER.retain_recent();
+    BYTE_LIMITER.retain_recent();
+    let now = governor::clock::DefaultClock::default().now();
+    if let Err(until) = REQUEST_LIMITER.check_key(&caller.token) {
+        return Some(limit_refusal(
+            ProxyLimit::Requests,
+            until.wait_time_from(now),
+        ));
+    }
+    let audio_bytes = u32::try_from(audio_length).unwrap_or(u32::MAX);
+    match BYTE_LIMITER.check_key_n(
+        &caller.token,
+        NonZeroU32::new(audio_bytes).unwrap_or(NonZeroU32::MIN),
+    ) {
+        Ok(Ok(())) => None,
+        Ok(Err(until)) => Some(limit_refusal(ProxyLimit::Bytes, until.wait_time_from(now))),
+        // A body past the whole budget; the body limit keeps this from happening.
+        Err(_capacity) => Some(limit_refusal(ProxyLimit::Bytes, BUDGET_REFILL)),
+    }
+}
+
+fn limit_refusal(limit: ProxyLimit, wait: Duration) -> Response {
+    tracing::warn!(
+        stt.limit = limit.as_str(),
+        "a per-device limit refused a speech-to-text request"
+    );
+    let retry_after_s = wait
+        .as_secs()
+        .saturating_add(u64::from(wait.subsec_nanos() > 0));
+    (
+        StatusCode::TOO_MANY_REQUESTS,
+        [(RETRY_AFTER, retry_after_s.to_string())],
+        axum::Json(ApiError::new(ErrorCode::Unavailable, limit.message())),
+    )
+        .into_response()
 }
 
 fn check_content_type(headers: &HeaderMap) -> Result<(), ApiError> {

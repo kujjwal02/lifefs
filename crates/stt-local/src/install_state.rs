@@ -58,6 +58,7 @@ pub enum InstallEvent {
     Published,
     /// The model's files were found complete in the models directory.
     FoundOnDisk,
+    Removed,
     Failed(InstallFailure),
     Cancelled,
 }
@@ -115,6 +116,7 @@ pub fn step(
             | ModelInstall::Failed { .. }
             | ModelInstall::Cancelled => Some(ModelInstall::Installed),
         },
+        InstallEvent::Removed => Some(ModelInstall::NotInstalled),
         // A failure can come before the download starts: an unsafe models folder, a full disk.
         InstallEvent::Failed(failure) => {
             unless_installed(current, ModelInstall::Failed { failure: *failure })

@@ -4,6 +4,7 @@
 //!
 //! The pause routes are not on the server yet. Last notes come from `GET /calls/recent`.
 
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use jiff::Timestamp;
@@ -12,13 +13,14 @@ use reqwest::StatusCode;
 use serde::Deserialize;
 use url::Url;
 
+use lifefs_device_token::{DeviceToken, DeviceTokenProblem};
 use lifefs_outbox::RowFault;
-
-use crate::device_token::{DeviceToken, TokenFile};
 
 mod notes_settings;
 mod recent_calls;
+mod token_file;
 use recent_calls::{RECENT_CALL_WINDOW, RecentCallReply};
+pub use token_file::device_token_path;
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 const DEFAULT_BASE_URL: &str = "http://127.0.0.1:7420";
@@ -35,7 +37,7 @@ pub enum ServerError {
     Status(StatusCode),
     #[error("the server's reply did not parse: {0}")]
     Reply(#[source] reqwest::Error),
-    #[error("no device token file")]
+    #[error("no usable device token: the file is missing, empty, unreadable or malformed")]
     NoToken,
     #[error("the device token file is readable by group or others, or owned by another user")]
     TokenFileExposed,
@@ -170,7 +172,8 @@ struct ObservationBody<'a> {
 #[derive(Clone)]
 pub struct ServerClient {
     base_url: Url,
-    token_file: TokenFile,
+    token_path: Option<PathBuf>,
+    token: Result<DeviceToken, DeviceTokenProblem>,
     http: reqwest::Client,
 }
 
@@ -188,9 +191,11 @@ impl ServerClient {
         let http = reqwest::Client::builder()
             .timeout(REQUEST_TIMEOUT)
             .build()?;
+        let token_path = device_token_path();
         Ok(Self {
             base_url,
-            token_file: DeviceToken::read(),
+            token: token_file::read_device_token(token_path.as_deref()),
+            token_path,
             http,
         })
     }
@@ -200,17 +205,28 @@ impl ServerClient {
         &self.base_url
     }
 
+    /// The token as read when this client was made, or why there is none.
+    ///
+    /// # Errors
+    ///
+    /// The `DeviceTokenProblem` that kept the token from being read.
+    pub fn token(&self) -> Result<&DeviceToken, DeviceTokenProblem> {
+        self.token.as_ref().map_err(|problem| *problem)
+    }
+
+    /// The token file. `None` with no home folder.
     #[must_use]
-    pub fn token_file(&self) -> &TokenFile {
-        &self.token_file
+    pub fn token_path(&self) -> Option<&Path> {
+        self.token_path.as_deref()
     }
 
     fn require_token(&self) -> Result<&DeviceToken, ServerError> {
-        match &self.token_file {
-            TokenFile::Present(token) => Ok(token),
-            TokenFile::Missing => Err(ServerError::NoToken),
-            TokenFile::Exposed { .. } => Err(ServerError::TokenFileExposed),
-        }
+        self.token().map_err(|problem| match problem {
+            DeviceTokenProblem::Exposed => ServerError::TokenFileExposed,
+            DeviceTokenProblem::Missing
+            | DeviceTokenProblem::Unreadable
+            | DeviceTokenProblem::Malformed => ServerError::NoToken,
+        })
     }
 
     pub(crate) fn request(

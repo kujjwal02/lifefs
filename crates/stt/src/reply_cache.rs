@@ -4,8 +4,8 @@
 
 use sha2::{Digest as _, Sha256};
 
+use crate::SpeechToText;
 use crate::ogg_opus::hex_sha256;
-use crate::{SpeechToText, StemVoices};
 
 /// What a saved reply must match to be reused.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -17,11 +17,11 @@ pub struct ReplyCacheKey {
 }
 
 impl ReplyCacheKey {
-    /// The key of the reply `provider` gives for `samples` of a stem with `voices`.
+    /// The key of the reply `provider` gives for `samples`.
     #[must_use]
-    pub fn of(provider: &impl SpeechToText, voices: StemVoices, samples: &[i16]) -> Self {
+    pub fn of(provider: &impl SpeechToText, samples: &[i16]) -> Self {
         Self {
-            request_key: provider.request_key(voices),
+            request_key: provider.request_key(),
             samples_sha256: samples_sha256(samples),
         }
     }

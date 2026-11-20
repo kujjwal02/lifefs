@@ -8,6 +8,8 @@ license.workspace = true
 
 [dependencies]
 hound.workspace = true
+lifefs-core = { path = "../core" }
+lifefs-device-token = { path = "../device-token" }
 ogg.workspace = true
 opus-rs.workspace = true
 reqwest = { workspace = true, features = ["blocking"] }

@@ -20,3 +20,15 @@ pub fn call_key_of_folder(folder_name: &str) -> Option<CallKey> {
     jiff::fmt::strtime::parse(START_FORMAT, started_at).ok()?;
     CallKey::parse(call_key).ok()
 }
+
+/// The UTC start time of a call folder name, or `None` for a name of another form.
+#[must_use]
+pub fn call_start_of_folder(folder_name: &str) -> Option<Timestamp> {
+    let (_, started_at) = folder_name.rsplit_once('-')?;
+    // The literal `Z` in the format sets no offset, so the civil time is read as UTC here.
+    let civil = jiff::fmt::strtime::parse(START_FORMAT, started_at)
+        .ok()?
+        .to_datetime()
+        .ok()?;
+    jiff::tz::Offset::UTC.to_timestamp(civil).ok()
+}

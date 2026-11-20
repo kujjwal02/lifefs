@@ -1,54 +1,130 @@
 //! The lifecycle of one desktop job. `lifefs_core::job` models leases, input revisions and
 //! pipeline deploys of a multi-worker server queue; one host process on one SQLite file has none
-//! of those, so the desktop job is this smaller enum.
+//! of those, so the desktop job is this smaller enum. `job_transitions::step` moves it.
 
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
-/// The wait before the first retry. Each later retry doubles it, up to `MAX_RETRY_WAIT_S`.
-const FIRST_RETRY_WAIT_S: i64 = 30;
-const MAX_RETRY_WAIT_S: i64 = 600;
-/// A job that failed this many runs in a row with a passing failure fails for good. With the
-/// waits above that is 75 minutes of waiting.
-const MAX_ATTEMPTS: u32 = 12;
-/// A job whose run died with the host this many times fails, so one window that crashes the
-/// native model cannot hold the queue's oldest place for good.
-const MAX_INTERRUPTED_RUNS: u32 = 3;
+use crate::speaker_models::SpeakerStep;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum DesktopJob {
-    /// Due now. `interrupted_runs` counts the runs of this job that died with their host; a row
-    /// written before the count existed reads as 0.
+    /// Due now. `attempts_done` counts the runs that ended in a passing failure, so a run the
+    /// host lost does not reset the retry count. `interrupted_runs` counts the runs that died
+    /// with their host. A row written before either count existed reads as 0.
     Queued {
+        #[serde(default)]
+        attempts_done: u32,
         #[serde(default)]
         interrupted_runs: u32,
     },
-    /// The host runs it. A host that died left it here; the next host queues it again, or fails
-    /// it on the third time.
+    /// The host runs it, at `step`. A host that died left it here; the next host queues it
+    /// again, or fails it on the third time.
     Running {
         attempt: u32,
         #[serde(default)]
         interrupted_runs: u32,
+        #[serde(default)]
+        step: JobStep,
     },
-    /// A failure that may pass, such as no network. Due again at `due_at`.
+    /// A failure that may pass, such as no network, after run `attempt`. Due again at
+    /// `due_at`.
     WaitingRetry {
         attempt: u32,
         #[serde(default)]
         interrupted_runs: u32,
         due_at: Timestamp,
     },
-    /// Every line is in the outbox.
-    Done,
+    /// A failure only the owner clears, by `action`. It spends no attempt. Due again at
+    /// `due_at`, in case the owner fixed it outside the app; a requeue runs it at once.
+    AwaitingOwner {
+        action: OwnerAction,
+        attempts_done: u32,
+        interrupted_runs: u32,
+        due_at: Timestamp,
+    },
+    /// Every line is in the outbox. `speakers` says whether the diarise step ran.
+    Done {
+        #[serde(default = "legacy_speakers")]
+        speakers: SpeakerStep,
+    },
     /// A failure that a retry repeats.
     Failed { failure: JobFailure },
+}
+
+/// A `Done` row written before the field existed reads as diarised. Hosts of that time wrote no
+/// transcript record, so a rerun would hear the whole call again; a call they left without
+/// speakers stays so.
+const fn legacy_speakers() -> SpeakerStep {
+    SpeakerStep::Diarized
+}
+
+/// The step a running job is at, for the app's job list.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "name", rename_all = "snake_case")]
+pub enum JobStep {
+    /// Repairs what a dead capture left open. A row written before steps existed reads as this.
+    #[default]
+    Repair,
+    /// Speech-to-text of `window` (from 0) out of `windows`.
+    Transcribe {
+        window: u32,
+        windows: u32,
+    },
+    Finalize,
+    Diarize,
+    Archive,
+}
+
+impl JobStep {
+    /// The step's name, for the `job.step` log field.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Repair => "repair",
+            Self::Transcribe { .. } => "transcribe",
+            Self::Finalize => "finalize",
+            Self::Diarize => "diarize",
+            Self::Archive => "archive",
+        }
+    }
+}
+
+/// What the owner does so a job waiting on them can run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OwnerAction {
+    /// The device token is missing, exposed, unreadable or refused by the server.
+    PairDevice,
+    /// The server holds no Deepgram key, or Deepgram refused it.
+    SetServerKey,
+    /// The desktop settings file does not read.
+    FixSettingsFile,
+    /// The call language needs Parakeet v3 on this Mac: Deepgram does not take it, or the job
+    /// pinned the Mac route and the installed model no longer covers the language. The host
+    /// loads a new model at its next start.
+    InstallMultilingualModel,
+}
+
+impl OwnerAction {
+    /// The action's name, for the `job.owner_action` log field.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::PairDevice => "pair_device",
+            Self::SetServerKey => "set_server_key",
+            Self::FixSettingsFile => "fix_settings_file",
+            Self::InstallMultilingualModel => "install_multilingual_model",
+        }
+    }
 }
 
 /// Why a job failed for good.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum JobFailure {
-    /// The provider refused the token, the account or the request.
+    /// The provider refused the account or the request, or Drive refused the files.
     Refused,
     /// The call folder, its stems or a reply could not be read, or the run died with its host
     /// three times.
@@ -58,6 +134,9 @@ pub enum JobFailure {
     /// Every one of `MAX_ATTEMPTS` runs met a failure that may pass, such as a server that is
     /// down.
     RetriesSpent,
+    /// The archive is on and the owner has not given Drive access. The owner signs in to Google
+    /// with Drive access, then requeues the job.
+    DriveNeedsConsent,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,24 +145,45 @@ pub enum DesktopJobEvent {
     Claimed,
     /// A host started and found the job running under a host that is gone.
     HostRestarted,
-    RunSucceeded,
+    /// The app stopped the host while it ran the job, as at a quit. The run counts as neither
+    /// an attempt nor an interrupted run.
+    HostStopped,
+    /// The running job moved on to `step`.
+    StepStarted {
+        step: JobStep,
+    },
+    /// Every step ran; `speakers` says what the diarise step did.
+    RunSucceeded {
+        speakers: SpeakerStep,
+    },
     /// The run failed in a way that may pass.
     RunFailedPassing {
         at: Timestamp,
     },
-    /// The server holds no Deepgram key yet. The job waits and spends no attempt.
-    RunFailedAwaitingServerKey {
+    /// The server's budget for this device is spent until `retry_after_s` from `at`. The run
+    /// spends no attempt: the request was not at fault.
+    RunFailedOverBudget {
         at: Timestamp,
+        retry_after_s: u64,
+    },
+    /// Only the owner clears the failure, by `action`. The job waits and spends no attempt.
+    RunFailedAwaitingOwner {
+        at: Timestamp,
+        action: OwnerAction,
     },
     RunFailedForGood {
         failure: JobFailure,
     },
-    /// The user asked for a failed job to run again.
+    /// The user asked for a failed or waiting job to run now.
     RequeueRequested,
     /// The retry wait is over.
     RetryDue,
     /// The speech model is now complete on disk.
     ModelInstalled,
+    /// The diarise models are now on disk.
+    SpeakerModelsInstalled,
+    /// The diarise models are on disk, and the call's stems are gone, as after a purge.
+    SpeakerMediaGone,
     /// The job's row holds a call key that is not a call key, so no run can start.
     RowUnreadable,
 }
@@ -93,163 +193,4 @@ pub enum DesktopJobEvent {
 pub struct InvalidJobStep {
     pub from: DesktopJob,
     pub event: DesktopJobEvent,
-}
-
-/// The job's next state. Pure: the caller stores the state it returns.
-///
-/// # Errors
-///
-/// Returns `InvalidJobStep` when `event` cannot happen in `current`.
-pub fn step(current: &DesktopJob, event: DesktopJobEvent) -> Result<DesktopJob, InvalidJobStep> {
-    let next = match current {
-        DesktopJob::Queued { interrupted_runs } => after_queued(*interrupted_runs, event),
-        DesktopJob::Running {
-            attempt,
-            interrupted_runs,
-        } => after_running(*attempt, *interrupted_runs, event),
-        DesktopJob::WaitingRetry {
-            attempt,
-            interrupted_runs,
-            ..
-        } => after_waiting_retry(*attempt, *interrupted_runs, event),
-        DesktopJob::Done => after_done(event),
-        DesktopJob::Failed { failure } => after_failed(*failure, event),
-    };
-    next.ok_or_else(|| InvalidJobStep {
-        from: current.clone(),
-        event,
-    })
-}
-
-fn after_queued(interrupted_runs: u32, event: DesktopJobEvent) -> Option<DesktopJob> {
-    match event {
-        DesktopJobEvent::Claimed => Some(DesktopJob::Running {
-            attempt: 1,
-            interrupted_runs,
-        }),
-        DesktopJobEvent::RowUnreadable => Some(DesktopJob::Failed {
-            failure: JobFailure::Local,
-        }),
-        DesktopJobEvent::HostRestarted
-        | DesktopJobEvent::RunSucceeded
-        | DesktopJobEvent::RunFailedPassing { .. }
-        | DesktopJobEvent::RunFailedAwaitingServerKey { .. }
-        | DesktopJobEvent::RunFailedForGood { .. }
-        | DesktopJobEvent::RequeueRequested
-        | DesktopJobEvent::RetryDue
-        | DesktopJobEvent::ModelInstalled => None,
-    }
-}
-
-fn after_running(
-    attempt: u32,
-    interrupted_runs: u32,
-    event: DesktopJobEvent,
-) -> Option<DesktopJob> {
-    match event {
-        DesktopJobEvent::HostRestarted => {
-            let interrupted_runs = interrupted_runs.saturating_add(1);
-            if interrupted_runs >= MAX_INTERRUPTED_RUNS {
-                Some(DesktopJob::Failed {
-                    failure: JobFailure::Local,
-                })
-            } else {
-                Some(DesktopJob::Queued { interrupted_runs })
-            }
-        }
-        DesktopJobEvent::RunSucceeded => Some(DesktopJob::Done),
-        DesktopJobEvent::RunFailedPassing { at } => {
-            if attempt >= MAX_ATTEMPTS {
-                return Some(DesktopJob::Failed {
-                    failure: JobFailure::RetriesSpent,
-                });
-            }
-            let doublings = attempt.saturating_sub(1).min(16);
-            let wait_s = FIRST_RETRY_WAIT_S
-                .saturating_mul(1_i64 << doublings)
-                .min(MAX_RETRY_WAIT_S);
-            let due_at = at
-                .checked_add(jiff::SignedDuration::from_secs(wait_s))
-                .unwrap_or(at);
-            Some(DesktopJob::WaitingRetry {
-                attempt,
-                interrupted_runs,
-                due_at,
-            })
-        }
-        DesktopJobEvent::RunFailedAwaitingServerKey { at } => Some(DesktopJob::WaitingRetry {
-            // The wait for the owner has no limit, so it counts no attempt.
-            attempt: 0,
-            interrupted_runs,
-            due_at: at
-                .checked_add(jiff::SignedDuration::from_secs(MAX_RETRY_WAIT_S))
-                .unwrap_or(at),
-        }),
-        DesktopJobEvent::RunFailedForGood { failure } => Some(DesktopJob::Failed { failure }),
-        DesktopJobEvent::Claimed
-        | DesktopJobEvent::RequeueRequested
-        | DesktopJobEvent::RetryDue
-        | DesktopJobEvent::ModelInstalled
-        | DesktopJobEvent::RowUnreadable => None,
-    }
-}
-
-fn after_waiting_retry(
-    attempt: u32,
-    interrupted_runs: u32,
-    event: DesktopJobEvent,
-) -> Option<DesktopJob> {
-    match event {
-        DesktopJobEvent::RetryDue => Some(DesktopJob::Running {
-            attempt: attempt.saturating_add(1),
-            interrupted_runs,
-        }),
-        DesktopJobEvent::RowUnreadable => Some(DesktopJob::Failed {
-            failure: JobFailure::Local,
-        }),
-        DesktopJobEvent::Claimed
-        | DesktopJobEvent::HostRestarted
-        | DesktopJobEvent::RunSucceeded
-        | DesktopJobEvent::RunFailedPassing { .. }
-        | DesktopJobEvent::RunFailedAwaitingServerKey { .. }
-        | DesktopJobEvent::RunFailedForGood { .. }
-        | DesktopJobEvent::RequeueRequested
-        | DesktopJobEvent::ModelInstalled => None,
-    }
-}
-
-fn after_done(event: DesktopJobEvent) -> Option<DesktopJob> {
-    match event {
-        DesktopJobEvent::Claimed
-        | DesktopJobEvent::HostRestarted
-        | DesktopJobEvent::RunSucceeded
-        | DesktopJobEvent::RunFailedPassing { .. }
-        | DesktopJobEvent::RunFailedAwaitingServerKey { .. }
-        | DesktopJobEvent::RunFailedForGood { .. }
-        | DesktopJobEvent::RequeueRequested
-        | DesktopJobEvent::RetryDue
-        | DesktopJobEvent::ModelInstalled
-        | DesktopJobEvent::RowUnreadable => None,
-    }
-}
-
-fn after_failed(failure: JobFailure, event: DesktopJobEvent) -> Option<DesktopJob> {
-    let queued_again = DesktopJob::Queued {
-        interrupted_runs: 0,
-    };
-    match event {
-        DesktopJobEvent::RequeueRequested => Some(queued_again),
-        DesktopJobEvent::ModelInstalled => match failure {
-            JobFailure::ModelNotInstalled => Some(queued_again),
-            JobFailure::Refused | JobFailure::Local | JobFailure::RetriesSpent => None,
-        },
-        DesktopJobEvent::Claimed
-        | DesktopJobEvent::HostRestarted
-        | DesktopJobEvent::RunSucceeded
-        | DesktopJobEvent::RunFailedPassing { .. }
-        | DesktopJobEvent::RunFailedAwaitingServerKey { .. }
-        | DesktopJobEvent::RunFailedForGood { .. }
-        | DesktopJobEvent::RetryDue
-        | DesktopJobEvent::RowUnreadable => None,
-    }
 }

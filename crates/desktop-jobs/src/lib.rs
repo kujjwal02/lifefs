@@ -1,11 +1,13 @@
-//! The desktop job queue and the work its host runs. One job per finished call folder. The
-//! speech-to-text step: each stem's 5-minute windows go through Parakeet, a window Parakeet leaves empty goes to Deepgram
-//! through the server proxy, and every window becomes one `TranscriptWindow` line in the outbox.
-//! The finalize step muxes `call.mp4`, the diarise step finds the remote stem's speaker turns,
-//! and the archive step, when the server says the archive is on, copies the finalized files to
-//! Drive with a short-lived token from the server. Each step writes one line.
+//! The desktop job queue and the work its host runs. One job per finished call folder: repair,
+//! speech-to-text, finalize, diarise, then the archive when the server says it is on. Each step
+//! writes one kind of line to the outbox and leaves a record in the call folder.
 //!
-//! The queue is a SQLite file this crate owns. The app enqueues; the `lifefs-jobs` process runs.
+//! The speech-to-text step picks its route from the call language: Parakeet on the Mac with
+//! Deepgram for a window Parakeet leaves empty, or Deepgram for every window with speech when
+//! Parakeet does not cover the language. Deepgram is reached through the server's proxy.
+//!
+//! The queue is a SQLite file this crate owns. The app enqueues and lists; the `lifefs-jobs`
+//! process runs.
 
 mod archive_step;
 mod call_job;
@@ -13,21 +15,29 @@ mod diarize_step;
 mod drive_grant;
 mod engines;
 mod error;
+mod failure;
 mod finalize_step;
+mod host;
+mod host_lock;
 mod job;
+mod job_transitions;
+mod language;
+mod purge_gate;
 mod queue;
-mod receipt_store;
+mod queue_read;
 mod replies;
 mod speaker_models;
 mod stems;
 mod step_record;
 mod transcribe;
 
-pub use call_job::run_call_job;
-pub use drive_grant::{DriveConsentProblem, DriveGrantClient};
-pub use engines::{LocalModel, deepgram_proxy, is_local_model_installed, load_local_model};
+pub use drive_grant::DriveConsentProblem;
 pub use error::DesktopJobError;
-pub use job::{DesktopJob, DesktopJobEvent, InvalidJobStep, JobFailure, step};
-pub use queue::{ClaimedJob, DesktopJobQueue, ListedJob};
-pub use speaker_models::{SpeakerModels, SpeakerStep, SpeakerStepSkip};
-pub use transcribe::run_call_media;
+pub use host::{AppLink, HostOptions, run_host};
+pub use job::{DesktopJob, InvalidJobStep, JobFailure, JobStep, OwnerAction};
+pub use language::{NextCallRoute, SpeechRoute, next_call_route};
+pub use purge_gate::{ArchiveCheck, PurgeRefusal};
+pub use queue::DesktopJobQueue;
+pub use queue_read::{ListedJob, ListedState};
+pub use speaker_models::{SpeakerStep, SpeakerStepSkip};
+pub use step_record::delete_job_records;

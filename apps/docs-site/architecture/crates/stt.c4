@@ -3,13 +3,15 @@ model {
     stt = module 'stt' {
       #crate
       technology 'Rust, Ogg Opus, reqwest'
-      description 'Speech-to-text of stretches of a 16 kHz mono stem through one SpeechToText trait. The Deepgram provider posts Ogg Opus to the lifefs server, which holds the key. A provider returns its reply as it came, and the reply cache saves it in the call folder, so a second read needs no second request.'
+      description 'Speech-to-text of stretches of a 16 kHz mono stem through one SpeechToText trait. The Deepgram provider posts Ogg Opus to the lifefs server, which holds the key. It reads the device token file before each request, and tells a server refusal from a Deepgram status by the lifefs-upstream header. SilenceCut keeps the VAD speech of a window and maps reply times back. A provider returns its reply as it came, and the reply cache saves it in the call folder, so a second read needs no second request.'
       summary 'SpeechToText trait, Deepgram proxy client'
       metadata { cargo 'lifefs-stt' }
     }
   }
 
   lifefs.check -> lifefs.stt 'clippy, cargo deny' { #runtime }
+  lifefs.stt -> lifefs.device-token 'reads the device token file'
+  lifefs.stt -> lifefs.core 'SttProvider'
   lifefs.stt -> lifefs.server.stt-proxy 'POST /stt/deepgram with the device token' { #runtime }
 }
 
