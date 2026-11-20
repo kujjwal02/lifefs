@@ -97,8 +97,7 @@ const fn rule(from: CallMedia, event: CallMediaEvent, to: CallMedia) -> CallMedi
     CallMediaTransitionRule { from, event, to }
 }
 
-/// Every legal move. [`step`] rejects a move missing from this table, and the docs draw the
-/// state diagram from it. `Purged` is a target only from `Archived`, so no path deletes media
+/// Every legal move. [`step`] rejects a move missing from this table. `Purged` is a target only from `Archived`, so no path deletes media
 /// that Drive has not verified.
 const CALL_MEDIA_TRANSITIONS: &[CallMediaTransitionRule] = {
     use CallMedia as S;

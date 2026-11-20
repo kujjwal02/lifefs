@@ -16,8 +16,9 @@ use serde::{Deserialize, Serialize};
 ///
 /// A call that ended [`rejoin_window`](Self::rejoin_window) ago or less, with an end that was a
 /// [`EndKind::Drop`], opens again on a rejoin or a late line and keeps its id. The window is
-/// twice the idle limit, and an idle end lands at the call's last line, so a rejoin stays
-/// possible for one full idle limit after the sweep sees the silence, whatever the limit is.
+/// twice the idle limit and counts from the end's time. An idle end lands at the call's last
+/// line, so the window runs from that line, not from the sweep: a sweep held back by a closed
+/// intake, or a Mac asleep for more than the window, leaves no rejoin.
 ///
 /// [`CallEndReason::Idle`]: super::CallEndReason::Idle
 /// [`LineIntake`]: super::LineIntake

@@ -35,10 +35,8 @@ impl CallSession {
     #[must_use]
     pub fn after_line(self, line: &CallLine, at: Timestamp) -> Self {
         match line {
-            CallLine::SourceEnded(_) | CallLine::UserStopped => match line.session_end_reason() {
-                Some(reason) => self.ended(reason, at),
-                None => self,
-            },
+            CallLine::SourceEnded(reason) => self.ended(CallEndReason::from(*reason), at),
+            CallLine::UserStopped => self.ended(CallEndReason::UserStopped, at),
             CallLine::Opened { .. }
             | CallLine::Heard(_)
             | CallLine::Titled { .. }
@@ -48,9 +46,32 @@ impl CallSession {
         }
     }
 
+    /// Whether this session, whose newest line was said at `last_line_at`, kept its meeting going
+    /// past `at`, another session's deliberate end: attached and heard after it, or ended by a
+    /// drop after it. Such a session was there, so the end did not end the meeting.
+    #[must_use]
+    pub fn kept_meeting_past(self, last_line_at: Timestamp, at: Timestamp) -> bool {
+        match self {
+            CallSession::Attached => last_line_at > at,
+            CallSession::Ended {
+                reason,
+                at: ended_at,
+            } => match reason.end_kind() {
+                EndKind::Drop => ended_at > at,
+                EndKind::Deliberate => false,
+            },
+        }
+    }
+
     fn ended(self, reason: CallEndReason, at: Timestamp) -> Self {
         match self {
-            CallSession::Ended { reason: held, .. } if held.precision() > reason.precision() => {
+            // An end that knows more stands; between two that know as much, the later one.
+            CallSession::Ended {
+                reason: held,
+                at: held_at,
+            } if held.precision() > reason.precision()
+                || (held.precision() == reason.precision() && held_at > at) =>
+            {
                 self
             }
             CallSession::Attached | CallSession::Ended { .. } => CallSession::Ended { reason, at },
