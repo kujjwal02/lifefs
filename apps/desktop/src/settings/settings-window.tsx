@@ -90,7 +90,7 @@ export function SettingsWindow({ initialPane }: { readonly initialPane: Settings
         ))}
       </nav>
       <main className="overflow-y-auto px-6 py-5">
-        <div className="max-w-[600px]">
+        <div className="max-w-panel">
           <PaneView pane={pane} />
         </div>
       </main>
