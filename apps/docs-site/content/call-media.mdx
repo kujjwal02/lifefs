@@ -2,7 +2,7 @@
 
 lifefs records the video of a call beside its audio. After the call, the Mac joins the stems and
 the video into one `call.mp4`. The media files stay on the Mac. The server receives text lines:
-the manifest of the files, and later the archive and purge marks.
+the manifest of the files, and later the archive, purge and erase reports.
 
 <ArchitectureView viewId="call-media-library" />
 
@@ -14,7 +14,8 @@ the manifest of the files, and later the archive and purge marks.
 | Start and stop the video with the audio | desktop app | `lifefs-capture-supervisor` |
 | Join stems and video into `call.mp4` | `lifefs-jobs` | `lifefs-call-finalize` |
 | Copy the finalized files to Google Drive | `lifefs-jobs` | `lifefs-media-archive` |
-| Keep the media record, mark a purge | server | `lifefs-server` (call media), `lifefs-store` |
+| Keep the media record, mark a purge, ask for an erase | server | `lifefs-server` (call media), `lifefs-store` |
+| Delete local files, erase a purged meeting's media | desktop app | `lifefs-desktop` (`media_purge`), `lifefs-desktop-jobs` |
 
 ## Video
 
@@ -86,44 +87,50 @@ bytes and SHA-256. The job writes the manifest into one `media_finalized` line i
 ## The media record
 
 `CallMedia` is the lifecycle of the media of a call. It is one enum with a pure `step` in
-`lifefs-core`: stems, finalizing, finalized, archived, purged or finalize failed. A call keeps
-its own four states, and media never moves a call.
+`lifefs-core`: stems, finalizing, finalized, archived, purge due, purge kept, purged, finalize
+failed, erase due or erased. Each purge and erase step is a state of its own, so no reader works
+it out from empty columns. A call keeps its own four states, and media never moves a call.
 
 The server holds one media record per call: the state, the manifest and the call folder name. The
 record moves only through `step`, and each change is written to `call_media_transitions` with its
-event. The desktop's media lines move it at intake. Every media line carries the capture's end as a
+event. `GET /calls/{call_id}/media` returns the record with `transitions`, every move oldest first.
+The desktop's media lines move it at intake. Every media line carries the capture's end as a
 `CaptureEnd`, so the store finds the record by the call key and that time. A `media_finalized` line
 makes a `finalized` record. A `media_finalize_failed` line makes a `finalize_failed` record with no
 manifest (decision 88); a later `media_finalized` line for the same capture moves it on. A
-`media_archived` line whose Drive folder id is no `DriveFileId` gets a 422 at intake: empty, or
-with a character other than a letter, a digit, `-` or `_`. The table's CHECK holds the same rule.
-A resend of a finalize or archive line changes nothing. Intake also refuses a manifest file whose
-path is no `MediaPath` (absolute, or with an empty, `.` or `..` part) or whose hash is no
-`Sha256Hex`.
+`media_archived` line whose Drive folder id is no `DriveFileId` gets a 422 at intake: empty, or with
+a character other than a letter, a digit, `-` or `_`. The table's CHECK holds the same rule. A
+resend of a finalize or archive line changes nothing. Intake also refuses a manifest file whose path
+is no `MediaPath` (absolute, or with an empty, `.` or `..` part) or whose hash is no `Sha256Hex`.
 
-A `media_purged`, `media_purge_kept` or `media_restored` line applies on every send, also when its
-bytes differ from a line stored before. `media_purged` and `media_purge_kept` apply only to a record
-marked due for purge. `media_purge_kept` stores why the desktop kept the files and when its pass
-ran (decision 79). `GET /calls/{call_id}/media` then shows `local_files: kept` with the reason, and
-`GET /media/purge-kept` lists those records for Settings. `media_restored` moves a record back to
-`archived` with its files on disk, and the retention counts again from the restore. Both lines
-carry `reported_at`, and their external id holds the capture end and that time, so each report is
-a new observation. The store keeps the newest keep report and the newest restore. A keep report no
-newer than the last restore changes nothing, and nor does a restore no newer than the reported
-delete. A body that differs from the stored line under the same id changes nothing.
+A `media_purged`, `media_purge_kept`, `media_restored` or `media_erased` line applies on every
+send, also when its bytes differ from a line stored before. `media_purged` moves a `purge_due` or
+`purge_kept` record to `purged`. `media_purge_kept` moves it to `purge_kept` and stores why the
+desktop kept the files and when its pass ran (decision 79). `GET /calls/{call_id}/media` then
+shows `local_files: kept` with the reason, and `GET /media/purge-kept` lists those records for
+Settings. `media_restored` moves a record back to `archived` with its files on disk, and the
+retention counts again from the restore. `media_erased` moves an `erase_due` record to `erased`.
+Each of these lines carries `reported_at`, the Mac's time of the report, and its external id holds
+the capture end and that time, so each report is a new observation. A `media_purged` line from a
+desktop older than this field has none; it keeps its old id and the server's time. The store
+compares only Mac times with Mac times: it keeps the newest keep report and the newest restore. A
+keep or delete report no newer than the last restore changes nothing, and nor does a restore no
+newer than the last keep or delete report. A body that differs from the stored line under the same
+id changes nothing.
 
 The server's replay job runs every hour. It applies the stored `media_finalize_failed`,
-`media_finalized`, `media_archived` and `media_restored` lines that their record has not taken,
-such as a line that came before its call. It reads only those kinds, through a partial index. It
-leaves out an archive line with a bad Drive id and a restore no newer than the record's. It skips
-a body that does not decode and logs its observation id. It never applies `media_purged` or
-`media_purge_kept`: a report that came before the mark must not report a delete the desktop has
-not done since. The desktop sends those lines again, and intake applies them. `lifefs media
-replay` runs the replay now and prints the counts.
+`media_finalized`, `media_archived` and `media_restored` lines that their record has not taken, such
+as a line that came before its call. It reads only those kinds, through a partial index. It leaves
+out an archive line with a bad Drive id, a restore no newer than the record's last report, and a
+restore of a record being erased. It skips a body that does not decode and logs its observation id.
+It never applies `media_purged` or `media_purge_kept` or `media_erased`: a report that came before
+the mark must not report a delete the desktop has not done since. The desktop sends those lines
+again, and intake applies them. `lifefs media replay` runs the replay now and prints the counts.
 
-The replay rebuilds a lost record up to `archived`, with its newest restore. The purge mark and a
-keep reason live only in `call_media`, so a rebuilt record that was `purged` comes back
-`archived`. While `media.purge_enabled` is on, the next purge-due poll marks it again and the
+The replay rebuilds a lost record up to `archived`, with its newest restore. The purge mark, a keep
+reason and an erase request live only in `call_media`, so a rebuilt record that was `purge_due`,
+`purge_kept` or `purged` comes back `archived`. The meeting purge asks for the erase again at its
+next sweep. While `media.purge_enabled` is on, the next purge-due poll marks it again and the
 desktop reports the delete again. `GET /calls/{call_id}/media` returns the record.
 
 ## Drive connection
@@ -172,7 +179,8 @@ the folder after each file. On a volume with no hard links it renames the file a
 the target is absent. A local file with the right content stays. A local file with other
 content stops the restore.
 
-`erase_call_media` erases one call's media for a deleted meeting (decision 65). It takes the
+`erase_call_media` erases one call's media for a deleted meeting (decision 65); the desktop calls
+it for the erase list (see Erase). It takes the
 folder's `archive.lock` first and holds it across both deletes, so no archive or restore run writes
 the folder between them. With no local folder, it makes an empty one to hold the lock. It deletes
 the call's Drive folder, then the local call folder by its name under the calls folder. The Drive id
@@ -206,23 +214,26 @@ skips the call on `archive_off` and fails with `DriveNeedsConsent` on `needs_con
 ## Purge
 
 Purge frees disk space on the Mac only when Drive holds a verified copy. `step` accepts the
-purge only from the archived state.
+mark only from `archived`, to `purge_due`. A keep report moves the record to `purge_kept`, and a
+delete report to `purged`.
 
-The retention is the desktop setting `media_retention_days`, 1 to 3650 days, 90 by default
-(decision 84). The desktop sends it as `{"retention_days": n}` in each `POST /media/purge-due`.
-The route is a POST because the mark moves records. While the
-setting `media.purge_enabled` is on, the server then marks every `archived` record whose capture
-ended, and whose last restore happened, that many days ago, and lists the marked records. The
-setting starts off. The server deletes no file. The mark reads only `archived` records, which
-`step` always moves; a refusal means the table and the lifecycle disagree, so the mark fails.
+The retention is the desktop setting `media_retention_days`, 1 to 3650 days, 90 by default (decision
+84). The desktop sends it as `{"retention_days": n}` in each `POST /media/purge-due`. The route is a
+POST because the mark moves records. While the setting `media.purge_enabled` is on, the server then
+marks every `archived` record whose capture ended, and whose last restore happened, that many days
+ago. It replies `{"records": [...], "erase": [...]}`: `records` holds every `purge_due` and
+`purge_kept` record, with `restored_at`, and is empty while the setting is off. The setting starts
+off. The server deletes no file. The mark reads only `archived` records, which `step` always moves;
+a refusal means the table and the lifecycle disagree, so the mark fails.
 
-The desktop deletes the files of a marked record when one call folder matches its manifest. It takes
-the folder's `archive.lock` and holds it to the last delete. Before the first delete it checks three
-things. The folder's desktop job is done; a running archive step may still write the receipt, so
-this check comes first. Drive holds every manifest file, by the folder's `archive-receipt.json` and
-`verify_call`. A folder with no receipt, as one archived before the receipt stayed in the folder,
-gets it built again with `rebuild_receipt` from the record's Drive folder and saved. The receipt
-names the record's Drive folder. One purge pass asks the server for one Drive grant. Last,
+The desktop checks the retention again from the later of the capture end and `restored_at`, by its
+own clock. It deletes the files of a marked record when one call folder matches its manifest. It
+takes the folder's `archive.lock` and holds it to the last delete. Before the first delete it checks
+three things. The folder's desktop job is done; a running archive step may still write the receipt,
+so this check comes first. Drive holds every manifest file, by the folder's `archive-receipt.json`
+and `verify_call`. A folder with no receipt, as one archived before the receipt stayed in the
+folder, gets it built again with `rebuild_receipt` from the record's Drive folder and saved. The
+receipt names the record's Drive folder. One purge pass asks the server for one Drive grant. Last,
 `close_for_purge` marks the done job so no run starts again. A folder with no job gets a done row,
 so the app's start does not queue it. A failed check keeps every file. The desktop then writes
 `media-purge.json`, deletes the media files, and deletes the records that hold call content: the
@@ -233,12 +244,13 @@ run killed before the line finds the folder again.
 
 A marked record the desktop keeps gets a `media_purge_kept` line with the reason: `too_recent`
 by the Mac's clock, `no_archive_folder`, `duplicate_path`, `no_media`, `no_matching_folder`,
-`archive_not_verified` when the archive setting is off, Drive needs consent, the receipt names
-another Drive folder or Drive does not hold the files, `job_open`, or `delete_failed` when a media
+`archive_off`, `drive_needs_consent`, `other_drive_folder` when the receipt names another Drive
+folder, `archive_not_verified` when Drive does not hold the files, `job_open`, `local_fault` when
+the job queue or the receipt on this Mac cannot be read or written, or `delete_failed` when a media
 file stays. A pass sends no line when the server already holds the same reason. These give no
-line: a busy `archive.lock`, a Drive network fault or expired token, a failed Drive grant, a job
-queue or receipt that cannot be read, a purge record that cannot be written, and a job record
-that cannot be deleted after the media went. Each is logged with its kind, and the next pass
+line: a busy `archive.lock`, a Drive network fault or expired token, a fault of the job side that
+may pass by itself, such as a failed Drive grant, a purge record that cannot be written, and a job
+record that cannot be deleted after the media went. Each is logged with its kind, and the next pass
 tries again.
 
 A finalize that fails for good writes a `media_finalize_failed` line with the call folder name and
@@ -263,24 +275,48 @@ finalize line came before the bad archive line: intake then applied the archive 
 migration `20261122050000` stops and names the row when a stored manifest holds a path or a hash
 that core no longer reads.
 
+## Erase
+
+When the meeting purge reaches a meeting's media (decision 65), it asks the media module for the
+erase (decision 93). The store moves the record from any state but `erase_due` and `erased` to
+`erase_due`, and drops the purge mark and the keep reason. The meeting purge waits until the
+record is `erased`, and asks again at each sweep. A meeting with no media record goes on at once.
+
+`POST /media/purge-due` lists the copies to erase in `erase` (decision 87), whatever
+`media.purge_enabled` says: the erase is the owner's delete, not the retention. Each order has a
+`kind`:
+
+- `meeting_media`: an `erase_due` record, with the call key, `media_at`, the call folder name and
+  the Drive folder id. The desktop checks that the folder name gives the call key and that the
+  folder's job is not queued, running or waiting for a retry. It then runs `erase_call_media`
+  with the purge pass's Drive grant, deletes the folder's job row with its history and alerts,
+  and writes a `media_erased` line. The order is listed until that line arrives.
+- `voice`: a redacted speaker's vectors (decision 58), by the `diarization` line's external id.
+  The desktop removes them from the diarisation record of the call folder that gave that line.
+  It sends no line: the server lists every redaction on every poll, and a repeat changes nothing.
+
+The erase runs before the purge of the same pass.
+
 ## Known limits
 
-- No lifefs screen signs in to Google with the `drive.file` scope. The owner stores a Drive refresh
-  token with `lifefs secrets set`.
-- No step calls `rebuild_receipt`, `erase_call_media` or `restore_call` yet, so no
-  `media_restored` line is sent.
+- `sign_in` takes a `GoogleGrant`, and `GoogleGrant::Drive` asks for `drive.file`, but no CLI
+  command or screen signs in for Drive yet. The owner stores a Drive refresh token with
+  `lifefs secrets set`.
+- No step calls `restore_call` yet, so no `media_restored` line is sent.
+- An erase order whose record has no call folder name is skipped and logged on every pass; the
+  meeting purge then waits for it.
+- The voice erase does not reach the outbox's copy of the sent `diarization` line, which keeps
+  every vector until the outbox prunes it, 48 hours after the line was queued.
 - A refused purge shows in the desktop log and as a `media_purge_kept` line. It refuses while the
   archive setting is off, while Drive needs consent, and while the call's job has not finished.
 - No Settings screen shows the Drive connection or the kept records yet.
-- `restored_at` and `purge_kept_at` come from the Mac's clock, and `purged_at` from the server's.
-  With the clocks apart, a restore soon after a delete can be refused, or a stale restore can undo
-  a delete. A Mac clock ahead of the server also holds off the next purge mark.
+- A `media_purged` line from an older desktop carries no `reported_at`, so its `purged_at` is the
+  server's time. A Mac clock ahead of the server holds off the next purge mark, which compares
+  `restored_at` with the server's clock.
 - `POST /media/purge-due` marks every record with the retention of the Mac that called it, so
   two Macs with different retentions mark with whichever called last.
 - A record marked under a shorter retention stays marked when the owner raises it. The desktop
   then reports it `too_recent` until the new retention has passed.
-- The desktop checks the retention from the capture end only; the server also counts from the
-  last restore, which the purge list does not carry.
 - Migration `20261122050001` writes `from_state` `archived` on each repair row. A record that
   was marked `purged` before migration `20261121050000` was also moved, so its row names the
   wrong start state. `archive_id_repaired` is no core `CallMediaEvent`, so a reader of the
