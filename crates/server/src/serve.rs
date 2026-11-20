@@ -178,10 +178,9 @@ fn spawn_sweepers(
 ) -> [JoinHandle<()>; 4] {
     [
         tokio::spawn(
-            crate::media::purge_job::MediaPurgeJob {
+            crate::media::replay_job::MediaReplayJob {
                 media: store.clone(),
-                settings: settings.clone(),
-                interval: crate::media::purge_job::PURGE_SWEEP_INTERVAL,
+                interval: crate::media::replay_job::REPLAY_SWEEP_INTERVAL,
             }
             .run(stop.subscribe()),
         ),

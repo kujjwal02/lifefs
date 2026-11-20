@@ -1,7 +1,8 @@
 //! `POST /google/drive/token`: a short-lived Google access token for the `drive.file` scope, so
 //! the desktop's archive step can upload while the refresh token and the OAuth client secret
-//! stay on the server. Nothing is stored and nothing is logged: the token passes through memory
-//! only, and a failure reply never carries Google's error text.
+//! stay on the server. The token is never stored or logged: it passes through memory only, and a
+//! failure reply never carries Google's error text. Each answer moves the Drive connection
+//! (decision 77), which `GET /google/drive/connection` shows for Settings.
 
 use std::num::NonZeroU32;
 
@@ -11,15 +12,18 @@ use axum::http::HeaderValue;
 use axum::http::header::CACHE_CONTROL;
 use axum::response::{IntoResponse as _, Response};
 use governor::{DefaultDirectRateLimiter, Quota};
-use lifefs_core::AuthProblem;
+use jiff::Timestamp;
+use lifefs_core::{AuthProblem, PullFault, SourceConnection, SourceConnectionEvent};
 use lifefs_settings::{SecretSlot, SecretValue, Settings};
 use lifefs_source_google_calendar::OAuthClient;
 use lifefs_source_sdk::SourceError;
 use serde::Serialize;
 use utoipa::ToSchema;
 
+use super::sources::ConnectionStatus;
 use crate::api_error::{ApiError, ErrorCode};
 use crate::app::AppState;
+use crate::call_port::call_failure;
 
 /// The token sees only the files the app created. The server narrows each token to this scope,
 /// so the archive step needs no other sign-in.
@@ -114,7 +118,10 @@ pub async fn drive_token(State(app): State<AppState>) -> Result<Response, ApiErr
     if !settings.media.archive_enabled {
         return Ok(not_stored(DriveTokenReply::ArchiveOff));
     }
-    let Some(refresh_token) = stored_refresh_token(&app, &settings).await? else {
+    let grant = drive_grant(&app, &settings).await?;
+    let account = grant.account.as_deref();
+    let Some(refresh_token) = grant.refresh_token else {
+        record(&app, account, auth_lost(AuthProblem::NotSignedIn)).await;
         return Ok(not_stored(DriveTokenReply::NeedsConsent {
             reason: DriveConsentProblem::NotSignedIn,
         }));
@@ -124,54 +131,183 @@ pub async fn drive_token(State(app): State<AppState>) -> Result<Response, ApiErr
         .narrowed_access_token(refresh_token.expose(), DRIVE_FILE_SCOPE)
         .await;
     let reply = match narrowed {
-        Ok(token) => DriveTokenReply::Granted {
-            access_token: token.access_token.secret().clone(),
-            expires_in_s: token.expires_in.map(|lifetime| lifetime.as_secs()),
-            root_folder: settings.drive.root_folder,
-        },
-        Err(SourceError::NeedsAuth { problem }) => DriveTokenReply::NeedsConsent {
-            reason: problem.into(),
-        },
-        // The detail can quote Google's reply, so it stays out of the message.
-        Err(SourceError::Fault { .. } | SourceError::CursorExpired) => {
-            return Err(ApiError::new(
-                ErrorCode::Unavailable,
-                "Google's token endpoint cannot be reached.",
-            ));
+        Ok(token) => {
+            record(
+                &app,
+                account,
+                SourceConnectionEvent::Authorized {
+                    at: Timestamp::now(),
+                },
+            )
+            .await;
+            DriveTokenReply::Granted {
+                access_token: token.access_token.secret().clone(),
+                expires_in_s: token.expires_in.map(|lifetime| lifetime.as_secs()),
+                root_folder: settings.drive.root_folder,
+            }
         }
+        Err(SourceError::NeedsAuth { problem }) => {
+            record(&app, account, auth_lost(problem)).await;
+            DriveTokenReply::NeedsConsent {
+                reason: problem.into(),
+            }
+        }
+        // The detail can quote Google's reply, so it stays out of the message.
+        Err(SourceError::Fault { .. }) => {
+            let failed = SourceConnectionEvent::CheckFailed {
+                fault: PullFault::Network,
+                at: Timestamp::now(),
+            };
+            record(&app, account, failed).await;
+            return Err(unreachable_google());
+        }
+        // A token refresh reads no cursor, so this says nothing about the grant.
+        Err(SourceError::CursorExpired) => return Err(unreachable_google()),
     };
     Ok(not_stored(reply))
 }
 
-/// The Drive account's refresh token. With none stored, the first calendar account's: its grant
-/// gives a Drive token only when the owner signed in with `drive.file`.
-async fn stored_refresh_token(
-    app: &AppState,
-    settings: &Settings,
-) -> Result<Option<SecretValue>, ApiError> {
-    let drive_slot = settings
-        .drive
-        .account
-        .clone()
-        .map(|account| SecretSlot::DriveRefreshToken { account });
-    let calendar_slot = settings
-        .google
-        .accounts
-        .first()
-        .cloned()
-        .map(|account| SecretSlot::GoogleRefreshToken { account });
-    for slot in drive_slot.into_iter().chain(calendar_slot) {
-        let stored = app.settings.secret(&slot).await.map_err(|_error| {
+fn unreachable_google() -> ApiError {
+    ApiError::new(
+        ErrorCode::Unavailable,
+        "Google's token endpoint cannot be reached.",
+    )
+}
+
+fn auth_lost(problem: AuthProblem) -> SourceConnectionEvent {
+    SourceConnectionEvent::AuthLost {
+        problem,
+        at: Timestamp::now(),
+    }
+}
+
+/// Moves the Drive connection. A failed write does not change the token reply: the archive
+/// step needs the token more than Settings needs the state, and the next request writes again.
+async fn record(app: &AppState, account: Option<&str>, event: SourceConnectionEvent) {
+    match app.media.apply_drive_event(account, &event).await {
+        Ok(Some(write)) if write.before.kind() != write.after.kind() => {
+            log_drive_moved(write.before, write.after);
+        }
+        Ok(Some(_) | None) => {}
+        Err(error) => log_drive_unrecorded(error.kind()),
+    }
+}
+
+fn log_drive_moved(before: SourceConnection, after: SourceConnection) {
+    tracing::info!(
+        lifecycle.name = "drive_connection",
+        lifecycle.from = <&'static str>::from(before.kind()),
+        lifecycle.to = <&'static str>::from(after.kind()),
+        "the Google Drive connection moved"
+    );
+}
+
+fn log_drive_unrecorded(kind: &'static str) {
+    tracing::warn!(
+        error.kind = kind,
+        "the Google Drive connection state was not written; the next token request writes it"
+    );
+}
+
+/// The Drive connection for Settings: whether Drive needs a new sign-in ("Reconnect Google
+/// Drive"). Absent state means no token was asked for yet.
+#[derive(Serialize, ToSchema)]
+#[serde(tag = "drive", rename_all = "snake_case")]
+pub enum DriveConnectionReply {
+    /// No Drive token was asked for yet.
+    NotChecked,
+    Known {
+        /// The account whose grant the last token request used, or the one the owner must
+        /// sign in with. Absent when no Google account is set.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        account: Option<String>,
+        connection: ConnectionStatus,
+    },
+}
+
+/// The Google Drive connection of the media archive (decision 77).
+#[utoipa::path(
+    get,
+    path = "/google/drive/connection",
+    tag = "google",
+    security(("bearer" = [])),
+    responses(
+        (status = 200, description = "The Drive connection", body = DriveConnectionReply),
+        (status = 401, description = "No token, or an unknown one", body = ApiError),
+        (status = 403, description = "The token's scopes do not open this route", body = ApiError),
+        (status = 503, description = "The database or the settings cannot be read", body = ApiError),
+    )
+)]
+pub async fn drive_connection(
+    State(app): State<AppState>,
+) -> Result<Json<DriveConnectionReply>, ApiError> {
+    let Some(drive) = app.media.drive_connection().await.map_err(call_failure)? else {
+        return Ok(Json(DriveConnectionReply::NotChecked));
+    };
+    Ok(Json(DriveConnectionReply::Known {
+        account: drive.account,
+        connection: drive.connection.into(),
+    }))
+}
+
+/// The Google account whose grant the archive uses, and its refresh token if one is stored.
+struct DriveGrant {
+    /// `None` when no Google account is set.
+    account: Option<String>,
+    refresh_token: Option<SecretValue>,
+}
+
+/// The refresh token of the Drive account: `drive.account`, else the first calendar account.
+/// For `drive.account`, its Drive grant, else its calendar grant: that grant gives a Drive token
+/// only when the owner signed in with `drive.file`. Another account's grant is never used, so
+/// the archive uploads only to the account the owner picked.
+async fn drive_grant(app: &AppState, settings: &Settings) -> Result<DriveGrant, ApiError> {
+    let slots = drive_slots(settings);
+    for (account, slot) in &slots {
+        let stored = app.settings.secret(slot).await.map_err(|_error| {
             ApiError::new(
                 ErrorCode::Internal,
                 format!("The {} secret could not be read.", slot.kind()),
             )
         })?;
-        if stored.is_some() {
-            return Ok(stored);
+        if let Some(refresh_token) = stored {
+            return Ok(DriveGrant {
+                account: Some(account.clone()),
+                refresh_token: Some(refresh_token),
+            });
         }
     }
-    Ok(None)
+    Ok(DriveGrant {
+        account: slots.into_iter().next().map(|(account, _slot)| account),
+        refresh_token: None,
+    })
+}
+
+/// The secret slots that may hold the Drive grant, in the order to try them.
+fn drive_slots(settings: &Settings) -> Vec<(String, SecretSlot)> {
+    match (&settings.drive.account, settings.google.accounts.first()) {
+        (Some(account), _) => vec![
+            (
+                account.clone(),
+                SecretSlot::DriveRefreshToken {
+                    account: account.clone(),
+                },
+            ),
+            (
+                account.clone(),
+                SecretSlot::GoogleRefreshToken {
+                    account: account.clone(),
+                },
+            ),
+        ],
+        (None, Some(account)) => vec![(
+            account.clone(),
+            SecretSlot::GoogleRefreshToken {
+                account: account.clone(),
+            },
+        )],
+        (None, None) => Vec::new(),
+    }
 }
 
 async fn google_client(app: &AppState, client_id: Option<String>) -> Result<OAuthClient, ApiError> {
