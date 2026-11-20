@@ -1,7 +1,10 @@
-//! The key of a saved speech-to-text reply: the request options plus the SHA-256 of the samples
+//! Saved speech-to-text replies. The key is the request options plus the SHA-256 of the samples
 //! sent. A rerun with the same options over the same samples reads the saved reply and sends no
 //! request.
 
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
 use crate::SpeechToText;
@@ -51,4 +54,85 @@ pub fn samples_sha256(samples: &[i16]) -> String {
             let _infallible = write!(hex, "{byte:02x}");
             hex
         })
+}
+
+/// The replies saved in one folder, one file per key. The caller owns the folder and deletes it.
+#[derive(Debug, Clone)]
+pub struct ReplyCache {
+    folder: PathBuf,
+}
+
+/// Why a reply could not be saved. Holds the path, never the reply.
+#[derive(Debug, thiserror::Error)]
+pub enum ReplyCacheError {
+    #[error("could not write {path}: {source}")]
+    WriteFile {
+        path: PathBuf,
+        source: std::io::Error,
+    },
+    #[error("the reply does not encode as JSON: {0}")]
+    Encode(serde_json::Error),
+}
+
+/// A reply as saved, with what it was asked with.
+#[derive(Serialize, Deserialize)]
+struct SavedReply {
+    /// The provider, model, language, options and audio encoding of the request.
+    request_key: String,
+    /// SHA-256 of the samples sent, so a stem file rewritten to the same size makes the reply
+    /// stale.
+    samples_sha256: String,
+    reply: serde_json::Value,
+}
+
+impl ReplyCache {
+    /// The cache in `folder`. Nothing is created until the first save.
+    #[must_use]
+    pub fn at(folder: impl Into<PathBuf>) -> Self {
+        Self {
+            folder: folder.into(),
+        }
+    }
+
+    /// The reply saved for `key`, when one is. A file that does not read, or was saved for
+    /// another request, counts as no reply.
+    #[must_use]
+    pub fn saved(&self, key: &ReplyCacheKey) -> Option<serde_json::Value> {
+        let text = std::fs::read_to_string(self.path_of(key)).ok()?;
+        let saved: SavedReply = serde_json::from_str(&text).ok()?;
+        (saved.request_key == key.request_key && saved.samples_sha256 == key.samples_sha256)
+            .then_some(saved.reply)
+    }
+
+    /// Saves `reply` under `key`. The file appears whole or not at all.
+    ///
+    /// # Errors
+    ///
+    /// Returns `WriteFile` when the folder or the file cannot be written.
+    pub fn save(
+        &self,
+        key: &ReplyCacheKey,
+        reply: &serde_json::Value,
+    ) -> Result<(), ReplyCacheError> {
+        let saved = SavedReply {
+            request_key: key.request_key.clone(),
+            samples_sha256: key.samples_sha256.clone(),
+            reply: reply.clone(),
+        };
+        let text = serde_json::to_string(&saved).map_err(ReplyCacheError::Encode)?;
+        std::fs::create_dir_all(&self.folder).map_err(write_error(&self.folder))?;
+        let path = self.path_of(key);
+        let partial_path = path.with_extension("json.partial");
+        std::fs::write(&partial_path, text).map_err(write_error(&partial_path))?;
+        std::fs::rename(&partial_path, &path).map_err(write_error(&path))
+    }
+
+    fn path_of(&self, key: &ReplyCacheKey) -> PathBuf {
+        self.folder.join(key.file_name())
+    }
+}
+
+fn write_error(path: &Path) -> impl FnOnce(std::io::Error) -> ReplyCacheError {
+    let path = path.to_path_buf();
+    move |source| ReplyCacheError::WriteFile { path, source }
 }

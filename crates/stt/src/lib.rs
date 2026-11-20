@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 
 pub use crate::deepgram::{DEEPGRAM_DEFAULT_LANGUAGE, DEEPGRAM_DEFAULT_MODEL, DeepgramProxy};
 pub use crate::ogg_opus::EncodedAudio;
-pub use crate::reply_cache::{ReplyCacheKey, samples_sha256};
+pub use crate::reply_cache::{ReplyCache, ReplyCacheError, ReplyCacheKey, samples_sha256};
 pub use crate::silence_cut::SilenceCut;
 
 /// Reads the utterances from a reply `provider` sent, now or in an earlier run. Needs no token,
