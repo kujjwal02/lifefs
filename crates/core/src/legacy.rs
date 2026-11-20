@@ -152,12 +152,21 @@ impl ClosedSet for LegacyFailureKind {
 /// The mc step whose finish marks `kind` done.
 const fn finished_by(kind: JobKind) -> LegacyStep {
     match kind {
-        JobKind::Transcribe => LegacyStep::Transcribed,
+        // mc had no echo pass; `MC_STEPS` leaves it out of an import.
+        JobKind::Transcribe | JobKind::EchoPass => LegacyStep::Transcribed,
         JobKind::MatchCalendar => LegacyStep::Matched,
         JobKind::Extract => LegacyStep::Extracted,
         JobKind::RenderNote => LegacyStep::Written,
     }
 }
+
+/// The job kinds an mc row maps to: mc's own steps, in its order.
+const MC_STEPS: [JobKind; 4] = [
+    JobKind::Transcribe,
+    JobKind::MatchCalendar,
+    JobKind::Extract,
+    JobKind::RenderNote,
+];
 
 /// Maps one mc row to its per-step jobs. A failed extraction maps to
 /// `Failed { kind: Transient, pipeline_version: "mc-0.14.0" }` beside a succeeded render
@@ -195,8 +204,8 @@ pub fn job_from_legacy(row: &LegacyMeetingRow) -> Result<LegacyMeetingJobs, Lega
         is_pending: row.next_extraction_at_ms.is_some(),
         has_extraction_json: row.has_extraction_json,
     };
-    let mut jobs = Vec::with_capacity(JobKind::VARIANTS.len());
-    for kind in JobKind::VARIANTS.iter().copied() {
+    let mut jobs = Vec::with_capacity(MC_STEPS.len());
+    for kind in MC_STEPS {
         let (state, retry_counts) = legacy_job_state(&facts, kind, failure)?;
         jobs.push(ImportedJob {
             kind,
@@ -256,11 +265,7 @@ impl RowFacts {
 
     /// mc's first unfinished step: the one a failure or a pending run belongs to.
     fn is_next(&self, kind: JobKind) -> bool {
-        JobKind::VARIANTS
-            .iter()
-            .copied()
-            .find(|step| !self.is_done(*step))
-            == Some(kind)
+        MC_STEPS.into_iter().find(|step| !self.is_done(*step)) == Some(kind)
     }
 
     fn waiting(&self, wait: WaitKind, count: u32) -> (Job, RetryCounts) {
@@ -303,14 +308,18 @@ fn failed_row_state(
                 failed_transient(),
                 none.with(WaitKind::Transient, facts.attempts),
             ),
-            JobKind::Transcribe | JobKind::MatchCalendar | JobKind::RenderNote
+            JobKind::Transcribe
+            | JobKind::MatchCalendar
+            | JobKind::RenderNote
+            | JobKind::EchoPass
                 if facts.is_done(kind) =>
             {
                 (Job::Succeeded, none)
             }
-            JobKind::Transcribe | JobKind::MatchCalendar | JobKind::RenderNote => {
-                (Job::Queued, none)
-            }
+            JobKind::Transcribe
+            | JobKind::MatchCalendar
+            | JobKind::RenderNote
+            | JobKind::EchoPass => (Job::Queued, none),
         });
     }
     if facts.finished == LegacyStep::Written {
@@ -354,13 +363,19 @@ fn healthy_row_state(
                 facts.unmapped("finished_step written with no extraction_json and none scheduled")
             );
         }
-        JobKind::Transcribe | JobKind::MatchCalendar | JobKind::Extract | JobKind::RenderNote
+        JobKind::Transcribe
+        | JobKind::MatchCalendar
+        | JobKind::Extract
+        | JobKind::RenderNote
+        | JobKind::EchoPass
             if facts.is_done(kind) =>
         {
             (Job::Succeeded, none)
         }
-        JobKind::Transcribe | JobKind::MatchCalendar | JobKind::Extract | JobKind::RenderNote => {
-            (Job::Queued, none)
-        }
+        JobKind::Transcribe
+        | JobKind::MatchCalendar
+        | JobKind::Extract
+        | JobKind::RenderNote
+        | JobKind::EchoPass => (Job::Queued, none),
     })
 }
