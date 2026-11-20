@@ -69,8 +69,10 @@ SQLite file that `lifefs-desktop-jobs` owns. The app keeps the `lifefs-jobs` pro
 starts it again when it exits. `DesktopJob` is one enum with a pure `step`.
 
 A job cuts each stem into 5-minute windows. It runs every window through Parakeet with Silero
-VAD, in process, on the Mac. Settings has a Speech model pane that installs the Parakeet set. The
-installer verifies each download before it publishes it.
+VAD, in process, on the Mac. Settings has a Speech model pane that installs the Parakeet set and
+shows the download as a progress bar. The installer verifies each download before it publishes
+it. The same pane lists failed transcription jobs; Try again calls `requeue_call_job`, and the
+job skips the steps it already finished.
 
 A window goes to Deepgram only when the local VAD found speech and Parakeet returned no words.
 Loud audio alone is not a reason. The job host posts that window as Ogg Opus to

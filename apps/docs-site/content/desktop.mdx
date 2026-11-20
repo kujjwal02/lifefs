@@ -142,6 +142,26 @@ resume of the open huddle is lost. When the file cannot be read or written (perm
 huddle capture is off and the tray shows "Huddle capture is off" with the file's path. Five seconds
 after start with no huddle open, the log says `no huddle window`.
 
+## Main window
+
+The main window has a sidebar (Today, Meetings, People, Ask) and a ⌘K command palette. Each screen
+registers its commands while it is shown; a command id belongs to one screen, and a second owner
+is an error. ⌘ with a digit or letter runs a command; while the palette is open, only ⌘K works,
+and it closes the palette.
+
+| Screen | Shows |
+|---|---|
+| Today | The live call, today's meetings and the six days before, in IST. It reads pages until one holds an older meeting, and its day labels change at IST midnight. |
+| Meetings | Every meeting by IST day, title search, and delete. Delete keeps the recording files and the stored observations. |
+| A meeting | The player, then the transcript, the note as formatted markdown, and the speakers. The transcript reads every page and follows the player until the owner scrolls. |
+| People | Add a person, search by name. The speakers panel can also add a person and assign the speaker in one step. |
+
+The player reads `local_files` from the call media as the fact (decision 70): files on disk or
+marked for removal still play, and a purged record says when its files left the Mac.
+
+A dev build with `?scenario=` swaps both server clients for the mock engine. A release build never
+imports it, so the mock data is not in the bundle.
+
 ## Windows and commands
 
 Each window gets only the commands its capability file grants (`src-tauri/capabilities/`). Only

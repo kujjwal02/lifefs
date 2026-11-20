@@ -129,11 +129,12 @@ members that use it. `just check-arch` writes this page from `cargo metadata` an
 | `mdast-util-to-string` | 4.0.0 | MIT | `@lifefs/docs-site` |
 | `motion` | 12.43.0 | MIT | `@lifefs/desktop`, `@lifefs/docs-site`, `@lifefs/ui` |
 | `next-validate-link` | 1.6.7 | MIT | `@lifefs/docs-site` |
-| `openapi-fetch` | 0.17.0 | MIT | `@lifefs/api-client` |
+| `openapi-fetch` | 0.17.0 | MIT | `@lifefs/api-client`, `@lifefs/desktop` |
 | `openapi-typescript` | 7.13.0 | MIT | `@lifefs/api-client` |
 | `radix-ui` | 1.8.1 | MIT | `@lifefs/ui` |
 | `react` | 19.3.1 | MIT | `@lifefs/desktop`, `@lifefs/docs-site`, `@lifefs/extension`, `@lifefs/ui` |
 | `react-dom` | 19.3.1 | MIT | `@lifefs/desktop`, `@lifefs/docs-site`, `@lifefs/extension`, `@lifefs/ui` |
+| `react-markdown` | 10.1.0 | MIT | `@lifefs/desktop` |
 | `react-router` | 8.5.1 | MIT | `@lifefs/docs-site` |
 | `tailwind-merge` | 3.7.0 | MIT | `@lifefs/ui` |
 | `tailwindcss` | 4.3.5 | MIT | `@lifefs/desktop`, `@lifefs/docs-site`, `@lifefs/extension`, `@lifefs/ui` |
