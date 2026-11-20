@@ -65,8 +65,14 @@ impl MediaPurgeJob {
             return;
         }
         match self.media.mark_media_purge_due(MEDIA_RETENTION_DAYS).await {
-            Ok(sweep) if sweep.marked.is_empty() => {}
-            Ok(sweep) => log_marked(sweep.marked.len()),
+            Ok(sweep) => {
+                if !sweep.marked.is_empty() {
+                    log_marked(sweep.marked.len());
+                }
+                if !sweep.refused.is_empty() {
+                    log_mark_refused(sweep.refused.len());
+                }
+            }
             // The next tick tries again.
             Err(error) => log_sweep_failed(error),
         }
@@ -79,6 +85,16 @@ fn log_marked(count: usize) {
         lifecycle.name = "call_media",
         lifecycle.to = "purged",
         "call media marked due for purge"
+    );
+}
+
+fn log_mark_refused(count: usize) {
+    tracing::warn!(
+        call.count = count,
+        lifecycle.name = "call_media",
+        lifecycle.from = "archived",
+        lifecycle.event = "purge_due",
+        "the call media lifecycle refused a purge mark; the files stay"
     );
 }
 

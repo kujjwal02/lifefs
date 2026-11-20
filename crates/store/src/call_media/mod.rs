@@ -19,7 +19,7 @@ mod replay;
 
 use jiff::Timestamp;
 use lifefs_core::call_media::{CallMediaError, step};
-use lifefs_core::{CallId, CallMedia, CallMediaEvent, MediaManifest};
+use lifefs_core::{CallFolderName, CallId, CallMedia, CallMediaEvent, MediaManifest};
 use sqlx::postgres::PgRow;
 use sqlx::{PgConnection, Row};
 use time::OffsetDateTime;
@@ -53,7 +53,7 @@ pub struct CallMediaRecord {
     pub drive_folder_id: Option<String>,
     /// The call folder's name on the Mac. `None` for a record whose finalize line did not
     /// carry it.
-    pub call_folder: Option<String>,
+    pub call_folder: Option<CallFolderName>,
     pub finalized_at: Timestamp,
     pub archived_at: Option<Timestamp>,
     pub local_files: LocalFiles,
@@ -85,6 +85,8 @@ pub enum MediaLineChange {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PurgeSweep {
     pub marked: Vec<CallId>,
+    /// Due records whose `PurgeDue` step was refused. They stay as they are, with their files.
+    pub refused: Vec<CallId>,
 }
 
 /// Writes one state change of `call`'s record to `call_media_transitions`.
@@ -141,7 +143,13 @@ fn read_record(row: &PgRow) -> Result<CallMediaRecord> {
         state,
         manifest: serde_json::from_value(row.try_get("manifest")?)?,
         drive_folder_id: row.try_get("drive_folder_id")?,
-        call_folder: row.try_get("call_folder")?,
+        call_folder: row
+            .try_get::<Option<String>, _>("call_folder")?
+            .map(|name| CallFolderName::parse(&name))
+            .transpose()
+            .map_err(|_| Error::Corrupt {
+                field: "call_media.call_folder",
+            })?,
         finalized_at: clock::from_db(row.try_get("finalized_at")?, "finalized_at")?,
         archived_at: optional_time(row.try_get("archived_at")?, "archived_at")?,
         local_files,
@@ -200,12 +208,13 @@ impl Store {
         })?)
         .fetch_all(&mut *transaction)
         .await?;
-        let mut marked = Vec::new();
+        let (mut marked, mut refused) = (Vec::new(), Vec::new());
         for row in &rows {
             let call = CallId::from_uuid(row.try_get("call_id")?);
             let current = row.try_get::<String, _>("state")?.parse::<CallMedia>()?;
             // A refusal leaves the record as it is: the files stay.
             let Ok(next) = step(&current, &CallMediaEvent::PurgeDue) else {
+                refused.push(call);
                 continue;
             };
             sqlx::query(
@@ -226,7 +235,7 @@ impl Store {
             marked.push(call);
         }
         transaction.commit().await?;
-        Ok(PurgeSweep { marked })
+        Ok(PurgeSweep { marked, refused })
     }
 
     /// The records marked due for purge whose delete the desktop has not reported, oldest

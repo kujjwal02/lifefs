@@ -5,7 +5,7 @@ use axum::Json;
 use axum::extract::rejection::PathRejection;
 use axum::extract::{Path, State};
 use jiff::Timestamp;
-use lifefs_core::{CallMedia, MediaManifest};
+use lifefs_core::{CallFolderName, CallMedia, MediaManifest};
 use serde::{Deserialize, Serialize};
 use utoipa::openapi::{RefOr, Schema};
 use utoipa::{IntoParams, ToSchema};
@@ -64,7 +64,8 @@ pub struct CallMediaView {
     /// The name of the call's folder on the Mac. Absent for a record whose finalize line did not
     /// carry it.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub call_folder: Option<String>,
+    #[schema(value_type = Option<String>)]
+    pub call_folder: Option<CallFolderName>,
     pub finalized_at: Timestamp,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub archived_at: Option<Timestamp>,
