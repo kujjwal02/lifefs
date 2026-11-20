@@ -69,6 +69,11 @@ names the revision it read, so two editors cannot overwrite each other.
 | `stop_recording` | Admin. It follows the `StopCall` route, and no agent scope stops a call (decision 56) |
 
 One route, `POST /mcp`, carries every tool, so the route table cannot tell the tools apart.
+`rmcp`'s streamable HTTP service serves it with no session: MCP `2026-07-28` removed sessions and
+`2025-06-18` removed batches, so `GET` and `DELETE /mcp` answer 405. A request must accept both
+`application/json` and `text/event-stream`. A reply is plain JSON, or an SSE stream when it holds
+more than one message. `rmcp` hands each request's HTTP parts to the handler, which reads the
+token's scopes from them.
 `MeetingTool::permit` checks the scope and returns a `PermittedTool`, the only value
 `call_tool` runs. `search_meetings` searches meeting titles, transcript text and the newest
 revision of each note, one hit per meeting. Notes are searched through an expression index on
@@ -114,6 +119,7 @@ checks each tool's scope.
 
 ## Known limits
 
+- `lifefs mcp` sends `Accept: application/json` only, so `POST /mcp` answers it with 406.
 - Ask needs `llm.provider = claude-code`. Another provider fails the turn with `no_runner`.
 - An answer arrives whole, not token by token.
 - The meeting purge does not yet erase chat steps that name the meeting; reads hide them.
