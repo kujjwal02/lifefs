@@ -1,5 +1,5 @@
-//! A meeting's speakers: the owner lists them, says which speaker is which person and merges
-//! two speakers. Every route is admin only.
+//! A meeting's speakers: the owner lists them, says which speaker is which person or that a
+//! speaker is nobody to name, and merges two speakers.
 //!
 //! No name and no voice vector is logged here; a failure logs nothing but its kind.
 
@@ -9,10 +9,9 @@ use axum::Json;
 use axum::body::Bytes;
 use axum::extract::rejection::PathRejection;
 use axum::extract::{Path, State};
-use lifefs_core::{CallId, MeetingId};
+use lifefs_core::MeetingId;
 use lifefs_speakers::align::spoken_ms_by_speaker;
-use lifefs_speakers::assign::{RememberVoice, assign_speaker};
-use lifefs_speakers::intake::catch_up_call;
+use lifefs_speakers::assign::{RememberVoice, assign_speaker, mark_speaker_unknown};
 use lifefs_speakers::merge::merge_speakers;
 use lifefs_speakers::people::PersonId;
 use lifefs_speakers::speakers::{MeetingSpeaker, SpeakerAssignment, list_speakers};
@@ -20,12 +19,12 @@ use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
-use super::people::{bad_path, parsed_body, speakers_failure};
+use super::people::{bad_path, parsed_body, rerun_transcript, speakers_failure};
 use crate::api_error::{ApiError, ErrorCode};
 use crate::app::AppState;
 
 /// Who a speaker is, tagged by `identity`.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Clone, Serialize, ToSchema)]
 #[serde(tag = "identity", rename_all = "snake_case")]
 pub enum AssignmentView {
     Unassigned,
@@ -59,7 +58,7 @@ impl From<&SpeakerAssignment> for AssignmentView {
     }
 }
 
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Clone, Serialize, ToSchema)]
 pub struct SpeakerView {
     /// The separation's number for the speaker within the call.
     pub speaker: u8,
@@ -123,8 +122,6 @@ pub struct MeetingSpeakerPath {
 }
 
 /// The call a meeting was made from. Speakers belong to the call; the routes name the meeting.
-/// A call whose diarization arrived before the call opened gets its speaker rows here, the
-/// first time the owner looks at them: the rows are derived from the stored line.
 async fn call_of(app: &AppState, meeting_id: Uuid) -> Result<Uuid, ApiError> {
     let call = lifefs_store::call_audio::call_of_meeting(
         &app.speaker_store,
@@ -133,28 +130,7 @@ async fn call_of(app: &AppState, meeting_id: Uuid) -> Result<Uuid, ApiError> {
     .await
     .map_err(|_| ApiError::new(ErrorCode::Unavailable, "The database call failed."))?
     .ok_or_else(|| ApiError::new(ErrorCode::NotFound, "No meeting with a call has this id."))?;
-    catch_up_call(app.speaker_store.pool(), call)
-        .await
-        .map_err(|error| speakers_failure(&error))?;
     Ok(call.as_uuid())
-}
-
-/// The merged transcript prints speaker names, so a changed speaker queues the meeting's
-/// transcribe step again. The speaker change is already stored when this fails; the same
-/// request sent again queues the step.
-async fn rerun_transcript(app: &AppState, call_id: Uuid) -> Result<(), ApiError> {
-    lifefs_store::call_audio::rerun_transcript_of_call(
-        &app.speaker_store,
-        CallId::from_uuid(call_id),
-    )
-    .await
-    .map(|_rerun| ())
-    .map_err(|_| {
-        ApiError::new(
-            ErrorCode::Unavailable,
-            "The speaker is saved, but the transcript could not be queued. Send the request again.",
-        )
-    })
 }
 
 async fn speaker_views(app: &AppState, call_id: Uuid) -> Result<Vec<SpeakerView>, ApiError> {
@@ -238,6 +214,39 @@ pub async fn assign_meeting_speaker(
     )
     .await
     .map_err(|error| speakers_failure(&error))?;
+    rerun_transcript(&app, call_id).await?;
+    Ok(Json(speaker_views(&app, call_id).await?))
+}
+
+/// The owner says a speaker is nobody they want named. A voice stored from the speaker for a
+/// person is deleted.
+#[utoipa::path(
+    post,
+    path = "/meetings/{id}/speakers/{speaker}/mark-unknown",
+    tag = "people",
+    security(("bearer" = [])),
+    params(MeetingSpeakerPath),
+    responses(
+        (status = 200, description = "The meeting's speakers after the change", body = Vec<SpeakerView>),
+        (status = 401, description = "No token, or an unknown one", body = ApiError),
+        (status = 403, description = "The token has no main window scope", body = ApiError),
+        (status = 404, description = "No such meeting or speaker", body = ApiError),
+        (status = 422, description = "The path does not parse", body = ApiError),
+        (status = 503, description = "The database cannot be reached", body = ApiError),
+    )
+)]
+pub async fn mark_meeting_speaker_unknown(
+    State(app): State<AppState>,
+    path: Result<Path<MeetingSpeakerPath>, PathRejection>,
+) -> Result<Json<Vec<SpeakerView>>, ApiError> {
+    let target = bad_path(
+        path,
+        "id must be a UUID and speaker a number from 0 to 255.",
+    )?;
+    let call_id = call_of(&app, target.id).await?;
+    mark_speaker_unknown(app.speaker_store.pool(), call_id, target.speaker)
+        .await
+        .map_err(|error| speakers_failure(&error))?;
     rerun_transcript(&app, call_id).await?;
     Ok(Json(speaker_views(&app, call_id).await?))
 }

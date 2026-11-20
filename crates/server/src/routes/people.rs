@@ -1,5 +1,5 @@
-//! People: the owner lists and adds people and makes lifefs forget a voice. Every route is admin
-//! only. The speakers of a meeting are in [`super::speakers`].
+//! People: the owner lists, adds, renames and deletes people and makes lifefs forget a voice.
+//! The speakers of a meeting are in [`super::speakers`].
 //!
 //! No name and no voice vector is logged here; a failure logs nothing but its kind.
 
@@ -7,9 +7,12 @@ use axum::Json;
 use axum::body::Bytes;
 use axum::extract::rejection::PathRejection;
 use axum::extract::{Path, State};
+use lifefs_core::CallId;
 use lifefs_speakers::SpeakersError;
-use lifefs_speakers::forget::forget_voice;
-use lifefs_speakers::people::{Person, PersonId, VoiceEnrollment, create_person, list_people};
+use lifefs_speakers::forget::{delete_person, forget_voice};
+use lifefs_speakers::people::{
+    Person, PersonId, VoiceEnrollment, create_person, list_people, rename_person,
+};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -28,12 +31,12 @@ pub enum VoiceView {
     },
 }
 
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Clone, Serialize, ToSchema)]
 pub struct PersonView {
     pub id: Uuid,
     pub display_name: String,
     pub voice: VoiceView,
-    /// Calls in which a speaker is confirmed or auto-labelled as this person.
+    /// Calls in which a speaker is confirmed as this person.
     pub meeting_count: u32,
 }
 
@@ -51,7 +54,8 @@ impl From<&Person> for PersonView {
     }
 }
 
-#[derive(Debug, Deserialize, ToSchema)]
+/// The body of an add and of a rename.
+#[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct NewPerson {
     /// 1 to 100 characters, no control characters.
@@ -64,6 +68,13 @@ pub struct VoiceForgotten {
     pub deleted_samples: u64,
     /// Voice vectors erased from the stored diarization lines of the person's calls.
     pub erased_call_vectors: u64,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+pub struct PersonDeleted {
+    pub voice: VoiceForgotten,
+    /// Speakers the owner had confirmed as the person. They are unassigned now.
+    pub released_speakers: u64,
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -124,6 +135,24 @@ pub(super) fn speakers_failure(error: &SpeakersError) -> ApiError {
         | SpeakersError::Stored(_)
         | SpeakersError::AgentFailed => internal_failure(),
     }
+}
+
+/// The merged transcript prints speaker names, so a changed speaker or name queues the
+/// meeting's transcribe step again. The change is already stored when this fails; the same
+/// request sent again queues the step.
+pub(super) async fn rerun_transcript(app: &AppState, call_id: Uuid) -> Result<(), ApiError> {
+    lifefs_store::call_audio::rerun_transcript_of_call(
+        &app.speaker_store,
+        CallId::from_uuid(call_id),
+    )
+    .await
+    .map(|_rerun| ())
+    .map_err(|_| {
+        ApiError::new(
+            ErrorCode::Unavailable,
+            "The change is saved, but a transcript could not be queued. Send the request again.",
+        )
+    })
 }
 
 fn database_failure() -> ApiError {
@@ -215,5 +244,87 @@ pub async fn delete_person_voice(
     Ok(Json(VoiceForgotten {
         deleted_samples: forgotten.deleted_voices,
         erased_call_vectors: forgotten.erased_vectors,
+    }))
+}
+
+/// Gives a person a new name. The transcripts that print the name are queued again.
+#[utoipa::path(
+    patch,
+    path = "/people/{id}",
+    tag = "people",
+    security(("bearer" = [])),
+    params(PersonPath),
+    request_body = NewPerson,
+    responses(
+        (status = 200, description = "The renamed person", body = PersonView),
+        (status = 401, description = "No token, or an unknown one", body = ApiError),
+        (status = 403, description = "The token has no main window scope", body = ApiError),
+        (status = 404, description = "No person has this id", body = ApiError),
+        (status = 422, description = "id is not a UUID, or the name is empty, too long or has control characters", body = ApiError),
+        (status = 503, description = "The database cannot be reached, or a transcript could not be queued", body = ApiError),
+    )
+)]
+pub async fn patch_person(
+    State(app): State<AppState>,
+    path: Result<Path<PersonPath>, PathRejection>,
+    body: Bytes,
+) -> Result<Json<PersonView>, ApiError> {
+    let person = bad_path(path, "id must be a UUID.")?;
+    let rename: NewPerson = parsed_body(&body)?;
+    let renamed = rename_person(
+        app.speaker_store.pool(),
+        PersonId(person.id),
+        &rename.display_name,
+    )
+    .await
+    .map_err(|error| speakers_failure(&error))?;
+    for call_id in &renamed.calls_named {
+        rerun_transcript(&app, *call_id).await?;
+    }
+    Ok(Json(PersonView::from(&renamed.person)))
+}
+
+/// Deletes a person. Their voice is forgotten as `DELETE /people/{id}/voice` does, and every
+/// speaker tied to them is unassigned, the confirmed ones included. The transcripts that
+/// printed the name are queued again.
+#[utoipa::path(
+    delete,
+    path = "/people/{id}",
+    tag = "people",
+    security(("bearer" = [])),
+    params(PersonPath),
+    responses(
+        (status = 200, description = "What the delete removed", body = PersonDeleted),
+        (status = 401, description = "No token, or an unknown one", body = ApiError),
+        (status = 403, description = "The token has no main window scope", body = ApiError),
+        (status = 404, description = "No person has this id", body = ApiError),
+        (status = 422, description = "id is not a UUID", body = ApiError),
+        (status = 503, description = "The database cannot be reached, or a transcript could not be queued", body = ApiError),
+    )
+)]
+pub async fn delete_person_route(
+    State(app): State<AppState>,
+    path: Result<Path<PersonPath>, PathRejection>,
+) -> Result<Json<PersonDeleted>, ApiError> {
+    let person = bad_path(path, "id must be a UUID.")?;
+    let deleted = delete_person(app.speaker_store.pool(), PersonId(person.id))
+        .await
+        .map_err(|error| speakers_failure(&error))?;
+    for call_id in &deleted.calls_named {
+        // A repeat of the delete finds no person, so this failure cannot say "send it again".
+        rerun_transcript(&app, *call_id).await.map_err(|_| {
+            ApiError::new(
+                ErrorCode::Unavailable,
+                "The person is deleted, but a transcript that printed the name could not be \
+                 queued. It shows the name until the meeting is transcribed again.",
+            )
+        })?;
+    }
+    Ok(Json(PersonDeleted {
+        voice: VoiceForgotten {
+            deleted_samples: deleted.voice.deleted_voices,
+            erased_call_vectors: deleted.voice.erased_vectors,
+        },
+        released_speakers: deleted.released_speakers,
     }))
 }
