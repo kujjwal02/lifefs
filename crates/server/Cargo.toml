@@ -27,6 +27,7 @@ lifefs-source-sdk = { path = "../source-sdk" }
 lifefs-source-slack-huddle = { path = "../sources/slack-huddle" }
 lifefs-store = { path = "../store" }
 reqwest = { workspace = true }
+rmcp = { workspace = true, features = ["server", "transport-streamable-http-server"] }
 schemars = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true, features = ["raw_value"] }

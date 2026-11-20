@@ -346,6 +346,7 @@ fn api_routes() -> OpenApiRouter<AppState> {
 /// The served router.
 pub fn router(app: AppState) -> Router {
     let (router, _openapi) = api_routes()
+        .layer(Extension(crate::mcp::server::service(app.clone())))
         .layer(Extension(app.clone()))
         .with_state(app)
         .split_for_parts();

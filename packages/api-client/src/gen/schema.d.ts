@@ -385,8 +385,8 @@ export interface paths {
          * The MCP endpoint for agents. One JSON-RPC message per request; a notification gets 202.
          *     Any agent token opens the route: `agent_read` opens the read tools, `agent_control` adds
          *     `edit_note`, and `stop_recording` needs `admin` (decision 56). `tools/list` shows only the tools
-         *     the token's scopes open, and `tools/call` refuses the others with error -32001. A body that is
-         *     not JSON gets -32700; JSON that is not one request, such as a batch, gets -32600.
+         *     the token's scopes open, and `tools/call` refuses the others with error -32001. The request
+         *     must accept both `application/json` and `text/event-stream`.
          */
         post: operations["mcp"];
         delete?: never;
@@ -3221,7 +3221,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The JSON-RPC response */
+            /** @description The JSON-RPC response, as JSON or as an SSE stream */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -3237,7 +3237,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The MCP-Protocol-Version header names a version this server does not speak */
+            /** @description The body is not one JSON-RPC message, or the MCP-Protocol-Version header names a version this server does not speak */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -3253,7 +3253,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description The token has no agent scope */
+            /** @description The token has no agent scope, or the Host header is not a loopback name */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -3262,14 +3262,26 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description The database cannot be reached */
-            503: {
+            /** @description The Accept header lacks application/json or text/event-stream */
+            406: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
+                content?: never;
+            };
+            /** @description The body is over 4 MiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
                 };
+                content?: never;
+            };
+            /** @description The Content-Type is not application/json */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
