@@ -64,18 +64,18 @@ impl Store {
         stage_closes_at: Timestamp,
     ) -> Result<ReminderClaim> {
         let mut transaction = self.pool.begin().await?;
-        let now = clock::now(&mut *transaction).await?;
-        let row = locked(&mut *transaction, occurrence_key, stage).await?;
+        let now = clock::now(&mut transaction).await?;
+        let row = locked(&mut transaction, occurrence_key, stage).await?;
         let closes_at = row
             .as_ref()
             .map_or(stage_closes_at, |row| row.stage_closes_at);
         let claim = match row {
             // A claim that arrives after the band (the Mac slept) shows no late banner.
             _ if now >= closes_at => ReminderClaim::AlreadyHeld,
-            None => insert_first(&mut *transaction, occurrence_key, stage, stage_closes_at).await?,
+            None => insert_first(&mut transaction, occurrence_key, stage, stage_closes_at).await?,
             Some(row) => match step(&row.progress, &ReminderDeliveryEvent::Reclaimed { at: now }) {
                 Ok(next) => {
-                    update(&mut *transaction, occurrence_key, stage, &next).await?;
+                    update(&mut transaction, occurrence_key, stage, &next).await?;
                     ReminderClaim::Claimed {
                         attempts: next.attempts,
                     }
@@ -100,8 +100,8 @@ impl Store {
         outcome: ReminderOutcome,
     ) -> Result<ReminderDelivery> {
         let mut transaction = self.pool.begin().await?;
-        let now = clock::now(&mut *transaction).await?;
-        let row = locked(&mut *transaction, occurrence_key, stage)
+        let now = clock::now(&mut transaction).await?;
+        let row = locked(&mut transaction, occurrence_key, stage)
             .await?
             .ok_or(Error::Invalid {
                 field: "occurrence_key",
@@ -119,7 +119,7 @@ impl Store {
             field: "outcome",
             reason: "the delivery is not claimed",
         })?;
-        update(&mut *transaction, occurrence_key, stage, &next).await?;
+        update(&mut transaction, occurrence_key, stage, &next).await?;
         transaction.commit().await?;
         Ok(next.delivery)
     }

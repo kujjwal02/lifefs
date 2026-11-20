@@ -272,7 +272,10 @@ pub(crate) fn read_body(raw: &[u8]) -> Result<CallAudioLine> {
     })
 }
 
-pub(crate) async fn calls_sharing_key(connection: &mut PgConnection, key: &str) -> Result<Vec<KeyedCall>> {
+pub(crate) async fn calls_sharing_key(
+    connection: &mut PgConnection,
+    key: &str,
+) -> Result<Vec<KeyedCall>> {
     let call_sources: Vec<&str> = CALL_SOURCES.map(SourceKind::as_str).to_vec();
     // Naming the source kinds lets the `calls_by_key` index serve the query.
     let rows = sqlx::query(

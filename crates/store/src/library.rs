@@ -367,7 +367,7 @@ fn summary(row: &PgRow) -> Result<MeetingSummary> {
 async fn add_media(connection: &mut PgConnection, meetings: &mut [MeetingSummary]) -> Result<()> {
     let calls: Vec<Uuid> = meetings
         .iter()
-        .filter_map(|meeting| meeting.call.map(|call| call.as_uuid()))
+        .filter_map(|meeting| meeting.call.map(CallId::as_uuid))
         .collect();
     if calls.is_empty() {
         return Ok(());
