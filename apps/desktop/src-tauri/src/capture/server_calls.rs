@@ -1,7 +1,9 @@
 //! Reads the server's live calls for the Meet sessions it still holds. The menu reads the same
-//! route on its own loop; this one runs beside capture, so a menu change cannot stop it.
+//! route on its own loop in `server_watch`. This loop is apart so that capture does not wait on
+//! the menu's other reads, which run in sequence in that loop.
 
 use std::collections::BTreeSet;
+use std::ops::ControlFlow;
 use std::sync::{Arc, PoisonError};
 use std::time::Duration;
 
@@ -27,7 +29,21 @@ pub(super) async fn follow_server_calls(app: AppHandle, driver: Arc<CaptureDrive
                     .filter(|call| call.source == SourceKind::Meet)
                     .flat_map(|call| call.session_ids)
                     .collect();
-                driver.take_server_read(&listed, read_at);
+                // The reconcile holds the driver's lock while the supervisor stops a helper,
+                // which can take seconds, so the wait runs off the async workers.
+                let driver = Arc::clone(&driver);
+                let flow = tauri::async_runtime::spawn_blocking(move || {
+                    driver.take_server_read(&listed, read_at)
+                })
+                .await;
+                match flow {
+                    Ok(ControlFlow::Continue(())) => {}
+                    Ok(ControlFlow::Break(())) => return,
+                    Err(_) => crate::log::error(
+                        "capture.server_read_panicked",
+                        "taking the server's live calls panicked",
+                    ),
+                }
             }
             Err(error) => {
                 crate::log::debug(error.kind(), "the live calls did not load for capture");
@@ -38,11 +54,15 @@ pub(super) async fn follow_server_calls(app: AppHandle, driver: Arc<CaptureDrive
 }
 
 impl CaptureDriver {
-    fn take_server_read(&self, listed: &BTreeSet<String>, read_at: Timestamp) {
+    /// Breaks once the app is quitting: no capture is driven after that.
+    fn take_server_read(&self, listed: &BTreeSet<String>, read_at: Timestamp) -> ControlFlow<()> {
         let mut driven = self.driven.lock().unwrap_or_else(PoisonError::into_inner);
         match &mut *driven {
-            Driven::Driving(driving) => driving.meet.take_server_read(listed, read_at),
-            Driven::Closing | Driven::Closed => {}
+            Driven::Driving(driving) => {
+                driving.meet.take_server_read(listed, read_at);
+                ControlFlow::Continue(())
+            }
+            Driven::Closing | Driven::Closed => ControlFlow::Break(()),
         }
     }
 }

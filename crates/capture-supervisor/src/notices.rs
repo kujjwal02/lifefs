@@ -35,20 +35,20 @@ pub(crate) enum OncePerCall {
     VideoFailed,
 }
 
-/// Whether the user can act on a permission state.
+/// Whether a permission was last read as missing. Only a grant ends a missing access: an
+/// unknown read between two denials says nothing new to the user.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Access {
     Missing,
-    NotMissing,
+    Granted,
 }
 
 impl Access {
-    const fn of(state: PermissionState) -> Self {
+    const fn of(state: PermissionState) -> Option<Self> {
         match state {
-            PermissionState::Denied | PermissionState::Restricted => Self::Missing,
-            PermissionState::Granted
-            | PermissionState::NotDetermined
-            | PermissionState::Unknown => Self::NotMissing,
+            PermissionState::Denied | PermissionState::Restricted => Some(Self::Missing),
+            PermissionState::Granted => Some(Self::Granted),
+            PermissionState::NotDetermined | PermissionState::Unknown => None,
         }
     }
 }
@@ -116,18 +116,26 @@ impl CallRun {
     }
 
     /// A helper read a permission. A denied or restricted one is reported when access goes
-    /// missing; the other states need nothing from the user.
+    /// missing; the other states need nothing from the user. A Screen Recording refusal also
+    /// stops the video, and that one cause gets one notice, so no `VideoFailed` follows it.
     pub(crate) fn note_permission(&mut self, service: PermissionService, state: PermissionState) {
-        let access = Access::of(state);
+        let Some(access) = Access::of(state) else {
+            return;
+        };
         if self.notices.permissions.insert(service, access) == Some(access) {
             return;
         }
         match access {
-            Access::Missing => self.report(CaptureReport::PermissionMissing {
-                call_key: self.call_key.clone(),
-                service,
-            }),
-            Access::NotMissing => {}
+            Access::Missing => {
+                if service == PermissionService::ScreenRecording {
+                    self.notices.told.insert(OncePerCall::VideoFailed);
+                }
+                self.report(CaptureReport::PermissionMissing {
+                    call_key: self.call_key.clone(),
+                    service,
+                });
+            }
+            Access::Granted => {}
         }
     }
 
@@ -194,15 +202,29 @@ pub(crate) fn prune_recorder_dumps(debug: &Path) {
                     .bytes()
                     .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
         });
-        let is_old = entry
-            .metadata()
-            .and_then(|metadata| metadata.modified())
-            .is_ok_and(|modified| modified < cutoff);
-        if !(is_call_folder && is_old && entry.path().is_dir()) {
+        if !(is_call_folder && entry.path().is_dir()) {
+            continue;
+        }
+        // A dump appends to a file of a reused log id, which leaves the folder's own time alone.
+        if last_written(&entry.path()).is_none_or(|written| written >= cutoff) {
             continue;
         }
         if let Err(error) = std::fs::remove_dir_all(entry.path()) {
             tracing::warn!(exception.message = %error, "an old capture recorder folder was not deleted");
         }
     }
+}
+
+/// The newest modified time of the folder and the files in it. `None` when one cannot be read,
+/// so the folder is kept.
+fn last_written(folder: &Path) -> Option<SystemTime> {
+    let folder_time = std::fs::metadata(folder)
+        .and_then(|metadata| metadata.modified())
+        .ok()?;
+    std::fs::read_dir(folder)
+        .ok()?
+        .map(|entry| entry.and_then(|entry| entry.metadata()?.modified()))
+        .try_fold(folder_time, |newest, modified| {
+            Some(newest.max(modified.ok()?))
+        })
 }

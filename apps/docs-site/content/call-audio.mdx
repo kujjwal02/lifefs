@@ -38,8 +38,9 @@ live session that holds holds the call. At start the app reads every Meet stream
 the last 4 h from its first line, so a call that began any time before a restart is found.
 
 The capture also reads the server's live calls every 10 s. A session that a live call listed, and
-that a later read no longer lists, ends as a `call_ended` line would end it: the server ended its
-call (a sibling's end, a split, a Stop from another client). A session that no read has listed yet
+that a later read no longer lists, ends its capture as a `call_ended` line would: the server ended
+its call (a sibling's end, a split, a Stop from another client). The session stays known, so a
+read that lists it again brings it back. A session that no read has listed yet
 is left alone, since its lines may not have reached the server. A failed read changes nothing.
 
 `CallAudio` is one enum with a pure `step`: `Absent`, `Recording`, `Held`, `StartDue`,
@@ -266,5 +267,10 @@ transcript changed: an equal transcript reuses the extraction and writes no note
   in that hour.
 - Two calls with the same key that start within one second share a call folder.
 - A silence notification has no "keep going" control. It comes once per quiet stretch.
+- The server ends a call whose lines stop for 5 min. If uploads lag that long while the server
+  answers, or a session is held with no lines, its capture ends. The session's next line and a
+  read that lists it again start a new capture.
+- After an app restart the first read finds every session unlisted, so a call the server ended
+  while the app was down records until its tab ends it.
 - The Permissions pane reads macOS alone. A denial the helper reports reaches the user as a
   notification only.

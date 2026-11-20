@@ -1,6 +1,8 @@
 //! Screen Recording for the huddle video. The first huddle that records is the permission's
 //! first use: it reads the permission and, when the user never answered, asks macOS once. A
-//! denial is logged and no video starts. macOS applies a new Screen Recording grant only to a
+//! denial read before any ask posts one notification and no video starts. After an ask the
+//! answer is unknown, since macOS returns while its prompt is still open; the video helper then
+//! reports a refusal itself. macOS applies a new Screen Recording grant only to a
 //! relaunched app, so an answer is kept for the app's life.
 
 use std::sync::{Arc, Mutex, PoisonError};
@@ -84,7 +86,15 @@ async fn read_and_ask(app: AppHandle, permission: Arc<Mutex<VideoPermission>>, l
 async fn first_use_answer(permissions: &Permissions) -> VideoPermission {
     let read = match permissions.status(Permission::ScreenRecording).await {
         Ok(PermissionState::NotDetermined) => {
-            permissions.request(Permission::ScreenRecording).await
+            match permissions.request(Permission::ScreenRecording).await {
+                Ok(PermissionState::Granted) => return VideoPermission::Granted,
+                Ok(
+                    PermissionState::Denied
+                    | PermissionState::NotDetermined
+                    | PermissionState::Unknown,
+                )
+                | Err(_) => return VideoPermission::Unknown,
+            }
         }
         other => other,
     };

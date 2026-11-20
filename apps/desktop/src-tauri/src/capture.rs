@@ -132,42 +132,8 @@ fn driver(
     outbox: Arc<Outbox>,
     huddle: Arc<HuddleControl>,
 ) -> Option<CaptureDriver> {
-    let Ok(helper) = sibling_binary::locate(SiblingBinary::CaptureHelper) else {
-        crate::log::error(
-            "capture.helper_missing",
-            "the lifefs-capture binary was not found, so call audio is off",
-        );
-        return None;
-    };
-    // The supervisor owns its own handle on the outbox file; SQLite's WAL lets both write.
-    let Ok(supervisor_outbox) = Outbox::open(&dirs.outbox()) else {
-        crate::log::error("outbox.open_failed", "no outbox for the capture supervisor");
-        return None;
-    };
-    let call_log_key = match CallLogKey::load_or_create(dirs.data_dir()) {
-        Ok(call_log_key) => call_log_key,
-        Err(error) => {
-            tracing::error!(exception.message = %error, "no call log key, so call audio is off");
-            return None;
-        }
-    };
-    let supervisor = match Supervisor::new(
-        &helper,
-        HelperLogFolders {
-            log: dirs.logs(),
-            debug: dirs.crash_dumps(),
-        },
-        supervisor_outbox,
-        &dirs.capture_segments(),
-        &dirs.call_media(),
-        call_log_key.clone(),
-    ) {
-        Ok(supervisor) => supervisor,
-        Err(error) => {
-            tracing::error!(exception.message = %error, "the capture supervisor did not start");
-            return None;
-        }
-    };
+    let call_log_key = call_log_key(dirs)?;
+    let supervisor = supervisor(dirs, call_log_key.clone())?;
     let job_queue = match DesktopJobQueue::open(&dirs.desktop_jobs()) {
         Ok(job_queue) => job_queue,
         Err(error) => {
@@ -334,6 +300,49 @@ impl CaptureDriver {
             Err(error) => {
                 tracing::warn!(exception.message = %error, "the huddle window did not reach video");
             }
+        }
+    }
+}
+
+/// The supervisor over the helper binary beside the app, with its own outbox handle.
+fn supervisor(dirs: &AppDirs, call_log_key: CallLogKey) -> Option<Supervisor> {
+    let Ok(helper) = sibling_binary::locate(SiblingBinary::CaptureHelper) else {
+        crate::log::error(
+            "capture.helper_missing",
+            "the lifefs-capture binary was not found, so call audio is off",
+        );
+        return None;
+    };
+    // The supervisor owns its own handle on the outbox file; SQLite's WAL lets both write.
+    let Ok(supervisor_outbox) = Outbox::open(&dirs.outbox()) else {
+        crate::log::error("outbox.open_failed", "no outbox for the capture supervisor");
+        return None;
+    };
+    match Supervisor::new(
+        &helper,
+        HelperLogFolders {
+            log: dirs.logs(),
+            debug: dirs.crash_dumps(),
+        },
+        supervisor_outbox,
+        &dirs.capture_segments(),
+        &dirs.call_media(),
+        call_log_key,
+    ) {
+        Ok(supervisor) => Some(supervisor),
+        Err(error) => {
+            tracing::error!(exception.message = %error, "the capture supervisor did not start");
+            None
+        }
+    }
+}
+
+fn call_log_key(dirs: &AppDirs) -> Option<CallLogKey> {
+    match CallLogKey::load_or_create(dirs.data_dir()) {
+        Ok(call_log_key) => Some(call_log_key),
+        Err(error) => {
+            tracing::error!(exception.message = %error, "no call log key, so call audio is off");
+            None
         }
     }
 }

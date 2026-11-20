@@ -41,9 +41,12 @@ enum ServerView {
     /// No read since the session started listed it. Its lines may not have reached the server
     /// yet, so an absence says nothing.
     Unlisted,
-    /// A live call of the server holds the session. A later read without it means the server
-    /// ended that call.
+    /// A live call of the server holds the session.
     Listed,
+    /// A read omitted the session after one listed it: the server ended its call. The session
+    /// gives no wish, so its capture ends. It stays known, since the server attaches a session
+    /// again at its next line; a read that lists it again brings it back.
+    Ended,
 }
 
 #[derive(Debug, Clone)]
@@ -131,30 +134,26 @@ impl MeetCalls {
     }
 
     /// Takes one read of the server's live Meet calls, made at `read_at`, as the session ids
-    /// they hold. A session the server listed before and now omits is forgotten, as a
-    /// `call_ended` line would. A session that started after the read began is left alone.
+    /// they hold. A session the server listed before and now omits moves to `Ended`, which ends
+    /// its capture as a `call_ended` line would. A session that started after the read began is
+    /// left alone.
     pub(super) fn take_server_read(&mut self, listed: &BTreeSet<String>, read_at: Timestamp) {
-        self.sessions.retain(|session_id, session| {
+        for (session_id, session) in &mut self.sessions {
             if session.started_at >= read_at {
-                return true;
+                continue;
             }
-            match (session.server, listed.contains(session_id)) {
-                (ServerView::Unlisted | ServerView::Listed, true) => {
-                    session.server = ServerView::Listed;
-                    true
+            let next = match (session.server, listed.contains(session_id)) {
+                (ServerView::Unlisted | ServerView::Listed | ServerView::Ended, true) => {
+                    ServerView::Listed
                 }
-                (ServerView::Unlisted, false) => true,
-                (ServerView::Listed, false) => {
-                    tracing::info!(
-                        lifecycle.name = "meet_session",
-                        lifecycle.from = "listed",
-                        lifecycle.to = "ended",
-                        "the server ended a Meet call, so its session is forgotten"
-                    );
-                    false
-                }
+                (ServerView::Unlisted, false) => ServerView::Unlisted,
+                (ServerView::Listed | ServerView::Ended, false) => ServerView::Ended,
+            };
+            if next != session.server {
+                log_server_view(session.server, next);
+                session.server = next;
             }
-        });
+        }
     }
 
     /// Reads the new Meet lines and returns one wish per live Meet call. Two sessions of one
@@ -186,13 +185,15 @@ impl MeetCalls {
             let silence = session.silence(now);
             let is_live = silence < SILENT_SESSION_AFTER;
             let is_kept = is_live || (wish == CaptureWish::Hold && silence < HELD_SESSION_KEPT_FOR);
-            if is_kept {
+            let is_server_ended = session.server == ServerView::Ended;
+            if is_kept && !is_server_ended {
                 votes
                     .entry(session.call_key.clone())
                     .and_modify(|vote| *vote = vote.with(wish, is_live))
                     .or_insert_with(|| CallVote::first(wish, is_live));
             }
-            is_kept
+            // A server-ended session is kept like a held one, so a later listing finds it.
+            is_kept || (is_server_ended && silence < HELD_SESSION_KEPT_FOR)
         });
         Ok(votes
             .into_iter()
@@ -300,4 +301,23 @@ impl MeetCalls {
             );
         }
     }
+}
+
+impl ServerView {
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Unlisted => "unlisted",
+            Self::Listed => "listed",
+            Self::Ended => "ended",
+        }
+    }
+}
+
+fn log_server_view(from: ServerView, to: ServerView) {
+    tracing::info!(
+        lifecycle.name = "meet_session_server_view",
+        lifecycle.from = from.name(),
+        lifecycle.to = to.name(),
+        "the server's view of a Meet session changed"
+    );
 }

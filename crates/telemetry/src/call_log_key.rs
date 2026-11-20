@@ -75,12 +75,21 @@ fn random_key() -> Result<[u8; KEY_BYTES], CallLogKeyError> {
 
 fn stored_key(data_dir: &Path) -> std::io::Result<[u8; KEY_BYTES]> {
     let path = data_dir.join(KEY_FILE_NAME);
-    let is_damaged = match read_key(&path) {
+    match read_key(&path) {
         Ok(Some(key)) => return Ok(key),
-        Ok(None) => false,
-        Err(error) if error.kind() == ErrorKind::InvalidData => true,
+        Ok(None) => {}
+        // The damaged file goes first, so the new key still links only if no other process
+        // linked one in the meantime.
+        Err(error) if error.kind() == ErrorKind::InvalidData => {
+            tracing::warn!("the call log key file was damaged, so a new key replaces it");
+            match std::fs::remove_file(&path) {
+                Ok(()) => {}
+                Err(error) if error.kind() == ErrorKind::NotFound => {}
+                Err(error) => return Err(error),
+            }
+        }
         Err(error) => return Err(error),
-    };
+    }
     let key = random_key().map_err(Error::other)?;
     private_file::create_folder(data_dir)?;
     // The key is written whole to a private temp file and linked only if no file exists, so a
@@ -88,11 +97,6 @@ fn stored_key(data_dir: &Path) -> std::io::Result<[u8; KEY_BYTES]> {
     let mut temp = tempfile::NamedTempFile::new_in(data_dir)?;
     temp.write_all(&key)?;
     temp.as_file().sync_all()?;
-    if is_damaged {
-        tracing::warn!("the call log key file was damaged, so a new key replaces it");
-        temp.persist(&path).map_err(|error| error.error)?;
-        return Ok(key);
-    }
     match temp.persist_noclobber(&path) {
         Ok(_) => Ok(key),
         Err(error) if error.error.kind() == ErrorKind::AlreadyExists => read_key(&path)?

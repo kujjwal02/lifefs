@@ -87,19 +87,31 @@ pub(super) fn notify(app: &AppHandle, notice: CaptureNotice, log_id: &str) {
 
 fn log_notice(notice: CaptureNotice, log_id: &str) {
     match notice {
-        CaptureNotice::PermissionMissing(service) => tracing::warn!(
-            error.kind = notice.kind(),
-            call.id = log_id,
-            permission.service = service.as_str(),
-            "a capture permission is missing"
-        ),
+        CaptureNotice::PermissionMissing(service) => {
+            log_permission_missing(notice.kind(), service, log_id);
+        }
         CaptureNotice::BothStemsSilent
         | CaptureNotice::SystemAudioSilent
         | CaptureNotice::MicUnavailable
-        | CaptureNotice::VideoFailed => tracing::warn!(
-            error.kind = notice.kind(),
-            call.id = log_id,
-            "a capture problem reached the user"
-        ),
+        | CaptureNotice::VideoFailed => log_capture_problem(notice.kind(), log_id),
     }
+}
+
+// The two log calls live apart because each `tracing` macro counts toward `log_notice`'s
+// complexity limit.
+fn log_permission_missing(kind: &str, service: PermissionService, log_id: &str) {
+    tracing::warn!(
+        error.kind = kind,
+        call.id = log_id,
+        permission.service = service.as_str(),
+        "a capture permission is missing"
+    );
+}
+
+fn log_capture_problem(kind: &str, log_id: &str) {
+    tracing::warn!(
+        error.kind = kind,
+        call.id = log_id,
+        "a capture problem reached the user"
+    );
 }
