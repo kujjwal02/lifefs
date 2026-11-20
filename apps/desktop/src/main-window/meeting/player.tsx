@@ -1,110 +1,196 @@
-import { useEffect, useRef } from "react";
-import type { CallMedia, MediaFile, MediaState, MeetingDetail } from "../client/schema";
+import { Button, Notice, Skeleton } from "@lifefs/ui";
+import type { UseQueryResult } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
+import { istDate } from "../../format";
+import { failureMessage } from "../../server/api";
+import type { CallMedia, MediaFile, MeetingDetail } from "../client/schema";
 import { mediaUrl } from "../media";
 import type { Playback } from "./playback";
 
-/** Why a meeting has no player, in words the owner can act on. `null` when it can play. */
-function absentReason(state: MediaState): string | null {
-  switch (state) {
-    case "none":
-      return "This meeting has no recording.";
-    case "stems":
-    case "finalizing":
-      return "The recording is still being put together. It plays here when that ends.";
-    case "finalize_failed":
-      return "The recording could not be put together. Retry its job in the inspector.";
-    case "archived":
-      return "The recording is in the Drive archive and not on this Mac.";
-    case "purged":
-      return "The recording was removed from this Mac after it was archived.";
-    case "finalized":
-      return null;
+/** What the player can show for a meeting. Exactly one holds. */
+type PlayerMedia =
+  | { readonly kind: "loading" }
+  | { readonly kind: "failed"; readonly message: string; readonly retry: () => void }
+  /** No file to play, and why, in words the owner can act on. */
+  | { readonly kind: "absent"; readonly reason: string }
+  | {
+      readonly kind: "playable";
+      readonly source: string;
+      readonly file: MediaFile;
+      /** `delete_due`: the files are still here, marked for removal from this Mac. */
+      readonly localFiles: "on_disk" | "delete_due";
+    };
+
+/** The video when the call has one, else the mixed audio. */
+function playableFile(media: CallMedia): MediaFile | undefined {
+  const { files } = media.manifest;
+  return (
+    files.find((file) => file.role === "call_video") ??
+    files.find((file) => file.role === "mixed_audio")
+  );
+}
+
+const notListed = "The recording's files are not listed for this Mac yet.";
+
+/** Where the files are is the fact: a record marked for purge can still be on this Mac. */
+function fromCallMedia(meeting: MeetingDetail, media: CallMedia | null): PlayerMedia {
+  if (media === null) return { kind: "absent", reason: notListed };
+  switch (media.local_files.local_files) {
+    case "deleted": {
+      const deletedOn = istDate(media.local_files.deleted_at);
+      return {
+        kind: "absent",
+        reason:
+          media.state === "finalized"
+            ? `The recording was removed from this Mac on ${deletedOn}.`
+            : `The recording was removed from this Mac on ${deletedOn}. The Drive archive keeps a copy.`,
+      };
+    }
+    case "on_disk":
+    case "delete_due": {
+      const file = playableFile(media);
+      if (file === undefined)
+        return { kind: "absent", reason: "The recording has no file to play." };
+      if (meeting.call_folder === null) return { kind: "absent", reason: notListed };
+      return {
+        kind: "playable",
+        source: mediaUrl(meeting.call_folder, file.relative_path),
+        file,
+        localFiles: media.local_files.local_files,
+      };
+    }
   }
 }
 
-/** The video when the call has one, else the mixed audio. */
-function playableFile(media: CallMedia): MediaFile | null {
-  const files = media.manifest?.files ?? [];
-  return (
-    files.find((file) => file.role === "call_video") ??
-    files.find((file) => file.role === "mixed_audio") ??
-    null
-  );
+/** The one player state of a meeting and its media query. */
+export function playerMediaOf(
+  meeting: MeetingDetail,
+  media: UseQueryResult<CallMedia | null>,
+): PlayerMedia {
+  switch (meeting.media) {
+    case "none":
+      return { kind: "absent", reason: "This meeting has no recording." };
+    case "stems":
+    case "finalizing":
+      return {
+        kind: "absent",
+        reason: "The recording is still being put together. It plays here when that ends.",
+      };
+    case "finalize_failed":
+      return {
+        kind: "absent",
+        reason: "The recording could not be put together. Retry its job in the inspector.",
+      };
+    case "finalized":
+    case "archived":
+    case "purged":
+      switch (media.status) {
+        case "pending":
+          return { kind: "loading" };
+        case "error":
+          return {
+            kind: "failed",
+            message: failureMessage(media.error),
+            retry: () => void media.refetch(),
+          };
+        case "success":
+          return fromCallMedia(meeting, media.data);
+      }
+  }
 }
 
-function PlayerNotice({ children }: { readonly children: string }) {
-  return (
-    <p className="rounded-md border border-line bg-subtle/60 px-3 py-2 text-caption text-muted">
-      {children}
-    </p>
-  );
-}
+/** Whether the element could open its file. A missing file shows a reason, not a dead control. */
+type ElementState = "openable" | "unplayable";
 
 function MediaElement({
-  source,
-  file,
+  media,
   playback,
 }: {
-  readonly source: string;
-  readonly file: MediaFile;
+  readonly media: Extract<PlayerMedia, { kind: "playable" }>;
   readonly playback: Playback;
 }) {
   const element = useRef<HTMLVideoElement | null>(null);
+  const [state, setState] = useState<ElementState>("openable");
   useEffect(
     () =>
-      playback.attach((positionMs) => {
-        const media = element.current;
-        if (media === null) return;
-        media.currentTime = positionMs / 1000;
-        void media.play().catch(() => undefined);
+      playback.attach((positionMs, then) => {
+        const shown = element.current;
+        if (shown === null) return;
+        shown.currentTime = positionMs / 1000;
+        if (then === "play") void shown.play().catch(() => undefined);
       }),
     [playback],
   );
-  const isVideo = file.role === "call_video";
+  if (state === "unplayable") {
+    return (
+      <Notice>
+        This Mac cannot open the recording file. It may have moved or been deleted from the call
+        folder.
+      </Notice>
+    );
+  }
+  const isVideo = media.file.role === "call_video";
   return (
-    // A <video> element plays audio files too, so one element serves both.
-    <video
-      ref={element}
-      src={source}
-      controls
-      preload="metadata"
-      className={
-        isVideo ? "max-h-[42dvh] w-full rounded-md bg-subtle" : "h-10 w-full rounded-md bg-subtle"
-      }
-      onLoadedMetadata={(event) => {
-        // The link or citation that opened the page names where to start.
-        event.currentTarget.currentTime = playback.positionMs() / 1000;
-      }}
-      onTimeUpdate={(event) => {
-        playback.report(Math.floor(event.currentTarget.currentTime * 1000));
-      }}
-    >
-      <track kind="captions" />
-    </video>
+    <div className="flex flex-col gap-1.5">
+      {/* A <video> element plays audio files too, so one element serves both. */}
+      <video
+        ref={element}
+        src={media.source}
+        controls
+        preload="metadata"
+        className={
+          isVideo ? "max-h-[42dvh] w-full rounded-md bg-subtle" : "h-10 w-full rounded-md bg-subtle"
+        }
+        onLoadedMetadata={(event) => {
+          // The link or citation that opened the page names where to start.
+          event.currentTarget.currentTime = playback.positionMs() / 1000;
+        }}
+        onError={() => {
+          setState("unplayable");
+        }}
+        onTimeUpdate={(event) => {
+          playback.report(Math.floor(event.currentTarget.currentTime * 1000));
+        }}
+      >
+        <track kind="captions" />
+      </video>
+      {media.localFiles === "delete_due" ? (
+        <p className="text-caption text-muted">
+          These files are marked for removal from this Mac. The Drive archive keeps a copy.
+        </p>
+      ) : null}
+    </div>
   );
 }
 
 /** The meeting's recording, or one line that says why there is none. */
 export function Player({
-  meeting,
   media,
   playback,
 }: {
-  readonly meeting: MeetingDetail;
-  readonly media: CallMedia | null;
+  readonly media: PlayerMedia;
   readonly playback: Playback;
 }) {
-  const reason = absentReason(media?.state ?? meeting.media);
-  if (reason !== null) return <PlayerNotice>{reason}</PlayerNotice>;
-  const file = media === null ? null : playableFile(media);
-  if (file === null || meeting.call_folder === null) {
-    return <PlayerNotice>The recording's files are not listed for this Mac yet.</PlayerNotice>;
+  switch (media.kind) {
+    case "loading":
+      return <Skeleton className="h-10 w-full rounded-md" />;
+    case "failed":
+      return (
+        <Notice
+          tone="danger"
+          action={
+            <Button size="sm" variant="tinted" onClick={media.retry}>
+              Try again
+            </Button>
+          }
+        >
+          The recording did not load. {media.message}
+        </Notice>
+      );
+    case "absent":
+      return <Notice>{media.reason}</Notice>;
+    case "playable":
+      // A new file is a new element, so its state starts at "openable" again.
+      return <MediaElement key={media.source} media={media} playback={playback} />;
   }
-  return (
-    <MediaElement
-      source={mediaUrl(meeting.call_folder, file.relative_path)}
-      file={file}
-      playback={playback}
-    />
-  );
 }

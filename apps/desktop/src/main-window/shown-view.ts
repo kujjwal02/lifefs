@@ -2,7 +2,7 @@
 import { isTauri } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
 import { commands as appCommands, events, type MainTarget } from "../gen/bindings";
-import type { MainView } from "./view";
+import { atPosition, type MainView } from "./view";
 
 function viewOf(target: MainTarget): MainView {
   switch (target.view) {
@@ -11,9 +11,9 @@ function viewOf(target: MainTarget): MainView {
     case "people":
       return { view: target.view };
     case "meeting":
-      return { view: "meeting", meetingId: target.meeting_id, atMs: target.at_ms };
+      return { view: "meeting", meetingId: target.meeting_id, at: atPosition(target.at_ms) };
     case "call":
-      return { view: "call", folderName: target.folder_name, atMs: target.at_ms };
+      return { view: "call", folderName: target.folder_name, at: atPosition(target.at_ms) };
   }
 }
 

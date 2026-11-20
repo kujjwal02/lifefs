@@ -1,22 +1,21 @@
-import { AsyncView, Button, Confirm, Segmented } from "@lifefs/ui";
-import { IconArrowLeft, IconFileExport, IconTrash } from "@tabler/icons-react";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { istStamp } from "../../format";
-import { failureMessage } from "../../server/api";
+import { AsyncView, Segmented } from "@lifefs/ui";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { asyncState } from "../../server/queries";
 import {
   useCallMedia,
-  useDeleteMeeting,
   useExportNote,
   useMeeting,
   useMeetingForCall,
+  useWholeTranscript,
+  type WholeTranscript,
 } from "../client/queries";
 import type { MeetingDetail } from "../client/schema";
 import { type AppCommand, useCommands } from "../commands";
-import { useNavigation } from "../view";
+import type { MeetingAt } from "../view";
+import { MeetingHeader } from "./meeting-header";
 import { NotePane } from "./note-pane";
 import { createPlayback, type Playback } from "./playback";
-import { Player } from "./player";
+import { Player, playerMediaOf } from "./player";
 import { SpeakersPanel } from "./speakers-panel";
 import { Transcript } from "./transcript";
 
@@ -28,30 +27,37 @@ const tabs = [
   { value: "speakers", label: "Speakers" },
 ] as const satisfies readonly { value: MeetingTab; label: string }[];
 
-function TabBody({
+/**
+ * Every tab stays mounted and the hidden ones are `hidden`, so a note draft or a scroll position
+ * survives a tab switch. Each tab owns its scroll.
+ */
+function TabBodies({
   tab,
   meetingId,
+  transcript,
   playback,
 }: {
   readonly tab: MeetingTab;
   readonly meetingId: string;
+  readonly transcript: WholeTranscript;
   readonly playback: Playback;
-}) {
-  switch (tab) {
-    case "transcript":
-      return <Transcript meetingId={meetingId} playback={playback} />;
-    case "note":
-      return <NotePane meetingId={meetingId} />;
-    case "speakers":
-      return <SpeakersPanel meetingId={meetingId} />;
-  }
+}): ReactNode {
+  return (
+    <>
+      <div hidden={tab !== "transcript"} className="h-full">
+        <Transcript transcript={transcript} playback={playback} />
+      </div>
+      <div hidden={tab !== "note"} className="h-full overflow-y-auto">
+        <NotePane meetingId={meetingId} />
+      </div>
+      <div hidden={tab !== "speakers"} className="h-full overflow-y-auto">
+        <SpeakersPanel meetingId={meetingId} />
+      </div>
+    </>
+  );
 }
 
-function useMeetingCommands(
-  meetingId: string,
-  showTab: (tab: MeetingTab) => void,
-  exportNote: () => void,
-) {
+function useMeetingCommands(showTab: (tab: MeetingTab) => void, exportNote: () => void) {
   const commands = useMemo(
     (): AppCommand[] => [
       {
@@ -75,140 +81,67 @@ function useMeetingCommands(
         }),
       ),
     ],
-    // The meeting id keeps the commands of two meetings apart when the page changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- showTab and exportNote are stable
-    [meetingId],
+    [showTab, exportNote],
   );
   useCommands(commands);
 }
 
-function HeaderActions({
-  onExport,
-  onDelete,
-}: {
-  readonly onExport: () => void;
-  readonly onDelete: () => void;
-}) {
-  const navigation = useNavigation();
-  return (
-    <div className="flex items-start gap-2">
-      <Button
-        size="sm"
-        variant="ghost"
-        onClick={() => {
-          navigation.show({ view: "meetings" });
-        }}
-      >
-        <IconArrowLeft aria-hidden />
-        Meetings
-      </Button>
-      <div className="flex-1" />
-      <Button size="sm" variant="ghost" className="bg-tint" onClick={onExport}>
-        <IconFileExport aria-hidden />
-        Export note
-      </Button>
-      <Button size="sm" variant="ghost" className="bg-tint" onClick={onDelete}>
-        <IconTrash aria-hidden />
-        Delete
-      </Button>
-    </div>
-  );
+/** Where `at` is on the recording: known, still unknown until the transcript is read, or gone. */
+function positionOf(at: MeetingAt, transcript: WholeTranscript): number | "unknown" | "gone" {
+  switch (at.kind) {
+    case "position":
+      return at.atMs;
+    case "line":
+      switch (transcript.status) {
+        case "loading":
+        case "reading":
+          return "unknown";
+        case "failed":
+          return "gone";
+        case "complete":
+          return transcript.lines.find((line) => line.seq === at.seq)?.start_ms ?? "gone";
+      }
+  }
 }
 
-function Header({
-  meeting,
-  onExport,
-  exportStatus,
-}: {
-  readonly meeting: MeetingDetail;
-  readonly onExport: () => void;
-  readonly exportStatus: string | null;
-}) {
-  const navigation = useNavigation();
-  const remove = useDeleteMeeting();
-  const [isConfirming, setIsConfirming] = useState(false);
-  return (
-    <header className="flex flex-col gap-1">
-      <HeaderActions
-        onExport={onExport}
-        onDelete={() => {
-          setIsConfirming(true);
-        }}
-      />
-      <h1 className="text-heading font-semibold tracking-[-0.01em]">{meeting.title}</h1>
-      <p className="text-caption text-muted">
-        {istStamp(meeting.started_at)}
-        {meeting.attendees.length === 0 ? "" : ` · ${meeting.attendees.join(", ")}`}
-      </p>
-      {exportStatus === null ? null : <p className="text-caption text-muted">{exportStatus}</p>}
-      {remove.isError ? (
-        <p role="alert" className="text-caption text-danger">
-          {failureMessage(remove.error)}
-        </p>
-      ) : null}
-      <Confirm
-        open={isConfirming}
-        onOpenChange={setIsConfirming}
-        title="Delete this meeting?"
-        description="Its transcript and note are removed from lifefs. Recording files on this Mac stay."
-        action="Delete"
-        tone="danger"
-        onConfirm={() => {
-          remove.mutate(meeting.id, {
-            onSuccess: () => {
-              navigation.show({ view: "meetings" });
-            },
-          });
-        }}
-      />
-    </header>
-  );
-}
-
-/** One request to open the meeting at a time. Each navigation makes a new object. */
-interface Opening {
-  readonly atMs: number;
-}
-
-/** Seeks when a citation or a link opens the meeting that is already on screen. */
-function useSeekOnReopen(playback: Playback, opening: Opening) {
-  const served = useRef(opening);
+/**
+ * Moves the player to where each opening asks. The first opening cues it, so the page does not
+ * start playing on its own; a later one (a citation or link for the meeting on screen) seeks
+ * and plays. A line that has left the transcript leaves the player where it is.
+ */
+function useOpening(playback: Playback, at: MeetingAt, transcript: WholeTranscript) {
+  const served = useRef<MeetingAt | "none_yet">("none_yet");
   useEffect(() => {
-    // The first opening is the playback's start position; the same line can be opened twice.
-    if (served.current === opening) return;
-    served.current = opening;
-    playback.seek(opening.atMs);
-  }, [playback, opening]);
+    if (served.current === at) return;
+    const positionMs = positionOf(at, transcript);
+    if (positionMs === "unknown") return;
+    const wasFirst = served.current === "none_yet";
+    served.current = at;
+    if (positionMs === "gone") return;
+    if (wasFirst) playback.cue(positionMs);
+    else playback.seek(positionMs);
+  }, [playback, at, transcript]);
 }
 
-function MeetingPage({
-  meeting,
-  opening,
-}: {
-  readonly meeting: MeetingDetail;
-  readonly opening: Opening;
-}) {
-  const [playback] = useState(() => createPlayback(opening.atMs));
-  useSeekOnReopen(playback, opening);
+function MeetingPage({ meeting, at }: { readonly meeting: MeetingDetail; readonly at: MeetingAt }) {
+  const [playback] = useState(() => createPlayback(0));
+  const transcript = useWholeTranscript(meeting.id);
+  useOpening(playback, at, transcript);
   const [tab, setTab] = useState<MeetingTab>("transcript");
   const media = useCallMedia(meeting.call_id);
   const exported = useExportNote();
-  const exportNote = () => {
-    exported.mutate(meeting.id);
-  };
-  useMeetingCommands(meeting.id, setTab, exportNote);
-  const exportStatus = exported.isSuccess
-    ? `Exported to ${exported.data.path}`
-    : exported.isError
-      ? failureMessage(exported.error)
-      : null;
+  const { mutate: startExport } = exported;
+  const exportNote = useCallback(() => {
+    startExport(meeting.id);
+  }, [startExport, meeting.id]);
+  useMeetingCommands(setTab, exportNote);
   return (
     <div className="flex h-full min-h-0 flex-col gap-3 px-6 pt-5">
-      <Header meeting={meeting} onExport={exportNote} exportStatus={exportStatus} />
-      <Player meeting={meeting} media={media.data ?? null} playback={playback} />
+      <MeetingHeader meeting={meeting} exported={exported} onExport={exportNote} />
+      <Player media={playerMediaOf(meeting, media)} playback={playback} />
       <Segmented label="Meeting part" value={tab} options={tabs} onValueChange={setTab} />
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <TabBody tab={tab} meetingId={meeting.id} playback={playback} />
+      <div className="min-h-0 flex-1">
+        <TabBodies tab={tab} meetingId={meeting.id} transcript={transcript} playback={playback} />
       </div>
     </div>
   );
@@ -222,10 +155,10 @@ const emptyMeeting = {
 /** A meeting: the player, and the transcript, note and speakers under it. */
 export function MeetingScreen({
   meetingId,
-  opening,
+  at,
 }: {
   readonly meetingId: string;
-  readonly opening: Opening;
+  readonly at: MeetingAt;
 }) {
   const meeting = useMeeting(meetingId);
   return (
@@ -234,7 +167,7 @@ export function MeetingScreen({
       loadingLabel="Opening the meeting"
       empty={emptyMeeting}
     >
-      {(opened) => (opened === null ? null : <MeetingPage meeting={opened} opening={opening} />)}
+      {(opened) => (opened === null ? null : <MeetingPage meeting={opened} at={at} />)}
     </AsyncView>
   );
 }
@@ -242,10 +175,10 @@ export function MeetingScreen({
 /** The meeting of a call folder, for a `lifefs://` or `meetingcapture://` link. */
 export function CallScreen({
   folderName,
-  opening,
+  at,
 }: {
   readonly folderName: string;
-  readonly opening: Opening;
+  readonly at: MeetingAt;
 }) {
   const meeting = useMeetingForCall(folderName);
   return (
@@ -254,7 +187,7 @@ export function CallScreen({
       loadingLabel="Finding the call's meeting"
       empty={emptyMeeting}
     >
-      {(opened) => (opened === null ? null : <MeetingPage meeting={opened} opening={opening} />)}
+      {(opened) => (opened === null ? null : <MeetingPage meeting={opened} at={at} />)}
     </AsyncView>
   );
 }
