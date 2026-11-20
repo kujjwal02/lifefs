@@ -215,19 +215,22 @@ impl Supervisor {
     /// `NoAnswer` the call thread was busy for 3 s: the helper was killed from this thread
     /// and none starts before a `resume`. The call counts as paused.
     pub fn pause(&self, call_key: &CallKey) -> Result<(), CaptureError> {
-        let outcome = self.ask(call_key, Request::Pause, PAUSE_LIMIT + PAUSE_ANSWER_MARGIN);
+        let helper_slot = self
+            .calls()
+            .get(call_key)
+            .map(|call| call.helper_slot.clone())
+            .ok_or(CaptureError::NotCapturing)?;
+        let pause = helper_slot.next_pause();
+        let outcome = self.ask(
+            call_key,
+            Request::Pause { pause },
+            PAUSE_LIMIT + PAUSE_ANSWER_MARGIN,
+        );
         match outcome {
             Err(CaptureError::NoAnswer) => {
-                let helper_slot = self
-                    .calls()
-                    .get(call_key)
-                    .map(|call| call.helper_slot.clone());
                 // The pause request stays in the thread's queue: the thread repairs the
                 // folder, ends the segment rows and moves to `Paused` when it is free.
-                if let Some(helper_slot) = helper_slot {
-                    helper_slot.kill_and_bar();
-                    tracing::warn!("capture helper killed: its call thread did not take a pause");
-                }
+                helper_slot.kill_and_bar(pause);
             }
             Ok(())
             | Err(
