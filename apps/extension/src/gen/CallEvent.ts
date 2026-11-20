@@ -7,8 +7,11 @@ import type { RosterParticipant } from "./RosterParticipant";
 
 /**
  * One call event, as the extension sent it. The wire form has a `kind` field; `read_lines`
- * nests the event under its kind first, because serde loses the field path inside a tagged enum. Unknown fields are ignored, so a newer extension
- * still parses.
+ * nests the event under its kind first, because serde loses the field path inside a tagged
+ * enum. Unknown fields are ignored, so a newer extension still parses.
+ *
+ * `VARIANTS` lists the wire kinds `read_lines` knows; strum and serde both name them in snake
+ * case. `unknown` is among them, and a body that claims that kind is unreadable.
  */
 export type CallEvent = { "kind": "call_started", at: string, platform: CallPlatform, meeting_code: string, title?: string | null, } | { "kind": "titled", at: string, title: string, } | { "kind": "caption", at: string, device_id: string, utterance_id: string, version: number, 
 /**

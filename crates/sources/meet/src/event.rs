@@ -4,6 +4,7 @@
 
 use jiff::Timestamp;
 use serde::{Deserialize, Deserializer, Serialize};
+use strum::VariantNames;
 use ts_rs::TS;
 
 /// One body of a call. The app's own lines, such as the end it writes for an idle call, have no
@@ -16,10 +17,14 @@ pub struct MeetLine {
 }
 
 /// One call event, as the extension sent it. The wire form has a `kind` field; `read_lines`
-/// nests the event under its kind first, because serde loses the field path inside a tagged enum. Unknown fields are ignored, so a newer extension
-/// still parses.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+/// nests the event under its kind first, because serde loses the field path inside a tagged
+/// enum. Unknown fields are ignored, so a newer extension still parses.
+///
+/// `VARIANTS` lists the wire kinds `read_lines` knows; strum and serde both name them in snake
+/// case. `unknown` is among them, and a body that claims that kind is unreadable.
+#[derive(Debug, Clone, Serialize, Deserialize, TS, VariantNames)]
 #[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
 #[ts(export, tag = "kind", rename_all = "snake_case")]
 pub enum CallEvent {
     CallStarted {

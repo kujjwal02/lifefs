@@ -7,6 +7,7 @@ mod event;
 mod summary;
 
 use lifefs_core::{Platform, SpeakerNaming, Transcript, TranscriptOrigin};
+use strum::VariantNames as _;
 
 pub use event::{
     CallEvent, CallPlatform, EndReason, HealthSource, MeetLine, ReadSource, RosterParticipant,
@@ -53,19 +54,6 @@ pub fn read_lines<B: AsRef<[u8]>>(bodies: &[B]) -> Result<Vec<MeetLine>, ParseEr
         .collect()
 }
 
-/// The event kinds this parser knows. A kind outside this list is read as [`CallEvent::Unknown`].
-const KNOWN_KINDS: [&str; 9] = [
-    "call_started",
-    "caption",
-    "chat",
-    "roster",
-    "health",
-    "heartbeat",
-    "recording_stopped",
-    "recording_resumed",
-    "call_ended",
-];
-
 fn read_line(body: &[u8]) -> Result<MeetLine, (String, String)> {
     let mut line: serde_json::Value =
         serde_json::from_slice(body).map_err(|error| ("(body)".to_owned(), error.to_string()))?;
@@ -87,7 +75,9 @@ fn nest_under_kind(event: serde_json::Value) -> Result<serde_json::Value, (Strin
             "missing or not a string".to_owned(),
         ));
     };
-    Ok(if KNOWN_KINDS.contains(&kind.as_str()) {
+    // The kinds come from `CallEvent` itself, so a new event kind is known the moment it is
+    // added. A hand-kept list once missed `titled`, and every late title read as unknown.
+    Ok(if CallEvent::VARIANTS.contains(&kind.as_str()) {
         serde_json::json!({ kind: fields })
     } else {
         serde_json::Value::String("unknown".to_owned())
