@@ -85,6 +85,7 @@ pub(crate) async fn run(
                 &runner,
                 &kept.transcript,
                 &invitees,
+                deadline,
             )
             .await;
             log_extraction(ExtractionUse::Ran);

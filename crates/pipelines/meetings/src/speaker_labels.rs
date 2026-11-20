@@ -13,6 +13,7 @@ use lifefs_speakers::intake::sync_call;
 use lifefs_speakers::suggest::{SampledLine, SpeakerLines, suggest_names};
 use lifefs_store::Store;
 use lifefs_store::call_audio::call_of_meeting;
+use tokio::time::Instant;
 
 use crate::fault::StepFault;
 use crate::windows::{LineOrigin, Merged, RemoteNaming};
@@ -71,20 +72,19 @@ pub(crate) fn labelled(merged: Merged, speakers: Option<&CallSpeakers>) -> Trans
             | LineOrigin::MicSpeech
             | LineOrigin::RemoteSpeech(RemoteNaming::Captioned) => continue,
         }
-        let name = segment
-            .speaker_number
-            .map(|number| speakers.and_then(|speakers| speakers.name(number)));
-        let line_naming = match (segment.speaker_number, name) {
-            (Some(_), Some(Some(name))) => {
-                name.clone_into(&mut segment.speaker);
-                SpeakerNaming::Real
-            }
-            (Some(number), Some(None) | None) => {
-                // Numbered from one as the speakers panel prints them.
-                segment.speaker = format!("Speaker {}", u16::from(number) + 1);
-                SpeakerNaming::Diarized
-            }
-            (None, _) => SpeakerNaming::MeVsThem,
+        let Some(number) = segment.speaker_number else {
+            // A line with no number names nobody, the least a naming can say.
+            naming = Some(SpeakerNaming::MeVsThem);
+            continue;
+        };
+        let name = speakers.and_then(|speakers| speakers.name(number));
+        let line_naming = if let Some(name) = name {
+            name.clone_into(&mut segment.speaker);
+            SpeakerNaming::Real
+        } else {
+            // Numbered from one as the speakers panel prints them.
+            segment.speaker = format!("Speaker {}", u16::from(number) + 1);
+            SpeakerNaming::Diarized
         };
         naming = Some(naming.map_or(line_naming, |worst| least_named(worst, line_naming)));
     }
@@ -99,14 +99,16 @@ const MAX_SAMPLED_LINES: usize = 32;
 
 /// Asks the runner to name the call's speakers nobody named, from `transcript`, the kept
 /// transcript the extraction read. `invitees` are the calendar's names. The extract step calls
-/// this after a model run, so a reused extraction asks nothing again. A failure is logged by
-/// its kind and never fails the step: the note stands without the suggestions.
+/// this after a model run, so a reused extraction asks nothing again. The model call ends by
+/// `deadline`, the extraction's, so the step keeps inside its lease. A failure is logged by its
+/// kind and never fails the step: the note stands without the suggestions.
 pub(crate) async fn suggest_speaker_names(
     store: &Store,
     meeting: MeetingId,
     runner: &impl AgentRunner,
     transcript: &Transcript,
     invitees: &[String],
+    deadline: Instant,
 ) {
     let call = match call_of_meeting(store, meeting).await {
         Ok(Some(call)) => call,
@@ -127,10 +129,17 @@ pub(crate) async fn suggest_speaker_names(
             known_names.push(attendee.name.clone());
         }
     }
-    if let Err(error) =
-        suggest_names(store.pool(), runner, call.as_uuid(), &lines, &known_names).await
+    if let Err(error) = suggest_names(
+        store.pool(),
+        runner,
+        call.as_uuid(),
+        &lines,
+        &known_names,
+        deadline,
+    )
+    .await
     {
-        log_suggestion_failed(speakers_error_kind(&error));
+        log_suggestion_failed(error.code());
     }
 }
 
@@ -168,20 +177,6 @@ fn log_suggestion_failed(kind: &'static str) {
         error.kind = kind,
         "speaker name suggestion failed; the note stands without it"
     );
-}
-
-const fn speakers_error_kind(error: &SpeakersError) -> &'static str {
-    match error {
-        SpeakersError::Database(_) => "store_failed",
-        SpeakersError::AgentFailed => "agent_failed",
-        SpeakersError::Invalid { .. } => "invalid_reply",
-        SpeakersError::NoDiarization { .. }
-        | SpeakersError::UnknownSpeaker { .. }
-        | SpeakersError::UnknownPerson { .. }
-        | SpeakersError::NoVoiceForSpeaker { .. }
-        | SpeakersError::WrongVectorLength { .. }
-        | SpeakersError::Stored(_) => "stored_speakers_unreadable",
-    }
 }
 
 /// Of two namings, the one that names fewer speakers.

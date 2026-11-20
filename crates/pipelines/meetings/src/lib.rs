@@ -23,11 +23,11 @@ mod windows;
 use std::future::Future;
 use std::path::PathBuf;
 
-use lifefs_core::{
-    InputRevision, JobKind, JobState, MeetingId, PipelineVersion, SourceKind, VariantArray as _,
-};
+use lifefs_core::{InputRevision, JobKind, JobState, MeetingId, PipelineVersion};
 use lifefs_settings::Settings;
-use lifefs_store::{Advance, StepTarget, Store, TranscriptVerdict, WhenDone};
+use lifefs_store::{
+    Advance, ChainLink, ChainScope, StepTarget, Store, TranscriptVerdict, WhenDone,
+};
 
 pub use extract::ExtractionUse;
 pub use fault::StepFault;
@@ -239,47 +239,36 @@ impl MeetingPipeline {
     /// # Errors
     /// [`lifefs_store::Error`] when a read or write fails.
     pub async fn repair_chains(&self, limit: u32) -> Result<u64, lifefs_store::Error> {
-        // mc had no echo pass and an import queues none, so that link holds for the sources
-        // this pipeline transcribes only.
-        let live_sources = [SourceKind::Meet, SourceKind::SlackHuddle];
         let links = [
-            (
-                (
-                    JobKind::Transcribe,
-                    &[JobState::Succeeded][..],
-                    JobKind::MatchCalendar,
-                ),
-                SourceKind::VARIANTS,
-            ),
-            (
-                (
-                    JobKind::Transcribe,
-                    &[JobState::Succeeded][..],
-                    JobKind::EchoPass,
-                ),
-                &live_sources[..],
-            ),
-            (
-                (
-                    JobKind::MatchCalendar,
-                    &[JobState::Succeeded][..],
-                    JobKind::Extract,
-                ),
-                SourceKind::VARIANTS,
-            ),
-            (
-                (
-                    JobKind::Extract,
-                    &[JobState::Succeeded, JobState::Failed][..],
-                    JobKind::RenderNote,
-                ),
-                SourceKind::VARIANTS,
-            ),
+            ChainLink {
+                step: JobKind::Transcribe,
+                step_states: &[JobState::Succeeded],
+                next: JobKind::MatchCalendar,
+                scope: ChainScope::EveryMeeting,
+            },
+            ChainLink {
+                step: JobKind::Transcribe,
+                step_states: &[JobState::Succeeded],
+                next: JobKind::EchoPass,
+                scope: ChainScope::MergedCallAudio,
+            },
+            ChainLink {
+                step: JobKind::MatchCalendar,
+                step_states: &[JobState::Succeeded],
+                next: JobKind::Extract,
+                scope: ChainScope::EveryMeeting,
+            },
+            ChainLink {
+                step: JobKind::Extract,
+                step_states: &[JobState::Succeeded, JobState::Failed],
+                next: JobKind::RenderNote,
+                scope: ChainScope::EveryMeeting,
+            },
         ];
         let mut moved = 0;
-        for (link, sources) in links {
-            let (_, _, next) = link;
-            for (meeting, revision) in self.store.broken_chains(link, sources, limit).await? {
+        for link in &links {
+            let next = link.next;
+            for (meeting, revision) in self.store.broken_chains(link, limit).await? {
                 let advance = self
                     .store
                     .advance(meeting, next, revision, WhenDone::Leave)
