@@ -20,6 +20,14 @@ export const commands = {
 	/**  Turns calendar reminders on or off. The reminder loop reads the setting at each poll. */
 	setRemindCalendarEvents: (isOn: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_remind_calendar_events", { isOn }, options),
 	/**
+	 *  Sets how many days a call's media stays on this Mac. The purge sends it with its next check.
+	 * 
+	 *  # Errors
+	 * 
+	 *  A number outside 1 to 3650, named with the field and the range, or a failed file write.
+	 */
+	setMediaRetentionDays: (days: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_media_retention_days", { days }, options),
+	/**
 	 *  Sets the language of this Mac's calls. A call whose job has started keeps the language it
 	 *  pinned; the next call reads this one.
 	 */
@@ -93,6 +101,8 @@ export const commands = {
 	 *  from the settings this app holds, so the run that follows reads it.
 	 */
 	requeueCallJob: (folder: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("requeue_call_job", { folder }, options),
+	/**  Runs the media purge pass now. The Settings list reads the server again to see the outcome. */
+	retryMediaPurge: (options?: InvokeOptions) => __TAURI_INVOKE<void>("retry_media_purge", undefined, options),
 	/**  The route of the next call in `language`. */
 	callLanguageRoute: (language: CallLanguage, options?: InvokeOptions) => __TAURI_INVOKE<CallRoute>("call_language_route", { language }, options),
 	/**  Logs `failure` with its `error.kind`. */
@@ -235,6 +245,8 @@ export type DesktopPreferences = {
 	notify_note_ready: boolean,
 	remind_calendar_events: boolean,
 	call_language: CallLanguage,
+	/**  Days after a call before its media leaves this Mac, once Drive holds a copy (decision 84). */
+	media_retention_days: number,
 	open_at_login: boolean,
 };
 

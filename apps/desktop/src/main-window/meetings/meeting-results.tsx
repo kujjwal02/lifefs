@@ -1,9 +1,11 @@
 // The meeting list: rows grouped by IST day, each with its menu, read a page at a time.
 import { AsyncView, Button, IconButton, Menu, RowList } from "@lifefs/ui";
 import { IconDots, IconTrash } from "@tabler/icons-react";
+import { useEffect, useRef } from "react";
 import { useIstDayClockMs } from "../../clock";
 import { useMeetings } from "../client/queries";
 import type { MeetingSummary } from "../client/schema";
+import { focusUnlessMoved } from "../focus-on-mount";
 import { meetingView, useNavigation } from "../view";
 import { istDayLabel, meetingsByDay } from "./ist-day";
 import { meetingListState } from "./meeting-list-state";
@@ -101,6 +103,39 @@ function LoadMore({
   );
 }
 
+/** Where focus lands after Load more: nowhere to move, or the first row of the page it asked for. */
+type Landing = { readonly kind: "stay" } | { readonly kind: "row"; readonly index: number };
+
+const stay: Landing = { kind: "stay" };
+
+/**
+ * Keeps focus when Load more goes away. While pages remain, the button stays and keeps focus,
+ * so the next press loads again. The last page removes it, so focus moves to that page's first
+ * meeting, where reading goes on, rather than falling to the page.
+ */
+function useLoadMoreLanding(isFetching: boolean, hasNextPage: boolean) {
+  const list = useRef<HTMLDivElement>(null);
+  // A ref, not state: the landing changes no render, only where focus goes once the page lands.
+  const landing = useRef<Landing>(stay);
+  useEffect(() => {
+    const pending = landing.current;
+    if (pending.kind === "stay" || isFetching) return;
+    if (!hasNextPage) {
+      // A row's first button opens the meeting; its menu trigger follows it.
+      const rows = list.current?.querySelectorAll<HTMLElement>("li > button:first-child") ?? [];
+      focusUnlessMoved(rows[pending.index] ?? null);
+    }
+    landing.current = stay;
+  }, [isFetching, hasNextPage]);
+  return {
+    list,
+    /** Call before the load, with the number of meetings shown now. */
+    landAfter: (shownCount: number) => {
+      landing.current = { kind: "row", index: shownCount };
+    },
+  };
+}
+
 /** The meetings that match the settled search, read a page at a time. */
 export function MeetingResults({
   query,
@@ -113,6 +148,7 @@ export function MeetingResults({
 }) {
   const meetings = useMeetings(query);
   const navigation = useNavigation();
+  const { list, landAfter } = useLoadMoreLanding(meetings.isFetchingNextPage, meetings.hasNextPage);
   const listState = meetingListState(
     meetings,
     (pages) => pages.flatMap((page) => page.meetings),
@@ -126,19 +162,24 @@ export function MeetingResults({
         empty={emptyMeetings(query, onClearSearch)}
       >
         {(shownMeetings) => (
-          <MeetingDays
-            meetings={shownMeetings}
-            onOpen={(meetingId) => {
-              navigation.show(meetingView(meetingId));
-            }}
-            onDelete={onDelete}
-          />
+          <div ref={list} className="contents">
+            <MeetingDays
+              meetings={shownMeetings}
+              onOpen={(meetingId) => {
+                navigation.show(meetingView(meetingId));
+              }}
+              onDelete={onDelete}
+            />
+          </div>
         )}
       </AsyncView>
       {meetings.hasNextPage ? (
         <LoadMore
           isLoading={meetings.isFetchingNextPage}
           onLoad={() => {
+            landAfter(
+              meetings.data?.pages.reduce((count, page) => count + page.meetings.length, 0) ?? 0,
+            );
             void meetings.fetchNextPage();
           }}
         />

@@ -9,7 +9,15 @@ import type {
   JobView,
   Journey,
 } from "./inspector-schema";
-import type { AgentHealth, LiveCall, NotesSettings, SourceHealth, SourceKind } from "./schema";
+import type {
+  AgentHealth,
+  DriveConnection,
+  KeptRecording,
+  LiveCall,
+  NotesSettings,
+  SourceHealth,
+  SourceKind,
+} from "./schema";
 
 /** Each operation's input and reply. The mock engine and the HTTP client both implement it. */
 export interface ServerOperations {
@@ -26,6 +34,9 @@ export interface ServerOperations {
     readonly output: NotesSettings;
   };
   readonly agentHealth: { readonly params: null; readonly output: AgentHealth };
+  readonly driveConnection: { readonly params: null; readonly output: DriveConnection };
+  /** The calls due for purge whose files this Mac kept, oldest first. */
+  readonly keptRecordings: { readonly params: null; readonly output: KeptRecording[] };
   /** Live and recent calls, the live ones first. */
   readonly inspectorCalls: { readonly params: null; readonly output: InspectorCall[] };
   readonly callTransitions: {

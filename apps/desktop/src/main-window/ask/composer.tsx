@@ -1,6 +1,6 @@
 import { IconButton, Kbd, Textarea } from "@lifefs/ui";
 import { IconArrowUp, IconPlayerStopFilled } from "@tabler/icons-react";
-import { type KeyboardEvent, type ReactNode, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import type { ChatTurn } from "./turn";
 
 function TurnControl({
@@ -37,12 +37,13 @@ function TurnControl({
         />
       );
     case "cancelling":
+      // Pending, not disabled: the button keeps focus while the server ends the turn.
       return (
         <IconButton
           label="Stopping"
           size="sm"
           icon={<IconPlayerStopFilled aria-hidden />}
-          disabled
+          isPending
         />
       );
   }
@@ -59,6 +60,26 @@ function acceptsQuestion(turn: ChatTurn): boolean {
   }
 }
 
+/**
+ * When a turn ends, Stop turns into a Send with nothing to send, which cannot hold focus. Focus
+ * that was on it, or fell to the page, goes to the question box for the next question.
+ */
+function useFocusAtTurnEnd(isAccepting: boolean) {
+  const field = useRef<HTMLTextAreaElement>(null);
+  const control = useRef<HTMLDivElement>(null);
+  const wasAccepting = useRef(isAccepting);
+  useEffect(() => {
+    const isTurnEnd = isAccepting && !wasAccepting.current;
+    wasAccepting.current = isAccepting;
+    if (!isTurnEnd) return;
+    const focused = document.activeElement;
+    if (focused === document.body || control.current?.contains(focused) === true) {
+      field.current?.focus();
+    }
+  }, [isAccepting]);
+  return { field, control };
+}
+
 /** The question box. Enter sends, Shift+Enter starts a new line. */
 export function Composer({
   turn,
@@ -71,7 +92,9 @@ export function Composer({
 }): ReactNode {
   const [draft, setDraft] = useState("");
   const question = draft.trim();
-  const canSend = acceptsQuestion(turn) && question !== "";
+  const isAccepting = acceptsQuestion(turn);
+  const canSend = isAccepting && question !== "";
+  const { field, control } = useFocusAtTurnEnd(isAccepting);
   const send = () => {
     if (!canSend) return;
     onAsk(question);
@@ -87,6 +110,7 @@ export function Composer({
     <div className="flex flex-col gap-1.5 border-t border-line px-3 py-3">
       <div className="flex items-end gap-2">
         <Textarea
+          ref={field}
           aria-label="Ask about your meetings"
           placeholder="Ask about your meetings"
           rows={2}
@@ -97,7 +121,9 @@ export function Composer({
           onKeyDown={onKeyDown}
           className="max-h-40 min-h-14 flex-1 resize-none"
         />
-        <TurnControl turn={turn} canSend={canSend} onSend={send} onStop={onStop} />
+        <div ref={control} className="contents">
+          <TurnControl turn={turn} canSend={canSend} onSend={send} onStop={onStop} />
+        </div>
       </div>
       <p className="flex items-center gap-1 text-caption text-muted">
         <Kbd>Enter</Kbd> sends, <Kbd>Shift</Kbd>

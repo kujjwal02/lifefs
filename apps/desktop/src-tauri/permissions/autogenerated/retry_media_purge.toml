@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-retry-media-purge"
+description = "Enables the retry_media_purge command without any pre-configured scope."
+commands.allow = ["retry_media_purge"]
+
+[[permission]]
+identifier = "deny-retry-media-purge"
+description = "Denies the retry_media_purge command without any pre-configured scope."
+commands.deny = ["retry_media_purge"]

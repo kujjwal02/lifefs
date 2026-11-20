@@ -1,13 +1,11 @@
 // How the desktop reaches the real server: through the Tauri HTTP plugin, so the loopback call
 // needs no CORS. The base URL and device token come from the Rust side, asked once per request,
 // so a token reread from the token file by Reconnect applies at once.
-import type { ApiError, paths } from "@lifefs/api-client";
+import { type ApiError, createLifefsClient, type LifefsClient } from "@lifefs/api-client";
 import { fetch as tauriFetch } from "@tauri-apps/plugin-http";
-import createClient, { type Client } from "openapi-fetch";
 import { z } from "zod";
 import { commands } from "../gen/bindings";
 import { ServerFailure } from "./api";
-import type { RoutesAwaitingBindings } from "./routes-awaiting-bindings";
 
 interface Connection {
   readonly baseUrl: string;
@@ -95,13 +93,9 @@ async function pluginFetch(request: Request): Promise<Response> {
 }
 
 /** The generated client, with this Mac's token. Make one per request. */
-export async function lifefsClient(): Promise<Client<paths & RoutesAwaitingBindings>> {
+export async function lifefsClient(): Promise<LifefsClient> {
   const { baseUrl, token } = await connection();
-  return createClient<paths & RoutesAwaitingBindings>({
-    baseUrl,
-    headers: { Authorization: `Bearer ${token}` },
-    fetch: pluginFetch,
-  });
+  return createLifefsClient(baseUrl, token, pluginFetch);
 }
 
 /** What a generated client call resolves to: the data, or the error body of a refusal. */

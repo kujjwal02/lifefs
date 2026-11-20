@@ -127,7 +127,7 @@ export function mockTranscript(): TranscriptLine[] {
   );
 }
 
-/** Where the files are for each state: one archived record is marked for purge, one is gone. */
+/** Where the files are for each state: the purge kept the archived record's files, one is gone. */
 function mockLocalFiles(state: CallMedia["state"]): LocalFiles {
   switch (state) {
     case "stems":
@@ -136,7 +136,12 @@ function mockLocalFiles(state: CallMedia["state"]): LocalFiles {
     case "finalize_failed":
       return { local_files: "on_disk" };
     case "archived":
-      return { local_files: "delete_due", marked_at: minutesAgo(30) };
+      return {
+        local_files: "kept",
+        marked_at: minutesAgo(90),
+        reason: "archive_not_verified",
+        kept_at: minutesAgo(30),
+      };
     case "purged":
       return { local_files: "deleted", deleted_at: minutesAgo(DAY_MINUTES) };
   }

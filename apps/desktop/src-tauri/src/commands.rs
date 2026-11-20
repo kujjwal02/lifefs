@@ -5,7 +5,7 @@
 #![allow(clippy::needless_pass_by_value)]
 
 use lifefs_device_token::{DeviceToken, DeviceTokenProblem};
-use lifefs_settings::{Appearance, CallLanguage};
+use lifefs_settings::{Appearance, CallLanguage, MediaRetention};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, State};
 use tauri_plugin_autostart::ManagerExt as _;
@@ -114,6 +114,8 @@ pub struct DesktopPreferences {
     pub notify_note_ready: bool,
     pub remind_calendar_events: bool,
     pub call_language: CallLanguage,
+    /// Days after a call before its media leaves this Mac, once Drive holds a copy (decision 84).
+    pub media_retention_days: u16,
     pub open_at_login: bool,
 }
 
@@ -126,6 +128,7 @@ pub fn desktop_preferences(app: AppHandle, state: State<'_, DesktopState>) -> De
         notify_note_ready: settings.notify_note_ready,
         remind_calendar_events: settings.remind_calendar_events,
         call_language: settings.call_language,
+        media_retention_days: settings.media_retention_days.days(),
         // An unreadable login item reads as off; turning it on rewrites it.
         open_at_login: app.autolaunch().is_enabled().unwrap_or(false),
     }
@@ -166,6 +169,25 @@ pub fn set_remind_calendar_events(
 ) -> Result<(), CommandError> {
     state
         .change_settings(|settings| settings.remind_calendar_events = is_on)
+        .map(|_| ())
+        .map_err(|error| CommandError::new(error.to_string()))
+}
+
+/// Sets how many days a call's media stays on this Mac. The purge sends it with its next check.
+///
+/// # Errors
+///
+/// A number outside 1 to 3650, named with the field and the range, or a failed file write.
+#[tauri::command]
+#[specta::specta]
+pub fn set_media_retention_days(
+    state: State<'_, DesktopState>,
+    days: u32,
+) -> Result<(), CommandError> {
+    let retention =
+        MediaRetention::from_days(days).map_err(|error| CommandError::new(error.to_string()))?;
+    state
+        .change_settings(|settings| settings.media_retention_days = retention)
         .map(|_| ())
         .map_err(|error| CommandError::new(error.to_string()))
 }

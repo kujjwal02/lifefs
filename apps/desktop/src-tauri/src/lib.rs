@@ -18,6 +18,7 @@ mod huddle;
 mod job_host;
 mod job_watch;
 mod jobs;
+mod live_calls;
 mod log;
 mod main_view_ids;
 // macOS alone hands the app a URL of a registered scheme (`RunEvent::Opened`).
@@ -31,6 +32,7 @@ mod notifications;
 pub mod outbox_drain;
 mod pause_menu;
 mod permission_rows;
+mod purge_retry;
 mod run_events;
 mod server;
 mod server_replies;
@@ -94,6 +96,7 @@ fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             commands::set_appearance,
             commands::set_notify_note_ready,
             commands::set_remind_calendar_events,
+            commands::set_media_retention_days,
             commands::set_call_language,
             commands::set_open_at_login,
             commands::open_settings,
@@ -108,6 +111,7 @@ fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             speech_model::install_speech_model,
             call_jobs::list_call_jobs,
             call_jobs::requeue_call_job,
+            purge_retry::retry_media_purge,
             call_route::call_language_route,
             webview_failures::report_webview_failure,
             windows::main_draft::set_main_window_draft,
@@ -203,6 +207,8 @@ pub fn run() -> anyhow::Result<()> {
         .manage(DesktopState::new(dirs, settings, server))
         .manage(windows::PendingMainView::default())
         .manage(windows::MainDraft::default())
+        .manage(purge_retry::PurgeWake::default())
+        .manage(live_calls::LiveCalls::default())
         .manage(permission_rows::HelperAudioAnswer::default())
         .manage(updater::Updates::default())
         .manage(speech_model::SpeechInstall::default())
@@ -283,6 +289,7 @@ fn start_drainer(app: &tauri::AppHandle) {
     capture::start(app, &dirs, Arc::clone(&outbox), huddle);
     let purger = app.clone();
     let retention_reader = app.clone();
+    let purge_retry = app.state::<purge_retry::PurgeWake>().waiter();
     tauri::async_runtime::spawn(media_purge::run(
         dirs.call_media(),
         dirs.desktop_jobs(),
@@ -294,6 +301,7 @@ fn start_drainer(app: &tauri::AppHandle) {
                 .settings()
                 .media_retention_days
         },
+        purge_retry,
     ));
     let drainer = app.clone();
     tauri::async_runtime::spawn(outbox_drain::run(outbox, drain, move || {
@@ -383,6 +391,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     route_notification_clicks(&handle);
     notifications::reminders::start(&handle);
     tauri::async_runtime::spawn(server_watch::run(handle.clone()));
+    tauri::async_runtime::spawn(live_calls::run(handle.clone()));
     start_drainer(&handle);
     jobs::start(&handle);
     permission_rows::start(&handle);

@@ -3,6 +3,7 @@ import { Select as SelectPrimitive } from "radix-ui";
 import { type ReactNode, useState } from "react";
 import { cn } from "./cn";
 import type { FieldControlProps } from "./fields";
+import { focusOnPress } from "./focus-history";
 import { fieldClass, popupClass, popupRowClass } from "./surfaces";
 
 export interface SelectOption<T extends string> {
@@ -99,6 +100,7 @@ export function Select<T extends string>({
       <SelectPrimitive.Trigger
         {...control}
         {...aria}
+        onPointerDown={focusOnPress}
         aria-disabled={isPending || undefined}
         aria-busy={isPending || undefined}
         className={cn(

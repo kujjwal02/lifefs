@@ -22,3 +22,18 @@ export type NotesSettings = Schemas["NotesSettingsView"];
 
 /** The runner that writes summaries, as `AgentRunner` reports it. */
 export type AgentHealth = Schemas["AgentHealthView"];
+
+/** Whether the server's Google grant can copy recordings to Drive (decision 77). */
+export type DriveConnection = Schemas["DriveConnectionReply"];
+
+/** Why a Google grant cannot give a token. */
+export type AuthProblem = Schemas["AuthProblemView"];
+
+/** Why the media purge kept a call's files on this Mac. */
+export type PurgeKeptReason = Schemas["PurgeKeptView"]["reason"];
+
+/** A call whose files the last purge kept on this Mac, and why (decision 79). */
+export type KeptRecording = Extract<Schemas["CallMediaView"], { local_files: "kept" }>;
+
+/** One call's media record, as the server lists it. */
+export type CallMediaView = Schemas["CallMediaView"];

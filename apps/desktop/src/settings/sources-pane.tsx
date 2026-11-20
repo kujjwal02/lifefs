@@ -12,6 +12,7 @@ import type { SourceHealth } from "../server/schema";
 import { connectionBadge, sourceName, sourcePurpose } from "../sources";
 import { istClock } from "../format";
 import { NotesRows } from "./notes-rows";
+import { RecordingsRows } from "./recordings-rows";
 import { PaneHeading, SettingCell, SettingError, SettingList } from "./rows";
 
 /** What a pause of a device source does, so the user knows a call in progress goes on. */
@@ -79,6 +80,8 @@ export function SourcesPane() {
       </AsyncView>
       <PaneHeading title="Notes" className="mt-2" />
       <NotesRows />
+      <PaneHeading title="Call recordings" className="mt-2" />
+      <RecordingsRows />
     </div>
   );
 }
