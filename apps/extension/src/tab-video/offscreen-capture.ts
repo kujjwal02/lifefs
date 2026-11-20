@@ -94,7 +94,9 @@ function follow(current: Capture, event: PhaseEvent): PhaseEffect["kind"] {
     case "none":
       break;
     case "drain":
-      current.drainDone = drain(current, step.effect.cause);
+      current.drainDone = drain(current, step.effect.cause).catch((error: unknown) => {
+        fail(current, error);
+      });
       break;
     case "tear_down":
       tearDown(current);
@@ -235,7 +237,8 @@ async function drain(current: Capture, cause: DrainCause): Promise<void> {
   }
   // A tab that left Meet or a failure during the wait tore the capture down: send nothing more.
   if (current.phase === "stopping") closeFragment(current, { kind: "part_end" });
-  follow(current, { kind: "drained" });
+  // A failure or a tab that left during the wait already told the worker how the capture ended.
+  if (follow(current, { kind: "drained" }) !== "tear_down") return;
   switch (cause) {
     case "track_ended":
       tellState(current, "stopped", "track_ended");

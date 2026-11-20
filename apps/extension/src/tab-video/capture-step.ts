@@ -24,20 +24,54 @@ export type PhaseEffect =
 
 const NONE: PhaseEffect = { kind: "none" };
 
-export function stepPhase(
-  phase: CapturePhase,
-  event: PhaseEvent,
-): { readonly phase: CapturePhase; readonly effect: PhaseEffect } {
-  if (phase === "torn_down") return { phase, effect: NONE };
+interface PhaseStep {
+  readonly phase: CapturePhase;
+  readonly effect: PhaseEffect;
+}
+
+const TEAR_DOWN: PhaseStep = { phase: "torn_down", effect: { kind: "tear_down" } };
+
+/**
+ * | phase     | drain_wanted      | tab_gone, failed | drained   |
+ * |-----------|-------------------|------------------|-----------|
+ * | running   | stopping, drain   | tear down        | (illegal) |
+ * | stopping  | stays (one drain) | tear down        | tear down |
+ * | torn_down | stays             | stays            | stays     |
+ *
+ * `torn_down` ignores every event: a stop, a failure or a drain's end that raced the tear-down
+ * finds nothing left to release. Only a drain sends `drained`, and only `stopping` drains.
+ */
+export function stepPhase(phase: CapturePhase, event: PhaseEvent): PhaseStep {
+  switch (phase) {
+    case "running":
+      return stepRunning(event);
+    case "stopping":
+      return stepStopping(event);
+    case "torn_down":
+      return { phase, effect: NONE };
+  }
+}
+
+function stepRunning(event: PhaseEvent): PhaseStep {
   switch (event.kind) {
     case "drain_wanted":
-      return phase === "running"
-        ? { phase: "stopping", effect: { kind: "drain", cause: event.cause } }
-        : { phase, effect: NONE };
+      return { phase: "stopping", effect: { kind: "drain", cause: event.cause } };
+    case "tab_gone":
+    case "failed":
+      return TEAR_DOWN;
+    case "drained":
+      throw new Error("capture phase: drained while running, with no drain started");
+  }
+}
+
+function stepStopping(event: PhaseEvent): PhaseStep {
+  switch (event.kind) {
+    case "drain_wanted":
+      return { phase: "stopping", effect: NONE };
     case "tab_gone":
     case "failed":
     case "drained":
-      return { phase: "torn_down", effect: { kind: "tear_down" } };
+      return TEAR_DOWN;
   }
 }
 

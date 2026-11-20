@@ -166,16 +166,23 @@ impl Outbox {
         session_id: &str,
         started_at: Timestamp,
     ) -> Result<Vec<String>, OutboxError> {
+        let oldest_kept_ms = oldest_judged_ms(Timestamp::now());
         self.read(|transaction| {
             let mut statement = transaction.prepare_cached(
                 "SELECT session_id FROM session_judgements
                  WHERE meeting_code = ?1 AND admission = 'record' AND session_id <> ?2
                    AND (started_at_ms IS NULL OR started_at_ms <= ?3)
+                   AND judged_at_ms >= ?4
                  ORDER BY judged_at_ms DESC",
             )?;
             let sessions = statement
                 .query_map(
-                    params![meeting_code, session_id, started_at.as_millisecond()],
+                    params![
+                        meeting_code,
+                        session_id,
+                        started_at.as_millisecond(),
+                        oldest_kept_ms
+                    ],
                     |row| row.get(0),
                 )?
                 .collect::<Result<Vec<String>, _>>()?;

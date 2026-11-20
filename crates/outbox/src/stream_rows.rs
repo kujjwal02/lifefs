@@ -41,8 +41,10 @@ impl Outbox {
 impl Outbox {
     /// The rows of the Meet session `session_id` captured at or before `until`, oldest first:
     /// each end, stop and resume, and the newest row of any kind. That is all a rejoin judgement
-    /// reads, so the read does not hand back every line of a long session. A row whose body is
-    /// not JSON is skipped, so it cannot hide the newest line the reader can parse.
+    /// reads, so the read does not hand back every line of a long session. The newest row is the
+    /// newest with an event time (`$.event.at`): a row the reader cannot time, such as an event
+    /// kind a newer extension wrote, must not hide the newest line it can. The host writes every
+    /// body as JSON, so the JSON functions never meet a malformed one.
     ///
     /// # Errors
     ///
@@ -70,10 +72,11 @@ impl Outbox {
                      FROM outbox WHERE source = ?1 AND stream_key = ?2)
                  SELECT external_id, body FROM session
                  WHERE observed_ms <= ?3
-                   AND (CASE WHEN json_valid(body) THEN json_extract(body, '$.event.kind') END
+                   AND (json_extract(body, '$.event.kind')
                             IN ('call_ended', 'recording_stopped', 'recording_resumed')
                         OR id = (SELECT id FROM session
-                                 WHERE observed_ms <= ?3 AND json_valid(body)
+                                 WHERE observed_ms <= ?3
+                                   AND json_extract(body, '$.event.at') IS NOT NULL
                                  ORDER BY observed_ms DESC, id DESC LIMIT 1))
                  ORDER BY id",
             )?;

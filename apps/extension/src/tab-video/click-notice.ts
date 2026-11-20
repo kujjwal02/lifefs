@@ -11,8 +11,13 @@ const NOTICE_ID = "lifefs-meet-video-needs-click";
 export async function followClickNotice(before: TabCapture, after: TabCapture): Promise<void> {
   const wasWaiting = before.kind === "needs_click";
   const isWaiting = after.kind === "needs_click";
-  if (isWaiting && !wasWaiting) await showNotice();
-  if (wasWaiting && !isWaiting) await chrome.notifications.clear(NOTICE_ID);
+  // The notice only helps: a failed one must not stop the capture's effects that follow.
+  try {
+    if (isWaiting && !wasWaiting) await showNotice();
+    if (wasWaiting && !isWaiting) await chrome.notifications.clear(NOTICE_ID);
+  } catch (error) {
+    console.warn("lifefs-meet video: click notice failed:", String(error));
+  }
 }
 
 async function showNotice(): Promise<void> {

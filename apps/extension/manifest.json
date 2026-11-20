@@ -34,7 +34,7 @@
   "commands": {
     "record-tab-video": {
       "suggested_key": {
-        "default": "Alt+Shift+V",
+        "default": "Alt+Shift+U",
         "mac": "Command+Shift+U"
       },
       "description": "Record this Meet tab's video"

@@ -61,8 +61,6 @@ export class CallTracker {
   #liveUtterances = new Set<string>();
   readonly #cutUtterances = new Set<string>();
   #exit: CallExit = inCall;
-  /** The dialogs shown at the last Leave press, so only a dialog Leave opened keeps the press. */
-  #dialogsAtLeave: ReadonlySet<Element> = new Set();
   #selfName = "";
   #rosterSource: RosterSource = "dom";
   #channelRoster: readonly RosterParticipant[] = [];
@@ -107,9 +105,8 @@ export class CallTracker {
   }
 
   noteClick(target: EventTarget | null): void {
-    const landed = clickTarget(target, this.#dialogsAtLeave);
-    if (landed === "leave") this.#dialogsAtLeave = shownDialogs();
-    this.#followExit({ kind: "click", target: landed });
+    const landed = clickTarget(target, this.#exit.dialogsAtLeave);
+    this.#followExit({ kind: "click", target: landed, dialogsShown: shownDialogs() });
   }
 
   /** The page is unloading: a reload, a navigation or a close. */
@@ -248,7 +245,7 @@ export class CallTracker {
     else if (isInCall)
       this.#followExit({
         kind: "controls_seen",
-        isDialogShown: isLeaveDialogShown(this.#dialogsAtLeave),
+        isDialogShown: isLeaveDialogShown(this.#exit.dialogsAtLeave),
       });
     else this.#followExit({ kind: "controls_missing", nowMs });
   }

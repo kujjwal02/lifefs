@@ -28,13 +28,23 @@ export type ClickTarget = "leave" | "dialog" | "other";
 export interface CallExit {
   readonly controls: Controls;
   readonly leave: LeaveIntent;
+  /**
+   * The dialogs shown at the last Leave press. Only a dialog that opened after it is the "End
+   * call for everyone" choice; one open before, such as settings, keeps no press.
+   */
+  readonly dialogsAtLeave: ReadonlySet<Element>;
   readonly removal: Removal;
 }
 
 export type ExitFact =
   | { readonly kind: "controls_seen"; readonly isDialogShown: boolean }
   | { readonly kind: "controls_missing"; readonly nowMs: number }
-  | { readonly kind: "click"; readonly target: ClickTarget }
+  | {
+      readonly kind: "click";
+      readonly target: ClickTarget;
+      /** The dialogs shown when the click landed. */
+      readonly dialogsShown: ReadonlySet<Element>;
+    }
   | { readonly kind: "self_removed" }
   | { readonly kind: "unloading"; readonly nowMs: number };
 
@@ -51,7 +61,14 @@ export type ExitDecision =
    */
   | { readonly kind: "unloading"; readonly callSeenAtMs: number };
 
-export const inCall: CallExit = { controls: { kind: "shown" }, leave: "none", removal: "none" };
+const NO_DIALOGS: ReadonlySet<Element> = new Set();
+
+export const inCall: CallExit = {
+  controls: { kind: "shown" },
+  leave: "none",
+  dialogsAtLeave: NO_DIALOGS,
+  removal: "none",
+};
 
 const stay: ExitDecision = { kind: "stay" };
 
@@ -69,14 +86,14 @@ function endOfVanish(exit: CallExit, atMs: number, nowMs: number): ExitDecision 
   }
 }
 
-function leaveAfterClick(leave: LeaveIntent, target: ClickTarget): LeaveIntent {
-  switch (target) {
+function exitAfterClick(exit: CallExit, fact: Extract<ExitFact, { kind: "click" }>): CallExit {
+  switch (fact.target) {
     case "leave":
-      return "pressed";
+      return { ...exit, leave: "pressed", dialogsAtLeave: fact.dialogsShown };
     case "dialog":
-      return leave;
+      return exit;
     case "other":
-      return "none";
+      return { ...exit, leave: "none", dialogsAtLeave: NO_DIALOGS };
   }
 }
 
@@ -109,7 +126,7 @@ export function stepExit(
       return { exit: next, decision: endOfVanish(next, atMs, fact.nowMs) };
     }
     case "click":
-      return { exit: { ...exit, leave: leaveAfterClick(exit.leave, fact.target) }, decision: stay };
+      return { exit: exitAfterClick(exit, fact), decision: stay };
     case "self_removed": {
       const next: CallExit = { ...exit, removal: "removed" };
       // The controls went first and the notice came after: end now, at the vanish.
