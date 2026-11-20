@@ -9,7 +9,9 @@
 pub mod purge_job;
 pub(crate) mod routes;
 
-pub use lifefs_store::call_media::{CallMediaRecord, LocalFiles, MediaLineChange, PurgeSweep};
+pub use lifefs_store::call_media::{
+    CallMediaRecord, LocalFiles, MediaLineChange, MediaReplay, PurgeSweep,
+};
 
 use lifefs_core::call_media::{CallMedia, CallMediaError};
 
@@ -28,6 +30,9 @@ pub trait MediaStore: Send + Sync + 'static {
 
     /// The records marked due whose delete the desktop has not reported.
     async fn media_purge_due(&self) -> Result<Vec<CallMediaRecord>, CallStoreError>;
+
+    /// Applies again every stored media line its record has not taken.
+    async fn replay_media_lines(&self) -> Result<MediaReplay, CallStoreError>;
 }
 
 #[async_trait::async_trait]
@@ -49,6 +54,13 @@ impl MediaStore for PostgresStore {
     async fn media_purge_due(&self) -> Result<Vec<CallMediaRecord>, CallStoreError> {
         self.0.media_purge_due().await.map_err(CallStoreError::from)
     }
+
+    async fn replay_media_lines(&self) -> Result<MediaReplay, CallStoreError> {
+        self.0
+            .replay_media_lines()
+            .await
+            .map_err(CallStoreError::from)
+    }
 }
 
 /// Logs what a stored call-audio line did to its call's media record. No field holds a file
@@ -59,10 +71,37 @@ pub fn log_line_change(change: MediaLineChange) {
     match change {
         MediaLineChange::NotDue => {}
         MediaLineChange::Moved(state) => log_moved(state),
+        MediaLineChange::DeleteReported => log_delete_reported(),
         MediaLineChange::NoCall => log_no_call(),
         MediaLineChange::NoRecord => log_no_record(),
         MediaLineChange::Refused(refusal) => log_refused(refusal),
+        MediaLineChange::EmptyDriveFolder => log_empty_drive_folder(),
+        MediaLineChange::DeleteNotDue(state) => log_delete_not_due(state),
     }
+}
+
+fn log_delete_reported() {
+    tracing::info!(
+        lifecycle.name = "call_media",
+        lifecycle.to = <&'static str>::from(CallMedia::Purged),
+        "the desktop reported that it deleted a call's local media files"
+    );
+}
+
+fn log_empty_drive_folder() {
+    tracing::warn!(
+        error.kind = "call_media_empty_drive_folder",
+        "a media_archived line names no Drive folder; the line is stored and the record is unchanged"
+    );
+}
+
+fn log_delete_not_due(state: CallMedia) {
+    tracing::warn!(
+        error.kind = "call_media_delete_not_due",
+        lifecycle.name = "call_media",
+        lifecycle.from = <&'static str>::from(state),
+        "a media_purged line names a record the purge job has not marked; the record is unchanged"
+    );
 }
 
 fn log_moved(state: CallMedia) {
@@ -76,14 +115,14 @@ fn log_moved(state: CallMedia) {
 fn log_no_call() {
     tracing::warn!(
         error.kind = "call_media_without_call",
-        "a media_finalized line has no call; the line is stored and no record is made"
+        "a media_finalized line has no call; the line is stored and the purge job's replay makes the record once the call exists"
     );
 }
 
 fn log_no_record() {
     tracing::warn!(
         error.kind = "call_media_without_record",
-        "a media line names a call with no media record; the line is stored"
+        "a media line names a call with no media record; the line is stored and the purge job's replay applies it later"
     );
 }
 

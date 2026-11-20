@@ -935,6 +935,11 @@ export interface components {
         CallMediaView: components["schemas"]["LocalFilesView"] & {
             /** Format: date-time */
             archived_at?: string | null;
+            /**
+             * @description The name of the call's folder on the Mac. Absent for a record whose finalize line did not
+             *     carry it.
+             */
+            call_folder?: string | null;
             /** Format: uuid */
             call_id: string;
             /** @description The Meet code or the huddle id. With `media_at` it names the call folder's capture. */

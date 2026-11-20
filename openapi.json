@@ -4180,6 +4180,10 @@
                 "type": ["string", "null"],
                 "format": "date-time"
               },
+              "call_folder": {
+                "type": ["string", "null"],
+                "description": "The name of the call's folder on the Mac. Absent for a record whose finalize line did not\ncarry it."
+              },
               "call_id": {
                 "type": "string",
                 "format": "uuid"

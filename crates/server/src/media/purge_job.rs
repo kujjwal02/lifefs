@@ -3,7 +3,8 @@
 //! `media.purge_enabled` is on, and the setting starts off. The mark is the `PurgeDue` event
 //! through `core::call_media::step`, which accepts it from `Archived` only, so a call with no
 //! verified archive is never marked. The job deletes nothing: the desktop reads the marked
-//! records and deletes the files.
+//! records and deletes the files. Each sweep first applies the stored media lines whose record
+//! has not taken them (a line that came before its call, or a delete report before the mark).
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -49,6 +50,12 @@ impl MediaPurgeJob {
     }
 
     async fn sweep(&self) {
+        // The replay runs whatever the purge switch says: it only applies lines the desktop sent.
+        match self.media.replay_media_lines().await {
+            Ok(replay) if replay.applied == 0 => {}
+            Ok(replay) => log_replayed(replay.applied),
+            Err(error) => log_replay_failed(error),
+        }
         // Settings that cannot be read count as off: an unreadable switch marks nothing.
         let Ok(settings) = self.settings.settings().await else {
             log_settings_unreadable();
@@ -73,6 +80,18 @@ fn log_marked(count: usize) {
         lifecycle.to = "purged",
         "call media marked due for purge"
     );
+}
+
+fn log_replayed(count: usize) {
+    tracing::info!(
+        media.line_count = count,
+        lifecycle.name = "call_media",
+        "stored media lines applied to their records"
+    );
+}
+
+fn log_replay_failed(error: CallStoreError) {
+    tracing::warn!(error.kind = error.kind(), "media line replay failed");
 }
 
 fn log_settings_unreadable() {

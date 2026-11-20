@@ -129,7 +129,7 @@ static FIELDS: &[FieldSpec] = &[
     field("lifecycle.name", FieldClass::Code, "Lifecycle enum name, such as call or job"),
     field("lifecycle.to", FieldClass::Code, "State after a transition"),
     field("log.line_bytes", FieldClass::Bytes, "Size of a line dropped for the line cap"),
-    field("media.role", FieldClass::Code, "MediaRole of the one call media file a failure is about"),
+    field("media.line_count", FieldClass::Count, "Stored call media lines a replay applied to their records"),
     field("meet.caption.channel.age_ms", FieldClass::DurationMs, "Age of a caption channel when it was first read"),
     field("meet.caption.channel.id", FieldClass::Id, "Data channel id Meet gave a caption channel"),
     field("meet.caption.channel.is_own", FieldClass::Code, "Whether lifefs opened the channel itself"),
