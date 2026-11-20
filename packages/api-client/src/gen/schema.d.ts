@@ -814,11 +814,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The reader state the source stored last. */
-        get: operations["get_reader_state"];
+        get?: never;
         /**
-         * Store the reader state the source resumes from after a restart, replacing the last one.
-         *     The server keeps the JSON object as sent and never reads inside it.
+         * Store a copy of the source's reader state, replacing the last one. The copy keeps the
+         *     source's connection listed; the Mac resumes from its own copy. The server keeps the JSON
+         *     object as sent and never reads inside it.
          */
         put: operations["put_reader_state"];
         post?: never;
@@ -4916,73 +4916,6 @@ export interface operations {
                 };
             };
             /** @description Not a source kind, or a source the server does not pause: `meet` or `slack-huddle` (the Mac pauses them), or `call-audio` (it follows the calls) */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            /** @description The database cannot be reached */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
-    get_reader_state: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy" | "call-audio";
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The stored JSON object */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": Record<string, never>;
-                };
-            };
-            /** @description No token, or an unknown one */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            /** @description The token's scopes do not open this route */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            /** @description The source stored none */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            /** @description The source keeps no reader state */
             422: {
                 headers: {
                     [name: string]: unknown;

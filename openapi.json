@@ -3945,92 +3945,9 @@
       }
     },
     "/sources/{source}/reader-state": {
-      "get": {
-        "tags": ["sources"],
-        "summary": "The reader state the source stored last.",
-        "operationId": "get_reader_state",
-        "parameters": [
-          {
-            "name": "source",
-            "in": "path",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "enum": ["meet", "slack-huddle", "google-calendar", "mc-legacy", "call-audio"]
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The stored JSON object",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "No token, or an unknown one",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "The token's scopes do not open this route",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "The source stored none",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "The source keeps no reader state",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "The database cannot be reached",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ]
-      },
       "put": {
         "tags": ["sources"],
-        "summary": "Store the reader state the source resumes from after a restart, replacing the last one.\nThe server keeps the JSON object as sent and never reads inside it.",
+        "summary": "Store a copy of the source's reader state, replacing the last one. The copy keeps the\nsource's connection listed; the Mac resumes from its own copy. The server keeps the JSON\nobject as sent and never reads inside it.",
         "operationId": "put_reader_state",
         "parameters": [
           {

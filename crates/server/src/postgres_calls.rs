@@ -152,16 +152,6 @@ impl CallStore for PostgresStore {
             .map_err(CallStoreError::from)
     }
 
-    async fn reader_state(
-        &self,
-        source: SourceKind,
-    ) -> Result<Option<serde_json::Value>, CallStoreError> {
-        self.0
-            .reader_state(source)
-            .await
-            .map_err(CallStoreError::from)
-    }
-
     async fn apply_source_pause(
         &self,
         source: SourceKind,

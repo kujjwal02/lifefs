@@ -160,10 +160,6 @@ fn source_routes() -> OpenApiRouter<AppState> {
             routes!(sources::put_reader_state),
         ))
         .merge(guarded(
-            ApiRoute::GetReaderState,
-            routes!(sources::get_reader_state),
-        ))
-        .merge(guarded(
             ApiRoute::PauseSource,
             routes!(source_pause::pause_source),
         ))
