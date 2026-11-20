@@ -65,6 +65,25 @@ pub(super) fn lock_model(root: &Path, id: ModelId) -> Result<File, InstallError>
     Ok(file)
 }
 
+/// Remove a published folder only when it passes the installation path checks.
+pub(super) fn remove_installed(root: &Path, model: &Model) -> Result<(), InstallError> {
+    if let Some(folder) = installed_folder(root, model)? {
+        fs::remove_dir_all(folder)?;
+    } else {
+        let destination = root.join(safe_relative(model.id.as_str())?);
+        if fs::symlink_metadata(&destination)
+            .is_ok_and(|metadata| metadata.is_dir() && !metadata.file_type().is_symlink())
+        {
+            let canonical = destination.canonicalize()?;
+            if !canonical.starts_with(root.canonicalize()?) {
+                return Err(InstallError::UnsafePath);
+            }
+            fs::remove_dir_all(destination)?;
+        }
+    }
+    Ok(())
+}
+
 /// Whether some process holds the install lock of `id` now. Creates nothing.
 pub(crate) fn is_install_running(root: &Path, id: ModelId) -> bool {
     let path = lock_path(root, id);

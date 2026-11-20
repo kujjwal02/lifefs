@@ -10,16 +10,14 @@ use crate::{
     vad::Silero,
 };
 use lifefs_stt::{
-    EncodedAudio, LocalReply, ProviderKind, SpeechToText, StemVoices, SttError, Utterance, Word,
+    EncodedAudio, LocalReply, SpeechSpan, SpeechToText, SttError, SttProvider, Utterance, Word,
 };
 use sha2::{Digest, Sha256};
-use std::{fmt::Write as _, path::Path, sync::Mutex, time::Duration};
+use std::{fmt::Write as _, path::Path, sync::Mutex};
 
-/// The Silero settings in `vad.rs` and the reply's `speech_ms` field, named in the reply cache
-/// key: a reply made with other boundaries or without the field is not reused.
-const VAD_KEY: &str = "silero-t0.5-s0.5-m0.15-speech-ms";
-/// The longest one window may take. A 5-minute window decodes in seconds; this bounds a hang.
-const WINDOW_TIMEOUT: Duration = Duration::from_secs(600);
+/// The Silero settings in `vad.rs` and the reply's `speech_spans` field, named in the reply
+/// cache key: a reply made with other boundaries or without the field is not reused.
+const VAD_KEY: &str = "silero-t0.5-s0.5-m0.15-speech-spans";
 
 /// Why the local speech models could not be loaded.
 #[derive(Debug, thiserror::Error)]
@@ -37,6 +35,8 @@ pub enum SpeechLoadError {
 /// Warm Parakeet and Silero VAD. One window at a time: a second caller waits.
 pub struct Parakeet {
     model: ModelId,
+    /// ISO 639-1 codes of the languages the loaded model covers, from the catalogue.
+    languages: Vec<String>,
     engines: Mutex<Engines>,
 }
 
@@ -67,12 +67,17 @@ impl Parakeet {
                     .ok_or(SpeechLoadError::ParakeetNotInstalled)?,
             ),
         };
+        let languages = catalogue
+            .model(model)
+            .map(|entry| entry.languages.clone())
+            .ok_or(SpeechLoadError::ModelFailed)?;
         let recognizer =
             TdtRecognizer::load(&parakeet_folder).map_err(|_| SpeechLoadError::ModelFailed)?;
         let vad = Silero::load(&vad_folder.join("silero_vad.onnx"))
             .map_err(|_| SpeechLoadError::ModelFailed)?;
         Ok(Self {
             model,
+            languages,
             engines: Mutex::new(Engines { recognizer, vad }),
         })
     }
@@ -83,39 +88,56 @@ impl Parakeet {
         self.model
     }
 
+    /// Whether the loaded model covers `language`, an ISO 639-1 code such as `de`. Parakeet v3
+    /// covers 25 European languages; the 110M model covers English only.
+    #[must_use]
+    pub fn covers(&self, language: &str) -> bool {
+        self.languages.iter().any(|covered| covered == language)
+    }
+
+    /// The stretches the voice activity detector marks as speech in 16 kHz mono `samples`,
+    /// with no speech model run. Times count from the first sample.
+    ///
+    /// # Errors
+    ///
+    /// Returns `SttError::UnreadableReply` when the detector fails; its class is `Local`.
+    pub fn speech_spans(&self, samples: &[i16]) -> Result<Vec<SpeechSpan>, SttError> {
+        let normalized = normalized(samples);
+        let mut engines = self.engines().map_err(|error| self.failed(&error))?;
+        let regions = engines
+            .vad
+            .regions(&normalized)
+            .map_err(|error| self.failed(&error))?;
+        Ok(regions.iter().map(span_of).collect())
+    }
+
     /// Transcribes one stretch of 16 kHz mono samples. Times count from its first sample.
-    /// `speech_ms` is 0 when the VAD found no speech; the utterances are empty when the VAD or
+    /// `speech_spans` is empty when the VAD found no speech; the utterances are empty when the VAD or
     /// the model found none.
     ///
     /// # Errors
     ///
     /// Returns `SttError::UnreadableReply` when the model fails; its class is `Local`.
     pub fn heard(&self, samples: &[i16]) -> Result<LocalReply, SttError> {
-        let normalized: Vec<f32> = samples
-            .iter()
-            .map(|sample| f32::from(*sample) / 32768.0)
-            .collect();
-        let (segments, speech_samples) = self
-            .segments(&normalized)
+        let (segments, speech_spans) = self
+            .segments(&normalized(samples))
             .map_err(|error| self.failed(&error))?;
         Ok(LocalReply {
-            speech_ms: milliseconds(speech_samples),
+            speech_spans,
             utterances: segments.into_iter().map(utterance_of).collect(),
         })
     }
 
-    /// The segments the model heard, and how many samples the VAD marked as speech.
-    fn segments(&self, samples: &[f32]) -> Result<(Vec<SpeechSegment>, usize), InferenceError> {
-        // A poisoned lock means an earlier window panicked inside the native model.
-        let mut engines = self
-            .engines
-            .lock()
-            .map_err(|_| InferenceError::ModelFailed)?;
+    /// The segments the model heard, and the stretches the VAD marked as speech.
+    fn segments(
+        &self,
+        samples: &[f32],
+    ) -> Result<(Vec<SpeechSegment>, Vec<SpeechSpan>), InferenceError> {
+        let mut engines = self.engines()?;
         let regions = engines.vad.regions(samples)?;
         let mut segments = Vec::new();
-        let mut speech_samples: usize = 0;
+        let speech_spans = regions.iter().map(span_of).collect();
         for region in regions {
-            speech_samples = speech_samples.saturating_add(region.len());
             let offset_ms = milliseconds(region.start);
             let speech = samples.get(region).ok_or(InferenceError::ModelFailed)?;
             for mut segment in engines.recognizer.transcribe(speech)? {
@@ -123,7 +145,12 @@ impl Parakeet {
                 segments.push(segment);
             }
         }
-        Ok((segments, speech_samples))
+        Ok((segments, speech_spans))
+    }
+
+    fn engines(&self) -> Result<std::sync::MutexGuard<'_, Engines>, InferenceError> {
+        // A poisoned lock means an earlier window panicked inside the native model.
+        self.engines.lock().map_err(|_| InferenceError::ModelFailed)
     }
 
     fn failed(&self, error: &InferenceError) -> SttError {
@@ -131,6 +158,20 @@ impl Parakeet {
             provider: self.label(),
             detail: error.to_string(),
         }
+    }
+}
+
+fn normalized(samples: &[i16]) -> Vec<f32> {
+    samples
+        .iter()
+        .map(|sample| f32::from(*sample) / 32768.0)
+        .collect()
+}
+
+fn span_of(region: &std::ops::Range<usize>) -> SpeechSpan {
+    SpeechSpan {
+        start_ms: milliseconds(region.start),
+        end_ms: milliseconds(region.end),
     }
 }
 
@@ -163,8 +204,8 @@ fn utterance_of(segment: SpeechSegment) -> Utterance {
 }
 
 impl SpeechToText for Parakeet {
-    fn kind(&self) -> ProviderKind {
-        ProviderKind::Parakeet
+    fn kind(&self) -> SttProvider {
+        SttProvider::Parakeet
     }
 
     fn label(&self) -> String {
@@ -186,33 +227,16 @@ impl SpeechToText for Parakeet {
         Ok(EncodedAudio { bytes, sha256 })
     }
 
-    fn request_key(&self, _voices: StemVoices) -> String {
+    fn request_key(&self) -> String {
         format!(
             "parakeet/{}/{VAD_KEY}/pcm-s16le-{SAMPLE_RATE_HZ}",
             self.model.as_str()
         )
     }
 
-    fn request_timeout(&self, _audio_bytes: usize) -> Duration {
-        WINDOW_TIMEOUT
-    }
-
-    fn language_check_key(&self, voices: StemVoices) -> String {
-        format!("{}/language-check", self.request_key(voices))
-    }
-
-    /// The model is in this process, so there is no host to reach.
-    fn check_reachable(&self) -> Result<(), SttError> {
-        Ok(())
-    }
-
     /// Takes the audio `encode` made and returns a `LocalReply` as JSON, which
-    /// `ProviderKind::Parakeet.utterances` reads back.
-    fn transcribe(
-        &self,
-        audio: &EncodedAudio,
-        _voices: StemVoices,
-    ) -> Result<serde_json::Value, SttError> {
+    /// `lifefs_stt::read_utterances` reads back.
+    fn transcribe(&self, audio: &EncodedAudio) -> Result<serde_json::Value, SttError> {
         let (pairs, odd_byte) = audio.bytes.as_chunks::<2>();
         if !odd_byte.is_empty() {
             return Err(SttError::Encode {
@@ -221,15 +245,5 @@ impl SpeechToText for Parakeet {
         }
         let samples: Vec<i16> = pairs.iter().map(|pair| i16::from_le_bytes(*pair)).collect();
         Ok(self.heard(&samples)?.into_json())
-    }
-
-    /// Parakeet tags no word with a language, so this is the transcript reply;
-    /// `ProviderKind::Parakeet.word_languages` reads no tags from it.
-    fn language_check(
-        &self,
-        audio: &EncodedAudio,
-        voices: StemVoices,
-    ) -> Result<serde_json::Value, SttError> {
-        self.transcribe(audio, voices)
     }
 }
