@@ -11,133 +11,36 @@ use sqlx::{PgPool, Postgres, Row, Transaction};
 use uuid::Uuid;
 
 use crate::SpeakersError;
+pub use crate::assignment::SpeakerAssignment;
 use crate::people::PersonId;
 
-/// Who a speaker is, with the value each identity carries.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum SpeakerAssignment {
-    Unassigned,
-    /// A stored voice is close, but not close enough to label.
-    SuggestedPerson {
-        person_id: PersonId,
-    },
-    /// The name agent read a name from the transcript. No person is tied yet.
-    SuggestedName {
-        name: String,
-    },
-    /// The owner's decision.
-    Confirmed {
-        person_id: PersonId,
-    },
-    /// The owner's decision.
-    MarkedUnknown,
-}
-
-/// What the `person_id` and `suggested_name` columns of a row hold.
-enum NamedBy {
-    Nobody,
-    Person(PersonId),
-    Name(String),
-    PersonAndName,
-}
-
-impl SpeakerAssignment {
-    #[must_use]
-    pub const fn identity(&self) -> SpeakerIdentity {
-        match self {
-            Self::Unassigned => SpeakerIdentity::Unassigned,
-            Self::SuggestedPerson { .. } | Self::SuggestedName { .. } => SpeakerIdentity::Suggested,
-            Self::Confirmed { .. } => SpeakerIdentity::Confirmed,
-            Self::MarkedUnknown => SpeakerIdentity::MarkedUnknown,
-        }
-    }
-
-    /// The lifecycle event that writing this assignment is.
-    const fn event(&self) -> SpeakerIdentityEvent {
-        match self {
-            Self::Unassigned => SpeakerIdentityEvent::MatchWithdrawn,
-            Self::SuggestedPerson { .. } => SpeakerIdentityEvent::VoiceSuggested,
-            Self::SuggestedName { .. } => SpeakerIdentityEvent::NameSuggested,
-            Self::Confirmed { .. } => SpeakerIdentityEvent::OwnerConfirmed,
-            Self::MarkedUnknown => SpeakerIdentityEvent::OwnerMarkedUnknown,
-        }
-    }
-
-    const fn person_id(&self) -> Option<Uuid> {
-        match self {
-            Self::SuggestedPerson { person_id } | Self::Confirmed { person_id } => {
-                Some(person_id.0)
-            }
-            Self::Unassigned | Self::SuggestedName { .. } | Self::MarkedUnknown => None,
-        }
-    }
-
-    fn suggested_name(&self) -> Option<&str> {
-        match self {
-            Self::SuggestedName { name } => Some(name),
-            Self::Unassigned
-            | Self::SuggestedPerson { .. }
-            | Self::Confirmed { .. }
-            | Self::MarkedUnknown => None,
-        }
-    }
-
-    /// Reads the three columns back. A shape the CHECK forbids is a stored-value error, and so is
-    /// `auto_labelled`: a voice match alone sets no label (decision 66), and the migration turned
-    /// every stored one into a suggestion.
-    fn from_columns(
-        identity: &str,
-        person_id: Option<Uuid>,
-        suggested_name: Option<String>,
-    ) -> Result<Self, SpeakersError> {
-        let identity = identity
-            .parse::<SpeakerIdentity>()
-            .map_err(|unknown| SpeakersError::Stored(unknown.to_string()))?;
-        let named_by = match (person_id, suggested_name) {
-            (None, None) => NamedBy::Nobody,
-            (Some(id), None) => NamedBy::Person(PersonId(id)),
-            (None, Some(name)) => NamedBy::Name(name),
-            (Some(_), Some(_)) => NamedBy::PersonAndName,
-        };
-        match (identity, named_by) {
-            (SpeakerIdentity::Unassigned, NamedBy::Nobody) => Ok(Self::Unassigned),
-            (SpeakerIdentity::Suggested, NamedBy::Person(person_id)) => {
-                Ok(Self::SuggestedPerson { person_id })
-            }
-            (SpeakerIdentity::Suggested, NamedBy::Name(name)) => Ok(Self::SuggestedName { name }),
-            (SpeakerIdentity::Confirmed, NamedBy::Person(person_id)) => {
-                Ok(Self::Confirmed { person_id })
-            }
-            (SpeakerIdentity::MarkedUnknown, NamedBy::Nobody) => Ok(Self::MarkedUnknown),
-            (
-                SpeakerIdentity::Unassigned | SpeakerIdentity::MarkedUnknown,
-                NamedBy::Person(_) | NamedBy::Name(_) | NamedBy::PersonAndName,
-            )
-            | (SpeakerIdentity::Suggested, NamedBy::Nobody | NamedBy::PersonAndName)
-            | (
-                SpeakerIdentity::Confirmed,
-                NamedBy::Nobody | NamedBy::Name(_) | NamedBy::PersonAndName,
-            ) => Err(SpeakersError::Stored(
-                "speaker columns disagree with identity".into(),
-            )),
-            (
-                SpeakerIdentity::AutoLabelled,
-                NamedBy::Nobody | NamedBy::Person(_) | NamedBy::Name(_) | NamedBy::PersonAndName,
-            ) => Err(SpeakersError::Stored(
-                "speaker identity auto_labelled is no longer written".into(),
-            )),
-        }
-    }
-}
-
 /// One speaker of a call. `display_name` is the tied person's name, for every assignment that
-/// carries a person.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// carries a person. `Debug` prints the name's length only.
+#[derive(Clone, PartialEq, Eq)]
 pub struct MeetingSpeaker {
     pub call_id: Uuid,
     pub speaker: u8,
     pub assignment: SpeakerAssignment,
     pub display_name: Option<String>,
+}
+
+// Hand-written so a `?speaker` in a log never prints a name.
+impl std::fmt::Debug for MeetingSpeaker {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("MeetingSpeaker")
+            .field("call_id", &self.call_id)
+            .field("speaker", &self.speaker)
+            .field("assignment", &self.assignment)
+            .field(
+                "display_name_chars",
+                &self
+                    .display_name
+                    .as_deref()
+                    .map(|name| name.chars().count()),
+            )
+            .finish()
+    }
 }
 
 pub(crate) fn speaker_number(stored: i16) -> Result<u8, SpeakersError> {
@@ -234,12 +137,65 @@ pub(crate) async fn set_assignment_in(
     speaker: u8,
     assignment: &SpeakerAssignment,
 ) -> Result<(), SpeakersError> {
+    step_in(
+        transaction,
+        call_id,
+        speaker,
+        assignment.event(),
+        assignment,
+    )
+    .await
+}
+
+/// Leaves every speaker tied to a deleted person unassigned, confirmed ones included. Returns
+/// how many speakers changed. Errors as [`set_assignment`].
+pub(crate) async fn release_person_in(
+    transaction: &mut Transaction<'_, Postgres>,
+    person_id: PersonId,
+) -> Result<u64, SpeakersError> {
+    let tied: Vec<(Uuid, i16)> = sqlx::query_as(
+        "select call_id, speaker from speakers where person_id = $1 \
+         order by call_id, speaker for update",
+    )
+    .bind(person_id.0)
+    .fetch_all(&mut **transaction)
+    .await?;
+    for (call_id, speaker) in &tied {
+        step_in(
+            transaction,
+            *call_id,
+            speaker_number(*speaker)?,
+            SpeakerIdentityEvent::PersonDeleted,
+            &SpeakerAssignment::Unassigned,
+        )
+        .await?;
+    }
+    Ok(u64::try_from(tied.len()).unwrap_or(u64::MAX))
+}
+
+/// Moves the speaker's row by `event` and writes the columns of `assignment`, which must be the
+/// assignment the step lands on.
+async fn step_in(
+    transaction: &mut Transaction<'_, Postgres>,
+    call_id: Uuid,
+    speaker: u8,
+    event: SpeakerIdentityEvent,
+    assignment: &SpeakerAssignment,
+) -> Result<(), SpeakersError> {
     let current = locked_identity(transaction, call_id, speaker).await?;
-    let next = match speaker_identity_step(current, assignment.event()) {
+    let next = match speaker_identity_step(current, event) {
         Ok(next) => next,
         // The owner's decision is kept; the machine write is dropped, not failed.
         Err(SpeakerIdentityError::OwnerDecided { .. }) => return Ok(()),
+        Err(refused @ SpeakerIdentityError::NoPerson { .. }) => {
+            return Err(SpeakersError::Stored(refused.to_string()));
+        }
     };
+    if next != assignment.identity() {
+        return Err(SpeakersError::Stored(
+            "speaker step landed apart from the written assignment".into(),
+        ));
+    }
     let identity: &'static str = next.into();
     sqlx::query(
         "update speakers set identity = $3, person_id = $4, suggested_name = $5, \

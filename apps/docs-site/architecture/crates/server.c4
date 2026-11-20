@@ -49,8 +49,8 @@ model {
       }
       people = module 'People routes' {
         technology 'axum, utoipa'
-        description 'GET and POST /people, GET /meetings/{id}/speakers, POST /meetings/{id}/speakers/{speaker}/assign with a person and remember_voice, POST /meetings/{id}/speakers/merge and DELETE /people/{id}/voice. The two GET routes accept the device scope for the main window; every other route needs the Admin scope. A forget erases the person\'s vectors from the stored Diarization lines first (decision 58).'
-        summary 'People, speakers, assign, merge'
+        description 'GET and POST /people, PATCH and DELETE /people/{id}, GET /meetings/{id}/speakers, POST /meetings/{id}/speakers/{speaker}/assign with a person and remember_voice, POST /meetings/{id}/speakers/{speaker}/mark-unknown, POST /meetings/{id}/speakers/merge and DELETE /people/{id}/voice. The two GET routes accept the device and main window scopes; every other route needs the main window scope. A forget, and a person delete, erase the person\'s vectors from the stored Diarization lines first (decision 58).'
+        summary 'People, speakers, assign, mark unknown, merge'
       }
       reminders = module 'Reminder routes' {
         technology 'axum, utoipa'
