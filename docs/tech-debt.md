@@ -119,7 +119,7 @@ are not published.
 | Window merge | Meet caption-refusal check (`Failed` for Meet); it reads the raw call log | A Meet call with refused captions falls back only through the empty, too-few or sparse checks | Phase 3 windows handoff |
 | Window merge | LLM coherence check, language-check clips and the forced flag | Garbled Latin-script captions with normal word density stay | Phase 3 windows handoff; owner cut |
 | Window merge | Speaker turns for remote speech (`TimedWord` needs a speaker number) | Two remote speakers with no pause between them share one line and one name | Phase 3 windows handoff |
-| Window merge | Tests F16 lists: `decide`, speaker naming, echo drop; clippy pass (`indexing_slicing` in lifted code, casts) | No tests; clippy not run | Phase 3 windows handoff |
+| Window merge | Tests F16 lists: `decide`, speaker naming, echo drop | No tests | Phase 3 windows handoff |
 | Deepgram proxy | Name a secret slot for Deepgram | The route reads `transcription_api_key` | Phase 3 windows handoff |
 | Deepgram proxy | Add a rate limit and a per-device byte budget | Any device token can spend the key without limit | Phase 3 windows handoff |
 | Deepgram proxy | Register log fields (bytes, status, duration) | The route logs nothing | Phase 3 windows handoff |
@@ -253,7 +253,7 @@ are not published.
 | media-archive | Drop the Drive file id from the `Trashed` display text | The id shows in error text and has no registry field | Review archive A22 |
 | media-archive | Name the Drive folder by call key | Two local call folders with the same name share one Drive folder | Review archive A25 |
 | media-archive | Restore on a volume with no hard links (exFAT) | `hard_link` fails and the restore stops | Phase 4 drive handoff |
-| media-archive | Lints and tests with a fake Drive; FLAC step, hourly sweep and CLI commands of mc F24 | None exist | Phase 4 archive handoff |
+| media-archive | Tests with a fake Drive; FLAC step, hourly sweep and CLI commands of mc F24 | None exist | Phase 4 archive handoff |
 | Media | Apply a media line whose first arrival gave `NoCall`, `NoRecord` or `Refused`; add a command that rebuilds `call_media` from observations | The observation is stored and a resend is `Unchanged`, so the record is never made; no rebuild exists | Phase 4 media handoff; review media-library-video A5 |
 | Media | Add restore intake (a `MediaRestored` line) | `Restored` has no line and no intake; a restored call stays `Purged` on the server | Phase 4 media handoff |
 | Media | Verify Drive again on the desktop before a delete (`verify_call(receipt, drive)`) | The purge trusts the server's `Archived` plus local checksums | Phase 4 media handoff |
