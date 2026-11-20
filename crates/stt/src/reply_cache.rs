@@ -2,6 +2,7 @@
 //! sent. A rerun with the same options over the same samples reads the saved reply and sends no
 //! request.
 
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -56,7 +57,8 @@ pub struct ReplyCache {
 }
 
 /// Why a saved reply could not be read or a reply could not be saved. Holds the path, never
-/// the reply.
+/// the reply; the path holds the home folder, so a caller logs the variant, not the text. Kept
+/// apart from `SttError`: a cache failure is local disk trouble, never a provider reply.
 #[derive(Debug, thiserror::Error)]
 pub enum ReplyCacheError {
     #[error("could not read {path}: {source}")]
@@ -102,12 +104,12 @@ impl ReplyCache {
     /// for a request the cache may hold.
     pub fn saved(&self, key: &ReplyCacheKey) -> Result<Option<serde_json::Value>, ReplyCacheError> {
         let path = self.path_of(key);
-        let text = match std::fs::read_to_string(&path) {
-            Ok(text) => text,
+        let bytes = match std::fs::read(&path) {
+            Ok(bytes) => bytes,
             Err(source) if source.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(source) => return Err(ReplyCacheError::ReadFile { path, source }),
         };
-        let Ok(saved) = serde_json::from_str::<SavedReply>(&text) else {
+        let Ok(saved) = serde_json::from_slice::<SavedReply>(&bytes) else {
             return Ok(None);
         };
         Ok(
@@ -116,7 +118,8 @@ impl ReplyCache {
         )
     }
 
-    /// Saves `reply` under `key`. The file appears whole or not at all.
+    /// Saves `reply` under `key`. The file appears whole or not at all: each save writes and
+    /// syncs its own temporary file, then renames it over the key's file.
     ///
     /// # Errors
     ///
@@ -131,12 +134,19 @@ impl ReplyCache {
             samples_sha256: key.samples_sha256.clone(),
             reply: reply.clone(),
         };
-        let text = serde_json::to_string(&saved).map_err(ReplyCacheError::Encode)?;
+        let text = serde_json::to_vec(&saved).map_err(ReplyCacheError::Encode)?;
         std::fs::create_dir_all(&self.folder).map_err(write_error(&self.folder))?;
         let path = self.path_of(key);
-        let partial_path = path.with_extension("json.partial");
-        std::fs::write(&partial_path, text).map_err(write_error(&partial_path))?;
-        std::fs::rename(&partial_path, &path).map_err(write_error(&path))
+        let mut partial =
+            tempfile::NamedTempFile::new_in(&self.folder).map_err(write_error(&self.folder))?;
+        partial
+            .write_all(&text)
+            .and_then(|()| partial.as_file().sync_all())
+            .map_err(write_error(partial.path()))?;
+        partial
+            .persist(&path)
+            .map(drop)
+            .map_err(|error| write_error(&path)(error.error))
     }
 
     fn path_of(&self, key: &ReplyCacheKey) -> PathBuf {
