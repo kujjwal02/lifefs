@@ -25,6 +25,11 @@ const COMMANDS: &[&str] = &[
     "outbox_status",
     "requeue_rejected_uploads",
     "refresh_source_switches",
+    "set_source_switch",
+    "permission_rows",
+    "request_permission",
+    "speech_model",
+    "install_speech_model",
 ];
 
 fn main() {
