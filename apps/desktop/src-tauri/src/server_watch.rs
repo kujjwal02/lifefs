@@ -1,6 +1,7 @@
 //! Polls the server for what the menu bar shows: a notification when a note is written or its
-//! summary fails, and the menu's call status, recent notes, sources and pause item. It keeps only
-//! which notes it has announced; the server holds the rest.
+//! summary fails, and the menu's recent notes, sources and pause item. The call status row comes
+//! from `live_calls`, which owns that read. This loop keeps only which notes it has announced;
+//! the server holds the rest.
 
 use std::collections::BTreeSet;
 use std::time::Duration;
@@ -9,14 +10,12 @@ use lifefs_permissions::Permission;
 use tauri::{AppHandle, Manager as _};
 
 use crate::DesktopState;
-use crate::call_stop::StopTarget;
 use crate::job_watch::{self, JobWatch};
 use crate::main_view_ids::MeetingId;
 use crate::notifications::{self, NoteAlert};
 use crate::permission_rows;
 use crate::server::{NoteProgress, RecentNote, ServerClient, ServerError};
-use crate::server_replies::{CallStatus, CallView};
-use crate::tray::model::{CallNow, CallPhase, Feed, LiveCallRow, NoteRow, ReadFailure};
+use crate::tray::model::{Feed, NoteRow, ReadFailure};
 use crate::tray::{self, Rebuild};
 
 const POLL_INTERVAL: Duration = Duration::from_secs(10);
@@ -125,7 +124,9 @@ async fn show_screen_recording(app: &AppHandle) {
 }
 
 /// Reads the server and the outbox once and redraws the menu, after a menu action changed them.
+/// The live calls are read again too, so a stopped call leaves the menu and the capture at once.
 pub async fn refresh(app: &AppHandle) {
+    crate::live_calls::read_now(app).await;
     let server = app.state::<DesktopState>().server();
     let notes = server.recent_notes(RECENT_NOTE_COUNT).await;
     refresh_menu(app, &server, notes).await;
@@ -185,9 +186,6 @@ async fn refresh_menu(
     server: &ServerClient,
     notes: Result<Vec<RecentNote>, ServerError>,
 ) {
-    let call = feed(server.live_calls().await, |calls| {
-        CallNow::of(calls.into_iter().filter_map(live_call_row).collect())
-    });
     let sources = feed(server.sources_health().await, |listed| {
         listed
             .into_iter()
@@ -201,7 +199,6 @@ async fn refresh_menu(
         .await
         .map_or(Feed::Failed(ReadFailure::OutboxUnreadable), Feed::Read);
     tray::update(app, Rebuild::WhenChanged, |state| {
-        state.show_calls(call);
         state.sources = sources;
         state.notes = notes;
         state.uploads = uploads;
@@ -213,41 +210,20 @@ async fn refresh_menu(
 fn feed<T, R>(read: Result<T, ServerError>, row: impl FnOnce(T) -> R) -> Feed<R> {
     match read {
         Ok(reply) => Feed::Read(row(reply)),
-        Err(error) => Feed::Failed(match error {
-            ServerError::Transport(_) => ReadFailure::ServerUnreachable,
-            ServerError::Status(_) => ReadFailure::ServerFailed,
-            ServerError::Reply(_) => ReadFailure::ServerReplyUnknown,
-            ServerError::NoToken => ReadFailure::NoToken,
-            ServerError::TokenFileExposed => ReadFailure::TokenFileExposed,
-            ServerError::Refused(_) => ReadFailure::TokenRefused,
-        }),
+        Err(error) => Feed::Failed(read_failure(&error)),
     }
 }
 
-/// `None` for an ended call: the live list holds none, so one there is a server fault.
-fn live_call_row(call: CallView) -> Option<LiveCallRow> {
-    let phase = match call.status {
-        CallStatus::Detected { .. } => CallPhase::Detected,
-        CallStatus::Recording { .. } => CallPhase::Recording,
-        CallStatus::Paused { .. } => CallPhase::Paused,
-        CallStatus::Ended { .. } => {
-            crate::log::warn(
-                "tray.live_call_ended",
-                "the server listed an ended call among the live calls",
-            );
-            return None;
-        }
-    };
-    Some(LiveCallRow {
-        phase,
-        title: call.title,
-        started_at: call.started_at,
-        stop: StopTarget {
-            call_id: call.id,
-            source: call.source,
-            session_ids: call.session_ids,
-        },
-    })
+/// Why a server read failed, as the menu says it.
+pub(crate) const fn read_failure(error: &ServerError) -> ReadFailure {
+    match error {
+        ServerError::Transport(_) => ReadFailure::ServerUnreachable,
+        ServerError::Status(_) => ReadFailure::ServerFailed,
+        ServerError::Reply(_) => ReadFailure::ServerReplyUnknown,
+        ServerError::NoToken => ReadFailure::NoToken,
+        ServerError::TokenFileExposed => ReadFailure::TokenFileExposed,
+        ServerError::Refused(_) => ReadFailure::TokenRefused,
+    }
 }
 
 /// A note's menu row. The meeting id is checked here, once, so the row opens a valid view.

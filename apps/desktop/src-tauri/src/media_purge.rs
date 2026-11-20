@@ -343,21 +343,28 @@ async fn check_once(
 }
 
 /// Checks the server's purge list after start and then every six hours, for as long as the app
-/// runs. `server` gives the current client, so a reconnect is followed, and `retention` the
-/// current `media_retention_days`, so a changed setting counts at the next check. `queue_file`
-/// is the desktop job queue.
+/// runs, and at once on each `retry` (Settings' Retry). `server` gives the current client, so a
+/// reconnect is followed, and `retention` the current `media_retention_days`, so a changed
+/// setting counts at the next check. `queue_file` is the desktop job queue.
 pub async fn run(
     calls_dir: PathBuf,
     queue_file: PathBuf,
     outbox: Arc<Outbox>,
     server: impl Fn() -> ServerClient + Send + 'static,
     retention: impl Fn() -> MediaRetention + Send + 'static,
+    retry: Arc<tokio::sync::Notify>,
 ) {
-    tokio::time::sleep(FIRST_CHECK_DELAY).await;
+    tokio::select! {
+        () = tokio::time::sleep(FIRST_CHECK_DELAY) => {}
+        () = retry.notified() => {}
+    }
     let mut tick = tokio::time::interval(PURGE_CHECK_INTERVAL);
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
-        tick.tick().await;
+        tokio::select! {
+            _ = tick.tick() => {}
+            () = retry.notified() => {}
+        }
         check_once(&calls_dir, &queue_file, &outbox, &server(), retention()).await;
     }
 }

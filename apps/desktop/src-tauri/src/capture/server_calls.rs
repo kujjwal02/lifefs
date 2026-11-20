@@ -1,55 +1,57 @@
-//! Reads the server's live calls for the Meet sessions it still holds. The menu reads the same
-//! route on its own loop in `server_watch`. This loop is apart so that capture does not wait on
-//! the menu's other reads, which run in sequence in that loop.
+//! Follows the server's live calls for the Meet sessions it still holds. The read itself is
+//! `live_calls`, which the menu follows too; this side only takes each new read to the driver.
 
 use std::collections::BTreeSet;
 use std::ops::ControlFlow;
 use std::sync::{Arc, PoisonError};
-use std::time::Duration;
 
 use jiff::Timestamp;
 use lifefs_core::SourceKind;
 use tauri::{AppHandle, Manager as _};
 
 use super::{CaptureDriver, Driven};
-use crate::DesktopState;
+use crate::live_calls::{LiveCalls, LiveCallsRead};
 
-/// A server end reaches the capture this long after it, at most.
-const READ_EVERY: Duration = Duration::from_secs(10);
-
-/// Reads until the app quits. A failed read changes nothing: the tab's lines still end a call.
+/// Takes each read until the app quits. A failed read changes nothing: the tab's lines still end
+/// a call.
 pub(super) async fn follow_server_calls(app: AppHandle, driver: Arc<CaptureDriver>) {
-    loop {
-        let read_at = Timestamp::now();
-        let server = app.state::<DesktopState>().server();
-        match server.live_calls().await {
-            Ok(calls) => {
-                let listed: BTreeSet<String> = calls
-                    .into_iter()
-                    .filter(|call| call.source == SourceKind::Meet)
-                    .flat_map(|call| call.session_ids)
-                    .collect();
-                // The reconcile holds the driver's lock while the supervisor stops a helper,
-                // which can take seconds, so the wait runs off the async workers.
-                let driver = Arc::clone(&driver);
-                let flow = tauri::async_runtime::spawn_blocking(move || {
-                    driver.take_server_read(&listed, read_at)
-                })
-                .await;
-                match flow {
-                    Ok(ControlFlow::Continue(())) => {}
-                    Ok(ControlFlow::Break(())) => return,
-                    Err(_) => crate::log::error(
-                        "capture.server_read_panicked",
-                        "taking the server's live calls panicked",
-                    ),
-                }
-            }
-            Err(error) => {
+    let mut reads = app.state::<LiveCalls>().subscribe();
+    while reads.changed().await.is_ok() {
+        let read = Arc::clone(&reads.borrow_and_update());
+        let (read_at, listed) = match &*read {
+            LiveCallsRead::NotRead => continue,
+            LiveCallsRead::Read {
+                calls: Err(error), ..
+            } => {
                 crate::log::debug(error.kind(), "the live calls did not load for capture");
+                continue;
             }
+            LiveCallsRead::Read {
+                at,
+                calls: Ok(calls),
+            } => {
+                let listed: BTreeSet<String> = calls
+                    .iter()
+                    .filter(|call| call.source == SourceKind::Meet)
+                    .flat_map(|call| call.session_ids.iter().cloned())
+                    .collect();
+                (*at, listed)
+            }
+        };
+        // The reconcile holds the driver's lock while the supervisor stops a helper, which can
+        // take seconds, so the wait runs off the async workers.
+        let driver = Arc::clone(&driver);
+        let flow =
+            tauri::async_runtime::spawn_blocking(move || driver.take_server_read(&listed, read_at))
+                .await;
+        match flow {
+            Ok(ControlFlow::Continue(())) => {}
+            Ok(ControlFlow::Break(())) => return,
+            Err(_) => crate::log::error(
+                "capture.server_read_panicked",
+                "taking the server's live calls panicked",
+            ),
         }
-        tokio::time::sleep(READ_EVERY).await;
     }
 }
 
