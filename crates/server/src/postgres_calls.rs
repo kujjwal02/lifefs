@@ -65,6 +65,7 @@ impl CallStore for PostgresStore {
             && let Err(error) = lifefs_speakers::intake::catch_up_call(self.0.pool(), call).await
         {
             tracing::warn!(
+                call.id = %call,
                 error.kind = error.code(),
                 "speakers of a call that opened after its diarization not written"
             );
