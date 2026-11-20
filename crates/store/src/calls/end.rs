@@ -69,8 +69,8 @@ async fn upsert_meeting(
 }
 
 /// Names a call that has no title, and its meeting when that has none, from an old build's
-/// `titled` line. A call or meeting with a title keeps it, and a hidden call, or the call of a
-/// deleted meeting, stays untitled: the purge blanked its title on purpose.
+/// `titled` line. A call or meeting with a title keeps it, and the call of a deleted meeting stays
+/// untitled: the purge blanked its title on purpose.
 pub(super) async fn title_untitled(
     connection: &mut PgConnection,
     call: CallId,
@@ -79,7 +79,6 @@ pub(super) async fn title_untitled(
     sqlx::query!(
         "UPDATE calls SET title = $2
          WHERE id = $1 AND title IS NULL
-           AND NOT EXISTS (SELECT 1 FROM hidden_calls WHERE call_id = $1)
            AND NOT EXISTS (
              SELECT 1 FROM meetings m JOIN meeting_deletions d ON d.meeting_id = m.id
              WHERE m.source_id = calls.source_kind AND m.stream_key = calls.id::text)",

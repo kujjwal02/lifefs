@@ -60,13 +60,13 @@ pub(crate) async fn cover_moved_call_audio(
     connection: &mut PgConnection,
     call: CallId,
 ) -> Result<()> {
-    let meeting: Option<Uuid> = sqlx::query_scalar(
+    let meeting = sqlx::query_scalar!(
         "SELECT d.meeting_id FROM meeting_deletions d
          JOIN meetings m ON m.id = d.meeting_id
          JOIN calls c ON c.source_kind = m.source_id AND c.id::text = m.stream_key
          WHERE c.id = $1",
+        call.as_uuid(),
     )
-    .bind(call.as_uuid())
     .fetch_optional(&mut *connection)
     .await?;
     match meeting {

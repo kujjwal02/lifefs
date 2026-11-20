@@ -138,10 +138,12 @@ async fn settle_moves(
     }
     let mut rerun = TranscriptRerun::NotDue;
     for call in moved.into_iter().filter(|call| Some(*call) != own_job) {
-        if has_transcribe_due(connection, call).await? {
-            continue;
-        }
-        rerun = rerun.max(rerun_transcript_in(connection, call).await?);
+        let call_rerun = if has_transcribe_due(connection, call).await? {
+            TranscriptRerun::Queued
+        } else {
+            rerun_transcript_in(connection, call).await?
+        };
+        rerun = rerun.max(call_rerun);
     }
     Ok(rerun)
 }
@@ -149,19 +151,24 @@ async fn settle_moves(
 /// Whether the latest revision of the call's meeting has a transcribe job that has not run yet.
 /// That job reads the lines where they are when it runs, so a move needs no new revision: an
 /// end that queued the first job and then settled its time in the same write stays one revision.
+///
+/// The job row stays locked to the end of the move's transaction. A lease in flight makes this
+/// read wait and then see the job leased, so the move queues a new revision. A lease that comes
+/// later skips the locked row until the move commits, and then reads the moved lines.
 async fn has_transcribe_due(connection: &mut PgConnection, call: CallId) -> Result<bool> {
     let due_states = [JobState::Queued.as_str(), JobState::WaitingRetry.as_str()];
-    Ok(sqlx::query_scalar(
-        "SELECT EXISTS (
-           SELECT 1 FROM calls c
-           JOIN meetings m ON m.source_id = c.source_kind AND m.stream_key = c.id::text
-           JOIN jobs j ON j.meeting_id = m.id AND j.kind = $2
-            AND j.input_revision = m.input_revision AND j.state = ANY($3)
-           WHERE c.id = $1)",
+    let due_jobs = sqlx::query_scalar!(
+        "SELECT j.id FROM calls c
+         JOIN meetings m ON m.source_id = c.source_kind AND m.stream_key = c.id::text
+         JOIN jobs j ON j.meeting_id = m.id AND j.kind = $2
+          AND j.input_revision = m.input_revision AND j.state = ANY($3)
+         WHERE c.id = $1
+         FOR UPDATE OF j",
+        call.as_uuid(),
+        JobKind::Transcribe.as_str(),
+        &due_states[..] as &[&str],
     )
-    .bind(call.as_uuid())
-    .bind(JobKind::Transcribe.as_str())
-    .bind(&due_states[..])
-    .fetch_one(&mut *connection)
-    .await?)
+    .fetch_all(&mut *connection)
+    .await?;
+    Ok(!due_jobs.is_empty())
 }

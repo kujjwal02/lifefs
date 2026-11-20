@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT d.meeting_id FROM meeting_deletions d\n         JOIN meetings m ON m.id = d.meeting_id\n         JOIN calls c ON c.source_kind = m.source_id AND c.id::text = m.stream_key\n         WHERE c.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "meeting_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "meeting_deletions",
+            "name": "meeting_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "f6a7b5a6f687bf06ff896d60f8787d8460d5292e746a25af9dfaa7e92a5dff75"
+}
