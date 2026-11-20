@@ -1,13 +1,13 @@
 // The meeting list: rows grouped by IST day, each with its menu, read a page at a time.
-import { AsyncView, Button, IconButton, Menu } from "@lifefs/ui";
+import { AsyncView, Button, IconButton, Menu, RowList } from "@lifefs/ui";
 import { IconDots, IconTrash } from "@tabler/icons-react";
-import { useClockMs } from "../../clock";
+import { useIstDayClockMs } from "../../clock";
 import { useMeetings } from "../client/queries";
 import type { MeetingSummary } from "../client/schema";
 import { meetingView, useNavigation } from "../view";
-import { DAY_LABEL_TICK_MS, istDayLabel, meetingsByDay } from "./ist-day";
+import { istDayLabel, meetingsByDay } from "./ist-day";
 import { meetingListState } from "./meeting-list-state";
-import { MeetingList, MeetingRow } from "./meeting-row";
+import { MeetingRow } from "./meeting-row";
 
 function RowMenu({ onDelete }: { readonly onDelete: () => void }) {
   return (
@@ -35,7 +35,7 @@ function MeetingDays({
   readonly onOpen: (meetingId: string) => void;
   readonly onDelete: (meeting: MeetingSummary) => void;
 }) {
-  const nowMs = useClockMs(DAY_LABEL_TICK_MS);
+  const nowMs = useIstDayClockMs();
   return (
     <div className="flex flex-col gap-5">
       {meetingsByDay(meetings).map((day) => {
@@ -45,7 +45,7 @@ function MeetingDays({
         return (
           <section key={day.dayKey} className="flex flex-col gap-2">
             <h2 className="text-caption font-medium text-muted">{dayLabel}</h2>
-            <MeetingList label={`Meetings, ${dayLabel}`}>
+            <RowList label={`Meetings, ${dayLabel}`}>
               {day.meetings.map((meeting) => (
                 <MeetingRow
                   key={meeting.id}
@@ -60,7 +60,7 @@ function MeetingDays({
                   }
                 />
               ))}
-            </MeetingList>
+            </RowList>
           </section>
         );
       })}

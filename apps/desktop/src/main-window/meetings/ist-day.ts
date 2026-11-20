@@ -4,9 +4,6 @@ import type { MeetingSummary } from "../client/schema";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** Day labels change at IST midnight; a one minute clock tick moves them at most a minute late. */
-export const DAY_LABEL_TICK_MS = 60_000;
-
 // en-CA prints year-month-day, so the key sorts and compares as text.
 const dayKeyFormat = new Intl.DateTimeFormat("en-CA", {
   timeZone: "Asia/Kolkata",
@@ -47,7 +44,7 @@ export function istTimeRange(meeting: MeetingSummary): string {
   return `${start} to ${istHourMinute(meeting.ended_at)} IST`;
 }
 
-export interface MeetingDay {
+interface MeetingDay {
   readonly dayKey: string;
   readonly meetings: readonly MeetingSummary[];
 }

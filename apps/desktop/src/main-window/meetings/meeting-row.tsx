@@ -3,11 +3,12 @@ import type { ReactNode } from "react";
 import { istHourMinute } from "../../format";
 import type { MediaState, MeetingSummary } from "../client/schema";
 import { istTimeRange } from "./ist-day";
+import { meetingTitle } from "./meeting-title";
 
 const SHOWN_ATTENDEE_COUNT = 3;
 
 /** What the recording of a meeting is, in one word. A meeting with no recording shows nothing. */
-export function MediaBadge({ media }: { readonly media: MediaState }): ReactNode {
+function MediaBadge({ media }: { readonly media: MediaState }): ReactNode {
   switch (media) {
     case "none":
       return null;
@@ -60,9 +61,7 @@ export function MeetingRow({
           {istHourMinute(meeting.started_at)}
         </span>
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="truncate text-body font-medium text-ink">
-            {meeting.title === "" ? "Untitled meeting" : meeting.title}
-          </span>
+          <span className="truncate text-body font-medium text-ink">{meetingTitle(meeting)}</span>
           <span className="truncate text-caption text-muted">
             {istTimeRange(meeting)}
             {attendees === null ? null : ` · ${attendees}`}
@@ -72,23 +71,5 @@ export function MeetingRow({
       </button>
       {trailing}
     </li>
-  );
-}
-
-/** A bordered group of meeting rows with hairlines between them. */
-export function MeetingList({
-  label,
-  children,
-}: {
-  readonly label: string;
-  readonly children: ReactNode;
-}) {
-  return (
-    <ul
-      aria-label={label}
-      className="flex flex-col divide-y divide-line overflow-hidden rounded-md border border-line bg-surface"
-    >
-      {children}
-    </ul>
   );
 }
