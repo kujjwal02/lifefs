@@ -24,6 +24,7 @@ members that use it. `just check-arch` writes this page from `cargo metadata` an
 | `fs2` | 0.4.3 | MIT/Apache-2.0 | `lifefs-stt-local` |
 | `futures` | 0.3.34 | MIT OR Apache-2.0 | `lifefs-agents`, `lifefs-server`, `lifefs-stt-local` |
 | `getrandom` | 0.3.4 | MIT OR Apache-2.0 | `lifefs-desktop`, `lifefs-store` |
+| `governor` | 0.10.4 | MIT | `lifefs-server` |
 | `hkdf` | 0.13.0 | MIT OR Apache-2.0 | `lifefs-settings` |
 | `hmac` | 0.13.0 | MIT OR Apache-2.0 | `lifefs-huddle-captions`, `lifefs-settings` |
 | `hound` | 3.5.1 | Apache-2.0 | `lifefs-capture-helper`, `lifefs-diarize`, `lifefs-stt` |
