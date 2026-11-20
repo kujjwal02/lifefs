@@ -43,6 +43,7 @@ mod erase;
 mod folder_match;
 mod plan;
 mod report;
+pub mod restore;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

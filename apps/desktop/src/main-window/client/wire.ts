@@ -162,6 +162,7 @@ export function callMediaOf(view: Schemas["CallMediaView"]): CallMedia {
     state: shownState(view.state),
     local_files: localFilesOf(view),
     manifest: parsed.data,
+    media_at: view.media_at,
   };
 }
 

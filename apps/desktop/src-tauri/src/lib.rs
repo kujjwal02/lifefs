@@ -114,6 +114,7 @@ fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             call_jobs::list_call_jobs,
             call_jobs::requeue_call_job,
             purge_retry::retry_media_purge,
+            media_purge::restore::restore_call_media,
             call_route::call_language_route,
             webview_failures::report_webview_failure,
             windows::main_draft::set_main_window_draft,

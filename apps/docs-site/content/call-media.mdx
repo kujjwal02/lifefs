@@ -180,7 +180,9 @@ SHA-256, and links it into place. It checks each folder of the path before it cr
 never creates or writes through a symlinked folder. It removes only its own staged file. It syncs
 the folder after each file. On a volume with no hard links it renames the file after a check that
 the target is absent. A local file with the right content stays. A local file with other
-content stops the restore.
+content stops the restore. The meeting page's Restore from Drive runs it through the desktop's
+`restore_call_media` (decision 95), then sends `media_restored`; the retention then counts from the
+later of the capture end and the restore.
 
 `erase_call_media` erases one call's media for a deleted meeting (decision 65); the desktop calls
 it for the erase list (see Erase). It takes the
@@ -309,7 +311,6 @@ The erase runs before the purge of the same pass.
 
 - Only the CLI signs in for Drive: `lifefs sources sign-in google-drive --secrets-key <file>` asks
   for `drive.file` only, stores the Drive grant and sets `drive.account`. No screen does it yet.
-- No step calls `restore_call` yet, so no `media_restored` line is sent.
 - An erase order whose record has no call folder name is skipped and logged on every pass; the
   meeting purge then waits for it. An erase also waits while the archive is off or Drive needs
   consent. Neither wait shows in the app yet.

@@ -63,4 +63,19 @@ impl PurgeRecord {
         });
         written.map_err(ArchiveError::local_file(&path))
     }
+
+    /// Removes the purge record from `folder` after a restore put its media back, so the next
+    /// purge writes its own time. A folder with no record is no error.
+    ///
+    /// # Errors
+    /// [`ArchiveError::LocalFile`] when the file cannot be removed.
+    pub fn remove(folder: &Path) -> Result<(), ArchiveError> {
+        let path = folder.join(PURGE_RECORD_FILE_NAME);
+        match std::fs::remove_file(&path) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                Err(ArchiveError::local_file(&path)(error))
+            }
+            Ok(()) | Err(_) => Ok(()),
+        }
+    }
 }

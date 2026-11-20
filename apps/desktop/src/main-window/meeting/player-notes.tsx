@@ -1,10 +1,12 @@
 // The lines under a playing file: which stem plays, and whether its files leave this Mac.
-import { Button } from "@lifefs/ui";
+import { Button, Notice } from "@lifefs/ui";
+import { useMutation } from "@tanstack/react-query";
 import { isTauri } from "@tauri-apps/api/core";
 import { commands as appCommands } from "../../gen/bindings";
 import { keptReasonText } from "../../media-kept";
+import { failureMessage } from "../../server/api";
 import { type PlayedClock, sideWords } from "./played-file";
-import type { PlayableLocalFiles } from "./player-media";
+import type { PlayableLocalFiles, RestoreTarget } from "./player-media";
 
 /** Says which stem plays and offers the whole call, whose clock the transcript follows. */
 export function StemNote({
@@ -64,5 +66,69 @@ export function RemovalNote({ localFiles }: { readonly localFiles: PlayableLocal
           ) : null}
         </div>
       );
+  }
+}
+
+/**
+ * Says the purge took the files off this Mac and offers them back from Drive. A long video takes
+ * a while to download, so the line under the notice says what runs. When the files are back the
+ * player reads the record again and shows them, and this notice and its button go: focus moves
+ * to the player, which stays.
+ */
+export function RestoreNotice({
+  reason,
+  target,
+  focusPlayer,
+}: {
+  readonly reason: string;
+  readonly target: RestoreTarget;
+  readonly focusPlayer: () => void;
+}) {
+  const restore = useMutation({
+    mutationFn: () => appCommands.restoreCallMedia(target.callFolder, target.mediaAt),
+    onSuccess: () => {
+      focusPlayer();
+      target.onRestored();
+    },
+  });
+  return (
+    <div className="flex flex-col gap-1.5">
+      <Notice
+        action={
+          <Button
+            size="sm"
+            variant="tinted"
+            isPending={restore.isPending}
+            onClick={() => {
+              restore.mutate();
+            }}
+          >
+            {restore.isError ? "Try again" : "Restore from Drive"}
+          </Button>
+        }
+      >
+        {reason}
+      </Notice>
+      <p role="status" className="text-caption text-muted">
+        {restoreProgress(restore.status)}
+      </p>
+      {restore.isError ? (
+        <p role="alert" className="text-caption text-danger">
+          The restore stopped. {failureMessage(restore.error)}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+function restoreProgress(status: "idle" | "pending" | "success" | "error"): string {
+  switch (status) {
+    case "idle":
+    case "error":
+      return "";
+    case "pending":
+      return "Downloading the recording from Google Drive. A long call can take a few minutes.";
+    case "success":
+      return "The recording is back on this Mac. Loading it.";
   }
 }

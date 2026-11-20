@@ -151,6 +151,7 @@ export function mockCallMedia(state: CallMedia["state"]): CallMedia {
   return {
     state,
     local_files: mockLocalFiles(state),
+    media_at: minutesAgo(2 * DAY_MINUTES),
     manifest: {
       files: [
         { role: "call_video", relative_path: "call.mp4" },

@@ -549,6 +549,12 @@
           "markdownDescription": "Enables the requeue_call_job command without any pre-configured scope."
         },
         {
+          "description": "Enables the restore_call_media command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-restore-call-media",
+          "markdownDescription": "Enables the restore_call_media command without any pre-configured scope."
+        },
+        {
           "description": "Enables the retry_media_purge command without any pre-configured scope.",
           "type": "string",
           "const": "allow-retry-media-purge",
@@ -691,6 +697,12 @@
           "type": "string",
           "const": "deny-requeue-call-job",
           "markdownDescription": "Denies the requeue_call_job command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the restore_call_media command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-restore-call-media",
+          "markdownDescription": "Denies the restore_call_media command without any pre-configured scope."
         },
         {
           "description": "Denies the retry_media_purge command without any pre-configured scope.",
