@@ -6,25 +6,25 @@
 //! Token bytes in the environment or on argv are refused: an MCP client config would store them
 //! as plain text and every child process would inherit them.
 
-use std::io::Write as _;
-use std::path::PathBuf;
+use std::fs::File;
+use std::io::{Read as _, Write as _};
 use std::process::ExitCode;
+use std::time::Duration;
 
 use anyhow::Context as _;
 use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, HeaderValue};
 use serde_json::{Value, json};
+use tokio::io::{AsyncBufReadExt as _, BufReader};
 use url::Url;
 
+use crate::config::{SERVER_URL_VARIABLE, TOKEN_FILE_VARIABLE};
 use crate::registry::{Context, RunCommand};
 
-/// The server's default `listen_addr`.
-const DEFAULT_SERVER_URL: &str = "http://127.0.0.1:7420";
-const SERVER_URL_VARIABLE: &str = "LIFEFS_SERVER_URL";
-const TOKEN_FILE_VARIABLE: &str = "LIFEFS_TOKEN_FILE";
-/// Refused when set: it would hold token bytes.
-const TOKEN_BYTES_VARIABLE: &str = "LIFEFS_TOKEN";
 /// JSON-RPC's server-defined range: the relay could not get an answer from lifefs-server.
 const RELAY_FAILED: i32 = -32000;
+/// A tool call reads one page or changes one note; a stalled server must not hold the agent.
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(clap::Args)]
 pub(crate) struct Mcp {}
@@ -32,6 +32,7 @@ pub(crate) struct Mcp {}
 /// Why one line got no JSON-RPC answer from the server. No variant holds header text.
 enum RelayFailure {
     Unreachable,
+    TimedOut,
     Http {
         status: u16,
         message: Option<String>,
@@ -45,6 +46,10 @@ impl RelayFailure {
             Self::Unreachable => {
                 format!("lifefs-server cannot be reached. Check {SERVER_URL_VARIABLE}.")
             }
+            Self::TimedOut => format!(
+                "lifefs-server did not answer within {} s.",
+                REQUEST_TIMEOUT.as_secs()
+            ),
             Self::Http {
                 status,
                 message: Some(message),
@@ -59,25 +64,21 @@ impl RelayFailure {
 }
 
 impl RunCommand for Mcp {
-    async fn run(self, _context: &Context) -> anyhow::Result<ExitCode> {
-        let endpoint = endpoint()?;
-        let authorization = authorization()?;
-        let client = reqwest::Client::new();
-        let mut line = String::new();
-        loop {
-            line.clear();
-            // A blocking read: the CLI runtime has one thread and this command does one thing.
-            let bytes_read = std::io::stdin()
-                .read_line(&mut line)
-                .context("could not read stdin")?;
-            if bytes_read == 0 {
-                return Ok(ExitCode::SUCCESS);
-            }
+    async fn run(self, context: &Context) -> anyhow::Result<ExitCode> {
+        let target = context.config.require_server()?;
+        let authorization = authorization(&target.token_file)?;
+        let client = reqwest::Client::builder()
+            .timeout(REQUEST_TIMEOUT)
+            .connect_timeout(CONNECT_TIMEOUT)
+            .build()
+            .context("could not build the HTTP client")?;
+        let mut lines = BufReader::new(tokio::io::stdin()).lines();
+        while let Some(line) = lines.next_line().await.context("could not read stdin")? {
             let request = line.trim();
             if request.is_empty() {
                 continue;
             }
-            let answer = match relay(&client, &endpoint, &authorization, request).await {
+            let answer = match relay(&client, &target.endpoint, &authorization, request).await {
                 Ok(answer) => answer,
                 Err(failure) => failure_line(request, &failure),
             };
@@ -85,41 +86,26 @@ impl RunCommand for Mcp {
                 write_line(&answer)?;
             }
         }
+        Ok(ExitCode::SUCCESS)
     }
 }
 
-fn endpoint() -> anyhow::Result<Url> {
-    let base =
-        std::env::var(SERVER_URL_VARIABLE).unwrap_or_else(|_unset| DEFAULT_SERVER_URL.to_owned());
-    let base = Url::parse(&base).with_context(|| format!("{SERVER_URL_VARIABLE} is not a URL"))?;
-    base.join("/mcp")
-        .with_context(|| format!("{SERVER_URL_VARIABLE} cannot hold the /mcp path"))
-}
-
-/// The `Authorization` header value, marked sensitive so no debug output prints it. The
-/// errors name the variable and never the token.
-fn authorization() -> anyhow::Result<HeaderValue> {
-    if std::env::var_os(TOKEN_BYTES_VARIABLE).is_some() {
-        anyhow::bail!(
-            "{TOKEN_BYTES_VARIABLE} is set; unset it and set {TOKEN_FILE_VARIABLE} to the path of a token file"
-        );
-    }
-    let token_path = std::env::var_os(TOKEN_FILE_VARIABLE).map(PathBuf::from).ok_or_else(|| {
-        anyhow::anyhow!(
-            "{TOKEN_FILE_VARIABLE} is not set; set it to the path of a file that holds a token from `lifefs tokens issue`"
-        )
-    })?;
-    let metadata = std::fs::metadata(&token_path).map_err(|_unreadable| {
-        anyhow::anyhow!("the file in {TOKEN_FILE_VARIABLE} cannot be read")
-    })?;
+/// The `Authorization` header value, marked sensitive so no debug output prints it. The file
+/// is opened once and checked on the open handle, so a file swapped in after the check is never
+/// read. The errors name the variable and never the token.
+fn authorization(token_path: &std::path::Path) -> anyhow::Result<HeaderValue> {
+    let unreadable = || anyhow::anyhow!("the file in {TOKEN_FILE_VARIABLE} cannot be read");
+    let mut file = File::open(token_path).map_err(|_unreadable| unreadable())?;
+    let metadata = file.metadata().map_err(|_unreadable| unreadable())?;
     if is_exposed(&metadata) {
         anyhow::bail!(
-            "the file in {TOKEN_FILE_VARIABLE} is open to group or others; run `chmod 600` on it"
+            "the file in {TOKEN_FILE_VARIABLE} is open to group or others, or another user owns it; \
+             run `chmod 600` on it as its owner"
         );
     }
-    let token = std::fs::read_to_string(&token_path).map_err(|_unreadable| {
-        anyhow::anyhow!("the file in {TOKEN_FILE_VARIABLE} cannot be read")
-    })?;
+    let mut token = String::new();
+    file.read_to_string(&mut token)
+        .map_err(|_unreadable| unreadable())?;
     let mut value =
         HeaderValue::from_str(&format!("Bearer {}", token.trim())).map_err(|_invalid| {
             anyhow::anyhow!("the file in {TOKEN_FILE_VARIABLE} holds a character a header cannot")
@@ -128,12 +114,12 @@ fn authorization() -> anyhow::Result<HeaderValue> {
     Ok(value)
 }
 
-/// Whether another local user can read the token file.
+/// Whether another local user can read or replace the token file, as ssh checks a private key.
 #[cfg(unix)]
 fn is_exposed(metadata: &std::fs::Metadata) -> bool {
     use std::os::unix::fs::MetadataExt as _;
     const GROUP_OR_OTHERS: u32 = 0o077;
-    metadata.mode() & GROUP_OR_OTHERS != 0
+    metadata.mode() & GROUP_OR_OTHERS != 0 || metadata.uid() != rustix::process::geteuid().as_raw()
 }
 
 #[cfg(not(unix))]
@@ -156,12 +142,12 @@ async fn relay(
         .body(request.to_owned())
         .send()
         .await
-        .map_err(|_transport| RelayFailure::Unreachable)?;
+        .map_err(|error| transport_failure(&error))?;
     let status = response.status();
     let body = response
         .bytes()
         .await
-        .map_err(|_transport| RelayFailure::Unreachable)?;
+        .map_err(|error| transport_failure(&error))?;
     if !status.is_success() {
         // The server's `ApiError` body: its message holds no secret.
         let message = serde_json::from_slice::<Value>(&body)
@@ -183,6 +169,14 @@ async fn relay(
     serde_json::from_slice::<Value>(&body)
         .map(Some)
         .map_err(|_not_json| RelayFailure::NotJson)
+}
+
+fn transport_failure(error: &reqwest::Error) -> RelayFailure {
+    if error.is_timeout() {
+        RelayFailure::TimedOut
+    } else {
+        RelayFailure::Unreachable
+    }
 }
 
 /// The JSON-RPC error for a request that has an `id`. A notification gets no line, since the
