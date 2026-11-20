@@ -119,21 +119,22 @@ newer than the last keep or delete report. A body that differs from the stored l
 id changes nothing.
 
 The server's replay job runs every hour. It applies the stored `media_finalize_failed`,
-`media_finalized`, `media_archived`, `media_restored` and `media_erased` lines that their record has not taken, such
-as a line that came before its call. It reads only those kinds, through a partial index. It leaves
-out an archive line with a bad Drive id, a restore no newer than the record's last report, and a
-restore of a record being erased. It skips a body that does not decode and logs its observation id.
-It applies a `media_erased` line last, after the lines that rebuilt its record; an erase report
-is final, so it can undo nothing. It never applies `media_purged` or `media_purge_kept`: a report
-that came before the mark must not report a delete the desktop has not done since. The desktop sends those lines
-again, and intake applies them. `lifefs media replay` runs the replay now and prints the counts.
+`media_finalized`, `media_archived`, `media_restored` and `media_erased` lines that their record has
+not taken, such as a line that came before its call. It reads only those kinds, through a partial
+index. It leaves out an archive line with a bad Drive id, a restore no newer than the record's last
+report, and a restore of a record being erased. It skips a body that does not decode and logs its
+observation id. It applies a `media_erased` line last, after the lines that rebuilt its record; an
+erase report is final, so it can undo nothing. It never applies `media_purged` or
+`media_purge_kept`: a report that came before the mark must not report a delete the desktop has not
+done since. The desktop sends those lines again, and intake applies them. `lifefs media replay` runs
+the replay now and prints the counts.
 
 The replay rebuilds a lost record up to `archived`, with its newest restore. The purge mark, a keep
 reason and an erase request live only in `call_media`, so a rebuilt record that was `purge_due`,
 `purge_kept` or `purged` comes back `archived`. A rebuilt record of a meeting whose content the
 purge erased moves to `erase_due` as its finalize line applies, then to `erased` by its stored
-`media_erased` line. While `media.purge_enabled` is on, the next purge-due poll marks it again and the
-desktop reports the delete again. `GET /calls/{call_id}/media` returns the record.
+`media_erased` line. While `media.purge_enabled` is on, the next purge-due poll marks it again and
+the desktop reports the delete again. `GET /calls/{call_id}/media` returns the record.
 
 ## Drive connection
 
