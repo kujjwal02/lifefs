@@ -210,11 +210,21 @@ fn settle_partial(
     let final_path = segment_dir.join(final_name);
     if is_listed && !final_path.exists() {
         std::fs::rename(&partial_path, &final_path).map_err(io_error(&final_path))?;
-        tracing::info!(file.path = %final_name, "video.partial_fragment_finished");
+        log_partial_finished(final_name);
         Ok(true)
     } else {
         std::fs::remove_file(&partial_path).map_err(io_error(&partial_path))?;
-        tracing::info!(file.path = %partial_name, "video.partial_fragment_dropped");
+        log_partial_dropped(partial_name);
         Ok(false)
     }
+}
+
+// The log calls live apart because each `tracing` macro counts toward `settle_partial`'s
+// complexity limit.
+fn log_partial_finished(final_name: &str) {
+    tracing::info!(file.path = %final_name, "video.partial_fragment_finished");
+}
+
+fn log_partial_dropped(partial_name: &str) {
+    tracing::info!(file.path = %partial_name, "video.partial_fragment_dropped");
 }
