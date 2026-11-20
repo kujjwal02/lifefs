@@ -2765,7 +2765,7 @@
             }
           },
           "409": {
-            "description": "The revision moved, or old_text does not occur exactly once",
+            "description": "The revision moved, old_text does not occur exactly once, or the edit would change a section marker",
             "content": {
               "application/json": {
                 "schema": {
@@ -6467,6 +6467,12 @@
           "new_text": {
             "type": "string"
           },
+          "occurrence_count": {
+            "type": ["integer", "null"],
+            "format": "int32",
+            "description": "How often `old_text` occurs in the new note. Set only for `old_text_repeated`.",
+            "minimum": 0
+          },
           "old_text": {
             "type": "string"
           },
@@ -6487,7 +6493,7 @@
       "StaleReasonView": {
         "type": "string",
         "description": "Why a stored correction did not apply to the newest render.",
-        "enum": ["old_text_missing", "old_text_repeated"]
+        "enum": ["old_text_missing", "old_text_repeated", "breaks_note_shape"]
       },
       "TitleSourceView": {
         "type": "string",

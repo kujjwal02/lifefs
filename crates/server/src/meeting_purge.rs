@@ -7,11 +7,11 @@
 
 use std::path::{Component, Path, PathBuf};
 
-use jiff::{SignedDuration, Timestamp};
+use jiff::SignedDuration;
 use lifefs_core::{CallId, MeetingId};
-use lifefs_projector::erase_file;
+use lifefs_projector::{OwnedFileErasure, erase_file, erase_owned_file};
 use lifefs_settings::{Settings, SettingsService};
-use lifefs_store::{DueMeetingPurge, MediaGone, MeetingPurgeStep, Store};
+use lifefs_store::{DueMeetingPurge, ImportedNote, MediaGone, MeetingPurgeStep, StepWait, Store};
 
 use crate::call_port::CallStoreError;
 use crate::postgres_store::PostgresStore;
@@ -19,9 +19,9 @@ use crate::postgres_store::PostgresStore;
 /// Deleted meetings one sweep moves on; a larger backlog finishes on later sweeps.
 const MAX_PURGES_PER_SWEEP: u32 = 20;
 
-/// A media erase that has waited this long is stuck: the desktop has not deleted the files, or
-/// the media module cannot reach Drive. Each sweep then logs a warning for the meeting.
-const MEDIA_WAIT_WARN_DAYS: i64 = 7;
+/// A step due this long is stuck: a file the purge cannot delete, the desktop not deleting the
+/// media, or Drive out of reach. The purge then warns once a day for the meeting.
+const STUCK_STEP_DAYS: i64 = 7;
 
 /// meeting-capture's vault folder when its settings named none: the importer's rule.
 const MC_DEFAULT_VAULT: &str = "knowledge";
@@ -81,7 +81,13 @@ pub async fn purge_due(
         Ok(due) => due,
         Err(error) => return log_failed(None, CallStoreError::from(error).kind()),
     };
-    for DueMeetingPurge { meeting, step } in due {
+    for DueMeetingPurge {
+        meeting,
+        step,
+        wait,
+    } in due
+    {
+        warn_when_stuck(meeting, wait);
         match step {
             MeetingPurgeStep::EraseContent {
                 files,
@@ -89,10 +95,7 @@ pub async fn purge_due(
             } => {
                 erase_content(store, settings, meeting, &files, &imported_notes).await;
             }
-            MeetingPurgeStep::EraseMedia {
-                call,
-                content_erased_at,
-            } => erase_media(store, media, meeting, call, content_erased_at).await,
+            MeetingPurgeStep::EraseMedia { call } => erase_media(store, media, meeting, call).await,
         }
     }
 }
@@ -103,9 +106,8 @@ async fn erase_content(
     settings: &SettingsService<Store>,
     meeting: MeetingId,
     files: &[String],
-    imported_notes: &[String],
+    imported_notes: &[ImportedNote],
 ) {
-    let mut paths: Vec<PathBuf> = files.iter().map(PathBuf::from).collect();
     if !imported_notes.is_empty() {
         let Ok(settings) = settings.settings().await else {
             return log_failed(Some(meeting), "settings_unreadable");
@@ -114,14 +116,18 @@ async fn erase_content(
             return log_failed(Some(meeting), "home_folder_unknown");
         };
         for note in imported_notes {
-            let Some(path) = in_vault(&vault, note) else {
+            let Some(path) = in_vault(&vault, &note.path) else {
                 return log_failed(Some(meeting), "imported_note_path_invalid");
             };
-            paths.push(path);
+            match erase_owned_file(&path, &note.known_sha256s) {
+                Ok(OwnedFileErasure::Erased | OwnedFileErasure::Missing) => {}
+                Ok(OwnedFileErasure::NotOurs) => log_imported_note_kept(meeting),
+                Err(_) => return log_failed(Some(meeting), "note_file_not_erased"),
+            }
         }
     }
-    for path in &paths {
-        if erase_file(path).is_err() {
+    for path in files {
+        if erase_file(&PathBuf::from(path)).is_err() {
             return log_failed(Some(meeting), "note_file_not_erased");
         }
     }
@@ -136,7 +142,6 @@ async fn erase_media(
     media: &dyn DeletedMeetingMedia,
     meeting: MeetingId,
     call: Option<CallId>,
-    content_erased_at: Timestamp,
 ) {
     let erasure = match call {
         None => MediaErasure::NoMedia,
@@ -146,7 +151,8 @@ async fn erase_media(
         },
     };
     let gone = match erasure {
-        MediaErasure::Pending => return check_media_wait(meeting, content_erased_at),
+        // `warn_when_stuck` speaks for a wait that lasts.
+        MediaErasure::Pending => return,
         MediaErasure::Erased => MediaGone::Erased,
         MediaErasure::NoMedia => MediaGone::NoMedia,
     };
@@ -174,18 +180,30 @@ fn in_vault(vault: &Path, note: &str) -> Option<PathBuf> {
     (stays_inside && !note.is_empty()).then(|| vault.join(relative))
 }
 
-/// The stuck-purge check: a media erase pending for a week or more gets a warning each sweep.
-fn check_media_wait(meeting: MeetingId, content_erased_at: Timestamp) {
-    let waited = Timestamp::now().duration_since(content_erased_at);
-    let wait_days = waited.as_hours() / 24;
-    if waited >= SignedDuration::from_hours(24 * MEDIA_WAIT_WARN_DAYS) {
+/// The stuck-purge check: once a step has been due for a week, a warning each day it stays due.
+/// A warning goes out on the first sweep past each whole day, by the database clock.
+fn warn_when_stuck(meeting: MeetingId, wait: StepWait) {
+    let days = |waited: SignedDuration| waited.as_hours() / 24;
+    let wait_days = days(wait.waited);
+    let is_new_day = wait
+        .waited_at_last_try
+        .is_none_or(|last| days(last) < wait_days);
+    if wait_days >= STUCK_STEP_DAYS && is_new_day {
         tracing::warn!(
             meeting.id = %meeting,
-            meeting.media_wait_days = wait_days,
+            meeting.purge_step_wait_days = wait_days,
             lifecycle.name = "meeting_erasure",
-            "deleted meeting's media erase is stuck"
+            "deleted meeting's purge step is stuck"
         );
     }
+}
+
+fn log_imported_note_kept(meeting: MeetingId) {
+    tracing::info!(
+        meeting.id = %meeting,
+        lifecycle.name = "meeting_erasure",
+        "imported note changed since the import; the purge leaves the file"
+    );
 }
 
 fn log_content_erased(meeting: MeetingId, erased_observations: u64) {

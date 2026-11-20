@@ -26,7 +26,8 @@ mod updated_key;
 mod views;
 mod write;
 
-pub use erase::erase_file;
+pub use correct::keeps_section_markers;
+pub use erase::{OwnedFileErasure, erase_file, erase_owned_file};
 pub use error::ProjectorError;
 pub use export::{ExportedFile, export_file_name, write_export};
 pub use model::{

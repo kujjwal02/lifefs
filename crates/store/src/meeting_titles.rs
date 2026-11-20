@@ -1,19 +1,21 @@
 //! Titles a meeting gets after capture: a generated one for an untitled call. A
 //! failed title call is tried again later, with a growing wait, up to [`MAX_TITLE_ATTEMPTS`].
 
-use jiff::{SignedDuration, Timestamp};
 use lifefs_core::MeetingId;
 use sqlx::Row as _;
 use uuid::Uuid;
 
 use crate::library::MeetingTitleSource;
-use crate::{Result, Store, clock};
+use crate::{Result, Store};
 
 /// Title calls one meeting gets before the sweep stops trying.
-const MAX_TITLE_ATTEMPTS: u32 = 5;
+const MAX_TITLE_ATTEMPTS: i32 = 5;
 
 /// The wait after the first failure; it doubles after each later one.
-const FIRST_RETRY_WAIT_MINS: i64 = 30;
+const FIRST_RETRY_WAIT_MINS: i32 = 30;
+
+/// The wait stops doubling after this many failures: 30 minutes becomes at most 8 hours.
+const MAX_WAIT_DOUBLINGS: i32 = 4;
 
 /// What a generated title did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -23,20 +25,20 @@ pub enum GeneratedTitleOutcome {
     KeptExisting,
 }
 
+/// What a counted title failure means for the meeting.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TitleFailure {
+    /// The sweep tries the meeting again after the wait.
+    RetryLater,
+    /// That was the last try. The meeting stays untitled until the owner names it.
+    GaveUp,
+}
+
 /// A meeting's title and who gave it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MeetingTitle {
     pub text: String,
     pub source: MeetingTitleSource,
-}
-
-/// When the next title call may run after `failed_attempts` failures in a row.
-fn title_retry_after(failed_attempts: u32, failed_at: Timestamp) -> Timestamp {
-    let doublings = failed_attempts.saturating_sub(1).min(MAX_TITLE_ATTEMPTS);
-    let wait_mins = FIRST_RETRY_WAIT_MINS << doublings;
-    failed_at
-        .checked_add(SignedDuration::from_mins(wait_mins))
-        .unwrap_or(Timestamp::MAX)
 }
 
 impl Store {
@@ -63,8 +65,7 @@ impl Store {
         .transpose()
     }
 
-    /// Stores a generated title on a meeting that has none, and indexes it for search. Either
-    /// outcome ends the meeting's title retries.
+    /// Stores a generated title on a meeting that has none, and indexes it for search.
     ///
     /// # Errors
     /// [`crate::Error::MeetingNotFound`], [`crate::Error::Database`].
@@ -86,7 +87,6 @@ impl Store {
         .bind(title)
         .execute(&mut *transaction)
         .await?;
-        end_retries(&mut transaction, id).await?;
         if updated.rows_affected() > 0 {
             crate::meetings::index_title(&mut transaction, id, title).await?;
             transaction.commit().await?;
@@ -105,37 +105,31 @@ impl Store {
         }
     }
 
-    /// Counts a failed title call and sets when the next may run. Returns the failures so far.
+    /// Counts a failed title call and sets when the next may run.
     ///
     /// # Errors
-    /// [`crate::Error::Corrupt`] for a stored count below 1, [`crate::Error::Database`].
-    pub async fn record_title_failure(&self, meeting: MeetingId) -> Result<u32> {
-        let mut transaction = self.pool.begin().await?;
+    /// [`crate::Error::Database`].
+    pub async fn record_title_failure(&self, meeting: MeetingId) -> Result<TitleFailure> {
+        // After n failures the wait is the first wait doubled n - 1 times, up to the cap.
         let failed_attempts: i32 = sqlx::query_scalar(
-            "INSERT INTO meeting_title_retries (meeting_id, failed_attempts, retry_after)
-             VALUES ($1, 1, now())
+            "INSERT INTO meeting_title_retries AS r (meeting_id, failed_attempts, retry_after)
+             VALUES ($1, 1, now() + make_interval(mins => $2))
              ON CONFLICT (meeting_id) DO UPDATE
-               SET failed_attempts = meeting_title_retries.failed_attempts + 1
+               SET failed_attempts = r.failed_attempts + 1,
+                   retry_after = now() + make_interval(
+                     mins => ($2 * power(2, least(r.failed_attempts, $3)))::integer)
              RETURNING failed_attempts",
         )
         .bind(meeting.as_uuid())
-        .fetch_one(&mut *transaction)
+        .bind(FIRST_RETRY_WAIT_MINS)
+        .bind(MAX_WAIT_DOUBLINGS)
+        .fetch_one(&self.pool)
         .await?;
-        let failed_attempts =
-            u32::try_from(failed_attempts).map_err(|_| crate::Error::Corrupt {
-                field: "failed_attempts",
-            })?;
-        let now = clock::now(&mut transaction).await?;
-        sqlx::query("UPDATE meeting_title_retries SET retry_after = $2 WHERE meeting_id = $1")
-            .bind(meeting.as_uuid())
-            .bind(clock::to_db(
-                title_retry_after(failed_attempts, now),
-                "retry_after",
-            )?)
-            .execute(&mut *transaction)
-            .await?;
-        transaction.commit().await?;
-        Ok(failed_attempts)
+        Ok(if failed_attempts >= MAX_TITLE_ATTEMPTS {
+            TitleFailure::GaveUp
+        } else {
+            TitleFailure::RetryLater
+        })
     }
 
     /// Ends the meeting's title retries: the title step finished with no fault.
@@ -143,8 +137,11 @@ impl Store {
     /// # Errors
     /// [`crate::Error::Database`].
     pub async fn end_title_retries(&self, meeting: MeetingId) -> Result<()> {
-        let mut connection = self.pool.acquire().await?;
-        end_retries(&mut connection, meeting.as_uuid()).await
+        sqlx::query("DELETE FROM meeting_title_retries WHERE meeting_id = $1")
+            .bind(meeting.as_uuid())
+            .execute(&self.pool)
+            .await?;
+        Ok(())
     }
 
     /// Untitled meetings whose failed title call may run again now, oldest due first.
@@ -161,17 +158,9 @@ impl Store {
              LIMIT $1",
         )
         .bind(i64::from(limit))
-        .bind(i64::from(MAX_TITLE_ATTEMPTS))
+        .bind(MAX_TITLE_ATTEMPTS)
         .fetch_all(&self.pool)
         .await?;
         Ok(meetings.into_iter().map(MeetingId::from_uuid).collect())
     }
-}
-
-async fn end_retries(connection: &mut sqlx::PgConnection, meeting: Uuid) -> Result<()> {
-    sqlx::query("DELETE FROM meeting_title_retries WHERE meeting_id = $1")
-        .bind(meeting)
-        .execute(connection)
-        .await?;
-    Ok(())
 }

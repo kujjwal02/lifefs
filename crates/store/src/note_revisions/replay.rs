@@ -1,11 +1,11 @@
 //! A render's revisions (decision 76). Each render appends a `rendered` revision, then replays
-//! every stored correction whose old text occurs once in the new note, one revision each with the
-//! correction's origin. A correction that no longer applies is kept and reported, never dropped.
+//! every stored correction whose old text occurs once in the new note and that keeps the note's
+//! section markers, one revision each with the correction's origin. A correction that no longer applies is kept and reported, never dropped.
 
 use lifefs_core::MeetingId;
 use sqlx::{PgConnection, Row as _};
 
-use super::{NoteRevisionOrigin, Replacement, lock_note, newest, replaced_once};
+use super::{KeepsNoteShape, NoteRevisionOrigin, Replacement, lock_note, newest, replaced_once};
 use crate::{Error, Result, Store};
 
 /// A correction an editor made, as stored for replay.
@@ -20,10 +20,11 @@ pub struct StoredCorrection {
 
 /// What one replay of a correction did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CorrectionReplay {
+enum CorrectionReplay {
     Applied,
     OldTextMissing,
     OldTextRepeated { occurrence_count: u32 },
+    BreaksNoteShape,
 }
 
 impl CorrectionReplay {
@@ -32,6 +33,7 @@ impl CorrectionReplay {
             Self::Applied => "applied",
             Self::OldTextMissing => "old_text_missing",
             Self::OldTextRepeated { .. } => "old_text_repeated",
+            Self::BreaksNoteShape => "breaks_note_shape",
         }
     }
 
@@ -40,7 +42,7 @@ impl CorrectionReplay {
             Self::OldTextRepeated { occurrence_count } => {
                 Some(i32::try_from(occurrence_count).unwrap_or(i32::MAX))
             }
-            Self::Applied | Self::OldTextMissing => None,
+            Self::Applied | Self::OldTextMissing | Self::BreaksNoteShape => None,
         }
     }
 }
@@ -49,7 +51,11 @@ impl CorrectionReplay {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StaleReason {
     OldTextMissing,
-    OldTextRepeated { occurrence_count: u32 },
+    OldTextRepeated {
+        occurrence_count: u32,
+    },
+    /// On the new note the replacement would change a section marker.
+    BreaksNoteShape,
 }
 
 /// A correction the newest render could not replay.
@@ -60,48 +66,83 @@ pub struct StaleCorrection {
 }
 
 /// A render to record: the note as the projector fitted it, before any correction, and the
-/// corrections the render replayed on it.
-#[derive(Debug, Clone, Copy)]
+/// corrections the render replayed on it, under the note format's rule.
+#[derive(Clone, Copy)]
 pub struct RenderedNote<'a> {
     pub meeting: MeetingId,
     pub rendered_markdown: &'a str,
     pub corrections: &'a [StoredCorrection],
+    pub keeps_shape: &'a KeepsNoteShape,
 }
 
 /// What [`Store::record_rendered_note`] did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RenderedNoteOutcome {
     /// A `rendered` revision and one revision per replayed correction were appended.
-    Appended { newest_revision: u32 },
+    Appended,
     /// The newest revision already holds the corrected note. Nothing was written.
     Unchanged,
     /// The meeting is deleted. Nothing was written.
     MeetingDeleted,
+    /// An editor stored a correction after the render read them. Nothing was written: the
+    /// render must run again, or the new correction would sit under a `rendered` revision.
+    CorrectionsChanged,
 }
 
-/// Replays `corrections` in revision order on `markdown`. Returns the corrected note and what
-/// each replay did, in the same order. The rule is the editor's: the old text must occur once.
+/// Replays `corrections` in revision order on `markdown` and returns the corrected note. The
+/// rule is the editor's: the old text must occur once, and the note must keep its shape.
 #[must_use]
 pub fn reapply_corrections(
     markdown: &str,
     corrections: &[StoredCorrection],
-) -> (String, Vec<CorrectionReplay>) {
-    let mut corrected = markdown.to_owned();
-    let mut replays = Vec::with_capacity(corrections.len());
+    keeps_shape: &KeepsNoteShape,
+) -> String {
+    replay_steps(markdown, corrections, keeps_shape)
+        .into_iter()
+        .rev()
+        .find_map(|step| step.corrected)
+        .unwrap_or_else(|| markdown.to_owned())
+}
+
+/// What one correction did in a replay, and the note after it when it applied.
+struct ReplayStep {
+    replay: CorrectionReplay,
+    corrected: Option<String>,
+}
+
+/// One step per correction, in the same order.
+fn replay_steps(
+    markdown: &str,
+    corrections: &[StoredCorrection],
+    keeps_shape: &KeepsNoteShape,
+) -> Vec<ReplayStep> {
+    let mut current = markdown.to_owned();
+    let mut steps = Vec::with_capacity(corrections.len());
     for correction in corrections {
-        let replay = match replaced_once(&corrected, &correction.old_text, &correction.new_text) {
+        let step = match replaced_once(&current, &correction.old_text, &correction.new_text) {
+            Replacement::Done(next) if !keeps_shape(&current, &next) => ReplayStep {
+                replay: CorrectionReplay::BreaksNoteShape,
+                corrected: None,
+            },
             Replacement::Done(next) => {
-                corrected = next;
-                CorrectionReplay::Applied
+                current.clone_from(&next);
+                ReplayStep {
+                    replay: CorrectionReplay::Applied,
+                    corrected: Some(next),
+                }
             }
-            Replacement::Missing => CorrectionReplay::OldTextMissing,
-            Replacement::Repeated { occurrence_count } => {
-                CorrectionReplay::OldTextRepeated { occurrence_count }
-            }
+            Replacement::Missing => ReplayStep {
+                replay: CorrectionReplay::OldTextMissing,
+                corrected: None,
+            },
+            Replacement::Repeated { occurrence_count } => ReplayStep {
+                replay: CorrectionReplay::OldTextRepeated { occurrence_count },
+                corrected: None,
+            },
         };
-        replays.push(replay);
+        steps.push(step);
     }
-    (corrected, replays)
+    steps
 }
 
 impl Store {
@@ -144,6 +185,7 @@ impl Store {
                     ("old_text_repeated", Some(count)) => StaleReason::OldTextRepeated {
                         occurrence_count: revision_number(count, "occurrence_count")?,
                     },
+                    ("breaks_note_shape", None) => StaleReason::BreaksNoteShape,
                     _ => return Err(Error::Corrupt { field: "outcome" }),
                 };
                 Ok(StaleCorrection {
@@ -176,8 +218,19 @@ impl Store {
         if is_deleted {
             return Ok(RenderedNoteOutcome::MeetingDeleted);
         }
-        let (corrected, replays) =
-            reapply_corrections(render.rendered_markdown, render.corrections);
+        if corrections(&mut transaction, render.meeting).await? != render.corrections {
+            return Ok(RenderedNoteOutcome::CorrectionsChanged);
+        }
+        let steps = replay_steps(
+            render.rendered_markdown,
+            render.corrections,
+            render.keeps_shape,
+        );
+        let corrected = steps
+            .iter()
+            .rev()
+            .find_map(|step| step.corrected.as_deref())
+            .unwrap_or(render.rendered_markdown);
         let current = newest(&mut transaction, id).await?;
         if current
             .as_ref()
@@ -194,41 +247,34 @@ impl Store {
             render.rendered_markdown,
         )
         .await?;
-        let revision =
-            append_replays(&mut transaction, render, rendered_revision, &replays).await?;
+        append_replays(&mut transaction, render, rendered_revision, &steps).await?;
         transaction.commit().await?;
-        Ok(RenderedNoteOutcome::Appended {
-            newest_revision: revision,
-        })
+        Ok(RenderedNoteOutcome::Appended)
     }
 }
 
 /// One revision per correction that applied, each with the correction's origin, and one replay
-/// row per correction. Returns the newest revision.
+/// row per correction.
 async fn append_replays(
     connection: &mut PgConnection,
     render: &RenderedNote<'_>,
     rendered_revision: u32,
-    replays: &[CorrectionReplay],
-) -> Result<u32> {
+    steps: &[ReplayStep],
+) -> Result<()> {
     let mut revision = rendered_revision;
-    let mut markdown = render.rendered_markdown.to_owned();
-    for (correction, replay) in render.corrections.iter().zip(replays) {
-        // The same replay as `reapply_corrections`, one step at a time.
-        if let Replacement::Done(next) =
-            replaced_once(&markdown, &correction.old_text, &correction.new_text)
-        {
-            markdown = next;
+    for (correction, step) in render.corrections.iter().zip(steps) {
+        if let Some(corrected) = &step.corrected {
             revision += 1;
             append(
                 &mut *connection,
                 render.meeting,
                 revision,
                 correction.origin,
-                &markdown,
+                corrected,
             )
             .await?;
         }
+        let replay = step.replay;
         sqlx::query(
             "INSERT INTO note_correction_replays
                (meeting_id, rendered_revision, correction_revision, outcome, occurrence_count)
@@ -242,7 +288,7 @@ async fn append_replays(
         .execute(&mut *connection)
         .await?;
     }
-    Ok(revision)
+    Ok(())
 }
 
 async fn corrections(

@@ -3,9 +3,20 @@
 //! them too. The hashes then describe the corrected note, which the next render reads as
 //! lifefs's own.
 
+use std::collections::BTreeMap;
+
 use crate::ownership::OwnershipUpdate;
 use crate::splice;
 use crate::text::sha256_hex;
+
+/// Whether a text correction left the note's section markers whole: the same sections, each
+/// still opened and closed. A correction that moves a marker would make every later render
+/// refuse the note, so the store refuses it instead (decision 76).
+#[must_use]
+pub fn keeps_section_markers(before: &str, after: &str) -> bool {
+    let names = |note: &str| splice::section_sha256s(note).map(BTreeMap::into_keys);
+    names(after).is_ok_and(|after| names(before).is_ok_and(|before| before.eq(after)))
+}
 
 /// The note as written and the hashes to store, once `correct` has run on `fitted`.
 ///
@@ -35,6 +46,7 @@ pub(crate) fn corrected_note(
                 section_sha256s,
             }
         }
+        // A one-section write takes no corrections today; the arm keeps the rule whole.
         OwnershipUpdate::OneSection {
             name,
             section_sha256,

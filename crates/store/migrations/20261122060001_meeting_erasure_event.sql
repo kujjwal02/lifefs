@@ -13,3 +13,13 @@ UPDATE meeting_erasure_transitions SET event = CASE
 END;
 
 ALTER TABLE meeting_erasure_transitions ALTER COLUMN event SET NOT NULL;
+
+-- Each event leads to one state.
+ALTER TABLE meeting_erasure_transitions ADD CONSTRAINT meeting_erasure_transitions_event_state
+  CHECK ((event, to_state) IN (
+    ('deleted', 'hidden'), ('restored', 'shown'), ('content_erased', 'content_erased'),
+    ('media_erased', 'purged'), ('no_media', 'purged')));
+
+-- When the purge last took up the meeting's step. The purge takes the longest-waiting steps
+-- first, so a step that fails on every sweep never holds back the others.
+ALTER TABLE meeting_deletions ADD COLUMN step_tried_at timestamptz;

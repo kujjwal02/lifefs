@@ -7,6 +7,7 @@ use axum::extract::{Path, State};
 use axum::{Extension, Json};
 use jiff::Timestamp;
 use lifefs_core::{MeetingId, TokenScope};
+use lifefs_projector::keeps_section_markers;
 use lifefs_store::{
     NoteCorrection, NoteCorrectionOutcome, NoteRevision, NoteRevisionOrigin, StaleCorrection,
     StaleReason,
@@ -49,7 +50,10 @@ pub struct NoteView {
 #[serde(rename_all = "snake_case")]
 pub enum StaleReasonView {
     OldTextMissing,
+    /// `occurrence_count` says how often.
     OldTextRepeated,
+    /// On the new note the replacement would move a section marker.
+    BreaksNoteShape,
 }
 
 /// A correction the newest render could not replay.
@@ -61,6 +65,8 @@ pub struct StaleCorrectionView {
     pub old_text: String,
     pub new_text: String,
     pub reason: StaleReasonView,
+    /// How often `old_text` occurs in the new note. Set only for `old_text_repeated`.
+    pub occurrence_count: Option<u32>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -82,9 +88,12 @@ const fn origin_view(origin: NoteRevisionOrigin) -> NoteOriginView {
 }
 
 fn stale_view(stale: StaleCorrection) -> StaleCorrectionView {
-    let reason = match stale.reason {
-        StaleReason::OldTextMissing => StaleReasonView::OldTextMissing,
-        StaleReason::OldTextRepeated { .. } => StaleReasonView::OldTextRepeated,
+    let (reason, occurrence_count) = match stale.reason {
+        StaleReason::OldTextMissing => (StaleReasonView::OldTextMissing, None),
+        StaleReason::OldTextRepeated { occurrence_count } => {
+            (StaleReasonView::OldTextRepeated, Some(occurrence_count))
+        }
+        StaleReason::BreaksNoteShape => (StaleReasonView::BreaksNoteShape, None),
     };
     StaleCorrectionView {
         revision: stale.correction.revision,
@@ -92,6 +101,7 @@ fn stale_view(stale: StaleCorrection) -> StaleCorrectionView {
         old_text: stale.correction.old_text,
         new_text: stale.correction.new_text,
         reason,
+        occurrence_count,
     }
 }
 
@@ -208,7 +218,7 @@ fn checked_edit(edit: &NoteEditRequest) -> Result<(), ApiError> {
         (status = 401, description = "No token, or an unknown one", body = ApiError),
         (status = 403, description = "The token lacks the scope", body = ApiError),
         (status = 404, description = "No such meeting, or it has no note", body = ApiError),
-        (status = 409, description = "The revision moved, or old_text does not occur exactly once", body = ApiError),
+        (status = 409, description = "The revision moved, old_text does not occur exactly once, or the edit would change a section marker", body = ApiError),
         (status = 422, description = "The body is invalid", body = ApiError),
         (status = 503, description = "The database cannot be reached", body = ApiError),
     )
@@ -236,7 +246,7 @@ pub async fn edit_note(
     };
     let outcome = app
         .library
-        .correct_note(&correction)
+        .correct_note(&correction, &keeps_section_markers)
         .await
         .map_err(library_failure)?;
     let saved = saved_revision(outcome)?;
@@ -267,5 +277,9 @@ fn saved_revision(outcome: NoteCorrectionOutcome) -> Result<NoteRevision, ApiErr
         NoteCorrectionOutcome::OldTextRepeated { occurrence_count } => Err(conflict(format!(
             "old_text occurs {occurrence_count} times. Send a longer old_text that occurs once."
         ))),
+        NoteCorrectionOutcome::BreaksNoteShape => Err(conflict(
+            "The edit would change a section marker (a %% mc: line). Edit the text between them."
+                .to_owned(),
+        )),
     }
 }

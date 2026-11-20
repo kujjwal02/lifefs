@@ -67,7 +67,9 @@ impl Store {
             .collect();
         Ok(Some(TranscriptPage {
             lines,
-            total_lines: u32::try_from(total_lines).unwrap_or(0),
+            total_lines: u32::try_from(total_lines).map_err(|_| crate::Error::Corrupt {
+                field: "total_lines",
+            })?,
         }))
     }
 

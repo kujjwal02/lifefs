@@ -28,7 +28,8 @@ transcript, and a citation check counts the stored segments without reading them
 A meeting can get a title after capture. When the extract step ran and the meeting has no title,
 the model names it. A failed title call is counted in `meeting_title_retries`, and the pipeline
 sweep tries it again, up to 3 meetings a sweep, after a wait that starts at 30 minutes and
-doubles, for at most 5 tries. The rendered note's title is the owner's title, else the calendar
+doubles up to 8 hours, for at most 5 tries. The last failure logs a warning. A new title queues
+a render. The rendered note's title is the owner's title, else the calendar
 event's, else the call app's, else the generated one.
 
 ## Delete, undo and purge
@@ -36,7 +37,8 @@ event's, else the call app's, else the generated one.
 Decision 65. `MeetingErasure` is one enum with a pure `step`: shown, hidden, content erased,
 purged. The store changes a meeting's delete state only through `step`, under a row lock, and
 appends each change, with the event that caused it, to `meeting_erasure_transitions`. The store
-names the one step each meeting is at, and each pipeline sweep runs that step only.
+names the one step each meeting is at, and each pipeline sweep runs that step only. It takes the
+steps tried longest ago first, so a step that fails on every sweep holds back no other meeting.
 
 - `DELETE /meetings/{meeting_id}` hides the meeting at once. It cancels the meeting's queued,
   leased and waiting jobs, and records which observations the meeting hides. Library reads,
@@ -50,17 +52,19 @@ names the one step each meeting is at, and each pipeline sweep runs that step on
   the delete. Jobs the delete cancelled stay cancelled until a person retries one.
 - After `purge_after`, the pipeline sweep runs the purge. It deletes the note file, the export
   files and an mc-imported meeting's note files under the mc vault folder (`vault_dir`, else
-  `~/knowledge`). Then the store erases the transcript, extraction, calendar match, note
-  revisions and corrections, export records, imported note records, search rows, the meeting and
-  call titles, the call's speakers and speaker aliases, job error texts and an mc-imported
-  meeting's extraction and calendar match, in one transaction.
+  `~/knowledge`). An imported note file is deleted only when its hash is one mc or lifefs
+  wrote; the owner's changed file stays. Then the store erases the transcript, extraction,
+  calendar match, note revisions and corrections, export records, imported note records, search
+  rows, the meeting and call titles, the call's speakers, speaker aliases and voices (decision
+  67), the imported note's tombstone, job error texts and an mc-imported meeting's extraction and
+  calendar match, in one transaction.
 - Observations follow the redaction pattern of decision 58. Each row keeps its id, times and
   keys. A Meet or huddle line becomes `{"erased":true}`. A call audio line keeps its shape
   without its words and voice vectors, because every call of one Meet code reads every line of
   the code. `observation_erasures` records each rewritten line, with no content.
 - On a later sweep, the purge asks the media module to erase the call's media through the
-  `DeletedMeetingMedia` port, and marks the meeting purged once the media is gone. A media erase
-  that waits 7 days or more logs a warning on each sweep.
+  `DeletedMeetingMedia` port, and marks the meeting purged once the media is gone.
+- A purge step due for 7 days or more logs a warning once a day.
 
 A note is a list of revisions. The store appends a revision and never changes one. A correction
 names the revision it read, so two editors cannot overwrite each other. An edit by a token with
@@ -70,8 +74,11 @@ Decision 76. The store keeps each correction's old and new text in `note_correct
 render replays the corrections, oldest first, on the fresh note before the projector writes it,
 so the file carries them. The store then appends a `rendered` revision and one revision per
 correction that applied, unless the newest revision already holds the corrected note. A
-correction whose old text no longer occurs once is kept, recorded in `note_correction_replays`,
-and listed in the note's `stale_corrections`.
+correction whose old text no longer occurs once, or that would move a `%% mc:` section marker, is
+kept, recorded in `note_correction_replays`, and listed in the note's `stale_corrections`. An edit
+that would move a marker is refused with 409. When a correction arrives during a render, the
+render records nothing and runs again. Corrections made before `note_corrections` existed get
+their changed lines from the revision before them.
 
 ## Meeting tools
 
@@ -134,8 +141,8 @@ checks each tool's scope.
 - An answer arrives whole, not token by token.
 - The meeting purge does not yet erase chat steps that name the meeting; reads hide them.
 - A correction reaches the note file at the next render, not at the edit.
-- Corrections made before `note_corrections` existed kept no text, so a render does not replay
-  them.
+- A stale correction stays listed until a render applies it; nothing retires it yet.
+- The desktop app does not show `stale_corrections` yet.
 - The media module has no erase for a deleted meeting's media yet, so a meeting with media stays
   content erased.
 - `search_meetings` does not search note text.

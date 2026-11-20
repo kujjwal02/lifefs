@@ -1,6 +1,7 @@
 //! At start and every 5 min (`SWEEP_INTERVAL`, mc `sweep.rs`): queue the next step of every
 //! meeting chain a crash broke, run the due steps of deleted meetings' purges, try failed meeting
-//! titles again, then pull Google Calendar for every signed-in account that is due. Retries of waiting jobs need no sweep: `lease_next` takes them when they fall due.
+//! titles again, then pull Google Calendar for every signed-in account that is due. Retries of
+//! waiting jobs need no sweep: `lease_next` takes them when they fall due.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -82,11 +83,8 @@ impl PipelineSweep {
                 log_failed("store_failed");
                 continue;
             };
-            let titled =
-                generate_title(&self.store, meeting, record.input_revision, &settings).await;
-            if titled.is_err() {
-                log_failed("title_failed");
-            }
+            // The title step logs and counts its own failure, so its result has no reader here.
+            drop(generate_title(&self.store, meeting, record.input_revision, &settings).await);
         }
     }
 

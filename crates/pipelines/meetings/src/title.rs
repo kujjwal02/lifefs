@@ -5,9 +5,9 @@
 use std::time::Duration;
 
 use lifefs_agents::{AgentFailure, AgentRunner as _, Failure};
-use lifefs_core::{FailureKind, InputRevision, MeetingId, StepFailure, Transcript};
+use lifefs_core::{FailureKind, InputRevision, JobKind, MeetingId, StepFailure, Transcript};
 use lifefs_settings::{LlmProvider, Settings};
-use lifefs_store::{GeneratedTitleOutcome, Store};
+use lifefs_store::{GeneratedTitleOutcome, Store, TitleFailure, WhenDone};
 use schemars::JsonSchema;
 use serde::Deserialize;
 
@@ -64,8 +64,9 @@ impl TitleUse {
     }
 }
 
-/// Writes a generated title on `meeting` when it has none. A failure is counted in the store, so
-/// the pipeline sweep tries the meeting again later.
+/// Writes a generated title on `meeting` when it has none, and queues a render so the note
+/// carries it. A failure is counted in the store, so the pipeline sweep tries the meeting again
+/// later, and its kind is logged here.
 ///
 /// # Errors
 /// [`StepFault`] when the store or the runner fails, or the model gives no usable title.
@@ -77,17 +78,52 @@ pub async fn generate_title(
 ) -> Result<TitleUse, StepFault> {
     let titled = title(store, meeting, revision, settings).await;
     // A title, a titled meeting, no model and no speech all end the retries; a fault counts.
-    let recorded = match &titled {
-        Ok(_) => store.end_title_retries(meeting).await.map(drop),
-        Err(_) => store.record_title_failure(meeting).await.map(drop),
-    };
-    if recorded.is_err() {
-        tracing::warn!(
-            error.kind = "store_failed",
-            "title retry state not recorded"
-        );
+    match &titled {
+        Ok(title_use) => after_title(store, meeting, revision, *title_use).await,
+        Err(fault) => log_failure(store, meeting, fault.failure).await,
     }
     titled
+}
+
+async fn after_title(
+    store: &Store,
+    meeting: MeetingId,
+    revision: InputRevision,
+    title_use: TitleUse,
+) {
+    if store.end_title_retries(meeting).await.is_err() {
+        log_not_recorded("title retries not ended");
+    }
+    let is_new_title = match title_use {
+        TitleUse::Generated => true,
+        TitleUse::KeptExisting | TitleUse::Off | TitleUse::Empty => false,
+    };
+    // A render that already ran used no title; the rerun puts this one in the note.
+    if is_new_title
+        && store
+            .advance(meeting, JobKind::RenderNote, revision, WhenDone::Rerun)
+            .await
+            .is_err()
+    {
+        log_not_recorded("render after the title not queued");
+    }
+}
+
+async fn log_failure(store: &Store, meeting: MeetingId, failure: StepFailure) {
+    let message = match store.record_title_failure(meeting).await {
+        Ok(TitleFailure::RetryLater) => "meeting title not generated; the sweep tries again",
+        Ok(TitleFailure::GaveUp) => "meeting title not generated; no tries left",
+        Err(_) => return log_not_recorded("title failure not counted"),
+    };
+    tracing::warn!(
+        error.kind = fault_code(failure),
+        meeting.id = %meeting,
+        "{message}"
+    );
+}
+
+fn log_not_recorded(message: &'static str) {
+    tracing::warn!(error.kind = "store_failed", "{message}");
 }
 
 async fn title(

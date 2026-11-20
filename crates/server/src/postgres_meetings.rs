@@ -1,6 +1,7 @@
 //! [`MeetingPort`] over `lifefs_store`'s library and note revisions.
 
 use lifefs_core::MeetingId;
+use lifefs_projector::keeps_section_markers;
 use lifefs_store::{
     MeetingListQuery, MeetingMedia, NoteCorrection, NoteCorrectionOutcome, NoteRevision,
     NoteRevisionOrigin,
@@ -124,12 +125,17 @@ impl MeetingPort for PostgresStore {
             new_text: edit.new_text.clone(),
             origin: NoteRevisionOrigin::AgentEdit,
         };
-        match self.0.correct_note(&correction).await? {
+        match self
+            .0
+            .correct_note(&correction, &keeps_section_markers)
+            .await?
+        {
             NoteCorrectionOutcome::Saved(revision) => Ok(note_view(revision)),
             NoteCorrectionOutcome::NoNote => Err(MeetingPortError::NotFound),
             NoteCorrectionOutcome::RevisionConflict { .. }
             | NoteCorrectionOutcome::OldTextMissing
-            | NoteCorrectionOutcome::OldTextRepeated { .. } => Err(MeetingPortError::Conflict),
+            | NoteCorrectionOutcome::OldTextRepeated { .. }
+            | NoteCorrectionOutcome::BreaksNoteShape => Err(MeetingPortError::Conflict),
         }
     }
 

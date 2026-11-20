@@ -13,7 +13,8 @@ use lifefs_core::{FailureKind, InputRevision, MeetingId, PipelineVersion, StepFa
 use lifefs_extraction::StoredOutcome;
 use lifefs_projector::{
     EditPolicy, Extraction, LibraryTitle, NoteModel, NoteOwnership, NotePlan, OwnershipUpdate,
-    ProjectorError, TranscriptionSource, WriteOutcome, WriteScope, plan_note,
+    ProjectorError, TranscriptionSource, WriteOutcome, WriteScope, keeps_section_markers,
+    plan_note,
 };
 use lifefs_settings::Settings;
 use lifefs_store::{
@@ -101,7 +102,7 @@ async fn plan(
     notes_folder: &std::path::Path,
 ) -> Result<NotePlan, StepFault> {
     let ownership = ownership(store, model.meeting_id, notes_folder).await?;
-    let correct = |note: &str| reapply_corrections(note, corrections).0;
+    let correct = |note: &str| reapply_corrections(note, corrections, &keeps_section_markers);
     plan_note(
         notes_folder,
         model,
@@ -284,13 +285,21 @@ async fn record_revisions(
             meeting,
             rendered_markdown,
             corrections,
+            keeps_shape: &keeps_section_markers,
         })
         .await
         .map_err(|error| StepFault::store(&error))?;
     let outcome = match revisions {
-        RenderedNoteOutcome::Appended { .. } => "revisions_appended",
+        RenderedNoteOutcome::Appended => "revisions_appended",
         RenderedNoteOutcome::Unchanged => "revisions_unchanged",
         RenderedNoteOutcome::MeetingDeleted => "meeting_deleted",
+        RenderedNoteOutcome::CorrectionsChanged => {
+            // The retry renders with the new correction, so the file and the revisions agree.
+            return Err(StepFault::of_kind(
+                FailureKind::Transient,
+                "a correction arrived during the render".to_owned(),
+            ));
+        }
     };
     tracing::info!(pipeline.outcome = outcome, "note revisions recorded");
     Ok(())

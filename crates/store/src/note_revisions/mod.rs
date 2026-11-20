@@ -13,9 +13,13 @@ use crate::{Error, Result, Store, clock};
 mod replay;
 
 pub use replay::{
-    CorrectionReplay, RenderedNote, RenderedNoteOutcome, StaleCorrection, StaleReason,
-    StoredCorrection, reapply_corrections,
+    RenderedNote, RenderedNoteOutcome, StaleCorrection, StaleReason, StoredCorrection,
+    reapply_corrections,
 };
+
+/// The note format's rule for a correction: given the note before and after it, whether the
+/// note keeps its shape. The projector owns the format, so the caller passes its rule.
+pub type KeepsNoteShape = dyn Fn(&str, &str) -> bool + Sync;
 
 /// Who wrote a revision.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,6 +84,8 @@ pub enum NoteCorrectionOutcome {
     OldTextRepeated {
         occurrence_count: u32,
     },
+    /// The replacement would change the note's shape, such as a section marker.
+    BreaksNoteShape,
 }
 
 impl Store {
@@ -102,7 +108,9 @@ impl Store {
         meeting: MeetingId,
         rendered_markdown: &str,
     ) -> Result<NoteRevision> {
-        let mut connection = self.pool.acquire().await?;
+        // The note lock orders the seed with a render's revisions, which pick the next number.
+        let mut transaction = self.pool.begin().await?;
+        lock_note(&mut transaction, meeting).await?;
         sqlx::query(
             "INSERT INTO note_revisions (meeting_id, revision, origin, markdown)
              SELECT $1, 1, 'rendered', $2
@@ -111,11 +119,13 @@ impl Store {
         )
         .bind(meeting.as_uuid())
         .bind(rendered_markdown)
-        .execute(&mut *connection)
+        .execute(&mut *transaction)
         .await?;
-        newest(&mut connection, meeting.as_uuid())
+        let seeded = newest(&mut transaction, meeting.as_uuid())
             .await?
-            .ok_or(Error::MeetingNotFound(meeting))
+            .ok_or(Error::MeetingNotFound(meeting))?;
+        transaction.commit().await?;
+        Ok(seeded)
     }
 
     /// Applies one correction as a new revision row, inside one transaction that locks the note.
@@ -123,7 +133,11 @@ impl Store {
     ///
     /// # Errors
     /// [`crate::Error::Database`].
-    pub async fn correct_note(&self, correction: &NoteCorrection) -> Result<NoteCorrectionOutcome> {
+    pub async fn correct_note(
+        &self,
+        correction: &NoteCorrection,
+        keeps_shape: &KeepsNoteShape,
+    ) -> Result<NoteCorrectionOutcome> {
         let id = correction.meeting.as_uuid();
         let mut transaction = self.pool.begin().await?;
         lock_note(&mut transaction, correction.meeting).await?;
@@ -146,6 +160,9 @@ impl Store {
                 return Ok(NoteCorrectionOutcome::OldTextRepeated { occurrence_count });
             }
         };
+        if !keeps_shape(&current.markdown, &markdown) {
+            return Ok(NoteCorrectionOutcome::BreaksNoteShape);
+        }
         let next_revision = i32::try_from(current.revision + 1)
             .map_err(|_| Error::Corrupt { field: "revision" })?;
         sqlx::query(
