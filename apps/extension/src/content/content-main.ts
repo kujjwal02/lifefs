@@ -12,7 +12,12 @@ import {
   parseDetail,
   postToPage,
 } from "../shared/page-messages";
-import { type Capture, popupToTabSchema, type WorkerToTab } from "../shared/tab-messages";
+import {
+  type Capture,
+  isRefused,
+  popupToTabSchema,
+  type WorkerToTab,
+} from "../shared/tab-messages";
 import { CallTracker } from "./call-tracker";
 import { HeldTelemetry } from "./captions-press";
 import { installCaptionBoxHider } from "./dom-readers";
@@ -76,8 +81,8 @@ function onWorkerMessage(message: WorkerToTab): void {
 }
 
 function forwardTelemetry(message: PageTelemetry): void {
-  // A declined call takes no counters, now or with the next session.
-  if (tracker.recording === "declined") return;
+  // A refused call takes no counters, now or with the next session.
+  if (isRefused(tracker.recording)) return;
   telemetry.add(message.events);
   // Counters and frames outside a call have no call to land in yet.
   const session = tracker.session;
@@ -240,7 +245,7 @@ if (Reflect.get(globalThis, CONTENT_GUARD) !== true) {
   start();
 }
 
-// A Stop or Resume of the user's own is an event; a decline is not, since the host refuses every
+// A Stop or Resume of the user's own is an event; a refusal is not, since the host refuses every
 // event of the session.
 function captureMarker(before: Capture, after: Capture, nowMs: number) {
   switch (after) {
@@ -249,6 +254,7 @@ function captureMarker(before: Capture, after: Capture, nowMs: number) {
     case "capturing":
       return before === "stopped" ? recordingResumed(nowMs) : null;
     case "declined":
+    case "unjudged":
       return null;
   }
 }

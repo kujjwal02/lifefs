@@ -19,6 +19,24 @@ use crate::{Outbox, OutboxError};
 // than this is never judged: its span and its judgement are dropped.
 const JUDGED_STARTS_SPAN: SignedDuration = SignedDuration::from_hours(7 * 24);
 
+/// The user's pause or resume of a source. The outbox stamps it once the write holds the
+/// database lock. A time taken before a wait for the lock would let a Meet start in that wait be
+/// judged before the commit, by the old state, though its time falls in the new span.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PauseChange {
+    Pause,
+    Resume,
+}
+
+impl PauseChange {
+    const fn at(self, at: Timestamp) -> SourcePauseEvent {
+        match self {
+            Self::Pause => SourcePauseEvent::Pause { at },
+            Self::Resume => SourcePauseEvent::Resume { at },
+        }
+    }
+}
+
 fn oldest_judged_ms(now: Timestamp) -> i64 {
     now.checked_sub(JUDGED_STARTS_SPAN)
         .map_or(0, Timestamp::as_millisecond)
@@ -34,8 +52,9 @@ impl Outbox {
         self.read(|transaction| read_pause(transaction, source))
     }
 
-    /// Applies the user's pause or resume of `source` and returns the new state. Drops closed
-    /// spans no judged start can fall in. Commits before it returns.
+    /// Applies the user's pause or resume of `source`, at the time the write takes the database
+    /// lock, and returns the new state. Drops closed spans no judged start can fall in. Commits
+    /// before it returns.
     ///
     /// # Errors
     ///
@@ -44,11 +63,12 @@ impl Outbox {
     pub fn step_source_pause(
         &self,
         source: SourceKind,
-        event: SourcePauseEvent,
+        change: PauseChange,
     ) -> Result<SourcePause, OutboxError> {
         let name: &'static str = source.into();
-        let oldest_kept_ms = oldest_judged_ms(Timestamp::now());
         self.write(|transaction| {
+            let now = Timestamp::now();
+            let event = change.at(now);
             read_pause(transaction, source)?.step(event)?;
             match event {
                 SourcePauseEvent::Pause { at } => transaction.execute(
@@ -63,7 +83,7 @@ impl Outbox {
             };
             transaction.execute(
                 "DELETE FROM source_pause_spans WHERE source = ?1 AND resumed_at_ms < ?2",
-                params![name, oldest_kept_ms],
+                params![name, oldest_judged_ms(now)],
             )?;
             read_pause(transaction, source)
         })

@@ -1,7 +1,7 @@
 // The tab's call: finds call start and end, runs the caption source policy and the DOM reader it
 // picks, forwards readings as events, and sends health and roster changes. While the call is
 // stopped it sends no content (caption, chat, roster) but keeps its heartbeat, so the server keeps
-// the call open. A declined call sends nothing but its end, which the worker needs to close it.
+// the call open. A refused call sends nothing but its end, which the worker needs to close it.
 import {
   type CallEvent,
   captionLine,
@@ -14,7 +14,7 @@ import {
 } from "../shared/call-events";
 import type { Reading } from "../shared/page-messages";
 import { postToPage } from "../shared/page-messages";
-import type { Capture } from "../shared/tab-messages";
+import { type Capture, isRefused } from "../shared/tab-messages";
 import {
   type CaptionFact,
   type CaptionSourceState,
@@ -144,6 +144,7 @@ export class CallTracker {
         return;
       // The host refuses every event of the session, so what waits for the worker can go.
       case "declined":
+      case "unjudged":
         if (this.session) this.#port.dropSession(this.session.sessionId);
         return;
     }
@@ -191,8 +192,8 @@ export class CallTracker {
     const session = this.session;
     if (!session || !isInCall) return;
     if (nowMs - session.session.last_seen_ms >= STORE_SESSION_EVERY_MS) session.store(nowMs);
-    // A declined call needs no captions turned on, no health and no heartbeat.
-    if (this.recording === "declined") return;
+    // A refused call needs no captions turned on, no health and no heartbeat.
+    if (isRefused(this.recording)) return;
     const control = this.controlReader.read();
     const decision = this.follow({
       kind: "tick",
@@ -223,7 +224,7 @@ export class CallTracker {
 
   reportHealth(): void {
     const session = this.session;
-    if (!session || this.recording === "declined") return;
+    if (!session || isRefused(this.recording)) return;
     const reading = healthReading(this.captionSource, this.controlReader.read());
     const key = JSON.stringify(reading);
     if (key === this.#lastHealthKey) return;
@@ -238,7 +239,7 @@ export class CallTracker {
   }
 
   #begin(nowMs: number): void {
-    // The worker tells a resumed stopped or declined session again; a new session records.
+    // The worker tells a resumed stopped or refused session again; a new session records.
     this.recording = "capturing";
     const session = TabSession.begin(this.#port, nowMs);
     this.call = { kind: "in_call", session };
@@ -268,7 +269,7 @@ export class CallTracker {
 
   #sendRoster(participants: readonly RosterParticipant[]): void {
     const session = this.session;
-    // Roster names are content, which a stopped or declined call must not send.
+    // Roster names are content, which a stopped or refused call must not send.
     if (!session || participants.length === 0 || this.recording !== "capturing") return;
     const key = JSON.stringify(participants);
     if (key === this.#lastRosterKey) return;

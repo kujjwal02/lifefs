@@ -12,7 +12,12 @@ export type Recording =
   | { readonly kind: "capturing" }
   | { readonly kind: "stopped"; readonly stoppedAtMs: number }
   /** The host refused the call at its start: Meet was paused then. It lasts the session's life. */
-  | { readonly kind: "declined" };
+  | { readonly kind: "declined" }
+  /** The host never saw the call's start, so it refuses the call. It lasts the session's life. */
+  | { readonly kind: "unjudged" };
+
+/** The host's refusal of a whole session. */
+export type SessionRefusal = Extract<Recording["kind"], "declined" | "unjudged">;
 
 /** The tab of a session whose page went away. "lost" after a browser restart or crash. */
 export type AwayTab =

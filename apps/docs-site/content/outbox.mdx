@@ -47,8 +47,9 @@ Every other pair is an `InvalidTransition` error and changes nothing.
   another's. The
   newest 100 requests are kept.
 - Source pauses (decision 72): `source_pause(source)` reads core's `SourcePause` for `meet` or
-  `slack-huddle`, and `step_source_pause(source, event)` applies the user's pause or resume
-  through `SourcePause::step` and commits. The desktop writes them; the host reads the Meet pause
+  `slack-huddle`, and `step_source_pause(source, change)` applies the user's pause or resume
+  through `SourcePause::step` and commits. The change takes its time once the write holds the
+  database lock. The desktop writes them; the host reads the Meet pause
   once per session, at its `call_started`. Each pause is a row of `source_pause_spans`, open
   until its resume. A resume keeps the closed span, so a start that reaches the host late is
   judged by the span it fell in. A step drops closed spans that ended over 7 days ago, the same

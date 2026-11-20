@@ -6,7 +6,7 @@
 // so seq runs 1, 2, 3 ... per session and survives a worker restart. An event the worker makes
 // itself (a call_ended) takes the next seq, and the session is ended from then on: a later tab
 // event with a new `n` is queued after that end at the next seq, so no seq is ever used twice.
-import type { TabToWorker } from "../shared/tab-messages";
+import { isRefused, type TabToWorker } from "../shared/tab-messages";
 import {
   attachTab,
   type Effect,
@@ -17,10 +17,11 @@ import {
   schedulePendingEnds,
   type Session,
   type SessionBook,
+  type SessionRefusal,
   withSession,
 } from "./session-book";
 import { onPendingDue, onTabClosed, onTabGone, onTabsMissing, onUnloading } from "./session-page";
-import { desktopStop, onDeclined, onResumeRecording, onStop } from "./session-recording";
+import { desktopStop, onRefused, onResumeRecording, onStop } from "./session-recording";
 
 export type SessionInput =
   | { readonly kind: "tab_message"; readonly tabId: number; readonly message: TabToWorker }
@@ -32,8 +33,8 @@ export type SessionInput =
   | { readonly kind: "stop"; readonly tabId: number }
   | { readonly kind: "stop_session"; readonly sessionId: string; readonly requestId: number }
   | { readonly kind: "resume_recording"; readonly tabId: number }
-  /** The host answered an event of the session `rejected` with reason `declined`. */
-  | { readonly kind: "declined"; readonly sessionId: string };
+  /** The host answered an event of the session `rejected` with reason `declined` or `unjudged`. */
+  | { readonly kind: "refused"; readonly sessionId: string; readonly refusal: SessionRefusal };
 
 export interface Decision {
   /** The input book itself when nothing changed, so the caller skips the write. */
@@ -73,12 +74,12 @@ function onEvent(
     outcome.effects.push(stored);
     return;
   }
-  // The host refuses every event of a declined session, so the worker keeps them from it. Only the
+  // The host refuses every event of a refused session, so the worker keeps them from it. Only the
   // end goes: the host's answer to it lets the idle worker close the native port. The tab drops
-  // what it held when it heard of the decline, so a gap in its numbers is no fault.
-  const isDeclined = known?.recording.kind === "declined";
+  // what it held when it heard of the refusal, so a gap in its numbers is no fault.
+  const isSessionRefused = known !== undefined && isRefused(known.recording.kind);
   const expectedSeq = (known?.lastSeq ?? 0) + 1;
-  if (message.n > expectedSeq && !isDeclined) {
+  if (message.n > expectedSeq && !isSessionRefused) {
     outcome.effects.push({ kind: "fault", fault: "seq_gap", sessionId, seq: expectedSeq });
   }
   let event = message.event;
@@ -104,7 +105,8 @@ function onEvent(
       });
     }
   }
-  if (!isDeclined || event.kind === "call_ended") queueEvent(outcome, sessionId, message.n, event);
+  if (!isSessionRefused || event.kind === "call_ended")
+    queueEvent(outcome, sessionId, message.n, event);
   schedulePendingEnds(outcome, nowMs);
   outcome.effects.push(stored);
 }
@@ -155,8 +157,8 @@ function apply(outcome: Outcome, input: SessionInput, nowMs: number): void {
     case "resume_recording":
       onResumeRecording(outcome, input.tabId, nowMs);
       return;
-    case "declined":
-      onDeclined(outcome, input.sessionId);
+    case "refused":
+      onRefused(outcome, input.sessionId, input.refusal);
       return;
   }
 }

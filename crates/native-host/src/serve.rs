@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{self, Read, Write};
 use std::path::Path;
 use std::sync::mpsc::{self, RecvTimeoutError};
@@ -53,6 +53,10 @@ struct Port {
     last_relay: Option<Instant>,
     /// The Meet tab videos this port writes into call folders.
     tab_videos: TabVideos,
+    /// Sessions this port refused as unjudged. The worker drops a session's queue at the first
+    /// refusal, but events already in flight are refused too, and one log line per session says
+    /// it all. A new host logs a session again.
+    unjudged_sessions: HashSet<String>,
 }
 
 impl Port {
@@ -89,8 +93,9 @@ impl Port {
 /// hello, the host also sends a `stop_session` for each stop request of a session it holds (kept
 /// until the worker confirms its id), checked on a 1 s timer. A session whose `call_started` came
 /// while Meet was paused is declined, and each of its events is answered `rejected` with reason
-/// `declined` and not stored; so is each event of a session whose `call_started` never came. A `hello` on another protocol version is answered `protocol_mismatch`
-/// and the host ends. An event the Meet parser cannot read is stored as it came, so a newer
+/// `declined` and not stored. Each event of a session whose `call_started` never came is answered
+/// `rejected` with reason `unjudged`. A `hello` on another protocol version is answered
+/// `protocol_mismatch` and the host ends. An event the Meet parser cannot read is stored as it came, so a newer
 /// extension loses no line.
 ///
 /// A thread reads the port, so a stop request goes out while the extension is silent. It ends
@@ -123,6 +128,7 @@ pub fn serve<R: Read + Send + 'static, W: Write>(
         stops_in_flight: HashMap::new(),
         last_relay: None,
         tab_videos: TabVideos::new(data_dir),
+        unjudged_sessions: HashSet::new(),
     };
     loop {
         let wait = port
@@ -297,14 +303,26 @@ fn take_event(
             return Ok(HostMessage::Ack { session_id, seq });
         }
         Admission::Refused(Refusal::Stopped) => RejectionReason::Stopped,
-        // The tab treats both as a call lifefs does not record, and sends nothing more of it.
-        Admission::Refused(Refusal::Declined | Refusal::Unjudged) => RejectionReason::Declined,
+        Admission::Refused(Refusal::Declined) => RejectionReason::Declined,
+        Admission::Refused(Refusal::Unjudged) => {
+            if port.unjudged_sessions.insert(session_id.clone()) {
+                log_unjudged();
+            }
+            RejectionReason::Unjudged
+        }
     };
     Ok(HostMessage::Rejected {
         session_id,
         seq,
         reason,
     })
+}
+
+fn log_unjudged() {
+    tracing::warn!(
+        error.kind = "native_host.session_unjudged",
+        "refused the Meet events of a session whose call start never reached the host"
+    );
 }
 
 /// A known frame type whose fields do not decode. An event that names its session and seq is

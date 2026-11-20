@@ -34,6 +34,7 @@ function StopButton({
       break;
     // The host refused the call at its start, so there is nothing to stop or resume.
     case "declined":
+    case "unjudged":
       return <span />;
   }
   return (

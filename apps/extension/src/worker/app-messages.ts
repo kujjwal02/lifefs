@@ -21,11 +21,12 @@ async function resendUnacked(context: WorkerContext): Promise<void> {
 /** The host's answer to one event. */
 type Verdict = "acked" | RejectionReason;
 
-// A decline or a Stop refusal is the host's gate doing its job. Only an event the host can never
+// A decline, an unjudged session or a Stop refusal is the host's gate doing its job. Only an event the host can never
 // store is a fault.
 function noteRejection(message: Extract<AppMessage, { type: "rejected" }>): void {
   switch (message.reason) {
     case "declined":
+    case "unjudged":
     case "stopped":
       console.debug("lifefs-meet: the app held back event", message.seq, message.reason);
       return;
@@ -47,13 +48,14 @@ async function onAck(context: WorkerContext, sessionId: string, seq: number, ver
   await closeIfIdle(context);
 }
 
-// A declined session records nothing for its whole life, so the events still queued for it would
+// A refused session records nothing for its whole life, so the events still queued for it would
 // only be refused again on the next replay. Its call_ended may be among them, when the call ended
 // before the first refusal came, and then no later answer runs the idle check.
 async function followVerdict(context: WorkerContext, sessionId: string, verdict: Verdict) {
   switch (verdict) {
     case "declined":
-      await apply(context, { kind: "declined", sessionId });
+    case "unjudged":
+      await apply(context, { kind: "refused", sessionId, refusal: verdict });
       await removeQueued(sessionId);
       await closeIfIdle(context);
       return;

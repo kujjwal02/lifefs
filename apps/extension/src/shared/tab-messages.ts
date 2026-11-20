@@ -111,10 +111,23 @@ export type TabTelemetry = Extract<TabToWorker, { type: "telemetry" }>;
 
 /**
  * Whether a tab sends content. "stopped" is the user's Stop. "declined" is the host's refusal of a
- * call that started while Meet was paused: the tab sends nothing more for that session.
+ * call that started while Meet was paused. "unjudged" is the host's refusal of a call whose start
+ * it never saw. After either refusal the tab sends nothing more for that session.
  */
-export const captureSchema = z.enum(["capturing", "stopped", "declined"]);
+export const captureSchema = z.enum(["capturing", "stopped", "declined", "unjudged"]);
 export type Capture = z.infer<typeof captureSchema>;
+
+/** Whether the host refused the session for its whole life, so the tab sends none of it. */
+export function isRefused(capture: Capture): boolean {
+  switch (capture) {
+    case "capturing":
+    case "stopped":
+      return false;
+    case "declined":
+    case "unjudged":
+      return true;
+  }
+}
 
 export const workerToTabSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("stored"), session_id: z.string(), n: z.number() }),
@@ -124,8 +137,8 @@ export const workerToTabSchema = z.discriminatedUnion("type", [
     session_id: z.string(),
     capture: captureSchema,
   }),
-  // Stop, Resume, or the host's decline. A Stop or Resume is recorded as an event with the tab's
-  // next number; a decline is not, since the host refuses every event of the session.
+  // Stop, Resume, or the host's refusal. A Stop or Resume is recorded as an event with the tab's
+  // next number; a refusal is not, since the host refuses every event of the session.
   z.object({
     type: z.literal("recording_changed"),
     session_id: z.string(),

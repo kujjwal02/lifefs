@@ -11,6 +11,7 @@ export const appearanceSchema = z.enum(["system", "light", "dark"]) satisfies z.
 export type { RejectionReason };
 const rejectionReasonSchema = z.enum([
   "declined",
+  "unjudged",
   "stopped",
   "invalid",
 ]) satisfies z.ZodType<RejectionReason>;

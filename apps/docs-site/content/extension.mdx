@@ -55,7 +55,7 @@ ended goes on as a late line, and the server rejoins it to its call or files it.
 
 `session-rules.ts` holds the worker's lifecycle: one union per session, `attached`, `away` or
 `ended`, and a pure `decide` step. An open session also holds its recording state: `capturing`,
-`stopped` or `declined`. A session whose page stays away for 5 min ends with a
+`stopped`, `declined` or `unjudged`. A session whose page stays away for 5 min ends with a
 `call_ended` that the worker makes at the next seq.
 
 ## Queue until ack
@@ -96,7 +96,10 @@ when one tab leaves less than a minute after the other's heartbeat, a third tab 
 declined. A call stopped in the popup before the pause and resumed after its 5 min window has ended
 as `stopped`, so its next session during the pause is declined. A session whose `call_started` the
 tab dropped from a full queue (5000 events held across a long host outage) has no judgement on the
-Mac, so the host declines all of it, and the popup still says Meet was paused.
+Mac. The host answers each of its events `rejected` with reason `unjudged`, and the worker marks the
+session `unjudged` for its whole life, the same way as a decline. The popup shows "Not recorded"
+with the line "lifefs missed the start of this call. Rejoin to record it." A rejoin starts a new
+session with its own `call_started`.
 
 ## Stop and resume
 
@@ -110,7 +113,7 @@ the call: when its call controls vanished, or the unload. A close or a lost page
 at that time, and a session lost over a Chrome restart ends at its last event. The tab keeps the ids
 of the chat messages a session saw, so a chat Meet replays after a reload is never sent again.
 
-The host answers a refused event `rejected` with a reason. `declined` and `stopped` are expected
+The host answers a refused event `rejected` with a reason. `declined`, `unjudged` and `stopped` are expected
 and logged at debug; only `invalid` records the `event_rejected` fault. Raw page frames for the
 debug report (`frame_failed`, `page_snapshot`, `telemetry_frames`) go to the host only for a
 session that captures. While the tab video waits for the user to click the extension, the

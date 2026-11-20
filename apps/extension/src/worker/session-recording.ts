@@ -1,10 +1,12 @@
-// What the user's Stop and Resume and the host's decline do to a session's recording state. Pure,
+// What the user's Stop and Resume and the host's refusal do to a session's recording state. Pure,
 // like session-rules.ts, whose `decide` calls these.
 import { RESUME_WINDOW_MS } from "../shared/names";
+import { isRefused } from "../shared/tab-messages";
 import {
   endSession,
   type Outcome,
   type Recording,
+  type SessionRefusal,
   sessionOfTab,
   withSession,
 } from "./session-book";
@@ -26,7 +28,7 @@ export function desktopStop(outcome: Outcome, sessionId: string, requestId: numb
 }
 
 // A session whose page is away (a reload) keeps the stop, and its tab hears it on resume. Only a
-// capturing session stops: a declined one records nothing to stop.
+// capturing session stops: a refused one records nothing to stop.
 function stopSession(outcome: Outcome, sessionId: string, nowMs: number) {
   const session = outcome.book.sessions[sessionId];
   if (session === undefined || session.phase === "ended") return;
@@ -39,21 +41,22 @@ function stopSession(outcome: Outcome, sessionId: string, nowMs: number) {
   }
 }
 
-// The host declines a call that started while Meet was paused, and answers each of its events
-// so. The first answer marks the session for its whole life, whatever it was doing: a Stop the
-// user pressed before the answer came changes nothing the host stores. A session whose page is
-// away keeps the mark, and its tab hears it on resume.
-export function onDeclined(outcome: Outcome, sessionId: string) {
+// The host refuses a call that started while Meet was paused (declined), or one whose start it
+// never saw (unjudged), and answers each of its events so. The first answer marks the session for
+// its whole life, whatever it was doing: a Stop the user pressed before the answer came changes
+// nothing the host stores. A session whose page is away keeps the mark, and its tab hears it on
+// resume.
+export function onRefused(outcome: Outcome, sessionId: string, refusal: SessionRefusal) {
   const session = outcome.book.sessions[sessionId];
   if (session === undefined || session.phase === "ended") return;
-  if (session.recording.kind === "declined") return;
+  if (isRefused(session.recording.kind)) return;
   outcome.book = withSession(outcome.book, sessionId, {
     ...session,
-    recording: { kind: "declined" },
+    recording: { kind: refusal },
   });
   if (session.phase === "attached") {
     const tabId = session.tabId;
-    outcome.effects.push({ kind: "recording_changed", tabId, sessionId, capture: "declined" });
+    outcome.effects.push({ kind: "recording_changed", tabId, sessionId, capture: refusal });
   }
 }
 

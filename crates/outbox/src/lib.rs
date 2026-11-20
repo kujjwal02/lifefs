@@ -19,6 +19,7 @@ mod tail;
 pub use entry::{InvalidTransition, OutboxEntry, OutboxEvent, RowFault};
 pub use error::OutboxError;
 pub use retry::{RefusedRows, StuckSession};
+pub use source_pauses::PauseChange;
 pub use stop_requests::StopRequest;
 pub use store::{ClaimedUpload, Outbox, PendingUpload};
 pub use stream_rows::StoredRow;
