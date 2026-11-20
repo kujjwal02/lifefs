@@ -17,6 +17,7 @@ use crate::helper::{AUDIO_SUBCOMMAND, Helper, HelperLogFolders, HelperOutput};
 use crate::helper_slot::{HelperRole, PauseId, SharedHelperSlot, SlotSpawn};
 use crate::lifecycle::{CaptureEvent, CaptureProcess, step};
 use crate::liveness::Liveness;
+use crate::notices::Notices;
 use crate::restart_backoff::{Restart, RestartBackoff};
 use crate::segments::SegmentStore;
 use crate::silence::Silence;
@@ -40,6 +41,7 @@ pub(crate) struct Shared {
     pub(crate) outbox: Outbox,
     pub(crate) segments: SegmentStore,
     pub(crate) reports: broadcast::Sender<CaptureReport>,
+    pub(crate) call_log_key: telemetry::CallLogKey,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -101,6 +103,8 @@ pub(crate) enum StartedLine {
 pub(crate) struct CallRun {
     pub(crate) shared: Arc<Shared>,
     pub(crate) call_key: CallKey,
+    /// The call's id in logs and helper commands: a keyed hash, never the call key (decision 78).
+    pub(crate) log_id: String,
     pub(crate) folder: PathBuf,
     pub(crate) inputs: Receiver<Input>,
     /// For the stdout thread of each helper.
@@ -115,6 +119,7 @@ pub(crate) struct CallRun {
     pub(crate) liveness: Liveness,
     pub(crate) backoff: RestartBackoff,
     pub(crate) silence: Silence,
+    pub(crate) notices: Notices,
     /// When `Spawning` fails or `Restarting` ends. No other state reads it.
     pub(crate) deadline: Instant,
     pub(crate) thread_started_at: Instant,
@@ -241,7 +246,7 @@ impl CallRun {
         };
         helper
             .send(&AudioCommand::Start {
-                call_id: self.call_key.as_str().to_owned(),
+                call_id: self.log_id.clone(),
                 folder: self.folder.clone(),
                 segment,
                 platform: crate::lines::platform_of(&self.call_key),

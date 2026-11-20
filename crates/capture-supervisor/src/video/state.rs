@@ -78,6 +78,14 @@ impl VideoRun {
         }
     }
 
+    /// The running video process, if one runs.
+    pub(crate) fn live_helper(&mut self) -> Option<&mut Helper> {
+        match &mut self.state {
+            VideoState::Live { helper, .. } => Some(helper),
+            VideoState::Off | VideoState::Restarting { .. } | VideoState::Failed => None,
+        }
+    }
+
     /// Checks `event` against the table. A refused event is logged and changes nothing.
     pub(super) fn check(&self, event: VideoTrackEvent) -> Option<VideoTrack> {
         let from = self.state.track();

@@ -36,6 +36,8 @@ pub enum AudioCommand {
     /// Record segment `segment` of the call into `folder`. The app picks the number: one above
     /// every segment in the folder.
     Start {
+        /// The call's log id, a keyed hash of its call key (decision 78). The helper logs it
+        /// and writes it into `audio.json`; it never sees the Meet code or huddle id.
         call_id: String,
         folder: PathBuf,
         segment: u32,

@@ -6,8 +6,10 @@ use capture_protocol::{VideoCommand, VideoErrorKind, VideoReport, WindowHint};
 
 use super::state::{AudioSegment, CallWindow, VideoFailure, VideoState};
 use super::{VideoTrack, VideoTrackEvent};
+use crate::CaptureReport;
 use crate::helper::{Helper, HelperExit, HelperOutput, VIDEO_SUBCOMMAND};
 use crate::helper_slot::{HelperRole, SlotSpawn};
+use crate::notices::DumpedHelper;
 use crate::run::{CallRun, Input, PAUSE_LIMIT, STOP_LIMIT};
 
 /// A close mid-call blocks the call thread, which must get back to the audio reports.
@@ -116,7 +118,7 @@ impl CallRun {
                 tracing::warn!(exception.message = %error, "video helper did not start");
                 let now = Instant::now();
                 let (retry, due) = self.video.retry_after(VideoFailure::Restartable, now);
-                self.video.end(VideoTrackEvent::StartFailed { retry }, due);
+                self.end_video(VideoTrackEvent::StartFailed { retry }, due);
             }
             // The queued pause closes the audio segment, which leaves video off.
             SlotSpawn::Barred => {}
@@ -155,7 +157,7 @@ impl CallRun {
             },
         )?;
         let start = VideoCommand::Start {
-            call_id: self.call_key.as_str().to_owned(),
+            call_id: self.log_id.clone(),
             folder: self.folder.clone(),
             segment,
             audio_segment,
@@ -187,11 +189,14 @@ impl CallRun {
     }
 
     fn take_video_report(&mut self, report: &VideoReport) {
-        capture_protocol::log_video_report(self.call_key.as_str(), report);
+        capture_protocol::log_video_report(&self.log_id, report);
         match report {
             VideoReport::Recording { .. } => self.note_first_frame(),
             VideoReport::Gap { .. } => self.video.note(VideoTrackEvent::FramesFlowing),
-            VideoReport::StreamLost { .. } => self.video.note(VideoTrackEvent::StreamLost),
+            VideoReport::StreamLost { .. } => {
+                self.ask_recorder_dump(DumpedHelper::Video);
+                self.video.note(VideoTrackEvent::StreamLost);
+            }
             VideoReport::Heartbeat {
                 frames_output,
                 fragments_written,
@@ -202,13 +207,13 @@ impl CallRun {
                 }
             }
             VideoReport::Error { kind, .. } => {
+                self.ask_recorder_dump(DumpedHelper::Video);
                 if let Some(failure) = failure_of(*kind) {
                     self.fail_video(failure);
                 }
             }
-            VideoReport::WindowChanged { .. }
-            | VideoReport::Permission { .. }
-            | VideoReport::Stopped { .. } => {}
+            VideoReport::Permission { service, state } => self.note_permission(*service, *state),
+            VideoReport::WindowChanged { .. } | VideoReport::Stopped { .. } => {}
         }
     }
 
@@ -229,7 +234,7 @@ impl CallRun {
     fn fail_video(&mut self, failure: VideoFailure) {
         let now = Instant::now();
         let (retry, due) = self.video.retry_after(failure, now);
-        let Some(helper) = self.video.end(VideoTrackEvent::HelperFailed { retry }, due) else {
+        let Some(helper) = self.end_video(VideoTrackEvent::HelperFailed { retry }, due) else {
             return;
         };
         self.video.generation += 1;
@@ -240,6 +245,19 @@ impl CallRun {
             HelperExit::Clean => {}
             HelperExit::Forced => self.repair_video(),
         }
+    }
+
+    /// Ends the video process's state as `VideoRun::end` does, and tells the app when video
+    /// moved to `Failed`: no frame is recorded until the next audio segment.
+    fn end_video(&mut self, event: VideoTrackEvent, due: Instant) -> Option<Helper> {
+        let was_failed = matches!(self.video.state, VideoState::Failed);
+        let helper = self.video.end(event, due);
+        if !was_failed && matches!(self.video.state, VideoState::Failed) {
+            self.report(CaptureReport::VideoFailed {
+                call_key: self.call_key.clone(),
+            });
+        }
+        helper
     }
 
     /// Sends the video process its stop and returns at once, so it closes its segment while the

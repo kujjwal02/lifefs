@@ -49,7 +49,7 @@ static FIELDS: &[FieldSpec] = &[
     field("browser.count", FieldClass::Count, "Browsers the native messaging manifest was written for"),
     field("calendar.unreadable_events", FieldClass::Count, "Stored calendar event bodies a match could not read"),
     field("call.count", FieldClass::Count, "Calls an idle sweep or a server start ended"),
-    field("call.id", FieldClass::Id, "ULID made by the desktop at Call::Detected"),
+    field("call.id", FieldClass::Id, "ULID made by the desktop at Call::Detected; on capture lines, the per-install keyed hash of the call key"),
     field("caption.overlay_lines", FieldClass::Count, "Overlay caption lines a huddle sent"),
     field("caption.row_edits", FieldClass::Count, "Times a caption row grew after it was first read"),
     field("caption.rows", FieldClass::Count, "Caption rows a huddle sent"),

@@ -16,6 +16,7 @@ pub enum VideoCommand {
     /// video the same number at the same moment; a video restart takes video's next free number
     /// instead, and `audio_segment` names the audio segment open now.
     Start {
+        /// The call's log id, as in `AudioCommand::Start`.
         call_id: String,
         folder: PathBuf,
         segment: u32,
@@ -182,7 +183,8 @@ impl fmt::Display for VideoErrorKind {
     }
 }
 
-/// Logs one video helper report for the call. Heartbeats stay DEBUG with no `event.name`.
+/// Logs one video helper report for the call, under its log id as `log_audio_report` does.
+/// Heartbeats stay DEBUG with no `event.name`.
 pub fn log_video_report(call_id: &str, report: &VideoReport) {
     // One function per report: each `tracing` call expands to enough branches that two of them
     // in one body pass the cognitive complexity limit.

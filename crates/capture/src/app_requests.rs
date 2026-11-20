@@ -39,7 +39,7 @@ pub(crate) fn spawn_recorder_dump(path: PathBuf) {
 
 /// Writes the dump and logs how it went. The app hears nothing either way.
 fn dump_recorder_to(path: &Path) {
-    match telemetry::dump_recorder(path, DumpReason::DebugReport) {
+    match telemetry::dump_recorder(path, DumpReason::AppRequest) {
         Ok(line_count) => log_recorder_dumped(path, line_count),
         Err(error) => log_recorder_dump_failed(path, &error),
     }

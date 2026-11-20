@@ -3200,6 +3200,7 @@ dependencies = [
  "lifefs-core",
  "lifefs-outbox",
  "lifefs-stem-writer",
+ "lifefs-telemetry",
  "lifefs-video-capture",
  "rusqlite",
  "serde",
@@ -3806,10 +3807,13 @@ dependencies = [
 name = "lifefs-telemetry"
 version = "0.0.0"
 dependencies = [
+ "getrandom 0.3.4",
+ "hmac",
  "jiff",
  "serde",
  "serde_json",
  "sha2 0.11.1",
+ "tempfile",
  "thiserror 2.0.21",
  "tracing",
  "tracing-subscriber",
@@ -3823,6 +3827,7 @@ dependencies = [
  "jiff",
  "lifefs-core",
  "lifefs-stem-timing",
+ "lifefs-stem-writer",
  "serde",
  "serde_json",
  "tempfile",
