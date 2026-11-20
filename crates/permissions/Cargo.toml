@@ -10,6 +10,7 @@ license.workspace = true
 async-trait.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+stem-timing.workspace = true
 tempfile.workspace = true
 thiserror.workspace = true
 tokio.workspace = true

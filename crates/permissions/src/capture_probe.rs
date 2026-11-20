@@ -64,23 +64,24 @@ impl SystemAudioProbe for CaptureProbe {
     }
 }
 
-/// The subcommand prints one JSON line, `{"state":"granted"}`, with the helper's state names.
+/// The subcommand prints one JSON line, `{"state":"granted"}`, in the helper's own state type.
 /// A restricted record cannot be granted by the user, so it reads `Denied`.
 fn request_state(stdout: &[u8]) -> Option<PermissionState> {
     #[derive(serde::Deserialize)]
     struct RequestLine {
-        state: String,
+        state: stem_timing::PermissionState,
     }
     let line = stdout
         .split(|byte| *byte == b'\n')
         .rev()
         .find(|line| !line.iter().all(u8::is_ascii_whitespace))?;
     let request_line: RequestLine = serde_json::from_slice(line).ok()?;
-    match request_line.state.as_str() {
-        "granted" => Some(PermissionState::Granted),
-        "denied" | "restricted" => Some(PermissionState::Denied),
-        "not_determined" => Some(PermissionState::NotDetermined),
-        "unknown" => Some(PermissionState::Unknown),
-        _ => None,
-    }
+    Some(match request_line.state {
+        stem_timing::PermissionState::Granted => PermissionState::Granted,
+        stem_timing::PermissionState::Denied | stem_timing::PermissionState::Restricted => {
+            PermissionState::Denied
+        }
+        stem_timing::PermissionState::NotDetermined => PermissionState::NotDetermined,
+        stem_timing::PermissionState::Unknown => PermissionState::Unknown,
+    })
 }

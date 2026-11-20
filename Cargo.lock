@@ -3460,6 +3460,7 @@ dependencies = [
  "async-trait",
  "block2",
  "libc",
+ "lifefs-stem-timing",
  "objc2",
  "objc2-application-services",
  "objc2-av-foundation",

@@ -58,16 +58,14 @@ pub enum PowerEvent {
 
 /// Holds a sleep until the segment is closed.
 pub struct SleepAck {
-    allowed: Option<mpsc::SyncSender<()>>,
+    allowed: mpsc::SyncSender<()>,
 }
 
 impl SleepAck {
     /// Lets the Mac sleep now.
     pub fn allow(self) {
-        if let Some(allowed) = self.allowed {
-            // The callback may have given up waiting; the sleep goes ahead either way.
-            let _late = allowed.send(());
-        }
+        // The callback may have given up waiting; the sleep goes ahead either way.
+        self.allowed.send(()).ok();
     }
 }
 
@@ -162,9 +160,7 @@ fn announce_sleep_and_wait_for_ack() {
     IS_DARK_WAKE.store(false, Ordering::Release);
     let (allowed, is_allowed) = mpsc::sync_channel(1);
     if let Some(on_event) = ON_EVENT.get() {
-        on_event(PowerEvent::WillSleep(SleepAck {
-            allowed: Some(allowed),
-        }));
+        on_event(PowerEvent::WillSleep(SleepAck { allowed }));
     }
     wait_for_sleep_ack(&is_allowed);
 }

@@ -258,6 +258,7 @@ impl Permissions {
     async fn request_system_audio(&self) -> Result<PermissionState, Error> {
         let helper_answer = self.audio.request().await?;
         match self.backend.status(Permission::SystemAudio).await {
+            // The crate logs nothing; the caller sees the helper's answer either way.
             Ok(PermissionState::Unknown) | Err(_) => Ok(helper_answer),
             recorded => recorded,
         }

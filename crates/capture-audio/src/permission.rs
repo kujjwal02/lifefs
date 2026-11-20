@@ -28,6 +28,9 @@ pub fn request_system_audio(hold: Duration) -> PermissionState {
     {
         // The tap's only job is the prompt, so whether it opened is not the answer.
         let tap = crate::mac::tap::RemoteSource::start();
+        if let Err(error) = &tap {
+            tracing::warn!(exception.message = %error, "the system audio tap did not open");
+        }
         std::thread::sleep(hold);
         drop(tap);
         permission_state(PermissionService::AudioCapture)
