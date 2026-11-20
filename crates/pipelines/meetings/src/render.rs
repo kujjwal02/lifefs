@@ -13,7 +13,7 @@ use lifefs_core::{FailureKind, InputRevision, MeetingId, PipelineVersion, StepFa
 use lifefs_extraction::StoredOutcome;
 use lifefs_projector::{
     EditPolicy, Extraction, LibraryTitle, NoteModel, NoteOwnership, NotePlan, OwnershipUpdate,
-    ProjectorError, TranscriptionSource, WriteOutcome, WriteScope, keeps_section_markers,
+    ProjectorError, TranscriptionSource, WriteOutcome, WriteScope, changes_only_section_text,
     plan_note,
 };
 use lifefs_settings::Settings;
@@ -102,7 +102,7 @@ async fn plan(
     notes_folder: &std::path::Path,
 ) -> Result<NotePlan, StepFault> {
     let ownership = ownership(store, model.meeting_id, notes_folder).await?;
-    let correct = |note: &str| reapply_corrections(note, corrections, &keeps_section_markers);
+    let correct = |note: &str| reapply_corrections(note, corrections, &changes_only_section_text);
     plan_note(
         notes_folder,
         model,
@@ -285,7 +285,7 @@ async fn record_revisions(
             meeting,
             rendered_markdown,
             corrections,
-            keeps_shape: &keeps_section_markers,
+            keeps_shape: &changes_only_section_text,
         })
         .await
         .map_err(|error| StepFault::store(&error))?;

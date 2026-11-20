@@ -81,12 +81,18 @@ pub async fn purge_due(
         Ok(due) => due,
         Err(error) => return log_failed(None, CallStoreError::from(error).kind()),
     };
-    for DueMeetingPurge {
-        meeting,
-        step,
-        wait,
-    } in due
-    {
+    for purge in due {
+        let DueMeetingPurge {
+            meeting,
+            step,
+            wait,
+        } = match purge {
+            Ok(purge) => purge,
+            Err(error) => {
+                log_failed(None, CallStoreError::from(error).kind());
+                continue;
+            }
+        };
         warn_when_stuck(meeting, wait);
         match step {
             MeetingPurgeStep::EraseContent {

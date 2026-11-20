@@ -1,6 +1,7 @@
 //! A render's revisions (decision 76). Each render appends a `rendered` revision, then replays
 //! every stored correction whose old text occurs once in the new note and that keeps the note's
-//! section markers, one revision each with the correction's origin. A correction that no longer applies is kept and reported, never dropped.
+//! shape, one revision each with the correction's origin. A correction that no longer applies is
+//! kept and reported, never dropped.
 
 use lifefs_core::MeetingId;
 use sqlx::{PgConnection, Row as _};
@@ -22,27 +23,26 @@ pub struct StoredCorrection {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum CorrectionReplay {
     Applied,
-    OldTextMissing,
-    OldTextRepeated { occurrence_count: u32 },
-    BreaksNoteShape,
+    Stale(StaleReason),
 }
 
 impl CorrectionReplay {
     const fn as_str(self) -> &'static str {
         match self {
             Self::Applied => "applied",
-            Self::OldTextMissing => "old_text_missing",
-            Self::OldTextRepeated { .. } => "old_text_repeated",
-            Self::BreaksNoteShape => "breaks_note_shape",
+            Self::Stale(StaleReason::OldTextMissing) => "old_text_missing",
+            Self::Stale(StaleReason::OldTextRepeated { .. }) => "old_text_repeated",
+            Self::Stale(StaleReason::BreaksNoteShape) => "breaks_note_shape",
         }
     }
 
     fn occurrence_count(self) -> Option<i32> {
         match self {
-            Self::OldTextRepeated { occurrence_count } => {
+            Self::Stale(StaleReason::OldTextRepeated { occurrence_count }) => {
                 Some(i32::try_from(occurrence_count).unwrap_or(i32::MAX))
             }
-            Self::Applied | Self::OldTextMissing | Self::BreaksNoteShape => None,
+            Self::Applied
+            | Self::Stale(StaleReason::OldTextMissing | StaleReason::BreaksNoteShape) => None,
         }
     }
 }
@@ -54,7 +54,7 @@ pub enum StaleReason {
     OldTextRepeated {
         occurrence_count: u32,
     },
-    /// On the new note the replacement would change a section marker.
+    /// On the new note the replacement would change the note's shape.
     BreaksNoteShape,
 }
 
@@ -121,7 +121,7 @@ fn replay_steps(
     for correction in corrections {
         let step = match replaced_once(&current, &correction.old_text, &correction.new_text) {
             Replacement::Done(next) if !keeps_shape(&current, &next) => ReplayStep {
-                replay: CorrectionReplay::BreaksNoteShape,
+                replay: CorrectionReplay::Stale(StaleReason::BreaksNoteShape),
                 corrected: None,
             },
             Replacement::Done(next) => {
@@ -132,11 +132,11 @@ fn replay_steps(
                 }
             }
             Replacement::Missing => ReplayStep {
-                replay: CorrectionReplay::OldTextMissing,
+                replay: CorrectionReplay::Stale(StaleReason::OldTextMissing),
                 corrected: None,
             },
             Replacement::Repeated { occurrence_count } => ReplayStep {
-                replay: CorrectionReplay::OldTextRepeated { occurrence_count },
+                replay: CorrectionReplay::Stale(StaleReason::OldTextRepeated { occurrence_count }),
                 corrected: None,
             },
         };

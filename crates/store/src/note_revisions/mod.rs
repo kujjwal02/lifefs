@@ -84,7 +84,7 @@ pub enum NoteCorrectionOutcome {
     OldTextRepeated {
         occurrence_count: u32,
     },
-    /// The replacement would change the note's shape, such as a section marker.
+    /// The replacement would change the note's shape, such as text outside its sections.
     BreaksNoteShape,
 }
 

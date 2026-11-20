@@ -3,19 +3,30 @@
 //! them too. The hashes then describe the corrected note, which the next render reads as
 //! lifefs's own.
 
-use std::collections::BTreeMap;
-
 use crate::ownership::OwnershipUpdate;
-use crate::splice;
+use crate::splice::{self, Piece};
 use crate::text::sha256_hex;
 
-/// Whether a text correction left the note's section markers whole: the same sections, each
-/// still opened and closed. A correction that moves a marker would make every later render
-/// refuse the note, so the store refuses it instead (decision 76).
+/// Whether a text correction changed only text inside the note's marked sections: the
+/// frontmatter, the markers and the text between sections are as they were. A render takes those
+/// from the file on disk, so a correction there would be replayed onto itself on every render;
+/// a moved marker would make every later render refuse the note (decision 76).
 #[must_use]
-pub fn keeps_section_markers(before: &str, after: &str) -> bool {
-    let names = |note: &str| splice::section_sha256s(note).map(BTreeMap::into_keys);
-    names(after).is_ok_and(|after| names(before).is_ok_and(|before| before.eq(after)))
+pub fn changes_only_section_text(before: &str, after: &str) -> bool {
+    let outside = |note| {
+        let (frontmatter, body) = splice::split_frontmatter(note);
+        splice::pieces(body).map(|pieces| {
+            let kept: Vec<&str> = pieces
+                .iter()
+                .map(|piece| match piece {
+                    Piece::Text(text) => *text,
+                    Piece::Section { name, .. } => *name,
+                })
+                .collect();
+            (frontmatter, kept)
+        })
+    };
+    outside(after).is_ok_and(|after| outside(before).is_ok_and(|before| before == after))
 }
 
 /// The note as written and the hashes to store, once `correct` has run on `fitted`.

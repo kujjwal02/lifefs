@@ -245,14 +245,14 @@ fn sections<'a>(pieces: &[Piece<'a>]) -> Vec<(&'a str, &'a str)> {
         .collect()
 }
 
-enum Piece<'a> {
+pub(crate) enum Piece<'a> {
     Text(&'a str),
     Section { name: &'a str, content: &'a str },
 }
 
 // Splits a body into text and marked sections. Markers sit alone on their line; sections do not nest
 // and each name appears once.
-fn pieces(body: &str) -> Result<Vec<Piece<'_>>, String> {
+pub(crate) fn pieces(body: &str) -> Result<Vec<Piece<'_>>, String> {
     let mut pieces = Vec::new();
     let mut open: Option<(&str, usize)> = None;
     let mut text_start = 0;
@@ -306,7 +306,7 @@ fn pieces(body: &str) -> Result<Vec<Piece<'_>>, String> {
 }
 
 /// The YAML between the opening and closing `---` lines, and the body after them.
-fn split_frontmatter(note: &str) -> (Option<&str>, &str) {
+pub(crate) fn split_frontmatter(note: &str) -> (Option<&str>, &str) {
     let Some(rest) = note.strip_prefix("---\n") else {
         return (None, note);
     };

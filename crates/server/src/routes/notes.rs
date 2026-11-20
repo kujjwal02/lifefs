@@ -7,7 +7,7 @@ use axum::extract::{Path, State};
 use axum::{Extension, Json};
 use jiff::Timestamp;
 use lifefs_core::{MeetingId, TokenScope};
-use lifefs_projector::keeps_section_markers;
+use lifefs_projector::changes_only_section_text;
 use lifefs_store::{
     NoteCorrection, NoteCorrectionOutcome, NoteRevision, NoteRevisionOrigin, StaleCorrection,
     StaleReason,
@@ -52,7 +52,7 @@ pub enum StaleReasonView {
     OldTextMissing,
     /// `occurrence_count` says how often.
     OldTextRepeated,
-    /// On the new note the replacement would move a section marker.
+    /// On the new note the replacement would reach outside a section.
     BreaksNoteShape,
 }
 
@@ -218,7 +218,7 @@ fn checked_edit(edit: &NoteEditRequest) -> Result<(), ApiError> {
         (status = 401, description = "No token, or an unknown one", body = ApiError),
         (status = 403, description = "The token lacks the scope", body = ApiError),
         (status = 404, description = "No such meeting, or it has no note", body = ApiError),
-        (status = 409, description = "The revision moved, old_text does not occur exactly once, or the edit would change a section marker", body = ApiError),
+        (status = 409, description = "The revision moved, old_text does not occur exactly once, or the edit reaches outside a section", body = ApiError),
         (status = 422, description = "The body is invalid", body = ApiError),
         (status = 503, description = "The database cannot be reached", body = ApiError),
     )
@@ -246,7 +246,7 @@ pub async fn edit_note(
     };
     let outcome = app
         .library
-        .correct_note(&correction, &keeps_section_markers)
+        .correct_note(&correction, &changes_only_section_text)
         .await
         .map_err(library_failure)?;
     let saved = saved_revision(outcome)?;
@@ -278,7 +278,7 @@ fn saved_revision(outcome: NoteCorrectionOutcome) -> Result<NoteRevision, ApiErr
             "old_text occurs {occurrence_count} times. Send a longer old_text that occurs once."
         ))),
         NoteCorrectionOutcome::BreaksNoteShape => Err(conflict(
-            "The edit would change a section marker (a %% mc: line). Edit the text between them."
+            "The edit must change text inside one section only, between its %% mc: lines."
                 .to_owned(),
         )),
     }

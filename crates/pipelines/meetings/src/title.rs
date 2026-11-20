@@ -5,9 +5,9 @@
 use std::time::Duration;
 
 use lifefs_agents::{AgentFailure, AgentRunner as _, Failure};
-use lifefs_core::{FailureKind, InputRevision, JobKind, MeetingId, StepFailure, Transcript};
+use lifefs_core::{FailureKind, InputRevision, MeetingId, StepFailure, Transcript};
 use lifefs_settings::{LlmProvider, Settings};
-use lifefs_store::{GeneratedTitleOutcome, Store, TitleFailure, WhenDone};
+use lifefs_store::{GeneratedTitleOutcome, Store, TitleFailure};
 use schemars::JsonSchema;
 use serde::Deserialize;
 
@@ -64,8 +64,8 @@ impl TitleUse {
     }
 }
 
-/// Writes a generated title on `meeting` when it has none, and queues a render so the note
-/// carries it. A failure is counted in the store, so the pipeline sweep tries the meeting again
+/// Writes a generated title on `meeting` when it has none. The note carries it from its next
+/// render. A failure is counted in the store, so the pipeline sweep tries the meeting again
 /// later, and its kind is logged here.
 ///
 /// # Errors
@@ -79,33 +79,15 @@ pub async fn generate_title(
     let titled = title(store, meeting, revision, settings).await;
     // A title, a titled meeting, no model and no speech all end the retries; a fault counts.
     match &titled {
-        Ok(title_use) => after_title(store, meeting, revision, *title_use).await,
+        Ok(_) => after_title(store, meeting).await,
         Err(fault) => log_failure(store, meeting, fault.failure).await,
     }
     titled
 }
 
-async fn after_title(
-    store: &Store,
-    meeting: MeetingId,
-    revision: InputRevision,
-    title_use: TitleUse,
-) {
+async fn after_title(store: &Store, meeting: MeetingId) {
     if store.end_title_retries(meeting).await.is_err() {
         log_not_recorded("title retries not ended");
-    }
-    let is_new_title = match title_use {
-        TitleUse::Generated => true,
-        TitleUse::KeptExisting | TitleUse::Off | TitleUse::Empty => false,
-    };
-    // A render that already ran used no title; the rerun puts this one in the note.
-    if is_new_title
-        && store
-            .advance(meeting, JobKind::RenderNote, revision, WhenDone::Rerun)
-            .await
-            .is_err()
-    {
-        log_not_recorded("render after the title not queued");
     }
 }
 

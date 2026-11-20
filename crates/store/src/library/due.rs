@@ -35,7 +35,7 @@ pub enum MeetingPurgeStep {
 pub struct ImportedNote {
     /// Relative to mc's vault folder, `/`-separated.
     pub path: String,
-    /// Whole-file SHA-256 of each version mc or lifefs wrote. A file with another hash is the
+    /// Whole-file SHA-256 of each version mc recorded writing. A file with another hash is the
     /// owner's, and the purge leaves it.
     pub known_sha256s: Vec<[u8; 32]>,
 }
@@ -60,11 +60,12 @@ impl Store {
     /// The deleted meetings whose purge has a step to run now, longest untried first: at most
     /// `limit` whose content is due for erasure, then at most `limit` waiting for their media.
     /// Two lists, so meetings that wait on the media module never hold back a content erase.
+    /// A meeting whose step does not read is an `Err` in the list.
     ///
     /// # Errors
     /// [`crate::Error::Corrupt`] for a stored state outside the lifecycle or a hash that is not
     /// 32 bytes, [`crate::Error::Database`].
-    pub async fn due_meeting_purges(&self, limit: u32) -> Result<Vec<DueMeetingPurge>> {
+    pub async fn due_meeting_purges(&self, limit: u32) -> Result<Vec<Result<DueMeetingPurge>>> {
         let mut connection = self.pool.acquire().await?;
         let mut rows = Vec::new();
         for due_state in [MeetingErasure::HIDDEN, MeetingErasure::CONTENT_ERASED] {
@@ -90,8 +91,12 @@ impl Store {
         }
         let mut due = Vec::with_capacity(rows.len());
         for row in rows {
-            if let Some(purge) = due_purge(&mut connection, &row).await? {
-                due.push(purge);
+            // One meeting that does not read must not stop the others; the read stamped it, so
+            // the next sweep takes others first.
+            match due_purge(&mut connection, &row).await {
+                Ok(Some(purge)) => due.push(Ok(purge)),
+                Ok(None) => {}
+                Err(error) => due.push(Err(error)),
             }
         }
         Ok(due)

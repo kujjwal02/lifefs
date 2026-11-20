@@ -272,6 +272,7 @@ async fn erase_derived(connection: &mut PgConnection, meeting: MeetingId) -> Res
         "DELETE FROM legacy_extractions WHERE meeting_id = $1",
         "DELETE FROM calendar_matches WHERE meeting_id = $1",
         "UPDATE jobs SET last_error = NULL WHERE meeting_id = $1",
+        "DELETE FROM meeting_title_retries WHERE meeting_id = $1",
         // Chat steps that cite the meeting quote its content; their meeting links cascade.
         "DELETE FROM chat_steps s USING chat_step_meetings m
          WHERE m.chat_id = s.chat_id AND m.seq = s.seq AND m.meeting_id = $1",

@@ -29,7 +29,7 @@ CREATE TABLE note_correction_replays (
 
 -- The changed lines of each older correction: the revisions minus their common start and end,
 -- widened to whole lines so the old text likely occurs once in a later render. The old text is
--- never empty. The searches halve the length each time, so a long note costs a few comparisons.
+-- never empty: an insertion takes a neighbouring line. The searches halve the length each time, so a long note costs a few comparisons.
 DO $$
 DECLARE
   edit record;
@@ -78,11 +78,14 @@ BEGIN
     prefix := CASE WHEN newline = 0 THEN 0 ELSE prefix - newline + 1 END;
     newline := strpos(right(edit.before_text, suffix), E'\n');
     suffix := CASE WHEN newline = 0 THEN 0 ELSE suffix - newline + 1 END;
+    -- An inserted line takes the whole line before it, or after it at the start, as old text.
     IF before_length - prefix - suffix = 0 THEN
       IF prefix > 0 THEN
-        prefix := prefix - 1;
+        newline := strpos(reverse(left(edit.before_text, prefix - 1)), E'\n');
+        prefix := CASE WHEN newline = 0 THEN 0 ELSE prefix - newline END;
       ELSE
-        suffix := suffix - 1;
+        newline := strpos(substr(right(edit.before_text, suffix), 2), E'\n');
+        suffix := CASE WHEN newline = 0 THEN 0 ELSE suffix - newline END;
       END IF;
     END IF;
     INSERT INTO note_corrections (meeting_id, revision, old_text, new_text) VALUES (
