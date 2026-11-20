@@ -75,7 +75,7 @@ pub fn log_line_change(change: MediaLineChange) {
         MediaLineChange::NoCall => log_no_call(),
         MediaLineChange::NoRecord => log_no_record(),
         MediaLineChange::Refused(refusal) => log_refused(refusal),
-        MediaLineChange::EmptyDriveFolder => log_empty_drive_folder(),
+        MediaLineChange::BadDriveFolderId => log_bad_drive_folder_id(),
         MediaLineChange::DeleteNotDue(state) => log_delete_not_due(state),
     }
 }
@@ -88,10 +88,10 @@ fn log_delete_reported() {
     );
 }
 
-fn log_empty_drive_folder() {
+fn log_bad_drive_folder_id() {
     tracing::warn!(
-        error.kind = "call_media_empty_drive_folder",
-        "a media_archived line names no Drive folder; the line is stored and the record is unchanged"
+        error.kind = "call_media_bad_drive_folder_id",
+        "a media_archived line names no Drive folder id, or one with characters a Drive id never holds; the line is stored and the record is unchanged"
     );
 }
 
@@ -122,7 +122,7 @@ fn log_no_call() {
 fn log_no_record() {
     tracing::warn!(
         error.kind = "call_media_without_record",
-        "a media line names a call with no media record; the line is stored and the purge job's replay applies it later"
+        "a media line names a call with no media record; the line is stored, and the purge job's replay applies an archive line later"
     );
 }
 

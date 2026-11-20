@@ -10,21 +10,30 @@ use sqlx::PgConnection;
 use super::{MediaLineChange, record_transition};
 use crate::{ObservationWrite, Result, call_audio, clock};
 
-/// Applies a stored media line to its call's record, in the caller's transaction. A resend of
-/// the same bytes applies too: the desktop sends `media_purged` again after the purge mark, and
-/// the replay never applies that line. A conflicting body changes nothing: the stored body is
-/// the line. [`super::Store::replay_media_lines`] applies a stored finalize or archive line again
-/// once its call or record exists.
+/// Applies a media line to its call's record, in the caller's transaction.
+///
+/// A new finalize or archive line applies. A resend of one does not: its first send applied,
+/// or [`super::Store::replay_media_lines`] applies the stored line once its call or record
+/// exists. A `media_purged` line applies on every send, with any bytes. The replay never applies
+/// it, so the desktop's send after the purge mark is the only way the report lands. Its content
+/// is the call key and the time, both in the external id, so a body stored earlier with other
+/// bytes says the same; `confirm_purge_in` still refuses it before the mark.
 pub(crate) async fn apply_line_in(
     connection: &mut PgConnection,
     observation: ObservationWrite,
     line: &CallAudioLine,
 ) -> Result<MediaLineChange> {
-    match observation {
-        ObservationWrite::Inserted(_) | ObservationWrite::Unchanged(_) => {
-            apply_media_line(connection, line).await
+    match (observation, line) {
+        (
+            ObservationWrite::Inserted(_)
+            | ObservationWrite::Unchanged(_)
+            | ObservationWrite::Conflict(_),
+            CallAudioLine::MediaPurged { call_key, at },
+        ) => confirm_purge_in(connection, call_key, *at).await,
+        (ObservationWrite::Inserted(_), _) => apply_media_line(connection, line).await,
+        (ObservationWrite::Unchanged(_) | ObservationWrite::Conflict(_), _) => {
+            Ok(MediaLineChange::NotDue)
         }
-        ObservationWrite::Conflict(_) => Ok(MediaLineChange::NotDue),
     }
 }
 
@@ -118,16 +127,21 @@ async fn finalize_in(
     Ok(MediaLineChange::Moved(finalized))
 }
 
-/// A record is `Archived` only with the Drive folder its receipt names, so an empty id is
-/// refused here and by the table's CHECK.
+/// A record is `Archived` only with the Drive folder its receipt names. An id that is no Drive
+/// id is refused here and by the table's CHECK: the archive crate refuses to look it up, so
+/// such a record could never be verified, restored or erased.
 async fn archive_in(
     connection: &mut PgConnection,
     key: &CallKey,
     at: Timestamp,
     drive_folder_id: &str,
 ) -> Result<MediaLineChange> {
-    if drive_folder_id.trim().is_empty() {
-        return Ok(MediaLineChange::EmptyDriveFolder);
+    let is_drive_id = !drive_folder_id.is_empty()
+        && drive_folder_id
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || matches!(character, '-' | '_'));
+    if !is_drive_id {
+        return Ok(MediaLineChange::BadDriveFolderId);
     }
     let Some((call, current)) = record_of_line(connection, key, at).await? else {
         return Ok(MediaLineChange::NoRecord);

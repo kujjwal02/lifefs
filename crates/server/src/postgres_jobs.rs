@@ -16,7 +16,9 @@ impl From<Error> for JobControlError {
             Error::JobNotFound(_) | Error::MeetingNotFound(_) | Error::CallNotFound(_) => {
                 JobControlError::NotFound
             }
-            Error::Transition(_) | Error::CallTransition(_) => JobControlError::TransitionRefused,
+            Error::Transition(_) | Error::CallTransition(_) | Error::CallMediaTransition(_) => {
+                JobControlError::TransitionRefused
+            }
             Error::Invalid { .. } => JobControlError::Invalid,
             Error::Unreachable(_) => JobControlError::Unreachable,
             Error::Database(_)

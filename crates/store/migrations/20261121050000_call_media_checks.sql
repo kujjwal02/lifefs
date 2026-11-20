@@ -1,14 +1,15 @@
--- A media_archived line with an empty Drive folder id made an `archived` record with no receipt.
--- Such a record goes back to `finalized`; the desktop's next archive line moves it again. A
--- `purged` record whose files are already deleted is left, and the CHECK below then stops the
--- migration, since nothing can rebuild its archive.
+-- A media_archived line with an id that is no Drive id (empty, or with a character other than a
+-- letter, a digit, - or _) made an `archived` record that the archive crate can never look up.
+-- Such a record goes back to `finalized` and stays there: its stored archive line keeps the bad
+-- id. A `purged` record whose files are already deleted is left, and the CHECK below then stops
+-- the migration, since nothing can rebuild its archive.
 UPDATE call_media
 SET state = 'finalized', drive_folder_id = NULL, archived_at = NULL, purge_marked_at = NULL
-WHERE btrim(drive_folder_id) = '' AND purged_at IS NULL;
+WHERE drive_folder_id !~ '^[A-Za-z0-9_-]+$' AND purged_at IS NULL;
 
--- The store refuses an id of blanks too, so the CHECK matches it.
-ALTER TABLE call_media ADD CONSTRAINT call_media_drive_folder_id_not_empty
-  CHECK (btrim(drive_folder_id) <> '');
+-- The same rule as the store's intake check.
+ALTER TABLE call_media ADD CONSTRAINT call_media_drive_folder_id_is_drive_id
+  CHECK (drive_folder_id ~ '^[A-Za-z0-9_-]+$');
 
 -- Every state change of a media record, with the event that made it: the purge audit among
 -- them. `call_media.purged_at` records when the desktop reported the delete.

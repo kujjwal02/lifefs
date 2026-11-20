@@ -65,14 +65,8 @@ impl MediaPurgeJob {
             return;
         }
         match self.media.mark_media_purge_due(MEDIA_RETENTION_DAYS).await {
-            Ok(sweep) => {
-                if !sweep.marked.is_empty() {
-                    log_marked(sweep.marked.len());
-                }
-                if !sweep.refused.is_empty() {
-                    log_mark_refused(sweep.refused.len());
-                }
-            }
+            Ok(sweep) if sweep.marked.is_empty() => {}
+            Ok(sweep) => log_marked(sweep.marked.len()),
             // The next tick tries again.
             Err(error) => log_sweep_failed(error),
         }
@@ -88,38 +82,38 @@ fn log_marked(count: usize) {
     );
 }
 
-fn log_mark_refused(count: usize) {
-    tracing::warn!(
-        call.count = count,
-        lifecycle.name = "call_media",
-        lifecycle.from = "archived",
-        lifecycle.event = "purge_due",
-        "the call media lifecycle refused a purge mark; the files stay"
-    );
-}
-
 fn log_replay(replay: &MediaReplay) {
-    if replay.applied > 0 || replay.waiting > 0 {
-        log_replayed(replay.applied, replay.waiting);
+    if replay.applied > 0 {
+        log_replayed(replay.applied);
+    }
+    if replay.waiting > 0 {
+        log_waiting(replay.waiting);
     }
     for &observation in &replay.unreadable {
         log_unreadable_line(observation);
     }
 }
 
-fn log_replayed(applied: usize, waiting: usize) {
+fn log_replayed(applied: usize) {
     tracing::info!(
         media.line_count = applied,
-        media.waiting_count = waiting,
         lifecycle.name = "call_media",
         "stored media lines applied to their records"
+    );
+}
+
+fn log_waiting(waiting: usize) {
+    tracing::info!(
+        media.waiting_count = waiting,
+        lifecycle.name = "call_media",
+        "stored media lines still find no call or record, or the record refuses them"
     );
 }
 
 fn log_unreadable_line(observation: ObservationId) {
     tracing::warn!(
         observation.id = %observation,
-        error.kind = "corrupt",
+        error.kind = "call_media_unreadable_line",
         "a stored media line is no call-audio line; the replay skips it"
     );
 }

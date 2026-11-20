@@ -32,9 +32,11 @@ pub struct MediaReplay {
 
 impl Store {
     /// Applies every stored `media_finalized` and `media_archived` line that its record has not
-    /// taken, in capture order and finalize before archive within one capture. The query leaves
-    /// out lines their record took already, so a run over a settled store decodes and writes
-    /// nothing. The apply runs under the call book lock; a line that intake applied between the
+    /// taken, in capture order and finalize before archive within one capture. The external id
+    /// is rebuilt from `media_at` truncated to the millisecond, as `CallAudioLine::external_id`
+    /// writes it. Postgres keeps microseconds, so the two agree for every capture time after
+    /// 2000. The query leaves out lines their record took already, so a run over a settled store
+    /// decodes and writes nothing. The apply runs under the call book lock; a line that intake applied between the
     /// query and the lock is refused by `step` and counts as waiting.
     ///
     /// # Errors
@@ -43,11 +45,11 @@ impl Store {
         let rows = sqlx::query!(
             "WITH taken AS (
                  SELECT call_key || ':media_finalized:-:'
-                        || floor(extract(epoch FROM media_at) * 1000)::bigint AS external_id
+                        || trunc(extract(epoch FROM media_at) * 1000)::bigint AS external_id
                  FROM call_media
                  UNION ALL
                  SELECT call_key || ':media_archived:-:'
-                        || floor(extract(epoch FROM media_at) * 1000)::bigint
+                        || trunc(extract(epoch FROM media_at) * 1000)::bigint
                  FROM call_media WHERE state <> $3
              )
              SELECT o.id, o.raw FROM observations o
@@ -78,11 +80,14 @@ impl Store {
         calls::lock(&mut transaction).await?;
         for line in &lines {
             match apply_media_line(&mut transaction, line).await? {
-                MediaLineChange::Moved(_) | MediaLineChange::DeleteReported => replay.applied += 1,
-                MediaLineChange::NotDue
+                MediaLineChange::Moved(_) => replay.applied += 1,
+                // A finalize or archive line never reports a delete; the arm keeps the match
+                // closed.
+                MediaLineChange::DeleteReported
+                | MediaLineChange::NotDue
                 | MediaLineChange::NoCall
                 | MediaLineChange::NoRecord
-                | MediaLineChange::EmptyDriveFolder
+                | MediaLineChange::BadDriveFolderId
                 | MediaLineChange::DeleteNotDue(_)
                 | MediaLineChange::Refused(_) => replay.waiting += 1,
             }
@@ -110,12 +115,13 @@ fn capture_order(line: &CallAudioLine) -> (Option<Timestamp>, u8) {
     let rank = match line {
         CallAudioLine::MediaFinalized { .. } => 0,
         CallAudioLine::MediaArchived { .. } => 1,
-        CallAudioLine::MediaPurged { .. } => 2,
-        CallAudioLine::CaptureStarted { .. }
+        // The query selects no `media_purged` line, nor any line of the other kinds.
+        CallAudioLine::MediaPurged { .. }
+        | CallAudioLine::CaptureStarted { .. }
         | CallAudioLine::CaptureEnded { .. }
         | CallAudioLine::TranscriptWindow { .. }
         | CallAudioLine::TranscriptsComplete { .. }
-        | CallAudioLine::Diarization { .. } => 3,
+        | CallAudioLine::Diarization { .. } => 2,
     };
     (media_line_capture(line).map(|(_, at)| at), rank)
 }

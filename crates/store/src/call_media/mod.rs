@@ -1,7 +1,8 @@
 //! One media record per call: where the call's files on the Mac are in their life, and the
 //! manifest that names them. The record is derived from the `media_finalized`, `media_archived`
-//! and `media_purged` call-audio observations and from the purge job, so
-//! [`Store::replay_media_lines`] can rebuild it.
+//! and `media_purged` call-audio observations and from the purge job.
+//! [`Store::replay_media_lines`] rebuilds it from the finalize and archive lines, up to
+//! `Archived`.
 //!
 //! Every state change goes through [`lifefs_core::call_media::step`] and is written to
 //! `call_media_transitions`. The server sees no
@@ -62,7 +63,8 @@ pub struct CallMediaRecord {
 /// What a call-audio line did to its call's media record.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MediaLineChange {
-    /// The line is no media line, or its observation was stored before.
+    /// The line is no media line, a finalize or archive resend, or a delete report that is in
+    /// place already.
     NotDue,
     /// The record is now in this state.
     Moved(CallMedia),
@@ -72,10 +74,11 @@ pub enum MediaLineChange {
     NoRecord,
     /// The record's state does not take the line's event. The record is unchanged.
     Refused(CallMediaError),
-    /// A `media_archived` line names no Drive folder. The record is unchanged.
-    EmptyDriveFolder,
+    /// A `media_archived` line names no Drive folder id, or an id with a character other than a
+    /// letter, a digit, `-` or `_`. The record is unchanged.
+    BadDriveFolderId,
     /// A `media_purged` line for a record the purge job has not marked, here in this state. The
-    /// record is unchanged; the replay applies the line once the record is marked.
+    /// record is unchanged; the desktop sends the line again after the mark.
     DeleteNotDue(CallMedia),
     /// A `media_purged` line recorded that the desktop deleted the files.
     DeleteReported,
@@ -85,8 +88,6 @@ pub enum MediaLineChange {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PurgeSweep {
     pub marked: Vec<CallId>,
-    /// Due records whose `PurgeDue` step was refused. They stay as they are, with their files.
-    pub refused: Vec<CallId>,
 }
 
 /// Writes one state change of `call`'s record to `call_media_transitions`.
@@ -226,15 +227,13 @@ impl Store {
         )
         .fetch_all(&mut *transaction)
         .await?;
-        let (mut marked, mut refused) = (Vec::new(), Vec::new());
+        let mut marked = Vec::new();
         for row in rows {
             let call = CallId::from_uuid(row.call_id);
             let current = row.state.parse::<CallMedia>()?;
-            // A refusal leaves the record as it is: the files stay.
-            let Ok(next) = step(&current, &CallMediaEvent::PurgeDue) else {
-                refused.push(call);
-                continue;
-            };
+            // Only `Archived` rows are read, which `step` takes; a refusal means the table and the
+            // lifecycle disagree, so the sweep fails and marks nothing.
+            let next = step(&current, &CallMediaEvent::PurgeDue)?;
             sqlx::query!(
                 "UPDATE call_media SET state = $2, purge_marked_at = now() WHERE call_id = $1",
                 call.as_uuid(),
@@ -253,7 +252,7 @@ impl Store {
             marked.push(call);
         }
         transaction.commit().await?;
-        Ok(PurgeSweep { marked, refused })
+        Ok(PurgeSweep { marked })
     }
 
     /// The records marked due for purge whose delete the desktop has not reported, oldest

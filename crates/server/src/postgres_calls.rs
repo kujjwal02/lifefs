@@ -19,7 +19,9 @@ impl From<Error> for CallStoreError {
     fn from(error: Error) -> Self {
         match error {
             Error::CallNotFound(_) => CallStoreError::CallNotFound,
-            Error::CallTransition(_) => CallStoreError::TransitionRefused,
+            Error::CallTransition(_) | Error::CallMediaTransition(_) => {
+                CallStoreError::TransitionRefused
+            }
             Error::Invalid { .. } => CallStoreError::Invalid,
             Error::Unreachable(_) => CallStoreError::Unreachable,
             Error::Database(_)
