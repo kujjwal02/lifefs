@@ -40,20 +40,27 @@ function populatedSources(): SourceHealth[] {
   ];
 }
 
+function keptMock(
+  callKey: string,
+  daysOld: number,
+  reason: KeptRecording["reason"],
+): KeptRecording {
+  return {
+    local_files: "kept",
+    call_id: crypto.randomUUID(),
+    call_key: callKey,
+    media_at: minutesAgo(60 * 24 * daysOld),
+    state: "archived",
+    marked_at: minutesAgo(60),
+    reason,
+    kept_at: minutesAgo(40),
+  };
+}
+
 function populatedKept(): KeptRecording[] {
   return [
-    {
-      call_key: "abc-defg-hij",
-      media_at: minutesAgo(60 * 24 * 95),
-      reason: "archive_not_verified",
-      kept_at: minutesAgo(40),
-    },
-    {
-      call_key: "huddle-T0123-C0456",
-      media_at: minutesAgo(60 * 24 * 92),
-      reason: "job_open",
-      kept_at: minutesAgo(40),
-    },
+    keptMock("abc-defg-hij", 95, "archive_not_verified"),
+    keptMock("huddle-T0123-C0456", 92, "job_open"),
   ];
 }
 

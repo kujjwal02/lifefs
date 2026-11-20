@@ -45,10 +45,11 @@ item's own button: `desktop-macos` observes the button's `effectiveAppearance` a
 file on each change. The Rust side polls the server every 10 s for this, for the menu and for notes
 to announce.
 
-The live calls are one read, `live_calls.rs`: one `GET /calls/live` every 10 s feeds both the
-menu's call rows and the capture driver, through a `tokio::sync::watch` channel. It runs apart from
-the menu's other reads, so a slow notes read never delays the capture's view of a call the server
-ended. Stop, Reconnect and Retry run it at once with the rest.
+The live calls are one read, `live_calls.rs`: one task sends `GET /calls/live` every 10 s, redraws
+the menu's call rows and hands the read to the capture driver through a `tokio::sync::watch`
+channel. It runs apart from the menu's other reads, so a slow notes read never delays the
+capture's view of a call the server ended. Stop, Reconnect and Retry wake it for a read at once.
+Reads never overlap, so an older read never replaces a newer one.
 
 ## Settings
 
@@ -75,8 +76,8 @@ with `speech_model`, with no network. Install calls `install_speech_model`, whic
 once. The pane then polls every second until the set is installed or failed.
 
 The Call recordings group in Sources reads the server. The retention days go in each media purge
-request. When Drive needs a sign-in, the row names the CLI step, `lifefs sources sign-in
-google-calendar`, as the app has no sign-in of its own. The kept list reads the server every 15 s
+request. When Drive needs a sign-in, the row names the CLI step, `lifefs secrets set` on the
+server, as no lifefs screen signs in with the Drive scope. The kept list reads the server every 15 s
 while it holds a call. Try again calls `retry_media_purge`, which wakes the purge loop for a pass
 now; a wake during a pass queues one more pass. A browser page shows the retention text with no
 control, as the number is a setting of each Mac.

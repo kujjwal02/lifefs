@@ -126,7 +126,7 @@ async fn show_screen_recording(app: &AppHandle) {
 /// Reads the server and the outbox once and redraws the menu, after a menu action changed them.
 /// The live calls are read again too, so a stopped call leaves the menu and the capture at once.
 pub async fn refresh(app: &AppHandle) {
-    crate::live_calls::read_now(app).await;
+    crate::live_calls::read_soon(app);
     let server = app.state::<DesktopState>().server();
     let notes = server.recent_notes(RECENT_NOTE_COUNT).await;
     refresh_menu(app, &server, notes).await;
@@ -210,19 +210,7 @@ async fn refresh_menu(
 fn feed<T, R>(read: Result<T, ServerError>, row: impl FnOnce(T) -> R) -> Feed<R> {
     match read {
         Ok(reply) => Feed::Read(row(reply)),
-        Err(error) => Feed::Failed(read_failure(&error)),
-    }
-}
-
-/// Why a server read failed, as the menu says it.
-pub(crate) const fn read_failure(error: &ServerError) -> ReadFailure {
-    match error {
-        ServerError::Transport(_) => ReadFailure::ServerUnreachable,
-        ServerError::Status(_) => ReadFailure::ServerFailed,
-        ServerError::Reply(_) => ReadFailure::ServerReplyUnknown,
-        ServerError::NoToken => ReadFailure::NoToken,
-        ServerError::TokenFileExposed => ReadFailure::TokenFileExposed,
-        ServerError::Refused(_) => ReadFailure::TokenRefused,
+        Err(error) => Feed::Failed(ReadFailure::of(&error)),
     }
 }
 

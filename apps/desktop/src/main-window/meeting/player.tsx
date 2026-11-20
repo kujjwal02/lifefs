@@ -19,7 +19,9 @@ function usePlaybackSeek(playback: Playback) {
         shown.currentTime = positionMs / 1000;
         // A refused play leaves the element paused at the new place, which its controls show.
         if (then === "play") {
-          shown.play().catch(() => {
+          shown.play().catch((error: unknown) => {
+            // A new seek or a pause interrupts a play as AbortError; that is routine, not a refusal.
+            if (error instanceof DOMException && error.name === "AbortError") return;
             reportFailure("play_refused");
           });
         }

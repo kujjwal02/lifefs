@@ -3,7 +3,7 @@
 // kept here, with why and a way to check again (decision 79).
 import { Badge, type BadgeTone, Button, Select, type SelectOption, Skeleton } from "@lifefs/ui";
 import { isTauri } from "@tauri-apps/api/core";
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { istStamp } from "../format";
 import type { DesktopPreferences } from "../gen/bindings";
 import { keptReasonText } from "../media-kept";
@@ -28,7 +28,7 @@ function retentionOptions(current: number): SelectOption<string>[] {
 }
 
 function RetentionControl({ preferences }: { readonly preferences: DesktopPreferences }) {
-  const change = useChangePreference(preferences);
+  const change = useChangePreference();
   return (
     <div className="flex flex-col items-end gap-1">
       <Select
@@ -102,12 +102,11 @@ function driveProblemText(problem: AuthProblem): string {
   }
 }
 
-/** To sign in again, the owner runs the server's sign-in; the app has no sign-in of its own. */
+/** No lifefs screen signs in with the Drive scope, so the owner stores a token on the server. */
 const reconnectText = (
   <>
-    To reconnect Google Drive, run{" "}
-    <code className="font-mono text-ink">lifefs sources sign-in google-calendar</code> on the
-    server's Mac.
+    To reconnect, store a new Drive refresh token on the server with{" "}
+    <code className="font-mono text-ink">lifefs secrets set</code>.
   </>
 );
 
@@ -233,15 +232,41 @@ function KeptList({ kept }: { readonly kept: readonly KeptRecording[] }) {
   );
 }
 
+/**
+ * When Try again clears the list, the list and its focused button go. Focus then moves to a line
+ * that says the list is clear, rather than falling to the page.
+ */
+function useClearedLanding(keptCount: number) {
+  const cleared = useRef<HTMLParagraphElement>(null);
+  const [isCleared, setIsCleared] = useState(false);
+  // The count the last render showed, kept as state so the change is seen during render.
+  const [shownCount, setShownCount] = useState(keptCount);
+  if (shownCount !== keptCount) {
+    setShownCount(keptCount);
+    setIsCleared(shownCount > 0 && keptCount === 0);
+  }
+  useEffect(() => {
+    if (isCleared && document.activeElement === document.body) cleared.current?.focus();
+  }, [isCleared]);
+  return { cleared, isCleared };
+}
+
 export function RecordingsRows() {
   const kept = useKeptRecordings();
+  const keptCount = kept.data?.length ?? 0;
+  const { cleared, isCleared } = useClearedLanding(keptCount);
   return (
     <div className="flex flex-col gap-3">
       <SettingList label="Call recordings">
         <RetentionRow />
         <DriveRow />
       </SettingList>
-      {kept.data !== undefined && kept.data.length > 0 ? <KeptList kept={kept.data} /> : null}
+      {kept.data !== undefined && keptCount > 0 ? <KeptList kept={kept.data} /> : null}
+      {isCleared ? (
+        <p ref={cleared} tabIndex={-1} className="text-caption text-muted outline-none">
+          No recordings are kept on this Mac now.
+        </p>
+      ) : null}
       <SettingError
         message={
           kept.isError ? `The kept recordings did not load. ${failureMessage(kept.error)}` : null

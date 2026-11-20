@@ -16,6 +16,8 @@ use crate::live_calls::{LiveCalls, LiveCallsRead};
 /// a call.
 pub(super) async fn follow_server_calls(app: AppHandle, driver: Arc<CaptureDriver>) {
     let mut reads = app.state::<LiveCalls>().subscribe();
+    // A read that landed before this task started still counts.
+    reads.mark_changed();
     while reads.changed().await.is_ok() {
         let read = Arc::clone(&reads.borrow_and_update());
         let (read_at, listed) = match &*read {

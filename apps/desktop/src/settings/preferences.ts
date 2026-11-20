@@ -24,38 +24,39 @@ type Change =
   | { readonly setting: "media_retention_days"; readonly days: number }
   | { readonly setting: "call_language"; readonly language: CallLanguage };
 
-async function save(change: Change, current: DesktopPreferences): Promise<DesktopPreferences> {
+/** Saves one setting and returns the field as the app now holds it. */
+async function save(change: Change): Promise<Partial<DesktopPreferences>> {
   switch (change.setting) {
     case "appearance":
       await commands.setAppearance(change.appearance);
-      return { ...current, appearance: change.appearance };
+      return { appearance: change.appearance };
     case "notify_note_ready":
       await commands.setNotifyNoteReady(change.isOn);
-      return { ...current, notify_note_ready: change.isOn };
+      return { notify_note_ready: change.isOn };
     case "remind_calendar_events":
       await commands.setRemindCalendarEvents(change.isOn);
-      return { ...current, remind_calendar_events: change.isOn };
+      return { remind_calendar_events: change.isOn };
     case "media_retention_days":
       await commands.setMediaRetentionDays(change.days);
-      return { ...current, media_retention_days: change.days };
+      return { media_retention_days: change.days };
     case "call_language":
       await commands.setCallLanguage(change.language);
-      return { ...current, call_language: change.language };
+      return { call_language: change.language };
     case "open_at_login":
       // macOS may refuse; the reply is what it now reports.
-      return {
-        ...current,
-        open_at_login: await commands.setOpenAtLogin(change.isOn),
-      };
+      return { open_at_login: await commands.setOpenAtLogin(change.isOn) };
   }
 }
 
-export function useChangePreference(current: DesktopPreferences) {
+export function useChangePreference() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (change: Change) => save(change, current),
-    onSuccess: (saved) => {
-      client.setQueryData(key, saved);
+    mutationFn: save,
+    onSuccess: (field) => {
+      // Merged into the cached value, not a copy from render, so two saves in flight both stay.
+      client.setQueryData<DesktopPreferences>(key, (held) =>
+        held === undefined ? held : { ...held, ...field },
+      );
     },
   });
 }

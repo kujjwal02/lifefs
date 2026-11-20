@@ -1,21 +1,21 @@
 //! The server's live calls, read in one place. The menu's call row and the capture driver both
 //! follow this read, so the app sends one `GET /calls/live` per 10 s, not one each. It runs apart
 //! from the menu's other reads in `server_watch`, which run in sequence, so a slow notes read
-//! never delays the capture's view of a call the server ended.
+//! never delays the capture's view of a call the server ended. One task does every read, so reads
+//! never overlap and an older read can never land after a newer one.
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use jiff::Timestamp;
 use tauri::{AppHandle, Manager as _};
-use tokio::sync::watch;
+use tokio::sync::{Notify, watch};
 
 use crate::DesktopState;
 use crate::call_stop::StopTarget;
 use crate::server::ServerError;
 use crate::server_replies::{CallStatus, CallView};
-use crate::server_watch::read_failure;
-use crate::tray::model::{CallNow, CallPhase, Feed, LiveCallRow};
+use crate::tray::model::{CallNow, CallPhase, Feed, LiveCallRow, ReadFailure};
 use crate::tray::{self, Rebuild};
 
 /// A server end reaches the capture and the menu this long after it, at most.
@@ -33,13 +33,20 @@ pub enum LiveCallsRead {
     },
 }
 
-/// Holds the newest read for every follower. Managed state, so the readers and the loop share it.
+/// Holds the newest read for every follower, and the wake for a read now. Managed state, so the
+/// followers and the loop share it.
 #[derive(Debug)]
-pub struct LiveCalls(watch::Sender<Arc<LiveCallsRead>>);
+pub struct LiveCalls {
+    newest: watch::Sender<Arc<LiveCallsRead>>,
+    wake: Notify,
+}
 
 impl Default for LiveCalls {
     fn default() -> Self {
-        Self(watch::Sender::new(Arc::new(LiveCallsRead::NotRead)))
+        Self {
+            newest: watch::Sender::new(Arc::new(LiveCallsRead::NotRead)),
+            wake: Notify::new(),
+        }
     }
 }
 
@@ -47,31 +54,40 @@ impl LiveCalls {
     /// A receiver that sees each read from now on.
     #[must_use]
     pub fn subscribe(&self) -> watch::Receiver<Arc<LiveCallsRead>> {
-        self.0.subscribe()
+        self.newest.subscribe()
     }
 }
 
-/// Reads every 10 s until the app quits.
+/// Reads every 10 s, or at once when woken, until the app quits.
 pub async fn run(app: AppHandle) {
     loop {
-        read_now(&app).await;
-        tokio::time::sleep(READ_EVERY).await;
+        read(&app).await;
+        let live_calls = app.state::<LiveCalls>();
+        tokio::select! {
+            () = tokio::time::sleep(READ_EVERY) => {}
+            () = live_calls.wake.notified() => {}
+        }
     }
+}
+
+/// Asks the loop to read now. A menu action that stops a call calls this, so the menu and the
+/// capture hear the end at once. A wake during a read is kept, so one more read follows it.
+pub fn read_soon(app: &AppHandle) {
+    app.state::<LiveCalls>().wake.notify_one();
 }
 
 /// Reads the live calls once, hands the read to every follower and redraws the menu's call row.
-/// A menu action that stops a call reads at once, so the capture hears the end too.
-pub async fn read_now(app: &AppHandle) {
+async fn read(app: &AppHandle) {
     let at = Timestamp::now();
     let calls = app.state::<DesktopState>().server().live_calls().await;
     let menu_call = match &calls {
         Ok(calls) => Feed::Read(CallNow::of(
             calls.iter().cloned().filter_map(live_call_row).collect(),
         )),
-        Err(error) => Feed::Failed(read_failure(error)),
+        Err(error) => Feed::Failed(ReadFailure::of(error)),
     };
     app.state::<LiveCalls>()
-        .0
+        .newest
         .send_replace(Arc::new(LiveCallsRead::Read { at, calls }));
     tray::update(app, Rebuild::WhenChanged, |state| {
         state.show_calls(menu_call);

@@ -33,10 +33,7 @@ export type AuthProblem = Schemas["AuthProblemView"];
 export type PurgeKeptReason = Schemas["PurgeKeptView"]["reason"];
 
 /** A call whose files the last purge kept on this Mac, and why (decision 79). */
-export interface KeptRecording {
-  readonly call_key: string;
-  /** The end of the capture: with `call_key` it names the call folder. */
-  readonly media_at: string;
-  readonly reason: PurgeKeptReason;
-  readonly kept_at: string;
-}
+export type KeptRecording = Extract<Schemas["CallMediaView"], { local_files: "kept" }>;
+
+/** One call's media record, as the server lists it. */
+export type CallMedia = Schemas["CallMediaView"];

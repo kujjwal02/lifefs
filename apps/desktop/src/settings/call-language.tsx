@@ -83,7 +83,7 @@ function useRoute(language: CallLanguage) {
 }
 
 function CallLanguageRow({ preferences }: { readonly preferences: DesktopPreferences }) {
-  const change = useChangePreference(preferences);
+  const change = useChangePreference();
   const route = useRoute(preferences.call_language);
   return (
     <div className="flex flex-col gap-2">
