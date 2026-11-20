@@ -1,5 +1,5 @@
 import { cn, Dialog, Input, Kbd } from "@lifefs/ui";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { type AppCommand, matchCommands, useCommandList } from "./commands";
 
 const groupTitles = {
@@ -11,18 +11,23 @@ const groupTitles = {
 } as const satisfies Record<AppCommand["group"], string>;
 
 function CommandRow({
+  optionId,
   command,
   isPicked,
   onRun,
 }: {
+  readonly optionId: string;
   readonly command: AppCommand;
   readonly isPicked: boolean;
   readonly onRun: () => void;
 }) {
+  // The search field keeps focus and drives the list (the combobox pattern), so rows are not tab stops.
   return (
     <button
       type="button"
+      id={optionId}
       role="option"
+      tabIndex={-1}
       aria-selected={isPicked}
       onClick={onRun}
       className={cn(
@@ -37,12 +42,51 @@ function CommandRow({
   );
 }
 
+function CommandList({
+  listId,
+  matches,
+  pickedIndex,
+  onRun,
+}: {
+  readonly listId: string;
+  readonly matches: readonly AppCommand[];
+  readonly pickedIndex: number;
+  readonly onRun: (command: AppCommand) => void;
+}) {
+  return (
+    <div
+      id={listId}
+      role="listbox"
+      aria-label="Commands"
+      className="flex max-h-80 flex-col overflow-y-auto"
+    >
+      {matches.length === 0 ? (
+        <p className="px-2 py-3 text-muted">No command matches.</p>
+      ) : (
+        matches.map((command, index) => (
+          <CommandRow
+            key={command.id}
+            optionId={`${listId}-${command.id}`}
+            command={command}
+            isPicked={index === pickedIndex}
+            onRun={() => {
+              onRun(command);
+            }}
+          />
+        ))
+      )}
+    </div>
+  );
+}
+
 /** Cmd+K: every registered command, filtered as the user types. Enter runs the picked one. */
 export function CommandPalette({ onClose }: { readonly onClose: () => void }) {
   const commands = useCommandList();
   const [query, setQuery] = useState("");
   const [pickedIndex, setPickedIndex] = useState(0);
   const matches = matchCommands(commands, query);
+  const pickedCommand = matches[pickedIndex];
+  const listId = useId();
   const run = (command: AppCommand | undefined) => {
     if (command === undefined) return;
     onClose();
@@ -57,7 +101,7 @@ export function CommandPalette({ onClose }: { readonly onClose: () => void }) {
       setPickedIndex((index) => Math.max(index - 1, 0));
     } else if (event.key === "Enter") {
       event.preventDefault();
-      run(matches[pickedIndex]);
+      run(pickedCommand);
     }
   };
   return (
@@ -68,9 +112,17 @@ export function CommandPalette({ onClose }: { readonly onClose: () => void }) {
       }}
       title="Commands"
     >
-      <div className="flex flex-col gap-2 pb-1" onKeyDown={onKey}>
+      {/* The dialog focuses its first field on open, so the search field needs no autoFocus. */}
+      <div className="flex flex-col gap-2 pb-1">
         <Input
-          autoFocus
+          role="combobox"
+          aria-expanded
+          aria-controls={listId}
+          aria-autocomplete="list"
+          {...(pickedCommand === undefined
+            ? {}
+            : { "aria-activedescendant": `${listId}-${pickedCommand.id}` })}
+          onKeyDown={onKey}
           aria-label="Search commands"
           placeholder="Type a command"
           value={query}
@@ -79,26 +131,7 @@ export function CommandPalette({ onClose }: { readonly onClose: () => void }) {
             setPickedIndex(0);
           }}
         />
-        <div
-          role="listbox"
-          aria-label="Commands"
-          className="flex max-h-80 flex-col overflow-y-auto"
-        >
-          {matches.length === 0 ? (
-            <p className="px-2 py-3 text-muted">No command matches.</p>
-          ) : (
-            matches.map((command, index) => (
-              <CommandRow
-                key={command.id}
-                command={command}
-                isPicked={index === pickedIndex}
-                onRun={() => {
-                  run(command);
-                }}
-              />
-            ))
-          )}
-        </div>
+        <CommandList listId={listId} matches={matches} pickedIndex={pickedIndex} onRun={run} />
       </div>
     </Dialog>
   );
