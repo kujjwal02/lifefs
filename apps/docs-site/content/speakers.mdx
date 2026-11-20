@@ -15,7 +15,7 @@ names. The owner confirms a name. Only the owner can save a voice.
 | Give each transcript line a speaker | server | `lifefs-speakers` (align) |
 | Compare a voice with the saved voices | server | `lifefs-speakers` (identify) |
 | Suggest a name from the transcript | server | `lifefs-speakers` (suggest), `lifefs-agents` |
-| Assign, merge, forget a voice | server | `lifefs-server` (people routes) |
+| Assign, mark unknown, merge, rename, delete, forget a voice | server | `lifefs-server` (people routes) |
 
 ## Separation on the Mac
 
@@ -68,13 +68,24 @@ the check writes nothing. A suggestion is never a confirmation and never saves a
 | Route | What it does |
 |---|---|
 | `GET /people`, `POST /people` | Lists and adds the people the owner knows |
+| `PATCH /people/{id}` | Renames a person |
+| `DELETE /people/{id}` | Deletes a person and forgets their voice |
 | `GET /meetings/{id}/speakers` | Lists the speakers of a meeting |
 | `POST /meetings/{id}/speakers/{speaker}/assign` | Names a speaker as a person, with `remember_voice` |
+| `POST /meetings/{id}/speakers/{speaker}/mark-unknown` | Says a speaker is nobody to name |
 | `POST /meetings/{id}/speakers/merge` | Joins two speakers of one meeting |
 | `DELETE /people/{id}/voice` | Deletes the saved voice of a person |
 
-`GET /people` and `GET /meetings/{id}/speakers` accept the device scope, for the main window.
-Every other route needs the Admin scope.
+`GET /people` and `GET /meetings/{id}/speakers` accept the device and main window scopes. Every
+other route needs the main window scope. Admin opens every route.
+
+A change that alters a printed name queues the transcribe step of each meeting it touches: an
+assign, a mark unknown, a merge, a rename of a person with confirmed speakers, and a delete.
+
+Mark unknown is the owner's answer, so no voice match replaces it. A voice saved from that
+speaker for a person is deleted. Deleting a person forgets their voice first, as
+`DELETE /people/{id}/voice` does. Then every speaker confirmed as the person goes back to
+unassigned, and the person row goes, in the same transaction.
 
 `DELETE /people/{id}/voice` deletes the person's `voiceprints` and `voice_enrollments` rows. It
 also erases the voice vectors of the person's speakers from the stored `Diarization` lines
@@ -102,7 +113,7 @@ deletes a call yet.
 A diarization line is checked before it is stored: at most 64 voices and 100,000 turns, each turn
 ends after it starts, one voice per speaker, and 512 finite numbers with a direction per vector.
 A bad line gets a 422 that names the field. A line whose call does not exist yet gets its speaker
-rows the first time the owner opens the meeting's speakers.
+rows from `catch_up_call` when the call opens.
 
 The separation can split one voice into two speakers. A merge joins them inside one call and
 keeps an alias from the old number to the kept one. Aliases are flat: no alias points at another
