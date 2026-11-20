@@ -54,7 +54,5 @@ under a row lock. The steps of a chat are append-only.
 An answer cites a transcript line as `[meeting:<uuid>:seq:N]`. `transcript_line_exists` tells
 the server whether a cited line is in the store.
 
-## Known limits
-
-- `lifefs mcp` relays stdio JSON-RPC lines to `POST /mcp` and checks no scope itself. The
-  server checks each tool's scope.
+`lifefs mcp` relays stdio JSON-RPC lines to `POST /mcp` and checks no scope itself. The server
+checks each tool's scope.

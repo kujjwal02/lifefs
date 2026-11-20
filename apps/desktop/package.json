@@ -6,7 +6,6 @@
   "scripts": {
     "dev": "bun x --bun vite --host 127.0.0.1 --port 1430 --strictPort",
     "build": "bun x --bun vite build",
-    "bindings": "cargo run --quiet --locked -p lifefs-desktop -- write-bindings src/gen/bindings.ts",
     "typecheck": "bun x --bun tsc -p tsconfig.json"
   },
   "dependencies": {

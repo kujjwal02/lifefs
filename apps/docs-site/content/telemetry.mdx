@@ -30,8 +30,6 @@ where a value may go.
 - A `Text` value, such as a panic message, goes only to the text file. It never reaches the
   daily log or the recorder.
 - `device.uid` is `Text`: a Core Audio UID can hold a product name, so it stays on the Mac.
-- `telemetry-fields` prints the registry as JSON, with `is_shippable` per key. `Text` keys are
-  never shippable. `scripts/check-log-fields.ts` reads it.
 - A value holds at most 4 KiB, and a line at most 64 fields and 16 KiB. A longer line is
   replaced by a short line with its size.
 

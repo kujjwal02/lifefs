@@ -67,20 +67,24 @@ the popover with that note's row marked. Clicks route only from the signed app b
 
 A reminder tells the owner that a calendar meeting is not being recorded. It has two stages:
 `at_start`, due in the first 60 s of the event, and `five_minutes_in`, due from 5 to 6 min. The
-server skips an event that an unpaused recording already covers. The wording says whether the
-event is not recorded, recorded while paused, or recorded by a call it cannot match.
+server skips an event that an unpaused recording of it covers. The wording names one of four
+cases: not recorded, recording paused, recording that lifefs cannot match to the event, or paused
+recording that lifefs cannot match.
 
 The desktop polls `GET /reminders/due` every 15 s, at most 8 reminders a poll. It claims each one
 with `POST /reminders/claim`, posts the notification, and reports the outcome with
 `POST /reminders/outcome`. All three routes accept the device scope only. A click opens the
 popover with no row marked.
 
-Each claim is one `ReminderDelivery` in `lifefs-core`, stepped by a pure `step`: `Claimed`, then
-`Delivered`, `RetryWaiting` or `GaveUp`. A rejected post waits 15 s for a new claim. A stage
-gets at most 3 claims, and none after its window closes. An outcome the app could not read gives
-up.
+The server keeps each claim as one `ReminderDelivery` from `lifefs-core`, stepped by a pure
+`step`: `Claimed`, then `Delivered`, `RetryWaiting` or `GaveUp`. A rejected post waits 15 s for a
+new claim. A stage gets at most 3 claims. The due list gives each stage its close time, and the
+desktop sends that time back with a claim and a rejection. The server makes no retry after it. An
+outcome the app could not read gives up.
 
-The loop runs only when `remind_calendar_events` is on in `settings.json`. It starts off.
+The loop runs only when `remind_calendar_events` is on in `settings.json`. It starts off. The app
+reads `settings.json` at launch and writes its own copy back on each settings change, so quit the
+app before you edit the file.
 
 ## Dev inspector
 
@@ -173,10 +177,12 @@ after start with no huddle open, the log says `no huddle window`.
 ## Main window
 
 The main window shows the library. Its sidebar has Today, Meetings and People. A meeting or a
-call opens in the same window, at a time when the target names one. Ask is a panel beside the
+call opens in the same window. A target with a time opens the transcript at that time. Ask is a panel beside the
 screen, opened from the sidebar or the `ask.toggle` command.
 
-The tray menu, the popover's `open_main` command and a `lifefs://call/<folder>` link open it.
+The tray menu, the popover's `open_main` command and a media link open it. A media link is
+`lifefs://call/<folder>/<target>`. Notes from meeting-capture carry `meetingcapture://call/...`,
+which opens the same way.
 `open_main` hides the tray and sends `ShowMainView` to a window that is open, or builds one at
 1180 by 760. The window loads only the app's own pages, because the media protocol trusts it by
 its label. Its server calls use the Mac's device token.

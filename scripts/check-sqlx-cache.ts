@@ -12,8 +12,11 @@ import { $ } from "bun";
 import { z } from "zod";
 
 const CACHE_DIR = ".sqlx";
-const SOURCE_DIRS = ["crates", "apps", "tools"] as const;
+// The root workspace's members. `tools/oracle` is its own workspace with no `.sqlx` folder.
+const SOURCE_DIRS = ["crates", "apps", "tools/live"] as const;
 const QUERY_MACRO = "(?:sqlx::)?(?:query|query_as|query_scalar)(?:_unchecked)?";
+// `query_file*!` reads its SQL from a file; this check does not read those files.
+const FILE_QUERY_MACRO = "^(?:sqlx::)?query_file(?:_as|_scalar)?(?:_unchecked)?$";
 
 const matchSchema = z.array(
   z.object({
@@ -46,7 +49,7 @@ const SIMPLE_ESCAPES: Record<string, string> = {
   "'": "'",
   '"': '"',
 };
-const ESCAPE = /\\(?:\n\s*|x([0-7][0-9a-fA-F])|u\{([0-9a-fA-F_]{1,6})\}|([\s\S]))/g;
+const ESCAPE = /\\(?:\r?\n\s*|x([0-7][0-9a-fA-F])|u\{([0-9a-fA-F_]{1,6})\}|([\s\S]))/g;
 
 function decodeEscapes(body: string): string {
   return body.replace(ESCAPE, (whole, hex?: string, unicode?: string, simple?: string) => {
@@ -72,7 +75,10 @@ const LITERAL = /r(#*)"([\s\S]*?)"\1|"((?:[^"\\]|\\[\s\S])*)"/y;
 const PLUS = /\s*\+\s*/y;
 const MACRO_PARAMETER = /\$[a-z_][a-z0-9_]*/y;
 
-/** The SQL chain that starts at the first literal at or after `from`. */
+// The SQL argument: right after the opening bracket, or after `query_as!`'s record type.
+const SQL_ARGUMENT_START = /\s*[([{]\s*(?:[A-Za-z_$][\w:<>$]*\s*,\s*)?/y;
+
+/** The SQL chain that starts at the macro's SQL argument; `from` is just after the `!`. */
 interface Chain {
   sql: string;
   /** Whether the chain ends in a `macro_rules!` parameter, so callers supply the tail. */
@@ -80,11 +86,11 @@ interface Chain {
 }
 
 function readChain(text: string, from: number): Chain | undefined {
-  const start = text.slice(from).search(/r#*"|"/);
-  if (start === -1) {
+  SQL_ARGUMENT_START.lastIndex = from;
+  if (SQL_ARGUMENT_START.exec(text) === null) {
     return undefined;
   }
-  let position = from + start;
+  let position = SQL_ARGUMENT_START.lastIndex;
   let sql = "";
   for (;;) {
     LITERAL.lastIndex = position;
@@ -111,9 +117,9 @@ const useQuery = (sql: string) => usedHashes.add(createHash("sha256").update(sql
 const where = (match: Match) => `${match.file}:${String(match.range.start.line + 1)}`;
 
 for (const match of await scan("macro_invocation", `^${QUERY_MACRO}$`)) {
-  const chain = readChain(match.text, match.text.indexOf("!"));
+  const chain = readChain(match.text, match.text.indexOf("!") + 1);
   if (chain === undefined) {
-    failures.push(`${where(match)}: sqlx macro has no string literal to hash`);
+    failures.push(`${where(match)}: the SQL is not a string literal or a \`+\` chain of them`);
   } else {
     useQuery(chain.sql);
   }
@@ -121,13 +127,15 @@ for (const match of await scan("macro_invocation", `^${QUERY_MACRO}$`)) {
 
 // ast-grep sees a `macro_rules!` body as tokens, so its query macros need a text search.
 const templates = new Map<string, string>();
-const queryInBody = new RegExp(`${QUERY_MACRO}!\\s*\\(`, "g");
+const queryInBody = new RegExp(`${QUERY_MACRO}!`, "g");
 for (const definition of await scan("macro_definition")) {
   const name = /macro_rules!\s*([A-Za-z_][A-Za-z0-9_]*)/.exec(definition.text)?.[1];
   for (const found of definition.text.matchAll(queryInBody)) {
     const chain = readChain(definition.text, found.index + found[0].length);
     if (chain === undefined || name === undefined) {
-      failures.push(`${where(definition)}: sqlx macro in a macro_rules! body has no literal`);
+      failures.push(
+        `${where(definition)}: the SQL in a macro_rules! body is not a literal chain, optionally ending in \`+ $param\``,
+      );
     } else if (chain.isTemplate) {
       templates.set(name, chain.sql);
     } else {
@@ -139,7 +147,7 @@ for (const definition of await scan("macro_definition")) {
 if (templates.size > 0) {
   for (const call of await scan("macro_invocation", `^(${[...templates.keys()].join("|")})$`)) {
     const name = call.text.slice(0, call.text.indexOf("!"));
-    const tail = readChain(call.text, name.length);
+    const tail = readChain(call.text, name.length + 1);
     const prefix = templates.get(name);
     if (tail === undefined || tail.isTemplate || prefix === undefined) {
       failures.push(`${where(call)}: \`${name}!\` call has no literal tail to hash`);
@@ -147,6 +155,10 @@ if (templates.size > 0) {
       useQuery(prefix + tail.sql);
     }
   }
+}
+
+for (const match of await scan("macro_invocation", FILE_QUERY_MACRO)) {
+  failures.push(`${where(match)}: query_file macros are not read by this check; extend it first`);
 }
 
 const cacheFiles = (await readdir(CACHE_DIR)).filter((name) => name.endsWith(".json"));
@@ -161,7 +173,7 @@ for (const name of cacheFiles) {
 
 if (failures.length > 0) {
   console.error(
-    `${failures.join("\n")}\nRun \`cargo sqlx prepare --workspace\` against a database, or delete the stale file.`,
+    `${failures.join("\n")}\nA file no macro reads is stale: run \`cargo sqlx prepare --workspace\` against a database, or delete it.`,
   );
   process.exit(1);
 }

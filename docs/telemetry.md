@@ -38,8 +38,8 @@ journey check.
 - Minidumps never leave the device. Only module-plus-offset frames are uploaded.
 - Consent at first run: `off`, `crash`, `error` or `all`.
 - The Collector's `allowed_keys`, the TypeScript event union and the extension Zod schema are
-  generated from the registry. `just check` fails on a diff. `allowed_keys` holds only the keys
-  that `telemetry-fields` marks `is_shippable`, so no `Text` key reaches the backend.
+  generated from the registry. `just check` fails on a diff. `allowed_keys` leaves out every `Text`
+  key, so no `Text` key, `device.uid` included, reaches the backend.
 
 ## Correlation
 

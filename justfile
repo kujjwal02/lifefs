@@ -149,5 +149,8 @@ live *args:
     kit=$(cargo build --quiet --locked --message-format=json-render-diagnostics \
         -p lifefs-server -p lifefs-cli -p lifefs-live \
       | jq -r 'select(.reason == "compiler-artifact" and .target.name == "lifefs-live" and .executable != null) | .executable')
-    [ -x "$kit" ] || { echo "just live: cargo reported no kit binary for lifefs-live" >&2; exit 1; }
+    if [ "$(grep -c . <<<"$kit")" -ne 1 ] || [ ! -x "$kit" ]; then
+      echo "just live: cargo reported no single kit binary for lifefs-live (got: ${kit:-none}). A build.target list builds one per target." >&2
+      exit 1
+    fi
     exec "$kit" "$@"

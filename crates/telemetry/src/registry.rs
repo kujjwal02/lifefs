@@ -1,5 +1,4 @@
 use serde::Serialize;
-use serde::ser::SerializeStruct as _;
 
 /// What a field's value is. The class decides where the value may be stored or sent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -20,42 +19,11 @@ pub enum FieldClass {
     Text,
 }
 
-impl FieldClass {
-    /// Whether a value of this class may leave the device once upload exists.
-    #[must_use]
-    pub const fn is_shippable(self) -> bool {
-        match self {
-            Self::Id
-            | Self::Code
-            | Self::Count
-            | Self::DurationMs
-            | Self::Bytes
-            | Self::Version
-            | Self::Timestamp
-            | Self::PathRedacted => true,
-            Self::Text => false,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct FieldSpec {
     pub key: &'static str,
     pub class: FieldClass,
     pub doc: &'static str,
-}
-
-// The JSON form carries `is_shippable`, so the generator of the telemetry backend's allow-list
-// reads the class rule from here and cannot let a `Text` key, such as `device.uid`, through.
-impl Serialize for FieldSpec {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let mut spec = serializer.serialize_struct("FieldSpec", 4)?;
-        spec.serialize_field("key", self.key)?;
-        spec.serialize_field("class", &self.class)?;
-        spec.serialize_field("is_shippable", &self.class.is_shippable())?;
-        spec.serialize_field("doc", self.doc)?;
-        spec.end()
-    }
 }
 
 const fn field(key: &'static str, class: FieldClass, doc: &'static str) -> FieldSpec {
@@ -83,7 +51,7 @@ static FIELDS: &[FieldSpec] = &[
     field("caption.row_edits", FieldClass::Count, "Times a caption row grew after it was first read"),
     field("caption.rows", FieldClass::Count, "Caption rows a huddle sent"),
     field("capture.order", FieldClass::Code, "Order the desktop sent the capture supervisor: start, pause, resume or stop"),
-    field("capture.stem",FieldClass::Code, "Stem a line is about: mic or remote"),
+    field("capture.stem", FieldClass::Code, "Stem a line is about: mic or remote"),
     field("cli.command", FieldClass::Code, "CLI subcommand path, such as tokens issue"),
     field("code.column", FieldClass::Count, "Source column of a panic"),
     field("code.filepath", FieldClass::PathRedacted, "Source file of a panic"),

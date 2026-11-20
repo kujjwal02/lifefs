@@ -25,9 +25,19 @@ model {
         description 'The library: Today, Meetings and People, one meeting or one call at a time, and the Ask panel beside the screen. Opened from the tray menu, the popover and lifefs://call links. It loads only the app pages, because the media protocol trusts it by label. Its server calls use the device token.'
         summary 'Library, meeting, call and Ask'
       }
+      media-protocol = module 'Media protocol' {
+        technology 'Tauri URI scheme'
+        description 'The lifefs-media scheme serves call media files to the main window only, by webview label and page origin, with byte ranges. Other windows get 403 and a media_protocol.window_not_allowed line with no path.'
+        summary 'Call media for the player'
+      }
+      media-links = module 'Media links' {
+        technology 'Rust'
+        description 'Opens lifefs://call/<folder>/<target> and meetingcapture://call/... links from a note in the main window, on the call.'
+        summary 'Note links to call media'
+      }
       reminders = module 'Calendar reminders' {
         technology 'Rust, tokio'
-        description 'Every 15 s while remind_calendar_events is on, reads the due reminders, claims each, posts the notification and reports the outcome. A claim is one ReminderDelivery stepped by core.'
+        description 'Every 15 s while remind_calendar_events is on, reads the due reminders, claims each, posts the notification and reports the outcome. The server steps each claim.'
         summary 'Notifies a meeting not recorded'
       }
       inspector = module 'Dev inspector' {
@@ -99,6 +109,10 @@ model {
   lifefs.desktop.tray -> lifefs.desktop.huddle-reader 'Stop on a huddle call' { #runtime }
   lifefs.desktop.shell -> lifefs.server 'polls live calls and notes for alerts and the update guard' { #runtime }
   lifefs.desktop.tray -> lifefs.desktop.main-window 'open_main' { #runtime }
+  lifefs.desktop.main-window -> lifefs.desktop.media-protocol 'plays call media' { #runtime }
+  lifefs.desktop.media-links -> lifefs.desktop.main-window 'opens a call view' { #runtime }
+  lifefs.desktop.settings-window -> lifefs.permissions 'reads and requests permissions' { #runtime }
+  lifefs.desktop.settings-window -> lifefs.stt-local 'speech model state and install' { #runtime }
   lifefs.desktop.main-window -> lifefs.server 'reads the library, people and speakers; runs chat turns' { #runtime }
   lifefs.desktop.reminders -> lifefs.server 'GET /reminders/due, claim, outcome' { #runtime }
   lifefs.desktop.reminders -> lifefs.desktop-macos 'posts the reminder notification' { #runtime }
