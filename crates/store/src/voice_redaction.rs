@@ -19,8 +19,9 @@
 //! A diarization line stored after the forget, under another id, is stripped at intake by
 //! [`strip_redacted_in`].
 //!
-//! The desktop's copy of the line is not touched; it is listed in `docs/tech-debt.md`.
+//! The desktop's copies of the line are erased by the desktop from the list in [`desktop`].
 
+mod desktop;
 mod strip;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -32,6 +33,7 @@ use uuid::Uuid;
 
 use crate::call_audio::{OwnedLine, owned_diarization_lines};
 use crate::{Result, calls};
+pub use desktop::{DesktopVoiceErase, desktop_voice_erases};
 pub(crate) use strip::strip_redacted_in;
 
 /// What [`redact_voice_vectors`] erased.
