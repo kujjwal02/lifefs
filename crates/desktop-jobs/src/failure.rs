@@ -1,0 +1,132 @@
+//! Which queue event a failed run gives: retried soon, waiting for the owner, or failed for
+//! good. The rule is decided per error variant, so a new variant cannot fall into a class
+//! unseen.
+
+use call_finalize::FinalizeError;
+use jiff::Timestamp;
+use lifefs_media_archive::{ArchiveError, DriveError};
+use lifefs_stt::{FailureClass, OwnerFix};
+
+use crate::error::DesktopJobError;
+use crate::job::{DesktopJobEvent, JobFailure, OwnerAction};
+
+/// The class of a failure, before it becomes an event with a time.
+enum RunOutcome {
+    /// It may pass by itself: the network, a busy lock, a server that is down.
+    Passing,
+    /// The server's budget for this device is spent for `retry_after_s`. It costs no attempt.
+    OverBudget {
+        retry_after_s: u64,
+    },
+    /// Only the owner clears it, by the action. It costs no attempt.
+    AwaitingOwner(OwnerAction),
+    ForGood(JobFailure),
+}
+
+/// The queue event for a run that ended with `error` at `at`.
+pub(crate) fn failure_event(error: &DesktopJobError, at: Timestamp) -> DesktopJobEvent {
+    match outcome_of(error) {
+        RunOutcome::Passing => DesktopJobEvent::RunFailedPassing { at },
+        RunOutcome::OverBudget { retry_after_s } => {
+            DesktopJobEvent::RunFailedOverBudget { at, retry_after_s }
+        }
+        RunOutcome::AwaitingOwner(action) => DesktopJobEvent::RunFailedAwaitingOwner { at, action },
+        RunOutcome::ForGood(failure) => DesktopJobEvent::RunFailedForGood { failure },
+    }
+}
+
+fn outcome_of(error: &DesktopJobError) -> RunOutcome {
+    match error {
+        DesktopJobError::Speech(speech_error) => match speech_error.class() {
+            FailureClass::Passing => RunOutcome::Passing,
+            FailureClass::WaitFor { retry_after_s } => RunOutcome::OverBudget { retry_after_s },
+            FailureClass::AwaitingOwner(OwnerFix::PairDevice) => {
+                RunOutcome::AwaitingOwner(OwnerAction::PairDevice)
+            }
+            FailureClass::AwaitingOwner(OwnerFix::SetServerKey) => {
+                RunOutcome::AwaitingOwner(OwnerAction::SetServerKey)
+            }
+            FailureClass::Refused => RunOutcome::ForGood(JobFailure::Refused),
+            FailureClass::Local => RunOutcome::ForGood(JobFailure::Local),
+        },
+        DesktopJobError::Finalize(finalize_error) => finalize_outcome(finalize_error),
+        DesktopJobError::Archive(archive_error) => archive_outcome(archive_error),
+        // Another process held the database lock longer than the busy timeout.
+        DesktopJobError::Queue(_)
+        | DesktopJobError::Outbox(_)
+        // The server is down; the next run asks again.
+        | DesktopJobError::DriveGrant { .. } => RunOutcome::Passing,
+        DesktopJobError::DeviceToken { .. } | DesktopJobError::DeviceTokenRefused => {
+            RunOutcome::AwaitingOwner(OwnerAction::PairDevice)
+        }
+        // A settings file that does not read is fixed in the app, not by a retry.
+        DesktopJobError::Settings(_) => RunOutcome::AwaitingOwner(OwnerAction::FixSettingsFile),
+        DesktopJobError::LanguageNeedsLocalModel { .. } => {
+            RunOutcome::AwaitingOwner(OwnerAction::InstallMultilingualModel)
+        }
+        // Only the owner's Google sign-in clears it; `requeue_failed` then runs the archive.
+        DesktopJobError::DriveNeedsConsent { .. } => {
+            RunOutcome::ForGood(JobFailure::DriveNeedsConsent)
+        }
+        DesktopJobError::CreateFolder { .. }
+        | DesktopJobError::UnreadableState { .. }
+        | DesktopJobError::FolderNotUtf8 { .. }
+        | DesktopJobError::FolderName(_)
+        | DesktopJobError::InvalidStep(_)
+        | DesktopJobError::Stems(_)
+        | DesktopJobError::NoMedia { .. }
+        | DesktopJobError::ReadFile { .. }
+        | DesktopJobError::WriteFile { .. }
+        | DesktopJobError::LoadModel { .. }
+        | DesktopJobError::Diarize(_)
+        | DesktopJobError::ArchiveRuntime(_)
+        | DesktopJobError::LineJson(_)
+        | DesktopJobError::ServerUrl { .. }
+        | DesktopJobError::UnreadableRecord { .. }
+        | DesktopJobError::ManifestMissing { .. }
+        | DesktopJobError::HostLock { .. }
+        | DesktopJobError::QuitWatch(_) => RunOutcome::ForGood(JobFailure::Local),
+    }
+}
+
+fn finalize_outcome(error: &FinalizeError) -> RunOutcome {
+    match error {
+        // Another finalize run or a capture that is still closing holds the folder for now.
+        FinalizeError::Busy | FinalizeError::Recording => RunOutcome::Passing,
+        FinalizeError::Io { .. }
+        | FinalizeError::Audio(_)
+        | FinalizeError::Video(_)
+        | FinalizeError::Mp4Write { .. }
+        | FinalizeError::PartRead { .. }
+        | FinalizeError::Record { .. }
+        | FinalizeError::Unsupported
+        | FinalizeError::NoMedia => RunOutcome::ForGood(JobFailure::Local),
+    }
+}
+
+fn archive_outcome(error: &ArchiveError) -> RunOutcome {
+    match error {
+        ArchiveError::Drive(DriveError::SignInAgain) => {
+            RunOutcome::ForGood(JobFailure::DriveNeedsConsent)
+        }
+        // The upload starts where the last run stopped; an expired token is replaced next run.
+        ArchiveError::Drive(DriveError::Network { .. } | DriveError::AccessTokenExpired) => {
+            RunOutcome::Passing
+        }
+        // A full Drive, a missing or trashed folder, or Drive's refusal: a retry meets the same.
+        ArchiveError::Drive(
+            DriveError::QuotaExceeded
+            | DriveError::NotFound { .. }
+            | DriveError::Trashed { .. }
+            | DriveError::Other { .. },
+        ) => RunOutcome::ForGood(JobFailure::Refused),
+        // A checksum that does not match repeats on every run: the local file or Drive's copy
+        // changed, and the owner must look.
+        ArchiveError::LocalFile { .. }
+        | ArchiveError::PathOutsideFolder { .. }
+        | ArchiveError::LocalMismatch { .. }
+        | ArchiveError::VerificationFailed { .. }
+        | ArchiveError::LocalFileDiffers { .. }
+        | ArchiveError::NoCallMedia => RunOutcome::ForGood(JobFailure::Local),
+    }
+}

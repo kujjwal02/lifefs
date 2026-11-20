@@ -2,9 +2,9 @@
 //! refresh token and the OAuth client secret; this process holds one access token in memory
 //! for one call's upload. Nothing here logs, and no error carries the token or a reply body.
 
-use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use lifefs_device_token::DeviceTokenFile;
 use serde::Deserialize;
 
 use crate::error::DesktopJobError;
@@ -16,9 +16,9 @@ const GRANT_TIMEOUT: Duration = Duration::from_secs(45);
 
 /// Where the archive step asks for its Drive token.
 #[derive(Debug, Clone)]
-pub struct DriveGrantClient {
+pub(crate) struct DriveGrantClient {
     token_url: url::Url,
-    device_token_file: PathBuf,
+    device_token: DeviceTokenFile,
 }
 
 /// The server's reply to `POST /google/drive/token`. No `Debug`: one variant holds a token.
@@ -63,7 +63,7 @@ impl DriveGrantClient {
     /// # Errors
     ///
     /// Returns `ServerUrl` when `server` is not a URL.
-    pub fn new(server: &str, device_token_file: &Path) -> Result<Self, DesktopJobError> {
+    pub fn new(server: &str, device_token: DeviceTokenFile) -> Result<Self, DesktopJobError> {
         let invalid = |source| DesktopJobError::ServerUrl {
             raw: server.to_owned(),
             source,
@@ -74,7 +74,7 @@ impl DriveGrantClient {
             .map_err(invalid)?;
         Ok(Self {
             token_url,
-            device_token_file: device_token_file.to_path_buf(),
+            device_token,
         })
     }
 
@@ -83,15 +83,14 @@ impl DriveGrantClient {
     ///
     /// # Errors
     ///
-    /// Returns `ReadFile` for the token file, or `DriveGrant` when the server cannot be reached,
-    /// answers with a failure status, or sends a reply this build cannot read.
+    /// Returns `DeviceToken` when the token file is not usable, `DeviceTokenRefused` when the
+    /// server refuses the token, or `DriveGrant` when the server cannot be reached, answers with
+    /// another failure status, or sends a reply this build cannot read.
     pub(crate) async fn request(&self) -> Result<DriveGrant, DesktopJobError> {
-        let device_token = std::fs::read_to_string(&self.device_token_file).map_err(|source| {
-            DesktopJobError::ReadFile {
-                path: self.device_token_file.clone(),
-                source,
-            }
-        })?;
+        let device_token = self
+            .device_token
+            .read()
+            .map_err(|problem| DesktopJobError::DeviceToken { problem })?;
         let http = reqwest::Client::builder()
             // A redirect would carry the device token to another host.
             .redirect(reqwest::redirect::Policy::none())
@@ -100,11 +99,17 @@ impl DriveGrantClient {
             .map_err(grant_failure)?;
         let response = http
             .post(self.token_url.clone())
-            .bearer_auth(device_token.trim())
+            .bearer_auth(device_token.reveal())
             .send()
             .await
             .map_err(grant_failure)?;
         let status = response.status();
+        if matches!(
+            status,
+            reqwest::StatusCode::UNAUTHORIZED | reqwest::StatusCode::FORBIDDEN
+        ) {
+            return Err(DesktopJobError::DeviceTokenRefused);
+        }
         if !status.is_success() {
             return Err(DesktopJobError::DriveGrant {
                 detail: format!("the server answered {status}"),

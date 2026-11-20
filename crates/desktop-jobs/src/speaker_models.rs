@@ -3,13 +3,14 @@
 
 use std::path::PathBuf;
 
-use lifefs_diarize::{DiarizeError, Pyannote};
+use lifefs_diarize::{Pyannote, models_installed};
+use serde::{Deserialize, Serialize};
 
 use crate::error::DesktopJobError;
 
 /// The host's diarise models. It loads them when the first call needs its speakers and keeps
 /// them for every later call.
-pub struct SpeakerModels {
+pub(crate) struct SpeakerModels {
     folder: PathBuf,
     install: SpeakerModelInstall,
 }
@@ -22,7 +23,8 @@ pub(crate) enum SpeakerModelInstall {
 }
 
 /// What the diarise step did for one call.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "step", rename_all = "snake_case")]
 pub enum SpeakerStep {
     /// The `Diarization` line is in the outbox.
     Diarized,
@@ -31,15 +33,20 @@ pub enum SpeakerStep {
 }
 
 /// Why the diarise step did not run.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum SpeakerStepSkip {
+    /// The models were not on disk. The job runs again once they are.
     ModelsNotInstalled,
+    /// The models came after the call's stems were deleted, as by a purge. Nothing is left to
+    /// diarise.
+    MediaGone,
 }
 
 impl SpeakerModels {
     /// The models in `folder`, the host's `--models` folder. Loads nothing.
     #[must_use]
-    pub fn new(folder: PathBuf) -> Self {
+    pub(crate) fn new(folder: PathBuf) -> Self {
         Self {
             folder,
             install: SpeakerModelInstall::NotInstalled,
@@ -54,14 +61,20 @@ impl SpeakerModels {
     ///
     /// Returns `Diarize` when the model files are on disk and do not load.
     pub(crate) fn installed(&mut self) -> Result<&SpeakerModelInstall, DesktopJobError> {
-        if let SpeakerModelInstall::NotInstalled = self.install {
-            match Pyannote::load(&self.folder) {
-                Ok(pyannote) => self.install = SpeakerModelInstall::Loaded(pyannote),
-                // The loader's error for a model file that is not on disk.
-                Err(DiarizeError::InvalidModelPath) => {}
-                Err(error) => return Err(DesktopJobError::Diarize(error)),
-            }
+        if let SpeakerModelInstall::NotInstalled = self.install
+            && models_installed(&self.folder)
+        {
+            self.install = SpeakerModelInstall::Loaded(Pyannote::load(&self.folder)?);
         }
         Ok(&self.install)
+    }
+
+    /// Whether the model files are on disk, loaded or not.
+    #[must_use]
+    pub(crate) fn are_on_disk(&self) -> bool {
+        match self.install {
+            SpeakerModelInstall::Loaded(_) => true,
+            SpeakerModelInstall::NotInstalled => models_installed(&self.folder),
+        }
     }
 }

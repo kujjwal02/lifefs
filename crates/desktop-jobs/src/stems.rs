@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use jiff::{SignedDuration, Timestamp};
 use lifefs_core::TRANSCRIPT_WINDOW_MS;
-use stem_writer::{AudioManifest, OUTPUT_RATE_HZ, STEM_WAV_HEADER_BYTES};
+use stem_writer::{AudioManifest, MANIFEST_FILE_NAME, OUTPUT_RATE_HZ, STEM_WAV_HEADER_BYTES};
 
 use crate::error::DesktopJobError;
 
@@ -40,22 +40,66 @@ impl StemWindow {
     }
 }
 
-/// Every window of every stem in `folder`, in segment order.
+/// Every window of every stem in `folder`, in segment order. A folder with no `audio.json`
+/// holds video alone and has no window.
 ///
 /// # Errors
 ///
-/// Returns `Stems` when `audio.json` is missing or unreadable, or `ReadFile` when a stem file it
-/// lists cannot be measured.
+/// Returns `Stems` when `audio.json` is unreadable, or `ReadFile` when a stem file it lists
+/// cannot be measured.
 pub(crate) fn call_windows(folder: &Path) -> Result<Vec<StemWindow>, DesktopJobError> {
+    stem_windows(folder).map(|stems| stems.windows)
+}
+
+/// Whether `folder` still holds stems to hear: a purge deletes them, and a video-only call has
+/// none. A stem file `audio.json` lists and the folder lacks counts as gone.
+///
+/// # Errors
+///
+/// Returns `Stems` when `audio.json` is unreadable, or `ReadFile` when it cannot be looked up.
+pub(crate) fn has_stems(folder: &Path) -> Result<bool, DesktopJobError> {
+    match call_windows(folder) {
+        Ok(windows) => Ok(!windows.is_empty()),
+        Err(DesktopJobError::ReadFile { source, .. })
+            if source.kind() == std::io::ErrorKind::NotFound =>
+        {
+            Ok(false)
+        }
+        Err(error) => Err(error),
+    }
+}
+
+/// The windows of a call folder, and the stems that have none because no buffer was stamped.
+struct StemWindows {
+    windows: Vec<StemWindow>,
+    unstamped: Vec<(u32, stem_timing::Stem)>,
+}
+
+fn stem_windows(folder: &Path) -> Result<StemWindows, DesktopJobError> {
+    let mut stems = StemWindows {
+        windows: Vec::new(),
+        unstamped: Vec::new(),
+    };
+    let manifest_path = folder.join(MANIFEST_FILE_NAME);
+    match std::fs::symlink_metadata(&manifest_path) {
+        Ok(_) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(stems),
+        Err(source) => {
+            return Err(DesktopJobError::ReadFile {
+                path: manifest_path,
+                source,
+            });
+        }
+    }
     let mut manifest = AudioManifest::load(folder)?;
     manifest.segments.sort_by_key(|segment| segment.number);
-    let mut windows = Vec::new();
     let mut segment_first_window: u32 = 0;
     for segment in &manifest.segments {
         let mut segment_window_count: u32 = 0;
         for stem_record in &segment.stems {
             // A stem with no stamped buffer holds no audio to place on the wall clock.
             let Some(stem_started_at) = stem_record.started_at else {
+                stems.unstamped.push((segment.number, stem_record.stem));
                 continue;
             };
             let wav_path = folder.join(&stem_record.file);
@@ -68,7 +112,7 @@ pub(crate) fn call_windows(folder: &Path) -> Result<Vec<StemWindow>, DesktopJobE
                 let window_started_at = stem_started_at
                     .checked_add(SignedDuration::from_millis(offset_ms))
                     .unwrap_or(stem_started_at);
-                windows.push(StemWindow {
+                stems.windows.push(StemWindow {
                     stem: stem_record.stem,
                     window: segment_first_window.saturating_add(window_in_segment),
                     window_started_at,
@@ -81,7 +125,7 @@ pub(crate) fn call_windows(folder: &Path) -> Result<Vec<StemWindow>, DesktopJobE
         }
         segment_first_window = segment_first_window.saturating_add(segment_window_count);
     }
-    Ok(windows)
+    Ok(stems)
 }
 
 /// Whole samples in the file past its header. The file length counts them even when the
@@ -96,32 +140,61 @@ fn file_sample_count(wav_path: &Path) -> Result<u64, DesktopJobError> {
     Ok(file_bytes.saturating_sub(u64::from(STEM_WAV_HEADER_BYTES)) / BYTES_PER_SAMPLE)
 }
 
-/// The wall-clock stretch of a capture, from the stems' sample times. A run that starts over
-/// reads the same two times, so a line whose id holds one of them keeps its id.
+/// The wall-clock stretch of a capture. A run that starts over reads the same two times, so a
+/// line whose id holds one of them keeps its id.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct CaptureSpan {
-    /// UTC wall time of the capture's first sample.
+    /// UTC wall time of the capture's first sample or frame.
     pub started_at: Timestamp,
-    /// UTC wall time of the end of the capture's last sample.
+    /// UTC wall time of the end of the capture's last sample or frame.
     pub ended_at: Timestamp,
 }
 
-/// The span of the capture in `folder`.
+/// The span of the capture in `folder`: from the stems' sample times when a stem is stamped,
+/// else from the finalize plan, which places the video too. A video-only call then still gets
+/// its `call.mp4`, its archive and an empty transcript.
 ///
 /// # Errors
 ///
-/// Returns what `call_windows` returns, or `NoAudio` when no stem holds a stamped sample.
+/// Returns what `call_windows` returns, `Finalize` when the plan cannot read a manifest, or
+/// `NoMedia` when the folder holds nothing with a wall time.
 pub(crate) fn capture_span(folder: &Path) -> Result<CaptureSpan, DesktopJobError> {
-    let windows = call_windows(folder)?;
-    let started_at = windows.iter().map(|window| window.window_started_at).min();
-    let ended_at = windows.iter().map(StemWindow::ended_at).max();
-    match (started_at, ended_at) {
-        (Some(started_at), Some(ended_at)) => Ok(CaptureSpan {
+    let stems = stem_windows(folder)?;
+    for (segment_number, stem) in &stems.unstamped {
+        log_unstamped_stem(*segment_number, *stem);
+    }
+    let started_at = stems
+        .windows
+        .iter()
+        .map(|window| window.window_started_at)
+        .min();
+    let ended_at = stems.windows.iter().map(StemWindow::ended_at).max();
+    if let (Some(started_at), Some(ended_at)) = (started_at, ended_at) {
+        return Ok(CaptureSpan {
             started_at,
             ended_at,
-        }),
-        (None, _) | (_, None) => Err(DesktopJobError::NoAudio {
-            folder: folder.to_path_buf(),
-        }),
+        });
     }
+    let timeline = call_finalize::plan_folder(folder)?;
+    let Some(started_at) = timeline.started_at else {
+        return Err(DesktopJobError::NoMedia {
+            folder: folder.to_path_buf(),
+        });
+    };
+    let length = SignedDuration::from_nanos(i64::try_from(timeline.length_ns).unwrap_or(i64::MAX));
+    Ok(CaptureSpan {
+        started_at,
+        ended_at: started_at.checked_add(length).unwrap_or(started_at),
+    })
+}
+
+fn log_unstamped_stem(segment_number: u32, stem: stem_timing::Stem) {
+    tracing::warn!(
+        segment.number = segment_number,
+        capture.stem = match stem {
+            stem_timing::Stem::Mic => "mic",
+            stem_timing::Stem::Remote => "remote",
+        },
+        "a stem has no stamped buffer; its audio has no wall time and is not transcribed"
+    );
 }

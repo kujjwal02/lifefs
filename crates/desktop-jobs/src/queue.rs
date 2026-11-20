@@ -10,7 +10,10 @@ use lifefs_core::CallKey;
 use rusqlite::{Connection, TransactionBehavior, params};
 
 use crate::error::DesktopJobError;
-use crate::job::{DesktopJob, DesktopJobEvent, JobFailure, step};
+use crate::job::{DesktopJob, DesktopJobEvent, JobFailure};
+use crate::job_transitions::step;
+use crate::speaker_models::{SpeakerStep, SpeakerStepSkip};
+use crate::stems::has_stems;
 
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -27,22 +30,10 @@ CREATE TABLE IF NOT EXISTS call_media_jobs (
 
 /// A job the host holds, in `DesktopJob::Running`.
 #[derive(Debug, Clone)]
-pub struct ClaimedJob {
+pub(crate) struct ClaimedJob {
     pub job_id: i64,
     pub call_key: CallKey,
     pub folder: PathBuf,
-}
-
-/// One job as the app lists it.
-#[derive(Debug, Clone)]
-pub struct ListedJob {
-    pub job_id: i64,
-    /// As stored. A row whose key does not parse is listed too, in `Failed`.
-    pub call_key: String,
-    pub folder: PathBuf,
-    pub state: DesktopJob,
-    /// UTC time of the state's last change, as RFC 3339 text.
-    pub updated_at: String,
 }
 
 /// The queue file. Safe to share between threads.
@@ -93,6 +84,7 @@ impl DesktopJobQueue {
                 path: folder.to_path_buf(),
             })?;
         let state = state_json(&DesktopJob::Queued {
+            attempts_done: 0,
             interrupted_runs: 0,
         })?;
         let now = Timestamp::now().to_string();
@@ -111,16 +103,17 @@ impl DesktopJobQueue {
     /// # Errors
     ///
     /// Returns the database error, or `UnreadableState`.
-    pub fn requeue_interrupted(&self) -> Result<u64, DesktopJobError> {
+    pub(crate) fn requeue_interrupted(&self) -> Result<u64, DesktopJobError> {
         let mut requeued = 0;
-        self.for_each_state(|current| match current {
+        self.for_each_row(|row| match &row.state {
             DesktopJob::Running { .. } => {
                 requeued += 1;
-                Ok(Some(step(current, DesktopJobEvent::HostRestarted)?))
+                Ok(Some(step(&row.state, DesktopJobEvent::HostRestarted)?))
             }
             DesktopJob::Queued { .. }
             | DesktopJob::WaitingRetry { .. }
-            | DesktopJob::Done
+            | DesktopJob::AwaitingOwner { .. }
+            | DesktopJob::Done { .. }
             | DesktopJob::Failed { .. } => Ok(None),
         })?;
         Ok(requeued)
@@ -132,23 +125,66 @@ impl DesktopJobQueue {
     /// # Errors
     ///
     /// Returns the database error, or `UnreadableState`.
-    pub fn requeue_waiting_for_model(&self) -> Result<(), DesktopJobError> {
-        self.for_each_state(|current| match current {
+    pub(crate) fn requeue_waiting_for_model(&self) -> Result<(), DesktopJobError> {
+        self.for_each_row(|row| match &row.state {
             DesktopJob::Failed {
                 failure: JobFailure::ModelNotInstalled,
-            } => Ok(Some(step(current, DesktopJobEvent::ModelInstalled)?)),
+            } => Ok(Some(step(&row.state, DesktopJobEvent::ModelInstalled)?)),
             DesktopJob::Failed {
-                failure: JobFailure::Refused | JobFailure::Local | JobFailure::RetriesSpent,
+                failure:
+                    JobFailure::Refused
+                    | JobFailure::Local
+                    | JobFailure::RetriesSpent
+                    | JobFailure::DriveNeedsConsent,
             }
             | DesktopJob::Queued { .. }
             | DesktopJob::Running { .. }
             | DesktopJob::WaitingRetry { .. }
-            | DesktopJob::Done => Ok(None),
+            | DesktopJob::AwaitingOwner { .. }
+            | DesktopJob::Done { .. } => Ok(None),
         })
     }
 
-    /// Queues the failed job of `folder` again, at the user's request. A job in another state,
-    /// or a folder never queued, stays as it is.
+    /// Queues again every done job whose diarise step was skipped for want of its models. The
+    /// host calls it once the models are on disk. The run that follows only diarises: every
+    /// other step left its record. A job whose stems are gone is marked so and not queued. A
+    /// folder that cannot be read now is left for the next pass.
+    ///
+    /// # Errors
+    ///
+    /// Returns the database error, or `UnreadableState`.
+    pub(crate) fn requeue_speakerless_done(&self) -> Result<(), DesktopJobError> {
+        self.for_each_row(|row| match &row.state {
+            DesktopJob::Done {
+                speakers:
+                    SpeakerStep::Skipped {
+                        reason: SpeakerStepSkip::ModelsNotInstalled,
+                    },
+            } => {
+                let event = match has_stems(Path::new(&row.folder)) {
+                    Ok(true) => DesktopJobEvent::SpeakerModelsInstalled,
+                    Ok(false) => DesktopJobEvent::SpeakerMediaGone,
+                    Err(_) => return Ok(None),
+                };
+                Ok(Some(step(&row.state, event)?))
+            }
+            DesktopJob::Done {
+                speakers:
+                    SpeakerStep::Diarized
+                    | SpeakerStep::Skipped {
+                        reason: SpeakerStepSkip::MediaGone,
+                    },
+            }
+            | DesktopJob::Queued { .. }
+            | DesktopJob::Running { .. }
+            | DesktopJob::WaitingRetry { .. }
+            | DesktopJob::AwaitingOwner { .. }
+            | DesktopJob::Failed { .. } => Ok(None),
+        })
+    }
+
+    /// Queues the job of `folder` again, at the user's request, when it failed or waits for a
+    /// retry or for the owner. A job in another state, or a folder never queued, stays as it is.
     ///
     /// # Errors
     ///
@@ -161,14 +197,15 @@ impl DesktopJobQueue {
                 continue;
             }
             match &row.state {
-                DesktopJob::Failed { .. } => {
+                DesktopJob::Failed { .. }
+                | DesktopJob::WaitingRetry { .. }
+                | DesktopJob::AwaitingOwner { .. } => {
                     let next = step(&row.state, DesktopJobEvent::RequeueRequested)?;
                     write_state(&transaction, row.job_id, &next)?;
                 }
                 DesktopJob::Queued { .. }
                 | DesktopJob::Running { .. }
-                | DesktopJob::WaitingRetry { .. }
-                | DesktopJob::Done => {}
+                | DesktopJob::Done { .. } => {}
             }
         }
         transaction.commit()?;
@@ -181,19 +218,23 @@ impl DesktopJobQueue {
     /// # Errors
     ///
     /// Returns the database error.
-    pub fn claim_due(&self, now: Timestamp) -> Result<Option<ClaimedJob>, DesktopJobError> {
+    pub(crate) fn claim_due(&self, now: Timestamp) -> Result<Option<ClaimedJob>, DesktopJobError> {
         let mut connection = self.lock();
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let rows = read_rows(&transaction)?;
         for row in rows {
             let event = match &row.state {
                 DesktopJob::Queued { .. } => DesktopJobEvent::Claimed,
-                DesktopJob::WaitingRetry { due_at, .. } if *due_at <= now => {
+                DesktopJob::WaitingRetry { due_at, .. }
+                | DesktopJob::AwaitingOwner { due_at, .. }
+                    if *due_at <= now =>
+                {
                     DesktopJobEvent::RetryDue
                 }
                 DesktopJob::WaitingRetry { .. }
+                | DesktopJob::AwaitingOwner { .. }
                 | DesktopJob::Running { .. }
-                | DesktopJob::Done
+                | DesktopJob::Done { .. }
                 | DesktopJob::Failed { .. } => continue,
             };
             // Parsed before the row is marked running: a row that can never run must not be
@@ -227,7 +268,7 @@ impl DesktopJobQueue {
     ///
     /// Returns `InvalidStep` when the event cannot happen in the stored state, or the database
     /// error.
-    pub fn apply(
+    pub(crate) fn apply(
         &self,
         job_id: i64,
         event: DesktopJobEvent,
@@ -246,47 +287,14 @@ impl DesktopJobQueue {
         Ok(next)
     }
 
-    /// The state of the job for `folder`. `None` when the folder was never queued.
-    ///
-    /// # Errors
-    ///
-    /// Returns the database error or `UnreadableState`.
-    pub fn state_of(&self, folder: &Path) -> Result<Option<DesktopJob>, DesktopJobError> {
-        let connection = self.lock();
-        let rows = read_rows(&connection)?;
-        Ok(rows
-            .into_iter()
-            .find(|row| Path::new(&row.folder) == folder)
-            .map(|row| row.state))
-    }
-
-    /// Every job, oldest first, for the app's job list.
-    ///
-    /// # Errors
-    ///
-    /// Returns the database error or `UnreadableState`.
-    pub fn list_jobs(&self) -> Result<Vec<ListedJob>, DesktopJobError> {
-        let connection = self.lock();
-        Ok(read_rows(&connection)?
-            .into_iter()
-            .map(|row| ListedJob {
-                job_id: row.job_id,
-                call_key: row.call_key,
-                folder: PathBuf::from(row.folder),
-                state: row.state,
-                updated_at: row.updated_at,
-            })
-            .collect())
-    }
-
-    fn for_each_state(
+    fn for_each_row(
         &self,
-        mut next_state: impl FnMut(&DesktopJob) -> Result<Option<DesktopJob>, DesktopJobError>,
+        mut next_state: impl FnMut(&JobRow) -> Result<Option<DesktopJob>, DesktopJobError>,
     ) -> Result<(), DesktopJobError> {
         let mut connection = self.lock();
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         for row in read_rows(&transaction)? {
-            if let Some(next) = next_state(&row.state)? {
+            if let Some(next) = next_state(&row)? {
                 write_state(&transaction, row.job_id, &next)?;
             }
         }
@@ -308,16 +316,14 @@ struct JobRow {
     call_key: String,
     folder: String,
     state: DesktopJob,
-    updated_at: String,
 }
 
-/// Every row whose state this build can read. A row whose state it cannot read has no state to
-/// step from, so it is written as `Failed { Local }` here and left out: one bad row must not
-/// stop every claim.
+/// Every row whose state this build can read, for a write. A row whose state it cannot read is
+/// left out and left as it is: a newer build wrote it, and that build reads it again after an
+/// upgrade. The app's list shows it as unreadable.
 fn read_rows(connection: &Connection) -> Result<Vec<JobRow>, DesktopJobError> {
-    let mut statement = connection.prepare(
-        "SELECT id, call_key, folder, state, updated_at FROM call_media_jobs ORDER BY id",
-    )?;
+    let mut statement = connection
+        .prepare("SELECT id, call_key, folder, state FROM call_media_jobs ORDER BY id")?;
     let raw_rows = statement
         .query_map([], |row| {
             Ok((
@@ -325,35 +331,24 @@ fn read_rows(connection: &Connection) -> Result<Vec<JobRow>, DesktopJobError> {
                 row.get::<_, String>(1)?,
                 row.get::<_, String>(2)?,
                 row.get::<_, String>(3)?,
-                row.get::<_, String>(4)?,
             ))
         })?
         .collect::<Result<Vec<_>, _>>()?;
     let mut rows = Vec::with_capacity(raw_rows.len());
-    for (job_id, call_key, folder, state_text, updated_at) in raw_rows {
+    for (job_id, call_key, folder, state_text) in raw_rows {
         if let Ok(state) = parse_state(job_id, &state_text) {
             rows.push(JobRow {
                 job_id,
                 call_key,
                 folder,
                 state,
-                updated_at,
             });
-        } else {
-            tracing::warn!(job.id = job_id, "a job row holds an unreadable state");
-            write_state(
-                connection,
-                job_id,
-                &DesktopJob::Failed {
-                    failure: JobFailure::Local,
-                },
-            )?;
         }
     }
     Ok(rows)
 }
 
-fn parse_state(job_id: i64, text: &str) -> Result<DesktopJob, DesktopJobError> {
+pub(crate) fn parse_state(job_id: i64, text: &str) -> Result<DesktopJob, DesktopJobError> {
     serde_json::from_str(text).map_err(|source| DesktopJobError::UnreadableState { job_id, source })
 }
 

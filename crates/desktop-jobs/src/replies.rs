@@ -1,5 +1,5 @@
 //! Speech-to-text replies saved in the call folder's `stt/`, so a killed run asks for no window
-//! twice. A saved reply is reused only when it was asked with the same options for the same
+//! twice. The folder is deleted once the transcript record is saved. A saved reply is reused only when it was asked with the same options for the same
 //! samples.
 
 use std::path::{Path, PathBuf};
@@ -8,8 +8,7 @@ use lifefs_stt::ReplyCacheKey;
 use serde::{Deserialize, Serialize};
 
 use crate::error::DesktopJobError;
-
-const REPLY_FOLDER_NAME: &str = "stt";
+use crate::step_record::REPLY_FOLDER_NAME;
 
 /// A reply as saved in `stt/`, with what it was asked with.
 #[derive(Serialize, Deserialize)]

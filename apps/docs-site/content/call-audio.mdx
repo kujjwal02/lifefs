@@ -68,29 +68,66 @@ When a call ends, the app enqueues its call folder in the desktop job queue. The
 SQLite file that `lifefs-desktop-jobs` owns. The app keeps the `lifefs-jobs` process running and
 starts it again when it exits. `DesktopJob` is one enum with a pure `step`.
 
-A job cuts each stem into 5-minute windows. It runs every window through Parakeet with Silero
-VAD, in process, on the Mac. Settings has a Speech model pane that installs the Parakeet set. The
-installer verifies each download before it publishes it.
+A job cuts each stem into 5-minute windows. Settings has a Speech model pane that installs the
+Parakeet set. The installer verifies each download before it publishes it. The `lifefs-models`
+command installs, lists and removes the same models without the app. It also installs from an
+archive file already on the Mac.
 
-A window goes to Deepgram only when the local VAD found speech and Parakeet returned no words.
-Loud audio alone is not a reason. The job host posts that window as Ogg Opus to
-`POST /stt/deepgram` on the lifefs server with the device token. The server holds the Deepgram
-key and forwards the request.
+The desktop setting `call_language` names the language of this Mac's calls. English is the
+default. A job reads the setting at its first transcribe run, picks the route, and pins both in
+`stt-language.json` in the call folder. A later change of the setting or of the installed model
+does not mix two routes in one call.
+
+| Call language | Route |
+|---|---|
+| One of the 25 languages the installed Parakeet model covers | Parakeet with Silero VAD, in process, on the Mac |
+| Maltese, with Parakeet v3 installed | On the Mac with no Deepgram fallback: Deepgram nova-3 has no Maltese |
+| Hindi, `multi`, or a language the installed model does not cover | Deepgram, for every window with speech |
+| Maltese, without Parakeet v3 | No route. The job waits for the owner to install v3 |
+
+A job whose pinned route is on the Mac waits for the owner when the loaded model no longer covers
+its language. The host loads a new model at its next start.
+
+On the Mac route, a window goes to Deepgram only when the local VAD found speech and Parakeet
+returned no words. Loud audio alone is not a reason. On the Deepgram route, the local VAD still
+decides which windows hold speech. A window with no speech gets an empty line and no request.
+
+Deepgram gets the window's speech only. The job cuts every silence longer than 1 s, sends the
+rest as Ogg Opus, and moves the reply's times back to the window. The request goes to
+`POST /stt/deepgram` on the lifefs server with the device token. The job reads the token file
+before each request, so a device paired again sends its new token. The server holds the
+Deepgram key and forwards the request. It limits each device token to 30 requests a minute and
+512 MiB of audio a day. Over a limit it answers 429 with `Retry-After`. A reply from Deepgram
+carries the header `lifefs-upstream: deepgram`, so the job tells Deepgram's status from the
+server's own.
 
 Each window becomes one `TranscriptWindow` line in the outbox. When every window has a line, the
 job writes one `transcripts_complete` line. The job saves each provider reply in the call folder.
 A killed run starts over from the first window, and the saved replies answer the windows it
-already did. The outbox keeps one row per line id, so no line is written twice.
+already did. The outbox keeps one row per line id, so no line is written twice. After the
+closing line, the job saves `transcript-record.json` and deletes the saved replies.
 
 When a Deepgram request fails, the run asks Deepgram for no later window. It still writes the
 lines Parakeet answers and ends without the closing line.
 
 | Failure | What the job does |
 |---|---|
-| Network, timeout, 408, 429, 5xx | Waits 30 s, doubling to 600 s. Fails as `RetriesSpent` after 12 runs |
-| 409, the server holds no Deepgram key | Waits 600 s per run, with no limit |
-| 401 | Reads the device token file again and runs once more |
-| A second 401, or 400, 402, 403 | Fails as `Refused` |
+| Network, timeout, 408, Deepgram's 429, 5xx | `WaitingRetry`: 30 s, doubling to 600 s. Fails as `RetriesSpent` after 12 runs |
+| The server's 429 for a spent device limit | `WaitingRetry` until `Retry-After`. Counts no run |
+| No device token, a token the server refuses | `AwaitingOwner` with `pair_device` |
+| No Deepgram key at the server, or Deepgram refuses it | `AwaitingOwner` with `set_server_key` |
+| The desktop settings file does not read | `AwaitingOwner` with `fix_settings_file` |
+| The language needs Parakeet v3 and it is not loaded | `AwaitingOwner` with `install_multilingual_model` |
+| Deepgram's 402, or another 4xx | Fails as `Refused` |
+
+An `AwaitingOwner` job counts no run. It looks again every 600 s, and a requeue runs it at once.
+The host loads Parakeet once, so `install_multilingual_model` clears only after the app restarts.
+A requeue also runs a `WaitingRetry` job at once.
+
+A host restart keeps the job's run count. The app holds the host's stdin open and closes it at
+quit. The host then queues its running job again without counting it as interrupted. A run that
+dies with its host three times fails as `Local`. One host runs per queue file: a second host
+waits for the first one's lock.
 
 The app shows a notification for a failed job. A click opens the dev inspector on that job.
 
@@ -125,10 +162,14 @@ transcript changed: an equal transcript reuses the extraction and writes no note
 
 - Zoom, Teams and other call apps are not recorded.
 - The stems stay as 16 kHz WAV segments in the call folder. Nothing compresses them.
-- The Deepgram proxy has no rate limit and no byte budget per device.
+- The proxy's limits live in the server process and start full at each server start.
+- The Deepgram route still needs the Parakeet set installed: its VAD decides what is speech.
+- A window runs to its end. A hung model blocks the job host.
 - The failed check for refused captions works for a huddle only. A Meet call with refused
   captions falls back only through the empty, too-few or sparse checks.
 - A timed word carries no speaker number. Two remote speakers with no pause between them share
   one line and one name.
+- A done job from before the diarise step reported a skip reads as diarised. A call such a host
+  left without speakers stays so.
 - A job that fails as `RetriesSpent` or `Refused` writes no closing line, so the server does not
   queue `transcribe` again for that call.

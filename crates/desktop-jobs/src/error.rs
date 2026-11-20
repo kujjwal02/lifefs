@@ -24,8 +24,8 @@ pub enum DesktopJobError {
     InvalidStep(#[from] InvalidJobStep),
     #[error("could not read the call's stems: {0}")]
     Stems(#[from] stem_writer::StemWriterError),
-    #[error("the call folder {folder} holds no stem audio")]
-    NoAudio { folder: PathBuf },
+    #[error("the call folder {folder} holds no stamped stem and no placed video")]
+    NoMedia { folder: PathBuf },
     #[error("could not read {path}: {source}")]
     ReadFile {
         path: PathBuf,
@@ -48,8 +48,6 @@ pub enum DesktopJobError {
     Finalize(#[from] call_finalize::FinalizeError),
     #[error("could not diarise the call: {0}")]
     Diarize(#[from] lifefs_diarize::DiarizeError),
-    #[error("the call folder {folder} holds more than 256 speakers")]
-    TooManySpeakers { folder: PathBuf },
     #[error("could not archive the call's media: {0}")]
     Archive(#[from] lifefs_media_archive::ArchiveError),
     /// The server gave no Drive token for a reason that may pass: it is down, or the device
@@ -68,4 +66,110 @@ pub enum DesktopJobError {
         raw: String,
         source: url::ParseError,
     },
+    /// The device token file the Drive grant request needs is not usable. The app writes it
+    /// at pairing.
+    #[error("the device token is not usable: {problem}")]
+    DeviceToken {
+        problem: lifefs_device_token::DeviceTokenProblem,
+    },
+    /// The server refused the device token for the Drive grant: the device was unpaired.
+    #[error("the server refused the device token")]
+    DeviceTokenRefused,
+    /// A step record exists and does not read as this build's record. Running the step again
+    /// could mux or upload twice, so the job stops for the owner.
+    #[error("the step record {path} is unreadable: {detail}")]
+    UnreadableRecord { path: PathBuf, detail: String },
+    /// The archive receipt exists and the finalize manifest does not, so the folder lost a file
+    /// a finished run wrote. A new mux would give `call.mp4` hashes the receipt does not hold.
+    #[error("the call folder {folder} holds an archive receipt and no media manifest")]
+    ManifestMissing { folder: PathBuf },
+    /// The queue's host lock file could not be opened or locked.
+    #[error("could not take the job host lock {path}: {source}")]
+    HostLock {
+        path: PathBuf,
+        source: std::io::Error,
+    },
+    /// The call language needs Parakeet v3 on this Mac, and the loaded model does not cover it.
+    #[error("the call language {language} needs the multilingual Parakeet model on this Mac")]
+    LanguageNeedsLocalModel { language: &'static str },
+    #[error("could not start the thread that waits for the app's quit: {0}")]
+    QuitWatch(#[source] std::io::Error),
+    #[error("could not read the desktop settings: {0}")]
+    Settings(#[from] lifefs_settings::SettingsError),
+}
+
+impl DesktopJobError {
+    /// A closed name of the failure for the `error.kind` log field. The message itself holds
+    /// paths, the macOS user name and provider text, so it never reaches the log.
+    #[must_use]
+    pub const fn kind(&self) -> &'static str {
+        match self {
+            Self::Queue(_) => "queue",
+            Self::CreateFolder { .. } => "create_folder",
+            Self::UnreadableState { .. } => "unreadable_state",
+            Self::FolderName(_) => "folder_name",
+            Self::FolderNotUtf8 { .. } => "folder_not_utf8",
+            Self::InvalidStep(_) => "invalid_step",
+            Self::Stems(_) => "stems",
+            Self::NoMedia { .. } => "no_media",
+            Self::ReadFile { .. } => "read_file",
+            Self::WriteFile { .. } => "write_file",
+            Self::Speech(error) => error.kind(),
+            Self::LoadModel { .. } => "load_model",
+            Self::Outbox(_) => "outbox",
+            Self::LineJson(_) => "line_json",
+            Self::Finalize(error) => finalize_kind(error),
+            Self::Diarize(_) => "diarize",
+            Self::Archive(error) => archive_kind(error),
+            Self::DriveGrant { .. } => "drive_grant",
+            Self::DriveNeedsConsent { .. } => "drive_needs_consent",
+            Self::ArchiveRuntime(_) => "archive_runtime",
+            Self::ServerUrl { .. } => "server_url",
+            Self::DeviceToken { .. } => "drive_grant_device_token",
+            Self::DeviceTokenRefused => "drive_grant_device_token_refused",
+            Self::UnreadableRecord { .. } => "unreadable_record",
+            Self::ManifestMissing { .. } => "manifest_missing",
+            Self::HostLock { .. } => "host_lock",
+            Self::LanguageNeedsLocalModel { .. } => "language_needs_local_model",
+            Self::QuitWatch(_) => "quit_watch",
+            Self::Settings(_) => "settings",
+        }
+    }
+}
+
+const fn finalize_kind(error: &call_finalize::FinalizeError) -> &'static str {
+    use call_finalize::FinalizeError;
+    match error {
+        FinalizeError::Io { .. } => "finalize_io",
+        FinalizeError::Audio(_) => "finalize_audio",
+        FinalizeError::Video(_) => "finalize_video",
+        FinalizeError::Mp4Write { .. } => "finalize_mp4_write",
+        FinalizeError::PartRead { .. } => "finalize_part_read",
+        FinalizeError::Record { .. } => "finalize_record",
+        FinalizeError::Unsupported => "finalize_unsupported",
+        FinalizeError::Busy => "finalize_busy",
+        FinalizeError::Recording => "finalize_recording",
+        FinalizeError::NoMedia => "finalize_no_media",
+    }
+}
+
+const fn archive_kind(error: &lifefs_media_archive::ArchiveError) -> &'static str {
+    use lifefs_media_archive::{ArchiveError, DriveError};
+    match error {
+        ArchiveError::Drive(drive) => match drive {
+            DriveError::Network { .. } => "drive_network",
+            DriveError::SignInAgain => "drive_sign_in_again",
+            DriveError::AccessTokenExpired => "drive_access_token_expired",
+            DriveError::QuotaExceeded => "drive_quota_exceeded",
+            DriveError::NotFound { .. } => "drive_not_found",
+            DriveError::Trashed { .. } => "drive_trashed",
+            DriveError::Other { .. } => "drive_other",
+        },
+        ArchiveError::LocalFile { .. } => "archive_local_file",
+        ArchiveError::PathOutsideFolder { .. } => "archive_path_outside_folder",
+        ArchiveError::LocalMismatch { .. } => "archive_local_mismatch",
+        ArchiveError::VerificationFailed { .. } => "archive_verification_failed",
+        ArchiveError::LocalFileDiffers { .. } => "archive_local_file_differs",
+        ArchiveError::NoCallMedia => "archive_no_call_media",
+    }
 }

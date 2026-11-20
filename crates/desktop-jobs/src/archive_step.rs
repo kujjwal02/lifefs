@@ -12,11 +12,8 @@ use crate::drive_grant::{DriveGrant, DriveGrantClient};
 use crate::error::DesktopJobError;
 use crate::queue::{ClaimedJob, DesktopJobQueue};
 use crate::stems::CaptureSpan;
-use crate::step_record::{save_record, saved_record};
+use crate::step_record::{RECEIPT_FILE_NAME, save_record, saved_record};
 use crate::transcribe::enqueue_line;
-
-/// What Drive holds of the call, as `archive_call` returned it.
-const RECEIPT_FILE_NAME: &str = "archive-receipt.json";
 
 /// Archives the finalized call once and writes the `MediaArchived` line. With the archive off
 /// it does nothing. A folder that holds the receipt is not uploaded again.
@@ -27,8 +24,8 @@ const RECEIPT_FILE_NAME: &str = "archive-receipt.json";
 /// # Errors
 ///
 /// Returns `DriveGrant` or `DriveNeedsConsent` when the server gives no token, `Archive` when
-/// an upload or its check fails, `ArchiveRuntime`, `WriteFile` or `Queue` for the receipt, or
-/// `Outbox`.
+/// an upload or its check fails, `ArchiveRuntime`, `UnreadableRecord`, `WriteFile` or `Queue` for
+/// the receipt, or `Outbox`.
 pub(crate) fn archive_finalized_call(
     job: &ClaimedJob,
     manifest: &MediaManifest,
@@ -38,7 +35,7 @@ pub(crate) fn archive_finalized_call(
     capture: &CaptureSpan,
 ) -> Result<(), DesktopJobError> {
     let receipt =
-        if let Some(receipt) = saved_record::<ArchiveReceipt>(&job.folder, RECEIPT_FILE_NAME) {
+        if let Some(receipt) = saved_record::<ArchiveReceipt>(&job.folder, RECEIPT_FILE_NAME)? {
             receipt
         } else {
             // The host is a sync process; this step is its one async call.

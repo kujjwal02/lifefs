@@ -3,7 +3,7 @@ model {
     desktop-jobs = module 'desktop-jobs' {
       #crate
       technology 'Rust, SQLite'
-      description 'The desktop job queue and its host process, binary lifefs-jobs. The queue is a SQLite file this crate owns: the app enqueues one job per finished call folder, and the host runs it. DesktopJob is one enum with a pure step. A job cuts each stem into 5-minute windows and runs Parakeet on each. A window where the VAD found speech and Parakeet returned no words goes to Deepgram through the server proxy. Every window becomes one TranscriptWindow line in the outbox, and one transcripts_complete line closes the call.'
+      description 'The desktop job queue and its host process, binary lifefs-jobs. The queue is a SQLite file this crate owns: the app enqueues one job per finished call folder and lists the jobs read-only, and the host runs them one at a time under a file lock. DesktopJob is one enum with a pure step; a running job names its step. A job repairs the folder, then transcribes, finalizes, diarises and archives, and each step leaves a synced record. The call language from the desktop settings, pinned at the first run, picks the route: Parakeet on the Mac with Deepgram for a window it leaves empty, or Deepgram for every window with speech. Deepgram gets the speech with long silences cut. Every window becomes one TranscriptWindow line in the outbox, and one transcripts_complete line closes the call. The app closes the host stdin at quit, and the host requeues its job without counting a crash.'
       summary 'Job queue and host lifefs-jobs'
       metadata { cargo 'lifefs-desktop-jobs' }
     }
@@ -14,11 +14,13 @@ model {
   lifefs.desktop-jobs -> lifefs.outbox 'enqueues one line per window'
   lifefs.desktop-jobs -> lifefs.stem-timing 'which stem a window belongs to'
   lifefs.desktop-jobs -> lifefs.stem-writer 'reads audio.json, repairs the folder'
-  lifefs.desktop-jobs -> lifefs.stt 'SpeechToText, the Deepgram provider, saved replies'
+  lifefs.desktop-jobs -> lifefs.stt 'SpeechToText, the Deepgram provider, the silence cut, saved replies'
   lifefs.desktop-jobs -> lifefs.stt-local 'loads Parakeet for the first job'
   lifefs.desktop-jobs -> lifefs.telemetry 'logs and crash dumps'
   lifefs.desktop-jobs -> lifefs.call-finalize 'finalize_folder after speech-to-text'
-  lifefs.desktop-jobs -> lifefs.diarize 'separates the remote stem into speaker turns'
+  lifefs.desktop-jobs -> lifefs.diarize 'separates the remote stem segments into joined speaker turns'
+  lifefs.desktop-jobs -> lifefs.settings 'reads the call language'
+  lifefs.desktop-jobs -> lifefs.device-token 'reads the device token before each Drive grant'
   lifefs.desktop-jobs -> lifefs.media-archive 'archive_call when the archive is on'
   lifefs.desktop-jobs -> lifefs.call-audio 'produces transcript lines for' { #runtime }
 }
