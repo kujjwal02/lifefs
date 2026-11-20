@@ -154,6 +154,7 @@ static FIELDS: &[FieldSpec] = &[
     field("meet.caption.press.number", FieldClass::Count, "Captions presses so far in the call"),
     field("meet.caption.press.reason", FieldClass::Code, "Why the extension pressed the captions control"),
     field("meet.session.id", FieldClass::Id, "Extension session id per Meet tab"),
+    field("meeting.erased_observations", FieldClass::Count, "Observations a deleted meeting's purge rewrote without their content"),
     field("meeting.id", FieldClass::Id, "Meeting id written to note frontmatter"),
     field("message.id", FieldClass::Count, "Seq of a command the capture helper read"),
     field("mic.default_input_transport", FieldClass::Code, "Transport of the default input at a mic pick"),

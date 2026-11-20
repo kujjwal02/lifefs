@@ -1,12 +1,12 @@
 //! The meeting library: `GET /meetings`, `GET /meetings/{meeting_id}`, its transcript pages and
-//! `DELETE /meetings/{meeting_id}`. The reply shapes are in [`super::meeting_views`].
+//! `DELETE /meetings/{meeting_id}` with its undo. The reply shapes are in [`super::meeting_views`].
 
 use axum::Json;
 use axum::extract::rejection::{PathRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use lifefs_core::{CallFolderName, MeetingId};
-use lifefs_store::{MeetingDeletion, MeetingListQuery};
+use lifefs_store::{MeetingDeletion, MeetingListQuery, MeetingRestoreOutcome};
 use serde::Deserialize;
 use utoipa::IntoParams;
 use uuid::Uuid;
@@ -76,7 +76,7 @@ pub(crate) fn library_failure(error: lifefs_store::Error) -> ApiError {
 pub(crate) fn meeting_id(
     path: Result<Path<MeetingKey>, PathRejection>,
 ) -> Result<MeetingId, ApiError> {
-    let Path(key) = path.map_err(|rejection| invalid(rejection.body_text()))?;
+    let Path(key) = path.map_err(|_rejection| invalid("meeting_id must be a UUID."))?;
     Ok(MeetingId::from_uuid(key.meeting_id))
 }
 
@@ -128,7 +128,9 @@ pub async fn list_meetings(
     State(app): State<AppState>,
     query: Result<Query<MeetingListParams>, QueryRejection>,
 ) -> Result<Json<MeetingListView>, ApiError> {
-    let Query(params) = query.map_err(|rejection| invalid(rejection.body_text()))?;
+    let Query(params) = query.map_err(|_rejection| {
+        invalid("The query takes q, limit and offset; limit and offset are whole numbers.")
+    })?;
     let page = app
         .library
         .list_meetings(&list_query(params)?)
@@ -183,7 +185,7 @@ pub async fn meeting_by_call_folder(
     State(app): State<AppState>,
     path: Result<Path<CallFolderKey>, PathRejection>,
 ) -> Result<Json<MeetingDetailView>, ApiError> {
-    let Path(key) = path.map_err(|rejection| invalid(rejection.body_text()))?;
+    let Path(key) = path.map_err(|_rejection| invalid("folder must be one folder name."))?;
     let folder = CallFolderName::parse(&key.folder).map_err(|error| invalid(error.to_string()))?;
     let meeting = app
         .library
@@ -242,7 +244,8 @@ pub async fn meeting_transcript(
     query: Result<Query<TranscriptParams>, QueryRejection>,
 ) -> Result<Json<TranscriptPageView>, ApiError> {
     let meeting = meeting_id(path)?;
-    let Query(params) = query.map_err(|rejection| invalid(rejection.body_text()))?;
+    let Query(params) = query
+        .map_err(|_rejection| invalid("The query takes offset and limit as whole numbers."))?;
     let offset = params.offset.unwrap_or(0);
     let limit = checked_limit(params.limit, DEFAULT_LINE_LIMIT, MAX_LINE_LIMIT)?;
     let page = app
@@ -258,8 +261,9 @@ pub async fn meeting_transcript(
     }))
 }
 
-/// Deletes a meeting from the library. Refused while its call is live. Media files and stored
-/// observations stay.
+/// Deletes a meeting from the library: it is hidden at once and its jobs stop. Refused while its
+/// call is live. `POST /meetings/{meeting_id}/restore` undoes it for 30 days; then a purge
+/// erases its transcript, notes, note file, exports, observation content and media.
 #[utoipa::path(
     delete,
     path = "/meetings/{meeting_id}",
@@ -267,7 +271,7 @@ pub async fn meeting_transcript(
     security(("bearer" = [])),
     params(MeetingKey),
     responses(
-        (status = 204, description = "Deleted"),
+        (status = 204, description = "Deleted; the undo window is 30 days"),
         (status = 409, description = "The call is live", body = ApiError),
         (status = 401, description = "No token, or an unknown one", body = ApiError),
         (status = 403, description = "The token lacks the scope", body = ApiError),
@@ -292,6 +296,43 @@ pub async fn delete_meeting(
         MeetingDeletion::RefusedLive => Err(ApiError::new(
             ErrorCode::Conflict,
             "The call is live. Stop it, then delete the meeting.",
+        )),
+    }
+}
+
+/// Undoes a delete within its 30 days. Jobs the delete stopped stay cancelled until a retry.
+#[utoipa::path(
+    post,
+    path = "/meetings/{meeting_id}/restore",
+    tag = "meetings",
+    security(("bearer" = [])),
+    params(MeetingKey),
+    responses(
+        (status = 204, description = "The library shows the meeting again"),
+        (status = 401, description = "No token, or an unknown one", body = ApiError),
+        (status = 403, description = "The token lacks the scope", body = ApiError),
+        (status = 404, description = "No such deleted meeting", body = ApiError),
+        (status = 409, description = "The undo window is over; the content is erased", body = ApiError),
+        (status = 422, description = "A parameter is invalid", body = ApiError),
+        (status = 503, description = "The database cannot be reached", body = ApiError),
+    )
+)]
+pub async fn restore_meeting(
+    State(app): State<AppState>,
+    path: Result<Path<MeetingKey>, PathRejection>,
+) -> Result<StatusCode, ApiError> {
+    let meeting = meeting_id(path)?;
+    let restore = app
+        .library
+        .restore_meeting(meeting)
+        .await
+        .map_err(library_failure)?
+        .ok_or_else(|| ApiError::new(ErrorCode::NotFound, "No such deleted meeting."))?;
+    match restore {
+        MeetingRestoreOutcome::Restored => Ok(StatusCode::NO_CONTENT),
+        MeetingRestoreOutcome::Erased => Err(ApiError::new(
+            ErrorCode::Conflict,
+            "The undo window is over. The meeting's content is erased.",
         )),
     }
 }

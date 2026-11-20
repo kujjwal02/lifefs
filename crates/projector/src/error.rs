@@ -27,4 +27,9 @@ pub enum ProjectorError {
         path: PathBuf,
         source: std::io::Error,
     },
+    #[error("could not delete {path}: {source}")]
+    EraseNote {
+        path: PathBuf,
+        source: std::io::Error,
+    },
 }

@@ -58,6 +58,7 @@ pub enum ApiRoute {
     MeetingByCallFolder,
     MeetingTranscript,
     DeleteMeeting,
+    RestoreMeeting,
     GetMeetingNote,
     EditMeetingNote,
     ExportMeetingNote,
@@ -120,7 +121,8 @@ impl ApiRoute {
             | Self::AssignSpeaker
             | Self::MergeSpeakers
             | Self::CreateBackup
-            | Self::VerifyBackup => "POST",
+            | Self::VerifyBackup
+            | Self::RestoreMeeting => "POST",
             Self::DeleteMeeting | Self::StopChatTurn | Self::ForgetVoice => "DELETE",
         }
     }
@@ -168,6 +170,7 @@ impl ApiRoute {
             Self::VerifyBackup => "/backups/{backup_id}/verify",
             Self::ListMeetings => "/meetings",
             Self::GetMeeting | Self::DeleteMeeting => "/meetings/{meeting_id}",
+            Self::RestoreMeeting => "/meetings/{meeting_id}/restore",
             Self::MeetingByCallFolder => "/meetings/by-call-folder/{folder}",
             Self::MeetingTranscript => "/meetings/{meeting_id}/transcript",
             Self::GetMeetingNote => "/meetings/{meeting_id}/note",
@@ -234,8 +237,9 @@ impl ApiRoute {
             | Self::AgentsHealth => DEVICE_OR_READER,
             // A note edit changes what every later reader sees: control agents and admin.
             Self::EditMeetingNote => &[TokenScope::AgentControl],
-            // Admin only: a delete hides the owner's meeting, an export writes a server file.
-            Self::DeleteMeeting | Self::ExportMeetingNote => &[],
+            // Admin only: a delete hides the owner's meeting, an undo shows it again, an export
+            // writes a server file.
+            Self::DeleteMeeting | Self::RestoreMeeting | Self::ExportMeetingNote => &[],
             // Changes to people, speaker names and stored voices: the owner's admin token only.
             Self::CreatePerson
             | Self::AssignSpeaker

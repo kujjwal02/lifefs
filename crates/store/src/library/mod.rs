@@ -15,9 +15,11 @@ use crate::{Error, Result, Store, clock};
 mod delete;
 mod erase;
 mod erasure;
+mod late;
 
 pub use delete::{MeetingDeletion, MeetingRestoreOutcome};
 pub use erase::{ContentErasure, DueMeetingPurge, MeetingPurgeStep};
+pub(crate) use late::cover_new_input;
 
 /// Who gave a meeting its title.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

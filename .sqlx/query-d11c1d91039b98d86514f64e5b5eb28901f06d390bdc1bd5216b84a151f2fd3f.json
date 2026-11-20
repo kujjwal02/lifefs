@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO search_documents (field, meeting_id, body)\n         SELECT 'title', $1, $2\n         WHERE NOT EXISTS (SELECT 1 FROM meeting_deletions WHERE meeting_id = $1)\n         ON CONFLICT (meeting_id) DO UPDATE SET body = EXCLUDED.body\n         WHERE search_documents.body IS DISTINCT FROM EXCLUDED.body",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d11c1d91039b98d86514f64e5b5eb28901f06d390bdc1bd5216b84a151f2fd3f"
+}

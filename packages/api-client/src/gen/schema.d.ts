@@ -479,8 +479,9 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Deletes a meeting from the library. Refused while its call is live. Media files and stored
-         *     observations stay.
+         * Deletes a meeting from the library: it is hidden at once and its jobs stop. Refused while its
+         *     call is live. `POST /meetings/{meeting_id}/restore` undoes it for 30 days; then a purge
+         *     erases its transcript, notes, note file, exports, observation content and media.
          */
         delete: operations["delete_meeting"];
         options?: never;
@@ -533,6 +534,23 @@ export interface paths {
         put?: never;
         /** Replaces one text in the note and stores the outcome as the next revision. */
         post: operations["edit_note"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/meetings/{meeting_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Undoes a delete within its 30 days. Jobs the delete stopped stay cancelled until a retry. */
+        post: operations["restore_meeting"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3237,7 +3255,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Deleted */
+            /** @description Deleted; the undo window is 30 days */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -3480,6 +3498,81 @@ export interface operations {
                 };
             };
             /** @description The body is invalid */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The database cannot be reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    restore_meeting: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The meeting's id. */
+                meeting_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The library shows the meeting again */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token lacks the scope */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No such deleted meeting */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The undo window is over; the content is erased */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description A parameter is invalid */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3862,6 +3955,15 @@ export interface operations {
             };
             /** @description The token's scopes do not open this route */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The reminder is not due */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

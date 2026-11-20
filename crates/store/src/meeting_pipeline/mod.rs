@@ -21,8 +21,8 @@ use uuid::Uuid;
 
 use crate::{Error, Result, Store};
 
-pub(crate) use chain::submit_input_in;
 use chain::{Queue, cancel, is_held, lock_meeting, queue_on, retry, submit};
+pub(crate) use chain::{cancel_active_jobs, submit_input_in};
 
 pub use guard::MeetingHold;
 pub use notes::{
@@ -52,6 +52,15 @@ pub enum Submission {
     /// A new revision, stored, but the meeting is held: a person cancelled one of its jobs and
     /// no chain runs. Nothing is queued until they retry.
     Held(InputRevision),
+}
+
+/// What a step of a meeting runs on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StepTarget {
+    /// The meeting's current input revision.
+    Current(InputRevision),
+    /// The owner deleted the meeting. No step runs.
+    Deleted,
 }
 
 /// What [`Store::advance`] does when the next step's job already finished on this revision.
@@ -115,19 +124,29 @@ impl Store {
         Ok(submission)
     }
 
-    /// The meeting's current input revision.
+    /// What a step of `meeting` runs on: the current input revision, or nothing when the owner
+    /// deleted the meeting. A step that starts after a delete must not reach the model or the
+    /// notes folder.
     ///
     /// # Errors
     /// [`Error::MeetingNotFound`] or [`Error::Database`].
-    pub async fn current_revision(&self, meeting: MeetingId) -> Result<InputRevision> {
-        let revision = sqlx::query_scalar!(
-            "SELECT input_revision FROM meetings WHERE id = $1",
-            meeting.as_uuid()
+    pub async fn step_target(&self, meeting: MeetingId) -> Result<StepTarget> {
+        let row = sqlx::query(
+            "SELECT m.input_revision,
+                    EXISTS (SELECT 1 FROM meeting_deletions d WHERE d.meeting_id = m.id)
+                      AS is_deleted
+             FROM meetings m WHERE m.id = $1",
         )
+        .bind(meeting.as_uuid())
         .fetch_optional(&self.pool)
         .await?
         .ok_or(Error::MeetingNotFound(meeting))?;
-        Ok(InputRevision::from_i64(revision))
+        let is_deleted: bool = sqlx::Row::try_get(&row, "is_deleted")?;
+        if is_deleted {
+            return Ok(StepTarget::Deleted);
+        }
+        let revision: i64 = sqlx::Row::try_get(&row, "input_revision")?;
+        Ok(StepTarget::Current(InputRevision::from_i64(revision)))
     }
 
     /// The observations of one input revision, in the order the parsers read them: by
@@ -263,6 +282,8 @@ impl Store {
                 AND done.input_revision = meetings.input_revision
                LEFT JOIN jobs AS next ON next.meeting_id = meetings.id AND next.kind = $3
                WHERE (next.id IS NULL OR next.input_revision < meetings.input_revision)
+                 AND NOT EXISTS (
+                   SELECT 1 FROM meeting_deletions AS gone WHERE gone.meeting_id = meetings.id)
                  AND NOT EXISTS (
                    SELECT 1 FROM meeting_transcripts AS transcript
                    WHERE transcript.meeting_id = meetings.id

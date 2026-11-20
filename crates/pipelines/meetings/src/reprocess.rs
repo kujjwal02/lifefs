@@ -3,7 +3,7 @@
 //! transcript is reused and an equal note is not written, so a second run writes 0 bytes (E8).
 
 use lifefs_core::{InputRevision, MeetingId};
-use lifefs_store::{MeetingHold, NoteStatus, NoteWriteOutcome, Store};
+use lifefs_store::{MeetingHold, NoteStatus, NoteWriteOutcome, StepTarget, Store};
 
 use crate::extract::{self, ExtractionUse};
 use crate::fault::StepFault;
@@ -30,6 +30,9 @@ pub enum ReprocessError {
     /// A call ended while the model ran, so the notes belong to an older input revision.
     #[error("the meeting's input changed during reprocess; run reprocess again")]
     InputChanged,
+    /// The owner deleted the meeting: its content is hidden, then erased.
+    #[error("the meeting is deleted")]
+    Deleted,
     #[error(transparent)]
     Store(#[from] lifefs_store::Error),
     #[error("{0}")]
@@ -48,7 +51,19 @@ impl LeaseCheck for HeldMeeting {
     }
 }
 
-/// Locks the meeting row and refuses while a job may run or the input moved on.
+/// The meeting's current revision, or `Deleted`.
+async fn current_target(
+    store: &Store,
+    meeting: MeetingId,
+) -> Result<InputRevision, ReprocessError> {
+    match store.step_target(meeting).await? {
+        StepTarget::Current(revision) => Ok(revision),
+        StepTarget::Deleted => Err(ReprocessError::Deleted),
+    }
+}
+
+/// Locks the meeting row and refuses while a job may run, the input moved on, or the meeting
+/// is deleted.
 async fn take_hold(
     store: &Store,
     meeting: MeetingId,
@@ -62,6 +77,9 @@ async fn take_hold(
     if hold.revision() != revision {
         return Err(ReprocessError::InputChanged);
     }
+    // The hold's row lock makes a delete wait, so a meeting not deleted now stays so until the
+    // note is written.
+    current_target(store, meeting).await?;
     Ok(hold)
 }
 
@@ -82,7 +100,7 @@ impl MeetingPipeline {
         if pending_count > 0 {
             return Err(ReprocessError::JobsPending(pending_count));
         }
-        let revision = self.store.current_revision(meeting).await?;
+        let revision = current_target(&self.store, meeting).await?;
         let extraction =
             extract::run(&self.store, meeting, revision, &step_settings.settings).await;
         let hold = take_hold(&self.store, meeting, revision).await?;

@@ -290,6 +290,10 @@ fn library_routes() -> OpenApiRouter<AppState> {
             ApiRoute::DeleteMeeting,
             routes!(meetings::delete_meeting),
         ))
+        .merge(guarded(
+            ApiRoute::RestoreMeeting,
+            routes!(meetings::restore_meeting),
+        ))
         .merge(guarded(ApiRoute::GetMeetingNote, routes!(notes::get_note)))
         .merge(guarded(
             ApiRoute::EditMeetingNote,
