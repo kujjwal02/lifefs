@@ -58,6 +58,7 @@ crates/
   import-mc/       reads a meeting-capture backup read-only into keyed records
   store-import-mc/ the ImportSink over Postgres for import-mc; deleted after cutover
   projector/       markdown writer for ~/knowledge
+  backup/          Postgres dump to a file, verified by a restore into a scratch database
   server/          axum routes, auth, OpenAPI, scheduler
   desktop/         Tauri shell (src-tauri), device source host, outbox
   capture/         lifefs-capture helper

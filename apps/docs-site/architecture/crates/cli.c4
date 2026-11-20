@@ -16,6 +16,8 @@ model {
   lifefs.cli -> lifefs.settings 'creates the secrets key file'
   lifefs.cli -> lifefs.import-mc 'import mc'
   lifefs.cli -> lifefs.store-import-mc 'import mc into Postgres'
+  lifefs.cli -> lifefs.projector 'note export writes the export file'
+  lifefs.cli -> lifefs.backup 'backup create and backup verify'
   lifefs.check -> lifefs.cli 'clippy, cargo deny' { #runtime }
   owner -> lifefs.cli 'runs' { #runtime }
 }
@@ -24,7 +26,7 @@ views {
   view cli of lifefs.cli {
     title 'CLI'
     description 'The lifefs command line and the crates its commands call.'
-    include lifefs.cli, owner, lifefs.agents, lifefs.core, lifefs.store, lifefs.settings, lifefs.import-mc, lifefs.store-import-mc, lifefs.telemetry, lifefs.telemetry.timeline
+    include lifefs.cli, owner, lifefs.agents, lifefs.core, lifefs.store, lifefs.settings, lifefs.import-mc, lifefs.store-import-mc, lifefs.telemetry, lifefs.telemetry.timeline, lifefs.projector, lifefs.backup
     autoLayout LeftRight
   }
 }

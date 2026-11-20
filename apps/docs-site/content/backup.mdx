@@ -1,0 +1,39 @@
+# Backup
+
+The `lifefs-backup` crate dumps the Postgres store to a file and verifies a dump by restoring it.
+The server routes and the CLI commands call the same `BackupService`.
+
+<ArchitectureView viewId="backup" />
+
+## Entry points
+
+| Entry point | What it does |
+|---|---|
+| `POST /backups` | Dumps the database into the `backups` folder next to the secrets key file. Admin only |
+| `POST /backups/{backup_id}/verify` | Verifies one run. Admin only |
+| `lifefs backup create --dir <folder>` | Dumps the database into the folder, against `DATABASE_URL` |
+| `lifefs backup verify <id>` | Verifies one run. Exits 1 when the run failed |
+
+Both steps run inside the request or the command. Neither queues a job.
+
+## A run
+
+Each run is one `backup_runs` row. Its state steps through a pure `step` function.
+
+| State | Meaning |
+|---|---|
+| `running` | `pg_dump -Fc` writes `lifefs-<id>.dump` |
+| `created` | The file exists. The row holds its byte count and SHA-256 |
+| `verifying` | A restore into a scratch database is under way |
+| `verified` | The file had the recorded SHA-256, restored, and the restored database held tables |
+| `failed` | The dump or the verification failed. The row's failure text names the step |
+
+A failed step returns the run in `failed`, not an error. Errors and failure texts hold no
+database URL and no tool output.
+
+## The scratch database
+
+Dropping a database is the only step that can lose data. The crate generates the scratch name
+with the prefix `lifefs_backup_verify_`; no caller, request or stored row supplies it. Right
+before `dropdb` runs, the crate checks the name again: it must carry the prefix and differ from
+the configured database. The scratch database is dropped whether the check passed or not.

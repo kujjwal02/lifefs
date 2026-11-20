@@ -3,7 +3,7 @@ model {
     native-host = module 'native-host' {
       #crate
       technology 'Rust, Chrome native messaging'
-      description 'Host mode for the Meet extension. Reads length-prefixed frames from Chrome, commits each call event to the outbox, then acks it. Answers the appearance request from the desktop settings file.'
+      description 'Host mode for the Meet extension. Reads length-prefixed frames from Chrome, commits each call event to the outbox, then acks it. Answers the appearance request from the desktop settings file. Writes the tab video fragments into the call folder; a video fault is logged and never ends the port.'
       summary 'Extension to outbox, then ack'
       metadata { cargo 'lifefs-native-host' }
 
@@ -24,6 +24,7 @@ model {
   lifefs.native-host -> lifefs.core 'source kinds'
   lifefs.native-host -> lifefs.outbox 'enqueues events into'
   lifefs.native-host -> lifefs.meet.meet-parser 'decodes each event as a Meet call event'
+  lifefs.native-host -> lifefs.video-capture 'writes tab video fragments with TabVideoWriter'
   lifefs.native-host.host-serve -> lifefs.native-host.host-frames 'reads and writes through' { #runtime }
   lifefs.native-host.host-serve -> lifefs.outbox.outbox-store 'enqueues events into' { #runtime }
 }
