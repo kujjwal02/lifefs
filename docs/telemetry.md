@@ -32,12 +32,14 @@ journey check.
 - A key not in the registry is dropped and counted. Debug builds fail on it.
 - `Text` values go only to a local `debug/<scope>/text.jsonl`. They are never uploaded, never in the
   flight recorder, and never in daily logs.
+- `device.uid` is a `Text` key and stays local-only (decision 63).
 - No titles, names, emails or channel names in shipped records. They become hashed ids.
 - `gen_ai.*` spans carry model, token counts, duration and schema id, never prompts or replies.
 - Minidumps never leave the device. Only module-plus-offset frames are uploaded.
 - Consent at first run: `off`, `crash`, `error` or `all`.
 - The Collector's `allowed_keys`, the TypeScript event union and the extension Zod schema are
-  generated from the registry. `just check` fails on a diff.
+  generated from the registry. `just check` fails on a diff. `allowed_keys` holds only the keys
+  that `telemetry-fields` marks `is_shippable`, so no `Text` key reaches the backend.
 
 ## Correlation
 

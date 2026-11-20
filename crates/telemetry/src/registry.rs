@@ -1,4 +1,5 @@
 use serde::Serialize;
+use serde::ser::SerializeStruct as _;
 
 /// What a field's value is. The class decides where the value may be stored or sent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -37,11 +38,24 @@ impl FieldClass {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FieldSpec {
     pub key: &'static str,
     pub class: FieldClass,
     pub doc: &'static str,
+}
+
+// The JSON form carries `is_shippable`, so the generator of the telemetry backend's allow-list
+// reads the class rule from here and cannot let a `Text` key, such as `device.uid`, through.
+impl Serialize for FieldSpec {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut spec = serializer.serialize_struct("FieldSpec", 4)?;
+        spec.serialize_field("key", self.key)?;
+        spec.serialize_field("class", &self.class)?;
+        spec.serialize_field("is_shippable", &self.class.is_shippable())?;
+        spec.serialize_field("doc", self.doc)?;
+        spec.end()
+    }
 }
 
 const fn field(key: &'static str, class: FieldClass, doc: &'static str) -> FieldSpec {
@@ -68,7 +82,8 @@ static FIELDS: &[FieldSpec] = &[
     field("caption.overlay_lines", FieldClass::Count, "Overlay caption lines a huddle sent"),
     field("caption.row_edits", FieldClass::Count, "Times a caption row grew after it was first read"),
     field("caption.rows", FieldClass::Count, "Caption rows a huddle sent"),
-    field("capture.stem", FieldClass::Code, "Stem a line is about: mic or remote"),
+    field("capture.order", FieldClass::Code, "Order the desktop sent the capture supervisor: start, pause, resume or stop"),
+    field("capture.stem",FieldClass::Code, "Stem a line is about: mic or remote"),
     field("cli.command", FieldClass::Code, "CLI subcommand path, such as tokens issue"),
     field("code.column", FieldClass::Count, "Source column of a panic"),
     field("code.filepath", FieldClass::PathRedacted, "Source file of a panic"),
@@ -79,7 +94,7 @@ static FIELDS: &[FieldSpec] = &[
     field("device.is_alive", FieldClass::Code, "Whether the HAL reports an audio device as alive"),
     field("device.open_ms", FieldClass::DurationMs, "Time an audio device took to open"),
     field("device.settle_ms", FieldClass::DurationMs, "Wait after a device change before the helper acts on it"),
-    field("device.uid", FieldClass::Text, "Core Audio UID of an audio device, which can hold a product name"),
+    field("device.uid", FieldClass::Text, "Core Audio UID of an audio device. It can hold a product name, so it stays local (decision 63)"),
     field("display.id", FieldClass::Id, "Core Graphics id of a display"),
     field("duration_ms", FieldClass::DurationMs, "Duration of the operation the line closes"),
     field("error.kind", FieldClass::Code, "Closed error kind of a failure"),

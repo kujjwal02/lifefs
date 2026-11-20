@@ -42,7 +42,7 @@ const rule = {
   },
 };
 const matchesJson =
-  await $`bun x --bun ast-grep scan --inline-rules ${JSON.stringify(rule)} --json=compact crates`.text();
+  await $`bun x --bun ast-grep scan --inline-rules ${JSON.stringify(rule)} --json=compact crates apps/desktop/src-tauri`.text();
 const matches = matchSchema.parse(JSON.parse(matchesJson === "" ? "[]" : matchesJson));
 
 // A field is `key = value`, `key = %value`, `key = ?value`, `%key` or `?key` at argument level.
