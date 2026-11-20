@@ -93,10 +93,10 @@ fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             commands::open_notes_folder,
             commands::choose_notes_folder,
             bundle::write_debug_bundle,
-            commands::request_tab_stop,
-            commands::request_huddle_stop,
-            commands::outbox_status,
-            commands::requeue_rejected_uploads,
+            commands::outbox::request_tab_stop,
+            commands::outbox::request_huddle_stop,
+            commands::outbox::outbox_status,
+            commands::outbox::requeue_rejected_uploads,
             pause_menu::set_source_switch,
             permission_rows::permission_rows,
             permission_rows::request_permission,
@@ -251,7 +251,7 @@ fn start_drainer(app: &tauri::AppHandle) {
     let outbox = Arc::new(outbox);
     let drain = Arc::new(outbox_drain::DrainControl::default());
     // The tray's Stop writes stop requests into the same file, and reads the drainer's state.
-    app.manage(commands::SharedOutbox {
+    app.manage(commands::outbox::SharedOutbox {
         outbox: Arc::clone(&outbox),
         drain: Arc::clone(&drain),
     });

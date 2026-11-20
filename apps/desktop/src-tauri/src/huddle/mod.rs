@@ -21,7 +21,7 @@ use tokio::sync::{mpsc, watch};
 
 use crate::DesktopState;
 use crate::capture::CaptureWish;
-use crate::commands::HuddleKey;
+use crate::commands::outbox::HuddleKey;
 use crate::server::ServerClient;
 use crate::source_switches::SourceSwitches;
 use cursor::HuddleCursor;
