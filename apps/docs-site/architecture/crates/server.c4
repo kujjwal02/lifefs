@@ -44,8 +44,8 @@ model {
       }
       media = module 'Call media' {
         technology 'Rust, tokio'
-        description 'One media record per call: its CallMedia state and its manifest. The media files stay on the Mac. The record moves only through core::call_media::step: the media_finalized, media_archived and media_purged lines of the desktop move it at intake. GET /calls/{call_id}/media returns the record. The purge job runs every hour while media.purge_enabled is on: 90 days after a call, it marks an Archived record due for purge. GET /media/purge-due lists the marked records for the desktop. The server deletes no file.'
-        summary 'Media record, manifest, purge mark'
+        description 'One media record per call: its CallMedia state and its manifest. The media files stay on the Mac. The record moves only through core::call_media::step: the desktop media lines (finalized, finalize failed, archived, purged, purge kept, restored) move it at intake. GET /calls/{call_id}/media returns the record. POST /media/purge-due takes the desktop retention days, marks each Archived record whose retention passed while media.purge_enabled is on, and lists the marked records. GET /media/purge-kept lists the records whose files the desktop kept. The replay job applies stored lines every hour. It also holds the Google Drive connection state that the Drive token route steps. The server deletes no file.'
+        summary 'Media record, manifest, purge mark, Drive connection'
       }
       people = module 'People routes' {
         technology 'axum, utoipa'
@@ -105,8 +105,8 @@ model {
   lifefs.server -> lifefs.speakers 'people, speakers of a meeting, assign, merge, forget voice'
   lifefs.server -> lifefs.projector 'POST /meetings/{meeting_id}/export writes the export file'
   lifefs.server -> lifefs.backup 'POST and GET /backups, POST /backups/{backup_id}/verify, GET /backups/{backup_id}'
-  lifefs.server.routes -> lifefs.server.media 'GET /calls/{call_id}/media, GET /media/purge-due' { #runtime }
-  lifefs.server.audio-intake -> lifefs.server.media 'media_finalized, media_archived and media_purged lines' { #runtime }
+  lifefs.server.routes -> lifefs.server.media 'GET /calls/{call_id}/media, POST /media/purge-due, GET /media/purge-kept, GET /google/drive/connection' { #runtime }
+  lifefs.server.audio-intake -> lifefs.server.media 'media lines' { #runtime }
   lifefs.server.media -> lifefs.server.call-port 'steps the call media record' { #runtime }
   lifefs.server.routes -> lifefs.server.people 'people and speakers routes' { #runtime }
   lifefs.server.routes -> lifefs.server.reminders 'reminder routes' { #runtime }
