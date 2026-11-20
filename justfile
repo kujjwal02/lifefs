@@ -21,8 +21,8 @@ check:
     # to {{ gen_dir }}, and the diffs run last, against the files as the git index holds them.
     set -uo pipefail
     status=0
-    scripts/run-parallel.sh check-rust check-oracle gen-openapi gen-extension-types check-files check-web || status=1
-    scripts/run-parallel.sh diff-openapi diff-extension-types || status=1
+    scripts/run-parallel.sh check-rust check-oracle gen-openapi gen-extension-types gen-bindings check-files check-web || status=1
+    scripts/run-parallel.sh diff-openapi diff-extension-types diff-bindings || status=1
     exit "$status"
 
 # The oracle workspace holds unrefactored mc code, so only its own package is linted.
@@ -80,6 +80,24 @@ diff-extension-types:
     scripts/diff-index.sh apps/extension/src/gen {{ gen_dir }}/extension
 
 check-extension-types: gen-extension-types diff-extension-types
+
+# Write the desktop's command bindings from the Tauri commands.
+bindings:
+    cargo run --quiet --locked -p lifefs-desktop -- write-bindings apps/desktop/src/gen/bindings.ts
+
+# Generate the desktop's command bindings into {{ gen_dir }}, leaving tracked files alone.
+gen-bindings:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    out="{{ gen_dir }}/bindings"
+    rm -rf "$out" && mkdir -p "$out"
+    cargo run --quiet --locked -p lifefs-desktop -- write-bindings "$out/bindings.ts"
+
+# Fails when the committed apps/desktop/src/gen/bindings.ts differs from what the Tauri commands produce.
+diff-bindings:
+    scripts/diff-index.sh apps/desktop/src/gen/bindings.ts {{ gen_dir }}/bindings/bindings.ts
+
+check-bindings: gen-bindings diff-bindings
 
 # Formatting, then types, then the rest at once. The committed client is what tsc and ESLint read.
 check-web:
