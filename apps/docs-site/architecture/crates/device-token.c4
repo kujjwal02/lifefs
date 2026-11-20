@@ -16,7 +16,7 @@ views {
   view device-token of lifefs.device-token {
     title 'device-token'
     description 'The device token file and the crates that read it.'
-    include *, lifefs.stt, lifefs.desktop-jobs
+    include *, lifefs.stt, lifefs.desktop-jobs, lifefs.desktop
     autoLayout LeftRight
   }
 }

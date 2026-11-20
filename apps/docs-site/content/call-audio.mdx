@@ -114,14 +114,19 @@ stopped folder is queued before the app exits.
 A job cuts each stem into 5-minute windows. Settings has a Speech model pane that installs the
 Parakeet set and shows the download as a progress bar. The installer verifies each download
 before it publishes it. The `lifefs-models` command installs, lists and removes the same models
-without the app. It also installs from an archive file already on the Mac. The Speech model pane
-lists failed transcription jobs; Try again calls `requeue_call_job`, and the job skips the steps
-it already finished.
+without the app. It also installs from an archive file already on the Mac.
 
-The desktop setting `call_language` names the language of this Mac's calls. English is the
-default. A job reads the setting at its first transcribe run, picks the route, and pins both in
-`stt-language.json` in the call folder. A later change of the setting or of the installed model
-does not mix two routes in one call.
+The Speech model pane lists the call jobs of this Mac. A job that waits for the owner shows what
+to do: pair the Mac, set the Deepgram key on the server, fix the settings file, or install the
+multilingual model. A failed job shows its reason. Both have Try again, which calls
+`requeue_call_job`; the job skips the steps it already finished. Queued and running jobs follow,
+with the step and the window a running job is at. When a job starts to wait for the owner, the
+app sends one notification per action, and a click opens the pane.
+
+The desktop setting `call_language` names the language of this Mac's calls. The Speech model pane
+sets it. English is the default. A job reads the setting at its first transcribe run, picks the
+route, and pins both in `stt-language.json` in the call folder. A later change of the setting or of
+the installed model does not mix two routes in one call.
 
 | Call language | Route |
 |---|---|

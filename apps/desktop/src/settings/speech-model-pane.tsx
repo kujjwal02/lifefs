@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { commands, type SpeechModel, type SpeechModelInstall } from "../gen/bindings";
 import { failureMessage } from "../server/api";
 import { asyncState } from "../server/queries";
+import { CallLanguageSetting } from "./call-language";
 import { PaneHeading, SettingError, SettingList, SettingRow } from "./rows";
 import { TranscriptionJobs } from "./transcription-jobs";
 
@@ -140,6 +141,7 @@ export function SpeechModelPane() {
       >
         {(value) => <SpeechModelRows model={value} />}
       </AsyncView>
+      <CallLanguageSetting />
       <TranscriptionJobs />
     </div>
   );

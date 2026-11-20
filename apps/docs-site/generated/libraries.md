@@ -8,7 +8,7 @@ members that use it. `just check-arch` writes this page from `cargo metadata` an
 
 | Crate | Version | Licence | Used by |
 |---|---|---|---|
-| `anyhow` | 1.0.104 | MIT OR Apache-2.0 | `lifefs-capture-helper`, `lifefs-cli`, `lifefs-desktop`, `lifefs-extraction`, `lifefs-import-mc`, `lifefs-live`, `lifefs-projector`, `lifefs-settings`, `lifefs-source-google-calendar`, `lifefs-store`, `lifefs-store-import-mc` |
+| `anyhow` | 1.0.104 | MIT OR Apache-2.0 | `lifefs-capture-helper`, `lifefs-cli`, `lifefs-desktop`, `lifefs-extraction`, `lifefs-import-mc`, `lifefs-live`, `lifefs-projector`, `lifefs-settings`, `lifefs-source-google-calendar`, `lifefs-store`, `lifefs-store-import-mc`, `lifefs-stt-local` |
 | `async-trait` | 0.1.92 | MIT OR Apache-2.0 | `lifefs-live`, `lifefs-permissions`, `lifefs-server` |
 | `axum` | 0.8.9 | MIT | `lifefs-live`, `lifefs-server`, `lifefs-source-google-calendar` |
 | `backon` | 1.6.0 | Apache-2.0 | `lifefs-media-archive` |
@@ -17,7 +17,7 @@ members that use it. `just check-arch` writes this page from `cargo metadata` an
 | `bzip2` | 0.6.1 | MIT OR Apache-2.0 | `lifefs-stt-local` |
 | `chacha20poly1305` | 0.11.0 | Apache-2.0 OR MIT | `lifefs-settings` |
 | `cidre` | 0.29.0 | MIT | `lifefs-call-finalize`, `lifefs-capture-audio`, `lifefs-video-capture` |
-| `clap` | 4.6.8 | MIT OR Apache-2.0 | `lifefs-capture-helper`, `lifefs-cli`, `lifefs-desktop-jobs`, `lifefs-extraction`, `lifefs-live`, `lifefs-server`, `lifefs-settings` |
+| `clap` | 4.6.8 | MIT OR Apache-2.0 | `lifefs-capture-helper`, `lifefs-cli`, `lifefs-desktop-jobs`, `lifefs-extraction`, `lifefs-live`, `lifefs-server`, `lifefs-settings`, `lifefs-stt-local` |
 | `cpal` | 0.18.2 | Apache-2.0 | `lifefs-capture-audio` |
 | `directories` | 6.0.0 | MIT OR Apache-2.0 | `lifefs-cli`, `lifefs-desktop`, `lifefs-import-mc`, `lifefs-meetings`, `lifefs-native-host` |
 | `dispatch2` | 0.3.1 | Zlib OR Apache-2.0 OR MIT | `lifefs-desktop-macos` |
@@ -51,7 +51,7 @@ members that use it. `just check-arch` writes this page from `cargo metadata` an
 | `rtrb` | 0.4.1 | MIT OR Apache-2.0 | `lifefs-capture-audio` |
 | `rubato` | 5.1.0 | MIT OR Apache-2.0 | `lifefs-stem-writer` |
 | `rusqlite` | 0.42.0 | MIT | `lifefs-capture-supervisor`, `lifefs-desktop-jobs`, `lifefs-import-mc`, `lifefs-outbox` |
-| `rustix` | 1.1.6 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | `lifefs-cli`, `lifefs-desktop`, `lifefs-live` |
+| `rustix` | 1.1.6 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | `lifefs-cli`, `lifefs-desktop`, `lifefs-device-token`, `lifefs-live` |
 | `schemars` | 1.2.3 | MIT | `lifefs-agents`, `lifefs-core`, `lifefs-extraction`, `lifefs-meetings`, `lifefs-server`, `lifefs-settings`, `lifefs-speakers` |
 | `serde` | 1.0.229 | MIT OR Apache-2.0 | `lifefs-agents`, `lifefs-call-finalize`, `lifefs-capture-audio`, `lifefs-capture-helper`, `lifefs-capture-protocol`, `lifefs-capture-supervisor`, `lifefs-core`, `lifefs-desktop`, `lifefs-desktop-jobs`, `lifefs-extraction`, `lifefs-huddle-captions`, `lifefs-import-mc`, `lifefs-live`, `lifefs-media-archive`, `lifefs-meetings`, `lifefs-native-host`, `lifefs-permissions`, `lifefs-projector`, `lifefs-server`, `lifefs-settings`, `lifefs-source-google-calendar`, `lifefs-source-meet`, `lifefs-source-sdk`, `lifefs-source-slack-huddle`, `lifefs-speakers`, `lifefs-stem-timing`, `lifefs-stem-writer`, `lifefs-stt`, `lifefs-stt-local`, `lifefs-telemetry`, `lifefs-video-capture` |
 | `serde_json` | 1.0.154 | MIT OR Apache-2.0 | `lifefs-agents`, `lifefs-call-finalize`, `lifefs-capture-helper`, `lifefs-capture-protocol`, `lifefs-capture-supervisor`, `lifefs-cli`, `lifefs-desktop`, `lifefs-desktop-jobs`, `lifefs-extraction`, `lifefs-huddle-captions`, `lifefs-import-mc`, `lifefs-live`, `lifefs-media-archive`, `lifefs-meetings`, `lifefs-native-host`, `lifefs-outbox`, `lifefs-permissions`, `lifefs-projector`, `lifefs-server`, `lifefs-settings`, `lifefs-source-google-calendar`, `lifefs-source-meet`, `lifefs-source-sdk`, `lifefs-source-slack-huddle`, `lifefs-speakers`, `lifefs-stem-writer`, `lifefs-store`, `lifefs-store-import-mc`, `lifefs-stt`, `lifefs-stt-local`, `lifefs-telemetry`, `lifefs-video-capture` |
