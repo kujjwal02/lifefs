@@ -36,7 +36,7 @@ export function Page({
         <header className="flex items-start justify-between gap-6">
           <div className="flex min-w-0 flex-col gap-1">
             <div className="flex items-baseline gap-3">
-              <h1 className="text-heading tracking-[-0.015em]">{title}</h1>
+              <h1 className="text-heading">{title}</h1>
               {aside === undefined ? null : <span className="text-body text-muted">{aside}</span>}
             </div>
             {description === undefined ? null : (
