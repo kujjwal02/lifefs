@@ -8,7 +8,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize};
 use strum::{Display, EnumString, IntoStaticStr, VariantArray};
 
-use crate::{ClosedSet, MediaManifest, SpeakerTurn, UnknownVariant, VoiceEmbedding};
+use crate::{
+    CaptureEnd, ClosedSet, MediaManifest, PurgeKept, SpeakerTurn, UnknownVariant, VoiceEmbedding,
+};
 
 /// The length of one transcript window. Window `n` of a capture covers the samples from
 /// `n * TRANSCRIPT_WINDOW_MS` up to the next window.
@@ -210,11 +212,18 @@ pub enum CallAudioLine {
     /// The finalize job wrote the mixed audio, the video and the manifest.
     MediaFinalized {
         call_key: CallKey,
-        at: Timestamp,
+        at: CaptureEnd,
         manifest: MediaManifest,
         /// Absent on a line written before the desktop sent the folder name.
         #[serde(default)]
         call_folder: Option<CallFolderName>,
+    },
+    /// The finalize job failed (decision 88). The stems stay in the call folder, and a later
+    /// run of the job may still write `MediaFinalized`.
+    MediaFinalizeFailed {
+        call_key: CallKey,
+        at: CaptureEnd,
+        call_folder: CallFolderName,
     },
     /// Who spoke when, and one voice vector per speaker.
     Diarization {
@@ -223,14 +232,32 @@ pub enum CallAudioLine {
         turns: Vec<SpeakerTurn>,
         voices: Vec<VoiceEmbedding>,
     },
-    /// Drive holds a verified copy of the finalized files in folder `drive_folder_id`.
+    /// Drive holds a verified copy of the finalized files in folder `drive_folder_id`. The
+    /// store parses the id into a `DriveFileId` at intake; a stored line keeps the text it came
+    /// with, so a line with a bad id still reads.
     MediaArchived {
         call_key: CallKey,
-        at: Timestamp,
+        at: CaptureEnd,
         drive_folder_id: String,
     },
     /// The desktop deleted the call's local media files.
-    MediaPurged { call_key: CallKey, at: Timestamp },
+    MediaPurged { call_key: CallKey, at: CaptureEnd },
+    /// The desktop kept the local files of a record the server marked due for purge, for
+    /// `reason` (decision 79). The next purge pass tries again. `reported_at` is when the pass
+    /// ran; the store keeps the newest report.
+    MediaPurgeKept {
+        call_key: CallKey,
+        at: CaptureEnd,
+        reported_at: Timestamp,
+        reason: PurgeKept,
+    },
+    /// The files came back from Drive to the call folder at `reported_at`. The retention counts
+    /// again from that time.
+    MediaRestored {
+        call_key: CallKey,
+        at: CaptureEnd,
+        reported_at: Timestamp,
+    },
 }
 
 impl CallAudioLine {
@@ -242,9 +269,12 @@ impl CallAudioLine {
             | Self::TranscriptWindow { call_key, .. }
             | Self::TranscriptsComplete { call_key, .. }
             | Self::MediaFinalized { call_key, .. }
+            | Self::MediaFinalizeFailed { call_key, .. }
             | Self::Diarization { call_key, .. }
             | Self::MediaArchived { call_key, .. }
-            | Self::MediaPurged { call_key, .. } => call_key,
+            | Self::MediaPurged { call_key, .. }
+            | Self::MediaPurgeKept { call_key, .. }
+            | Self::MediaRestored { call_key, .. } => call_key,
         }
     }
 
@@ -252,10 +282,13 @@ impl CallAudioLine {
     /// UTC milliseconds: `window_started_at` of a transcript window and `at` of every other
     /// line. A Meet code names every call of a recurring meeting, so a window number would give
     /// two calls one id. A line written twice has one id only when its time is the same both
-    /// times: the writer of `TranscriptsComplete` and of the four media lines sets `at` to the
-    /// end of the capture's last sample, never to the time of writing. The store also places a
-    /// line in a call by this time, so a later time would tie an archive or a purge of a
-    /// recurring meeting to the wrong call.
+    /// times: the writer of `TranscriptsComplete` sets `at` to the end of the capture's last
+    /// sample, never to the time of writing, and every media line carries that time as a
+    /// [`CaptureEnd`]. The store also places a line in a call by this time, so a later time would
+    /// tie an archive or a purge of a recurring meeting to the wrong call. A `MediaPurgeKept` or
+    /// `MediaRestored` line reports what happened at `reported_at`, and a capture can have many
+    /// such reports, so `n` is `<at>-<reported_at>` for those two. Both times are needed: one
+    /// purge pass can report on two captures of one call key in one millisecond.
     #[must_use]
     pub fn external_id(&self) -> String {
         match self {
@@ -277,18 +310,38 @@ impl CallAudioLine {
             Self::TranscriptsComplete { call_key, at } => {
                 format!("{call_key}:transcripts_complete:-:{}", at.as_millisecond())
             }
-            Self::MediaFinalized { call_key, at, .. } => {
-                format!("{call_key}:media_finalized:-:{}", at.as_millisecond())
+            Self::MediaFinalized { call_key, at, .. } => media_id(call_key, "media_finalized", *at),
+            Self::MediaFinalizeFailed { call_key, at, .. } => {
+                media_id(call_key, "media_finalize_failed", *at)
             }
             Self::Diarization { call_key, at, .. } => {
                 format!("{call_key}:diarization:-:{}", at.as_millisecond())
             }
-            Self::MediaArchived { call_key, at, .. } => {
-                format!("{call_key}:media_archived:-:{}", at.as_millisecond())
-            }
-            Self::MediaPurged { call_key, at } => {
-                format!("{call_key}:media_purged:-:{}", at.as_millisecond())
-            }
+            Self::MediaArchived { call_key, at, .. } => media_id(call_key, "media_archived", *at),
+            Self::MediaPurged { call_key, at } => media_id(call_key, "media_purged", *at),
+            Self::MediaPurgeKept {
+                call_key,
+                at,
+                reported_at,
+                ..
+            } => report_id(call_key, "media_purge_kept", *at, *reported_at),
+            Self::MediaRestored {
+                call_key,
+                at,
+                reported_at,
+            } => report_id(call_key, "media_restored", *at, *reported_at),
         }
     }
+}
+
+fn media_id(call_key: &CallKey, kind: &str, at: CaptureEnd) -> String {
+    format!("{call_key}:{kind}:-:{}", at.timestamp().as_millisecond())
+}
+
+fn report_id(call_key: &CallKey, kind: &str, at: CaptureEnd, reported_at: Timestamp) -> String {
+    format!(
+        "{call_key}:{kind}:-:{}-{}",
+        at.timestamp().as_millisecond(),
+        reported_at.as_millisecond()
+    )
 }

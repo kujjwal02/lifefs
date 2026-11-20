@@ -2,10 +2,15 @@
 //! [`step`] is the only way a [`CallMedia`] state changes. A call's media is deleted only in
 //! [`CallMedia::Purged`], which follows a verified archive.
 
+use jiff::Timestamp;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use strum::{Display, EnumString, IntoStaticStr, VariantArray};
 
+pub use crate::media_manifest::{
+    MediaFile, MediaManifest, MediaPath, MediaPathError, MediaRole, Sha256Hex, Sha256HexError,
+    VideoPresence,
+};
 use crate::{ClosedSet, UnknownVariant};
 
 /// Where a call's media files are in their life.
@@ -176,62 +181,56 @@ fn finalize_ended(current: CallMedia, outcome: CallMedia) -> Result<CallMedia, C
     }
 }
 
-/// What one file in a call folder is.
+/// The end of a capture's last sample: the `at` of every media line of that capture. The store
+/// finds a capture's media record by the call key and this time, and the line's external id
+/// carries it, so a media line written twice gets one id. A line timed by its writing would tie
+/// an archive or a purge of a recurring meeting to the wrong call. Build it only where the
+/// capture's samples are counted, or take it from the media record the server sent.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
+)]
+#[serde(transparent)]
+pub struct CaptureEnd(Timestamp);
+
+impl CaptureEnd {
+    /// `ended_at` is the wall time just after the capture's last sample.
+    #[must_use]
+    pub const fn of_last_sample(ended_at: Timestamp) -> Self {
+        Self(ended_at)
+    }
+
+    #[must_use]
+    pub const fn timestamp(self) -> Timestamp {
+        self.0
+    }
+}
+
+/// Why the desktop kept the local files of a record the server marked due for purge
+/// (decision 79). The meeting page shows it as "Kept on this Mac: <reason>".
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[derive(JsonSchema, EnumString, IntoStaticStr, Display, VariantArray)]
 #[strum(serialize_all = "snake_case")]
 #[strum(parse_err_ty = UnknownVariant, parse_err_fn = UnknownVariant::of::<Self>)]
-pub enum MediaRole {
-    /// The muxed video with the mixed audio.
-    CallVideo,
-    /// Both stems mixed to one audio file.
-    MixedAudio,
-    /// The local microphone stem.
-    LocalStem,
-    /// The system audio stem.
-    RemoteStem,
-    /// The record the finalize job wrote about its run.
-    FinalizeRecord,
+pub enum PurgeKept {
+    /// The call ended less than the retention period ago by the Mac's clock.
+    TooRecent,
+    /// The record names no Drive folder, so no archive can be checked.
+    NoArchiveFolder,
+    /// A manifest path names the same file twice.
+    DuplicatePath,
+    /// The manifest lists no media file.
+    NoMedia,
+    /// No call folder of the call key holds the manifest's files, or more than one does.
+    NoMatchingFolder,
+    /// Drive does not hold every manifest file in the record's folder now.
+    ArchiveNotVerified,
+    /// The call folder's desktop job is not done.
+    JobOpen,
+    /// A file could not be deleted.
+    DeleteFailed,
 }
 
-impl ClosedSet for MediaRole {
-    const FIELD: &'static str = "media_role";
-}
-
-/// One finalized file. `relative_path` is relative to the call folder. `sha256` is lowercase
-/// hex.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct MediaFile {
-    pub role: MediaRole,
-    pub relative_path: String,
-    pub bytes: u64,
-    pub sha256: String,
-}
-
-/// The source of a call's video.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-#[derive(JsonSchema, EnumString, IntoStaticStr, Display, VariantArray)]
-#[strum(serialize_all = "snake_case")]
-#[strum(parse_err_ty = UnknownVariant, parse_err_fn = UnknownVariant::of::<Self>)]
-pub enum VideoPresence {
-    /// The call has audio only.
-    None,
-    /// A recording of the call's window.
-    Window,
-    /// A recording of the Meet browser tab.
-    Tab,
-}
-
-impl ClosedSet for VideoPresence {
-    const FIELD: &'static str = "video_presence";
-}
-
-/// The files of one finalized call.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct MediaManifest {
-    pub files: Vec<MediaFile>,
-    pub duration_ms: u64,
-    pub video: VideoPresence,
+impl ClosedSet for PurgeKept {
+    const FIELD: &'static str = "purge_kept";
 }
