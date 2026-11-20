@@ -9,14 +9,19 @@ import {
   type Slot,
   tellState,
 } from "./capture-state";
+import {
+  type DrainCause,
+  type FrameArrival,
+  frameEncode,
+  type PhaseEffect,
+  type PhaseEvent,
+  partChange,
+  stepPhase,
+} from "./capture-step";
 import { errorText, pickEncoder } from "./encoder-pick";
 import { closeFragment, takeChunk } from "./fragmenter";
 import type { StatusReply, StopReason } from "./offscreen-messages";
 import { openCapture, type StartOrder } from "./tab-stream";
-
-const KEYFRAME_INTERVAL_US = 2_000_000;
-const MAX_ENCODE_QUEUE = 15;
-const CLOCK_STEP_LIMIT_MS = 1000;
 
 // Each async step checks the capture's phase, since a stop or a failure can land while it waits.
 let running: Slot<Capture> = EMPTY;
@@ -46,19 +51,21 @@ export async function start(order: StartOrder): Promise<void> {
     phase: "running",
     reader: EMPTY,
     readingDone: Promise.resolve(),
+    drainDone: Promise.resolve(),
     encoder: EMPTY,
     description: EMPTY,
     part: EMPTY,
     partCount: 0,
     openFragment: EMPTY,
     fragmentIndex: 0,
-    lastSentIndex: 0,
     lastKeyRequestUs: Number.NEGATIVE_INFINITY,
     skippedFrameCount: 0,
     droppedFragmentCount: 0,
   };
   running = held(current);
-  videoTrack.addEventListener("ended", () => void endByTrack(current));
+  videoTrack.addEventListener("ended", () => {
+    follow(current, { kind: "drain_wanted", cause: "track_ended" });
+  });
   current.readingDone = readFrames(current).catch((error: unknown) => {
     fail(current, error);
   });
@@ -79,40 +86,58 @@ async function readFrames(current: Capture): Promise<void> {
   }
 }
 
+/** Steps the capture's phase and runs the effect the step names. Returns the effect run. */
+function follow(current: Capture, event: PhaseEvent): PhaseEffect["kind"] {
+  const step = stepPhase(current.phase, event);
+  current.phase = step.phase;
+  switch (step.effect.kind) {
+    case "none":
+      break;
+    case "drain":
+      current.drainDone = drain(current, step.effect.cause);
+      break;
+    case "tear_down":
+      tearDown(current);
+      break;
+  }
+  return step.effect.kind;
+}
+
 // Ends the open part when the frame size or the clock offset changed, so the next frame starts
 // a part with its own init segment and placement.
 async function endPartOnChange(current: Capture, arrival: FrameArrival): Promise<void> {
-  const { widthPx, heightPx, clockOffsetMs: offsetMs } = arrival;
-  if (current.encoder.kind === "empty") {
-    await openEncoder(current, widthPx, heightPx);
-    return;
-  }
-  const { encoder, config, codec } = current.encoder.value;
-  if (widthPx !== config.width || heightPx !== config.height) {
-    await endPart(current);
-    const resized = { ...config, width: widthPx, height: heightPx };
-    encoder.configure(resized);
-    current.encoder = held({ encoder, config: resized, codec });
-    current.description = EMPTY;
-    return;
-  }
-  // A sleep or a clock change. A sleep breaks the monotonic placement, so a new part starts
-  // either way; the writer decides which offset the new part keeps.
-  if (
-    current.part.kind === "held" &&
-    Math.abs(offsetMs - current.part.value.clockOffsetMs) > CLOCK_STEP_LIMIT_MS
-  ) {
-    await endPart(current);
+  const encoderSize =
+    current.encoder.kind === "held"
+      ? {
+          widthPx: current.encoder.value.config.width,
+          heightPx: current.encoder.value.config.height,
+        }
+      : undefined;
+  const partOffsetMs = current.part.kind === "held" ? current.part.value.clockOffsetMs : undefined;
+  const change = partChange(encoderSize, partOffsetMs, arrival);
+  switch (change.kind) {
+    case "none":
+      return;
+    case "open_encoder":
+      await openEncoder(current, arrival.widthPx, arrival.heightPx);
+      return;
+    case "resize":
+      await endPart(current);
+      resizeEncoder(current, arrival.widthPx, arrival.heightPx);
+      return;
+    case "clock_step":
+      await endPart(current);
+      return;
   }
 }
 
-// The clock readings are the frame's arrival, taken before any wait on the encoder.
-interface FrameArrival {
-  readonly monoMs: number;
-  readonly clockOffsetMs: number;
-  readonly timestampUs: number;
-  readonly widthPx: number;
-  readonly heightPx: number;
+function resizeEncoder(current: Capture, widthPx: number, heightPx: number): void {
+  if (current.encoder.kind === "empty") return;
+  const { encoder, config, codec } = current.encoder.value;
+  const resized = { ...config, width: widthPx, height: heightPx };
+  encoder.configure(resized);
+  current.encoder = held({ encoder, config: resized, codec });
+  current.description = EMPTY;
 }
 
 function openPart(current: Capture, arrival: FrameArrival): Part {
@@ -143,17 +168,24 @@ async function encodeFrame(current: Capture, frame: VideoFrame): Promise<void> {
   if (current.phase !== "running" || current.encoder.kind === "empty") return;
   const part = current.part.kind === "held" ? current.part.value : openPart(current, arrival);
   const { encoder } = current.encoder.value;
-  if (encoder.encodeQueueSize >= MAX_ENCODE_QUEUE) {
-    current.skippedFrameCount += 1;
-    return;
+  const decided = frameEncode(
+    encoder.encodeQueueSize,
+    part.firstKey === "owed",
+    current.lastKeyRequestUs,
+    frame.timestamp,
+  );
+  switch (decided.kind) {
+    case "skip":
+      current.skippedFrameCount += 1;
+      return;
+    case "encode":
+      if (decided.isKey) {
+        part.firstKey = "requested";
+        current.lastKeyRequestUs = frame.timestamp;
+      }
+      encoder.encode(frame, { keyFrame: decided.isKey });
+      return;
   }
-  const isKeyRequested =
-    part.firstKey === "owed" || frame.timestamp - current.lastKeyRequestUs >= KEYFRAME_INTERVAL_US;
-  if (isKeyRequested) {
-    part.firstKey = "requested";
-    current.lastKeyRequestUs = frame.timestamp;
-  }
-  encoder.encode(frame, { keyFrame: isKeyRequested });
 }
 
 async function openEncoder(current: Capture, widthPx: number, heightPx: number): Promise<void> {
@@ -191,10 +223,9 @@ async function endPart(current: Capture): Promise<void> {
   current.part = EMPTY;
 }
 
-// Sends what the encoder still holds, then releases the stream. Resolves to the last fragment
-// index sent, 0 when none was.
-async function finish(current: Capture): Promise<number> {
-  if (current.phase === "running") current.phase = "stopping";
+// Sends what the encoder still holds, then releases the stream. A track that ended tells the
+// worker `stopped`; a stop the worker asked for needs no answer.
+async function drain(current: Capture, cause: DrainCause): Promise<void> {
   if (current.reader.kind === "held") await current.reader.value.cancel().catch(() => undefined);
   await current.readingDone;
   if (current.encoder.kind === "held" && current.encoder.value.encoder.state === "configured") {
@@ -202,14 +233,19 @@ async function finish(current: Capture): Promise<number> {
       console.warn("lifefs-meet video: encoder flush failed:", errorText(error));
     });
   }
-  closeFragment(current, { kind: "part_end" });
-  tearDown(current);
-  return current.lastSentIndex;
+  // A tab that left Meet or a failure during the wait tore the capture down: send nothing more.
+  if (current.phase === "stopping") closeFragment(current, { kind: "part_end" });
+  follow(current, { kind: "drained" });
+  switch (cause) {
+    case "track_ended":
+      tellState(current, "stopped", "track_ended");
+      return;
+    case "not_wanted":
+      return;
+  }
 }
 
 function tearDown(current: Capture): void {
-  if (current.phase === "torn_down") return;
-  current.phase = "torn_down";
   if (current.reader.kind === "held") current.reader.value.cancel().catch(() => undefined);
   for (const track of current.stream.getTracks()) track.stop();
   if (current.encoder.kind === "held" && current.encoder.value.encoder.state !== "closed") {
@@ -226,17 +262,10 @@ function tearDown(current: Capture): void {
 }
 
 function fail(current: Capture, error: unknown): void {
-  if (current.phase === "torn_down") return;
+  if (follow(current, { kind: "failed" }) !== "tear_down") return;
   const text = errorText(error);
   console.info("lifefs-meet video: failed:", text);
-  tearDown(current);
   tellState(current, "failed", text);
-}
-
-async function endByTrack(current: Capture): Promise<void> {
-  if (current.phase !== "running") return;
-  await finish(current);
-  tellState(current, "stopped", "track_ended");
 }
 
 /** Ends the running capture, if any, and resolves when its last fragment went to the worker. */
@@ -244,12 +273,12 @@ export async function stop(reason: StopReason): Promise<void> {
   if (running.kind === "empty") return;
   const current = running.value;
   switch (reason) {
-    // After the tab left Meet, its last frames may show another page, so they are dropped.
     case "tab_gone":
-      tearDown(current);
+      follow(current, { kind: "tab_gone" });
       return;
     case "not_wanted":
-      await finish(current);
+      follow(current, { kind: "drain_wanted", cause: "not_wanted" });
+      await current.drainDone;
       return;
   }
 }
