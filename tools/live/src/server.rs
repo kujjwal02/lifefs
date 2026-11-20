@@ -7,6 +7,7 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use anyhow::{Context as _, bail};
+use lifefs_core::IdleFloor;
 use serde::Serialize;
 use tokio::process::{Child, Command};
 
@@ -69,9 +70,14 @@ struct WorkerSection {
 }
 
 #[derive(Serialize)]
+#[expect(
+    clippy::struct_field_names,
+    reason = "the names match the server config fields"
+)]
 struct CallsSection {
     idle_sweep_interval_ms: u64,
     idle_timeout_ms: u32,
+    idle_floor: IdleFloor,
 }
 
 impl Server {
@@ -105,6 +111,8 @@ impl Server {
             calls: CallsSection {
                 idle_sweep_interval_ms: timers.idle_sweep_interval_ms,
                 idle_timeout_ms: timers.idle_timeout_ms,
+                // The 10 s limit is under the heartbeat floor on purpose: a drill ends calls idle.
+                idle_floor: IdleFloor::DrillOverride,
             },
         };
         let config_path = run_dir.join("server.toml");

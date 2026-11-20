@@ -15,13 +15,14 @@
 //!
 //! [calls]                       # optional
 //! idle_sweep_interval_ms = 30000
-//! idle_timeout_ms = 300000      # must be greater than idle_sweep_interval_ms
+//! idle_timeout_ms = 300000      # must be greater than idle_sweep_interval_ms, and 180000 or more
+//! idle_floor = "heartbeats"     # or "drill_override", for a drill under 180000
 //! ```
 
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
-use lifefs_core::CallLimits;
+use lifefs_core::{CallLimits, IdleFloor};
 use lifefs_settings::SecretKey;
 use serde::Deserialize;
 
@@ -93,6 +94,8 @@ pub struct CallsConfig {
     /// How long a call gets no line, with its intake open, before it ends `idle`. The rejoin
     /// window is twice this.
     pub idle_timeout_ms: u32,
+    /// Whether `idle_timeout_ms` must be at least three heartbeats. Only a drill sets the override.
+    pub idle_floor: IdleFloor,
 }
 
 impl CallsConfig {
@@ -108,6 +111,7 @@ impl Default for CallsConfig {
         Self {
             idle_sweep_interval_ms: DEFAULT_IDLE_SWEEP_INTERVAL_MS,
             idle_timeout_ms: CallLimits::DEFAULT_IDLE_TIMEOUT_MS,
+            idle_floor: IdleFloor::Heartbeats,
         }
     }
 }
@@ -221,6 +225,12 @@ impl CallsConfig {
                 reason: format!(
                     "must be greater than calls.idle_sweep_interval_ms, got {timeout_ms} and {sweep_ms}"
                 ),
+            });
+        }
+        if let Err(below) = CallLimits::check_idle_timeout_ms(timeout_ms, self.idle_floor) {
+            return Err(ConfigError::Invalid {
+                field: "calls.idle_timeout_ms",
+                reason: below.to_string(),
             });
         }
         if timeout_ms > MAX_IDLE_TIMEOUT_MS {

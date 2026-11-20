@@ -220,7 +220,8 @@ impl AskService {
     /// stepped to `Idle` here, since no task is left to complete the cancel.
     ///
     /// # Errors
-    /// [`TurnRefusal`] when the chat is unknown, runs no turn, or the store fails.
+    /// [`TurnRefusal`] when the chat is unknown or the store fails. A chat that runs no turn
+    /// comes back unchanged.
     pub async fn stop_turn(
         self: &Arc<Self>,
         caller: &Caller,
@@ -249,13 +250,17 @@ impl AskService {
         tokio::spawn(
             async move {
                 let chats = service.chats.as_ref();
-                let repaired =
-                    match lifecycle::apply(chats, chat, ChatTurnEvent::CancelRequested).await {
-                        Ok(_) | Err(TurnRefusal::WrongState(ChatTurn::Cancelling)) => {
-                            lifecycle::apply(chats, chat, ChatTurnEvent::CancelCompleted).await
-                        }
-                        Err(refusal) => Err(refusal),
-                    };
+                // A cancel leaves an idle or failed chat as it is, so Stop returns it unchanged.
+                // Only a cancelling chat has no task left to complete the cancel.
+                let repaired = match lifecycle::apply(chats, chat, ChatTurnEvent::CancelRequested)
+                    .await
+                {
+                    Ok(ChatTurn::Cancelling) => {
+                        lifecycle::apply(chats, chat, ChatTurnEvent::CancelCompleted).await
+                    }
+                    Ok(turn @ (ChatTurn::Idle | ChatTurn::Failed | ChatTurn::Running)) => Ok(turn),
+                    Err(refusal) => Err(refusal),
+                };
                 service.running.lock().await.remove(&chat);
                 repaired
             }
