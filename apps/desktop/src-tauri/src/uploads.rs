@@ -42,8 +42,7 @@ pub enum UploadsNow {
 
 /// The outbox's state now. `None` when the outbox did not open or could not be read.
 pub async fn status(app: &AppHandle) -> Option<UploadsStatus> {
-    // First, because each call also retries an unreadable huddle secret, even when the outbox
-    // read below fails.
+    // First, so the huddle notice shows even when the outbox read below fails.
     let huddle = app
         .try_state::<Arc<HuddleControl>>()
         .map_or(HuddleNotice::Nothing, |control| control.notice());
