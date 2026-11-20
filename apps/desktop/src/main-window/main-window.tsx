@@ -1,6 +1,7 @@
 import { cn } from "@lifefs/ui";
 import { useEffect, useMemo, useState } from "react";
 import { commands as appCommands } from "../gen/bindings";
+import { CrashBoundary } from "../shell/crash-boundary";
 import { AskPanel } from "./ask/ask-panel";
 import { ChatSessionContext, createChatSession } from "./ask/chat-session";
 import type { LibraryClient } from "./client/api";
@@ -33,10 +34,25 @@ function Screen({ view }: { readonly view: MainView }) {
     case "people":
       return <PeopleScreen />;
     case "meeting":
-      // The key remounts the page for another meeting, so no playback state crosses over.
-      return <MeetingScreen key={view.meetingId} meetingId={view.meetingId} at={view.at} />;
+      // The boundary's key remounts the page for another meeting, so no playback state
+      // crosses over.
+      return <MeetingScreen meetingId={view.meetingId} at={view.at} />;
     case "call":
-      return <CallScreen key={view.folderName} folderName={view.folderName} at={view.at} />;
+      return <CallScreen folderName={view.folderName} at={view.at} />;
+  }
+}
+
+/** One key per screen. A new place in the same meeting keeps its page, so it seeks. */
+function screenKey(view: MainView): string {
+  switch (view.view) {
+    case "today":
+    case "meetings":
+    case "people":
+      return view.view;
+    case "meeting":
+      return `meeting:${view.meetingId}`;
+    case "call":
+      return `call:${view.folderName}`;
   }
 }
 
@@ -166,7 +182,10 @@ function Shell({ initialView }: { readonly initialView: MainView }) {
           }}
         />
         <main className="min-h-0 min-w-0 overflow-hidden">
-          <Screen view={view} />
+          {/* A new screen is a new boundary, so leaving a crashed screen clears the crash. */}
+          <CrashBoundary key={screenKey(view)} subject="This screen">
+            <Screen view={view} />
+          </CrashBoundary>
         </main>
         {/* The chat lives in the window, so closing the panel keeps the conversation. */}
         {askPanel === "open" ? (
