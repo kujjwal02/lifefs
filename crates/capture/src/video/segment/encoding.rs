@@ -1,10 +1,11 @@
 //! Frames into the encoder, encoded frames into the muxer, and fragments into the segment.
 
 use std::sync::Arc;
+use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 
 use capture_protocol::{VideoGapCause, VideoReport};
-use video_capture::mac::encoder::{Encoder, EncoderOutput, EncoderSink};
+use video_capture::mac::encoder::{EncodedFrame, Encoder, EncoderOutput, EncoderSink};
 use video_capture::mac::muxer::{Muxer, MuxerAppend, MuxerOutput, MuxerSink};
 use video_capture::mac::stream::{CapturedFrame, OutputSize};
 use video_capture::{FrameTime, VideoCodec, VideoGapRecord};
@@ -36,6 +37,28 @@ pub(super) struct Part {
     is_keyframe_wanted: bool,
     /// A frame was lost, so the frames after it reference a hole until the next keyframe.
     is_awaiting_keyframe: bool,
+}
+
+impl Part {
+    /// Starts the part's muxer at its first frame, and returns what its init is written with.
+    fn start_muxer(
+        &mut self,
+        first: &EncodedFrame,
+        outputs: &Sender<MuxerOutput>,
+    ) -> Result<PartStart, SegmentError> {
+        let sink_channel = outputs.clone();
+        let sink: MuxerSink = Arc::new(move |output| {
+            let _unheard = sink_channel.send(output);
+        });
+        let muxer =
+            Muxer::start(first, sink).map_err(|error| SegmentError::Encoder(error.to_string()))?;
+        self.muxer = Some(muxer);
+        Ok(PartStart {
+            codec: self.encoder.readback.codec,
+            size: self.encoder.size,
+            first_host_time_ns: first.host_time_ns,
+        })
+    }
 }
 
 /// What a part's init segment is written with. The muxer hands the init over with its first
@@ -160,55 +183,58 @@ impl Segment<'_> {
 
     pub(super) fn drain_encoded(&mut self) -> Result<(), SegmentError> {
         while let Ok(output) = self.channels.encoded_rx.try_recv() {
-            let Some(part) = &mut self.part else {
+            if self.part.is_none() {
                 continue;
-            };
-            let frame = match output {
-                EncoderOutput::Frame(frame) => frame,
+            }
+            match output {
+                EncoderOutput::Frame(frame) => self.mux(&frame)?,
                 EncoderOutput::Dropped { status } => {
                     tracing::warn!(video.status = status, "video.frame_dropped_by_encoder");
-                    self.counts.dropped += 1;
-                    part.is_keyframe_wanted = true;
-                    part.is_awaiting_keyframe = true;
-                    continue;
+                    self.frame_lost();
                 }
-            };
-            self.counts.output += 1;
-            if part.is_awaiting_keyframe {
-                if !frame.is_keyframe {
-                    self.counts.dropped += 1;
-                    continue;
-                }
-                part.is_awaiting_keyframe = false;
             }
-            if part.muxer.is_none() {
-                let sink_channel = self.channels.muxed.clone();
-                let sink: MuxerSink = Arc::new(move |output| {
-                    let _unheard = sink_channel.send(output);
-                });
-                let muxer = Muxer::start(&frame, sink)
-                    .map_err(|error| SegmentError::Encoder(error.to_string()))?;
-                self.parts_awaiting_init.push_back(PartStart {
-                    codec: part.encoder.readback.codec,
-                    size: part.encoder.size,
-                    first_host_time_ns: frame.host_time_ns,
-                });
-                part.muxer = Some(muxer);
+        }
+        Ok(())
+    }
+
+    /// A frame lost before the muxer: the next encode is a keyframe, and the frames before it
+    /// reference a hole.
+    fn frame_lost(&mut self) {
+        self.counts.dropped += 1;
+        if let Some(part) = &mut self.part {
+            part.is_keyframe_wanted = true;
+            part.is_awaiting_keyframe = true;
+        }
+    }
+
+    /// Hands an encoded frame to the part's muxer, which starts at the part's first frame.
+    fn mux(&mut self, frame: &EncodedFrame) -> Result<(), SegmentError> {
+        let Some(part) = &mut self.part else {
+            return Ok(());
+        };
+        self.counts.output += 1;
+        if part.is_awaiting_keyframe {
+            if !frame.is_keyframe {
+                self.counts.dropped += 1;
+                return Ok(());
             }
-            let Some(muxer) = &mut part.muxer else {
-                continue;
-            };
-            let appended = muxer
-                .append(&frame)
-                .map_err(|error| SegmentError::Encoder(error.to_string()))?;
-            match appended {
-                MuxerAppend::Appended => {}
-                MuxerAppend::Refused => {
-                    tracing::warn!("video.frame_refused_by_muxer");
-                    self.counts.dropped += 1;
-                    part.is_keyframe_wanted = true;
-                    part.is_awaiting_keyframe = true;
-                }
+            part.is_awaiting_keyframe = false;
+        }
+        if part.muxer.is_none() {
+            let start = part.start_muxer(frame, &self.channels.muxed)?;
+            self.parts_awaiting_init.push_back(start);
+        }
+        let Some(muxer) = &mut part.muxer else {
+            return Ok(());
+        };
+        let appended = muxer
+            .append(frame)
+            .map_err(|error| SegmentError::Encoder(error.to_string()))?;
+        match appended {
+            MuxerAppend::Appended => {}
+            MuxerAppend::Refused => {
+                tracing::warn!("video.frame_refused_by_muxer");
+                self.frame_lost();
             }
         }
         Ok(())
@@ -216,48 +242,66 @@ impl Segment<'_> {
 
     pub(super) fn drain_muxed(&mut self) -> Result<(), SegmentError> {
         while let Ok(output) = self.channels.muxed_rx.try_recv() {
-            let Some(writer) = &mut self.writer else {
+            if self.writer.is_none() {
                 continue;
-            };
+            }
             match output {
-                MuxerOutput::Init(bytes) => {
-                    let Some(start) = self.parts_awaiting_init.pop_front() else {
-                        tracing::warn!("video.init_without_part");
-                        continue;
-                    };
-                    writer
-                        .start_part(
-                            &bytes,
-                            start.codec,
-                            start.size.width_px,
-                            start.size.height_px,
-                            FrameTime::HostTime(start.first_host_time_ns),
-                        )
-                        .map_err(SegmentError::Write)?;
-                }
+                MuxerOutput::Init(bytes) => self.start_written_part(&bytes)?,
                 MuxerOutput::Fragment {
                     bytes,
                     first_host_time_ns,
                     duration_ms,
-                } => {
-                    writer.set_frame_counts(self.counts);
-                    let written = writer
-                        .write_fragment(
-                            &bytes,
-                            first_host_time_ns.map(FrameTime::HostTime),
-                            duration_ms,
-                        )
-                        .map_err(SegmentError::Write)?;
-                    self.fragments_written += 1;
-                    tracing::debug!(
-                        file.name = written.file,
-                        file.size = written.bytes,
-                        video.duration_ms = written.duration_ms,
-                        "video.fragment_written"
-                    );
-                }
+                } => self.write_fragment(&bytes, first_host_time_ns, duration_ms)?,
             }
         }
+        Ok(())
+    }
+
+    /// Starts the oldest part waiting on its init segment in the segment's files.
+    fn start_written_part(&mut self, init: &[u8]) -> Result<(), SegmentError> {
+        let Some(writer) = &mut self.writer else {
+            return Ok(());
+        };
+        let Some(start) = self.parts_awaiting_init.pop_front() else {
+            tracing::warn!("video.init_without_part");
+            return Ok(());
+        };
+        writer
+            .start_part(
+                init,
+                start.codec,
+                start.size.width_px,
+                start.size.height_px,
+                FrameTime::HostTime(start.first_host_time_ns),
+            )
+            .map_err(SegmentError::Write)?;
+        Ok(())
+    }
+
+    fn write_fragment(
+        &mut self,
+        bytes: &[u8],
+        first_host_time_ns: Option<u64>,
+        duration_ms: f64,
+    ) -> Result<(), SegmentError> {
+        let Some(writer) = &mut self.writer else {
+            return Ok(());
+        };
+        writer.set_frame_counts(self.counts);
+        let written = writer
+            .write_fragment(
+                bytes,
+                first_host_time_ns.map(FrameTime::HostTime),
+                duration_ms,
+            )
+            .map_err(SegmentError::Write)?;
+        self.fragments_written += 1;
+        tracing::debug!(
+            file.name = written.file,
+            file.size = written.bytes,
+            video.duration_ms = written.duration_ms,
+            "video.fragment_written"
+        );
         Ok(())
     }
 

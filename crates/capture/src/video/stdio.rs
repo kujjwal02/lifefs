@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
 use anyhow::Context as _;
-use capture_protocol::{VideoCommand, VideoErrorKind, VideoReport};
+use capture_protocol::{Line, VideoCommand, VideoErrorKind, VideoReport};
 
 /// What reaches the serving loop from stdin, with when it arrived: a stop's close deadline runs
 /// from then, however long the loop took to read it.
@@ -101,21 +101,7 @@ fn read_commands(sender: &Sender<HelperInput>, writer: &ReportWriter, stops: &St
         }
         match capture_protocol::decode::<VideoCommand>(&line) {
             Ok(command) => {
-                tracing::info!(message.id = command.seq, "video.command");
-                let stops_before = match command.message {
-                    // Counted before the send, so the loop sees the count no later than the line.
-                    VideoCommand::Stop => stops.fetch_add(1, Ordering::AcqRel),
-                    VideoCommand::Start { .. }
-                    | VideoCommand::Window { .. }
-                    | VideoCommand::DumpRecorder { .. }
-                    | VideoCommand::SetDebug { .. } => stops.load(Ordering::Acquire),
-                };
-                let input = HelperInput::Command {
-                    command: command.message,
-                    received: Instant::now(),
-                    stops_before,
-                };
-                if sender.send(input).is_err() {
+                if !forward_command(command, sender, stops) {
                     return;
                 }
             }
@@ -127,6 +113,34 @@ fn read_commands(sender: &Sender<HelperInput>, writer: &ReportWriter, stops: &St
             }
         }
     }
+    send_stdin_closed(sender, stops);
+}
+
+/// Counts a stop and sends the command to the loop. False once the loop is gone.
+fn forward_command(
+    command: Line<VideoCommand>,
+    sender: &Sender<HelperInput>,
+    stops: &StopsRead,
+) -> bool {
+    tracing::info!(message.id = command.seq, "video.command");
+    let stops_before = match command.message {
+        // Counted before the send, so the loop sees the count no later than the line.
+        VideoCommand::Stop => stops.fetch_add(1, Ordering::AcqRel),
+        VideoCommand::Start { .. }
+        | VideoCommand::Window { .. }
+        | VideoCommand::DumpRecorder { .. }
+        | VideoCommand::SetDebug { .. } => stops.load(Ordering::Acquire),
+    };
+    let input = HelperInput::Command {
+        command: command.message,
+        received: Instant::now(),
+        stops_before,
+    };
+    sender.send(input).is_ok()
+}
+
+/// Stdin's close counts as a stop, so a stream call still queued skips.
+fn send_stdin_closed(sender: &Sender<HelperInput>, stops: &StopsRead) {
     tracing::info!("stdin.closed");
     stops.fetch_add(1, Ordering::AcqRel);
     let _unheard = sender.send(HelperInput::StdinClosed {
