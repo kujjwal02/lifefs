@@ -34,7 +34,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::call_job::JobProgress;
 use crate::error::DesktopJobError;
-use crate::job::JobStep;
+use crate::job::{DesktopJobId, JobStep};
 use crate::language::{CallSpeech, SpeechRoute, pinned_speech};
 use crate::queue::ClaimedJob;
 use crate::replies::{save_reply, saved_reply};
@@ -287,9 +287,9 @@ fn window_ms(seconds: f64) -> u32 {
     whole_ms
 }
 
-fn log_route(job_id: i64, speech: CallSpeech) {
+fn log_route(job_id: DesktopJobId, speech: CallSpeech) {
     tracing::info!(
-        job.id = job_id,
+        job.id = job_id.as_i64(),
         stt.language = speech.language.code(),
         stt.route = speech.route.as_str(),
         "the call language picked the speech route"

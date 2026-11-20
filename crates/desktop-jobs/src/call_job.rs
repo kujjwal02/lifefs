@@ -28,7 +28,7 @@ use crate::diarize_step::diarize_call;
 use crate::drive_grant::DriveGrantClient;
 use crate::error::DesktopJobError;
 use crate::finalize_step::finalize_call;
-use crate::job::{DesktopJobEvent, JobStep};
+use crate::job::{DesktopJobEvent, DesktopJobId, JobStep};
 use crate::live_call::is_call_recording;
 use crate::queue::{ClaimedJob, DesktopJobQueue};
 use crate::speaker_models::{SpeakerModels, SpeakerStep};
@@ -49,7 +49,7 @@ pub(crate) struct JobContext<'host> {
 /// Writes the running job's step to its queue row, for the app's job list.
 pub(crate) struct JobProgress<'host> {
     queue: &'host DesktopJobQueue,
-    job_id: i64,
+    job_id: DesktopJobId,
 }
 
 impl JobProgress<'_> {
@@ -139,16 +139,16 @@ fn hold_for_live_call(job: &ClaimedJob) -> Result<(), DesktopJobError> {
 
 // One tracing macro per function: with `tracing/log` on, each macro adds enough branches to push
 // a caller over the cognitive complexity limit.
-fn log_step(job_id: i64, step: JobStep) {
+fn log_step(job_id: DesktopJobId, step: JobStep) {
     tracing::debug!(
-        job.id = job_id,
+        job.id = job_id.as_i64(),
         job.step = step.as_str(),
         "a job step started"
     );
 }
 
 fn log_failed_step<Output>(
-    job_id: i64,
+    job_id: DesktopJobId,
     step: &'static str,
     outcome: &Result<Output, DesktopJobError>,
 ) {
@@ -157,7 +157,7 @@ fn log_failed_step<Output>(
         && !matches!(error, DesktopJobError::LiveCallHold)
     {
         tracing::warn!(
-            job.id = job_id,
+            job.id = job_id.as_i64(),
             job.step = step,
             error.kind = error.kind(),
             "a job step failed"
@@ -165,9 +165,9 @@ fn log_failed_step<Output>(
     }
 }
 
-fn log_window_count(job_id: i64, window_count: u32) {
+fn log_window_count(job_id: DesktopJobId, window_count: u32) {
     tracing::info!(
-        job.id = job_id,
+        job.id = job_id.as_i64(),
         job.window_count = window_count,
         "call transcribed"
     );

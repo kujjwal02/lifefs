@@ -22,7 +22,7 @@ use crate::engines::{
 use crate::error::DesktopJobError;
 use crate::failure::failure_event;
 use crate::host_lock::HostLock;
-use crate::job::{DesktopJobEvent, JobFailure, OwnerAction};
+use crate::job::{DesktopJobEvent, DesktopJobId, JobFailure, OwnerAction};
 use crate::queue::{ClaimedJob, DesktopJobQueue};
 use crate::speaker_models::{SpeakerModels, SpeakerStep, SpeakerStepSkip};
 
@@ -59,7 +59,7 @@ pub enum AppLink {
 #[derive(Debug, Clone, Copy)]
 enum JobSlot {
     Idle,
-    Running { job_id: i64 },
+    Running { job_id: DesktopJobId },
 }
 
 type SharedSlot = Arc<Mutex<JobSlot>>;
@@ -88,17 +88,13 @@ pub fn run_host(options: &HostOptions) -> Result<(), DesktopJobError> {
     }
     loop {
         let Some(job) = claim(&queue, &slot)? else {
-            if is_local_model_installed(&options.models) {
-                queue.requeue_waiting_for_model()?;
-            }
-            if speaker_models.are_on_disk() {
-                queue.requeue_speakerless_done()?;
-            }
+            requeue_for_installed_models(&queue, options, &speaker_models)?;
             std::thread::sleep(IDLE_POLL);
             continue;
         };
         // Every log line of the run, the diarise and archive crates' included, carries the job.
-        let _job_span = tracing::info_span!("call_media_job", job.id = job.job_id).entered();
+        let _job_span =
+            tracing::info_span!("call_media_job", job.id = job.job_id.as_i64()).entered();
         if is_local_model_stale(&local_model, &options.models) {
             // The old model is dropped first, so the host never holds two models at once.
             local_model = LocalModel::NotInstalled;
@@ -136,6 +132,21 @@ pub fn run_host(options: &HostOptions) -> Result<(), DesktopJobError> {
     }
 }
 
+/// Queues again the jobs that waited for a model now on disk.
+fn requeue_for_installed_models(
+    queue: &DesktopJobQueue,
+    options: &HostOptions,
+    speaker_models: &SpeakerModels,
+) -> Result<(), DesktopJobError> {
+    if is_local_model_installed(&options.models) {
+        queue.requeue_waiting_for_model()?;
+    }
+    if speaker_models.are_on_disk() {
+        queue.requeue_speakerless_done()?;
+    }
+    Ok(())
+}
+
 fn hold(slot: &Mutex<JobSlot>) -> MutexGuard<'_, JobSlot> {
     // The slot is one copied value; a panic cannot leave it half-written.
     slot.lock().unwrap_or_else(PoisonError::into_inner)
@@ -157,7 +168,7 @@ fn claim(
 fn finish(
     queue: &DesktopJobQueue,
     slot: &Mutex<JobSlot>,
-    job_id: i64,
+    job_id: DesktopJobId,
     event: DesktopJobEvent,
 ) -> Result<(), DesktopJobError> {
     let mut held = hold(slot);
@@ -219,40 +230,43 @@ fn finished_event(job: &ClaimedJob, run: Result<SpeakerStep, DesktopJobError>) -
 
 // One tracing macro per function: with `tracing/log` on, each macro adds enough branches to push
 // a caller over the cognitive complexity limit.
-fn log_job_done(job_id: i64) {
-    tracing::info!(job.id = job_id, "call media job done");
+fn log_job_done(job_id: DesktopJobId) {
+    tracing::info!(job.id = job_id.as_i64(), "call media job done");
 }
 
-fn log_diarize_skipped(job_id: i64) {
-    tracing::info!(job.id = job_id, "call media job done; diarise skipped");
-}
-
-fn log_held_for_live_call(job_id: i64) {
+fn log_diarize_skipped(job_id: DesktopJobId) {
     tracing::info!(
-        job.id = job_id,
+        job.id = job_id.as_i64(),
+        "call media job done; diarise skipped"
+    );
+}
+
+fn log_held_for_live_call(job_id: DesktopJobId) {
+    tracing::info!(
+        job.id = job_id.as_i64(),
         "call media job waits for a live call to end before its archive"
     );
 }
 
-fn log_awaiting_owner(job_id: i64, action: OwnerAction) {
+fn log_awaiting_owner(job_id: DesktopJobId, action: OwnerAction) {
     tracing::warn!(
-        job.id = job_id,
+        job.id = job_id.as_i64(),
         job.owner_action = action.as_str(),
         "call media job waits for the owner"
     );
 }
 
-fn log_failed_run(job_id: i64, error: &DesktopJobError) {
+fn log_failed_run(job_id: DesktopJobId, error: &DesktopJobError) {
     tracing::warn!(
-        job.id = job_id,
+        job.id = job_id.as_i64(),
         error.kind = error.kind(),
         "call media job failed"
     );
 }
 
-fn log_stop_failed(job_id: i64, error: &DesktopJobError) {
+fn log_stop_failed(job_id: DesktopJobId, error: &DesktopJobError) {
     tracing::error!(
-        job.id = job_id,
+        job.id = job_id.as_i64(),
         error.kind = error.kind(),
         "could not queue the running job again at the app's quit"
     );

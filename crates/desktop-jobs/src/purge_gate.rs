@@ -16,7 +16,7 @@ use tokio::sync::OnceCell;
 
 use crate::drive_grant::{DriveAccess, DriveGrantClient};
 use crate::error::DesktopJobError;
-use crate::job::{DesktopJob, DesktopJobEvent};
+use crate::job::{DesktopJob, DesktopJobEvent, DesktopJobId};
 use crate::job_transitions::step;
 use crate::queue::{DesktopJobQueue, parse_state, state_json, write_state};
 use crate::speaker_models::{SpeakerStep, SpeakerStepSkip};
@@ -185,12 +185,12 @@ impl DesktopJobQueue {
 fn stored_job(
     connection: &rusqlite::Connection,
     folder: &Path,
-) -> Result<Option<(i64, String)>, DesktopJobError> {
+) -> Result<Option<(DesktopJobId, String)>, DesktopJobError> {
     let mut statement = connection.prepare("SELECT id, folder, state FROM call_media_jobs")?;
     let rows = statement
         .query_map([], |row| {
             Ok((
-                row.get::<_, i64>(0)?,
+                row.get::<_, DesktopJobId>(0)?,
                 row.get::<_, String>(1)?,
                 row.get::<_, String>(2)?,
             ))

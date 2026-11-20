@@ -1,15 +1,16 @@
 //! Tells the owner when a call job starts to wait on them: a missing device token, a server
 //! with no Deepgram key, an unreadable settings file, or a language that needs the multilingual
-//! model. One notification per action, once per job and action, and a click opens Settings on the Speech
-//! pane, where the job's row offers Try again.
+//! model. One notification per action, once per job and action, and a click opens Settings on
+//! the Speech pane, where the job's row offers Try again. The announced waits are kept in the
+//! queue file, so an app start does not announce a wait again.
 
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use lifefs_desktop_jobs::{DesktopJob, ListedJob, ListedState};
+use lifefs_desktop_jobs::{AnnouncedWait, DesktopJob, ListedJob, ListedState, OwnerAction};
 use tauri::AppHandle;
 
-use crate::call_jobs::{self, CallJobOwnerAction};
+use crate::call_jobs;
 use crate::notifications::{self, NoteAlert};
 
 /// The job host retries a waiting job on its own clock; ten seconds is soon enough to tell.
@@ -20,14 +21,15 @@ const POLL_INTERVAL: Duration = Duration::from_secs(10);
 /// does not announce twice. A job that comes back waiting on another action is announced.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct OwnerWaitWatch {
-    announced: BTreeSet<(i64, CallJobOwnerAction)>,
+    announced: BTreeSet<AnnouncedWait>,
 }
 
 impl OwnerWaitWatch {
-    /// The next watch and the actions to announce now. Jobs that wait at the app's start are
-    /// announced too: nothing else tells the owner that transcription stopped.
+    /// The next watch and the actions to announce now. A job that waits at the app's start is
+    /// announced unless an earlier run of the app announced it: nothing else tells the owner
+    /// that transcription stopped.
     #[must_use]
-    pub fn step(self, jobs: &[ListedJob]) -> (Self, BTreeSet<CallJobOwnerAction>) {
+    pub fn step(self, jobs: &[ListedJob]) -> (Self, BTreeSet<OwnerAction>) {
         let mut fresh = BTreeSet::new();
         let mut announced = BTreeSet::new();
         for job in jobs {
@@ -66,28 +68,11 @@ const fn is_between_runs(listed: &ListedState) -> bool {
     }
 }
 
-fn alert(action: CallJobOwnerAction) -> NoteAlert {
-    let (title, body) = match action {
-        CallJobOwnerAction::PairDevice => (
-            "Pair this Mac to transcribe calls",
-            "A call waits for the device token. Pair this Mac, then choose Try again.",
-        ),
-        CallJobOwnerAction::SetServerKey => (
-            "Transcription waits for the server",
-            "The server has no working Deepgram key. Set the key on the server, then choose Try again.",
-        ),
-        CallJobOwnerAction::FixSettingsFile => (
-            "Transcription waits for the settings file",
-            "The lifefs settings file does not read. Choose Try again to write it from the app's settings.",
-        ),
-        CallJobOwnerAction::InstallMultilingualModel => (
-            "Install the speech model",
-            "This call's language needs the multilingual speech model. Install it, quit lifefs from the menu bar and open it again, then choose Try again.",
-        ),
-    };
+fn alert(action: OwnerAction) -> NoteAlert {
+    let text = call_jobs::owner_text(action);
     NoteAlert {
-        title: title.to_owned(),
-        body: body.to_owned(),
+        title: text.title.to_owned(),
+        body: text.instruction.to_owned(),
         click_target: notifications::SPEECH_SETTINGS_ALERT_ID.to_owned(),
     }
 }
@@ -100,9 +85,44 @@ enum QueueRead {
     Failing,
 }
 
+/// The waits earlier runs of the app announced. A queue that does not read gives none, so a
+/// wait is announced again rather than never.
+async fn earlier_waits(app: &AppHandle) -> OwnerWaitWatch {
+    let reader = app.clone();
+    match tauri::async_runtime::spawn_blocking(move || call_jobs::announced_waits(&reader)).await {
+        Ok(Ok(announced)) => OwnerWaitWatch { announced },
+        Ok(Err(error)) => {
+            crate::log::warn(
+                error.kind(),
+                "the announced owner waits did not read; a wait may be announced again",
+            );
+            OwnerWaitWatch::default()
+        }
+        Err(_) => OwnerWaitWatch::default(),
+    }
+}
+
+/// Stores the announced waits when they changed.
+async fn keep_waits(app: &AppHandle, before: &OwnerWaitWatch, after: &OwnerWaitWatch) {
+    if before == after {
+        return;
+    }
+    let (writer, announced) = (app.clone(), after.announced.clone());
+    let kept = tauri::async_runtime::spawn_blocking(move || {
+        call_jobs::keep_announced_waits(&writer, &announced)
+    })
+    .await;
+    if let Ok(Err(error)) = kept {
+        crate::log::warn(
+            error.kind(),
+            "the announced owner waits were not stored; the next app start may announce them again",
+        );
+    }
+}
+
 /// Polls the job queue until the app quits.
 pub async fn run(app: AppHandle) {
-    let mut watch = OwnerWaitWatch::default();
+    let mut watch = earlier_waits(&app).await;
     let mut queue_read = QueueRead::Reading;
     loop {
         let reader = app.clone();
@@ -112,7 +132,8 @@ pub async fn run(app: AppHandle) {
                     tracing::info!("the job queue reads again for the owner watch");
                 }
                 queue_read = QueueRead::Reading;
-                let (next, fresh) = watch.step(&jobs);
+                let (next, fresh) = watch.clone().step(&jobs);
+                keep_waits(&app, &watch, &next).await;
                 watch = next;
                 for action in fresh {
                     notifications::send(&app, alert(action)).await.ok();

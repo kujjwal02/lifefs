@@ -180,6 +180,7 @@ views {
     description 'A call job that waits on the owner, from the alert to the requeue.'
     lifefs.desktop.job-host -> lifefs.desktop-jobs 'read the queue every 10 s'
     lifefs.desktop.job-host -> lifefs.desktop-macos 'one notification per job and action'
+    lifefs.desktop.job-host -> lifefs.desktop-jobs 'keep the announced waits in owner_alerts'
     owner -> lifefs.desktop.settings-window 'clicks it; Settings opens on Speech'
     lifefs.desktop.settings-window -> lifefs.desktop-jobs 'Try again requeues the job'
   }

@@ -123,7 +123,9 @@ multilingual model. A failed job shows its reason. Both have Try again, which ca
 settings file, Try again first writes the file from the app's settings. Queued and running jobs
 follow, with the step and the window a running job is at. Each row names the call key and the
 call's start in IST. When a job starts to wait for the owner, the app sends one notification per
-job and action, and a click opens the pane.
+job and action, and a click opens the pane. The notification and the pane take the instruction
+from one table, `owner_text`. The queue file keeps the announced waits in `owner_alerts`, so an
+app start does not announce a wait again.
 
 The desktop setting `call_language` names the language of this Mac's calls. The Speech model pane
 sets it and shows the route the next call takes, from `next_call_route`, the rule the host pins a

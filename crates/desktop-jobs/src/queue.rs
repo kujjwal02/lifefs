@@ -10,7 +10,7 @@ use lifefs_core::CallKey;
 use rusqlite::{Connection, TransactionBehavior, params};
 
 use crate::error::DesktopJobError;
-use crate::job::{DesktopJob, DesktopJobEvent, JobFailure};
+use crate::job::{DesktopJob, DesktopJobEvent, DesktopJobId, JobFailure};
 use crate::job_transitions::step;
 use crate::speaker_models::{SpeakerStep, SpeakerStepSkip};
 use crate::stems::has_stems;
@@ -26,6 +26,12 @@ CREATE TABLE IF NOT EXISTS call_media_jobs (
     enqueued_at  TEXT NOT NULL,
     updated_at   TEXT NOT NULL
 );
+-- The owner waits the app has announced, so an app start does not announce one again.
+CREATE TABLE IF NOT EXISTS owner_alerts (
+    job_id  INTEGER NOT NULL,
+    action  TEXT NOT NULL,
+    PRIMARY KEY (job_id, action)
+);
 -- Older hosts kept archive receipts here, and nothing reads them: the receipt lives in the call
 -- folder, and the purge builds a missing one again from Drive.
 DROP TABLE IF EXISTS archive_receipts;
@@ -34,7 +40,7 @@ DROP TABLE IF EXISTS archive_receipts;
 /// A job the host holds, in `DesktopJob::Running`.
 #[derive(Debug, Clone)]
 pub(crate) struct ClaimedJob {
-    pub job_id: i64,
+    pub job_id: DesktopJobId,
     pub call_key: CallKey,
     pub folder: PathBuf,
 }
@@ -243,7 +249,7 @@ impl DesktopJobQueue {
             // claimed again by every later pass.
             let Ok(call_key) = CallKey::parse(&row.call_key) else {
                 tracing::warn!(
-                    job.id = row.job_id,
+                    job.id = row.job_id.as_i64(),
                     "a job row holds an unreadable call key"
                 );
                 let failed = step(&row.state, DesktopJobEvent::RowUnreadable)?;
@@ -272,7 +278,7 @@ impl DesktopJobQueue {
     /// error.
     pub(crate) fn apply(
         &self,
-        job_id: i64,
+        job_id: DesktopJobId,
         event: DesktopJobEvent,
     ) -> Result<DesktopJob, DesktopJobError> {
         let mut connection = self.lock();
@@ -314,7 +320,7 @@ impl DesktopJobQueue {
 }
 
 struct JobRow {
-    job_id: i64,
+    job_id: DesktopJobId,
     call_key: String,
     folder: String,
     state: DesktopJob,
@@ -329,7 +335,7 @@ fn read_rows(connection: &Connection) -> Result<Vec<JobRow>, DesktopJobError> {
     let raw_rows = statement
         .query_map([], |row| {
             Ok((
-                row.get::<_, i64>(0)?,
+                row.get::<_, DesktopJobId>(0)?,
                 row.get::<_, String>(1)?,
                 row.get::<_, String>(2)?,
                 row.get::<_, String>(3)?,
@@ -350,7 +356,7 @@ fn read_rows(connection: &Connection) -> Result<Vec<JobRow>, DesktopJobError> {
     Ok(rows)
 }
 
-pub(crate) fn parse_state(job_id: i64, text: &str) -> Result<DesktopJob, DesktopJobError> {
+pub(crate) fn parse_state(job_id: DesktopJobId, text: &str) -> Result<DesktopJob, DesktopJobError> {
     serde_json::from_str(text).map_err(|source| DesktopJobError::UnreadableState { job_id, source })
 }
 
@@ -360,7 +366,7 @@ pub(crate) fn state_json(state: &DesktopJob) -> Result<String, DesktopJobError> 
 
 pub(crate) fn write_state(
     connection: &Connection,
-    job_id: i64,
+    job_id: DesktopJobId,
     state: &DesktopJob,
 ) -> Result<(), DesktopJobError> {
     connection.execute(

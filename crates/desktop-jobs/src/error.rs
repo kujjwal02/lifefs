@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use crate::job::InvalidJobStep;
+use crate::job::{DesktopJobId, InvalidJobStep};
 
 #[derive(Debug, thiserror::Error)]
 pub enum DesktopJobError {
@@ -13,7 +13,7 @@ pub enum DesktopJobError {
     },
     #[error("the job row {job_id} holds a state this build cannot read: {source}")]
     UnreadableState {
-        job_id: i64,
+        job_id: DesktopJobId,
         source: serde_json::Error,
     },
     #[error("the call folder has no usable name: {0}")]

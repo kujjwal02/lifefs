@@ -7,6 +7,36 @@ use serde::{Deserialize, Serialize};
 
 use crate::speaker_models::SpeakerStep;
 
+/// The queue row id of a desktop job.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct DesktopJobId(i64);
+
+impl DesktopJobId {
+    /// The row id, for the `job.id` log field and the app's own records.
+    #[must_use]
+    pub const fn as_i64(self) -> i64 {
+        self.0
+    }
+}
+
+impl std::fmt::Display for DesktopJobId {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(formatter)
+    }
+}
+
+impl rusqlite::types::FromSql for DesktopJobId {
+    fn column_result(value: rusqlite::types::ValueRef<'_>) -> rusqlite::types::FromSqlResult<Self> {
+        i64::column_result(value).map(Self)
+    }
+}
+
+impl rusqlite::ToSql for DesktopJobId {
+    fn to_sql(&self) -> rusqlite::Result<rusqlite::types::ToSqlOutput<'_>> {
+        self.0.to_sql()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum DesktopJob {
@@ -60,9 +90,11 @@ const fn legacy_speakers() -> SpeakerStep {
     SpeakerStep::Diarized
 }
 
-/// The step a running job is at, for the app's job list.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// The step a running job is at, for the app's job list. `window` counts from 0.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(tag = "name", rename_all = "snake_case")]
+// The webview names it so; JSON carries no enum name, so the stored rows read the same.
+#[serde(rename = "CallJobStep")]
 pub enum JobStep {
     /// Repairs what a dead capture left open. A row written before steps existed reads as this.
     #[default]
@@ -92,8 +124,12 @@ impl JobStep {
 }
 
 /// What the owner does so a job waiting on them can run.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, specta::Type,
+)]
 #[serde(rename_all = "snake_case")]
+// The webview names it so; JSON carries no enum name, so the stored rows read the same.
+#[serde(rename = "CallJobOwnerAction")]
 pub enum OwnerAction {
     /// The device token is missing, exposed, unreadable or refused by the server.
     PairDevice,
@@ -121,8 +157,10 @@ impl OwnerAction {
 }
 
 /// Why a job failed for good.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "snake_case")]
+// The webview names it so; JSON carries no enum name, so the stored rows read the same.
+#[serde(rename = "CallJobFailure")]
 pub enum JobFailure {
     /// The provider refused the account or the request, or Drive refused the files.
     Refused,
