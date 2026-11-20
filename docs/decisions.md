@@ -81,3 +81,4 @@ it. `open` needs a spike or data first.
 | 74 | Calls from other apps | accepted | Zoom, Teams, FaceTime and Webex calls are out of scope for now. lifefs records Meet calls and Slack huddles only |
 | 75 | The self person | accepted | A setting names the person who is the owner, and the UI shows that person as "You". `GET /people` returns every person, with no paging |
 | 76 | Note corrections across a rerun | accepted | Each render appends a `rendered` revision, then reapplies each stored correction whose old text occurs once in the new note. A correction that no longer applies is reported on the meeting, not dropped silently |
+| 77 | Drive sign-in state | accepted | Google Drive is its own connection with an `AuthLost` state, apart from the calendar account. A revoked or expired Drive token marks only Drive, and Settings offers "Reconnect Google Drive" |
