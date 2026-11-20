@@ -76,10 +76,12 @@ function onWorkerMessage(message: WorkerToTab): void {
 }
 
 function forwardTelemetry(message: PageTelemetry): void {
+  // A declined call takes no counters, now or with the next session.
+  if (tracker.recording === "declined") return;
   telemetry.add(message.events);
-  // Counters and frames outside a call have no call to land in, and a declined call takes none.
+  // Counters and frames outside a call have no call to land in yet.
   const session = tracker.session;
-  if (!session || tracker.recording === "declined") return;
+  if (!session) return;
   port.post({
     type: "telemetry",
     session_id: session.sessionId,

@@ -51,6 +51,7 @@ pub(crate) fn collect(lines: &[MeetLine]) -> Collected {
             CallEvent::Roster { participants, .. } => collector.add_roster(participants),
             // The app logs no caption or chat between a stop and a resume.
             CallEvent::CallStarted { .. }
+            | CallEvent::Titled { .. }
             | CallEvent::Health { .. }
             | CallEvent::Heartbeat { .. }
             | CallEvent::RecordingStopped { .. }

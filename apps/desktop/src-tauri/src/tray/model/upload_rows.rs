@@ -1,12 +1,13 @@
 //! The upload rows, shown only when they need the user, with Retry for rejected rows.
 
 use super::{Feed, MenuEntry, TrayAction, action};
-use crate::huddle::HuddleKey;
+use crate::huddle::HuddleNotice;
 use crate::outbox_drain::PauseCause;
 use crate::uploads::{UploadsNow, UploadsStatus};
 
 /// Upload rows, only when something needs the user: a paused or retrying drainer, refused rows,
-/// a huddle secret file that cannot be read, or an outbox that could not be read.
+/// a huddle secret file that cannot be read, a huddle lifefs does not record, or an outbox that
+/// could not be read.
 pub(super) fn upload_entries(uploads: &Feed<UploadsStatus>) -> Vec<MenuEntry> {
     let status = match uploads {
         Feed::Loading => return Vec::new(),
@@ -29,11 +30,14 @@ pub(super) fn upload_entries(uploads: &Feed<UploadsStatus>) -> Vec<MenuEntry> {
             lines(waiting_rows, "waiting")
         ))),
     }
-    match &status.huddle_key {
-        HuddleKey::Usable => {}
-        HuddleKey::Unreadable { path } => entries.push(MenuEntry::Status(format!(
+    match &status.huddle {
+        HuddleNotice::Nothing => {}
+        HuddleNotice::KeyUnreadable { path } => entries.push(MenuEntry::Status(format!(
             "Huddle capture is off: fix or remove {path}"
         ))),
+        HuddleNotice::Declined => entries.push(MenuEntry::Status(
+            "Huddle not recorded: Slack huddles was paused when it started".to_owned(),
+        )),
     }
     match status.rejected_rows {
         0 => {}

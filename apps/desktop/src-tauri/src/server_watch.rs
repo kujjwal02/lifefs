@@ -176,7 +176,7 @@ async fn refresh_menu(
         state.notes = notes;
         state.uploads = uploads;
     });
-    crate::pause_menu::refresh(app);
+    crate::pause_menu::refresh(app).await;
 }
 
 /// A server read as the menu shows it: the reply through `row`, or why it failed.

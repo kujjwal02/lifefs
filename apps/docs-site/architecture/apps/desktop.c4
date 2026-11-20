@@ -67,7 +67,7 @@ model {
       }
       capture-driver = module 'Capture driver' {
         technology 'Rust, tokio'
-        description 'Twice a second it reads what each live Meet call and huddle wants (record, hold, ended) and sends the capture supervisor the one order that gets there. It reads Meet calls from the lines the native host writes to the outbox, through the Meet parser. Every pause path ends in Supervisor::pause. When a call ends, it enqueues the call folder as a desktop job.'
+        description 'Twice a second it reads what each live Meet call and huddle wants (record, hold, ended) and sends the capture supervisor the one order that gets there. It reads Meet calls from the lines the native host writes to the outbox, through the Meet parser. The popup Stop and the menu Stop end in Supervisor::pause; a source pause never reaches a call that records. When a call ends, it enqueues the call folder as a desktop job.'
         summary 'Call wishes to supervisor orders'
       }
       job-host = module 'Job host keeper' {

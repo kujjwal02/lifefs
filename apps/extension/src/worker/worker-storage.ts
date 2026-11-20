@@ -24,9 +24,9 @@ const recordingSchema = z.union(
     z.object({ kind: z.literal("capturing") }),
     z.object({ kind: z.literal("stopped"), stoppedAtMs: z.number() }),
     z.object({ kind: z.literal("declined") }),
-    // A book from an older build, whose desktop Pause held a live call. A pause does not touch a
-    // call in progress, so the call records. The host judged the call at its start: one it
-    // declined is refused at its next event, and the worker marks it declined then.
+    // A book from an older build, whose desktop Pause held a live call. The host's outbox
+    // upgrade declines a call that started in that pause, so its next event is refused and the
+    // worker marks it declined then. A call that started before the pause records.
     z.object({ kind: z.literal("paused") }).transform(() => ({ kind: "capturing" as const })),
   ],
   { error: "recording.kind must be one of: capturing, stopped, declined" },

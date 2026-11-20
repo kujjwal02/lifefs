@@ -58,13 +58,11 @@ impl Huddle {
         let is_window_hinted = profile.is_some();
         let is_resumed = resumed.is_some();
         let emitter = resumed.unwrap_or_else(|| {
+            let huddle_id = HuddleId::at(moment.seen_at);
+            let admission = huddle_id.admission(&settings.pause);
             Emitter::new(
-                ReaderState::new(
-                    HuddleId::at(moment.seen_at),
-                    channel_keys.key_of(&channel),
-                    moment.seen_at,
-                ),
-                settings.pause.admits(moment.seen_at),
+                ReaderState::new(huddle_id, channel_keys.key_of(&channel), moment.seen_at),
+                admission,
             )
         });
         let tracker = HuddleTracker::start(

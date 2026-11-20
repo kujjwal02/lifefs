@@ -94,9 +94,11 @@ pub fn parse<B: AsRef<[u8]>>(bodies: &[B]) -> Result<Transcript, ParseError> {
         worst_health,
         language,
         later_layout_profile,
+        later_channel,
+        later_workspace,
     } = collect(&lines);
-    let channel = channel.into_name();
-    let workspace = workspace.unwrap_or_default();
+    let channel = later_channel.or_else(|| channel.into_name());
+    let workspace = later_workspace.or(workspace).unwrap_or_default();
     let layout_profile = later_layout_profile.unwrap_or(layout_profile);
     let rows = merge_overlays(rows, overlays);
     let segments = segments(rows, started_at, ended_at);

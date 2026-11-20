@@ -1,6 +1,6 @@
 //! The lifefs desktop app: a menu bar app with a native menu, a Settings window, notifications,
 //! a signed updater, the login item, the native messaging manifest and the outbox drainer. The
-//! menu stores nothing: every row is a server read or the switch log on this Mac.
+//! menu stores nothing: every row is a server read or the source pauses on this Mac.
 
 pub mod app_dirs;
 mod bundle;
@@ -278,7 +278,8 @@ fn start_drainer(app: &tauri::AppHandle) {
     });
     let pauses = Arc::new(device_pauses::DevicePauses::new(Arc::clone(&outbox)));
     app.manage(Arc::clone(&pauses));
-    pause_menu::refresh(app);
+    let menu_app = app.clone();
+    tauri::async_runtime::spawn(async move { pause_menu::refresh(&menu_app).await });
     let huddle = huddle::start(app, Arc::clone(&outbox), pauses);
     capture::start(app, &dirs, Arc::clone(&outbox), huddle);
     let purger = app.clone();

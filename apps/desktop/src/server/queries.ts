@@ -9,7 +9,7 @@ import {
 } from "@tanstack/react-query";
 import { isTauri } from "@tauri-apps/api/core";
 import { createContext, useContext } from "react";
-import { commands } from "../gen/bindings";
+import { commands, type DeviceSource } from "../gen/bindings";
 import { failureMessage, type ServerApi } from "./api";
 import type { SourceHealth, SourceKind } from "./schema";
 
@@ -41,10 +41,16 @@ export function useLiveCalls() {
 }
 
 /** The sources whose calls start on this Mac. The app owns their pause; the server never holds it. */
-const DEVICE_SOURCES: ReadonlySet<SourceKind> = new Set<SourceKind>(["meet", "slack-huddle"]);
+const DEVICE_SOURCES = {
+  meet: true,
+  "slack-huddle": true,
+  "google-calendar": false,
+  "mc-legacy": false,
+  "call-audio": false,
+} as const satisfies Record<SourceKind, boolean>;
 
-export function isDeviceSource(source: SourceKind): boolean {
-  return DEVICE_SOURCES.has(source);
+export function isDeviceSource(source: SourceKind): source is DeviceSource {
+  return DEVICE_SOURCES[source];
 }
 
 /** The server's source rows, with the pauses this Mac holds for Meet and Slack huddles. */
@@ -56,7 +62,7 @@ async function sourcesWithDevicePauses(
     api.sourcesHealth(null, signal),
     commands.pausedDeviceSources(),
   ]);
-  const paused = new Set(pausedHere);
+  const paused = new Set<SourceKind>(pausedHere);
   return listed.map((health) =>
     isDeviceSource(health.source) && paused.has(health.source)
       ? { ...health, connection: "paused" }

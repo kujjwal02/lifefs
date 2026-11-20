@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use lifefs_outbox::Outbox;
 
-use crate::huddle::{HuddleControl, HuddleKey};
+use crate::huddle::{HuddleControl, HuddleNotice};
 use crate::outbox_drain::{Drain, DrainControl, PauseCause, on_outbox};
 use tauri::{AppHandle, Manager as _};
 
@@ -23,7 +23,7 @@ pub struct UploadsStatus {
     /// Rows the server refused for good. They stay on this Mac and never hold the rows behind
     /// them. `requeue_rejected` sends them again.
     pub rejected_rows: u32,
-    pub huddle_key: HuddleKey,
+    pub huddle: HuddleNotice,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,9 +44,9 @@ pub enum UploadsNow {
 pub async fn status(app: &AppHandle) -> Option<UploadsStatus> {
     // First, because each call also retries an unreadable huddle secret, even when the outbox
     // read below fails.
-    let huddle_key = app
+    let huddle = app
         .try_state::<Arc<HuddleControl>>()
-        .map_or(HuddleKey::Usable, |control| control.key_status());
+        .map_or(HuddleNotice::Nothing, |control| control.notice());
     let shared = app.try_state::<SharedOutbox>()?;
     let (pending, refused, stuck) = on_outbox(&shared.outbox, |outbox| {
         Ok((
@@ -72,7 +72,7 @@ pub async fn status(app: &AppHandle) -> Option<UploadsStatus> {
     Some(UploadsStatus {
         now,
         rejected_rows: clamp(refused.iter().map(|group| group.rows).sum()),
-        huddle_key,
+        huddle,
     })
 }
 

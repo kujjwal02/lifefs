@@ -48,7 +48,9 @@ fn meet_intake(observation: &NewObservation) -> CallIntake {
         MeetEvent::RecordingStopped { .. } => CallLine::PauseRequested,
         MeetEvent::RecordingResumed { .. } => CallLine::ResumeRequested,
         MeetEvent::CallEnded { reason, .. } => meet_end(reason),
-        MeetEvent::Unknown => CallLine::Unrecognised,
+        // A stored line from a build before decision 72. The parser gives the note its title;
+        // the call row keeps the title it had.
+        MeetEvent::Titled { .. } | MeetEvent::Unknown => CallLine::Unrecognised,
     };
     CallIntake {
         line: call_line,
@@ -100,6 +102,8 @@ fn huddle_intake(observation: &NewObservation) -> CallIntake {
         HuddleLine::RecordingStopped { .. } => CallLine::PauseRequested,
         HuddleLine::RecordingResumed { .. } => CallLine::ResumeRequested,
         HuddleLine::Heartbeat { .. } => CallLine::Heard(CallSignal::Heartbeat),
+        // A stored line from a build before decision 72; see the Meet arm.
+        HuddleLine::Titled { .. } => CallLine::Unrecognised,
         // Decision 55: only a closed window is the person leaving; a lost huddle is a drop.
         HuddleLine::Ended { cause, .. } => CallLine::SourceEnded(match cause {
             HuddleEndCause::WindowClosed => SourceEndReason::WindowClosed,

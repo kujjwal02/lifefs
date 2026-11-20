@@ -35,7 +35,8 @@ impl CallStart {
                     title,
                 })
             }
-            CallEvent::Caption { .. }
+            CallEvent::Titled { .. }
+            | CallEvent::Caption { .. }
             | CallEvent::Chat { .. }
             | CallEvent::Roster { .. }
             | CallEvent::Health { .. }
@@ -97,7 +98,20 @@ pub fn summarize(lines: &[MeetLine]) -> CallSummary {
         .as_ref()
         .map(|(at, _)| *at)
         .or_else(|| event_times().min());
-    let start = first_start.map(|(_, start)| start);
+    // A stored `titled` line, from a build before decision 72, names a call whose `call_started`
+    // had no title. The last one said wins, as it did for the call row.
+    let start = first_start.map(|(_, mut start)| {
+        let last_titled = lines.iter().rev().find_map(|line| {
+            let CallEvent::Titled { title, .. } = &line.event else {
+                return None;
+            };
+            clean_title(title)
+        });
+        if last_titled.is_some() {
+            start.title = last_titled;
+        }
+        start
+    });
     CallSummary {
         start,
         started_at,
@@ -110,6 +124,7 @@ pub fn summarize(lines: &[MeetLine]) -> CallSummary {
                 CallEvent::RecordingStopped { .. } => Some(true),
                 CallEvent::RecordingResumed { .. } => Some(false),
                 CallEvent::CallStarted { .. }
+                | CallEvent::Titled { .. }
                 | CallEvent::Caption { .. }
                 | CallEvent::Chat { .. }
                 | CallEvent::Roster { .. }
@@ -162,6 +177,7 @@ pub fn caption_refusal(lines: &[MeetLine]) -> CaptionRefusal {
                 }
             }
             CallEvent::CallStarted { .. }
+            | CallEvent::Titled { .. }
             | CallEvent::Chat { .. }
             | CallEvent::Roster { .. }
             | CallEvent::Heartbeat { .. }

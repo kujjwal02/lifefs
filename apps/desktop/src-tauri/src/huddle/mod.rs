@@ -52,12 +52,14 @@ pub enum HuddleWindowSeen {
     },
 }
 
-/// Whether the huddle reader can use its channel secret file. `Unreadable` means huddle capture
-/// is off until the user fixes or removes the file at `path`; the next status poll loads it.
+/// What the menu tells the user about huddle capture. `KeyUnreadable` means huddle capture is
+/// off until the user fixes or removes the channel secret file at `path`; the next status poll
+/// loads it. `Declined` means the open huddle started while Slack huddles was paused.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum HuddleKey {
-    Usable,
-    Unreadable { path: String },
+pub enum HuddleNotice {
+    Nothing,
+    KeyUnreadable { path: String },
+    Declined,
 }
 
 /// What the reader thread reads before each poll, and what the menu's Stop changes.
@@ -97,19 +99,19 @@ impl HuddleControl {
             .clone()
     }
 
-    /// Whether capture is off because the channel secret file cannot be used. The menu polls
-    /// this, so each poll also tries the file again: a fixed file needs no restart.
-    pub fn key_status(&self) -> HuddleKey {
+    /// What the menu shows about huddle capture. The menu polls this, so each poll also tries
+    /// an unusable channel secret file again: a fixed file needs no restart.
+    pub fn notice(&self) -> HuddleNotice {
         match &*self.view.lock().unwrap_or_else(PoisonError::into_inner) {
             ReaderView::KeyUnreadable { path } => {
                 self.key_retry.notify_one();
-                HuddleKey::Unreadable { path: path.clone() }
+                HuddleNotice::KeyUnreadable { path: path.clone() }
             }
+            ReaderView::Declined { .. } => HuddleNotice::Declined,
             ReaderView::Starting
             | ReaderView::PermissionMissing
             | ReaderView::NoHuddle
-            | ReaderView::Declined { .. }
-            | ReaderView::Recording { .. } => HuddleKey::Usable,
+            | ReaderView::Recording { .. } => HuddleNotice::Nothing,
         }
     }
 
@@ -195,7 +197,12 @@ pub fn start(
             layout_override_dir: data_dir.join("huddle-layouts"),
             channel_keys: load_channel_keys(&control, &data_dir).await,
         };
-        if !spawn_reader(&control, paths, loaded.resume(), outbox) {
+        if !spawn_reader(
+            &control,
+            paths,
+            loaded.resume(&control.pauses.pause_of(DeviceSource::SlackHuddle)),
+            outbox,
+        ) {
             return;
         }
         let notices = follow_notices(Arc::clone(&control), received);

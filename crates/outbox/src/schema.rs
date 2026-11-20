@@ -69,7 +69,9 @@ CREATE INDEX outbox_by_state_age ON outbox (state, enqueued_at);
 ",
     // A pause stops new calls only (decision 72), so one state per device source replaces the
     // switch log. A resume keeps the pause before it, so a call start that arrives late is still
-    // judged by the pause it fell in. A declined Meet session stays declined for its life.
+    // judged by the pause it fell in. A declined Meet session stays declined for its life. A Meet
+    // call an earlier build stored while paused, and still open at the upgrade, is declined here,
+    // since that build stored its start with no judgement.
     "
 CREATE TABLE source_pauses (
     source        TEXT PRIMARY KEY,
@@ -102,6 +104,18 @@ CREATE TABLE declined_sessions (
     started_at_ms  INTEGER NOT NULL,
     declined_at_ms INTEGER NOT NULL
 );
+INSERT INTO declined_sessions (session_id, started_at_ms, declined_at_ms)
+SELECT starts.stream_key, MIN(starts.started_at_ms), CAST(unixepoch('now', 'subsec') * 1000 AS INTEGER)
+FROM (
+    SELECT stream_key, CAST(unixepoch(CASE WHEN json_valid(body)
+            AND json_extract(body, '$.event.kind') = 'call_started'
+        THEN json_extract(body, '$.event.at') END, 'subsec') * 1000 AS INTEGER) AS started_at_ms
+    FROM outbox WHERE source = 'meet'
+) AS starts
+JOIN source_pauses AS pause ON pause.source = 'meet'
+WHERE starts.started_at_ms >= pause.paused_at_ms
+  AND (pause.resumed_at_ms IS NULL OR starts.started_at_ms < pause.resumed_at_ms)
+GROUP BY starts.stream_key;
 ",
 ];
 

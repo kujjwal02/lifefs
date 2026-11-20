@@ -56,9 +56,10 @@ impl DecodedEvent {
             | CallEvent::Health { .. }
             | CallEvent::RecordingStopped { .. }
             | CallEvent::RecordingResumed { .. } => EventContent::NoContent,
-            CallEvent::Caption { .. } | CallEvent::Chat { .. } | CallEvent::Roster { .. } => {
-                EventContent::Content
-            }
+            CallEvent::Titled { .. }
+            | CallEvent::Caption { .. }
+            | CallEvent::Chat { .. }
+            | CallEvent::Roster { .. } => EventContent::Content,
             CallEvent::Unknown => EventContent::Unread,
         }
     }

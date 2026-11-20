@@ -36,6 +36,10 @@ pub enum CallEvent {
         #[ts(optional = nullable)]
         title: Option<String>,
     },
+    /// The call's title, which builds before decision 72 sent after a call that started while Meet
+    /// was paused. No build sends it now; stored lines still read, so a rebuild keeps the title.
+    #[ts(skip)]
+    Titled { at: Timestamp, title: String },
     /// A caption with a higher `version` for the same `device_id` and `utterance_id` replaces
     /// the earlier text.
     Caption {
@@ -131,6 +135,7 @@ impl CallEvent {
     pub fn at(&self) -> Option<Timestamp> {
         match self {
             CallEvent::CallStarted { at, .. }
+            | CallEvent::Titled { at, .. }
             | CallEvent::Caption { at, .. }
             | CallEvent::Chat { at, .. }
             | CallEvent::Roster { at, .. }
@@ -149,6 +154,7 @@ impl CallEvent {
         match self {
             CallEvent::CallEnded { reason, .. } => Some(*reason),
             CallEvent::CallStarted { .. }
+            | CallEvent::Titled { .. }
             | CallEvent::Caption { .. }
             | CallEvent::Chat { .. }
             | CallEvent::Roster { .. }

@@ -5,7 +5,7 @@
 use std::time::Duration;
 
 use jiff::Timestamp;
-use lifefs_core::{CallAdmission, ClosedSet as _, SourceKind};
+use lifefs_core::{CallAdmission, ClosedSet as _, SourceKind, SourcePause};
 use lifefs_huddle_captions::{HuddleId, ReaderState, Resume, StoppedHuddle};
 use reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
@@ -106,14 +106,17 @@ impl HuddleCursor {
         }
     }
 
-    /// The huddle to continue after a restart, with the admission it got at its start.
+    /// The huddle to continue after a restart, with its admission. A recorded huddle is judged
+    /// again by the start its id holds, as at first sight: the answer is the same for a huddle
+    /// this build admitted, and a cursor an earlier build stored for a huddle that started while
+    /// `pause` held stays unrecorded.
     #[must_use]
-    pub fn resume(self) -> Option<Resume> {
+    pub fn resume(self, pause: &SourcePause) -> Option<Resume> {
         match self {
-            Self::Open { reader } | Self::Stopped { reader, .. } => Some(Resume {
-                reader,
-                admission: CallAdmission::Record,
-            }),
+            Self::Open { reader } | Self::Stopped { reader, .. } => {
+                let admission = reader.huddle_id.admission(pause);
+                Some(Resume { reader, admission })
+            }
             Self::Declined { reader } => Some(Resume {
                 reader,
                 admission: CallAdmission::Decline,

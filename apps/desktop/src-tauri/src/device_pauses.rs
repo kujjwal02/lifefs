@@ -11,8 +11,10 @@ use lifefs_outbox::Outbox;
 
 use crate::outbox_drain::on_outbox;
 
-/// A source whose calls start on this Mac, which the user pauses here.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// A source whose calls start on this Mac, which the user pauses here. The webviews name it by
+/// its source kind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, specta::Type)]
+#[serde(rename_all = "kebab-case")]
 pub enum DeviceSource {
     Meet,
     SlackHuddle,
@@ -113,6 +115,8 @@ impl DevicePauses {
         is_paused: bool,
     ) -> Result<(), PauseWriteFailed> {
         let _writing = self.writing.lock().await;
+        // A step judges the stored state, so an unread one is read first.
+        self.reread_if_unread().await;
         let at = Timestamp::now();
         let event = if is_paused {
             SourcePauseEvent::Pause { at }
@@ -141,6 +145,18 @@ impl DevicePauses {
         }
         self.reload().await;
         outcome
+    }
+
+    /// Reads the outbox again when the last read failed, so a fixed file clears the
+    /// fail-closed state without a restart.
+    pub async fn reread_if_unread(&self) {
+        let is_unread = match *self.lock() {
+            Known::Unread => true,
+            Known::Read { .. } => false,
+        };
+        if is_unread {
+            self.reload().await;
+        }
     }
 
     async fn reload(&self) {

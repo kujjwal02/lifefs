@@ -53,7 +53,8 @@ Every other pair is an `InvalidTransition` error and changes nothing.
   a start that reaches the host late is judged by when the call started.
 - Declined sessions: the host writes `decline_session(session_id, started_at)` for a Meet call
   that started while Meet was paused, and asks `is_session_declined` for every later event of the
-  session. A decline is kept 7 days.
+  session. A decline is kept 7 days. The upgrade to this table declines each Meet session whose
+  stored `call_started` falls in the current pause, since the build before stored it unjudged.
 - `stop_requested_at(session)` is the first open stop request's time. The host refuses content
   captured at or after it until the extension confirms the stop.
 - A sent row stays 48 h, so a producer that restarts can read what it handed over (a huddle

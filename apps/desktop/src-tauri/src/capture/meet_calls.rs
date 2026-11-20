@@ -221,7 +221,8 @@ impl MeetCalls {
                 );
             }
             CallEvent::Unknown => self.heard_unread(&row.stream_key, Some(line.received_at)),
-            CallEvent::Caption { .. }
+            CallEvent::Titled { .. }
+            | CallEvent::Caption { .. }
             | CallEvent::Chat { .. }
             | CallEvent::Roster { .. }
             | CallEvent::Health { .. }

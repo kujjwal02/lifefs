@@ -1,0 +1,24 @@
+model {
+  lifefs.extension.worker -> lifefs.native-host 'Meet events; rejected declined for a call that started paused' { #runtime }
+  lifefs.native-host -> lifefs.outbox.source-pauses 'reads the Meet pause at each call_started, stores and reads declines' { #runtime }
+  lifefs.huddle-captions -> lifefs.core 'judges a new huddle with SourcePause' { #runtime }
+}
+
+views {
+  view pause-new-calls of lifefs {
+    title 'Pause new calls'
+    description 'How a pause stops new calls only (decision 72): the menu or Settings steps the pause in the outbox; the native host judges a Meet call at its call_started and the huddle reader judges a huddle at first sight; a declined call sends nothing for its life, and a call already recording goes on.'
+    include
+      owner,
+      lifefs.desktop.tray,
+      lifefs.desktop.settings-window,
+      lifefs.desktop.device-pauses,
+      lifefs.desktop.huddle-reader,
+      lifefs.huddle-captions,
+      lifefs.outbox,
+      lifefs.outbox.source-pauses,
+      lifefs.native-host,
+      lifefs.extension
+    autoLayout LeftRight
+  }
+}

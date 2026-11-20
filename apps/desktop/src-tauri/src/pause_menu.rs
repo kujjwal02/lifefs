@@ -104,11 +104,13 @@ fn paused_kinds(pauses: &DevicePauses) -> impl Iterator<Item = SourceKind> + '_ 
         .map(DeviceSource::kind)
 }
 
-/// Shows the pauses in the menu, keeping a failed switch shown until the next one.
-pub fn refresh(app: &AppHandle) {
+/// Shows the pauses in the menu, keeping a failed switch shown until the next one. Reads the
+/// outbox again first when its last read failed.
+pub async fn refresh(app: &AppHandle) {
     let Some(pauses) = app.try_state::<Arc<DevicePauses>>() else {
         return;
     };
+    pauses.reread_if_unread().await;
     let is_failed = tray::state(app).is_some_and(|state| state.pause.is_failed());
     show_pauses(app, &pauses, is_failed, Rebuild::WhenChanged);
 }
@@ -117,26 +119,18 @@ pub fn refresh(app: &AppHandle) {
 ///
 /// # Errors
 ///
-/// A `CommandError` for a source this Mac does not pause, or a pause the outbox did not store.
+/// A `CommandError` for a pause the outbox did not store.
 #[tauri::command]
 #[specta::specta]
 pub async fn set_device_pause(
     app: AppHandle,
-    source: String,
+    source: DeviceSource,
     is_paused: bool,
 ) -> Result<(), CommandError> {
-    let kind: SourceKind = source
-        .parse()
-        .map_err(|error: lifefs_core::UnknownVariant| CommandError::new(error.to_string()))?;
-    let Some(device) = DeviceSource::of(kind) else {
-        return Err(CommandError::new(format!(
-            "source: {source} is not paused on this Mac; valid options are meet, slack-huddle"
-        )));
-    };
     let Some(pauses) = app.try_state::<Arc<DevicePauses>>() else {
         return Err(CommandError::new("The pause switches did not start."));
     };
-    let set = pauses.set(&[device], is_paused).await;
+    let set = pauses.set(&[source], is_paused).await;
     show_pauses(&app, &pauses, set.is_err(), Rebuild::Always);
     set.map_err(|PauseWriteFailed| {
         CommandError::new(
@@ -150,6 +144,9 @@ pub async fn set_device_pause(
 #[tauri::command]
 #[specta::specta]
 #[allow(clippy::needless_pass_by_value)] // Tauri hands commands their `State` by value.
-pub fn paused_device_sources(pauses: State<'_, Arc<DevicePauses>>) -> Vec<String> {
-    paused_kinds(&pauses).map(|kind| kind.to_string()).collect()
+pub fn paused_device_sources(pauses: State<'_, Arc<DevicePauses>>) -> Vec<DeviceSource> {
+    DeviceSource::ALL
+        .into_iter()
+        .filter(|source| pauses.is_paused(*source))
+        .collect()
 }

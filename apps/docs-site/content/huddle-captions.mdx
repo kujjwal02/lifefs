@@ -34,7 +34,8 @@ while the user has closed the huddle window and the huddle runs in the sidebar, 
 huddle is stopped.
 
 A pause of the `slack-huddle` source stops new huddles only (decision 72). The reader judges a
-huddle once, when it first sees it, with `WatchSettings.pause.admits(seen_at)`. A huddle that
+huddle by the start its `HuddleId` holds (`HuddleId::admission`), once when it first sees it
+and again when a restart resumes it, so both give the same answer. A huddle that
 started while the source was paused is declined: the reader sends no line for it, presses
 nothing, sends no window or health notice, and reports `Notice::HuddleDeclined` so the app keeps
 the decline across a restart. The decline holds until the huddle ends, even after a resume. A
@@ -117,6 +118,9 @@ app implements the trait over the real outbox and stores each `StateAdvanced` va
 - A row's last text can differ from what was said if Slack edits a row after the reader stopped.
 - A row said just before a Stop and not yet read when it starts is judged by when the
   reader sees it, so up to one row at the edge is dropped.
+- A restart resumes the waiting huddle when Slack shows a huddle window in the same channel. A
+  new huddle in that channel, started while the app was down, continues the old huddle's call
+  and takes its pause decision.
 - A cursor stored before the e6 format does not parse. A huddle open across that upgrade starts a
   new call, and the old one ends by idle after 5 min. No line is lost.
 - Slack busy on every read turns the health `Degraded` after the 10 s warning settle.

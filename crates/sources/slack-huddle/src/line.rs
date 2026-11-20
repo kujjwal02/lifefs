@@ -56,6 +56,16 @@ pub enum HuddleLine {
         state: HuddleHealth,
         reason: String,
     },
+    /// The huddle's title, which builds before decision 72 sent after a `started` line with
+    /// none. No build sends it now; stored lines still read, so a rebuild keeps the title.
+    Titled {
+        seen_at: Timestamp,
+        window_title: String,
+        channel: String,
+        /// Absent on a line an earlier build wrote.
+        #[serde(default)]
+        workspace: Option<String>,
+    },
     /// A participant tile appeared.
     Tile {
         seen_at: Timestamp,
@@ -143,6 +153,7 @@ impl HuddleLine {
         match self {
             HuddleLine::Started { seen_at, .. }
             | HuddleLine::Health { seen_at, .. }
+            | HuddleLine::Titled { seen_at, .. }
             | HuddleLine::Tile { seen_at, .. }
             | HuddleLine::TileGone { seen_at, .. }
             | HuddleLine::Language { seen_at, .. }

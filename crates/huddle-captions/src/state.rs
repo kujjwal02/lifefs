@@ -3,6 +3,7 @@
 
 use hmac::{Hmac, KeyInit as _, Mac as _};
 use jiff::Timestamp;
+use lifefs_core::{CallAdmission, SourcePause};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -18,6 +19,20 @@ impl HuddleId {
     #[must_use]
     pub fn at(started_at: Timestamp) -> Self {
         Self(started_at.strftime("%Y%m%dT%H%M%S%.3fZ").to_string())
+    }
+
+    /// Whether lifefs records the huddle, judged by the start the id holds (decision 72). The
+    /// reader judges a new huddle and a resumed one by the same time, so a restart gives the same
+    /// answer. An id `at` did not write reads as declined.
+    #[must_use]
+    pub fn admission(&self, pause: &SourcePause) -> CallAdmission {
+        let started_at = jiff::fmt::strtime::parse("%Y%m%dT%H%M%S%.fZ", &self.0)
+            .and_then(|parsed| parsed.to_datetime())
+            .and_then(|datetime| datetime.to_zoned(jiff::tz::TimeZone::UTC));
+        match started_at {
+            Ok(zoned) => pause.admits(zoned.timestamp()),
+            Err(_) => CallAdmission::Decline,
+        }
     }
 
     #[must_use]

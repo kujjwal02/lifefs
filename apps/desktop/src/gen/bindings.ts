@@ -32,14 +32,14 @@ export const commands = {
 	 * 
 	 *  # Errors
 	 * 
-	 *  A `CommandError` for a source this Mac does not pause, or a pause the outbox did not store.
+	 *  A `CommandError` for a pause the outbox did not store.
 	 */
-	setDevicePause: (source: string, isPaused: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_device_pause", { source, isPaused }, options),
+	setDevicePause: (source: DeviceSource, isPaused: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_device_pause", { source, isPaused }, options),
 	/**
 	 *  The device sources paused on this Mac, for the Settings source rows. Tauri refuses the call
 	 *  when the outbox did not open, since the pauses then never started.
 	 */
-	pausedDeviceSources: (options?: InvokeOptions) => __TAURI_INVOKE<string[]>("paused_device_sources", undefined, options),
+	pausedDeviceSources: (options?: InvokeOptions) => __TAURI_INVOKE<DeviceSource[]>("paused_device_sources", undefined, options),
 	/**
 	 *  The seven permissions. Never prompts.
 	 * 
@@ -123,6 +123,12 @@ export type DesktopPreferences = {
 	notify_note_ready: boolean,
 	open_at_login: boolean,
 };
+
+/**
+ *  A source whose calls start on this Mac, which the user pauses here. The webviews name it by
+ *  its source kind.
+ */
+export type DeviceSource = "meet" | "slack-huddle";
 
 /**  What the main window shows. A media link names a call folder; the page finds its meeting. */
 export type MainTarget = { view: "today" } | { view: "meetings" } | { view: "people" } | { view: "meeting"; meeting_id: MeetingId; at_ms: number } | { view: "call"; folder_name: CallFolderName; media: PlayedMedia; at_ms: number };
