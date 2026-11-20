@@ -3,12 +3,15 @@
 //! them into the same numbered segments, playlist and `video.json` entries that `lifefs-capture video`
 //! writes, so repair, finalize and the purge read both alike.
 
+mod clock;
+
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use jiff::{SignedDuration, Timestamp};
 use lifefs_core::Platform;
 
+use self::clock::TabClock;
 use crate::manifest::{FrameCounts, VideoCodec, VideoSegmentRecord};
 use crate::writer::{FragmentWritten, FrameTime, SegmentSource, SegmentStart, VideoSegmentWriter};
 use crate::{VideoWriterError, next_segment_number};
@@ -72,16 +75,6 @@ pub struct AudioPairing {
     pub awake_since: Timestamp,
 }
 
-/// A clock offset step larger than this between parts is logged.
-const CLOCK_STEP_LOG_MS: f64 = 1000.0;
-
-/// The browser clock offset the writer places parts by, and the audio it held for.
-#[derive(Debug, Clone, Copy)]
-struct ClockAnchor {
-    offset_ms: f64,
-    audio: AudioPairing,
-}
-
 /// What became of one fragment.
 #[derive(Debug, Clone)]
 pub enum TabFragmentOutcome {
@@ -134,6 +127,48 @@ struct OpenTabSegment {
     frames: FrameCounts,
 }
 
+impl OpenTabSegment {
+    fn holds_part_of(&self, fragment: &TabFragment) -> bool {
+        self.part.as_ref().is_some_and(|(capture_id, part)| {
+            *capture_id == fragment.capture_id && *part == fragment.part
+        })
+    }
+
+    /// Writes the fragment, after its part's init segment when the part is new, and counts its
+    /// frames.
+    fn write(
+        &mut self,
+        fragment: &TabFragment,
+        first_frame_at: Timestamp,
+        is_part_new: bool,
+    ) -> Result<FragmentWritten, VideoWriterError> {
+        if is_part_new {
+            self.writer.start_part(
+                &fragment.init_segment,
+                fragment.codec,
+                fragment.width_px,
+                fragment.height_px,
+                FrameTime::Utc(first_frame_at),
+            )?;
+            self.part = Some((fragment.capture_id.clone(), fragment.part));
+        }
+        let written = self.writer.write_fragment(
+            &fragment.bytes,
+            Some(FrameTime::Utc(first_frame_at)),
+            fragment.duration_ms,
+        )?;
+        let frame_count = u64::from(fragment.frame_count);
+        self.frames.captured += frame_count;
+        self.frames.encoded += frame_count;
+        self.frames.output += frame_count;
+        self.writer.set_frame_counts(self.frames);
+        if let Some(latency_ms) = fragment.playback_latency_ms {
+            self.writer.set_playback_latency_ms(latency_ms);
+        }
+        Ok(written)
+    }
+}
+
 /// Writes one call's tab video. Holds `video.lock` while a segment is open.
 pub struct TabVideoWriter {
     folder: PathBuf,
@@ -144,10 +179,7 @@ pub struct TabVideoWriter {
     /// Captures a later one replaced. Their late fragments are dropped, since their part would
     /// land among the newer capture's frames.
     ended_captures: HashSet<String>,
-    /// The audio's UTC comes from one clock reading per audio segment, so a wall clock step
-    /// with no sleep moves the browser's UTC but not the audio's. Parts keep this offset until
-    /// the audio sleeps or changes segment, when its next reading takes in the step too.
-    clock_anchor: Option<ClockAnchor>,
+    clock: TabClock,
 }
 
 impl TabVideoWriter {
@@ -159,7 +191,7 @@ impl TabVideoWriter {
             open: None,
             current_capture: None,
             ended_captures: HashSet::new(),
-            clock_anchor: None,
+            clock: TabClock::default(),
         }
     }
 
@@ -181,31 +213,15 @@ impl TabVideoWriter {
         fragment: &TabFragment,
         audio: AudioPairing,
     ) -> Result<TabFragmentOutcome, VideoWriterError> {
-        let audio_segment = audio.segment;
-        if self.ended_captures.contains(&fragment.capture_id) {
-            return Ok(TabFragmentOutcome::FromEndedCapture);
-        }
-        if self
-            .current_capture
-            .as_ref()
-            .is_some_and(|(capture_id, index)| {
-                *capture_id == fragment.capture_id && fragment.index <= *index
-            })
-        {
-            return Ok(TabFragmentOutcome::Repeat);
-        }
-        if self.is_before_segment(fragment, audio) {
-            return Ok(TabFragmentOutcome::BeforeSegment);
-        }
-        if let Some(step_ms) = self.stale_step_ms(fragment, audio) {
-            return Ok(TabFragmentOutcome::StaleClock { step_ms });
+        if let Some(skipped) = self.skip_reason(fragment, audio) {
+            return Ok(skipped);
         }
         // Finalize moves a paired remote stem by the segment's playback latency, so a segment
         // holds video of one audio segment only.
         if self
             .open
             .as_ref()
-            .is_some_and(|open| open.audio_segment != audio_segment)
+            .is_some_and(|open| open.audio_segment != audio.segment)
         {
             self.close_segment(TabSegmentEnd::AudioSegmentChanged)?;
         }
@@ -216,43 +232,14 @@ impl TabVideoWriter {
                 &self.folder,
                 &self.call_id,
                 fragment.codec,
-                audio_segment,
+                audio.segment,
             )?),
         };
-        let part_key = (fragment.capture_id.clone(), fragment.part);
-        let is_part_new = open.part.as_ref() != Some(&part_key);
-        let first_frame_at = Self::place(&mut self.clock_anchor, fragment, audio, is_part_new);
-        if is_part_new {
-            open.writer.start_part(
-                &fragment.init_segment,
-                fragment.codec,
-                fragment.width_px,
-                fragment.height_px,
-                FrameTime::Utc(first_frame_at),
-            )?;
-            open.part = Some(part_key);
-        }
-        let written = open.writer.write_fragment(
-            &fragment.bytes,
-            Some(FrameTime::Utc(first_frame_at)),
-            fragment.duration_ms,
-        )?;
-        let frame_count = u64::from(fragment.frame_count);
-        open.frames.captured += frame_count;
-        open.frames.encoded += frame_count;
-        open.frames.output += frame_count;
-        open.writer.set_frame_counts(open.frames);
-        if let Some(latency_ms) = fragment.playback_latency_ms {
-            open.writer.set_playback_latency_ms(latency_ms);
-        }
+        let is_part_new = !open.holds_part_of(fragment);
+        let first_frame_at = self.clock.place(fragment, audio, is_part_new);
+        let written = open.write(fragment, first_frame_at, is_part_new)?;
         let segment = open.writer.number();
-        match self.current_capture.take() {
-            Some((capture_id, _)) if capture_id != fragment.capture_id => {
-                self.ended_captures.insert(capture_id);
-            }
-            Some(_) | None => {}
-        }
-        self.current_capture = Some((fragment.capture_id.clone(), fragment.index));
+        self.follow_capture(fragment);
         Ok(TabFragmentOutcome::Written {
             segment,
             is_segment_new,
@@ -260,10 +247,41 @@ impl TabVideoWriter {
         })
     }
 
-    fn is_anchor_new(&self, audio: AudioPairing) -> bool {
-        self.clock_anchor
+    /// Why the fragment is not written, if it is not.
+    fn skip_reason(
+        &self,
+        fragment: &TabFragment,
+        audio: AudioPairing,
+    ) -> Option<TabFragmentOutcome> {
+        if self.ended_captures.contains(&fragment.capture_id) {
+            return Some(TabFragmentOutcome::FromEndedCapture);
+        }
+        if self
+            .current_capture
             .as_ref()
-            .is_none_or(|anchor| anchor.audio != audio)
+            .is_some_and(|(capture_id, index)| {
+                *capture_id == fragment.capture_id && fragment.index <= *index
+            })
+        {
+            return Some(TabFragmentOutcome::Repeat);
+        }
+        if self.is_before_segment(fragment, audio) {
+            return Some(TabFragmentOutcome::BeforeSegment);
+        }
+        self.clock
+            .stale_step_ms(fragment, audio)
+            .map(|step_ms| TabFragmentOutcome::StaleClock { step_ms })
+    }
+
+    /// Makes the fragment's capture the current one, and ends the capture it replaced.
+    fn follow_capture(&mut self, fragment: &TabFragment) {
+        match self.current_capture.take() {
+            Some((capture_id, _)) if capture_id != fragment.capture_id => {
+                self.ended_captures.insert(capture_id);
+            }
+            Some(_) | None => {}
+        }
+        self.current_capture = Some((fragment.capture_id.clone(), fragment.index));
     }
 
     /// A fragment that would open a segment or take an anchor, but ended before the audio last
@@ -273,68 +291,7 @@ impl TabVideoWriter {
             .open
             .as_ref()
             .is_none_or(|open| open.audio_segment != audio.segment);
-        (is_segment_new || self.is_anchor_new(audio)) && fragment.end() < audio.awake_since
-    }
-
-    /// The clock step inside a fragment's part, when the fragment would take a new anchor. A
-    /// fragment encoded before a sleep can arrive after the wake; its part offset is from before
-    /// the sleep, and anchoring on it would place all later video early by the sleep.
-    fn stale_step_ms(&self, fragment: &TabFragment, audio: AudioPairing) -> Option<f64> {
-        let is_anchor_new = self.is_anchor_new(audio);
-        let step_ms = fragment.clock_offset_ms? - fragment.part_clock_offset_ms?;
-        (is_anchor_new && step_ms.abs() > CLOCK_STEP_LOG_MS).then_some(step_ms)
-    }
-
-    /// The fragment's first frame on the anchored offset. A new anchor is taken at the first
-    /// fragment and after the audio slept or changed segment.
-    fn place(
-        anchor: &mut Option<ClockAnchor>,
-        fragment: &TabFragment,
-        audio: AudioPairing,
-        is_part_new: bool,
-    ) -> Timestamp {
-        let Some(part_offset_ms) = fragment.part_clock_offset_ms else {
-            return fragment.first_frame_at;
-        };
-        let kept = match anchor {
-            Some(kept) if kept.audio == audio => *kept,
-            Some(_) | None => {
-                if let Some(previous) = anchor.as_ref()
-                    && (part_offset_ms - previous.offset_ms).abs() > CLOCK_STEP_LOG_MS
-                {
-                    tracing::info!(
-                        video.capture_id = fragment.capture_id,
-                        video.part = fragment.part,
-                        video.clock_step_ms = part_offset_ms - previous.offset_ms,
-                        "video.tab_clock_reanchored"
-                    );
-                }
-                *anchor = Some(ClockAnchor {
-                    offset_ms: part_offset_ms,
-                    audio,
-                });
-                return fragment.first_frame_at;
-            }
-        };
-        let step_ms = part_offset_ms - kept.offset_ms;
-        if is_part_new && step_ms.abs() > CLOCK_STEP_LOG_MS {
-            tracing::warn!(
-                video.capture_id = fragment.capture_id,
-                video.part = fragment.part,
-                video.clock_step_ms = step_ms,
-                video.clock_offset_ms = fragment.clock_offset_ms,
-                "video.tab_clock_step_kept"
-            );
-        }
-        #[expect(
-            clippy::cast_possible_truncation,
-            reason = "a clock step in milliseconds is far inside i64 nanoseconds"
-        )]
-        let step = SignedDuration::from_nanos((step_ms * 1e6).round() as i64);
-        fragment
-            .first_frame_at
-            .checked_sub(step)
-            .unwrap_or(fragment.first_frame_at)
+        (is_segment_new || self.clock.is_anchor_new(audio)) && fragment.end() < audio.awake_since
     }
 
     fn start_segment(
