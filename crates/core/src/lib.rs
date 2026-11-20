@@ -61,6 +61,6 @@ pub use pause::{
 };
 pub use speaker::{Separation, SpeakerIdentity, SpeakerTurn, VOICE_EMBEDDING_DIMS, VoiceEmbedding};
 pub use transcript::{
-    Attendee, ChatMessage, HuddleHealth, Platform, Segment, SlackHuddle, SpeakerNaming, Transcript,
-    TranscriptOrigin,
+    Attendee, CaptionRefusal, ChatMessage, HuddleHealth, Platform, Segment, SlackHuddle,
+    SpeakerNaming, Transcript, TranscriptOrigin,
 };

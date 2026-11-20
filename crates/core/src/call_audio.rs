@@ -9,7 +9,8 @@ use serde::{Deserialize, Deserializer, Serialize};
 use strum::{Display, EnumString, IntoStaticStr, VariantArray};
 
 use crate::{
-    CaptureEnd, ClosedSet, MediaManifest, PurgeKept, SpeakerTurn, UnknownVariant, VoiceEmbedding,
+    CaptureEnd, ClosedSet, MediaManifest, Platform, PurgeKept, SpeakerTurn, UnknownVariant,
+    VoiceEmbedding,
 };
 
 /// The length of one transcript window. Window `n` of a capture covers the samples from
@@ -56,6 +57,22 @@ impl CallKey {
     #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
+    }
+
+    /// The call app the key names. A Meet code is three, four and three lowercase letters, such
+    /// as `abc-defg-hij`; every other key is a huddle id.
+    #[must_use]
+    pub fn platform(&self) -> Platform {
+        let parts: Vec<&str> = self.0.split('-').collect();
+        let is_meet_code = parts.iter().map(|part| part.len()).eq([3, 4, 3])
+            && parts
+                .iter()
+                .all(|part| part.bytes().all(|byte| byte.is_ascii_lowercase()));
+        if is_meet_code {
+            Platform::Meet
+        } else {
+            Platform::Slack
+        }
     }
 }
 
@@ -246,9 +263,14 @@ pub enum CallAudioLine {
         at: CaptureEnd,
         call_folder: CallFolderName,
     },
-    /// Who spoke when, and one voice vector per speaker.
+    /// Who spoke when, and one voice vector per speaker, for one capture. `at` is the
+    /// capture's end.
     Diarization {
         call_key: CallKey,
+        /// The stem the speaker separation ran on. Only the remote stem holds other people, so
+        /// the server refuses `local`. A line stored before the field came from the remote stem.
+        #[serde(default = "remote_stem")]
+        stem: Stem,
         at: Timestamp,
         turns: Vec<SpeakerTurn>,
         voices: Vec<VoiceEmbedding>,
@@ -353,6 +375,11 @@ impl CallAudioLine {
             } => report_id(call_key, "media_restored", *at, *reported_at),
         }
     }
+}
+
+/// The stem of a diarization line stored before the line named one.
+const fn remote_stem() -> Stem {
+    Stem::Remote
 }
 
 fn media_id(call_key: &CallKey, kind: &str, at: CaptureEnd) -> String {

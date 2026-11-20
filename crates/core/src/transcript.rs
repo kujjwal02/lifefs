@@ -28,6 +28,11 @@ pub struct Transcript {
     pub chat_messages: Vec<ChatMessage>,
     /// What only a Slack huddle has. `None` for every other source.
     pub slack_huddle: Option<SlackHuddle>,
+    /// How long Meet refused captions. `None` for every other source, and for a Meet call
+    /// whose captions Meet never refused. Left out of the JSON when `None`, so such a
+    /// transcript keeps meeting-capture's shape.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caption_refusal: Option<CaptionRefusal>,
 }
 
 impl Transcript {
@@ -36,6 +41,15 @@ impl Transcript {
     pub fn duration(&self) -> SignedDuration {
         self.ended_at.duration_since(self.started_at)
     }
+}
+
+/// The time Meet reported captions unavailable, and the caption events that still arrived in
+/// it. Meet can report captions unavailable while its data channels keep sending them, so the
+/// refusal alone does not mean the captions failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct CaptionRefusal {
+    pub refused_ms: u64,
+    pub caption_event_count: u32,
 }
 
 /// A participant as the call app showed them.
