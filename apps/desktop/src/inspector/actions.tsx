@@ -32,6 +32,21 @@ function lastRunLine(runs: readonly (readonly [Run, string])[]): string {
   }
 }
 
+/** Dump bundle writes the debug bundle; Copy journey puts a subject's journey on the clipboard. */
+function useBarRequests() {
+  const api = useServerApi();
+  const dump = useMutation({
+    mutationFn: async () => commands.writeDebugBundle(await snapshotText(api)),
+  });
+  const copy = useMutation({
+    mutationFn: async (subject: string) => {
+      const journey = await api.journey({ subject });
+      await navigator.clipboard.writeText(journeyText(journey));
+    },
+  });
+  return { dump, copy };
+}
+
 /**
  * The inspector's three buttons. Dump bundle writes the snapshot folder and opens it. Copy
  * journey puts `debug journey` text on the clipboard for `journeySubject`. Retry job moves the
@@ -49,16 +64,7 @@ export function ActionBar({
   /** Shared with the Retry buttons in the job rows, so one line reports either. */
   readonly retry: ReturnType<typeof useRetryJob>;
 }) {
-  const api = useServerApi();
-  const dump = useMutation({
-    mutationFn: async () => commands.writeDebugBundle(await snapshotText(api)),
-  });
-  const copy = useMutation({
-    mutationFn: async (subject: string) => {
-      const journey = await api.journey({ subject });
-      await navigator.clipboard.writeText(journeyText(journey));
-    },
-  });
+  const { dump, copy } = useBarRequests();
   const line = lastRunLine([
     [retry, "Job queued again."],
     [copy, "Journey copied."],
@@ -70,7 +76,7 @@ export function ActionBar({
         {line}
       </p>
       <Button
-        disabled={dump.isPending}
+        isPending={dump.isPending}
         onClick={() => {
           dump.mutate();
         }}
@@ -79,7 +85,8 @@ export function ActionBar({
         Dump bundle
       </Button>
       <Button
-        disabled={journeySubject === null || copy.isPending}
+        disabled={journeySubject === null}
+        isPending={copy.isPending}
         onClick={() => {
           if (journeySubject !== null) copy.mutate(journeySubject);
         }}
@@ -89,7 +96,8 @@ export function ActionBar({
       </Button>
       <Button
         variant="primary"
-        disabled={failedJob === null || retry.isPending}
+        disabled={failedJob === null}
+        isPending={retry.isPending}
         onClick={() => {
           if (failedJob !== null) retry.mutate(String(failedJob.id));
         }}

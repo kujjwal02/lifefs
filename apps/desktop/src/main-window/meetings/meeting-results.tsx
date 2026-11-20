@@ -95,7 +95,7 @@ function LoadMore({
   readonly onLoad: () => void;
 }) {
   return (
-    <Button variant="ghost" className="self-start" disabled={isLoading} onClick={onLoad}>
+    <Button variant="ghost" className="self-start" isPending={isLoading} onClick={onLoad}>
       {isLoading ? "Loading…" : "Load more"}
     </Button>
   );

@@ -58,7 +58,6 @@ function NameDialog({
   const [draft, setDraft] = useState("");
   const formId = useId();
   const name = draft.trim();
-  const canSubmit = name !== "" && !createPerson.isPending;
   return (
     <Dialog
       open
@@ -72,7 +71,13 @@ function NameDialog({
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" form={formId} variant="primary" disabled={!canSubmit}>
+          <Button
+            type="submit"
+            form={formId}
+            variant="primary"
+            disabled={name === ""}
+            isPending={createPerson.isPending}
+          >
             Add and assign
           </Button>
         </>
@@ -84,7 +89,7 @@ function NameDialog({
         failure={createPerson.isError ? failureMessage(createPerson.error) : null}
         onDraft={setDraft}
         onSubmit={() => {
-          if (!canSubmit) return;
+          if (name === "" || createPerson.isPending) return;
           createPerson.mutate(name, {
             onSuccess: (person) => {
               onClose();

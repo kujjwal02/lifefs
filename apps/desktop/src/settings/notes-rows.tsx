@@ -55,7 +55,8 @@ function FolderRow() {
         control={
           <Button
             size="sm"
-            disabled={settings.data === undefined || choose.isPending}
+            disabled={settings.data === undefined}
+            isPending={choose.isPending}
             onClick={() => {
               choose.mutate();
             }}
@@ -94,7 +95,7 @@ function AgentRow() {
       }
       subtitle={agentSubtitle(agent.data, agent.error)}
       control={
-        <Button size="sm" disabled={agent.isFetching} onClick={() => void agent.refetch()}>
+        <Button size="sm" isPending={agent.isFetching} onClick={() => void agent.refetch()}>
           <IconRefresh
             aria-hidden
             className={agent.isFetching ? "animate-spin motion-reduce:animate-none" : ""}

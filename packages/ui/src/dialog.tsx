@@ -3,12 +3,29 @@ import { AlertDialog as AlertPrimitive, Dialog as DialogPrimitive } from "radix-
 import type { ReactNode } from "react";
 import { Button, IconButton } from "./button";
 import { cn } from "./cn";
+import { lastFocusedOnPage } from "./focus-history";
 
 const scrimClass = "fixed inset-0 z-50 bg-(--scrim)";
 const sheetClass =
   "fixed top-1/2 left-1/2 z-55 flex max-h-[calc(100dvh-48px)] w-[min(480px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border border-line bg-surface text-ink shadow-float outline-none";
 const titleClass = "text-title font-semibold tracking-[-0.01em]";
 const descriptionClass = "mt-1.5 text-body text-muted";
+
+/**
+ * Radix returns focus to a `Dialog.Trigger` on close. These dialogs open from state and have no
+ * trigger, so Radix sent focus to the page. They return it to the newest focused element still
+ * on the page, then call `onClosed`, so an action that moves focus runs last.
+ */
+function returnFocus(onClosed: (() => void) | undefined) {
+  return {
+    onCloseAutoFocus: (event: Event) => {
+      event.preventDefault();
+      const closing = event.currentTarget instanceof Element ? event.currentTarget : null;
+      lastFocusedOnPage(closing)?.focus();
+      onClosed?.();
+    },
+  };
+}
 
 export interface DialogProps {
   readonly open: boolean;
@@ -19,6 +36,8 @@ export interface DialogProps {
   /** The actions, right-aligned. Put the primary action last. */
   readonly footer?: ReactNode;
   readonly className?: string;
+  /** Runs once the dialog has closed and returned focus, for an action that moves focus. */
+  readonly onClosed?: () => void;
 }
 
 /** A focused task that must finish or be dismissed before the user goes on. */
@@ -30,6 +49,7 @@ export function Dialog({
   children,
   footer,
   className,
+  onClosed,
 }: DialogProps) {
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
@@ -38,6 +58,7 @@ export function Dialog({
         <DialogPrimitive.Content
           data-ui="sheet"
           className={cn(sheetClass, className)}
+          {...returnFocus(onClosed)}
           {...(description === undefined ? { "aria-describedby": undefined } : {})}
         >
           <div className="flex items-start gap-4 pt-5 pr-12 pl-5">
@@ -102,6 +123,7 @@ export function Confirm({
         <AlertPrimitive.Content
           data-ui="sheet"
           className={cn(sheetClass, "w-[min(400px,calc(100vw-32px))]")}
+          {...returnFocus(undefined)}
         >
           <div className="px-5 pt-5">
             <AlertPrimitive.Title className={titleClass}>{title}</AlertPrimitive.Title>

@@ -1,6 +1,6 @@
 import { cva, type VariantProps } from "class-variance-authority";
-import { Slot, Tooltip as TooltipPrimitive } from "radix-ui";
-import type { ComponentProps, ReactNode } from "react";
+import { Tooltip as TooltipPrimitive } from "radix-ui";
+import type { ComponentProps, MouseEvent, ReactNode } from "react";
 import { cn } from "./cn";
 import { tooltipClass } from "./surfaces";
 
@@ -9,7 +9,7 @@ const buttonVariants = cva(
     "inline-flex shrink-0 items-center justify-center gap-1.5 rounded-md font-medium whitespace-nowrap select-none",
     "transition-[background-color,border-color,color,transform] duration-(--duration-press) ease-out",
     "active:scale-[0.97] motion-reduce:active:scale-100",
-    "disabled:pointer-events-none disabled:opacity-50",
+    "disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50",
     "[&_svg]:pointer-events-none [&_svg]:shrink-0",
   ],
   {
@@ -42,8 +42,12 @@ export interface ButtonProps extends Omit<ComponentProps<"button">, "type"> {
   readonly size?: ButtonSize;
   /** "submit" only inside a form. Everything else is a plain button. */
   readonly type?: "button" | "submit";
-  /** Render the single child (a link, a router Link) with button styles. */
-  readonly asChild?: boolean;
+  /**
+   * The button's action is running. Clicks and form submits do nothing until it ends. Unlike
+   * `disabled`, the button keeps focus, so a keyboard user stays where they acted, and hears
+   * that it is busy.
+   */
+  readonly isPending?: boolean;
 }
 
 /** A labelled action. Icons go inside as children, before or after the text. */
@@ -51,20 +55,34 @@ export function Button({
   variant,
   size,
   type = "button",
-  asChild = false,
+  isPending = false,
   className,
+  onClick,
   ...props
 }: ButtonProps) {
   const classes = cn(buttonVariants({ variant, size }), className);
-  if (asChild) {
-    return <Slot.Root className={classes} {...props} />;
-  }
-  return <button type={type} className={classes} {...props} />;
+  return (
+    <button
+      type={type}
+      className={classes}
+      {...props}
+      aria-disabled={isPending || props["aria-disabled"]}
+      aria-busy={isPending || props["aria-busy"]}
+      onClick={(event: MouseEvent<HTMLButtonElement>) => {
+        // A pending submit button must not submit its form again.
+        if (isPending) {
+          event.preventDefault();
+          return;
+        }
+        onClick?.(event);
+      }}
+    />
+  );
 }
 
 const iconSizes = { sm: "size-7 [&_svg]:size-3.5", md: "size-8 [&_svg]:size-4" } as const;
 
-export interface IconButtonProps extends Omit<ButtonProps, "children" | "size" | "asChild"> {
+export interface IconButtonProps extends Omit<ButtonProps, "children" | "size"> {
   /** The accessible name. It also shows as the tooltip, so the action is never a guess. */
   readonly label: string;
   readonly icon: ReactNode;

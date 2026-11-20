@@ -1,6 +1,6 @@
 import { IconCheck, IconSelector } from "@tabler/icons-react";
 import { Select as SelectPrimitive } from "radix-ui";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { cn } from "./cn";
 import type { FieldControlProps } from "./fields";
 import { fieldClass, popupClass, popupRowClass } from "./surfaces";
@@ -18,6 +18,11 @@ export interface SelectProps<T extends string> {
   readonly onValueChange: (value: T) => void;
   readonly placeholder?: string;
   readonly disabled?: boolean;
+  /**
+   * The last choice is still being applied. The select neither opens nor changes until it ends. Unlike
+   * `disabled`, it keeps focus, so a keyboard user stays where they acted.
+   */
+  readonly isPending?: boolean;
   /** Pass the props from Field, or an `aria-label` when the select stands alone. */
   readonly control?: FieldControlProps;
   readonly "aria-label"?: string;
@@ -67,16 +72,26 @@ export function Select<T extends string>({
   onValueChange,
   placeholder,
   disabled,
+  isPending = false,
   control,
   className,
   ...aria
 }: SelectProps<T>) {
+  const [isOpen, setOpen] = useState(false);
+  // A list left open when a change starts would reopen by itself once it ends.
+  if (isPending && isOpen) setOpen(false);
   return (
     <SelectPrimitive.Root
       // An empty string shows the placeholder and keeps the select controlled.
       value={value ?? ""}
       disabled={disabled ?? false}
+      open={isOpen}
+      onOpenChange={(next) => {
+        if (!isPending || !next) setOpen(next);
+      }}
       onValueChange={(next) => {
+        // Typeahead on the closed trigger changes the value without opening the list.
+        if (isPending) return;
         const chosen = options.find((option) => option.value === next);
         if (chosen !== undefined) onValueChange(chosen.value);
       }}
@@ -84,9 +99,11 @@ export function Select<T extends string>({
       <SelectPrimitive.Trigger
         {...control}
         {...aria}
+        aria-disabled={isPending || undefined}
+        aria-busy={isPending || undefined}
         className={cn(
           fieldClass,
-          "flex h-8 items-center justify-between gap-2 px-2.5 text-left data-placeholder:text-muted",
+          "flex h-8 items-center justify-between gap-2 px-2.5 text-left data-placeholder:text-muted aria-disabled:opacity-55",
           className,
         )}
       >

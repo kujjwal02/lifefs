@@ -21,7 +21,7 @@ export function MarkUnknownControl({
       <Button
         size="sm"
         variant="ghost"
-        disabled={isPending}
+        isPending={isPending}
         onClick={() => {
           setPrompt("confirming");
         }}

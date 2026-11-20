@@ -4,12 +4,19 @@ import { failureMessage } from "../../server/api";
 import { asyncState } from "../../server/queries";
 import { useEditNote, useNote } from "../client/queries";
 import type { Note } from "../client/schema";
+import { useFocusOnMount } from "../focus-on-mount";
 import { useDraftHold } from "../shell-holds";
 import { NoteMarkdown } from "./note-markdown";
 
+/**
+ * Where focus goes when a mode opens. Leaving the editor removes the control that had focus, so
+ * the reading view takes it back on Edit note; a page that just opened leaves focus alone.
+ */
+type FocusOnOpen = "keep" | "edit_button";
+
 /** Reading, or editing a draft that started from one revision of the note and its text. */
 type NoteEditing =
-  | { readonly mode: "reading" }
+  | { readonly mode: "reading"; readonly focus: FocusOnOpen }
   | {
       readonly mode: "editing";
       readonly draft: string;
@@ -17,11 +24,20 @@ type NoteEditing =
       readonly fromText: string;
     };
 
-function NoteReading({ note, onEdit }: { readonly note: Note; readonly onEdit: () => void }) {
+function NoteReading({
+  note,
+  focus,
+  onEdit,
+}: {
+  readonly note: Note;
+  readonly focus: FocusOnOpen;
+  readonly onEdit: () => void;
+}) {
+  const editButton = useFocusOnMount<HTMLButtonElement>({ isWanted: focus === "edit_button" });
   return (
     <div className="flex flex-col gap-3 pb-6">
       <div>
-        <Button size="sm" variant="tinted" onClick={onEdit}>
+        <Button ref={editButton} size="sm" variant="tinted" onClick={onEdit}>
           Edit note
         </Button>
       </div>
@@ -48,6 +64,27 @@ function ChangedUnderDraft({ onKeepDraft }: { readonly onKeepDraft: () => void }
   );
 }
 
+function EditorActions({
+  canSave,
+  onSave,
+  onCancel,
+}: {
+  readonly canSave: boolean;
+  readonly onSave: () => void;
+  readonly onCancel: () => void;
+}) {
+  return (
+    <div className="flex gap-2">
+      <Button size="sm" disabled={!canSave} onClick={onSave}>
+        Save
+      </Button>
+      <Button size="sm" variant="ghost" onClick={onCancel}>
+        Cancel
+      </Button>
+    </div>
+  );
+}
+
 function NoteEditor({
   meetingId,
   note,
@@ -63,6 +100,7 @@ function NoteEditor({
 }) {
   const edit = useEditNote(meetingId);
   useDraftHold(draft.draft === draft.fromText ? "none" : "unsaved");
+  const editor = useFocusOnMount<HTMLTextAreaElement>();
   const isCurrent = note.revision === draft.fromRevision;
   const save = () => {
     edit.mutate(
@@ -73,6 +111,7 @@ function NoteEditor({
   return (
     <div className="flex flex-col gap-3 pb-6">
       <Textarea
+        ref={editor}
         aria-label="Note"
         className="min-h-[40dvh] max-w-note font-mono"
         value={draft.draft}
@@ -85,6 +124,8 @@ function NoteEditor({
           onKeepDraft={() => {
             edit.reset();
             onDraft({ ...draft, fromRevision: note.revision, fromText: note.markdown });
+            // The notice and its button go, so focus returns to the draft it kept.
+            editor.current?.focus();
           }}
         />
       )}
@@ -93,29 +134,23 @@ function NoteEditor({
           {failureMessage(edit.error)}
         </p>
       ) : null}
-      <div className="flex gap-2">
-        <Button
-          size="sm"
-          disabled={edit.isPending || !isCurrent || draft.draft === note.markdown}
-          onClick={save}
-        >
-          Save
-        </Button>
-        <Button size="sm" variant="ghost" onClick={onDone}>
-          Cancel
-        </Button>
-      </div>
+      <EditorActions
+        canSave={!edit.isPending && isCurrent && draft.draft !== note.markdown}
+        onSave={save}
+        onCancel={onDone}
+      />
     </div>
   );
 }
 
 function NoteBody({ meetingId, note }: { readonly meetingId: string; readonly note: Note }) {
-  const [editing, setEditing] = useState<NoteEditing>({ mode: "reading" });
+  const [editing, setEditing] = useState<NoteEditing>({ mode: "reading", focus: "keep" });
   switch (editing.mode) {
     case "reading":
       return (
         <NoteReading
           note={note}
+          focus={editing.focus}
           onEdit={() => {
             setEditing({
               mode: "editing",
@@ -134,7 +169,7 @@ function NoteBody({ meetingId, note }: { readonly meetingId: string; readonly no
           draft={editing}
           onDraft={setEditing}
           onDone={() => {
-            setEditing({ mode: "reading" });
+            setEditing({ mode: "reading", focus: "edit_button" });
           }}
         />
       );
