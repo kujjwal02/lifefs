@@ -1,14 +1,12 @@
 // How the desktop reaches the real server: through the Tauri HTTP plugin, so the loopback call
 // needs no CORS. The base URL and device token come from the Rust side, asked once per request,
 // so a token reread from the token file by Reconnect applies at once.
-import type { ApiError, paths } from "@lifefs/api-client";
+import type { ApiError, LifefsClient, paths } from "@lifefs/api-client";
 import { fetch as tauriFetch } from "@tauri-apps/plugin-http";
-import createClient, { type Client } from "openapi-fetch";
+import createClient from "openapi-fetch";
 import { z } from "zod";
 import { commands } from "../gen/bindings";
 import { ServerFailure } from "./api";
-
-type Method = "GET" | "POST" | "PUT" | "DELETE";
 
 interface Connection {
   readonly baseUrl: string;
@@ -95,8 +93,6 @@ async function pluginFetch(request: Request): Promise<Response> {
   });
 }
 
-type LifefsClient = Client<paths>;
-
 /** The generated client, with this Mac's token. Make one per request. */
 export async function lifefsClient(): Promise<LifefsClient> {
   const { baseUrl, token } = await connection();
@@ -118,65 +114,4 @@ export async function replyOf<Data>(sent: Promise<Sent<Data>>): Promise<Data> {
   // openapi-fetch sets `error` on every refused reply, a refused 204 included.
   if (!("error" in reply) && reply.response.ok) return reply.data;
   throw failureOf(reply.response.status, "error" in reply ? reply.error : undefined);
-}
-
-/** Sends one request with the device token and returns the reply once its status is known. */
-async function request(
-  method: Method,
-  path: string,
-  body: unknown,
-  signal?: AbortSignal,
-): Promise<Response> {
-  const { baseUrl, token } = await connection();
-  const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
-  const init: RequestInit = { method, headers };
-  if (signal !== undefined) init.signal = signal;
-  if (body !== undefined) {
-    headers["Content-Type"] = "application/json";
-    init.body = JSON.stringify(body);
-  }
-  const response = await pluginFetch(new Request(`${baseUrl}${path}`, init));
-  if (!response.ok) {
-    throw failureOf(response.status, await response.json().catch(() => null));
-  }
-  return response;
-}
-
-export async function send(
-  method: Method,
-  path: string,
-  body: unknown,
-  signal?: AbortSignal,
-): Promise<unknown> {
-  const response = await request(method, path, body, signal);
-  return response.status === 204 ? null : response.json();
-}
-
-export function parse<T>(schema: z.ZodType<T>, reply: unknown): T {
-  const parsed = schema.safeParse(reply);
-  if (!parsed.success) {
-    throw new ServerFailure(
-      "bad_reply",
-      "The server sent a reply this app cannot read. Update lifefs.",
-    );
-  }
-  return parsed.data;
-}
-
-export async function read<T>(
-  path: string,
-  schema: z.ZodType<T>,
-  signal?: AbortSignal,
-): Promise<T> {
-  return parse(schema, await send("GET", path, undefined, signal));
-}
-
-export async function act(
-  method: Method,
-  path: string,
-  body?: unknown,
-  signal?: AbortSignal,
-): Promise<null> {
-  await send(method, path, body, signal);
-  return null;
 }

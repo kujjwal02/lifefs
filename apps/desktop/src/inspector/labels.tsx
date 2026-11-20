@@ -21,7 +21,7 @@ export function callLook(state: CallState): StateLook {
   }
 }
 
-export function jobLook(state: JobState): StateLook {
+function jobLook(state: JobState): StateLook {
   switch (state) {
     case "queued":
       return { word: "Queued", tone: "neutral" };
@@ -62,11 +62,12 @@ export function jobKindWord(kind: JobKind): string {
 /** "Failed · transient": the failure kind rides with the word. */
 export function JobStateBadge({ job }: { readonly job: JobView }) {
   const look = jobLook(job.state);
-  const kind = job.failure_kind;
+  // The server sends `null` where the schema says the field is absent, so `??` reads both.
+  const kind = job.failure_kind ?? "none";
   return (
     <Badge tone={look.tone}>
       {look.word}
-      {job.state === "failed" && kind !== null && kind !== undefined ? ` · ${kind}` : ""}
+      {job.state === "failed" && kind !== "none" ? ` · ${kind}` : ""}
     </Badge>
   );
 }

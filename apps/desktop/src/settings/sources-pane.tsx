@@ -23,8 +23,9 @@ function pauseScope(health: SourceHealth): string {
 function SourceSwitch({ health }: { readonly health: SourceHealth }) {
   const setPaused = useSetSourcePaused();
   const badge = connectionBadge(health.connection);
-  const synced =
-    health.last_synced_at === null ? "" : ` · last sync ${istClock(health.last_synced_at)}`;
+  // The field is absent or null when no pull has finished.
+  const syncedAt = health.last_synced_at ?? null;
+  const synced = syncedAt === null ? "" : ` · last sync ${istClock(syncedAt)}`;
   return (
     <SettingCell>
       <Switch
