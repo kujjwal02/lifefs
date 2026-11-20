@@ -24,6 +24,7 @@ import {
 import { type CallExit, type Click, type ExitFact, inCall, stepExit } from "./call-exit";
 import { SESSION_HEARTBEAT_MS } from "../gen/SessionHeartbeat";
 import { CaptionsControlReader, healthReading } from "./captions-control";
+import { CaptionsNoticeView } from "./captions-notice-view";
 import { CaptionsPresser, type HeldTelemetry } from "./captions-press";
 import { DomCaptions, readDomRoster } from "./dom-readers";
 import {
@@ -52,6 +53,7 @@ export class CallTracker {
   readonly controlReader = new CaptionsControlReader();
   readonly presser: CaptionsPresser;
   readonly domCaptions: DomCaptions;
+  readonly #notice = new CaptionsNoticeView(() => this.follow({ kind: "notice_dismissed" }));
   readonly #port: WorkerPort;
   call: TabCall = { kind: "idle" };
   captionSource: CaptionSourceState = initialCaptionSource;
@@ -90,6 +92,7 @@ export class CallTracker {
     this.captionSource = step.state;
     if (step.state.source === "dom") this.domCaptions.start();
     else this.domCaptions.stop();
+    this.#notice.follow(step.decision.notice);
     if (step.decision.reportsHealth) this.reportHealth();
     return step.decision;
   }
@@ -156,6 +159,7 @@ export class CallTracker {
       case "declined":
       case "unjudged":
         if (this.session) this.#port.dropSession(this.session.sessionId);
+        this.follow({ kind: "capture_refused" });
         return;
     }
   }
@@ -208,6 +212,7 @@ export class CallTracker {
     const decision = this.follow({
       kind: "tick",
       atMs: nowMs,
+      isCapturing: this.recording === "capturing",
       isCaptionsOn: control.isOn,
       isCaptionsUnavailable: control.isUnavailable,
       isMenuControl: control.kind === "menu",

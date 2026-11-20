@@ -8,8 +8,10 @@
 // control reads on about 30 s later. A second press stops the stream, so the policy presses again
 // only while the control has not read on since the last press. Meet sometimes ignores a press:
 // the control never reads on. A call nobody speaks in also gets no caption, so only the control
-// tells the two apart.
+// tells the two apart. When presses and reopens are spent, or Meet refuses captions, the step
+// asks the page to show a notice (`caption-notice.ts`).
 import type { CaptionSource } from "../shared/call-events";
+import { type CaptionNotice, type NoticeAction, noNotice, stepNotice } from "./caption-notice";
 
 /** The DOM reader starts when no caption arrives this long after the caption channels open. */
 const CAPTION_WAIT_MS = 20_000;
@@ -19,6 +21,8 @@ const PRESS_ANSWER_MS = 45_000;
 export const CAPTION_PRESSES = 3;
 /** Channel reopens per call, after a full set of unanswered presses. */
 const CHANNEL_REOPENS = 2;
+/** A disabled captions control this soon after the page started is Meet still loading. */
+const CONTROL_LOAD_MS = 20_000;
 
 export type CaptionFact =
   | { readonly kind: "call_began"; readonly atMs: number }
@@ -38,12 +42,17 @@ export type CaptionFact =
   | {
       readonly kind: "tick";
       readonly atMs: number;
+      /** The worker's word: this call records now, not stopped or refused. */
+      readonly isCapturing: boolean;
       readonly isCaptionsOn: boolean;
       readonly isCaptionsUnavailable: boolean;
       readonly isMenuControl: boolean;
     }
   | { readonly kind: "captions_requested"; readonly atMs: number }
-  | { readonly kind: "channels_reopen_requested" };
+  | { readonly kind: "channels_reopen_requested" }
+  | { readonly kind: "notice_dismissed" }
+  /** The host declined the call or could not judge it, so the tab sends nothing more for it. */
+  | { readonly kind: "capture_refused" };
 
 type Channels =
   | { readonly kind: "closed" }
@@ -69,12 +78,14 @@ export interface CaptionSourceState {
   readonly presses: Presses;
   readonly channelReopens: number;
   readonly controlAnswer: ControlAnswer;
+  readonly notice: CaptionNotice;
 }
 
 export interface CaptionDecision {
   readonly reportsHealth: boolean;
   readonly isCaptionsRequestDue: boolean;
   readonly isChannelsReopenDue: boolean;
+  readonly notice: NoticeAction;
 }
 
 export const initialCaptionSource: CaptionSourceState = {
@@ -88,6 +99,7 @@ export const initialCaptionSource: CaptionSourceState = {
   presses: { kind: "none" },
   channelReopens: 0,
   controlAnswer: "none",
+  notice: noNotice,
 };
 
 interface Step {
@@ -126,10 +138,18 @@ function onParseGap(
   return { state: next, reportsHealth: true };
 }
 
-function onTick(state: CaptionSourceState, fact: Extract<CaptionFact, { kind: "tick" }>): Step {
-  let controlAnswer = state.controlAnswer;
-  if (controlAnswer === "none" && fact.isCaptionsOn) controlAnswer = "on";
-  if (controlAnswer === "none" && fact.isCaptionsUnavailable) controlAnswer = "unavailable";
+type TickFact = Extract<CaptionFact, { kind: "tick" }>;
+
+// Meet shows the control disabled for a moment while the call loads, so only a later reading is
+// its refusal. A refusal ends when Meet enables the control again, as after a reconnect.
+function nextControlAnswer(state: CaptionSourceState, fact: TickFact): ControlAnswer {
+  if (state.controlAnswer === "on" || fact.isCaptionsOn) return "on";
+  if (!fact.isCaptionsUnavailable) return "none";
+  return fact.atMs - state.pageStartedMs >= CONTROL_LOAD_MS ? "unavailable" : state.controlAnswer;
+}
+
+function onTick(state: CaptionSourceState, fact: TickFact): Step {
+  const controlAnswer = nextControlAnswer(state, fact);
   const next = { ...state, controlAnswer };
   const openedAtMs = state.channels.kind === "open" ? state.channels.openedAtMs : 0;
   const waitStartMs = Math.max(state.pageStartedMs, openedAtMs);
@@ -199,6 +219,9 @@ function apply(state: CaptionSourceState, fact: CaptionFact): Step {
       };
     case "tick":
       return onTick(state, fact);
+    case "notice_dismissed":
+    case "capture_refused":
+      return { state, reportsHealth: false };
   }
 }
 
@@ -210,7 +233,8 @@ function isPressingOver(state: CaptionSourceState): boolean {
 
 function isCaptionsRequestDue(state: CaptionSourceState, fact: CaptionFact): boolean {
   // Before the hook's channels open, a press would turn Meet's caption box on.
-  if (fact.kind !== "tick" || isPressingOver(state)) return false;
+  // A disabled control ignores a press, and the press would use up one of the set.
+  if (fact.kind !== "tick" || fact.isCaptionsUnavailable || isPressingOver(state)) return false;
   if (state.presses.kind === "none") return true;
   return (
     state.presses.count < CAPTION_PRESSES && fact.atMs - state.presses.lastAtMs >= PRESS_ANSWER_MS
@@ -221,11 +245,26 @@ function isCaptionsRequestDue(state: CaptionSourceState, fact: CaptionFact): boo
 // every call that streamed captions, so a silent call there would look like this failure.
 function isChannelsReopenDue(state: CaptionSourceState, fact: CaptionFact): boolean {
   if (fact.kind !== "tick" || !fact.isMenuControl || isPressingOver(state)) return false;
-  if (state.presses.kind === "none") return false;
+  return state.channelReopens < CHANNEL_REOPENS && isPressSetSpent(state, fact.atMs);
+}
+
+/** Every press on the current caption channels went out and had its time to answer. */
+function isPressSetSpent(state: CaptionSourceState, atMs: number): boolean {
   return (
-    state.channelReopens < CHANNEL_REOPENS &&
+    state.presses.kind === "pressed" &&
     state.presses.count >= CAPTION_PRESSES &&
-    fact.atMs - state.presses.lastAtMs >= PRESS_ANSWER_MS
+    atMs - state.presses.lastAtMs >= PRESS_ANSWER_MS
+  );
+}
+
+// Spent only on the "Captions and translation" control, as for reopens: the older button stays
+// off in calls that stream captions, and a press by hand there would stop the stream.
+function isPressingSpent(state: CaptionSourceState, fact: TickFact): boolean {
+  return (
+    fact.isMenuControl &&
+    state.controlAnswer === "none" &&
+    state.channelReopens >= CHANNEL_REOPENS &&
+    isPressSetSpent(state, fact.atMs)
   );
 }
 
@@ -235,12 +274,19 @@ export function decide(
   fact: CaptionFact,
 ): { readonly state: CaptionSourceState; readonly decision: CaptionDecision } {
   const step = apply(state, fact);
+  const notice = stepNotice(state.notice, fact, {
+    isPressingSpent: fact.kind === "tick" && isPressingSpent(step.state, fact),
+    isChannelCaptionsFlowing: step.state.source === "channel",
+    isRefused: step.state.controlAnswer === "unavailable",
+  });
+  const next = { ...step.state, notice: notice.notice };
   return {
-    state: step.state,
+    state: next,
     decision: {
       reportsHealth: step.reportsHealth,
-      isCaptionsRequestDue: isCaptionsRequestDue(step.state, fact),
-      isChannelsReopenDue: isChannelsReopenDue(step.state, fact),
+      isCaptionsRequestDue: isCaptionsRequestDue(next, fact),
+      isChannelsReopenDue: isChannelsReopenDue(next, fact),
+      notice: notice.action,
     },
   };
 }
