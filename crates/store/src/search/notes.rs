@@ -3,7 +3,6 @@
 //! revisions leaves nothing behind.
 
 use lifefs_core::MeetingId;
-use sqlx::Row as _;
 
 use super::{MAX_LIMIT, SearchQuery, terms};
 use crate::{Error, Result, Store};
@@ -39,8 +38,8 @@ impl Store {
         };
         // The `@@` test matches the index expression, so Postgres reads the index. A hit in an
         // older revision is dropped by the `max(revision)` test, which the primary key serves.
-        let rows = sqlx::query(
-            "WITH q AS (SELECT to_tsquery('simple', $1) AS q),
+        let rows = sqlx::query!(
+            r#"WITH q AS (SELECT to_tsquery('simple', $1) AS q),
              best AS (
                SELECT n.meeting_id, n.markdown,
                       ts_rank_cd(setweight(to_tsvector('simple', n.markdown), 'B'), q.q) AS rank
@@ -53,25 +52,27 @@ impl Store {
                    SELECT 1 FROM meeting_deletions gone WHERE gone.meeting_id = n.meeting_id)
                ORDER BY rank DESC, n.meeting_id
                LIMIT $2)
-             SELECT best.meeting_id, best.rank, ts_headline('simple', best.markdown, q.q, $3) AS marked
+             SELECT best.meeting_id AS "meeting_id!", best.rank AS "rank!",
+                    ts_headline('simple', best.markdown, q.q, $3) AS "marked!"
              FROM best CROSS JOIN q
-             ORDER BY best.rank DESC, best.meeting_id",
+             ORDER BY best.rank DESC, best.meeting_id"#,
+            tsquery,
+            i64::from(limit),
+            terms::headline_options(),
         )
-        .bind(tsquery)
-        .bind(i64::from(limit))
-        .bind(terms::headline_options())
         .fetch_all(&self.pool)
         .await?;
-        rows.into_iter()
+        Ok(rows
+            .into_iter()
             .map(|row| {
                 // A note hit carries no offsets: its readers show the snippet as plain text.
-                let (snippet, _) = terms::snippet(row.try_get("marked")?);
-                Ok(NoteHit {
-                    meeting: MeetingId::from_uuid(row.try_get("meeting_id")?),
-                    rank: row.try_get("rank")?,
+                let (snippet, _) = terms::snippet(&row.marked);
+                NoteHit {
+                    meeting: MeetingId::from_uuid(row.meeting_id),
+                    rank: row.rank,
                     snippet,
-                })
+                }
             })
-            .collect()
+            .collect())
     }
 }

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO chat_step_meetings (chat_id, seq, meeting_id)\n                 SELECT $1, $2, id FROM meetings WHERE id = ANY($3)\n                 ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int8",
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ebe07c66a6a1c94133404f8e3b54a579bed56efa69c603bf23bbb213d1c71d7e"
+}

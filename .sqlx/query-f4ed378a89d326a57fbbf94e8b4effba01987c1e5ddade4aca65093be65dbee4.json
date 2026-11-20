@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.seq, s.kind, s.body FROM chat_steps s\n             WHERE s.chat_id = $1 AND NOT EXISTS (\n               SELECT 1 FROM chat_step_meetings m\n               JOIN meeting_deletions d ON d.meeting_id = m.meeting_id\n               WHERE m.chat_id = s.chat_id AND m.seq = s.seq)\n             ORDER BY s.seq",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "seq",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "chat_steps",
+            "name": "seq"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "chat_steps",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "body",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "chat_steps",
+            "name": "body"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "f4ed378a89d326a57fbbf94e8b4effba01987c1e5ddade4aca65093be65dbee4"
+}

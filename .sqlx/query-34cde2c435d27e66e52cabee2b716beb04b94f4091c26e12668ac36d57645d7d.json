@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT m.meeting_id FROM chat_step_meetings m\n             WHERE m.chat_id = $1 AND NOT EXISTS (\n               SELECT 1 FROM meeting_deletions d WHERE d.meeting_id = m.meeting_id)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "meeting_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "chat_step_meetings",
+            "name": "meeting_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "34cde2c435d27e66e52cabee2b716beb04b94f4091c26e12668ac36d57645d7d"
+}
