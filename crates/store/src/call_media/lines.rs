@@ -10,19 +10,21 @@ use sqlx::{PgConnection, Row};
 use super::{MediaLineChange, record_transition};
 use crate::{ObservationWrite, Result, call_audio, clock};
 
-/// Applies a newly stored media line to its call's record, in the caller's transaction.
-/// Every other line, and a line stored before, changes nothing here; [`super::Store::replay_media_lines`]
-/// applies a stored line again once its call or record exists.
+/// Applies a stored media line to its call's record, in the caller's transaction. A resend of
+/// the same bytes applies too: the desktop sends `media_purged` again after the purge mark, and
+/// the replay never applies that line. A conflicting body changes nothing: the stored body is
+/// the line. [`super::Store::replay_media_lines`] applies a stored finalize or archive line again
+/// once its call or record exists.
 pub(crate) async fn apply_line_in(
     connection: &mut PgConnection,
     observation: ObservationWrite,
     line: &CallAudioLine,
 ) -> Result<MediaLineChange> {
     match observation {
-        ObservationWrite::Inserted(_) => apply_media_line(connection, line).await,
-        ObservationWrite::Unchanged(_) | ObservationWrite::Conflict(_) => {
-            Ok(MediaLineChange::NotDue)
+        ObservationWrite::Inserted(_) | ObservationWrite::Unchanged(_) => {
+            apply_media_line(connection, line).await
         }
+        ObservationWrite::Conflict(_) => Ok(MediaLineChange::NotDue),
     }
 }
 
@@ -157,7 +159,7 @@ async fn archive_in(
 /// Records that the desktop deleted the files of a record the purge job marked. Only a
 /// `Purged` record takes the line: the mark is where `media.purge_enabled` and the retention are
 /// checked, so a line on any other record is refused and the record stays. A line that arrived
-/// before the mark is applied again by the replay once the record is marked.
+/// before the mark stays refused: the desktop sends it again after the mark.
 async fn confirm_purge_in(
     connection: &mut PgConnection,
     key: &CallKey,

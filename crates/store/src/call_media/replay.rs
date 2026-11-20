@@ -1,67 +1,84 @@
 //! Media lines applied again after their first arrival changed nothing: the call or the record
-//! did not exist yet, or the record was not in the state the line needs. The record is derived
-//! from the lines, so the replay also rebuilds a record that is lost.
-
-use std::collections::BTreeMap;
+//! did not exist yet, or the record was not in the state the line needs. The replay also
+//! rebuilds a lost record, up to `Archived`. The purge mark lives only in `call_media`, so a
+//! rebuilt record that was `Purged` comes back `Archived`. The next sweep marks it again, and the
+//! desktop's next purge pass sends the `media_purged` line again.
 
 use jiff::Timestamp;
-use lifefs_core::{CallAudioLine, CallMedia, ClosedSet as _, SourceKind};
+use lifefs_core::{CallAudioLine, CallMedia, ClosedSet as _, ObservationId, SourceKind};
 use sqlx::Row as _;
 
 use super::MediaLineChange;
 use super::lines::apply_media_line;
 use crate::call_audio::read_body;
-use crate::{Result, Store, calls, clock};
+use crate::{Error, Result, Store, calls};
 
-/// The external id parts of the three media lines, as `CallAudioLine::external_id` writes them.
-const MEDIA_LINE_PATTERNS: [&str; 3] = [
-    "%:media\\_finalized:-:%",
-    "%:media\\_archived:-:%",
-    "%:media\\_purged:-:%",
-];
+/// The external id parts of the lines a replay applies, as `CallAudioLine::external_id` writes
+/// them. A `media_purged` line is applied only when it arrives: one that came before the purge
+/// mark must not report a delete the desktop has not done since. The desktop sends it again
+/// after the mark, and intake applies the resend.
+const REPLAYED_LINE_PATTERNS: [&str; 2] = ["%:media\\_finalized:-:%", "%:media\\_archived:-:%"];
 
 /// What one replay did.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct MediaReplay {
-    /// Lines that moved a record or recorded a delete.
+    /// Lines that moved a record.
     pub applied: usize,
     /// Lines that still change nothing: no call owns them yet, or the record refuses them.
     pub waiting: usize,
-}
-
-/// A record as the replay needs it: its state and whether the delete report is still open.
-#[derive(Debug, Clone, Copy)]
-struct KnownRecord {
-    state: CallMedia,
-    delete_reported: bool,
+    /// Stored bodies that are no call-audio line. The replay skips them, so one bad row does not
+    /// stop the rest.
+    pub unreadable: Vec<ObservationId>,
 }
 
 impl Store {
-    /// Applies every stored media line that its record has not taken, in capture order and
-    /// finalize, archive, purge order within one capture, under the call book lock. A line its
-    /// record took already is skipped, so a run over a settled store sends no write.
+    /// Applies every stored `media_finalized` and `media_archived` line that its record has not
+    /// taken, in capture order and finalize before archive within one capture. The query leaves
+    /// out lines their record took already, so a run over a settled store decodes and writes
+    /// nothing. The apply runs under the call book lock; a line that intake applied between the
+    /// query and the lock is refused by `step` and counts as waiting.
     ///
     /// # Errors
-    /// [`crate::Error::Corrupt`] for a stored body that is no call-audio line,
     /// [`crate::Error::StoredVariant`] or [`crate::Error::Database`].
     pub async fn replay_media_lines(&self) -> Result<MediaReplay> {
-        let mut transaction = self.pool.begin().await?;
-        calls::lock(&mut transaction).await?;
-        let bodies: Vec<Vec<u8>> = sqlx::query_scalar(
-            "SELECT raw FROM observations WHERE source_id = $1 AND external_id LIKE ANY ($2)",
+        let rows = sqlx::query(
+            "WITH taken AS (
+                 SELECT call_key || ':media_finalized:-:'
+                        || floor(extract(epoch FROM media_at) * 1000)::bigint AS external_id
+                 FROM call_media
+                 UNION ALL
+                 SELECT call_key || ':media_archived:-:'
+                        || floor(extract(epoch FROM media_at) * 1000)::bigint
+                 FROM call_media WHERE state <> $3
+             )
+             SELECT o.id, o.raw FROM observations o
+             WHERE o.source_id = $1 AND o.external_id LIKE ANY ($2)
+               AND NOT EXISTS (SELECT 1 FROM taken WHERE taken.external_id = o.external_id)",
         )
         .bind(SourceKind::CallAudio.as_str())
-        .bind(MEDIA_LINE_PATTERNS.as_slice())
-        .fetch_all(&mut *transaction)
+        .bind(REPLAYED_LINE_PATTERNS.as_slice())
+        .bind(<&'static str>::from(CallMedia::Finalized))
+        .fetch_all(&self.pool)
         .await?;
-        let mut lines = bodies
-            .iter()
-            .map(|raw| read_body(raw))
-            .collect::<Result<Vec<_>>>()?;
-        lines.sort_by_key(capture_order);
-        let records = known_records(&mut transaction).await?;
         let mut replay = MediaReplay::default();
-        for line in lines.iter().filter(|line| is_waiting(line, &records)) {
+        let mut lines = Vec::with_capacity(rows.len());
+        for row in &rows {
+            let raw: Vec<u8> = row.try_get("raw")?;
+            match read_body(&raw) {
+                Ok(line) => lines.push(line),
+                Err(Error::Corrupt { .. }) => {
+                    replay.unreadable.push(ObservationId::from_uuid(row.try_get("id")?));
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        if lines.is_empty() {
+            return Ok(replay);
+        }
+        lines.sort_by_key(capture_order);
+        let mut transaction = self.pool.begin().await?;
+        calls::lock(&mut transaction).await?;
+        for line in &lines {
             match apply_media_line(&mut transaction, line).await? {
                 MediaLineChange::Moved(_) | MediaLineChange::DeleteReported => replay.applied += 1,
                 MediaLineChange::NotDue
@@ -74,53 +91,6 @@ impl Store {
         }
         transaction.commit().await?;
         Ok(replay)
-    }
-}
-
-async fn known_records(
-    connection: &mut sqlx::PgConnection,
-) -> Result<BTreeMap<(String, Timestamp), KnownRecord>> {
-    let rows = sqlx::query("SELECT call_key, media_at, state, purged_at FROM call_media")
-        .fetch_all(connection)
-        .await?;
-    let mut records = BTreeMap::new();
-    for row in &rows {
-        let state = row.try_get::<String, _>("state")?.parse::<CallMedia>()?;
-        let purged_at: Option<time::OffsetDateTime> = row.try_get("purged_at")?;
-        records.insert(
-            (
-                row.try_get::<String, _>("call_key")?,
-                clock::from_db(row.try_get("media_at")?, "media_at")?,
-            ),
-            KnownRecord {
-                state,
-                delete_reported: purged_at.is_some(),
-            },
-        );
-    }
-    Ok(records)
-}
-
-/// Whether the line's record has not taken it. Every line of a capture with no record waits, so
-/// its finalize line makes the record and the later lines then apply to it.
-fn is_waiting(line: &CallAudioLine, records: &BTreeMap<(String, Timestamp), KnownRecord>) -> bool {
-    let Some((key, at)) = media_line_capture(line) else {
-        return false;
-    };
-    let Some(record) = records.get(&(key.to_owned(), at)) else {
-        return true;
-    };
-    match line {
-        CallAudioLine::MediaArchived { .. } => record.state == CallMedia::Finalized,
-        CallAudioLine::MediaPurged { .. } => {
-            record.state == CallMedia::Purged && !record.delete_reported
-        }
-        CallAudioLine::MediaFinalized { .. }
-        | CallAudioLine::CaptureStarted { .. }
-        | CallAudioLine::CaptureEnded { .. }
-        | CallAudioLine::TranscriptWindow { .. }
-        | CallAudioLine::TranscriptsComplete { .. }
-        | CallAudioLine::Diarization { .. } => false,
     }
 }
 
