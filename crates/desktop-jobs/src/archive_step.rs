@@ -37,9 +37,10 @@ pub(crate) fn archive_finalized_call(
     outbox: &Outbox,
     capture: &CaptureSpan,
 ) -> Result<(), DesktopJobError> {
-    let receipt = match saved_record::<ArchiveReceipt>(&job.folder, RECEIPT_FILE_NAME) {
-        Some(receipt) => receipt,
-        None => {
+    let receipt =
+        if let Some(receipt) = saved_record::<ArchiveReceipt>(&job.folder, RECEIPT_FILE_NAME) {
+            receipt
+        } else {
             // The host is a sync process; this step is its one async call.
             let runtime = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
@@ -50,8 +51,7 @@ pub(crate) fn archive_finalized_call(
             };
             save_record(&job.folder, RECEIPT_FILE_NAME, &receipt)?;
             receipt
-        }
-    };
+        };
     queue.save_archive_receipt(&job.call_key, &receipt)?;
     let line = CallAudioLine::MediaArchived {
         call_key: job.call_key.clone(),

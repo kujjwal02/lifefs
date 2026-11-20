@@ -199,14 +199,8 @@ fn run_event(
 
 fn finished_event(last_run: Result<SpeakerStep, DesktopJobError>) -> DesktopJobEvent {
     match last_run {
-        Ok(SpeakerStep::Diarized) => {
-            tracing::info!("call media job done");
-            DesktopJobEvent::RunSucceeded
-        }
-        Ok(SpeakerStep::Skipped {
-            reason: SpeakerStepSkip::ModelsNotInstalled,
-        }) => {
-            tracing::info!("call media job done; diarise skipped, its models are not installed");
+        Ok(speaker_step) => {
+            log_done_run(speaker_step);
             DesktopJobEvent::RunSucceeded
         }
         Err(error) => {
@@ -214,6 +208,25 @@ fn finished_event(last_run: Result<SpeakerStep, DesktopJobError>) -> DesktopJobE
             failure_event(&error)
         }
     }
+}
+
+fn log_done_run(speaker_step: SpeakerStep) {
+    match speaker_step {
+        SpeakerStep::Diarized => log_job_done(),
+        SpeakerStep::Skipped {
+            reason: SpeakerStepSkip::ModelsNotInstalled,
+        } => log_diarize_skipped(),
+    }
+}
+
+// One tracing macro per function: with `tracing/log` on, each macro adds enough branches to push
+// a caller over the cognitive complexity limit.
+fn log_job_done() {
+    tracing::info!("call media job done");
+}
+
+fn log_diarize_skipped() {
+    tracing::info!("call media job done; diarise skipped, its models are not installed");
 }
 
 fn log_failed_run(error: &DesktopJobError) {
@@ -242,11 +255,20 @@ fn failure_event(error: &DesktopJobError) -> DesktopJobEvent {
             FailureClass::Local => local,
         },
         // Another process held the database lock longer than the busy timeout.
-        DesktopJobError::Queue(_) | DesktopJobError::Outbox(_) => passing,
+        DesktopJobError::Queue(_)
+        | DesktopJobError::Outbox(_)
         // Another finalize run or a capture that is still closing holds the folder for now.
-        DesktopJobError::Finalize(
+        | DesktopJobError::Finalize(
             call_finalize::FinalizeError::Busy | call_finalize::FinalizeError::Recording,
-        ) => passing,
+        )
+        // Drive is a network service, and the upload starts where the last run stopped.
+        | DesktopJobError::Archive(_)
+        // The server is down or the device was paired again; the next run asks again.
+        | DesktopJobError::DriveGrant { .. } => passing,
+        // Only the owner's Google sign-in clears it; `requeue_failed` then runs the archive.
+        DesktopJobError::DriveNeedsConsent { .. } => DesktopJobEvent::RunFailedForGood {
+            failure: JobFailure::Refused,
+        },
         DesktopJobError::Finalize(
             call_finalize::FinalizeError::Io { .. }
             | call_finalize::FinalizeError::Audio(_)
@@ -256,16 +278,8 @@ fn failure_event(error: &DesktopJobError) -> DesktopJobEvent {
             | call_finalize::FinalizeError::Record { .. }
             | call_finalize::FinalizeError::Unsupported
             | call_finalize::FinalizeError::NoMedia,
-        ) => local,
-        // Drive is a network service, and the upload starts where the last run stopped.
-        DesktopJobError::Archive(_) => passing,
-        // The server is down or the device was paired again; the next run asks again.
-        DesktopJobError::DriveGrant { .. } => passing,
-        // Only the owner's Google sign-in clears it; `requeue_failed` then runs the archive.
-        DesktopJobError::DriveNeedsConsent { .. } => DesktopJobEvent::RunFailedForGood {
-            failure: JobFailure::Refused,
-        },
-        DesktopJobError::CreateFolder { .. }
+        )
+        | DesktopJobError::CreateFolder { .. }
         | DesktopJobError::UnreadableState { .. }
         | DesktopJobError::FolderNotUtf8 { .. }
         | DesktopJobError::FolderName(_)

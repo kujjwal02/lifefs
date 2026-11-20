@@ -37,9 +37,10 @@ pub(crate) fn diarize_call(
     outbox: &Outbox,
     capture: &CaptureSpan,
 ) -> Result<SpeakerStep, DesktopJobError> {
-    let speakers = match saved_record::<CallSpeakers>(&job.folder, DIARIZATION_FILE_NAME) {
-        Some(speakers) => speakers,
-        None => {
+    let speakers =
+        if let Some(speakers) = saved_record::<CallSpeakers>(&job.folder, DIARIZATION_FILE_NAME) {
+            speakers
+        } else {
             let pyannote = match models.installed()? {
                 SpeakerModelInstall::NotInstalled => {
                     return Ok(SpeakerStep::Skipped {
@@ -51,8 +52,7 @@ pub(crate) fn diarize_call(
             let speakers = separate_remote_stem(job, pyannote, capture.started_at)?;
             save_record(&job.folder, DIARIZATION_FILE_NAME, &speakers)?;
             speakers
-        }
-    };
+        };
     let line = CallAudioLine::Diarization {
         call_key: job.call_key.clone(),
         at: capture.ended_at,

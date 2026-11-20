@@ -58,7 +58,7 @@ impl SpeakerModels {
             match Pyannote::load(&self.folder) {
                 Ok(pyannote) => self.install = SpeakerModelInstall::Loaded(pyannote),
                 // The loader's error for a model file that is not on disk.
-                Err(error) if error == DiarizeError::InvalidModelPath => {}
+                Err(DiarizeError::InvalidModelPath) => {}
                 Err(error) => return Err(DesktopJobError::Diarize(error)),
             }
         }

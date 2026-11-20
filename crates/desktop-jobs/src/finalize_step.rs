@@ -27,14 +27,14 @@ pub(crate) fn finalize_call(
     outbox: &Outbox,
     capture_ended_at: Timestamp,
 ) -> Result<MediaManifest, DesktopJobError> {
-    let manifest = match saved_record::<MediaManifest>(&job.folder, MANIFEST_FILE_NAME) {
-        Some(manifest) => manifest,
-        None => {
+    let manifest =
+        if let Some(manifest) = saved_record::<MediaManifest>(&job.folder, MANIFEST_FILE_NAME) {
+            manifest
+        } else {
             let manifest = call_finalize::finalize_folder(&job.folder)?;
             save_record(&job.folder, MANIFEST_FILE_NAME, &manifest)?;
             manifest
-        }
-    };
+        };
     let folder_name = job
         .folder
         .file_name()
