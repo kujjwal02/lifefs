@@ -1,7 +1,7 @@
 // The server API of the tray, Settings and the inspector, through the generated client.
 import { ServerFailure, type ServerApi } from "./api";
 import type { InspectorCall } from "./inspector-schema";
-import type { CallMedia, KeptRecording, LiveCall } from "./schema";
+import type { CallMediaView, KeptRecording, LiveCall } from "./schema";
 import { lifefsClient, replyOf } from "./transport";
 
 /** Calls in the inspector's list: every live call, then the most recent ended ones. */
@@ -28,7 +28,7 @@ function liveCallOf(view: CallView): LiveCall {
 }
 
 /** The kept list holds kept records only; any other is a broken reply, not a row to show. */
-function keptRecordingOf(view: CallMedia): KeptRecording {
+function keptRecordingOf(view: CallMediaView): KeptRecording {
   switch (view.local_files) {
     case "kept":
       return view;

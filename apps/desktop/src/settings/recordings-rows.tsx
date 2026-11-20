@@ -102,13 +102,8 @@ function driveProblemText(problem: AuthProblem): string {
   }
 }
 
-/** No lifefs screen signs in with the Drive scope, so the owner stores a token on the server. */
-const reconnectText = (
-  <>
-    To reconnect, store a new Drive refresh token on the server with{" "}
-    <code className="font-mono text-ink">lifefs secrets set</code>.
-  </>
-);
+/** No lifefs screen or command signs in with the Drive scope yet. */
+const reconnectText = "No lifefs screen or command can sign in to Drive again yet.";
 
 function driveView(reply: DriveConnection): {
   readonly tone: BadgeTone;

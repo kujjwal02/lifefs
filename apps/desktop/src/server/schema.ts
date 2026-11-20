@@ -36,4 +36,4 @@ export type PurgeKeptReason = Schemas["PurgeKeptView"]["reason"];
 export type KeptRecording = Extract<Schemas["CallMediaView"], { local_files: "kept" }>;
 
 /** One call's media record, as the server lists it. */
-export type CallMedia = Schemas["CallMediaView"];
+export type CallMediaView = Schemas["CallMediaView"];

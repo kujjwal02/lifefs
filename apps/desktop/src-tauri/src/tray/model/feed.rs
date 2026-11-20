@@ -39,9 +39,7 @@ impl ReadFailure {
             Self::OutboxUnreadable => false,
         }
     }
-}
 
-impl ReadFailure {
     /// Why a server read failed, as the menu says it.
     pub const fn of(error: &ServerError) -> Self {
         match error {
