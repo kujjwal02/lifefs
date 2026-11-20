@@ -166,7 +166,7 @@ impl CallSpeakers {
         let canonical = merge::canonical_speakers(pool, call.as_uuid()).await?;
         let of_call =
             |number: u8| RemoteSpeaker::OfCall(canonical.get(&number).copied().unwrap_or(number));
-        // `of_call` puts the naming line's capture first.
+        // `diarization::of_call` puts the naming line's capture first.
         let captures = diarizations
             .captures
             .iter()

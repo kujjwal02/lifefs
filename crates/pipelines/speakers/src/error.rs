@@ -27,6 +27,24 @@ pub enum SpeakersError {
     AgentFailed,
 }
 
+impl SpeakersError {
+    /// The error's closed kind for a log's `error.kind`. It names no id, name or vector.
+    #[must_use]
+    pub const fn code(&self) -> &'static str {
+        match self {
+            Self::Database(_) => "store_failed",
+            Self::AgentFailed => "agent_failed",
+            Self::Invalid { .. } => "invalid_reply",
+            Self::NoDiarization { .. }
+            | Self::UnknownSpeaker { .. }
+            | Self::UnknownPerson { .. }
+            | Self::NoVoiceForSpeaker { .. }
+            | Self::WrongVectorLength { .. }
+            | Self::Stored(_) => "stored_speakers_unreadable",
+        }
+    }
+}
+
 /// A store read keeps its database cause; every other store error is a stored value this crate
 /// cannot use. Store error texts name fields and ids, never a vector or a name.
 impl From<lifefs_store::Error> for SpeakersError {

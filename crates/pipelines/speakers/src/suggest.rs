@@ -95,7 +95,8 @@ struct NamesReply {
 
 /// Asks the runner to name the call's unassigned speakers and stores each accepted name as
 /// `SuggestedName`. `known_names` are names the call's sources gave (roster, attendees).
-/// Returns how many suggestions it stored.
+/// The model call ends by `deadline`, or 5 minutes from now when that is sooner, so a caller
+/// inside a job lease keeps its run time. Returns how many suggestions it stored.
 ///
 /// # Errors
 /// [`SpeakersError::AgentFailed`] when the runner gives no valid reply,
@@ -106,6 +107,7 @@ pub async fn suggest_names(
     call_id: Uuid,
     lines: &[SpeakerLines],
     known_names: &[String],
+    deadline: Instant,
 ) -> Result<u32, SpeakersError> {
     let stored = speakers::list_speakers(pool, call_id).await?;
     let unnamed = unnamed_lines(&stored, lines);
@@ -115,7 +117,11 @@ pub async fn suggest_names(
     let taken_names = taken_names(&stored);
     let envelope = envelope(&unnamed, known_names, &taken_names);
     let reply: NamesReply = runner
-        .run_typed(SYSTEM, &envelope, Instant::now() + NAMING_DEADLINE)
+        .run_typed(
+            SYSTEM,
+            &envelope,
+            deadline.min(Instant::now() + NAMING_DEADLINE),
+        )
         .await
         .map_err(|_| SpeakersError::AgentFailed)?;
     validate_names(&reply.names, &unnamed, known_names, &taken_names)?;
