@@ -17,6 +17,12 @@ desktop, the server and the extension find the same trace with no id passed betw
 pipeline run's trace is a hash of its `meeting.id` and `input.revision`. The helpers in
 `telemetry::spans` open these spans.
 
+Capture lines never name the Meet code or the huddle id. Their `call.id` is an HMAC-SHA256 of the
+call key under a per-install key, `CallLogKey`, kept in the app data folder as `call-log-key`. The
+capture supervisor sends that id to its helpers, which write it into `audio.json` and
+`video.json`; the native host reads it from there. Paths in capture lines name a file inside the
+call folder, never the folder, whose name holds the call key.
+
 ## Which fields a line may carry
 
 The field registry lists every key a line may carry, and each key's class. The class decides
@@ -44,6 +50,11 @@ where a value may go.
 A panic writes one FATAL line with the source location and the thread, and syncs it to disk
 before the process goes on. The message and backtrace go to the text file. Then the recorder is
 dumped into a `panic-*` folder.
+
+The capture supervisor asks a helper to dump its recorder when the helper reports a fault: a lost
+stream, an error, a missing mic, or both stems silent. The dump goes to
+`<debug folder>/<call log id>/recorder-capture-audio.jsonl` or `recorder-capture-video.jsonl`,
+headed `app_request`. Each dump adds only the lines since the last one into that file.
 
 ## Reading the logs back
 
