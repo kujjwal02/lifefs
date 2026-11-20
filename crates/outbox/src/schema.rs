@@ -1,11 +1,11 @@
 //! Migrations, tracked in `PRAGMA user_version`. One step per entry. `rusqlite_migration` is not a
-//! workspace dependency and five small tables do not justify adding it.
+//! workspace dependency and six small tables do not justify adding it.
 
 use rusqlite::Connection;
 
 use crate::OutboxError;
 
-const MIGRATIONS: [&str; 7] = [
+const MIGRATIONS: [&str; 8] = [
     "
 CREATE TABLE outbox (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -130,6 +130,18 @@ DELETE FROM outbox WHERE source = 'meet' AND stream_key IN (
 CREATE TABLE reader_states (
     source       TEXT PRIMARY KEY,
     reader_state TEXT NOT NULL CHECK (json_valid(reader_state))
+);
+",
+    // A Meet tab video that waits for a click asks the desktop to press the extension's shortcut
+    // (decision 91). The host writes the request, the desktop counts its presses on it.
+    "
+CREATE TABLE click_requests (
+    session_id         TEXT PRIMARY KEY,
+    browser_pid        INTEGER NOT NULL,
+    requested_at_ms    INTEGER NOT NULL,
+    presses            INTEGER NOT NULL DEFAULT 0,
+    last_pressed_at_ms INTEGER,
+    CHECK ((presses = 0) = (last_pressed_at_ms IS NULL))
 );
 ",
 ];

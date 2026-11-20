@@ -3,6 +3,7 @@
 //! are different processes and open the same file, so every write takes the database lock up
 //! front.
 
+mod click_requests;
 mod entry;
 mod error;
 mod reader_states;
@@ -16,6 +17,7 @@ mod store;
 mod stream_rows;
 mod tail;
 
+pub use click_requests::{ClickPresses, ClickRequest};
 pub use entry::{InvalidTransition, OutboxEntry, OutboxEvent, RowFault};
 pub use error::OutboxError;
 pub use retry::{RefusedRows, StuckSession};

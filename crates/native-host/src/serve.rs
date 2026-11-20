@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use jiff::Timestamp;
 use lifefs_outbox::{Outbox, OutboxError, StopRequest};
 
+use crate::click_request::follow_capture_state;
 use crate::event::decode_event;
 use crate::frames::{FrameFlow, read_frame, write_frame};
 use crate::gate::{Admission, Refusal, admit};
@@ -95,8 +96,9 @@ impl Port {
 /// while Meet was paused is declined, and each of its events is answered `rejected` with reason
 /// `declined` and not stored. Each event of a session whose `call_started` never came is answered
 /// `rejected` with reason `unjudged`. A `hello` on another protocol version is answered
-/// `protocol_mismatch` and the host ends. An event the Meet parser cannot read is stored as it came, so a newer
-/// extension loses no line.
+/// `protocol_mismatch` and the host ends. A tab video that waits for a click becomes a click
+/// request the desktop answers with a press of the extension's shortcut (decision 91). An event
+/// the Meet parser cannot read is stored as it came, so a newer extension loses no line.
 ///
 /// A thread reads the port, so a stop request goes out while the extension is silent. It ends
 /// with the process, which is the host's whole life.
@@ -248,6 +250,9 @@ fn answer(
         }
         ExtensionMessage::VideoState(state) => {
             port.tab_videos.take_state(&state);
+            if port.is_welcomed {
+                follow_capture_state(outbox, &state);
+            }
             return Ok(None);
         }
         ExtensionMessage::Event { .. } if !port.is_welcomed => {

@@ -7,6 +7,7 @@
 //! The host writes each call event into the outbox file and acks it only after the commit
 //! (decision 8). The drainer in the app uploads from there. The host needs no running app.
 
+mod click_request;
 mod continuation;
 mod event;
 pub mod frames;
@@ -28,8 +29,18 @@ pub use settings::read_appearance;
 /// The native messaging host name the extension connects to.
 pub const HOST_NAME: &str = "app.lifefs.host";
 
-/// The only origin allowed to start the host. The `key` in the extension's manifest pins the id.
-pub const EXTENSION_ORIGIN: &str = "chrome-extension://cgificjpdmkmkalgdmikmpfncgmgcflm/";
+// A macro, because `concat!` takes literals only and the origin is built from the id.
+macro_rules! extension_id {
+    () => {
+        "cgificjpdmkmkalgdmikmpfncgmgcflm"
+    };
+}
+
+/// The extension's id. The `key` in the extension's manifest pins it.
+pub const EXTENSION_ID: &str = extension_id!();
+
+/// The only origin allowed to start the host.
+pub const EXTENSION_ORIGIN: &str = concat!("chrome-extension://", extension_id!(), "/");
 
 /// The folder holding `outbox.sqlite` and `settings.json`. `LIFEFS_DATA_DIR` overrides it for
 /// dev and live runs.
