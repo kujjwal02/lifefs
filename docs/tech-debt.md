@@ -119,7 +119,6 @@ are not published.
 | Window merge | Meet caption-refusal check (`Failed` for Meet); it reads the raw call log | A Meet call with refused captions falls back only through the empty, too-few or sparse checks | Phase 3 windows handoff |
 | Window merge | LLM coherence check, language-check clips and the forced flag | Garbled Latin-script captions with normal word density stay | Phase 3 windows handoff; owner cut |
 | Window merge | Speaker turns for remote speech (`TimedWord` needs a speaker number) | Two remote speakers with no pause between them share one line and one name | Phase 3 windows handoff |
-| Window merge | Registry fields and a log line for `MergeCounts` | The counts are computed and dropped | Phase 3 windows handoff |
 | Window merge | Tests F16 lists: `decide`, speaker naming, echo drop; clippy pass (`indexing_slicing` in lifted code, casts) | No tests; clippy not run | Phase 3 windows handoff |
 | Deepgram proxy | Name a secret slot for Deepgram | The route reads `transcription_api_key` | Phase 3 windows handoff |
 | Deepgram proxy | Add a rate limit and a per-device byte budget | Any device token can spend the key without limit | Phase 3 windows handoff |

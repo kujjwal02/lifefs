@@ -7,7 +7,7 @@ use lifefs_core::{
     ClosedSet as _, InputRevision, MeetingId, PipelineVersion, SourceKind, Transcript,
 };
 use lifefs_settings::Settings;
-use lifefs_store::{NewTranscript, Store, TranscriptVerdict};
+use lifefs_store::{InputObservation, NewTranscript, Store, TranscriptVerdict};
 use sha2::{Digest as _, Sha256};
 
 use crate::echo;
@@ -27,20 +27,7 @@ pub(crate) async fn run(
         .input_observations(meeting, revision)
         .await
         .map_err(|error| StepFault::store(&error))?;
-    let Some(first) = observations.first() else {
-        return Err(StepFault::needs_code_fix(
-            "the meeting input has no observations".to_owned(),
-        ));
-    };
-    let source_kind = first.source_kind;
-    if observations
-        .iter()
-        .any(|observation| observation.source_kind != source_kind)
-    {
-        return Err(StepFault::needs_code_fix(
-            "the meeting input mixes source kinds".to_owned(),
-        ));
-    }
+    let source_kind = single_source_kind(&observations)?;
     let bodies: Vec<&[u8]> = observations
         .iter()
         .map(|observation| observation.raw.as_slice())
@@ -51,6 +38,7 @@ pub(crate) async fn run(
         .await
         .map_err(|error| StepFault::store(&error))?;
     let merged = windows::merged_transcript(&captions, &speech_lines);
+    log_merged(merged.counts);
     // A call already too short for a note gets no model call; muting only shortens it further.
     let transcript = match short_call::judge(&merged.transcript) {
         TranscriptVerdict::Kept => echo::reconciled(merged, settings).await,
@@ -112,6 +100,36 @@ fn parse(source_kind: SourceKind, bodies: &[&[u8]]) -> Result<(Transcript, usize
             )))
         }
     }
+}
+
+/// The one source kind of the input. A parser reads one kind, so an empty or mixed input is a
+/// bug upstream.
+fn single_source_kind(observations: &[InputObservation]) -> Result<SourceKind, StepFault> {
+    let Some(first) = observations.first() else {
+        return Err(StepFault::needs_code_fix(
+            "the meeting input has no observations".to_owned(),
+        ));
+    };
+    let source_kind = first.source_kind;
+    if observations
+        .iter()
+        .any(|observation| observation.source_kind != source_kind)
+    {
+        return Err(StepFault::needs_code_fix(
+            "the meeting input mixes source kinds".to_owned(),
+        ));
+    }
+    Ok(source_kind)
+}
+
+fn log_merged(counts: windows::MergeCounts) {
+    tracing::info!(
+        transcript.caption_lines = counts.caption_lines,
+        transcript.speech_lines = counts.speech_lines,
+        transcript.echo_words = counts.echo_words,
+        transcript.unnamed_lines = counts.unnamed_lines,
+        "caption and speech windows merged"
+    );
 }
 
 fn log_transcribed(source_kind: SourceKind, new: &NewTranscript) {
