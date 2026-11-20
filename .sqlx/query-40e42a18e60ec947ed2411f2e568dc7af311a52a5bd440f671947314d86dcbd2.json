@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE meetings SET title = $2, title_source = 'user'\n             WHERE id = $1 AND (title IS DISTINCT FROM $2 OR title_source <> 'user')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "40e42a18e60ec947ed2411f2e568dc7af311a52a5bd440f671947314d86dcbd2"
+}

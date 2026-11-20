@@ -3,7 +3,7 @@
 //! A title stored after the note was rendered queues the render again, so the note shows it.
 
 use lifefs_core::MeetingId;
-use sqlx::Row as _;
+use sqlx::{PgConnection, Row as _};
 use uuid::Uuid;
 
 use crate::library::MeetingTitleSource;
@@ -78,76 +78,70 @@ impl Store {
     /// Stores a generated title on a meeting that has none, and indexes it for search.
     ///
     /// # Errors
-    /// [`crate::Error::MeetingNotFound`], [`crate::Error::Database`].
+    /// [`crate::Error::MeetingNotFound`], [`crate::Error::Corrupt`] and a refused job transition
+    /// from the render it queues again, [`crate::Error::Database`].
     pub async fn store_generated_title(
         &self,
         meeting: MeetingId,
         title: &str,
     ) -> Result<GeneratedTitleOutcome> {
-        let id = meeting.as_uuid();
         let mut transaction = self.pool.begin().await?;
-        // `title IS NULL` keeps a captured or owner title that arrived while the model ran. A
-        // meeting deleted while the model ran keeps no title: its purge would erase it.
-        let updated = sqlx::query(
+        let is_live = lock_live_meeting(&mut transaction, meeting).await?;
+        // A meeting deleted while the model ran keeps no title: its purge would erase it.
+        if !is_live {
+            return Ok(GeneratedTitleOutcome::KeptExisting);
+        }
+        // `title IS NULL` keeps a captured or owner title that arrived while the model ran.
+        let updated = sqlx::query!(
             "UPDATE meetings SET title = $2, title_source = 'generated'
-             WHERE id = $1 AND title IS NULL
-               AND NOT EXISTS (SELECT 1 FROM meeting_deletions WHERE meeting_id = $1)",
+             WHERE id = $1 AND title IS NULL",
+            meeting.as_uuid(),
+            title,
         )
-        .bind(id)
-        .bind(title)
         .execute(&mut *transaction)
         .await?;
-        if updated.rows_affected() > 0 {
-            crate::meetings::index_title(&mut transaction, id, title).await?;
-            rerender_note_in(&mut transaction, meeting).await?;
-            transaction.commit().await?;
-            return Ok(GeneratedTitleOutcome::Stored);
+        if updated.rows_affected() == 0 {
+            return Ok(GeneratedTitleOutcome::KeptExisting);
         }
-        let is_known: bool =
-            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM meetings WHERE id = $1)")
-                .bind(id)
-                .fetch_one(&mut *transaction)
-                .await?;
-        if is_known {
-            transaction.commit().await?;
-            Ok(GeneratedTitleOutcome::KeptExisting)
-        } else {
-            Err(crate::Error::MeetingNotFound(meeting))
-        }
+        crate::meetings::index_title(&mut transaction, meeting.as_uuid(), title).await?;
+        rerender_note_in(&mut transaction, meeting).await?;
+        transaction.commit().await?;
+        Ok(GeneratedTitleOutcome::Stored)
     }
 
     /// Stores the owner's title, which no later step replaces, indexes it for search and ends
-    /// the meeting's title retries.
+    /// the meeting's title retries. The same title again changes nothing.
     ///
     /// # Errors
+    /// [`crate::Error::Corrupt`] and a refused job transition from the render it queues again,
     /// [`crate::Error::Database`].
     pub async fn store_user_title(
         &self,
         meeting: MeetingId,
         title: &str,
     ) -> Result<UserTitleOutcome> {
-        let id = meeting.as_uuid();
         let mut transaction = self.pool.begin().await?;
+        let is_live = match lock_live_meeting(&mut transaction, meeting).await {
+            Ok(is_live) => is_live,
+            Err(crate::Error::MeetingNotFound(_)) => false,
+            Err(error) => return Err(error),
+        };
+        if !is_live {
+            return Ok(UserTitleOutcome::NoMeeting);
+        }
         let updated = sqlx::query!(
             "UPDATE meetings SET title = $2, title_source = 'user'
-             WHERE id = $1
-               AND NOT EXISTS (SELECT 1 FROM meeting_deletions WHERE meeting_id = $1)",
-            id,
+             WHERE id = $1 AND (title IS DISTINCT FROM $2 OR title_source <> 'user')",
+            meeting.as_uuid(),
             title,
         )
         .execute(&mut *transaction)
         .await?;
-        if updated.rows_affected() == 0 {
-            return Ok(UserTitleOutcome::NoMeeting);
+        if updated.rows_affected() > 0 {
+            end_title_retries_in(&mut transaction, meeting).await?;
+            crate::meetings::index_title(&mut transaction, meeting.as_uuid(), title).await?;
+            rerender_note_in(&mut transaction, meeting).await?;
         }
-        sqlx::query!(
-            "DELETE FROM meeting_title_retries WHERE meeting_id = $1",
-            id
-        )
-        .execute(&mut *transaction)
-        .await?;
-        crate::meetings::index_title(&mut transaction, id, title).await?;
-        rerender_note_in(&mut transaction, meeting).await?;
         transaction.commit().await?;
         Ok(UserTitleOutcome::Stored)
     }
@@ -184,11 +178,8 @@ impl Store {
     /// # Errors
     /// [`crate::Error::Database`].
     pub async fn end_title_retries(&self, meeting: MeetingId) -> Result<()> {
-        sqlx::query("DELETE FROM meeting_title_retries WHERE meeting_id = $1")
-            .bind(meeting.as_uuid())
-            .execute(&self.pool)
-            .await?;
-        Ok(())
+        let mut connection = self.pool.acquire().await?;
+        end_title_retries_in(&mut connection, meeting).await
     }
 
     /// Untitled meetings whose failed title call may run again now, oldest due first.
@@ -210,4 +201,34 @@ impl Store {
         .await?;
         Ok(meetings.into_iter().map(MeetingId::from_uuid).collect())
     }
+}
+
+/// Locks the meeting row, then reads its deletion in a later statement. A deletion that
+/// committed while this transaction waited for the lock is visible to that statement, and one
+/// still to come waits for this transaction.
+async fn lock_live_meeting(connection: &mut PgConnection, meeting: MeetingId) -> Result<bool> {
+    sqlx::query_scalar!(
+        "SELECT id FROM meetings WHERE id = $1 FOR UPDATE",
+        meeting.as_uuid()
+    )
+    .fetch_optional(&mut *connection)
+    .await?
+    .ok_or(crate::Error::MeetingNotFound(meeting))?;
+    let is_deleted = sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM meeting_deletions WHERE meeting_id = $1) AS "is_deleted!""#,
+        meeting.as_uuid()
+    )
+    .fetch_one(&mut *connection)
+    .await?;
+    Ok(!is_deleted)
+}
+
+async fn end_title_retries_in(connection: &mut PgConnection, meeting: MeetingId) -> Result<()> {
+    sqlx::query!(
+        "DELETE FROM meeting_title_retries WHERE meeting_id = $1",
+        meeting.as_uuid()
+    )
+    .execute(connection)
+    .await?;
+    Ok(())
 }

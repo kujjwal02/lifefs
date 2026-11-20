@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE meetings SET title = $2, title_source = 'generated'\n             WHERE id = $1 AND title IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "90fab79d6f79662ea0c89cac0d52ff8b68791062b6a49ae2bd17c2d21a398220"
+}

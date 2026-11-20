@@ -99,11 +99,11 @@ fn propose(current: &JobProgress, event: &JobEvent) -> Result<JobProgress, Rejec
         }
         JobEvent::InputRevised { revision } => revise(current, *revision),
         JobEvent::PipelineDeployed { version } => redeploy(current, version),
-        // Same revision, counters back at zero: the step runs once more on the input it had.
+        // Same revision, counters back at zero: the step runs once more on the input it had. A
+        // leased run may have read the old fact already, so it loses its lease, as with new input.
         JobEvent::OutputStale => match current.state {
-            Job::Succeeded => Ok(fresh(current.input_revision)),
+            Job::Succeeded | Job::Leased { .. } => Ok(fresh(current.input_revision)),
             Job::Queued
-            | Job::Leased { .. }
             | Job::WaitingRetry { .. }
             | Job::Failed { .. }
             | Job::Cancelled => Err(Rejection::NotInTable),

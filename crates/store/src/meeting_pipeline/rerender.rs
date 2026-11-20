@@ -9,8 +9,9 @@ use crate::jobs::row::{ErrorNote, JobRow, apply};
 use crate::jobs::select_jobs;
 use crate::{Result, clock};
 
-/// Queues the meeting's finished render again on its current revision, inside the caller's
-/// transaction. A render still to run reads the new fact anyway. A held meeting queues nothing
+/// Queues the meeting's finished or running render again on its current revision, inside the
+/// caller's transaction. A running render loses its lease, so it writes no note with the old
+/// fact. A render still to run reads the new fact anyway. A held meeting queues nothing
 /// until a person retries (decision 53), and a failed render waits for its own retry.
 pub(crate) async fn rerender_note_in(
     connection: &mut PgConnection,
@@ -31,9 +32,12 @@ pub(crate) async fn rerender_note_in(
         return Ok(());
     };
     let progress = row.progress()?;
-    let is_done_on_current =
-        progress.input_revision == current && progress.state.kind() == JobState::Succeeded;
-    if is_done_on_current {
+    let is_stale = match progress.state.kind() {
+        // A leased run may have read the old fact before this transaction.
+        JobState::Succeeded | JobState::Leased => true,
+        JobState::Queued | JobState::WaitingRetry | JobState::Failed | JobState::Cancelled => false,
+    };
+    if progress.input_revision == current && is_stale {
         let now = clock::now(&mut *connection).await?;
         apply(
             &mut *connection,
