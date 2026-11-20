@@ -53,6 +53,8 @@ pub enum ApiRoute {
     MediaPurgeDue,
     CreateBackup,
     VerifyBackup,
+    ListBackups,
+    GetBackup,
     ListMeetings,
     GetMeeting,
     MeetingByCallFolder,
@@ -101,7 +103,9 @@ impl ApiRoute {
             | Self::MeetingTranscript
             | Self::GetMeetingNote
             | Self::ListPeople
-            | Self::MeetingSpeakers => "GET",
+            | Self::MeetingSpeakers
+            | Self::ListBackups
+            | Self::GetBackup => "GET",
             Self::PutObservation | Self::PutReaderState | Self::PutNotesSettings => "PUT",
             Self::RetryJob
             | Self::StopCall
@@ -164,7 +168,8 @@ impl ApiRoute {
             Self::ForgetVoice => "/people/{id}/voice",
             Self::CallMedia => "/calls/{call_id}/media",
             Self::MediaPurgeDue => "/media/purge-due",
-            Self::CreateBackup => "/backups",
+            Self::CreateBackup | Self::ListBackups => "/backups",
+            Self::GetBackup => "/backups/{backup_id}",
             Self::VerifyBackup => "/backups/{backup_id}/verify",
             Self::ListMeetings => "/meetings",
             Self::GetMeeting | Self::DeleteMeeting => "/meetings/{meeting_id}",
@@ -242,9 +247,12 @@ impl ApiRoute {
             | Self::MergeSpeakers
             | Self::ForgetVoice
             // A backup copies the whole store and a verification creates and drops a database:
-            // admin only. `permits` opens every route to admin, so no other scope is listed.
+            // admin only. A run's failure text can quote stored rows, so the reads are admin
+            // only too. `permits` opens every route to admin, so no other scope is listed.
             | Self::CreateBackup
-            | Self::VerifyBackup => &[TokenScope::Admin],
+            | Self::VerifyBackup
+            | Self::ListBackups
+            | Self::GetBackup => &[TokenScope::Admin],
         }
     }
 

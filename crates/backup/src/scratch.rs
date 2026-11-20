@@ -1,8 +1,8 @@
 //! The scratch database a verification restores into, and the one rule for dropping it.
 //!
 //! Dropping a database is the only step in this crate that can lose data. Three facts keep it
-//! on scratch databases: the name is generated here and never comes from a caller, a request or
-//! a stored row; [`ScratchDatabase`] has no public constructor that takes text; and
+//! on scratch databases: a name is generated here, or read from `pg_database` and accepted only
+//! in the generated shape; no caller, request or stored row supplies one; and
 //! [`ScratchDatabase::droppable_name`] checks the name again right before `dropdb` runs, so a
 //! later change that builds the value another way still cannot reach the live database.
 
@@ -29,6 +29,12 @@ pub(crate) enum DropRefused {
 impl ScratchDatabase {
     pub(crate) fn generate() -> Self {
         Self(format!("{SCRATCH_PREFIX}{}", Uuid::new_v4().simple()))
+    }
+
+    /// A database the server lists with the scratch prefix: a verification that died left it.
+    pub(crate) fn listed(name: String, configured_database: &str) -> Result<Self, DropRefused> {
+        droppable(&name, configured_database)?;
+        Ok(Self(name))
     }
 
     pub(crate) fn as_str(&self) -> &str {

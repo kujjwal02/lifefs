@@ -65,17 +65,17 @@
       }
     },
     "/backups": {
-      "post": {
+      "get": {
         "tags": ["backups"],
-        "summary": "Dumps the database with `pg_dump -Fc` into the server's backup folder. A dump that fails\nstill returns 200, with the run in `failed`.",
-        "operationId": "create_backup",
+        "summary": "The newest backup runs, newest first, at most 50.",
+        "operationId": "list_backups",
         "responses": {
           "200": {
-            "description": "The recorded run",
+            "description": "The newest runs",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BackupRunView"
+                  "$ref": "#/components/schemas/BackupRunList"
                 }
               }
             }
@@ -116,13 +116,75 @@
             "bearer": []
           }
         ]
-      }
-    },
-    "/backups/{backup_id}/verify": {
+      },
       "post": {
         "tags": ["backups"],
-        "summary": "Restores the backup into a scratch database, checks that it holds tables, and drops the\nscratch database. A check that fails still returns 200, with the run in `failed`.",
-        "operationId": "verify_backup",
+        "summary": "Starts `pg_dump -Fc` into the server's backup folder and returns the run in `running`.",
+        "operationId": "create_backup",
+        "responses": {
+          "202": {
+            "description": "The run, recorded and started",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupRunView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token has no admin scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another backup operation is running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database or a Postgres tool is not available",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/backups/{backup_id}": {
+      "get": {
+        "tags": ["backups"],
+        "summary": "One backup run as it now stands.",
+        "operationId": "get_backup",
         "parameters": [
           {
             "name": "backup_id",
@@ -137,7 +199,93 @@
         ],
         "responses": {
           "200": {
-            "description": "The run after the verification",
+            "description": "The run",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupRunView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No token, or an unknown one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token has no admin scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No backup has this id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The id is not a UUID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/backups/{backup_id}/verify": {
+      "post": {
+        "tags": ["backups"],
+        "summary": "Starts a restore of the run's file into a scratch database and returns the run in\n`verifying`. The check compares the restored schema with the live one.",
+        "operationId": "verify_backup",
+        "parameters": [
+          {
+            "name": "backup_id",
+            "in": "path",
+            "description": "The backup run's id, as `POST /backups` returned it.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "The run, moved to verifying",
             "content": {
               "application/json": {
                 "schema": {
@@ -177,7 +325,7 @@
             }
           },
           "409": {
-            "description": "No file to verify, or a verification is running",
+            "description": "No file to verify, or another backup operation is running",
             "content": {
               "application/json": {
                 "schema": {
@@ -197,7 +345,7 @@
             }
           },
           "503": {
-            "description": "The database cannot be reached",
+            "description": "The database or a Postgres tool is not available",
             "content": {
               "application/json": {
                 "schema": {
@@ -4042,9 +4190,35 @@
         "description": "Why a connection needs a sign-in.",
         "enum": ["not_signed_in", "revoked", "missing_scope", "client_refused"]
       },
+      "BackupRunList": {
+        "type": "object",
+        "description": "Up to 50 runs, newest first.",
+        "required": ["runs"],
+        "properties": {
+          "runs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BackupRunView"
+            }
+          }
+        }
+      },
+      "BackupRunStateView": {
+        "type": "string",
+        "description": "The state names of a backup run.",
+        "enum": [
+          "running",
+          "created",
+          "verifying",
+          "verified",
+          "verify_failed",
+          "dump_failed",
+          "pruned"
+        ]
+      },
       "BackupRunView": {
         "type": "object",
-        "description": "One backup run. No field holds the database URL or tool output.",
+        "description": "One backup run. No field holds the database URL. Which optional fields hold a value\ndepends on `state`.",
         "required": ["id", "state", "started_at"],
         "properties": {
           "bytes": {
@@ -4058,15 +4232,19 @@
           },
           "failure": {
             "type": ["string", "null"],
-            "description": "The failed tool and its exit status."
+            "description": "Why the dump or the verification failed, with the tool's exit and the tail of its\nstderr. Can quote stored rows."
           },
           "file_path": {
             "type": ["string", "null"],
-            "description": "The dump file on the server, once written."
+            "description": "The dump file on the server: planned while `running`, deleted once `pruned`."
           },
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "pruned_at": {
+            "type": ["string", "null"],
+            "format": "date-time"
           },
           "sha256": {
             "type": ["string", "null"]
@@ -4076,8 +4254,7 @@
             "format": "date-time"
           },
           "state": {
-            "type": "string",
-            "description": "`running`, `created`, `verifying`, `verified` or `failed`."
+            "$ref": "#/components/schemas/BackupRunStateView"
           },
           "verified_at": {
             "type": ["string", "null"],
