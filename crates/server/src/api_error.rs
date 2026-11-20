@@ -26,6 +26,8 @@ pub enum ErrorCode {
     Timeout,
     /// Cancelled by shutdown.
     Cancelled,
+    /// Too much work runs already, such as the cap on Ask turns. Try again later.
+    Busy,
     /// Anything else; the server log has the error kind.
     Internal,
 }
@@ -42,6 +44,7 @@ impl ErrorCode {
             // A shutdown cancels work the client may send again to another start.
             Self::Unavailable | Self::Cancelled => StatusCode::SERVICE_UNAVAILABLE,
             Self::Timeout => StatusCode::GATEWAY_TIMEOUT,
+            Self::Busy => StatusCode::TOO_MANY_REQUESTS,
             Self::Internal => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }

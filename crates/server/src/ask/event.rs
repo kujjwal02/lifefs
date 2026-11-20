@@ -20,6 +20,16 @@ pub enum AskFailure {
     Store,
     /// The model kept calling tools and never answered.
     TooManyMoves,
+    /// `llm.provider` names no runner Ask can use.
+    NoRunner,
+    /// The settings could not be read.
+    Settings,
+    /// The turn's task panicked.
+    Panicked,
+    /// The server stopped while the turn ran.
+    ServerRestart,
+    /// The chat was deleted or changed state while the turn started.
+    ChatChanged,
 }
 
 impl AskFailure {
@@ -30,6 +40,11 @@ impl AskFailure {
             Self::Agent(failure) => failure.code(),
             Self::Store => "store_internal",
             Self::TooManyMoves => "too_many_moves",
+            Self::NoRunner => "no_runner",
+            Self::Settings => "settings_unreadable",
+            Self::Panicked => "turn_panicked",
+            Self::ServerRestart => "server_restart",
+            Self::ChatChanged => "chat_changed",
         }
     }
 
@@ -39,6 +54,15 @@ impl AskFailure {
             Self::Agent(failure) => failure.to_string(),
             Self::Store => "The store failed. The server log has the kind.".to_owned(),
             Self::TooManyMoves => "The agent did not reach an answer. Ask again.".to_owned(),
+            Self::NoRunner => "Ask needs llm.provider set to claude-code in Settings.".to_owned(),
+            Self::Settings => {
+                "The settings could not be read. The server log has the kind.".to_owned()
+            }
+            Self::Panicked => {
+                "The turn failed in the server. The server log has the kind.".to_owned()
+            }
+            Self::ServerRestart => "The server stopped while the turn ran. Ask again.".to_owned(),
+            Self::ChatChanged => "The chat changed while the turn started. Ask again.".to_owned(),
         }
     }
 }
@@ -51,6 +75,7 @@ pub enum AskEvent {
     Delta {
         text: String,
     },
+    /// `tool` is a tool name from `tools/list`, or `unknown` for a name the model made up.
     ToolStart {
         tool: String,
     },
@@ -70,6 +95,10 @@ pub enum AskEvent {
         message: String,
     },
 }
+
+/// The data of the `error` event sent when an event does not serialize, which only a code bug
+/// causes. A constant, so the failure arm cannot fail too.
+pub const UNSERIALIZABLE_EVENT_JSON: &str = r#"{"type":"error","code":"internal","message":"The server could not encode an event. The server log has the kind."}"#;
 
 impl AskEvent {
     #[must_use]

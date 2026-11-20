@@ -38,6 +38,8 @@ pub enum ServeError {
     Deploy(StoreError),
     #[error("the backup service did not start: {0}")]
     Backup(#[from] lifefs_backup::BackupError),
+    #[error("the chat turns a server stop left open could not be ended: {0}")]
+    ChatRecovery(StoreError),
     #[error("the crate version is not a pipeline version: {0}")]
     PipelineVersion(#[from] lifefs_core::InvalidPipelineVersion),
 }
@@ -84,6 +86,11 @@ pub async fn serve(
     let pipeline_version = PipelineVersion::parse(env!("CARGO_PKG_VERSION"))?;
     deploy(store.as_ref(), &pipeline_version).await?;
     let app = app_state(&config, &store, &meetings, &settings, &pipeline_version)?;
+    // Before the router serves, so no chat request meets a turn a server stop left open.
+    app.ask
+        .recover_interrupted()
+        .await
+        .map_err(ServeError::ChatRecovery)?;
     let (stop, stopping) = watch::channel(false);
     let pipeline = MeetingPipeline::new(meetings.clone(), pipeline_version.clone());
     let sweeper_tasks = spawn_sweepers(
@@ -147,7 +154,11 @@ fn app_state(
         agent_health: Arc::default(),
         logs: config.logs.clone(),
         meetings: store.clone(),
-        ask: Arc::new(crate::ask::AskService::new(meetings.clone())),
+        ask: Arc::new(crate::ask::AskService::new(
+            Arc::new(meetings.clone()),
+            settings.clone(),
+            crate::ask::runners::AskRunners::new(),
+        )),
         speaker_store: meetings.clone(),
     })
 }
