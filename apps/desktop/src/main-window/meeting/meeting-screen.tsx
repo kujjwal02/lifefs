@@ -16,7 +16,8 @@ import { atPosition, type MeetingAt, useNavigation } from "../view";
 import { MeetingHeader } from "./meeting-header";
 import { NotePane } from "./note-pane";
 import { createPlayback, type Playback } from "./playback";
-import { Player, type PlayerMedia, playerMediaOf } from "./player";
+import { Player } from "./player";
+import { type PlayerMedia, playerMediaOf } from "./player-media";
 import { SpeakersPanel } from "./speakers-panel";
 import { Transcript } from "./transcript";
 

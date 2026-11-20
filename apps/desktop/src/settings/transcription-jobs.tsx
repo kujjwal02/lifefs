@@ -6,7 +6,6 @@ import { istStamp } from "../format";
 import {
   type CallJob,
   type CallJobFailure,
-  type CallJobOwnerAction,
   type CallJobProgress,
   type CallJobStep,
   commands,
@@ -33,19 +32,6 @@ function failureReason(reason: CallJobFailure): string {
       return "It failed after every retry.";
     case "drive_needs_consent":
       return "Google Drive needs your consent. Reconnect Google Drive, then try again.";
-  }
-}
-
-function ownerActionText(action: CallJobOwnerAction): string {
-  switch (action) {
-    case "pair_device":
-      return "Pair this Mac with the server.";
-    case "set_server_key":
-      return "Set the Deepgram key on the server.";
-    case "fix_settings_file":
-      return "The settings file does not read. Try again writes it from these settings.";
-    case "install_multilingual_model":
-      return "This language needs the speech model. Install it above, quit lifefs from the menu bar and open it again.";
   }
 }
 
@@ -83,7 +69,8 @@ function rowOf(progress: CallJobProgress): JobRow {
     case "awaiting_owner":
       return {
         group: "needs_you",
-        text: ownerActionText(progress.action),
+        // The host words the instruction once, for this row and the notification alike.
+        text: progress.instruction,
         canRequeue: true,
       };
     case "failed":

@@ -20,6 +20,8 @@ type Change =
   | { readonly setting: "appearance"; readonly appearance: Appearance }
   | { readonly setting: "open_at_login"; readonly isOn: boolean }
   | { readonly setting: "notify_note_ready"; readonly isOn: boolean }
+  | { readonly setting: "remind_calendar_events"; readonly isOn: boolean }
+  | { readonly setting: "media_retention_days"; readonly days: number }
   | { readonly setting: "call_language"; readonly language: CallLanguage };
 
 async function save(change: Change, current: DesktopPreferences): Promise<DesktopPreferences> {
@@ -30,6 +32,12 @@ async function save(change: Change, current: DesktopPreferences): Promise<Deskto
     case "notify_note_ready":
       await commands.setNotifyNoteReady(change.isOn);
       return { ...current, notify_note_ready: change.isOn };
+    case "remind_calendar_events":
+      await commands.setRemindCalendarEvents(change.isOn);
+      return { ...current, remind_calendar_events: change.isOn };
+    case "media_retention_days":
+      await commands.setMediaRetentionDays(change.days);
+      return { ...current, media_retention_days: change.days };
     case "call_language":
       await commands.setCallLanguage(change.language);
       return { ...current, call_language: change.language };

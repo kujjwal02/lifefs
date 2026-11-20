@@ -76,6 +76,16 @@ function GeneralRows({ preferences }: { readonly preferences: DesktopPreferences
             }}
           />
         </SettingCell>
+        <SettingCell>
+          <Switch
+            label="Remind me when a calendar event starts"
+            hint="Only when no recording of it runs. Needs notifications on in System Settings"
+            checked={preferences.remind_calendar_events}
+            onCheckedChange={(isOn) => {
+              change.mutate({ setting: "remind_calendar_events", isOn });
+            }}
+          />
+        </SettingCell>
       </SettingList>
       <SettingError message={change.isError ? failureMessage(change.error) : null} />
     </div>
