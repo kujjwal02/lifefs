@@ -22,8 +22,9 @@ mod transcript;
 
 pub use call::{
     CALL_TRANSITIONS, Call, CallEndReason, CallEvent, CallEventKind, CallLimits, CallLine,
-    CallRejection, CallSignal, CallState, CallTransitionError, CallTransitionRule, EndKind,
-    EndPrecision, LineClass, LineIntake, SourceEndReason, latest_session_end,
+    CallRejection, CallSession, CallSignal, CallState, CallTransitionError, CallTransitionRule,
+    EndKind, EndPrecision, IdleFloor, IdleTimeoutBelowFloor, LineClass, LineIntake,
+    SourceEndReason, idle_settle_end, latest_session_end,
 };
 pub use call_audio::{
     CallAudioLine, CallFolderName, CallFolderNameError, CallKey, CallKeyError, Stem, SttProvider,
