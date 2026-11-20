@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use lifefs_core::{DriveFileId, MediaFile, MediaManifest, MediaRole};
+use lifefs_core::{DriveFileId, MediaFile, MediaManifest, MediaPath, MediaRole};
 
 use crate::drive::DriveClient;
 use crate::drive_files::RemoteFile;
@@ -74,11 +74,7 @@ struct ArchiveRun<'run> {
 
 impl ArchiveRun<'_> {
     async fn archive_file(&mut self, file: &MediaFile) -> Result<ArchivedFile, ArchiveError> {
-        // MediaPath refused empty, `.` and `..` parts, so no part leaves the call folder.
-        let parts: Vec<&str> = file.relative_path.as_str().split('/').collect();
-        let Some((name, parent_names)) = parts.split_last() else {
-            return Err(ArchiveError::PathOutsideFolder);
-        };
+        let (parent_names, name) = file.relative_path.parts();
         let mut parent = self.drive_folder_id.clone();
         for parent_name in parent_names {
             parent = self.drive.ensure_folder(parent_name, &parent).await?;
@@ -94,7 +90,7 @@ impl ArchiveRun<'_> {
             .get(&parent)
             .and_then(|held| {
                 held.iter()
-                    .find(|held| held.name == *name && held.has_content(file.bytes, &file.sha256))
+                    .find(|held| held.name == name && held.has_content(file.bytes, &file.sha256))
             })
             .map(|held| held.id.clone());
         let drive_file_id = if let Some(id) = reused {
@@ -102,7 +98,7 @@ impl ArchiveRun<'_> {
             id
         } else {
             let upload = UploadFile {
-                local_path: &local_path(self.folder, &parts),
+                local_path: &local_path(self.folder, &file.relative_path),
                 relative_path: &file.relative_path,
                 name,
                 parent: &parent,
@@ -144,8 +140,10 @@ fn is_call_media(role: MediaRole) -> bool {
     }
 }
 
-pub(crate) fn local_path(folder: &Path, parts: &[&str]) -> PathBuf {
-    parts
+pub(crate) fn local_path(folder: &Path, relative_path: &MediaPath) -> PathBuf {
+    let (folder_names, name) = relative_path.parts();
+    folder_names
         .iter()
         .fold(folder.to_owned(), |path, part| path.join(part))
+        .join(name)
 }
