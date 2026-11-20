@@ -1,9 +1,9 @@
 // The captions notice policy (decision 92), a part of the caption source step. Pure: no DOM, no
 // clock. When the policy has spent every press and channel reopen and the captions control still
-// does not read on, the page shows a notice asking the user to turn captions on by hand. When Meet
-// itself refuses captions, the notice says so instead, since a press by hand cannot help. The
-// notice goes when the control reads on or channel captions arrive, and the user can dismiss it
-// for the call.
+// does not read on, or the call has run 2 min with no caption from any reader, the page shows a
+// notice asking the user to turn captions on by hand. When Meet itself refuses captions, the
+// notice says so instead, since a press by hand cannot help. The notice goes when the control
+// reads on or a caption arrives from either reader, and the user can dismiss it for the call.
 import type { CaptionFact } from "./caption-source";
 
 /** Which notice the page shows. */
@@ -24,9 +24,12 @@ export type NoticeAction =
 interface SourceView {
   /** The source step has no press or channel reopen left, and the control never read on. */
   readonly isPressingSpent: boolean;
-  readonly isChannelCaptionsFlowing: boolean;
+  /** Channel captions stream, or either reader read a caption in this call. */
+  readonly isCaptionHeard: boolean;
   /** Meet showed its captions control disabled after the call loaded. */
   readonly isRefused: boolean;
+  /** The call is past its bound with no caption from either reader. */
+  readonly isCaptionsAbsent: boolean;
 }
 
 interface NoticeTick extends SourceView {
@@ -64,7 +67,7 @@ function noticeFactOf(fact: CaptionFact, view: SourceView): NoticeFact {
       return { kind: "call_changed" };
     case "hook_state":
     case "channel_open_failed":
-    case "channel_caption":
+    case "caption_read":
     case "parse_gap":
     case "captions_requested":
     case "channels_reopen_requested":
@@ -74,9 +77,10 @@ function noticeFactOf(fact: CaptionFact, view: SourceView): NoticeFact {
 
 function wantedReason(tick: NoticeTick): NoticeReason | "none" {
   // A stopped or refused call is the user's choice or the host's; lifefs asks nothing of them.
-  if (!tick.isCapturing || tick.isCaptionsOn || tick.isChannelCaptionsFlowing) return "none";
+  if (!tick.isCapturing || tick.isCaptionsOn || tick.isCaptionHeard) return "none";
   if (tick.isRefused) return "refused";
-  return tick.isPressingSpent ? "turn_on" : "none";
+  // A call with no caption at all gets the notice whatever the channels and presses did.
+  return tick.isPressingSpent || tick.isCaptionsAbsent ? "turn_on" : "none";
 }
 
 function nextNotice(notice: CaptionNotice, fact: NoticeFact): CaptionNotice {

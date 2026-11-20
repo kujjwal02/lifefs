@@ -22,6 +22,7 @@ import {
   initialCaptionSource,
 } from "./caption-source";
 import { type CallExit, type Click, type ExitFact, inCall, stepExit } from "./call-exit";
+import type { ReadSource } from "../gen/ReadSource";
 import { SESSION_HEARTBEAT_MS } from "../gen/SessionHeartbeat";
 import { CaptionsControlReader, healthReading } from "./captions-control";
 import { CaptionsNoticeView } from "./captions-notice-view";
@@ -171,7 +172,7 @@ export class CallTracker {
     this.follow({ kind: "session_dropped" });
   }
 
-  onReading(origin: "channel" | "dom", reading: Reading): void {
+  onReading(origin: ReadSource, reading: Reading): void {
     if (reading.kind === "roster") {
       const participants = rosterParticipants(reading.participants);
       this.#rosterSource = "channel";
@@ -187,7 +188,7 @@ export class CallTracker {
       if (this.#cutUtterances.has(key)) return;
       this.#liveUtterances.add(key);
       // The policy hears of channel captions during a stop too, or it would start the DOM reader.
-      if (origin === "channel") this.follow({ kind: "channel_caption", atMs: Date.now() });
+      this.follow({ kind: "caption_read", origin, atMs: Date.now() });
       if (this.recording !== "capturing" || this.captionSource.source !== origin) return;
       session.send(captionLine(reading));
       return;
