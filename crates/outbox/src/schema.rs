@@ -101,20 +101,25 @@ DROP TABLE source_switches;
 CREATE TABLE session_judgements (
     session_id   TEXT PRIMARY KEY,
     admission    TEXT NOT NULL CHECK (admission IN ('record', 'decline')),
-    judged_at_ms INTEGER NOT NULL
+    judged_at_ms INTEGER NOT NULL,
+    meeting_code TEXT
 );
-INSERT INTO session_judgements (session_id, admission, judged_at_ms)
+CREATE INDEX session_judgements_by_meeting ON session_judgements (meeting_code, admission);
+INSERT INTO session_judgements (session_id, admission, judged_at_ms, meeting_code)
 SELECT sessions.stream_key,
     CASE WHEN EXISTS (
         SELECT 1 FROM source_pause_spans AS pause
         WHERE pause.source = 'meet' AND sessions.started_at_ms >= pause.paused_at_ms
           AND (pause.resumed_at_ms IS NULL OR sessions.started_at_ms < pause.resumed_at_ms)
     ) THEN 'decline' ELSE 'record' END,
-    CAST(unixepoch('now', 'subsec') * 1000 AS INTEGER)
+    CAST(unixepoch('now', 'subsec') * 1000 AS INTEGER),
+    sessions.meeting_code
 FROM (
     SELECT stream_key, MIN(CAST(unixepoch(CASE WHEN json_valid(body)
             AND json_extract(body, '$.event.kind') = 'call_started'
-        THEN json_extract(body, '$.event.at') END, 'subsec') * 1000 AS INTEGER)) AS started_at_ms
+        THEN json_extract(body, '$.event.at') END, 'subsec') * 1000 AS INTEGER)) AS started_at_ms,
+        MIN(CASE WHEN json_valid(body) AND json_extract(body, '$.event.kind') = 'call_started'
+        THEN json_extract(body, '$.event.meeting_code') END) AS meeting_code
     FROM outbox WHERE source = 'meet' GROUP BY stream_key
 ) AS sessions;
 DELETE FROM outbox WHERE source = 'meet' AND stream_key IN (

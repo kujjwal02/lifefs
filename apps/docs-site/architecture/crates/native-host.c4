@@ -12,6 +12,11 @@ model {
         description 'The 32-bit length frame. Refuses more than 8 MiB from the extension and sends no more than 1 MiB to it.'
         summary 'Native messaging framing'
       }
+      host-continuation = module 'Continuation' {
+        technology 'Rust'
+        description 'Decides whether a Meet session that starts while Meet is paused rejoins a call this Mac records: another recorded session of the same meeting code dropped, or has not ended, within the 10 min rejoin window of its start (decisions 55 and 72). It reads that session from its stored lines.'
+        summary 'Rejoin keeps recording'
+      }
       host-serve = module 'Serve loop' {
         technology 'Rust'
         description 'Maps each message to a reply. An event gets its ack only after the outbox commit returned. An outbox failure ends the port, so the extension resends what it holds. A known frame that does not decode is skipped, and an event is answered rejected. A hello on another protocol version is answered protocol_mismatch and the host ends. Stop requests go out only for sessions this host holds, once per host, and are removed when the worker confirms it stored the stop. A session is judged once, at its call_started (decision 72): a call that started while Meet was paused is declined, stored as declined in the outbox, and every event of it is answered rejected; a call that started before the pause is stored to its end.'
@@ -27,6 +32,8 @@ model {
   lifefs.native-host -> lifefs.video-capture 'writes tab video fragments with TabVideoWriter'
   lifefs.native-host.host-serve -> lifefs.native-host.host-frames 'reads and writes through' { #runtime }
   lifefs.native-host.host-serve -> lifefs.outbox.outbox-store 'enqueues events into' { #runtime }
+  lifefs.native-host.host-serve -> lifefs.native-host.host-continuation 'judges a paused start by' { #runtime }
+  lifefs.native-host.host-continuation -> lifefs.outbox.source-pauses 'recorded sessions of the meeting' { #runtime }
 }
 
 views {

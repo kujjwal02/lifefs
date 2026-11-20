@@ -55,6 +55,9 @@ pub struct IdleTimeoutBelowFloor {
 impl CallLimits {
     /// The idle limit when the server config sets none: 5 min.
     pub const DEFAULT_IDLE_TIMEOUT_MS: u32 = 300_000;
+    /// The rejoin window under the default idle limit: 10 min. The Mac judges a continuation by
+    /// it, since it cannot read the server's config.
+    pub const DEFAULT_REJOIN_WINDOW_MS: u32 = Self::DEFAULT_IDLE_TIMEOUT_MS * 2;
     /// How often a live Meet tab or huddle reader sends a heartbeat. The extension reads it from
     /// the generated `SessionHeartbeat.ts`.
     pub const SESSION_HEARTBEAT_MS: u32 = 60_000;

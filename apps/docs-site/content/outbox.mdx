@@ -53,8 +53,9 @@ Every other pair is an `InvalidTransition` error and changes nothing.
   until its resume. A resume keeps the closed span, so a start that reaches the host late is
   judged by the span it fell in. A step drops closed spans that ended over 7 days ago, the same
   age past which a call start is never judged.
-- Session judgements: the host writes `judge_session(session_id, admission)` when a Meet
-  session's `call_started` arrives, and asks `session_judgement` for every later event of the
+- Session judgements: the host writes `judge_session(session_id, meeting_code, admission)` when a
+  Meet session's `call_started` arrives, and lists `recorded_sessions_of_meeting` to tell a rejoin
+  from a new call, and asks `session_judgement` for every later event of the
   session. The first judgement holds, and each is kept 7 days. The upgrade to this table judges
   each Meet session in the outbox, since the build before stored it unjudged: a session whose
   stored `call_started` falls in a pause span is declined and its rows are deleted, and any other

@@ -76,6 +76,14 @@ impl DecodedEvent {
         })
     }
 
+    /// The meeting code a `call_started` names, when the parser read it.
+    pub fn meeting_code(&self) -> Option<&str> {
+        match &self.reading {
+            EventReading::Read(CallEvent::CallStarted { meeting_code, .. }) => Some(meeting_code),
+            EventReading::Read(_) | EventReading::Unreadable => None,
+        }
+    }
+
     /// When the tab captured the event, if the parser read a time from it.
     pub fn captured_at(&self) -> Option<Timestamp> {
         match &self.reading {

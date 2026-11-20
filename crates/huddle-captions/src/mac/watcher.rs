@@ -19,6 +19,31 @@ use crate::profile::{self, LayoutProfile};
 use crate::tracker::{HealthChange, Moment, WindowTitle};
 use crate::{ChannelKeys, HuddleStart, HuddleWindow, Notice, Resume, WatchPaths, WatchSettings};
 
+/// A huddle that waits for its window to show again.
+pub(super) enum WaitingHuddle {
+    /// The cursor an earlier run stored.
+    Stored(Resume),
+    /// A huddle this run lost while the outbox still refused some of its lines. The emitter keeps
+    /// them, so the huddle continues with its id when its window shows again.
+    Held(Emitter),
+}
+
+impl WaitingHuddle {
+    pub(super) fn reader(&self) -> &crate::ReaderState {
+        match self {
+            Self::Stored(resume) => &resume.reader,
+            Self::Held(emitter) => emitter.state(),
+        }
+    }
+
+    pub(super) fn admission(&self) -> lifefs_core::CallAdmission {
+        match self {
+            Self::Stored(resume) => resume.admission,
+            Self::Held(emitter) => emitter.admission(),
+        }
+    }
+}
+
 // Walking a window costs one IPC call per attribute per node, so windows are walked less often
 // than the cached caption list is read.
 const DISCOVERY_INTERVAL: Duration = Duration::from_secs(2);
@@ -36,8 +61,9 @@ pub(super) struct Watcher<O, N> {
     pub(super) huddle: Option<Huddle>,
     /// A huddle from an earlier run, or one the reader lost, waiting for its window to show
     /// again. It waits until Slack runs and gives a window list without it, never for a fixed
-    /// time: after a reboot Slack can take minutes to start.
-    pub(super) resume: Option<Resume>,
+    /// time: after a reboot Slack can take minutes to start. A window shown past the gap limit
+    /// is a new huddle.
+    pub(super) resume: Option<WaitingHuddle>,
     /// Ended huddles whose last lines the outbox has not taken yet.
     pub(super) draining: Vec<Emitter>,
     /// The outbox refused a line, and the app heard of it. Cleared when the outbox takes a line.
@@ -56,7 +82,7 @@ impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
             permission_checked_at: None,
             discovered_at: None,
             huddle: None,
-            resume,
+            resume: resume.map(WaitingHuddle::Stored),
             draining: Vec::new(),
             has_reported_refusal: false,
         };

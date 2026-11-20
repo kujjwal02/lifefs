@@ -7,6 +7,7 @@
 //! The host writes each call event into the outbox file and acks it only after the commit
 //! (decision 8). The drainer in the app uploads from there. The host needs no running app.
 
+mod continuation;
 mod event;
 pub mod frames;
 mod gate;

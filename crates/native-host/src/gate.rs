@@ -1,7 +1,8 @@
 //! What the host does with one decoded event: store it or refuse it. A session is judged once, at
 //! its `call_started`, against the Meet pause (decision 72), and the judgement is stored: every
 //! later event of a declined call is refused whatever the pause says by then, and a pause never
-//! reaches inside a call that records. A session whose `call_started` never reached this Mac (the
+//! reaches inside a call that records. A start that rejoins a recorded call after a drop
+//! continues it and records. A session whose `call_started` never reached this Mac (the
 //! tab dropped it from a full queue) has no judgement, and its events are refused as declined.
 //!
 //! The user's Stop is separate: content captured after the desktop's Stop is refused by its
@@ -10,6 +11,7 @@
 use lifefs_core::{CallAdmission, SourceKind};
 use lifefs_outbox::{Outbox, OutboxError, PendingUpload};
 
+use crate::continuation::continues_recorded_call;
 use crate::event::{DecodedEvent, EventContent, EventReading};
 
 pub enum Admission {
@@ -39,8 +41,9 @@ pub fn admit(
     ) {
         (Some(admission), _) => admission,
         (None, Some(started_at)) => {
-            let judged = outbox.source_pause(SourceKind::Meet)?.admits(started_at);
-            let admission = outbox.judge_session(session_id, judged)?;
+            let meeting_code = decoded.meeting_code();
+            let judged = judge_start(outbox, session_id, meeting_code, started_at)?;
+            let admission = outbox.judge_session(session_id, meeting_code, judged)?;
             if admission == CallAdmission::Decline {
                 log_declined();
             }
@@ -64,6 +67,37 @@ pub fn admit(
         log_unreadable();
     }
     Ok(Admission::Store(decoded.upload))
+}
+
+/// The judgement of a session's start: the pause, except that a start which continues a call
+/// this Mac records (a rejoin after a drop) records, since the pause never reaches a meeting in
+/// progress.
+fn judge_start(
+    outbox: &Outbox,
+    session_id: &str,
+    meeting_code: Option<&str>,
+    started_at: jiff::Timestamp,
+) -> Result<CallAdmission, OutboxError> {
+    match outbox.source_pause(SourceKind::Meet)?.admits(started_at) {
+        CallAdmission::Record => Ok(CallAdmission::Record),
+        CallAdmission::Decline => {
+            let Some(meeting_code) = meeting_code else {
+                return Ok(CallAdmission::Decline);
+            };
+            if continues_recorded_call(outbox, session_id, meeting_code, started_at)? {
+                log_continued();
+                Ok(CallAdmission::Record)
+            } else {
+                Ok(CallAdmission::Decline)
+            }
+        }
+    }
+}
+
+fn log_continued() {
+    tracing::info!(
+        "recorded a Meet session that continues a call in progress while Meet is paused"
+    );
 }
 
 /// Whether the user stopped the session in the desktop app at or before the event's capture,

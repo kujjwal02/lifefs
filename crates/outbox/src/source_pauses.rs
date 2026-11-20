@@ -69,7 +69,8 @@ impl Outbox {
         })
     }
 
-    /// Stores the one judgement of the Meet session `session_id`, made at its `call_started`.
+    /// Stores the one judgement of the Meet session `session_id`, made at its `call_started`, with
+    /// the meeting code it names (`None` when the host could not read the start).
     /// The first judgement holds: a replayed start does not judge again. Drops judgements past
     /// the kept span. Commits before it returns, and returns the judgement that holds.
     ///
@@ -79,15 +80,21 @@ impl Outbox {
     pub fn judge_session(
         &self,
         session_id: &str,
+        meeting_code: Option<&str>,
         admission: CallAdmission,
     ) -> Result<CallAdmission, OutboxError> {
         let now = Timestamp::now();
         let oldest_kept_ms = oldest_judged_ms(now);
         self.write(|transaction| {
             transaction.execute(
-                "INSERT INTO session_judgements (session_id, admission, judged_at_ms)
-                 VALUES (?1, ?2, ?3) ON CONFLICT (session_id) DO NOTHING",
-                params![session_id, admission_name(admission), now.as_millisecond()],
+                "INSERT INTO session_judgements (session_id, admission, judged_at_ms, meeting_code)
+                 VALUES (?1, ?2, ?3, ?4) ON CONFLICT (session_id) DO NOTHING",
+                params![
+                    session_id,
+                    admission_name(admission),
+                    now.as_millisecond(),
+                    meeting_code
+                ],
             )?;
             transaction.execute(
                 "DELETE FROM session_judgements WHERE judged_at_ms < ?1",
@@ -108,6 +115,32 @@ impl Outbox {
         session_id: &str,
     ) -> Result<Option<CallAdmission>, OutboxError> {
         self.read(|transaction| read_judgement(transaction, session_id))
+    }
+}
+
+impl Outbox {
+    /// The other recorded Meet sessions of `meeting_code` judged in the kept span, for the host
+    /// to tell whether a new session continues one of their calls.
+    ///
+    /// # Errors
+    ///
+    /// Returns the database error.
+    pub fn recorded_sessions_of_meeting(
+        &self,
+        meeting_code: &str,
+        session_id: &str,
+    ) -> Result<Vec<String>, OutboxError> {
+        self.read(|transaction| {
+            let mut statement = transaction.prepare_cached(
+                "SELECT session_id FROM session_judgements
+                 WHERE meeting_code = ?1 AND admission = 'record' AND session_id <> ?2
+                 ORDER BY judged_at_ms DESC",
+            )?;
+            let sessions = statement
+                .query_map(params![meeting_code, session_id], |row| row.get(0))?
+                .collect::<Result<Vec<String>, _>>()?;
+            Ok(sessions)
+        })
     }
 }
 
