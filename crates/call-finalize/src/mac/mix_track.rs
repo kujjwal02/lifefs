@@ -61,12 +61,15 @@ impl MixTrack {
         let count = usize::try_from(self.end_sample - self.next_sample)
             .unwrap_or(MIX_BLOCK_SAMPLES)
             .min(MIX_BLOCK_SAMPLES);
-        // `count` is at most `MIX_BLOCK_SAMPLES`, the block's length.
-        self.mix.read_block(
-            self.next_sample,
-            self.block.get_mut(..count).unwrap_or_default(),
-        )?;
-        let block = self.block.get(..count).unwrap_or_default();
+        // `count` is at most `MIX_BLOCK_SAMPLES`, the block's length; a shorter block would play
+        // as a silent gap, so it fails the run.
+        let short_block = || FinalizeError::Mp4Write {
+            path: output.to_owned(),
+            message: "the mix block is shorter than the samples left".to_owned(),
+        };
+        let block = self.block.get_mut(..count).ok_or_else(short_block)?;
+        self.mix.read_block(self.next_sample, block)?;
+        let block = self.block.get(..count).ok_or_else(short_block)?;
         let sample = pcm_sample(&self.format, block, self.next_sample).map_err(|message| {
             FinalizeError::Mp4Write {
                 path: output.to_owned(),

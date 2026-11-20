@@ -96,12 +96,20 @@ impl StemMix {
                     ))
                     .and_then(|_| stem.file.read_exact(&mut self.bytes))
                     .map_err(io_error(&stem.path))?;
-                let offset = usize::try_from(from - start).unwrap_or(0);
-                // The chunk was clipped to `start..end` above, and `sums` holds that span.
-                let sums = self
-                    .sums
-                    .get_mut(offset..offset + count)
-                    .unwrap_or_default();
+                // The chunk was clipped to `start..end` above, and `sums` holds that span. A span
+                // outside it would leave a silent gap in the mix, so it fails the run.
+                let span = usize::try_from(from - start)
+                    .ok()
+                    .and_then(|offset| self.sums.get_mut(offset..offset.checked_add(count)?));
+                let Some(sums) = span else {
+                    return Err(FinalizeError::Io {
+                        path: stem.path.clone(),
+                        source: std::io::Error::new(
+                            std::io::ErrorKind::InvalidData,
+                            "a stem chunk falls outside the mix block",
+                        ),
+                    });
+                };
                 for (sum, pair) in sums.iter_mut().zip(self.bytes.as_chunks::<2>().0) {
                     *sum += i32::from(i16::from_le_bytes(*pair));
                 }
