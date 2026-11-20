@@ -9,6 +9,7 @@
 //! The crate reads no store, clock or settings. The caller passes the notes folder, the meeting's
 //! facts as a `NoteModel`, the `NoteOwnership` it stored last time and the current time.
 
+mod correct;
 mod durable_write;
 mod erase;
 mod error;
@@ -21,6 +22,7 @@ mod ownership;
 mod render;
 mod splice;
 mod text;
+mod updated_key;
 mod views;
 mod write;
 

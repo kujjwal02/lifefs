@@ -211,10 +211,14 @@ async fn detail_view(app: &AppState, meeting: MeetingId) -> Result<MeetingDetail
         note_revision: note.as_ref().map(|note| note.revision),
         ..summary_view(detail.summary)
     };
+    let note = match note {
+        Some(note) => Some(notes::note_view(app, note).await?),
+        None => None,
+    };
     Ok(MeetingDetailView {
         ended_at: meeting.ended_at,
         attendees: meeting.attendees.clone(),
-        note: note.map(notes::note_view),
+        note,
         media: meeting.media,
         call_id,
         call_folder,

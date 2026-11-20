@@ -70,7 +70,11 @@ pub use meeting_pipeline::{
 };
 pub use meeting_titles::GeneratedTitleOutcome;
 pub use meetings::NewMeeting;
-pub use note_revisions::{NoteCorrection, NoteCorrectionOutcome, NoteRevision, NoteRevisionOrigin};
+pub use note_revisions::{
+    CorrectionReplay, NoteCorrection, NoteCorrectionOutcome, NoteRevision, NoteRevisionOrigin,
+    RenderedNote, RenderedNoteOutcome, StaleCorrection, StaleReason, StoredCorrection,
+    reapply_corrections,
+};
 pub use observations::{NewObservation, ObservationWrite};
 pub use projection_files::{NewProjectionFile, ProjectionFile};
 pub use reader_state::ObservationStats;

@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use jiff::Timestamp;
 
+use crate::correct::corrected_note;
 use crate::durable_write;
 use crate::error::ProjectorError;
 use crate::model::NoteModel;
@@ -15,6 +16,7 @@ use crate::ownership::{EditPolicy, NoteOwnership, OwnershipUpdate, WriteScope};
 use crate::render::render_note;
 use crate::splice::{self, SectionsToReplace};
 use crate::text::sha256_hex;
+use crate::updated_key::{with_updated_line_of, without_updated_key};
 use crate::views::note_title;
 
 /// What a write did, or will do.
@@ -32,6 +34,8 @@ pub enum WriteOutcome {
 #[derive(Debug)]
 pub struct NotePlan {
     path: PathBuf,
+    /// The note fitted to the file, before the caller's corrections.
+    uncorrected: String,
     contents: String,
     outcome: WriteOutcome,
     update: OwnershipUpdate,
@@ -51,6 +55,12 @@ impl NotePlan {
     #[must_use]
     pub fn note_path(&self) -> &Path {
         &self.path
+    }
+
+    /// The note as the render and the fit made it, before the caller's corrections ran.
+    #[must_use]
+    pub fn uncorrected_contents(&self) -> &str {
+        &self.uncorrected
     }
 
     #[must_use]
@@ -95,7 +105,7 @@ impl NotePlan {
     }
 }
 
-/// Plan, then commit, for a caller with no use for the pending hash.
+/// Plan, then commit, for a caller with no use for the pending hash and no corrections.
 ///
 /// # Errors
 ///
@@ -108,7 +118,17 @@ pub fn project_note(
     edit_policy: EditPolicy,
     now: Timestamp,
 ) -> Result<Projection, ProjectorError> {
-    plan_note(notes_folder, note, ownership, scope, edit_policy, now)?.commit()
+    let keep = |text: &str| text.to_owned();
+    plan_note(
+        notes_folder,
+        note,
+        ownership,
+        scope,
+        edit_policy,
+        now,
+        &keep,
+    )?
+    .commit()
 }
 
 fn path_for(
@@ -132,7 +152,8 @@ fn path_for(
 /// Renders the note and fits it to the file on disk. A new note gets a path under `notes_folder`
 /// named from its start time and title. An existing one keeps the path in `ownership`. Text the
 /// user added outside the markers survives. An edit inside a marked section is refused under
-/// `EditPolicy::Keep`.
+/// `EditPolicy::Keep`. `correct` then rewrites the fitted note, such as the store's replay of
+/// the editors' corrections; it returns its input to change nothing.
 ///
 /// # Errors
 ///
@@ -145,6 +166,7 @@ pub fn plan_note(
     scope: WriteScope,
     edit_policy: EditPolicy,
     now: Timestamp,
+    correct: &dyn Fn(&str) -> String,
 ) -> Result<NotePlan, ProjectorError> {
     let rendered = render_note(note, now)?;
     let path = path_for(notes_folder, note, ownership)?;
@@ -163,20 +185,29 @@ pub fn plan_note(
     )?;
     let mut expected_sha256s = ownership.known_note_sha256s.clone();
     expected_sha256s.extend(fitted.edited_sha256);
+    let uncorrected = fitted.contents.clone();
+    let (contents, update) =
+        corrected_note(fitted.contents, fitted.update, correct).map_err(|reason| {
+            ProjectorError::NoteEdited {
+                path: path.clone(),
+                reason: format!("a stored correction broke a section marker: {reason}"),
+            }
+        })?;
 
     let Some(on_disk) = on_disk else {
         return Ok(NotePlan {
             path,
-            contents: fitted.contents,
+            uncorrected,
+            contents,
             outcome: WriteOutcome::Created,
-            update: fitted.update,
+            update,
             expected_sha256s,
         });
     };
     // The `updated` date moves every day, so a note that changed in nothing else is left alone:
     // a reprocess then writes 0 bytes whatever the day.
-    if without_updated_key(&on_disk) == without_updated_key(&fitted.contents) {
-        let update = match fitted.update {
+    if without_updated_key(&on_disk) == without_updated_key(&contents) {
+        let update = match update {
             OwnershipUpdate::WholeNote {
                 section_sha256s, ..
             } => OwnershipUpdate::WholeNote {
@@ -187,6 +218,8 @@ pub fn plan_note(
         };
         return Ok(NotePlan {
             path,
+            // The file keeps its date, so the uncorrected note takes the same date.
+            uncorrected: with_updated_line_of(&on_disk, &uncorrected),
             contents: on_disk,
             outcome: WriteOutcome::Unchanged,
             update,
@@ -195,9 +228,10 @@ pub fn plan_note(
     }
     Ok(NotePlan {
         path,
-        contents: fitted.contents,
+        uncorrected,
+        contents,
         outcome: WriteOutcome::Updated,
-        update: fitted.update,
+        update,
         expected_sha256s,
     })
 }
@@ -302,22 +336,6 @@ fn check_note_unchanged(
             source,
         }),
     }
-}
-
-/// The note with its frontmatter `updated` line removed.
-fn without_updated_key(note: &str) -> String {
-    let Some(rest) = note.strip_prefix("---\n") else {
-        return note.to_owned();
-    };
-    let Some(end) = rest.find("\n---\n") else {
-        return note.to_owned();
-    };
-    let (frontmatter, body) = rest.split_at(end);
-    let kept: String = frontmatter
-        .split_inclusive('\n')
-        .filter(|line| !line.starts_with("updated:"))
-        .collect();
-    format!("---\n{kept}{body}")
 }
 
 // What the store keeps after a splice.

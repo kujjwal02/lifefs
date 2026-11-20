@@ -2,18 +2,22 @@
 //! `POST /meetings/{meeting_id}/note/edits`. An edit names the revision it read and adds the next
 //! revision; no revision row is ever rewritten.
 
-use axum::Json;
 use axum::extract::rejection::{JsonRejection, PathRejection};
 use axum::extract::{Path, State};
+use axum::{Extension, Json};
 use jiff::Timestamp;
-use lifefs_core::MeetingId;
-use lifefs_store::{NoteCorrection, NoteCorrectionOutcome, NoteRevision, NoteRevisionOrigin};
+use lifefs_core::{MeetingId, TokenScope};
+use lifefs_store::{
+    NoteCorrection, NoteCorrectionOutcome, NoteRevision, NoteRevisionOrigin, StaleCorrection,
+    StaleReason,
+};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 use super::meetings::{MeetingKey, invalid, library_failure, meeting_id, no_such_meeting};
 use crate::api_error::{ApiError, ErrorCode};
 use crate::app::AppState;
+use crate::guard::Caller;
 
 const MAX_EDIT_TEXT_CHARS: usize = 20_000;
 
@@ -35,6 +39,28 @@ pub struct NoteView {
     pub origin: NoteOriginView,
     pub markdown: String,
     pub made_at: Timestamp,
+    /// Corrections the newest render could not replay on the new note, oldest first. Their
+    /// text is not in `markdown`; the editor may make them again.
+    pub stale_corrections: Vec<StaleCorrectionView>,
+}
+
+/// Why a stored correction did not apply to the newest render.
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum StaleReasonView {
+    OldTextMissing,
+    OldTextRepeated,
+}
+
+/// A correction the newest render could not replay.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct StaleCorrectionView {
+    /// The revision the correction made.
+    pub revision: u32,
+    pub origin: NoteOriginView,
+    pub old_text: String,
+    pub new_text: String,
+    pub reason: StaleReasonView,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -47,18 +73,43 @@ pub struct NoteEditRequest {
     pub new_text: String,
 }
 
-pub(crate) fn note_view(note: NoteRevision) -> NoteView {
-    NoteView {
+const fn origin_view(origin: NoteRevisionOrigin) -> NoteOriginView {
+    match origin {
+        NoteRevisionOrigin::Rendered => NoteOriginView::Rendered,
+        NoteRevisionOrigin::UserEdit => NoteOriginView::UserEdit,
+        NoteRevisionOrigin::AgentEdit => NoteOriginView::AgentEdit,
+    }
+}
+
+fn stale_view(stale: StaleCorrection) -> StaleCorrectionView {
+    let reason = match stale.reason {
+        StaleReason::OldTextMissing => StaleReasonView::OldTextMissing,
+        StaleReason::OldTextRepeated { .. } => StaleReasonView::OldTextRepeated,
+    };
+    StaleCorrectionView {
+        revision: stale.correction.revision,
+        origin: origin_view(stale.correction.origin),
+        old_text: stale.correction.old_text,
+        new_text: stale.correction.new_text,
+        reason,
+    }
+}
+
+/// The note with the corrections its newest render could not replay.
+pub(crate) async fn note_view(app: &AppState, note: NoteRevision) -> Result<NoteView, ApiError> {
+    let stale = app
+        .library
+        .stale_note_corrections(note.meeting)
+        .await
+        .map_err(library_failure)?;
+    Ok(NoteView {
         meeting_id: note.meeting,
         revision: note.revision,
-        origin: match note.origin {
-            NoteRevisionOrigin::Rendered => NoteOriginView::Rendered,
-            NoteRevisionOrigin::UserEdit => NoteOriginView::UserEdit,
-            NoteRevisionOrigin::AgentEdit => NoteOriginView::AgentEdit,
-        },
+        origin: origin_view(note.origin),
         markdown: note.markdown,
         made_at: note.made_at,
-    }
+        stale_corrections: stale.into_iter().map(stale_view).collect(),
+    })
 }
 
 /// The newest revision of the note. A note that exists only as the rendered file is stored as
@@ -125,7 +176,7 @@ pub async fn get_note(
 ) -> Result<Json<NoteView>, ApiError> {
     let meeting = meeting_id(path)?;
     let note = note_of(&app, meeting).await?.ok_or_else(no_note)?;
-    Ok(Json(note_view(note)))
+    note_view(&app, note).await.map(Json)
 }
 
 fn checked_edit(edit: &NoteEditRequest) -> Result<(), ApiError> {
@@ -164,6 +215,7 @@ fn checked_edit(edit: &NoteEditRequest) -> Result<(), ApiError> {
 )]
 pub async fn edit_note(
     State(app): State<AppState>,
+    Extension(caller): Extension<Caller>,
     path: Result<Path<MeetingKey>, PathRejection>,
     body: Result<Json<NoteEditRequest>, JsonRejection>,
 ) -> Result<Json<NoteView>, ApiError> {
@@ -175,26 +227,36 @@ pub async fn edit_note(
     checked_edit(&edit)?;
     // Seeds revision 1 from the rendered file when the note has no stored revision.
     note_of(&app, meeting).await?.ok_or_else(no_note)?;
-    // The MCP `edit_note` tool calls `Store::correct_note` itself with `AgentEdit`.
     let correction = NoteCorrection {
         meeting,
         expected_revision: edit.expected_revision,
         old_text: edit.old_text,
         new_text: edit.new_text,
-        origin: NoteRevisionOrigin::UserEdit,
+        origin: edit_origin(&caller),
     };
     let outcome = app
         .library
         .correct_note(&correction)
         .await
         .map_err(library_failure)?;
-    correction_reply(outcome).map(Json)
+    let saved = saved_revision(outcome)?;
+    note_view(&app, saved).await.map(Json)
 }
 
-fn correction_reply(outcome: NoteCorrectionOutcome) -> Result<NoteView, ApiError> {
+/// The owner edits through the main window or an admin token. Any other token that may edit,
+/// `agent_control`, belongs to an agent. The MCP `edit_note` tool records `AgentEdit` itself.
+fn edit_origin(caller: &Caller) -> NoteRevisionOrigin {
+    if caller.is_admin() || caller.scopes.contains(&TokenScope::MainWindow) {
+        NoteRevisionOrigin::UserEdit
+    } else {
+        NoteRevisionOrigin::AgentEdit
+    }
+}
+
+fn saved_revision(outcome: NoteCorrectionOutcome) -> Result<NoteRevision, ApiError> {
     let conflict = |message: String| ApiError::new(ErrorCode::Conflict, message);
     match outcome {
-        NoteCorrectionOutcome::Saved(note) => Ok(note_view(note)),
+        NoteCorrectionOutcome::Saved(note) => Ok(note),
         NoteCorrectionOutcome::NoNote => Err(no_note()),
         NoteCorrectionOutcome::RevisionConflict { current_revision } => Err(conflict(format!(
             "The note is at revision {current_revision}. Read it again, then edit."

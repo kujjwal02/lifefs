@@ -1,5 +1,6 @@
 //! Note revisions: append-only texts of a meeting's note. A correction names the revision it
-//! read, so two editors cannot overwrite each other.
+//! read, so two editors cannot overwrite each other. A render appends a `rendered` revision and
+//! replays the stored corrections on it (decision 76), in [`replay`].
 
 use jiff::Timestamp;
 use lifefs_core::MeetingId;
@@ -8,6 +9,13 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::{Error, Result, Store, clock};
+
+mod replay;
+
+pub use replay::{
+    CorrectionReplay, RenderedNote, RenderedNoteOutcome, StaleCorrection, StaleReason,
+    StoredCorrection, reapply_corrections,
+};
 
 /// Who wrote a revision.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -19,7 +27,7 @@ pub enum NoteRevisionOrigin {
 }
 
 impl NoteRevisionOrigin {
-    const fn as_str(self) -> &'static str {
+    pub(crate) const fn as_str(self) -> &'static str {
         match self {
             Self::Rendered => "rendered",
             Self::UserEdit => "user_edit",
@@ -27,7 +35,7 @@ impl NoteRevisionOrigin {
         }
     }
 
-    fn parse(stored: &str) -> Result<Self> {
+    pub(crate) fn parse(stored: &str) -> Result<Self> {
         match stored {
             "rendered" => Ok(Self::Rendered),
             "user_edit" => Ok(Self::UserEdit),
@@ -118,12 +126,7 @@ impl Store {
     pub async fn correct_note(&self, correction: &NoteCorrection) -> Result<NoteCorrectionOutcome> {
         let id = correction.meeting.as_uuid();
         let mut transaction = self.pool.begin().await?;
-        // Two edits of one note run one after the other, so the revision check below holds until
-        // the insert commits.
-        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))")
-            .bind(id)
-            .execute(&mut *transaction)
-            .await?;
+        lock_note(&mut transaction, correction.meeting).await?;
         let Some(current) = newest(&mut transaction, id).await? else {
             return Ok(NoteCorrectionOutcome::NoNote);
         };
@@ -155,6 +158,17 @@ impl Store {
         .bind(&markdown)
         .execute(&mut *transaction)
         .await?;
+        // The texts let a later render replay the correction on the new note.
+        sqlx::query(
+            "INSERT INTO note_corrections (meeting_id, revision, old_text, new_text)
+             VALUES ($1, $2, $3, $4)",
+        )
+        .bind(id)
+        .bind(next_revision)
+        .bind(&correction.old_text)
+        .bind(&correction.new_text)
+        .execute(&mut *transaction)
+        .await?;
         let saved = newest(&mut transaction, id).await?;
         transaction.commit().await?;
         saved
@@ -163,9 +177,22 @@ impl Store {
     }
 }
 
+/// Makes two writes of one note run one after the other: an edit and a render each read the
+/// newest revision, and that read holds until their insert commits.
+pub(super) async fn lock_note(connection: &mut PgConnection, meeting: MeetingId) -> Result<()> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))")
+        .bind(meeting.as_uuid())
+        .execute(connection)
+        .await?;
+    Ok(())
+}
+
 /// The newest revision, `None` when the note has none or the meeting is deleted. Every read and
 /// the correction's check go through here, so no caller reads or edits a deleted meeting's note.
-async fn newest(connection: &mut PgConnection, meeting: Uuid) -> Result<Option<NoteRevision>> {
+pub(super) async fn newest(
+    connection: &mut PgConnection,
+    meeting: Uuid,
+) -> Result<Option<NoteRevision>> {
     let row = sqlx::query(
         "SELECT revision, origin, markdown, made_at FROM note_revisions
          WHERE meeting_id = $1
@@ -190,14 +217,14 @@ async fn newest(connection: &mut PgConnection, meeting: Uuid) -> Result<Option<N
     .transpose()
 }
 
-enum Replacement {
+pub(super) enum Replacement {
     Done(String),
     Missing,
     Repeated { occurrence_count: u32 },
 }
 
 /// Replaces `old_text` only when it occurs once: with two places the editor's intent is unknown.
-fn replaced_once(markdown: &str, old_text: &str, new_text: &str) -> Replacement {
+pub(super) fn replaced_once(markdown: &str, old_text: &str, new_text: &str) -> Replacement {
     let occurrence_count = u32::try_from(markdown.matches(old_text).count()).unwrap_or(u32::MAX);
     match occurrence_count {
         0 => Replacement::Missing,
