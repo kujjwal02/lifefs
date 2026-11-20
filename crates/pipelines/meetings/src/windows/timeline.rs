@@ -7,9 +7,10 @@ use std::collections::BTreeMap;
 
 use jiff::{SignedDuration, Timestamp};
 use lifefs_core::{Segment, SpeakerNaming, Stem, Transcript, TranscriptOrigin};
+use lifefs_speakers::align::RemoteSpeaker;
 
 use super::checks;
-use super::{CallSpan, LineOrigin, MergeCounts, Merged, SpokenWord};
+use super::{CallSpan, LineOrigin, MergeCounts, Merged, RemoteNaming, SpokenWord};
 
 mod echo_words;
 
@@ -18,20 +19,22 @@ use echo_words::drop_echo;
 /// Speech-to-text lines this much wider on each side still count as overlapping a caption
 /// line, since the two clocks place a line a little apart.
 const SPEAKER_OVERLAP_SLACK_S: f64 = 1.0;
-/// A pause longer than this ends a speech line. A change of speaker number ends one too.
+/// A pause longer than this ends a speech line. A change of speaker ends one too.
 const MAX_PAUSE_IN_LINE_S: f64 = 0.8;
 /// A speech line this long ends at the next word, so a monologue stays readable.
 const MAX_LINE_WORDS: usize = 60;
-/// The label of a remote line no caption speaker names. The speaker labels step replaces it.
-pub(crate) const UNNAMED_SPEAKER: &str = "Speaker";
+/// The text label of a remote line no caption speaker names, until the speaker labels step
+/// names it. The line's origin marks it unnamed, never this text. The echo judge reads it, so
+/// a name given after the judgement never asks the model again.
+const UNNAMED_SPEAKER: &str = "Speaker";
 
 /// One speech-to-text line before its speaker is named.
 pub(super) struct SpeechLine {
     stem: Stem,
     start_s: f64,
     end_s: f64,
-    /// The speaker number of the line's words. A word in no turn joins the line it follows.
-    speaker_number: Option<u8>,
+    /// The speaker of the line's words. A word in no turn joins the line it follows.
+    speaker: Option<RemoteSpeaker>,
     words: Vec<SpokenWord>,
 }
 
@@ -43,17 +46,17 @@ pub(super) fn speech_lines(stem: Stem, words: &[SpokenWord]) -> Vec<SpeechLine> 
             Some(line)
                 if word.start_s - line.end_s <= MAX_PAUSE_IN_LINE_S
                     && line.words.len() < MAX_LINE_WORDS
-                    && is_same_speaker(line.speaker_number, word.speaker_number) =>
+                    && is_same_speaker(line.speaker, word.speaker) =>
             {
                 line.end_s = line.end_s.max(word.end_s);
-                line.speaker_number = line.speaker_number.or(word.speaker_number);
+                line.speaker = line.speaker.or(word.speaker);
                 line.words.push(word.clone());
             }
             Some(_) | None => lines.push(SpeechLine {
                 stem,
                 start_s: word.start_s,
                 end_s: word.end_s,
-                speaker_number: word.speaker_number,
+                speaker: word.speaker,
                 words: vec![word.clone()],
             }),
         }
@@ -61,8 +64,8 @@ pub(super) fn speech_lines(stem: Stem, words: &[SpokenWord]) -> Vec<SpeechLine> 
     lines
 }
 
-/// Whether a word may join a line: only two known, different speaker numbers part them.
-fn is_same_speaker(line: Option<u8>, word: Option<u8>) -> bool {
+/// Whether a word may join a line: only two known, different speakers part them.
+fn is_same_speaker(line: Option<RemoteSpeaker>, word: Option<RemoteSpeaker>) -> bool {
     match (line, word) {
         (Some(line), Some(word)) => line == word,
         (Some(_) | None, None) | (None, Some(_)) => true,
@@ -149,17 +152,22 @@ fn ordered_segments(
     segments.extend(lines.into_iter().zip(names).map(|(line, name)| {
         let (speaker, origin) = match line.stem {
             Stem::Local => (my_label.to_owned(), LineOrigin::MicSpeech),
-            Stem::Remote => (
-                name.unwrap_or_else(|| UNNAMED_SPEAKER.to_owned()),
-                LineOrigin::RemoteSpeech,
-            ),
+            Stem::Remote => match name {
+                Some(name) => (name, LineOrigin::RemoteSpeech(RemoteNaming::Captioned)),
+                None => (
+                    UNNAMED_SPEAKER.to_owned(),
+                    LineOrigin::RemoteSpeech(RemoteNaming::Unnamed),
+                ),
+            },
         };
         let segment = Segment {
             start_s: line.start_s,
             end_s: line.end_s,
             speaker,
             text: joined(&line.words),
-            speaker_number: line.speaker_number,
+            // A speaker of another capture that matches nobody has no number the call's
+            // speaker rows use.
+            speaker_number: line.speaker.and_then(RemoteSpeaker::call_number),
         };
         (segment, origin)
     }));

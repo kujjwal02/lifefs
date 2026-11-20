@@ -11,7 +11,7 @@ use lifefs_settings::{LlmProvider, Settings};
 use lifefs_store::{CalendarMatchRecord, Store};
 
 use crate::fault::StepFault;
-use crate::transcribe;
+use crate::{speaker_labels, transcribe};
 
 /// Inside the 15 min lease cap (`MAX_RUN_TIME`), with room for the store writes after it.
 const EXTRACTION_DEADLINE: Duration = Duration::from_mins(12);
@@ -65,14 +65,7 @@ pub(crate) async fn run(
             )));
         }
     };
-    let invitees = match store
-        .calendar_match(meeting, revision)
-        .await
-        .map_err(|error| StepFault::store(&error))?
-    {
-        Some(CalendarMatchRecord::Matched { invited_names, .. }) => invited_names,
-        Some(CalendarMatchRecord::Unmatched(_)) | None => Vec::new(),
-    };
+    let invitees = invitees(store, meeting, revision).await?;
     let context = CallContext {
         my_name: settings.my_name.as_deref(),
         invitees: &invitees,
@@ -86,6 +79,14 @@ pub(crate) async fn run(
         .map_err(|error| extraction_fault("saving the extraction", &error))?;
     match extraction_run.outcome {
         ExtractionOutcome::Complete(_) => {
+            speaker_labels::suggest_speaker_names(
+                store,
+                meeting,
+                &runner,
+                &kept.transcript,
+                &invitees,
+            )
+            .await;
             log_extraction(ExtractionUse::Ran);
             Ok(ExtractionUse::Ran)
         }
@@ -98,6 +99,24 @@ pub(crate) async fn run(
             format!("{}: {failure}", failure.code()),
         )),
     }
+}
+
+/// The names the matched calendar event invited. Empty for a call no event matched.
+async fn invitees(
+    store: &Store,
+    meeting: MeetingId,
+    revision: InputRevision,
+) -> Result<Vec<String>, StepFault> {
+    Ok(
+        match store
+            .calendar_match(meeting, revision)
+            .await
+            .map_err(|error| StepFault::store(&error))?
+        {
+            Some(CalendarMatchRecord::Matched { invited_names, .. }) => invited_names,
+            Some(CalendarMatchRecord::Unmatched(_)) | None => Vec::new(),
+        },
+    )
 }
 
 /// Whether the newest complete extraction of a transcript equal to `transcript_sha256` has this

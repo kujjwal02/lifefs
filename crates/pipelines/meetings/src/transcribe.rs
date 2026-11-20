@@ -16,7 +16,7 @@ use crate::echo;
 use crate::fault::StepFault;
 use crate::short_call;
 use crate::speaker_labels;
-use crate::windows::{self, CaptionReport, Merged};
+use crate::windows::{self, Merged};
 
 pub(crate) async fn run(
     store: &Store,
@@ -25,20 +25,21 @@ pub(crate) async fn run(
     revision: InputRevision,
     settings: &Settings,
 ) -> Result<TranscriptVerdict, StepFault> {
+    // Before the merge: it splits the remote speech by the speakers the rows number.
+    speaker_labels::sync_speakers(store, meeting).await?;
     let RevisionMerge {
         source_kind,
         merged,
-        diarized,
+        speakers,
         audio_observations,
         unreadable_bodies,
     } = merge_of(store, meeting, revision).await?;
     // A call already too short for a note gets no echo judgement; muting only shortens it.
-    let transcript = match short_call::judge(&merged.transcript) {
+    let merged = match short_call::judge(&merged.transcript) {
         TranscriptVerdict::Kept => echo::applied(store, meeting, merged, settings).await?,
-        TranscriptVerdict::TooShort => merged.transcript,
+        TranscriptVerdict::TooShort => merged,
     };
-    speaker_labels::sync_speakers(store, diarized.as_ref()).await?;
-    let transcript = speaker_labels::labelled(store, diarized.as_ref(), transcript).await?;
+    let transcript = speaker_labels::labelled(merged, speakers.as_ref());
     let new = new_transcript(
         meeting,
         revision,
@@ -89,7 +90,7 @@ pub(crate) async fn echo_pass(
 struct RevisionMerge {
     source_kind: SourceKind,
     merged: Merged,
-    diarized: Option<speaker_labels::Diarized>,
+    speakers: Option<lifefs_speakers::align::CallSpeakers>,
     audio_observations: Vec<ObservationId>,
     unreadable_bodies: usize,
 }
@@ -112,25 +113,19 @@ async fn merge_of(
         .collect();
     let Parsed {
         captions,
-        report,
         unreadable_bodies,
     } = parse(source_kind, &bodies)?;
     let audio_lines = store
         .call_audio_input(meeting)
         .await
         .map_err(|error| StepFault::store(&error))?;
-    let diarized = speaker_labels::diarized(store, meeting).await?;
-    let merged = windows::merged_transcript(
-        &captions,
-        &report,
-        &audio_lines,
-        diarized.as_ref().map(speaker_labels::Diarized::turns),
-    );
+    let speakers = speaker_labels::call_speakers(store, meeting).await?;
+    let merged = windows::merged_transcript(&captions, &audio_lines, speakers.as_ref());
     log_merged(merged.counts);
     Ok(RevisionMerge {
         source_kind,
         merged,
-        diarized,
+        speakers,
         audio_observations: audio_lines.iter().map(|input| input.observation).collect(),
         unreadable_bodies,
     })
@@ -183,10 +178,9 @@ pub fn unreadable_count(observations: &[InputObservation]) -> u32 {
     }
 }
 
-/// The captions of one call, what its source said of them, and the bodies the parser skipped.
+/// The captions of one call and the bodies the parser skipped.
 struct Parsed {
     captions: Transcript,
-    report: CaptionReport,
     unreadable_bodies: usize,
 }
 
@@ -197,14 +191,12 @@ fn parse(source_kind: SourceKind, bodies: &[&[u8]]) -> Result<Parsed, StepFault>
         SourceKind::Meet => lifefs_source_meet::parse(bodies)
             .map(|parsed| Parsed {
                 captions: parsed.transcript,
-                report: CaptionReport::Meet(parsed.caption_refusal),
                 unreadable_bodies: parsed.unreadable_bodies,
             })
             .map_err(|error| StepFault::needs_code_fix(error.to_string())),
         SourceKind::SlackHuddle => lifefs_source_slack_huddle::parse(bodies)
             .map(|captions| Parsed {
                 captions,
-                report: CaptionReport::InTranscript,
                 unreadable_bodies: 0,
             })
             .map_err(|error| StepFault::needs_code_fix(error.to_string())),

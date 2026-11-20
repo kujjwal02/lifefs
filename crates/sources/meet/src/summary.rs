@@ -2,6 +2,7 @@
 //! captions.
 
 use jiff::{SignedDuration, Timestamp};
+use lifefs_core::CaptionRefusal;
 
 use crate::event::{CallEvent, MeetLine};
 
@@ -137,19 +138,10 @@ pub fn summarize(lines: &[MeetLine]) -> CallSummary {
     }
 }
 
-/// The time Meet refused captions, and the caption events that still arrived in it. Meet can
-/// report captions unavailable while its data channels keep sending them, so the refusal alone
-/// does not mean the captions failed.
-#[derive(Debug, Clone, Copy)]
-pub struct CaptionRefusal {
-    pub refused_for: SignedDuration,
-    pub caption_event_count: usize,
-}
-
 /// Adds up each stretch from a health report with `captions_unavailable` to the next one
-/// without it, or to the call's last event.
+/// without it, or to the call's last event. `None` when Meet never refused captions.
 #[must_use]
-pub fn caption_refusal(lines: &[MeetLine]) -> CaptionRefusal {
+pub fn caption_refusal(lines: &[MeetLine]) -> Option<CaptionRefusal> {
     let mut refused_for = SignedDuration::ZERO;
     let mut caption_event_count = 0;
     let mut refused_since: Option<Timestamp> = None;
@@ -190,8 +182,8 @@ pub fn caption_refusal(lines: &[MeetLine]) -> CaptionRefusal {
     if let (Some(since), Some(last_at)) = (refused_since, last_at) {
         refused_for += last_at.duration_since(since).max(SignedDuration::ZERO);
     }
-    CaptionRefusal {
-        refused_for,
-        caption_event_count,
-    }
+    (refused_for > SignedDuration::ZERO).then(|| CaptionRefusal {
+        refused_ms: u64::try_from(refused_for.as_millis()).unwrap_or(u64::MAX),
+        caption_event_count: u32::try_from(caption_event_count).unwrap_or(u32::MAX),
+    })
 }

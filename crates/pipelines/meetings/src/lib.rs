@@ -23,7 +23,9 @@ mod windows;
 use std::future::Future;
 use std::path::PathBuf;
 
-use lifefs_core::{InputRevision, JobKind, JobState, MeetingId, PipelineVersion};
+use lifefs_core::{
+    InputRevision, JobKind, JobState, MeetingId, PipelineVersion, SourceKind, VariantArray as _,
+};
 use lifefs_settings::Settings;
 use lifefs_store::{Advance, StepTarget, Store, TranscriptVerdict, WhenDone};
 
@@ -237,26 +239,47 @@ impl MeetingPipeline {
     /// # Errors
     /// [`lifefs_store::Error`] when a read or write fails.
     pub async fn repair_chains(&self, limit: u32) -> Result<u64, lifefs_store::Error> {
+        // mc had no echo pass and an import queues none, so that link holds for the sources
+        // this pipeline transcribes only.
+        let live_sources = [SourceKind::Meet, SourceKind::SlackHuddle];
         let links = [
             (
-                JobKind::Transcribe,
-                &[JobState::Succeeded][..],
-                JobKind::MatchCalendar,
+                (
+                    JobKind::Transcribe,
+                    &[JobState::Succeeded][..],
+                    JobKind::MatchCalendar,
+                ),
+                SourceKind::VARIANTS,
             ),
             (
-                JobKind::MatchCalendar,
-                &[JobState::Succeeded][..],
-                JobKind::Extract,
+                (
+                    JobKind::Transcribe,
+                    &[JobState::Succeeded][..],
+                    JobKind::EchoPass,
+                ),
+                &live_sources[..],
             ),
             (
-                JobKind::Extract,
-                &[JobState::Succeeded, JobState::Failed][..],
-                JobKind::RenderNote,
+                (
+                    JobKind::MatchCalendar,
+                    &[JobState::Succeeded][..],
+                    JobKind::Extract,
+                ),
+                SourceKind::VARIANTS,
+            ),
+            (
+                (
+                    JobKind::Extract,
+                    &[JobState::Succeeded, JobState::Failed][..],
+                    JobKind::RenderNote,
+                ),
+                SourceKind::VARIANTS,
             ),
         ];
         let mut moved = 0;
-        for (step, states, next) in links {
-            for (meeting, revision) in self.store.broken_chains(step, states, next, limit).await? {
+        for (link, sources) in links {
+            let (_, _, next) = link;
+            for (meeting, revision) in self.store.broken_chains(link, sources, limit).await? {
                 let advance = self
                     .store
                     .advance(meeting, next, revision, WhenDone::Leave)

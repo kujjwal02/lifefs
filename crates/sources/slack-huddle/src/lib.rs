@@ -117,6 +117,7 @@ pub fn parse<B: AsRef<[u8]>>(bodies: &[B]) -> Result<Transcript, ParseError> {
         attendees,
         segments,
         chat_messages: Vec::new(),
+        caption_refusal: None,
         slack_huddle: Some(SlackHuddle {
             workspace,
             channel: channel.unwrap_or_default(),
