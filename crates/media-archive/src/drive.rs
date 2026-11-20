@@ -37,7 +37,8 @@ pub struct DriveClient {
 enum DriveCredential {
     /// The server: it holds the refresh token and the OAuth client secret.
     RefreshToken {
-        oauth: OAuthClient,
+        /// Boxed: the client is 700+ bytes and the access-token variant holds nothing.
+        oauth: Box<OAuthClient>,
         refresh_token: RefreshToken,
     },
     /// The desktop: it holds one short-lived access token and no way to renew it.
@@ -110,7 +111,7 @@ impl DriveClient {
         root_folder: String,
     ) -> Result<Self, DriveError> {
         let credential = DriveCredential::RefreshToken {
-            oauth,
+            oauth: Box::new(oauth),
             refresh_token: RefreshToken::new(refresh_token),
         };
         Self::with_credential(credential, String::new(), root_folder)
