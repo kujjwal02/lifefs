@@ -77,8 +77,10 @@ token's scopes from them.
 `MeetingTool::permit` checks the scope and returns a `PermittedTool`, the only value
 `call_tool` runs. `search_meetings` searches meeting titles, transcript text and the newest
 revision of each note, one hit per meeting. Notes are searched through an expression index on
-`note_revisions`, so a note edit writes no index row. A note word ranks between a title word and
-a transcript word. The tools read meetings through one trait, the meeting port.
+`note_revisions`, so a note edit writes no index row. A note word weighs `B`, a title word `A`
+and a transcript word `D`.
+`POST /mcp` refuses a request that carries an `Origin` header with 403, since no browser page
+calls it. The tools read meetings through one trait, the meeting port.
 
 `lifefs mcp` relays stdio JSON-RPC to `POST /mcp`. It reads the token from the file that
 `LIFEFS_TOKEN_FILE` names, which must be owner-only, and refuses a `LIFEFS_TOKEN` value. Plain
@@ -121,6 +123,8 @@ checks each tool's scope.
 ## Known limits
 
 - `lifefs mcp` sends `Accept: application/json` only, so `POST /mcp` answers it with 406.
+- Search ranks are not normalized for length: a long note that repeats a word can outrank a
+  title match.
 - Ask needs `llm.provider = claude-code`. Another provider fails the turn with `no_runner`.
 - An answer arrives whole, not token by token.
 - The meeting purge does not yet erase chat steps that name the meeting; reads hide them.
