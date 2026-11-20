@@ -27,10 +27,13 @@ With the lock held, the operation first sweeps:
 
 1. A run left `running` or `verifying` is from a dead operation. A `running` run whose final
    file exists is adopted: the rename happens only after `pg_dump` exits 0 and the file is
-   hashed, so the file is complete. Any other such run moves to `dump_failed` or
-   `verify_failed` with a fixed failure text.
-2. Every `lifefs-*.dump.partial` file in the folder is removed.
-3. Every database named like a scratch database is dropped.
+   hashed, so the file is complete. A `running` run with no file moves to `dump_failed`, and a
+   `verifying` run to `verify_failed`, each with a fixed failure text. A `running` run whose
+   file cannot be read stays for a later sweep.
+2. Every `lifefs-<id>.dump.partial` file whose run is in this database is removed, and so is a
+   `lifefs-<id>.dump` file of a `dump_failed` run (an earlier version wrote failed dumps under
+   the final name).
+3. Every scratch database of this database is dropped.
 4. Retention runs (see below).
 
 The slow part then runs on a task the service owns. A dropped request does not stop it.
@@ -40,7 +43,8 @@ Poll `GET /backups/{backup_id}` for the end state.
 
 Each run is one `backup_runs` row. The crate parses the row into one enum whose variants carry
 their fields, and the state steps through a pure `step` function. CHECK constraints tie each
-column to the states that fill it.
+column to the states that fill it. Each state change also writes a `backup_run_transitions` row
+with its time, the two states and the cause.
 
 | State | Meaning |
 |---|---|
@@ -58,9 +62,10 @@ That text can quote stored rows. It is stored and returned to an admin, and neve
 ## Verification
 
 The verification hashes the file, creates the scratch database from `template0`, and restores
-the dump with `pg_restore --exit-on-error`. The restored database passes when its latest applied
-`_sqlx_migrations` version and its set of `public` tables equal the live database's. A file
-must lie in the service's backup folder and be named `lifefs-<id>.dump`.
+the dump with `pg_restore --exit-on-error`. The restored database passes when the live database
+also applied its latest `_sqlx_migrations` version, and it holds tables. When that version is
+also the live database's latest, the two sets of `public` tables must be equal. A file must lie
+in the service's backup folder and be named `lifefs-<id>.dump`.
 
 ## Retention
 
@@ -70,20 +75,40 @@ verification.
 
 ## Files and the connection
 
-The folder is created 0700 and resolved to a canonical path. Each dump file is created 0600
-before `pg_dump` writes it. A dump is a full plain copy of the store.
+The folder is created 0700 when missing and resolved to a canonical path. An existing folder
+that other accounts can enter is refused, and backups fail with `run chmod 700 on it` until it
+is fixed and the service restarts. Each dump file is created 0600 before `pg_dump` writes it. A
+dump is a full plain copy of the store.
 
 Each tool gets the configured URL as `--dbname`, without its password, so query options such as
 `sslmode`, socket folders in `host=` and IPv6 hosts reach libpq unchanged. The password goes in a
-0600 `PGPASSFILE` in a private 0700 folder for one operation, removed after it. The four tools
-are found once at service start, on `PATH`. A missing tool is logged by name, and each operation
-then fails with that name.
+0600 `PGPASSFILE` in a private 0700 folder for one operation, removed after it. The tools run
+without `DATABASE_URL` in their environment. A URL with `dbname` or `service` in its query, or
+with `sslpassword`, is refused. The four tools are found once at service start, on `PATH`. A
+missing tool is logged by name, and each operation then fails with that name.
 
 ## The scratch database
 
 Dropping a database is the only step that can lose data. The crate generates the scratch name
-with the prefix `lifefs_backup_verify_` and 32 hex characters. The sweep accepts a listed name
-only in that shape. No caller, request or stored row supplies one. Right before `dropdb` runs,
+as `lifefs_backup_verify_<oid>_<24 hex>`, where the oid is the configured database's. The sweep
+accepts a listed name only in that shape with its own oid, or in the shape an earlier version
+made (32 hex, no oid). Two lifefs databases on one server therefore never drop each other's
+scratch databases. No caller, request or stored row supplies a name. Right before `dropdb` runs,
 the crate checks the name again: it must have the shape and differ from the configured
 database. The scratch database is dropped whether the check passed or not. When that drop fails
 after a passing check, the run stays `verified` and the next sweep drops the database.
+
+## Known limits
+
+- The server finds the tools on `PATH` and puts dumps next to the secrets key file. There is no
+  setting for either folder yet. The CLI takes `--dir` and `--pg-bin-dir`.
+- A run that a crash or a shutdown stopped shows `running` or `verifying` until the next
+  operation sweeps it.
+- Retention prunes only once a folder holds 5 verified runs. Without verifications, files stay.
+- A tool that is installed after the service started is found only after a restart.
+- A timed-out tool keeps no stderr tail.
+- A process killed with SIGKILL leaves its `lifefs-backup-*` password folder in the system temp
+  folder.
+- If the lock's database session drops during an operation, another operation can start before
+  the first ends.
+- No detector reports a failed or stuck run yet. Read `GET /backups`.
