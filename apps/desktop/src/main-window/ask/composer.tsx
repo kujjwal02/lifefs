@@ -60,6 +60,26 @@ function acceptsQuestion(turn: ChatTurn): boolean {
   }
 }
 
+/**
+ * When a turn ends, Stop turns into a Send with nothing to send, which cannot hold focus. Focus
+ * that was on it, or fell to the page, goes to the question box for the next question.
+ */
+function useFocusAtTurnEnd(isAccepting: boolean) {
+  const field = useRef<HTMLTextAreaElement>(null);
+  const control = useRef<HTMLDivElement>(null);
+  const wasAccepting = useRef(isAccepting);
+  useEffect(() => {
+    const isTurnEnd = isAccepting && !wasAccepting.current;
+    wasAccepting.current = isAccepting;
+    if (!isTurnEnd) return;
+    const focused = document.activeElement;
+    if (focused === document.body || control.current?.contains(focused) === true) {
+      field.current?.focus();
+    }
+  }, [isAccepting]);
+  return { field, control };
+}
+
 /** The question box. Enter sends, Shift+Enter starts a new line. */
 export function Composer({
   turn,
@@ -74,20 +94,7 @@ export function Composer({
   const question = draft.trim();
   const isAccepting = acceptsQuestion(turn);
   const canSend = isAccepting && question !== "";
-  const field = useRef<HTMLTextAreaElement>(null);
-  const control = useRef<HTMLDivElement>(null);
-  const wasAccepting = useRef(isAccepting);
-  useEffect(() => {
-    const isTurnEnd = isAccepting && !wasAccepting.current;
-    wasAccepting.current = isAccepting;
-    if (!isTurnEnd) return;
-    // When a turn ends, Stop turns into a Send with nothing to send, which cannot hold focus.
-    // Focus that was on it, or fell to the page, goes to the question box for the next question.
-    const focused = document.activeElement;
-    if (focused === document.body || control.current?.contains(focused) === true) {
-      field.current?.focus();
-    }
-  }, [isAccepting]);
+  const { field, control } = useFocusAtTurnEnd(isAccepting);
   const send = () => {
     if (!canSend) return;
     onAsk(question);

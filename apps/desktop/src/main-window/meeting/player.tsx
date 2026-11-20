@@ -8,17 +8,9 @@ import { RemovalNote, StemNote } from "./player-notes";
 /** Whether the element could open its file. A missing file shows a reason, not a dead control. */
 type ElementState = "openable" | "unplayable";
 
-function MediaElement({
-  media,
-  playback,
-  onPlayWholeCall,
-}: {
-  readonly media: Playable;
-  readonly playback: Playback;
-  readonly onPlayWholeCall: () => void;
-}) {
+/** Moves the element when the page asks to play from a place, as a link or citation does. */
+function usePlaybackSeek(playback: Playback) {
   const element = useRef<HTMLVideoElement | null>(null);
-  const [state, setState] = useState<ElementState>("openable");
   useEffect(
     () =>
       playback.attach((positionMs, then) => {
@@ -34,6 +26,20 @@ function MediaElement({
       }),
     [playback],
   );
+  return element;
+}
+
+function MediaElement({
+  media,
+  playback,
+  onPlayWholeCall,
+}: {
+  readonly media: Playable;
+  readonly playback: Playback;
+  readonly onPlayWholeCall: () => void;
+}) {
+  const element = usePlaybackSeek(playback);
+  const [state, setState] = useState<ElementState>("openable");
   if (state === "unplayable") {
     return (
       <Notice>

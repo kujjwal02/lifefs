@@ -102,6 +102,15 @@ function shellCommands({ show, toggleAsk, togglePalette }: ShellControls): AppCo
   ];
 }
 
+/** Tells the app whether a close would drop a draft. */
+function useDraftReport(drafts: number) {
+  const draft = drafts > 0 ? "unsaved" : "none";
+  // On mount too, so a reloaded page clears a draft the app still holds from before.
+  useEffect(() => {
+    reportDraft(draft);
+  }, [draft]);
+}
+
 /** The shell's state, its controls, and the holds screens report. */
 function useShell(initialView: MainView) {
   const [state, dispatch] = useReducer(step, initialView, initialShell);
@@ -159,11 +168,7 @@ function useShell(initialView: MainView) {
     [offer],
   );
   useCommandKeys(keyAccess(state));
-  // On mount too, so a reloaded page clears a draft the app still holds from before.
-  const draft = state.drafts > 0 ? "unsaved" : "none";
-  useEffect(() => {
-    reportDraft(draft);
-  }, [draft]);
+  useDraftReport(state.drafts);
   return { state, dispatch, navigation, controls, holds, undo };
 }
 

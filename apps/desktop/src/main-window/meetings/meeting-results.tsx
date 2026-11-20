@@ -1,7 +1,7 @@
 // The meeting list: rows grouped by IST day, each with its menu, read a page at a time.
 import { AsyncView, Button, IconButton, Menu, RowList } from "@lifefs/ui";
 import { IconDots, IconTrash } from "@tabler/icons-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { useIstDayClockMs } from "../../clock";
 import { useMeetings } from "../client/queries";
 import type { MeetingSummary } from "../client/schema";
@@ -115,21 +115,23 @@ const stay: Landing = { kind: "stay" };
  */
 function useLoadMoreLanding(isFetching: boolean, hasNextPage: boolean) {
   const list = useRef<HTMLDivElement>(null);
-  const [landing, setLanding] = useState<Landing>(stay);
+  // A ref, not state: the landing changes no render, only where focus goes once the page lands.
+  const landing = useRef<Landing>(stay);
   useEffect(() => {
-    if (landing.kind === "stay" || isFetching) return;
+    const pending = landing.current;
+    if (pending.kind === "stay" || isFetching) return;
     if (!hasNextPage) {
       // A row's first button opens the meeting; its menu trigger follows it.
       const rows = list.current?.querySelectorAll<HTMLElement>("li > button:first-child") ?? [];
-      focusUnlessMoved(rows[landing.index] ?? null);
+      focusUnlessMoved(rows[pending.index] ?? null);
     }
-    setLanding(stay);
-  }, [landing, isFetching, hasNextPage]);
+    landing.current = stay;
+  }, [isFetching, hasNextPage]);
   return {
     list,
     /** Call before the load, with the number of meetings shown now. */
     landAfter: (shownCount: number) => {
-      setLanding({ kind: "row", index: shownCount });
+      landing.current = { kind: "row", index: shownCount };
     },
   };
 }

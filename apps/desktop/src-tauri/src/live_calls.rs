@@ -74,7 +74,7 @@ pub async fn read_now(app: &AppHandle) {
         .0
         .send_replace(Arc::new(LiveCallsRead::Read { at, calls }));
     tray::update(app, Rebuild::WhenChanged, |state| {
-        state.show_calls(menu_call)
+        state.show_calls(menu_call);
     });
 }
 
