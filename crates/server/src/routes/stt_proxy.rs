@@ -64,7 +64,7 @@ const UPSTREAM_HEADER: &str = "lifefs-upstream";
 /// The per-device limits of the proxy route. The router makes one and hands it to this route
 /// alone. Keys are device tokens, and `retain_recent` drops each one whose limits are full again,
 /// so the maps stay as small as the active devices.
-pub struct SttProxyLimits {
+pub(crate) struct SttProxyLimits {
     requests: DefaultKeyedRateLimiter<TokenId>,
     bytes: DefaultKeyedRateLimiter<TokenId>,
 }

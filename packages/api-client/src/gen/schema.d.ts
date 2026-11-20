@@ -3253,7 +3253,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description The token has no agent scope, or the Host header is not a loopback name */
+            /** @description The token has no agent scope (an ApiError body), or the Host header is not a loopback name, or the request carries an Origin header (a plain text body) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -3282,6 +3282,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description The token could not be checked: the database is unreachable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
             };
         };
     };

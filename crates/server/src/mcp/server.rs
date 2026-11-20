@@ -39,21 +39,23 @@ use crate::guard::Caller;
 const SCOPE_REFUSED: ErrorCode = ErrorCode(-32001);
 
 /// The MCP service the router mounts at `/mcp`.
-pub type McpService = StreamableHttpService<McpServer, NeverSessionManager>;
+pub(crate) type McpService = StreamableHttpService<McpServer, NeverSessionManager>;
 
 /// The meeting tools as an `rmcp` server. `rmcp` makes one per request.
 #[derive(Clone)]
-pub struct McpServer {
+pub(crate) struct McpServer {
     app: AppState,
 }
 
 /// The service for the router. Host checks stay at `rmcp`'s loopback default: the server
-/// listens on loopback only (decision 44).
+/// listens on loopback only (decision 44). No browser page calls `/mcp`, so a request that
+/// carries any `Origin` is refused.
 #[must_use]
-pub fn service(app: AppState) -> Arc<McpService> {
+pub(crate) fn service(app: AppState) -> Arc<McpService> {
     let config = StreamableHttpServerConfig::default()
         .with_legacy_session_mode(false)
-        .with_json_response(true);
+        .with_json_response(true)
+        .enforce_origin_validation();
     Arc::new(StreamableHttpService::new(
         move || Ok(McpServer { app: app.clone() }),
         Arc::new(NeverSessionManager::default()),
@@ -77,13 +79,17 @@ pub fn service(app: AppState) -> Arc<McpService> {
         (status = 202, description = "A notification or a response was accepted"),
         (status = 400, description = "The MCP-Protocol-Version header names a version this server does not speak"),
         (status = 401, description = "No token, or an unknown one", body = ApiError),
-        (status = 403, description = "The token has no agent scope, or the Host header is not a loopback name", body = ApiError),
+        (status = 403, description = "The token has no agent scope (an ApiError body), or the Host header is not a loopback name, or the request carries an Origin header (a plain text body)", body = ApiError),
         (status = 406, description = "The Accept header lacks application/json or text/event-stream"),
         (status = 413, description = "The body is over 4 MiB"),
         (status = 415, description = "The Content-Type is not application/json, or the body is not one JSON-RPC message, such as a batch or text that is not JSON"),
+        (status = 503, description = "The token could not be checked: the database is unreachable", body = ApiError),
     )
 )]
-pub async fn mcp(Extension(service): Extension<Arc<McpService>>, request: Request) -> Response {
+pub(crate) async fn mcp(
+    Extension(service): Extension<Arc<McpService>>,
+    request: Request,
+) -> Response {
     service
         .handle(request)
         .await

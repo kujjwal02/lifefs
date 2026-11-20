@@ -14,7 +14,9 @@ use crate::store_port::{SearchQuery, SearchTarget, StoreError};
 
 const DEFAULT_SEARCH_LIMIT: u32 = 10;
 const MAX_SEARCH_LIMIT: u32 = 50;
-const MAX_QUERY_CHARS: usize = 256;
+/// The store refuses more than 64 terms. A term takes at least one character and a separator,
+/// so 128 characters hold at most 64.
+const MAX_QUERY_CHARS: usize = 128;
 /// Hits read per meeting returned: a meeting can match in its title and in many lines.
 const HITS_PER_MEETING: u32 = 4;
 
@@ -58,14 +60,17 @@ pub(super) async fn search_meetings(
         )));
     }
     let mut hits = meeting_hits(app, query, limit).await?;
-    // Both indexes rank with `ts_rank_cd` and the same weights, so one order covers both.
+    // Both indexes rank with unnormalized `ts_rank_cd` (title A, note B, line D), so a long
+    // note that repeats a term can outrank a title match.
     hits.sort_by(|left, right| right.rank.total_cmp(&left.rank));
     let mut seen = HashSet::new();
     let mut matches = Vec::new();
+    let wanted = usize::try_from(limit).unwrap_or(usize::MAX);
     for hit in hits {
-        if matches.len() >= usize::try_from(limit).unwrap_or(usize::MAX)
-            || !seen.insert(hit.meeting)
-        {
+        if matches.len() >= wanted {
+            break;
+        }
+        if !seen.insert(hit.meeting) {
             continue;
         }
         // The library hides a deleted meeting; the search index still holds its text.
