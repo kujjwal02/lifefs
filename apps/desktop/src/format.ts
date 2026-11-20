@@ -51,3 +51,15 @@ export function istSeconds(utc: string): string {
 export function istStamp(utc: string): string {
   return `${stamp.format(new Date(utc))} IST`;
 }
+
+const date = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Asia/Kolkata",
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+});
+
+/** "19 Nov 2026", the IST calendar date. */
+export function istDate(utc: string): string {
+  return date.format(new Date(utc));
+}

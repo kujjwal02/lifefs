@@ -1,127 +1,152 @@
-// One chat for the life of the Ask panel: creates it on the first question, streams each turn
-// into the conversation, and stops a turn on the server as well as in the window.
-import { type RefObject, useCallback, useEffect, useRef } from "react";
+// One chat for the life of the main window: created on the first question, streamed turn by
+// turn into the conversation, and stopped on the server as well as in the window. It lives
+// outside React, so the conversation stays while the Ask panel is closed, and `ask` reads the
+// turn in flight synchronously, with no second copy to disagree.
+import { createContext, useContext, useSyncExternalStore } from "react";
 import { failureMessage } from "../../server/api";
 import type { LibraryClient } from "../client/api";
-import { useLibraryClient } from "../client/queries";
-import { type Conversation, type TurnEvent, useConversation } from "./turn";
+import { type Conversation, emptyConversation, step, type TurnEvent } from "./turn";
 
-export interface ChatSession {
-  readonly conversation: Conversation;
+/** Whether the server holds a chat for this conversation yet. */
+type ServerChat =
+  | { readonly status: "not_created" }
+  | { readonly status: "created"; readonly chatId: string };
+
+interface ChatSession {
+  readonly subscribe: (onChange: () => void) => () => void;
+  readonly conversation: () => Conversation;
   readonly ask: (question: string) => void;
   readonly stop: () => void;
   readonly startNewChat: () => void;
 }
 
-/** What a turn reads and writes while it runs: the client, the reducer and the session's refs. */
-interface TurnContext {
+/** The session's state and the only ways it changes. */
+interface SessionCell {
   readonly client: LibraryClient;
+  readonly conversation: () => Conversation;
+  readonly chat: () => ServerChat;
+  readonly setChat: (chat: ServerChat) => void;
   readonly dispatch: (event: TurnEvent) => void;
-  readonly chatIdRef: RefObject<string | null>;
-  /** The stream of the turn in flight. `null` between turns. */
-  readonly streamRef: RefObject<AbortController | null>;
 }
 
-function startTurn(question: string, { client, dispatch, chatIdRef, streamRef }: TurnContext) {
-  const { api, sendTurn } = client;
+async function chatIdFor(cell: SessionCell, stream: AbortController): Promise<string> {
+  const chat = cell.chat();
+  if (chat.status === "created") return chat.chatId;
+  const created = await cell.client.api.createChat(null, stream.signal);
+  // A chat made for a dropped turn belongs to a conversation that is gone.
+  if (!stream.signal.aborted) cell.setChat({ status: "created", chatId: created.id });
+  return created.id;
+}
+
+function askQuestion(cell: SessionCell, question: string): void {
+  const { status } = cell.conversation().turn;
+  if (status === "running" || status === "cancelling") return;
   const stream = new AbortController();
-  streamRef.current = stream;
-  dispatch({ type: "question_sent", text: question });
-  // A stopped or replaced stream reports nothing: `stop` and `startNewChat` own that ending.
-  const isCurrent = () => streamRef.current === stream && !stream.signal.aborted;
-  const finish = (event: TurnEvent) => {
-    if (!isCurrent()) return;
-    streamRef.current = null;
-    dispatch(event);
-  };
+  cell.dispatch({ type: "question_sent", text: question, stream });
   const run = async () => {
-    const chatId = chatIdRef.current ?? (await api.createChat(null, stream.signal)).id;
-    if (!isCurrent()) return;
-    chatIdRef.current = chatId;
-    await sendTurn(
+    const chatId = await chatIdFor(cell, stream);
+    await cell.client.sendTurn(
       { chatId, text: question },
       (event) => {
-        if (!isCurrent()) return;
-        dispatch({ type: "server_event", event });
-        // The turn is over before the stream closes, and the next question must not wait.
-        if (event.event === "message_end" || event.event === "error") streamRef.current = null;
+        cell.dispatch({ type: "server_event", stream, event });
       },
       stream.signal,
     );
-    finish({ type: "stream_closed" });
+    cell.dispatch({ type: "stream_closed", stream });
   };
   run().catch((error: unknown) => {
-    finish({ type: "request_failed", message: failureMessage(error) });
+    // A stopped or dropped stream rejects; `stop` and `startNewChat` report that ending.
+    if (stream.signal.aborted) return;
+    cell.dispatch({ type: "request_failed", stream, message: failureMessage(error) });
   });
 }
 
-function stopTurn(
-  stream: AbortController,
-  { client, dispatch, chatIdRef, streamRef }: TurnContext,
-) {
-  dispatch({ type: "stop_requested" });
-  stream.abort();
-  const settle = (event: TurnEvent) => {
-    if (streamRef.current !== stream) return;
-    streamRef.current = null;
-    dispatch(event);
-  };
-  const chatId = chatIdRef.current;
+function stopTurn(cell: SessionCell): void {
+  const { turn } = cell.conversation();
+  if (turn.status !== "running") return;
+  const { stream } = turn;
+  cell.dispatch({ type: "stop_requested", stream });
+  const chat = cell.chat();
   // No chat yet means the server never saw the turn, so there is nothing to cancel there.
-  if (chatId === null) {
-    settle({ type: "stop_confirmed" });
+  if (chat.status === "not_created") {
+    stream.abort();
+    cell.dispatch({ type: "stop_confirmed", stream });
     return;
   }
-  client.api.cancelTurn({ chatId }).then(
-    () => {
-      settle({ type: "stop_confirmed" });
+  // The stream stays open: the server ends the turn on it with `error: cancelled`, and a new
+  // question before that would be refused because the turn still runs.
+  cell.client.api.cancelTurn({ chatId: chat.chatId }).then(
+    (outcome) => {
+      if (outcome === "stopping") return;
+      stream.abort();
+      cell.dispatch({ type: "stop_confirmed", stream });
     },
     (error: unknown) => {
-      settle({ type: "request_failed", message: failureMessage(error) });
+      stream.abort();
+      cell.dispatch({ type: "request_failed", stream, message: failureMessage(error) });
     },
   );
 }
 
-export function useChatSession(): ChatSession {
-  const { api, sendTurn } = useLibraryClient();
-  const [conversation, dispatch] = useConversation();
-  const chatIdRef = useRef<string | null>(null);
-  const streamRef = useRef<AbortController | null>(null);
+/** Drops the turn in flight without a report: no screen waits for its ending. */
+function abandonTurn(cell: SessionCell): void {
+  const { turn } = cell.conversation();
+  if (turn.status !== "running" && turn.status !== "cancelling") return;
+  turn.stream.abort();
+  const chat = cell.chat();
+  if (chat.status === "not_created") return;
+  // The turn's ending has no screen to show on, so a refused cancel is dropped.
+  cell.client.api.cancelTurn({ chatId: chat.chatId }).catch(() => undefined);
+}
 
-  const ask = useCallback(
-    (question: string) => {
-      if (streamRef.current !== null) return;
-      startTurn(question, { client: { api, sendTurn }, dispatch, chatIdRef, streamRef });
+export function createChatSession(client: LibraryClient): ChatSession {
+  let conversation = emptyConversation;
+  let chat: ServerChat = { status: "not_created" };
+  const listeners = new Set<() => void>();
+  const cell: SessionCell = {
+    client,
+    conversation: () => conversation,
+    chat: () => chat,
+    setChat: (next) => {
+      chat = next;
     },
-    [api, sendTurn, dispatch],
-  );
+    dispatch: (event) => {
+      const next = step(conversation, event);
+      if (next === conversation) return;
+      conversation = next;
+      for (const listener of listeners) listener();
+    },
+  };
+  return {
+    subscribe: (onChange) => {
+      listeners.add(onChange);
+      return () => {
+        listeners.delete(onChange);
+      };
+    },
+    conversation: cell.conversation,
+    ask: (question) => {
+      askQuestion(cell, question);
+    },
+    stop: () => {
+      stopTurn(cell);
+    },
+    startNewChat: () => {
+      abandonTurn(cell);
+      chat = { status: "not_created" };
+      cell.dispatch({ type: "conversation_cleared" });
+    },
+  };
+}
 
-  const stop = useCallback(() => {
-    const stream = streamRef.current;
-    if (stream === null) return;
-    stopTurn(stream, { client: { api, sendTurn }, dispatch, chatIdRef, streamRef });
-  }, [api, sendTurn, dispatch]);
+export const ChatSessionContext = createContext<ChatSession | null>(null);
 
-  /** Drops the turn in flight without a report: the conversation it belongs to is gone. */
-  const abandonTurn = useCallback(() => {
-    const stream = streamRef.current;
-    const chatId = chatIdRef.current;
-    streamRef.current = null;
-    if (stream === null) return;
-    stream.abort();
-    if (chatId === null) return;
-    // The chat is discarded, so a refused cancel has no screen to show it on.
-    api.cancelTurn({ chatId }).catch(() => undefined);
-  }, [api]);
+export function useChatSession(): ChatSession {
+  const session = useContext(ChatSessionContext);
+  if (session === null) throw new Error("ChatSessionContext: render inside the main window");
+  return session;
+}
 
-  const startNewChat = useCallback(() => {
-    abandonTurn();
-    chatIdRef.current = null;
-    dispatch({ type: "conversation_cleared" });
-  }, [abandonTurn, dispatch]);
-
-  // A closed panel must not leave a turn running on the server.
-  useEffect(() => abandonTurn, [abandonTurn]);
-
-  return { conversation, ask, stop, startNewChat };
+export function useConversation(session: ChatSession): Conversation {
+  return useSyncExternalStore(session.subscribe, session.conversation);
 }

@@ -1,14 +1,17 @@
-import { IconButton } from "@lifefs/ui";
+import { IconButton, transitions } from "@lifefs/ui";
 import { IconPlus, IconX } from "@tabler/icons-react";
+import { motion } from "motion/react";
 import { type ReactNode, useMemo } from "react";
 import { type AppCommand, useCommands } from "../commands";
-import { useChatSession } from "./chat-session";
+import { useChatSession, useConversation } from "./chat-session";
 import { Composer } from "./composer";
 import { ConversationView } from "./conversation";
 
 /** Ask: a chat about the owner's meetings, beside the current screen. */
 export function AskPanel(props: { readonly onClose: () => void }): ReactNode {
-  const { conversation, ask, stop, startNewChat } = useChatSession();
+  const session = useChatSession();
+  const conversation = useConversation(session);
+  const { ask, stop, startNewChat } = session;
   const commands = useMemo<readonly AppCommand[]>(
     () => [
       {
@@ -25,9 +28,13 @@ export function AskPanel(props: { readonly onClose: () => void }): ReactNode {
   useCommands(commands);
 
   return (
-    <aside
+    <motion.aside
       aria-label="Ask"
       className="flex h-full min-h-0 flex-col border-l border-line bg-surface"
+      // Under UiProvider, reduced motion drops the slide and keeps the fade.
+      initial={{ opacity: 0, x: 16 }}
+      animate={{ opacity: 1, x: 0 }}
+      transition={transitions.panel}
     >
       <header className="flex h-11 shrink-0 items-center justify-between border-b border-line pr-2 pl-4">
         <h2 className="text-title font-semibold">Ask</h2>
@@ -50,6 +57,6 @@ export function AskPanel(props: { readonly onClose: () => void }): ReactNode {
       </header>
       <ConversationView conversation={conversation} />
       <Composer turn={conversation.turn} onAsk={ask} onStop={stop} />
-    </aside>
+    </motion.aside>
   );
 }

@@ -78,10 +78,14 @@ export interface LibraryOperations {
     readonly output: null;
   };
   readonly createChat: { readonly params: null; readonly output: Chat };
-  readonly cancelTurn: { readonly params: { readonly chatId: string }; readonly output: null };
+  /** `ended`: the turn had finished before the stop arrived (409), so nothing runs. */
+  readonly cancelTurn: {
+    readonly params: { readonly chatId: string };
+    readonly output: "stopping" | "ended";
+  };
 }
 
-export type LibraryOperationName = keyof LibraryOperations;
+type LibraryOperationName = keyof LibraryOperations;
 
 /** One function per operation. A failure rejects with `ServerFailure` from `server/api`. */
 export type LibraryApi = {
@@ -92,8 +96,8 @@ export type LibraryApi = {
 };
 
 /**
- * Sends one chat turn and reports each event as it arrives. Resolves after `message_end` or
- * `error`; an aborted signal ends it without a further event.
+ * Sends one chat turn and reports each event as it arrives. Resolves when the stream closes,
+ * normally after `message_end` or `error`. An aborted signal ends it without a further event.
  */
 export type SendTurn = (
   turn: { readonly chatId: string; readonly text: string },

@@ -1,5 +1,14 @@
-import { AsyncView, Badge, type BadgeTone, Button, Checkbox, Confirm, Select } from "@lifefs/ui";
-import { useState } from "react";
+import {
+  AsyncView,
+  Badge,
+  type BadgeTone,
+  Button,
+  Checkbox,
+  Confirm,
+  Notice,
+  Select,
+} from "@lifefs/ui";
+import { type ReactNode, useState } from "react";
 import { failureMessage } from "../../server/api";
 import { asyncState } from "../../server/queries";
 import type { VoiceMemory } from "../client/api";
@@ -10,7 +19,7 @@ import {
   usePeople,
 } from "../client/queries";
 import type { MeetingSpeaker, Person, SpeakerIdentity } from "../client/schema";
-import { clockOf } from "./transcript";
+import { NewPersonForSpeaker } from "./speaker-new-person";
 
 function identityBadge(identity: SpeakerIdentity): { tone: BadgeTone; word: string } {
   switch (identity) {
@@ -88,14 +97,20 @@ function SpeakerHeading({ speaker }: { readonly speaker: MeetingSpeaker }) {
     <div className="flex items-center gap-2">
       <span className="font-semibold">{speakerTitle(speaker)}</span>
       <Badge tone={badge.tone}>{badge.word}</Badge>
-      {speaker.spoken_ms === null ? null : (
-        <span className="font-mono text-caption text-muted">
-          {clockOf(speaker.spoken_ms)} spoken
-        </span>
-      )}
     </div>
   );
 }
+
+/** The people the assign control offers, as the people query has them. */
+type PeopleChoice =
+  | { readonly status: "loading" }
+  | { readonly status: "failed"; readonly message: string; readonly retry: () => void }
+  | { readonly status: "ready"; readonly people: readonly Person[] };
+
+/** The person the select shows: the server's, until the owner picks another. */
+type PersonPick =
+  | { readonly kind: "server" }
+  | { readonly kind: "picked"; readonly personId: string };
 
 function AssignControl({
   speaker,
@@ -104,22 +119,35 @@ function AssignControl({
   onAssign,
 }: {
   readonly speaker: MeetingSpeaker;
-  readonly people: readonly Person[];
+  readonly people: PeopleChoice;
   readonly isPending: boolean;
-  readonly onAssign: (personId: string, voice: VoiceMemory) => void;
+  readonly onAssign: (personId: string, voice: VoiceMemory, onDone: () => void) => void;
 }) {
-  const [personId, setPersonId] = useState<string | undefined>(speaker.person_id ?? undefined);
+  const [pick, setPick] = useState<PersonPick>({ kind: "server" });
   // A voice is enrolled only when the owner asks, so the choice starts at "skip".
   const [voice, setVoice] = useState<VoiceMemory>("skip");
+  const personId = pick.kind === "picked" ? pick.personId : (speaker.person_id ?? undefined);
+  const assign = (chosenId: string) => {
+    onAssign(chosenId, voice, () => {
+      setPick({ kind: "server" });
+    });
+  };
   return (
     <>
       <Select
         aria-label={`Person for ${speakerTitle(speaker)}`}
         className="w-48"
-        placeholder="Choose a person"
+        placeholder={people.status === "loading" ? "Loading people…" : "Choose a person"}
+        disabled={people.status !== "ready"}
         value={personId}
-        options={people.map((person) => ({ value: person.id, label: person.name }))}
-        onValueChange={setPersonId}
+        options={
+          people.status === "ready"
+            ? people.people.map((person) => ({ value: person.id, label: person.name }))
+            : []
+        }
+        onValueChange={(picked) => {
+          setPick({ kind: "picked", personId: picked });
+        }}
       />
       <Checkbox
         label="Remember voice"
@@ -132,11 +160,12 @@ function AssignControl({
         size="sm"
         disabled={personId === undefined || isPending}
         onClick={() => {
-          if (personId !== undefined) onAssign(personId, voice);
+          if (personId !== undefined) assign(personId);
         }}
       >
         Assign
       </Button>
+      <NewPersonForSpeaker speakerTitle={speakerTitle(speaker)} onCreated={assign} />
     </>
   );
 }
@@ -150,7 +179,7 @@ function SpeakerRow({
   readonly meetingId: string;
   readonly speaker: MeetingSpeaker;
   readonly others: readonly MeetingSpeaker[];
-  readonly people: readonly Person[];
+  readonly people: PeopleChoice;
 }) {
   const assign = useAssignSpeaker(meetingId);
   const merge = useMergeSpeakers(meetingId);
@@ -163,8 +192,8 @@ function SpeakerRow({
           speaker={speaker}
           people={people}
           isPending={assign.isPending}
-          onAssign={(personId, voice) => {
-            assign.mutate({ speaker: speaker.speaker, personId, voice });
+          onAssign={(personId, voice, onDone) => {
+            assign.mutate({ speaker: speaker.speaker, personId, voice }, { onSuccess: onDone });
           }}
         />
         {others.length === 0 ? null : (
@@ -186,10 +215,42 @@ function SpeakerRow({
   );
 }
 
+function usePeopleChoice(): PeopleChoice {
+  const people = usePeople();
+  switch (people.status) {
+    case "pending":
+      return { status: "loading" };
+    case "error":
+      return {
+        status: "failed",
+        message: failureMessage(people.error),
+        retry: () => void people.refetch(),
+      };
+    case "success":
+      return { status: "ready", people: people.data };
+  }
+}
+
+function PeopleFailure({ people }: { readonly people: PeopleChoice }): ReactNode {
+  if (people.status !== "failed") return null;
+  return (
+    <Notice
+      tone="danger"
+      action={
+        <Button size="sm" variant="tinted" onClick={people.retry}>
+          Try again
+        </Button>
+      }
+    >
+      People did not load, so speakers cannot be assigned. {people.message}
+    </Notice>
+  );
+}
+
 /** Who spoke: name each diarised speaker, remember a voice, or merge two speakers. */
 export function SpeakersPanel({ meetingId }: { readonly meetingId: string }) {
   const speakers = useMeetingSpeakers(meetingId);
-  const people = usePeople();
+  const people = usePeopleChoice();
   return (
     <AsyncView
       state={asyncState(speakers, (listed) => listed.length === 0)}
@@ -200,17 +261,20 @@ export function SpeakersPanel({ meetingId }: { readonly meetingId: string }) {
       }}
     >
       {(listed) => (
-        <ul className="flex max-w-[640px] flex-col pb-6">
-          {listed.map((speaker) => (
-            <SpeakerRow
-              key={speaker.speaker}
-              meetingId={meetingId}
-              speaker={speaker}
-              others={listed.filter((other) => other.speaker !== speaker.speaker)}
-              people={people.data ?? []}
-            />
-          ))}
-        </ul>
+        <div className="flex max-w-panel flex-col gap-2 pb-6">
+          <PeopleFailure people={people} />
+          <ul className="flex flex-col">
+            {listed.map((speaker) => (
+              <SpeakerRow
+                key={speaker.speaker}
+                meetingId={meetingId}
+                speaker={speaker}
+                others={listed.filter((other) => other.speaker !== speaker.speaker)}
+                people={people}
+              />
+            ))}
+          </ul>
+        </div>
       )}
     </AsyncView>
   );

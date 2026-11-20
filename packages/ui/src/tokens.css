@@ -55,6 +55,7 @@
   --text-title--line-height: 1.375rem;
   --text-heading: 1.25rem;
   --text-heading--line-height: 1.625rem;
+  --text-heading--letter-spacing: -0.015em;
   --text-display: 1.75rem;
   --text-display--line-height: 2.125rem;
   --radius-sm: 6px;
@@ -69,6 +70,14 @@
   --duration-panel: 320ms;
   --duration-reveal: 400ms;
   --animate-skeleton: skeleton-pulse 1.6s var(--ease-out) infinite alternate;
+  /* Layout widths: the main window's columns, form fields and reading measures. */
+  --container-sidebar: 180px;
+  --container-ask: 380px;
+  --container-field: 320px;
+  --container-panel: 640px;
+  --container-note: 72ch;
+  --grid-template-columns-shell: var(--container-sidebar) minmax(0, 1fr);
+  --grid-template-columns-shell-ask: var(--container-sidebar) minmax(0, 1fr) var(--container-ask);
 }
 
 :root {

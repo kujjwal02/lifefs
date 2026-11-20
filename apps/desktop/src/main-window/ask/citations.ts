@@ -1,10 +1,14 @@
 // Splits an answer into plain text and citations. The server writes a citation as
-// `[meeting:<uuid>:seq:N]` and checks it against the store before it sends it.
+// `[meeting:<uuid>:seq:N]` and checks it against the store before it sends it. Its list at the
+// end of the answer is the final word: a mark not on it is not shown.
+import type { Citation } from "../client/schema";
 
-export type AnswerPart =
-  | { readonly kind: "text"; readonly text: string }
+type AnswerPart =
+  | { readonly kind: "text"; readonly start: number; readonly text: string }
   | {
       readonly kind: "citation";
+      /** Where the mark starts in the answer, unique within one answer. */
+      readonly start: number;
       readonly meetingId: string;
       /** The transcript line the answer cites. */
       readonly seq: number;
@@ -18,7 +22,21 @@ const citationPattern = /\[meeting:([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})
 // back until its closing bracket arrives.
 const unfinishedCitationPattern = /\[m(?:e(?:e(?:t(?:i(?:n(?:g(?::[0-9a-f:seq-]*)?)?)?)?)?)?)?$/i;
 
-export function splitCitations(answerText: string): AnswerPart[] {
+function isListed(listed: readonly Citation[], meetingId: string, seq: number): boolean {
+  const id = meetingId.toLowerCase();
+  return listed.some(
+    (citation) => citation.meeting_id.toLowerCase() === id && citation.seq === seq,
+  );
+}
+
+/**
+ * The parts of an answer. `listed` is the server's citation list once the answer is complete,
+ * or `null` while it streams.
+ */
+export function splitCitations(
+  answerText: string,
+  listed: readonly Citation[] | null,
+): AnswerPart[] {
   const shownText = answerText.replace(unfinishedCitationPattern, "");
   const parts: AnswerPart[] = [];
   const chipNumbers = new Map<string, number>();
@@ -27,19 +45,18 @@ export function splitCitations(answerText: string): AnswerPart[] {
     const [marker, meetingId, seqDigits] = match;
     if (meetingId === undefined || seqDigits === undefined) continue;
     if (match.index > textStart) {
-      parts.push({ kind: "text", text: shownText.slice(textStart, match.index) });
+      parts.push({ kind: "text", start: textStart, text: shownText.slice(textStart, match.index) });
     }
+    textStart = match.index + marker.length;
+    const seq = Number(seqDigits);
+    if (listed !== null && !isListed(listed, meetingId, seq)) continue;
     const citedLine = `${meetingId.toLowerCase()}:${seqDigits}`;
     const chipNumber = chipNumbers.get(citedLine) ?? chipNumbers.size + 1;
     chipNumbers.set(citedLine, chipNumber);
-    parts.push({ kind: "citation", meetingId, seq: Number(seqDigits), chipNumber });
-    textStart = match.index + marker.length;
+    parts.push({ kind: "citation", start: match.index, meetingId, seq, chipNumber });
   }
-  if (textStart < shownText.length) parts.push({ kind: "text", text: shownText.slice(textStart) });
+  if (textStart < shownText.length) {
+    parts.push({ kind: "text", start: textStart, text: shownText.slice(textStart) });
+  }
   return parts;
-}
-
-/** The `afterSeq` of the transcript page that starts at the cited line. */
-export function pageBefore(seq: number): number | null {
-  return seq === 0 ? null : seq - 1;
 }

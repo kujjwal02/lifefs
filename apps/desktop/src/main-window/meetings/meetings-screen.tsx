@@ -1,20 +1,14 @@
 // The meetings screen: search, the meeting list and the delete flow.
-import { Confirm, Input, Kbd } from "@lifefs/ui";
+import { Input, Kbd, Page } from "@lifefs/ui";
 import { IconSearch } from "@tabler/icons-react";
 import { type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { failureMessage } from "../../server/api";
 import { useDeleteMeeting } from "../client/queries";
-import type { MeetingSummary } from "../client/schema";
-import type { AppCommand } from "../commands";
-import { useCommands } from "../commands";
+import { type AppCommand, useCommands } from "../commands";
+import { closedPrompt, DeleteMeetingConfirm, type DeletePrompt } from "./delete-meeting";
 import { MeetingResults } from "./meeting-results";
 
 const SEARCH_DEBOUNCE_MS = 250;
-
-/** The delete dialog holds the meeting it asks about, so no row can be deleted by a stale id. */
-type DeletePrompt =
-  | { readonly step: "closed" }
-  | { readonly step: "confirming"; readonly meeting: MeetingSummary };
 
 /** The text, once the person has stopped typing, so each keystroke is not a server search. */
 function useSettledText(text: string, delayMs: number): string {
@@ -41,11 +35,7 @@ function SearchBox({
 }) {
   return (
     <div className="relative flex items-center">
-      <IconSearch
-        size={16}
-        aria-hidden
-        className="pointer-events-none absolute left-2.5 text-muted"
-      />
+      <IconSearch aria-hidden className="pointer-events-none absolute left-2.5 size-4 text-muted" />
       <Input
         ref={inputRef}
         type="search"
@@ -66,38 +56,6 @@ function SearchBox({
       </span>
     </div>
   );
-}
-
-function DeleteConfirm({
-  prompt,
-  onClose,
-  onConfirm,
-}: {
-  readonly prompt: DeletePrompt;
-  readonly onClose: () => void;
-  readonly onConfirm: (meetingId: string) => void;
-}) {
-  switch (prompt.step) {
-    case "closed":
-      return null;
-    case "confirming":
-      return (
-        <Confirm
-          open
-          onOpenChange={(isOpen) => {
-            if (!isOpen) onClose();
-          }}
-          title={`Delete "${prompt.meeting.title === "" ? "Untitled meeting" : prompt.meeting.title}"?`}
-          description="lifefs removes the meeting, its transcript and its note. This cannot be undone."
-          action="Delete meeting"
-          tone="danger"
-          onConfirm={() => {
-            onConfirm(prompt.meeting.id);
-            onClose();
-          }}
-        />
-      );
-  }
 }
 
 function useSearchCommand(searchInput: RefObject<HTMLInputElement | null>) {
@@ -123,7 +81,7 @@ function useSearchCommand(searchInput: RefObject<HTMLInputElement | null>) {
 /** Every meeting, newest first, grouped by IST day, with search and delete. */
 export function MeetingsScreen(): ReactNode {
   const [searchText, setSearchText] = useState("");
-  const [deletePrompt, setDeletePrompt] = useState<DeletePrompt>({ step: "closed" });
+  const [deletePrompt, setDeletePrompt] = useState<DeletePrompt>(closedPrompt);
   const searchInput = useRef<HTMLInputElement>(null);
   const query = useSettledText(searchText.trim(), SEARCH_DEBOUNCE_MS);
   const deleteMeeting = useDeleteMeeting();
@@ -131,9 +89,8 @@ export function MeetingsScreen(): ReactNode {
   useSearchCommand(searchInput);
 
   return (
-    <div className="h-full overflow-y-auto px-6 py-5">
+    <Page title="Meetings">
       <div className="flex flex-col gap-5">
-        <h1 className="text-heading">Meetings</h1>
         <SearchBox inputRef={searchInput} text={searchText} onText={setSearchText} />
         {deleteMeeting.isError ? (
           <p role="alert" className="text-caption text-danger">
@@ -150,15 +107,15 @@ export function MeetingsScreen(): ReactNode {
           }}
         />
       </div>
-      <DeleteConfirm
+      <DeleteMeetingConfirm
         prompt={deletePrompt}
         onClose={() => {
-          setDeletePrompt({ step: "closed" });
+          setDeletePrompt(closedPrompt);
         }}
         onConfirm={(meetingId) => {
           deleteMeeting.mutate(meetingId);
         }}
       />
-    </div>
+    </Page>
   );
 }

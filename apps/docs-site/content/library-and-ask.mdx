@@ -54,5 +54,16 @@ under a row lock. The steps of a chat are append-only.
 An answer cites a transcript line as `[meeting:<uuid>:seq:N]`. `transcript_line_exists` tells
 the server whether a cited line is in the store.
 
+In the desktop main window, the Ask panel shows one chat for the life of the window. Closing the
+panel keeps the conversation. Stop asks the server to cancel the turn, and the panel waits for the
+turn's `cancelled` event before it takes a new question. Once an
+answer ends, the panel keeps only the citation marks on the server's `message_end` list and says
+how many it dropped. A citation opens the meeting at the cited line.
+
 `lifefs mcp` relays stdio JSON-RPC lines to `POST /mcp` and checks no scope itself. The server
 checks each tool's scope.
+
+## Known limits
+
+- Closing the main window does not cancel a running Ask turn. The turn runs to its end on the
+  server.

@@ -1,9 +1,11 @@
 import { AsyncView, Badge, type BadgeTone, Button, Skeleton } from "@lifefs/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { ReactNode } from "react";
 import { commands, type SpeechModel, type SpeechModelInstall } from "../gen/bindings";
 import { failureMessage } from "../server/api";
 import { asyncState } from "../server/queries";
 import { PaneHeading, SettingError, SettingList, SettingRow } from "./rows";
+import { TranscriptionJobs } from "./transcription-jobs";
 
 const key = ["desktop", "speech-model"] as const;
 const installPollMs = 1000;
@@ -34,13 +36,39 @@ function installBadge(install: SpeechModelInstall): {
   }
 }
 
-function installDetail(model: SpeechModel): string {
+/** The download as a bar and its megabytes. The bar's numbers reach assistive tech. */
+function InstallProgress({
+  downloadedMegabytes,
+  totalMegabytes,
+}: {
+  readonly downloadedMegabytes: number;
+  readonly totalMegabytes: number;
+}) {
+  return (
+    <span className="flex items-center gap-2">
+      <progress
+        aria-label="Speech model download"
+        value={downloadedMegabytes}
+        max={totalMegabytes}
+        className="h-1.5 w-40 accent-accent"
+      />
+      {String(downloadedMegabytes)} of {String(totalMegabytes)} MB
+    </span>
+  );
+}
+
+function installDetail(model: SpeechModel): ReactNode {
   const size = `${String(model.size_megabytes)} MB`;
   switch (model.install.state) {
     case "not_installed":
       return size;
     case "installing":
-      return `${String(model.install.downloaded_megabytes)} of ${String(model.install.total_megabytes)} MB`;
+      return (
+        <InstallProgress
+          downloadedMegabytes={model.install.downloaded_megabytes}
+          totalMegabytes={model.install.total_megabytes}
+        />
+      );
     case "installed":
       return size;
     case "failed":
@@ -112,6 +140,7 @@ export function SpeechModelPane() {
       >
         {(value) => <SpeechModelRows model={value} />}
       </AsyncView>
+      <TranscriptionJobs />
     </div>
   );
 }

@@ -1,17 +1,12 @@
-import { AsyncView, Button } from "@lifefs/ui";
-import type { ReactNode } from "react";
-import { useClockMs } from "../../clock";
+import { AsyncView, Button, Page, RowList, Section } from "@lifefs/ui";
+import { type ReactNode, useCallback, useEffect, useMemo } from "react";
+import { useIstDayClockMs } from "../../clock";
 import { useMeetings } from "../client/queries";
 import type { MeetingPage, MeetingSummary } from "../client/schema";
-import {
-  DAY_LABEL_TICK_MS,
-  earlierDayKeys,
-  istDayKey,
-  istDayLabel,
-  meetingsByDay,
-} from "../meetings/ist-day";
+import { type AppCommand, useCommands } from "../commands";
+import { earlierDayKeys, istDayKey, istDayLabel, meetingsByDay } from "../meetings/ist-day";
 import { meetingListState } from "../meetings/meeting-list-state";
-import { MeetingList, MeetingRow } from "../meetings/meeting-row";
+import { MeetingRow } from "../meetings/meeting-row";
 import { meetingView, useNavigation } from "../view";
 import { LiveCallRows } from "./live-call-rows";
 
@@ -29,16 +24,55 @@ interface RecentMeetings {
   readonly earlierThisWeek: readonly MeetingSummary[];
 }
 
-/** Today reads only the first page: a week of meetings fits in it. */
+const dayKeyOf = (meeting: MeetingSummary) => istDayKey(Date.parse(meeting.started_at));
+
+/** The IST days Today shows: today and the six before it. */
+function weekDayKeys(nowMs: number): ReadonlySet<string> {
+  return new Set([istDayKey(nowMs), ...earlierDayKeys(nowMs, EARLIER_DAY_COUNT)]);
+}
+
 function recentMeetings(pages: readonly MeetingPage[], nowMs: number): RecentMeetings {
-  const firstPage = pages[0]?.meetings ?? [];
+  const loaded = pages.flatMap((page) => page.meetings);
   const todayKey = istDayKey(nowMs);
   const earlierKeys = new Set(earlierDayKeys(nowMs, EARLIER_DAY_COUNT));
-  const dayKeyOf = (meeting: MeetingSummary) => istDayKey(Date.parse(meeting.started_at));
   return {
-    today: firstPage.filter((meeting) => dayKeyOf(meeting) === todayKey),
-    earlierThisWeek: firstPage.filter((meeting) => earlierKeys.has(dayKeyOf(meeting))),
+    today: loaded.filter((meeting) => dayKeyOf(meeting) === todayKey),
+    earlierThisWeek: loaded.filter((meeting) => earlierKeys.has(dayKeyOf(meeting))),
   };
+}
+
+/**
+ * Reads pages until one holds a meeting from before the week. The server sends newest first, so
+ * after that meeting no page can add to Today.
+ */
+function useWeekOfMeetings(nowMs: number) {
+  const meetings = useMeetings("");
+  const { data, hasNextPage, isFetchingNextPage, fetchNextPage } = meetings;
+  useEffect(() => {
+    if (data === undefined || !hasNextPage || isFetchingNextPage) return;
+    const oldest = data.pages.at(-1)?.meetings.at(-1);
+    if (oldest !== undefined && !weekDayKeys(nowMs).has(dayKeyOf(oldest))) return;
+    void fetchNextPage();
+  }, [data, hasNextPage, isFetchingNextPage, fetchNextPage, nowMs]);
+  return meetings;
+}
+
+function MeetingRows({
+  label,
+  meetings,
+  onOpen,
+}: {
+  readonly label: string;
+  readonly meetings: readonly MeetingSummary[];
+  readonly onOpen: (meetingId: string) => void;
+}) {
+  return (
+    <RowList label={label}>
+      {meetings.map((meeting) => (
+        <MeetingRow key={meeting.id} meeting={meeting} onOpen={onOpen} />
+      ))}
+    </RowList>
+  );
 }
 
 function TodayMeetings({
@@ -49,20 +83,15 @@ function TodayMeetings({
   readonly onOpen: (meetingId: string) => void;
 }) {
   return (
-    <section className="flex flex-col gap-2">
-      <h2 className="text-caption font-medium text-muted">Today</h2>
+    <Section title="Today">
       {meetings.length === 0 ? (
-        <p className="rounded-md border border-line bg-surface px-3 py-3 text-body text-muted">
+        <p className="text-body text-muted">
           No meetings yet today. A meeting appears here a few minutes after its call ends.
         </p>
       ) : (
-        <MeetingList label="Today's meetings">
-          {meetings.map((meeting) => (
-            <MeetingRow key={meeting.id} meeting={meeting} onOpen={onOpen} />
-          ))}
-        </MeetingList>
+        <MeetingRows label="Today's meetings" meetings={meetings} onOpen={onOpen} />
       )}
-    </section>
+    </Section>
   );
 }
 
@@ -77,8 +106,7 @@ function EarlierThisWeek({
 }) {
   if (meetings.length === 0) return null;
   return (
-    <section className="flex flex-col gap-3">
-      <h2 className="text-title">Earlier this week</h2>
+    <Section title="Earlier this week">
       {meetingsByDay(meetings).map((day) => {
         const firstMeeting = day.meetings[0];
         if (firstMeeting === undefined) return null;
@@ -86,25 +114,44 @@ function EarlierThisWeek({
         return (
           <div key={day.dayKey} className="flex flex-col gap-2">
             <h3 className="text-caption font-medium text-muted">{dayLabel}</h3>
-            <MeetingList label={`Meetings, ${dayLabel}`}>
-              {day.meetings.map((meeting) => (
-                <MeetingRow key={meeting.id} meeting={meeting} onOpen={onOpen} />
-              ))}
-            </MeetingList>
+            <MeetingRows label={`Meetings, ${dayLabel}`} meetings={day.meetings} onOpen={onOpen} />
           </div>
         );
       })}
-    </section>
+    </Section>
+  );
+}
+
+function useTodayCommands(openMeetings: () => void) {
+  useCommands(
+    useMemo(
+      (): AppCommand[] => [
+        {
+          id: "today.all_meetings",
+          title: "Open all meetings",
+          group: "today",
+          keywords: ["older", "list", "history"],
+          commandKey: null,
+          run: openMeetings,
+        },
+      ],
+      [openMeetings],
+    ),
   );
 }
 
 /** The live call, today's meetings and the week before, in that order. */
 export function TodayScreen(): ReactNode {
   const navigation = useNavigation();
-  const meetings = useMeetings("");
-  const nowMs = useClockMs(DAY_LABEL_TICK_MS);
+  const nowMs = useIstDayClockMs();
+  const meetings = useWeekOfMeetings(nowMs);
+  const { show } = navigation;
+  const openMeetings = useCallback(() => {
+    show({ view: "meetings" });
+  }, [show]);
+  useTodayCommands(openMeetings);
   const openMeeting = (meetingId: string) => {
-    navigation.show(meetingView(meetingId));
+    show(meetingView(meetingId));
   };
   const recentState = meetingListState(
     meetings,
@@ -112,44 +159,29 @@ export function TodayScreen(): ReactNode {
     (recent) => recent.today.length === 0 && recent.earlierThisWeek.length === 0,
   );
   return (
-    <div className="h-full overflow-y-auto px-6 py-5">
-      <div className="flex flex-col gap-6">
-        <header className="flex items-baseline gap-3">
-          <h1 className="text-heading">Today</h1>
-          <span className="text-body text-muted">{todayDate.format(new Date(nowMs))}</span>
-        </header>
-        <LiveCallRows />
-        <AsyncView
-          state={recentState}
-          loadingLabel="Loading this week's meetings"
-          empty={{
-            title: "No meetings this week",
-            children:
-              "lifefs lists a meeting here a few minutes after its call ends. Older meetings are in the meetings list.",
-            action: (
-              <Button
-                variant="ghost"
-                onClick={() => {
-                  navigation.show({ view: "meetings" });
-                }}
-              >
-                Open all meetings
-              </Button>
-            ),
-          }}
-        >
-          {(recent) => (
-            <div className="flex flex-col gap-6">
-              <TodayMeetings meetings={recent.today} onOpen={openMeeting} />
-              <EarlierThisWeek
-                meetings={recent.earlierThisWeek}
-                nowMs={nowMs}
-                onOpen={openMeeting}
-              />
-            </div>
-          )}
-        </AsyncView>
-      </div>
-    </div>
+    <Page title="Today" aside={todayDate.format(new Date(nowMs))}>
+      <LiveCallRows />
+      <AsyncView
+        state={recentState}
+        loadingLabel="Loading this week's meetings"
+        empty={{
+          title: "No meetings this week",
+          children:
+            "lifefs lists a meeting here a few minutes after its call ends. Older meetings are in the meetings list.",
+          action: (
+            <Button variant="ghost" onClick={openMeetings}>
+              Open all meetings
+            </Button>
+          ),
+        }}
+      >
+        {(recent) => (
+          <div className="flex flex-col gap-8">
+            <TodayMeetings meetings={recent.today} onOpen={openMeeting} />
+            <EarlierThisWeek meetings={recent.earlierThisWeek} nowMs={nowMs} onOpen={openMeeting} />
+          </div>
+        )}
+      </AsyncView>
+    </Page>
   );
 }
