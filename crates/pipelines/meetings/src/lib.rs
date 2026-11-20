@@ -31,7 +31,7 @@ pub use extract::ExtractionUse;
 pub use fault::StepFault;
 pub use reprocess::{ReprocessError, ReprocessReport};
 pub use short_call::{MIN_CAPTION_SEGMENTS, MIN_HUDDLE_LENGTH};
-pub use title::{TitleUse, generate_title};
+pub use title::generate_title;
 pub use transcribe::unreadable_count;
 
 /// The settings' `notes.folder`, or `~/Documents/lifefs/Meetings`. `None` when the settings name
@@ -223,8 +223,7 @@ impl MeetingPipeline {
             ExtractionUse::Ran => {}
             ExtractionUse::Reused | ExtractionUse::Empty | ExtractionUse::Off => return,
         }
-        // The title step logs and counts its own failure, so its result has no reader here.
-        drop(generate_title(&self.store, meeting, revision, settings).await);
+        generate_title(&self.store, meeting, revision, settings).await;
     }
 
     /// Queues the next step of every chain a crash broke between a step's success and the next

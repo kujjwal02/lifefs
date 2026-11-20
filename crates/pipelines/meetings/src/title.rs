@@ -40,7 +40,7 @@ struct TitleReply {
 
 /// What the title step did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TitleUse {
+enum TitleUse {
     /// A model wrote the title and the store took it.
     Generated,
     /// The meeting has a title already. No model call ran, or the store kept the title.
@@ -53,8 +53,7 @@ pub enum TitleUse {
 
 impl TitleUse {
     /// The `pipeline.outcome` log value.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
+    const fn as_str(self) -> &'static str {
         match self {
             Self::Generated => "title_generated",
             Self::KeptExisting => "title_kept_existing",
@@ -64,25 +63,20 @@ impl TitleUse {
     }
 }
 
-/// Writes a generated title on `meeting` when it has none. The note carries it from its next
-/// render. A failure is counted in the store, so the pipeline sweep tries the meeting again
-/// later, and its kind is logged here.
-///
-/// # Errors
-/// [`StepFault`] when the store or the runner fails, or the model gives no usable title.
+/// Writes a generated title on `meeting` when it has none, and the store queues the note's
+/// render again. A failure never fails the caller's step: it is counted in the store, so the
+/// pipeline sweep tries the meeting again later, and its kind is logged here.
 pub async fn generate_title(
     store: &Store,
     meeting: MeetingId,
     revision: InputRevision,
     settings: &Settings,
-) -> Result<TitleUse, StepFault> {
-    let titled = title(store, meeting, revision, settings).await;
+) {
     // A title, a titled meeting, no model and no speech all end the retries; a fault counts.
-    match &titled {
+    match title(store, meeting, revision, settings).await {
         Ok(_) => after_title(store, meeting).await,
         Err(fault) => log_failure(store, meeting, fault.failure).await,
     }
-    titled
 }
 
 async fn after_title(store: &Store, meeting: MeetingId) {
