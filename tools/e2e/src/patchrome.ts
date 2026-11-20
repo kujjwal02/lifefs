@@ -8,8 +8,6 @@ export interface PageNode {
   readonly ref: string;
 }
 
-export type ProfileKind = "stealth" | "debug";
-
 // One patchrome session on one profile. Every call goes through `npx -y patchrome@latest`.
 export class Browser {
   private snapshotFolder: string | undefined;

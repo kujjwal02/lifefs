@@ -36,6 +36,10 @@ tree you synced. It never rewrites tracked files. `just openapi`, `just extensio
 check hashes each macro's SQL and needs no database. `cargo sqlx prepare --workspace` against a
 database rewrites the folder.
 
+`just check-dead-code` runs knip over the TypeScript workspaces with `knip.jsonc`. It reports
+unused files, exports and dependencies. Generated folders are exempt from unused exports only.
+A knip ignore entry names the loader knip cannot see.
+
 Rust rules:
 
 - IDs are newtypes. Units go in names. Closed sets are enums.

@@ -8,8 +8,8 @@ import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
 
 /** Every site command runs from apps/docs-site. */
-export const SITE_DIR = process.cwd();
-export const REPO_ROOT = path.resolve(SITE_DIR, "../..");
+const SITE_DIR = process.cwd();
+const REPO_ROOT = path.resolve(SITE_DIR, "../..");
 
 interface PublishedPage {
   /** Repo-relative path of the markdown source. */
@@ -29,7 +29,7 @@ const contentPages: readonly PublishedPage[] = readdirSync(path.join(REPO_ROOT, 
     reason: "Site page in content/, which holds pages about built code only",
   }));
 
-export const PUBLISHED_PAGES: readonly PublishedPage[] = [
+const PUBLISHED_PAGES: readonly PublishedPage[] = [
   ...contentPages,
   {
     repoPath: "apps/docs-site/generated/libraries.md",

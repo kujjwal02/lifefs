@@ -22,7 +22,7 @@ const SNIPPET_CHARS = 140;
 const PATH_SEPARATOR = " › ";
 
 /** A window of `text` around the first query term, so the match is always in view. */
-export function snippetAround(text: string, query: string): string {
+function snippetAround(text: string, query: string): string {
   if (text.length <= SNIPPET_CHARS) {
     return text;
   }

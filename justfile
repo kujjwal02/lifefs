@@ -106,6 +106,10 @@ check-web:
     bun run --filter '*' typecheck
     scripts/run-parallel.sh check-tsc-root check-eslint check-arch
 
+# Unused files, exports and dependencies in the TypeScript workspaces (knip.jsonc).
+check-dead-code:
+    bun x --bun knip --no-progress
+
 check-tsc-root:
     bun x --bun tsc -p tsconfig.json
 
