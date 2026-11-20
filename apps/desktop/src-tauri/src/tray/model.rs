@@ -3,21 +3,26 @@
 
 mod call_rows;
 mod feed;
+mod pause_label;
+mod text;
 mod upload_rows;
 
 use std::collections::BTreeSet;
 
 use lifefs_core::SourceKind;
+use lifefs_permissions::PermissionState;
+use unicode_segmentation::UnicodeSegmentation as _;
 
 use crate::device_pauses::DeviceSource;
 use crate::main_view_ids::MeetingId;
-use crate::pause_menu::PauseLabel;
-use crate::server::SourceConnection;
+use crate::server_replies::ConnectionName;
 use crate::uploads::UploadsStatus;
 
 pub use self::call_rows::{CallNow, CallPhase, LiveCallRow};
 pub use self::feed::{Feed, ReadFailure};
+pub use self::pause_label::PauseLabel;
 use crate::call_stop::StopTarget;
+use crate::server::NoteProgress;
 
 /// macOS widens a menu to its longest row, so long titles are cut to keep the menu narrow.
 const STATUS_TITLE_CHARS: usize = 24;
@@ -31,16 +36,6 @@ pub struct NoteRow {
     pub progress: NoteProgress,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum NoteProgress {
-    Ready,
-    Writing,
-    TooShort,
-    SummaryFailed,
-    NoteFailed,
-    Cancelled,
-}
-
 /// Whether the menu offers an update.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UpdateOffer {
@@ -52,12 +47,19 @@ pub enum UpdateOffer {
 /// and `pause` come from the pauses on this Mac, which judge each new call (decision 72).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TrayState {
-    pub call: Feed<CallNow>,
+    /// Written only through `show_calls`, so a stopped call stays hidden.
+    pub(in crate::tray) call: Feed<CallNow>,
     pub notes: Feed<Vec<NoteRow>>,
-    pub sources: Feed<Vec<(SourceKind, SourceConnection)>>,
+    pub sources: Feed<Vec<(SourceKind, ConnectionName)>>,
     pub uploads: Feed<UploadsStatus>,
+    /// Calls ended from this menu. A poll that read the live calls before a stop can land after
+    /// it, and an ended call never goes live again, so their rows stay hidden for the app's life.
+    stopped_here: BTreeSet<String>,
     pub paused_here: BTreeSet<SourceKind>,
     pub pause: PauseLabel,
+    /// This Mac's Screen Recording answer. A refusal records calls without video and says so
+    /// nowhere else.
+    pub screen_recording: PermissionState,
     pub update: UpdateOffer,
 }
 
@@ -68,10 +70,30 @@ impl Default for TrayState {
             notes: Feed::Loading,
             sources: Feed::Loading,
             uploads: Feed::Loading,
+            stopped_here: BTreeSet::new(),
             paused_here: BTreeSet::new(),
             pause: PauseLabel::PauseAll,
+            screen_recording: PermissionState::Unknown,
             update: UpdateOffer::NoneReady,
         }
+    }
+}
+
+impl TrayState {
+    /// Shows a read of the live calls, without the calls this menu stopped.
+    pub fn show_calls(&mut self, read: Feed<CallNow>) {
+        self.call = match read {
+            Feed::Read(call) => Feed::Read(call.without(&self.stopped_here)),
+            Feed::Loading => Feed::Loading,
+            Feed::Failed(failure) => Feed::Failed(failure),
+        };
+    }
+
+    /// Hides `call_id`'s rows now, before the server is read again.
+    pub fn mark_stopped(&mut self, call_id: String) {
+        self.stopped_here.insert(call_id);
+        let shown = std::mem::replace(&mut self.call, Feed::Loading);
+        self.show_calls(shown);
     }
 }
 
@@ -92,6 +114,7 @@ pub enum TrayAction {
     OpenNotesFolder,
     SwitchSource { source: SourceKind, to: SwitchTo },
     OpenSourceSettings,
+    OpenPermissionSettings,
     SwitchAll(SwitchTo),
     OpenSettings,
     OpenInspector,
@@ -119,6 +142,7 @@ impl TrayAction {
                 format!("source:{verb}:{source}")
             }
             Self::OpenSourceSettings => "settings-sources".to_owned(),
+            Self::OpenPermissionSettings => "settings-permissions".to_owned(),
             Self::SwitchAll(SwitchTo::Pause) => "pause-all".to_owned(),
             Self::SwitchAll(SwitchTo::Resume) => "resume-all".to_owned(),
             Self::OpenSettings => "settings".to_owned(),
@@ -164,6 +188,7 @@ fn action(text: &str, action: TrayAction, accelerator: Option<&'static str>) -> 
 pub fn menu(state: &TrayState) -> Vec<MenuEntry> {
     let mut entries = vec![MenuEntry::Status(call_rows::status_line(&state.call))];
     entries.extend(call_rows::call_entries(state));
+    entries.extend(screen_recording_entry(state.screen_recording));
     entries.push(MenuEntry::Separator);
     let upload_entries = upload_rows::upload_entries(&state.uploads);
     if !upload_entries.is_empty() {
@@ -171,18 +196,18 @@ pub fn menu(state: &TrayState) -> Vec<MenuEntry> {
         entries.push(MenuEntry::Separator);
     }
     entries.extend([
-        action("Open lifefs", TrayAction::OpenMain, Some("Cmd+O")),
+        action(text::OPEN_LIFEFS, TrayAction::OpenMain, Some("Cmd+O")),
         MenuEntry::Submenu {
-            text: "Recent notes".to_owned(),
+            text: text::RECENT_NOTES.to_owned(),
             entries: note_entries(&state.notes),
         },
         MenuEntry::Separator,
         MenuEntry::Submenu {
-            text: "Sources".to_owned(),
+            text: text::SOURCES.to_owned(),
             entries: source_entries(&state.sources, &state.paused_here),
         },
         action(
-            state.pause.text(),
+            text::pause_label(state.pause),
             TrayAction::SwitchAll(if state.pause.is_resume() {
                 SwitchTo::Resume
             } else {
@@ -191,35 +216,35 @@ pub fn menu(state: &TrayState) -> Vec<MenuEntry> {
             None,
         ),
         MenuEntry::Separator,
-        action("Settings…", TrayAction::OpenSettings, Some("Cmd+,")),
-        action("Inspector", TrayAction::OpenInspector, Some("Alt+Cmd+I")),
+        action(text::SETTINGS, TrayAction::OpenSettings, Some("Cmd+,")),
+        action(
+            text::INSPECTOR,
+            TrayAction::OpenInspector,
+            Some("Alt+Cmd+I"),
+        ),
     ]);
     match &state.update {
         UpdateOffer::NoneReady => {}
         UpdateOffer::Ready { version } => entries.push(MenuEntry::Action {
-            text: format!("Install update {version} and restart"),
+            text: text::install_update(version),
             action: TrayAction::InstallUpdate,
             accelerator: None,
         }),
     }
     entries.push(MenuEntry::Separator);
-    entries.push(action("Quit lifefs", TrayAction::Quit, Some("Cmd+Q")));
+    entries.push(action(text::QUIT, TrayAction::Quit, Some("Cmd+Q")));
     entries
 }
 
 fn note_entries(notes: &Feed<Vec<NoteRow>>) -> Vec<MenuEntry> {
     let mut entries = match notes {
-        Feed::Loading => vec![MenuEntry::Status("Loading…".to_owned())],
-        Feed::Failed(failure) => vec![MenuEntry::Status(failure.text().to_owned())],
-        Feed::Read(rows) if rows.is_empty() => vec![MenuEntry::Status("No notes yet".to_owned())],
+        Feed::Loading => vec![MenuEntry::Status(text::LOADING.to_owned())],
+        Feed::Failed(failure) => vec![MenuEntry::Status(text::read_failure(*failure).to_owned())],
+        Feed::Read(rows) if rows.is_empty() => vec![MenuEntry::Status(text::NO_NOTES.to_owned())],
         Feed::Read(rows) => rows
             .iter()
             .map(|row| MenuEntry::Action {
-                text: format!(
-                    "{} · {}",
-                    shorten(&row.title, NOTE_TITLE_CHARS),
-                    progress_text(row.progress)
-                ),
+                text: text::note_row(&shorten(&row.title, NOTE_TITLE_CHARS), row.progress),
                 action: TrayAction::OpenMeeting(row.meeting_id.clone()),
                 accelerator: None,
             })
@@ -227,22 +252,11 @@ fn note_entries(notes: &Feed<Vec<NoteRow>>) -> Vec<MenuEntry> {
     };
     entries.push(MenuEntry::Separator);
     entries.push(action(
-        "Open notes folder",
+        text::OPEN_NOTES_FOLDER,
         TrayAction::OpenNotesFolder,
         None,
     ));
     entries
-}
-
-const fn progress_text(progress: NoteProgress) -> &'static str {
-    match progress {
-        NoteProgress::Ready => "Note ready",
-        NoteProgress::Writing => "Writing note",
-        NoteProgress::TooShort => "Too short for a note",
-        NoteProgress::SummaryFailed => "Summary failed",
-        NoteProgress::NoteFailed => "Note failed",
-        NoteProgress::Cancelled => "Cancelled",
-    }
 }
 
 /// A source's row as the menu shows it.
@@ -256,19 +270,19 @@ enum SourceRowHealth {
 }
 
 fn source_entries(
-    sources: &Feed<Vec<(SourceKind, SourceConnection)>>,
+    sources: &Feed<Vec<(SourceKind, ConnectionName)>>,
     paused_here: &BTreeSet<SourceKind>,
 ) -> Vec<MenuEntry> {
     // The Mac owns the pause of Meet and huddles; the server never holds it.
-    let row = |source: SourceKind, server: Option<SourceConnection>| {
+    let row = |source: SourceKind, server: Option<ConnectionName>| {
         let health = if paused_here.contains(&source) {
             SourceRowHealth::Paused
         } else {
             match server {
                 None => SourceRowHealth::Unknown,
-                Some(SourceConnection::Healthy) => SourceRowHealth::Healthy,
-                Some(SourceConnection::Paused) => SourceRowHealth::Paused,
-                Some(SourceConnection::NeedsAuth | SourceConnection::Degraded) => {
+                Some(ConnectionName::Healthy) => SourceRowHealth::Healthy,
+                Some(ConnectionName::Paused) => SourceRowHealth::Paused,
+                Some(ConnectionName::NeedsAuth | ConnectionName::Degraded) => {
                     SourceRowHealth::NeedsAttention
                 }
             }
@@ -277,7 +291,7 @@ fn source_entries(
     };
     let notice = match sources {
         Feed::Read(listed) if listed.is_empty() => {
-            return vec![MenuEntry::Status("No sources are set up yet".to_owned())];
+            return vec![MenuEntry::Status(text::NO_SOURCES.to_owned())];
         }
         Feed::Read(listed) => {
             return listed
@@ -285,8 +299,8 @@ fn source_entries(
                 .map(|(source, connection)| row(*source, Some(*connection)))
                 .collect();
         }
-        Feed::Loading => "Loading…",
-        Feed::Failed(failure) => failure.text(),
+        Feed::Loading => text::LOADING,
+        Feed::Failed(failure) => text::read_failure(*failure),
     };
     // Without the server, the sources this Mac can pause still show and still switch.
     std::iter::once(MenuEntry::Status(notice.to_owned()))
@@ -297,8 +311,8 @@ fn source_entries(
 fn source_entry(source: SourceKind, health: SourceRowHealth) -> MenuEntry {
     let suffix = match health {
         SourceRowHealth::Healthy | SourceRowHealth::Unknown => "",
-        SourceRowHealth::Paused => " (Paused)",
-        SourceRowHealth::NeedsAttention => " (Needs attention)",
+        SourceRowHealth::Paused => text::SOURCE_PAUSED,
+        SourceRowHealth::NeedsAttention => text::SOURCE_NEEDS_ATTENTION,
     };
     let is_switchable = DeviceSource::of(source).is_some();
     let action = match (is_switchable, health) {
@@ -316,28 +330,33 @@ fn source_entry(source: SourceKind, health: SourceRowHealth) -> MenuEntry {
         },
     };
     MenuEntry::Check {
-        text: format!("{}{suffix}", source_name(source)),
+        text: format!("{}{suffix}", text::source_name(source)),
         is_checked: health == SourceRowHealth::Healthy,
         action,
     }
 }
 
-/// The same words the Settings window uses for each source.
-const fn source_name(source: SourceKind) -> &'static str {
-    match source {
-        SourceKind::Meet => "Meet extension",
-        SourceKind::SlackHuddle => "Slack huddle captions",
-        SourceKind::GoogleCalendar => "Google Calendar",
-        SourceKind::McLegacy => "meeting-capture import",
-        SourceKind::CallAudio => "Call audio",
+/// A refused Screen Recording, with the way to fix it. No row for any other answer: macOS asks at
+/// the first call, and an unreadable answer is not a refusal.
+fn screen_recording_entry(answer: PermissionState) -> Option<MenuEntry> {
+    match answer {
+        PermissionState::Denied => Some(action(
+            text::SCREEN_RECORDING_REFUSED,
+            TrayAction::OpenPermissionSettings,
+            None,
+        )),
+        PermissionState::Granted | PermissionState::NotDetermined | PermissionState::Unknown => {
+            None
+        }
     }
 }
 
-/// `text` cut to `max` characters, with an ellipsis when cut.
+/// `text` cut to `max` graphemes, with an ellipsis when cut. A grapheme keeps an emoji or an
+/// accented letter whole, so a cut never leaves half a character.
 fn shorten(text: &str, max: usize) -> String {
-    if text.chars().count() <= max {
+    if text.graphemes(true).count() <= max {
         return text.to_owned();
     }
-    let kept: String = text.chars().take(max.saturating_sub(1)).collect();
+    let kept: String = text.graphemes(true).take(max.saturating_sub(1)).collect();
     format!("{}…", kept.trim_end())
 }

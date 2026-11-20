@@ -9,54 +9,8 @@ use tauri::{AppHandle, Manager as _, State};
 
 use crate::commands::CommandError;
 use crate::device_pauses::{DevicePauses, DeviceSource, PauseWriteFailed};
-use crate::tray::model::SwitchTo;
+use crate::tray::model::{PauseLabel, SwitchTo};
 use crate::tray::{self, Rebuild};
-
-/// What the pause item says.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PauseLabel {
-    PauseAll,
-    /// The last pause or resume could not write the outbox, so nothing changed on this Mac.
-    PauseFailed,
-    ResumeAll,
-    ResumeFailed,
-}
-
-impl PauseLabel {
-    pub(crate) const fn text(self) -> &'static str {
-        match self {
-            Self::PauseAll => "Pause all sources",
-            Self::PauseFailed => "Pause all sources (the last switch failed on this Mac)",
-            Self::ResumeAll => "Resume all sources",
-            Self::ResumeFailed => "Resume all sources (the last switch failed on this Mac)",
-        }
-    }
-
-    pub(crate) const fn is_resume(self) -> bool {
-        match self {
-            Self::PauseAll | Self::PauseFailed => false,
-            Self::ResumeAll | Self::ResumeFailed => true,
-        }
-    }
-
-    const fn is_failed(self) -> bool {
-        match self {
-            Self::PauseFailed | Self::ResumeFailed => true,
-            Self::PauseAll | Self::ResumeAll => false,
-        }
-    }
-
-    /// The label for the pauses now. `is_failed` says the last switch did not write.
-    #[must_use]
-    pub fn of(pauses: &DevicePauses, is_failed: bool) -> Self {
-        match (pauses.is_all_paused(), is_failed) {
-            (false, false) => Self::PauseAll,
-            (false, true) => Self::PauseFailed,
-            (true, false) => Self::ResumeAll,
-            (true, true) => Self::ResumeFailed,
-        }
-    }
-}
 
 /// Pauses or resumes new calls from every device source. `to` comes from the row the user
 /// clicked, not from the state now, so a stale row never does the opposite of its label.

@@ -5,6 +5,7 @@
 use std::collections::BTreeSet;
 use std::time::Duration;
 
+use lifefs_permissions::Permission;
 use tauri::{AppHandle, Manager as _};
 
 use crate::DesktopState;
@@ -12,15 +13,17 @@ use crate::call_stop::StopTarget;
 use crate::job_watch::{self, JobWatch};
 use crate::main_view_ids::MeetingId;
 use crate::notifications::{self, NoteAlert};
-use crate::server::LiveCall;
-use crate::server::{LiveCallStatus, NoteState, RecentNote, ServerClient, ServerError};
-use crate::tray::model::{
-    CallNow, CallPhase, Feed, LiveCallRow, NoteProgress, NoteRow, ReadFailure,
-};
+use crate::permission_rows;
+use crate::server::{NoteProgress, RecentNote, ServerClient, ServerError};
+use crate::server_replies::{CallStatus, CallView};
+use crate::tray::model::{CallNow, CallPhase, Feed, LiveCallRow, NoteRow, ReadFailure};
 use crate::tray::{self, Rebuild};
 
 const POLL_INTERVAL: Duration = Duration::from_secs(10);
 const RECENT_NOTE_COUNT: u8 = 5;
+/// Reading a permission starts a short-lived copy of the app, so Screen Recording is read every
+/// sixth poll (a minute) rather than every poll.
+const POLLS_PER_PERMISSION_READ: u32 = 6;
 
 /// Which note states have been announced. `Unprimed` until the first answer, so a start does not
 /// announce every note that was already written.
@@ -40,10 +43,10 @@ pub enum Announcement {
 fn announcement(note: &RecentNote) -> Option<Announcement> {
     let meeting_id = note.meeting_id.clone();
     match note.note {
-        NoteState::Ready { .. } => Some(Announcement::NoteReady { meeting_id }),
-        NoteState::SummaryFailed { .. } => Some(Announcement::SummaryFailed { meeting_id }),
-        NoteState::NoteFailed { .. } => Some(Announcement::NoteFailed { meeting_id }),
-        NoteState::Writing | NoteState::TooShort | NoteState::Cancelled => None,
+        NoteProgress::Ready => Some(Announcement::NoteReady { meeting_id }),
+        NoteProgress::SummaryFailed => Some(Announcement::SummaryFailed { meeting_id }),
+        NoteProgress::NoteFailed => Some(Announcement::NoteFailed { meeting_id }),
+        NoteProgress::Writing | NoteProgress::TooShort | NoteProgress::Cancelled => None,
     }
 }
 
@@ -97,7 +100,12 @@ fn alert(found: Announcement, title: String) -> NoteAlert {
 pub async fn run(app: AppHandle) {
     let mut watch = NoteWatch::Unprimed;
     let mut jobs = JobWatch::Unprimed;
+    let mut polls_since_read: u32 = 0;
     loop {
+        if polls_since_read == 0 {
+            show_screen_recording(&app).await;
+        }
+        polls_since_read = (polls_since_read + 1) % POLLS_PER_PERMISSION_READ;
         let server = app.state::<DesktopState>().server();
         let notes = server.recent_notes(RECENT_NOTE_COUNT).await;
         watch = announce_notes(&app, &notes, watch).await;
@@ -105,6 +113,15 @@ pub async fn run(app: AppHandle) {
         refresh_menu(&app, &server, notes).await;
         tokio::time::sleep(POLL_INTERVAL).await;
     }
+}
+
+/// Shows a refused Screen Recording in the menu: without it a call records no video and nothing
+/// else says so.
+async fn show_screen_recording(app: &AppHandle) {
+    let answer = permission_rows::answer(app, Permission::ScreenRecording).await;
+    tray::update(app, Rebuild::WhenChanged, |state| {
+        state.screen_recording = answer;
+    });
 }
 
 /// Reads the server and the outbox once and redraws the menu, after a menu action changed them.
@@ -117,15 +134,28 @@ pub async fn refresh(app: &AppHandle) {
 /// Reads the token file and the server address again after the user fixed them, wakes the
 /// drainer, and redraws the menu from the new server.
 pub async fn reconnect(app: &AppHandle) {
-    if let Err(error) = app.state::<DesktopState>().reconnect() {
-        crate::log::warn(
-            "server.reconnect_failed",
-            &format!("LIFEFS_SERVER_URL is not a URL: {error}"),
-        );
-        return;
+    if reconnect_now(app).is_some() {
+        refresh(app).await;
     }
-    crate::uploads::wake_drainer(app);
-    refresh(app).await;
+}
+
+/// Builds the server client again from the token files and `LIFEFS_SERVER_URL`, and wakes the
+/// drainer, which may be paused on a token the user has since fixed. The caller redraws the menu.
+/// `None` when the client could not be built; the failure is logged.
+pub fn reconnect_now(app: &AppHandle) -> Option<ServerClient> {
+    match app.state::<DesktopState>().reconnect() {
+        Ok(server) => {
+            crate::uploads::wake_drainer(app);
+            Some(server)
+        }
+        Err(error) => {
+            crate::log::warn(
+                "server.reconnect_failed",
+                &format!("could not build the server client from LIFEFS_SERVER_URL: {error}"),
+            );
+            None
+        }
+    }
 }
 
 async fn announce_notes(
@@ -156,7 +186,7 @@ async fn refresh_menu(
     notes: Result<Vec<RecentNote>, ServerError>,
 ) {
     let call = feed(server.live_calls().await, |calls| {
-        CallNow::of(calls.into_iter().map(live_call_row).collect())
+        CallNow::of(calls.into_iter().filter_map(live_call_row).collect())
     });
     let sources = feed(server.sources_health().await, |listed| {
         listed
@@ -171,7 +201,7 @@ async fn refresh_menu(
         .await
         .map_or(Feed::Failed(ReadFailure::OutboxUnreadable), Feed::Read);
     tray::update(app, Rebuild::WhenChanged, |state| {
-        state.call = call;
+        state.show_calls(call);
         state.sources = sources;
         state.notes = notes;
         state.uploads = uploads;
@@ -194,13 +224,22 @@ fn feed<T, R>(read: Result<T, ServerError>, row: impl FnOnce(T) -> R) -> Feed<R>
     }
 }
 
-fn live_call_row(call: LiveCall) -> LiveCallRow {
-    LiveCallRow {
-        phase: match call.status {
-            LiveCallStatus::Detected { .. } => CallPhase::Detected,
-            LiveCallStatus::Recording { .. } => CallPhase::Recording,
-            LiveCallStatus::Paused { .. } => CallPhase::Paused,
-        },
+/// `None` for an ended call: the live list holds none, so one there is a server fault.
+fn live_call_row(call: CallView) -> Option<LiveCallRow> {
+    let phase = match call.status {
+        CallStatus::Detected { .. } => CallPhase::Detected,
+        CallStatus::Recording { .. } => CallPhase::Recording,
+        CallStatus::Paused { .. } => CallPhase::Paused,
+        CallStatus::Ended { .. } => {
+            crate::log::warn(
+                "tray.live_call_ended",
+                "the server listed an ended call among the live calls",
+            );
+            return None;
+        }
+    };
+    Some(LiveCallRow {
+        phase,
         title: call.title,
         started_at: call.started_at,
         stop: StopTarget {
@@ -208,7 +247,7 @@ fn live_call_row(call: LiveCall) -> LiveCallRow {
             source: call.source,
             session_ids: call.session_ids,
         },
-    }
+    })
 }
 
 /// A note's menu row. The meeting id is checked here, once, so the row opens a valid view.
@@ -220,17 +259,9 @@ fn note_row(note: RecentNote) -> Option<NoteRow> {
         );
         return None;
     };
-    let progress = match note.note {
-        NoteState::Ready { .. } => NoteProgress::Ready,
-        NoteState::Writing => NoteProgress::Writing,
-        NoteState::TooShort => NoteProgress::TooShort,
-        NoteState::SummaryFailed { .. } => NoteProgress::SummaryFailed,
-        NoteState::NoteFailed { .. } => NoteProgress::NoteFailed,
-        NoteState::Cancelled => NoteProgress::Cancelled,
-    };
     Some(NoteRow {
         meeting_id,
         title: note.title,
-        progress,
+        progress: note.note,
     })
 }

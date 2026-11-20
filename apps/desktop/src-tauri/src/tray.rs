@@ -6,6 +6,8 @@ pub mod model;
 mod native;
 mod notes_folder;
 
+pub use self::notes_folder::open as open_notes_folder;
+
 use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
 
@@ -16,8 +18,7 @@ use tauri::{AppHandle, Manager as _};
 
 use self::icon::{CallIndicator, IDLE_ICON, MenuBarPicture};
 use self::model::{CallNow, Feed, MenuEntry, TrayAction, TrayState};
-use crate::windows::{self, MainTarget, SettingsPane};
-use crate::{call_stop, pause_menu, server_watch, updater, uploads};
+use crate::windows;
 
 const TRAY_ID: &str = "lifefs";
 
@@ -49,7 +50,7 @@ pub struct TrayMenu {
 /// # Errors
 ///
 /// When macOS refuses the status item or the icon bytes do not decode.
-pub fn install(app: &AppHandle) -> tauri::Result<()> {
+pub fn install(app: &AppHandle, on_action: OnAction) -> tauri::Result<()> {
     let state = TrayState::default();
     let entries = model::menu(&state);
     let built = native::build(app, &entries)?;
@@ -62,7 +63,7 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
         // inspector instead.
         .show_menu_on_left_click(false)
         .on_tray_icon_event(|icon, event| on_icon_event(icon.app_handle(), &event))
-        .on_menu_event(on_menu_event)
+        .on_menu_event(move |app, event| on_menu_event(app, &event, on_action))
         .build(app)?;
     app.manage(TrayMenu {
         picture: MenuBarPicture::new(app, icon)?,
@@ -192,69 +193,17 @@ fn is_option_held() -> bool {
     false
 }
 
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "Tauri's menu callback hands the event by value"
-)]
-fn on_menu_event(app: &AppHandle, event: MenuEvent) {
+/// Runs a clicked item's action. The app passes it in, so the menu does not depend on the
+/// modules its items drive.
+pub type OnAction = fn(&AppHandle, TrayAction);
+
+fn on_menu_event(app: &AppHandle, event: &MenuEvent, on_action: OnAction) {
     let action = app.try_state::<TrayMenu>().and_then(|menu| {
         let shown = menu.shown.lock().unwrap_or_else(PoisonError::into_inner);
         shown.actions.get(event.id().as_ref()).cloned()
     });
-    let Some(action) = action else {
-        return;
-    };
-    match action {
-        TrayAction::StopCall(target) => {
-            let app = app.clone();
-            tauri::async_runtime::spawn(async move {
-                call_stop::stop(&app, &target).await;
-                server_watch::refresh(&app).await;
-            });
-        }
-        TrayAction::Reconnect => {
-            let app = app.clone();
-            tauri::async_runtime::spawn(async move { server_watch::reconnect(&app).await });
-        }
-        TrayAction::RetryUploads => {
-            let app = app.clone();
-            tauri::async_runtime::spawn(async move {
-                if uploads::requeue_rejected(&app).await.is_none() {
-                    crate::log::warn(
-                        "outbox.requeue_failed",
-                        "the rejected uploads could not be queued again",
-                    );
-                }
-                server_watch::refresh(&app).await;
-            });
-        }
-        TrayAction::OpenMain => windows::open_main(app, MainTarget::Today),
-        TrayAction::OpenMeeting(meeting_id) => windows::open_main(
-            app,
-            MainTarget::Meeting {
-                meeting_id,
-                at_ms: 0,
-            },
-        ),
-        TrayAction::OpenNotesFolder => {
-            let app = app.clone();
-            tauri::async_runtime::spawn(async move { notes_folder::open(&app).await });
-        }
-        TrayAction::SwitchSource { source, to } => {
-            let app = app.clone();
-            tauri::async_runtime::spawn(async move {
-                pause_menu::switch_source(&app, source, to).await;
-            });
-        }
-        TrayAction::OpenSourceSettings => windows::open_settings(app, SettingsPane::Sources),
-        TrayAction::SwitchAll(to) => {
-            let app = app.clone();
-            tauri::async_runtime::spawn(async move { pause_menu::switch_all(&app, to).await });
-        }
-        TrayAction::OpenSettings => windows::open_settings(app, SettingsPane::General),
-        TrayAction::OpenInspector => windows::open_inspector(app, None),
-        TrayAction::InstallUpdate => updater::install_from_menu(app),
-        TrayAction::Quit => app.exit(0),
+    if let Some(action) = action {
+        on_action(app, action);
     }
 }
 

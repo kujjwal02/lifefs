@@ -74,7 +74,7 @@ at the same time. Old transcripts and notes are copied by hand later, not by a p
 | Core additions (wave 0): the `Call` enum and its pure `step`, new `SourceKind` and `JobKind` values | mc F10, decisions 33 and 34 | 1.5 |
 | Phase 1 leftovers and docs (wave 0): a forward migration, `LegacyMeetingNotFound` moved to `store-import-mc`, these docs | phase 1 review | 0.5 |
 | Meet and huddle parsers: observation bodies into `Transcript` | mc F4, decision 30 | 1.5 |
-| Desktop shell: tray popover, Settings window, single instance, notifications, signed updater, SQLite outbox, Appearance setting | mc F26, m9.8, m9.9, m9.11 | 2 |
+| Desktop shell: menu bar menu, Settings window, single instance, notifications, signed updater, SQLite outbox, Appearance setting | mc F26, m9.8, m9.9, m9.11 | 2 |
 | Native messaging host | mc F8 | 1 |
 | Meet extension in strict TypeScript with a React popup | mc F7 | 3 |
 | Google OAuth, calendar events as observations, calendar match | mc F12, m7.1, m7.2 | 2 |

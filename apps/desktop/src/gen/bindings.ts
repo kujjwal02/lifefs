@@ -8,10 +8,17 @@ import * as __TAURI_EVENT from "@tauri-apps/api/event";
 
 /** Commands */
 export const commands = {
+	/**
+	 *  The server and the token for the calling window: the main window token for the main window
+	 *  (decision 68), the device token for Settings and the inspector. A token the app could not use
+	 *  is read again first, so a file written after launch works on the window's next try.
+	 */
 	serverConnection: (options?: InvokeOptions) => __TAURI_INVOKE<ServerConnection>("server_connection", undefined, options),
 	desktopPreferences: (options?: InvokeOptions) => __TAURI_INVOKE<DesktopPreferences>("desktop_preferences", undefined, options),
 	setAppearance: (appearance: Appearance, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_appearance", { appearance }, options),
 	setNotifyNoteReady: (isOn: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_notify_note_ready", { isOn }, options),
+	/**  Turns calendar reminders on or off. The reminder loop reads the setting at each poll. */
+	setRemindCalendarEvents: (isOn: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_remind_calendar_events", { isOn }, options),
 	/**
 	 *  Sets the language of this Mac's calls. A call whose job has started keeps the language it
 	 *  pinned; the next call reads this one.
@@ -88,6 +95,13 @@ export const commands = {
 	requeueCallJob: (folder: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("requeue_call_job", { folder }, options),
 	/**  The route of the next call in `language`. */
 	callLanguageRoute: (language: CallLanguage, options?: InvokeOptions) => __TAURI_INVOKE<CallRoute>("call_language_route", { language }, options),
+	/**  Logs `failure` with its `error.kind`. */
+	reportWebviewFailure: (failure: WebviewFailure, options?: InvokeOptions) => __TAURI_INVOKE<void>("report_webview_failure", { failure }, options),
+	/**
+	 *  The page reports its draft after each change, and `Clear` once it saves or drops it. A report
+	 *  while the prompt is open waits for the user's answer.
+	 */
+	setMainWindowDraft: (draft: DraftState, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_main_window_draft", { draft }, options),
 };
 
 /** Events */
@@ -182,6 +196,7 @@ export type CommandError = {
 export type DesktopPreferences = {
 	appearance: Appearance,
 	notify_note_ready: boolean,
+	remind_calendar_events: boolean,
 	call_language: CallLanguage,
 	open_at_login: boolean,
 };
@@ -191,6 +206,9 @@ export type DesktopPreferences = {
  *  its source kind.
  */
 export type DeviceSource = "meet" | "slack-huddle";
+
+/**  What the page says about its draft. */
+export type DraftState = "clear" | "unsaved";
 
 /**  What the main window shows. A media link names a call folder; the page finds its meeting. */
 export type MainTarget = { view: "today" } | { view: "meetings" } | { view: "people" } | { view: "meeting"; meeting_id: MeetingId; at_ms: number } | { view: "call"; folder_name: CallFolderName; media: PlayedMedia; at_ms: number };
@@ -218,9 +236,15 @@ export type PlayedMedia =
 
 /**  How the webview reaches the server. `Debug` prints the token as `<set>`. */
 export type ServerConnection = { status: "ready"; base_url: string; token: string } | 
-/**  No device token yet, or a file that is empty, unreadable or malformed. */
-{ status: "no_token"; base_url: string } | 
-/**  Group or others can read the token file, or another user owns it, so the app refuses it. */
+/**
+ *  No token yet, or a file that is empty, unreadable or malformed. `path` is the file to
+ *  write, with `~` for the home folder.
+ */
+{ status: "no_token"; base_url: string; path: string } | 
+/**
+ *  Group or others can read the token file, or another user owns it, so the app refuses it.
+ *  `path` is the file, with `~` for the home folder.
+ */
 { status: "token_file_exposed"; base_url: string; path: string };
 
 export type SettingsPane = "general" | "sources" | "permissions" | "speech";
@@ -251,6 +275,17 @@ export type SpeechModelInstall = { state: "not_installed" } | { state: "installi
 
 /**  One audio side of a call, as the main window names it. */
 export type StemSide = "local" | "remote";
+
+/**  What failed in the page. */
+export type WebviewFailure = 
+/**  The server refused to cancel an Ask turn. */
+"cancel_refused" | 
+/**  The media element refused `play()`. */
+"play_refused" | 
+/**  A screen threw while rendering and the crash boundary took its place. */
+"screen_crashed" | 
+/**  `take_pending_main_view` failed, so the window opened on its default view. */
+"pending_view_unread";
 
 /* Tauri Specta runtime */
 type EventEmit<T> = [T] extends [null] ? () => Promise<void> : (payload: T) => Promise<void>;

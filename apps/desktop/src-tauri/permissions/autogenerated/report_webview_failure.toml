@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-report-webview-failure"
+description = "Enables the report_webview_failure command without any pre-configured scope."
+commands.allow = ["report_webview_failure"]
+
+[[permission]]
+identifier = "deny-report-webview-failure"
+description = "Denies the report_webview_failure command without any pre-configured scope."
+commands.deny = ["report_webview_failure"]

@@ -15,6 +15,10 @@ use time::OffsetDateTime;
 
 use crate::{Error, Result, Store, StoredObservation, clock};
 
+/// How long a delivery row stays after its band ends, as mrec kept its receipts. Only rows of open
+/// bands are read, so older rows answer nothing and are deleted at the next claim.
+const DELIVERY_RETENTION: jiff::SignedDuration = jiff::SignedDuration::from_hours(7 * 24);
+
 /// Whether a claim took the stage.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReminderClaim {
@@ -22,6 +26,8 @@ pub enum ReminderClaim {
     Claimed { attempts: u8 },
     /// The stage is claimed, delivered, given up, or waits for a retry that is not due.
     AlreadyHeld,
+    /// The stage's band ended before the claim arrived, as after the Mac slept. No banner shows.
+    BandClosed,
 }
 
 /// What the OS did with a claimed notification.
@@ -54,7 +60,8 @@ struct DeliveryRow {
 }
 
 impl Store {
-    /// Claims one stage of one occurrence: inserts the row, or takes a retry that is due.
+    /// Claims one stage of one occurrence: inserts the row, or takes a retry that is due. Deletes
+    /// the rows whose band ended more than [`DELIVERY_RETENTION`] ago first.
     ///
     /// # Errors
     /// [`Error::Database`], or [`Error::Corrupt`] for a stored row outside its constraints.
@@ -66,13 +73,14 @@ impl Store {
     ) -> Result<ReminderClaim> {
         let mut transaction = self.pool.begin().await?;
         let now = clock::now(&mut transaction).await?;
+        prune(&mut transaction, now).await?;
         let row = locked(&mut transaction, occurrence_key, stage).await?;
         let closes_at = row
             .as_ref()
             .map_or(stage_closes_at, |row| row.stage_closes_at);
         let claim = match row {
             // A claim that arrives after the band (the Mac slept) shows no late banner.
-            _ if now >= closes_at => ReminderClaim::AlreadyHeld,
+            _ if now >= closes_at => ReminderClaim::BandClosed,
             None => insert_first(&mut transaction, occurrence_key, stage, stage_closes_at).await?,
             Some(row) => match step(&row.progress, &ReminderDeliveryEvent::Reclaimed { at: now }) {
                 Ok(next) => {
@@ -305,6 +313,17 @@ async fn locked(
         },
         stage_closes_at: clock::from_db(stage_closes_at, "stage_closes_at")?,
     }))
+}
+
+async fn prune(connection: &mut PgConnection, now: Timestamp) -> Result<()> {
+    let oldest_kept = now
+        .checked_sub(DELIVERY_RETENTION)
+        .map_err(|_| Error::TimeRange { field: "now" })?;
+    sqlx::query("DELETE FROM reminder_deliveries WHERE stage_closes_at < $1")
+        .bind(clock::to_db(oldest_kept, "oldest_kept")?)
+        .execute(&mut *connection)
+        .await?;
+    Ok(())
 }
 
 /// Two desktops may claim at once: the primary key lets one insert win.

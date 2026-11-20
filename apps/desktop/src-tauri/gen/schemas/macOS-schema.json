@@ -483,6 +483,12 @@
       "description": "Permission identifier",
       "oneOf": [
         {
+          "description": "Enables the call_language_route command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-call-language-route",
+          "markdownDescription": "Enables the call_language_route command without any pre-configured scope."
+        },
+        {
           "description": "Enables the choose_notes_folder command without any pre-configured scope.",
           "type": "string",
           "const": "allow-choose-notes-folder",
@@ -525,6 +531,12 @@
           "markdownDescription": "Enables the permission_rows command without any pre-configured scope."
         },
         {
+          "description": "Enables the report_webview_failure command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-report-webview-failure",
+          "markdownDescription": "Enables the report_webview_failure command without any pre-configured scope."
+        },
+        {
           "description": "Enables the request_permission command without any pre-configured scope.",
           "type": "string",
           "const": "allow-request-permission",
@@ -549,10 +561,22 @@
           "markdownDescription": "Enables the set_appearance command without any pre-configured scope."
         },
         {
+          "description": "Enables the set_call_language command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-call-language",
+          "markdownDescription": "Enables the set_call_language command without any pre-configured scope."
+        },
+        {
           "description": "Enables the set_device_pause command without any pre-configured scope.",
           "type": "string",
           "const": "allow-set-device-pause",
           "markdownDescription": "Enables the set_device_pause command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the set_main_window_draft command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-main-window-draft",
+          "markdownDescription": "Enables the set_main_window_draft command without any pre-configured scope."
         },
         {
           "description": "Enables the set_notify_note_ready command without any pre-configured scope.",
@@ -565,6 +589,12 @@
           "type": "string",
           "const": "allow-set-open-at-login",
           "markdownDescription": "Enables the set_open_at_login command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the set_remind_calendar_events command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-remind-calendar-events",
+          "markdownDescription": "Enables the set_remind_calendar_events command without any pre-configured scope."
         },
         {
           "description": "Enables the speech_model command without any pre-configured scope.",
@@ -583,6 +613,12 @@
           "type": "string",
           "const": "allow-write-debug-bundle",
           "markdownDescription": "Enables the write_debug_bundle command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the call_language_route command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-call-language-route",
+          "markdownDescription": "Denies the call_language_route command without any pre-configured scope."
         },
         {
           "description": "Denies the choose_notes_folder command without any pre-configured scope.",
@@ -627,6 +663,12 @@
           "markdownDescription": "Denies the permission_rows command without any pre-configured scope."
         },
         {
+          "description": "Denies the report_webview_failure command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-report-webview-failure",
+          "markdownDescription": "Denies the report_webview_failure command without any pre-configured scope."
+        },
+        {
           "description": "Denies the request_permission command without any pre-configured scope.",
           "type": "string",
           "const": "deny-request-permission",
@@ -651,10 +693,22 @@
           "markdownDescription": "Denies the set_appearance command without any pre-configured scope."
         },
         {
+          "description": "Denies the set_call_language command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-call-language",
+          "markdownDescription": "Denies the set_call_language command without any pre-configured scope."
+        },
+        {
           "description": "Denies the set_device_pause command without any pre-configured scope.",
           "type": "string",
           "const": "deny-set-device-pause",
           "markdownDescription": "Denies the set_device_pause command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_main_window_draft command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-main-window-draft",
+          "markdownDescription": "Denies the set_main_window_draft command without any pre-configured scope."
         },
         {
           "description": "Denies the set_notify_note_ready command without any pre-configured scope.",
@@ -667,6 +721,12 @@
           "type": "string",
           "const": "deny-set-open-at-login",
           "markdownDescription": "Denies the set_open_at_login command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_remind_calendar_events command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-remind-calendar-events",
+          "markdownDescription": "Denies the set_remind_calendar_events command without any pre-configured scope."
         },
         {
           "description": "Denies the speech_model command without any pre-configured scope.",

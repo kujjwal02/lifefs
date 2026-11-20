@@ -11,6 +11,7 @@ use tauri::{AppHandle, State};
 use tauri_plugin_autostart::ManagerExt as _;
 use tauri_plugin_dialog::DialogExt as _;
 
+use crate::server::TokenFile;
 use crate::state::{DesktopState, apply_appearance};
 use crate::windows::{self, MainTarget, SettingsPane};
 
@@ -28,7 +29,7 @@ impl CommandError {
     }
 }
 
-/// The device token on its way to the webview's server client: the one place that writes the
+/// A server token on its way to the webview's server client: the one place that writes the
 /// token's text. `Debug` prints `<set>`, as `DeviceToken` does.
 #[derive(Debug)]
 pub struct WebviewToken(DeviceToken);
@@ -48,38 +49,61 @@ pub enum ServerConnection {
         #[specta(type = String)]
         token: WebviewToken,
     },
-    /// No device token yet, or a file that is empty, unreadable or malformed.
-    NoToken { base_url: String },
+    /// No token yet, or a file that is empty, unreadable or malformed. `path` is the file to
+    /// write, with `~` for the home folder.
+    NoToken { base_url: String, path: String },
     /// Group or others can read the token file, or another user owns it, so the app refuses it.
+    /// `path` is the file, with `~` for the home folder.
     TokenFileExposed { base_url: String, path: String },
 }
 
+/// The server and the token for the calling window: the main window token for the main window
+/// (decision 68), the device token for Settings and the inspector. A token the app could not use
+/// is read again first, so a file written after launch works on the window's next try.
 #[tauri::command]
 #[specta::specta]
-pub fn server_connection(state: State<'_, DesktopState>) -> ServerConnection {
-    connection_of(&state.server())
+pub fn server_connection(
+    app: AppHandle,
+    webview: tauri::Webview,
+    state: State<'_, DesktopState>,
+) -> ServerConnection {
+    let file = if webview.label() == windows::MAIN {
+        TokenFile::MainWindow
+    } else {
+        TokenFile::Device
+    };
+    let server = state.server();
+    let is_reread = server.token(file).is_err() && state.may_reread_tokens();
+    let server = if is_reread {
+        let reread = crate::server_watch::reconnect_now(&app);
+        // The menu and the drainer read the same client, so the menu shows the fix too.
+        tauri::async_runtime::spawn(async move { crate::server_watch::refresh(&app).await });
+        reread.unwrap_or(server)
+    } else {
+        server
+    };
+    connection_of(&server, file)
 }
 
-fn connection_of(server: &crate::server::ServerClient) -> ServerConnection {
+fn connection_of(server: &crate::server::ServerClient, file: TokenFile) -> ServerConnection {
     let base_url = server.base_url().as_str().trim_end_matches('/').to_owned();
-    match (server.token(), server.token_path()) {
-        (Ok(token), _) => ServerConnection::Ready {
+    match server.token(file) {
+        Ok(token) => ServerConnection::Ready {
             base_url,
             token: WebviewToken(token.clone()),
         },
-        (Err(DeviceTokenProblem::Exposed), Some(path)) => ServerConnection::TokenFileExposed {
+        Err(DeviceTokenProblem::Exposed) => ServerConnection::TokenFileExposed {
             base_url,
-            path: path.display().to_string(),
+            path: file.shown_path(),
         },
-        (
-            Err(
-                DeviceTokenProblem::Missing
-                | DeviceTokenProblem::Unreadable
-                | DeviceTokenProblem::Malformed
-                | DeviceTokenProblem::Exposed,
-            ),
-            _,
-        ) => ServerConnection::NoToken { base_url },
+        Err(
+            DeviceTokenProblem::Missing
+            | DeviceTokenProblem::Unreadable
+            | DeviceTokenProblem::Malformed,
+        ) => ServerConnection::NoToken {
+            base_url,
+            path: file.shown_path(),
+        },
     }
 }
 
@@ -88,6 +112,7 @@ fn connection_of(server: &crate::server::ServerClient) -> ServerConnection {
 pub struct DesktopPreferences {
     pub appearance: Appearance,
     pub notify_note_ready: bool,
+    pub remind_calendar_events: bool,
     pub call_language: CallLanguage,
     pub open_at_login: bool,
 }
@@ -99,6 +124,7 @@ pub fn desktop_preferences(app: AppHandle, state: State<'_, DesktopState>) -> De
     DesktopPreferences {
         appearance: settings.appearance,
         notify_note_ready: settings.notify_note_ready,
+        remind_calendar_events: settings.remind_calendar_events,
         call_language: settings.call_language,
         // An unreadable login item reads as off; turning it on rewrites it.
         open_at_login: app.autolaunch().is_enabled().unwrap_or(false),
@@ -127,6 +153,19 @@ pub fn set_notify_note_ready(
 ) -> Result<(), CommandError> {
     state
         .change_settings(|settings| settings.notify_note_ready = is_on)
+        .map(|_| ())
+        .map_err(|error| CommandError::new(error.to_string()))
+}
+
+/// Turns calendar reminders on or off. The reminder loop reads the setting at each poll.
+#[tauri::command]
+#[specta::specta]
+pub fn set_remind_calendar_events(
+    state: State<'_, DesktopState>,
+    is_on: bool,
+) -> Result<(), CommandError> {
+    state
+        .change_settings(|settings| settings.remind_calendar_events = is_on)
         .map(|_| ())
         .map_err(|error| CommandError::new(error.to_string()))
 }

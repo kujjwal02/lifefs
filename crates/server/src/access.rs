@@ -74,15 +74,15 @@ pub enum ApiRoute {
 /// The desktop's tray and inspector read with its device token; agents read too.
 const DEVICE_OR_READER: &[TokenScope] = &[TokenScope::Device, TokenScope::AgentRead];
 
-/// The library reads: the tray's device token, agents and the main window.
-const LIBRARY_READER: &[TokenScope] = &[
+/// The library reads: agents and the main window.
+const LIBRARY_READER: &[TokenScope] = &[TokenScope::AgentRead, TokenScope::MainWindow];
+
+/// Reads the device, agents and the main window all make.
+const EVERY_READER: &[TokenScope] = &[
     TokenScope::Device,
     TokenScope::AgentRead,
     TokenScope::MainWindow,
 ];
-
-/// What the main window shows and the device token opened before the window had its own token.
-const DEVICE_OR_WINDOW: &[TokenScope] = &[TokenScope::Device, TokenScope::MainWindow];
 
 const EVERY_SCOPE: &[TokenScope] = &[
     TokenScope::Device,
@@ -235,8 +235,10 @@ impl ApiRoute {
             // The delete list: the owner's device and admin, never an agent.
             | Self::MediaPurgeDue => &[TokenScope::Device],
             // A chat turn spends the owner's model budget, and the main window shows file
-            // names, people and speaker names: the owner's device, the main window and admin,
-            // never an agent. Agents read meetings through `/mcp`.
+            // names, people and speaker names: never an agent, which reads meetings through
+            // `/mcp`. A delete hides the owner's meeting, an undo shows it again, an export
+            // writes a server file, and the rest change people, speaker names and stored voices.
+            // The main window and admin only.
             Self::CallMedia
             | Self::CreateChat
             | Self::ListChats
@@ -245,34 +247,8 @@ impl ApiRoute {
             | Self::StartChatTurn
             | Self::StopChatTurn
             | Self::ListPeople
-            | Self::MeetingSpeakers => DEVICE_OR_WINDOW,
-            Self::Search
-            // `/mcp` opens for any agent token; each tool then checks its own scope in
-            // `crate::mcp::tool::MeetingTool::permits`.
-            | Self::Mcp => &[TokenScope::AgentRead],
-            Self::ListMeetings
-            | Self::GetMeeting
-            | Self::MeetingTranscript
-            | Self::GetMeetingNote
-            // A media link opens in the desktop's main window.
-            | Self::MeetingByCallFolder => LIBRARY_READER,
-            Self::ListJobs
-            | Self::JobTransitions
-            | Self::Journey
-            | Self::SourceHealth
-            | Self::LiveCalls
-            | Self::RecentCalls
-            | Self::CallTransitions
-            | Self::SourceConnections
-            | Self::GetNotesSettings
-            | Self::AgentsHealth => DEVICE_OR_READER,
-            // A note edit changes what every later reader sees: control agents, the main window
-            // and admin.
-            Self::EditMeetingNote => &[TokenScope::AgentControl, TokenScope::MainWindow],
-            // A delete hides the owner's meeting, an undo shows it again, an export writes a
-            // server file, and the rest change people, speaker names and stored voices: the main
-            // window and admin.
-            Self::DeleteMeeting
+            | Self::MeetingSpeakers
+            | Self::DeleteMeeting
             | Self::RestoreMeeting
             | Self::ExportMeetingNote
             | Self::CreatePerson
@@ -282,6 +258,30 @@ impl ApiRoute {
             | Self::MarkSpeakerUnknown
             | Self::MergeSpeakers
             | Self::ForgetVoice => &[TokenScope::MainWindow],
+            Self::Search
+            // `/mcp` opens for any agent token; each tool then checks its own scope in
+            // `crate::mcp::tool::MeetingTool::permits`.
+            | Self::Mcp => &[TokenScope::AgentRead],
+            Self::ListMeetings
+            | Self::GetMeeting
+            | Self::MeetingTranscript
+            | Self::GetMeetingNote => LIBRARY_READER,
+            // The main window finds a media link's meeting by its folder, and the app checks the
+            // link with its device token before it opens the window. Today in the main window
+            // lists the live calls.
+            Self::MeetingByCallFolder | Self::LiveCalls => EVERY_READER,
+            Self::ListJobs
+            | Self::JobTransitions
+            | Self::Journey
+            | Self::SourceHealth
+            | Self::RecentCalls
+            | Self::CallTransitions
+            | Self::SourceConnections
+            | Self::GetNotesSettings
+            | Self::AgentsHealth => DEVICE_OR_READER,
+            // A note edit changes what every later reader sees: control agents, the main window
+            // and admin.
+            Self::EditMeetingNote => &[TokenScope::AgentControl, TokenScope::MainWindow],
             // A backup copies the whole store and a verification creates and drops a database:
             // admin only. A run's failure text can quote stored rows, so the reads are admin
             // only too. `permits` opens every route to admin, so no other scope is listed.

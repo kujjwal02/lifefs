@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-remind-calendar-events"
+description = "Enables the set_remind_calendar_events command without any pre-configured scope."
+commands.allow = ["set_remind_calendar_events"]
+
+[[permission]]
+identifier = "deny-set-remind-calendar-events"
+description = "Denies the set_remind_calendar_events command without any pre-configured scope."
+commands.deny = ["set_remind_calendar_events"]
