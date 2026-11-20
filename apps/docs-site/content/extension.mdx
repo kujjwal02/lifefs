@@ -102,8 +102,8 @@ as `stopped`, so its next session during the pause is declined. A session whose 
 tab dropped from a full queue (5000 events held across a long host outage) has no judgement on the
 Mac. The host answers each of its events `rejected` with reason `unjudged`, and the worker marks the
 session `unjudged` for its whole life, the same way as a decline. The popup shows "Not recorded"
-with the line "lifefs missed the start of this call. Rejoin to record it." A rejoin starts a new
-session with its own `call_started`.
+with the line "lifefs missed the start of this call. Rejoin to record the rest." A rejoin starts
+a new session with its own `call_started`.
 
 ## Stop and resume
 

@@ -102,7 +102,7 @@ members that use it. `just check-arch` writes this page from `cargo metadata` an
 | `@eslint/js` | 9.39.5 | MIT | `lifefs` |
 | `@fontsource-variable/newsreader` | 5.3.0 | OFL-1.1 | `@lifefs/docs-site` |
 | `@react-router/dev` | 8.5.1 | MIT | `@lifefs/docs-site` |
-| `@tabler/icons-react` | 3.52.0 | MIT | `@lifefs/desktop`, `@lifefs/docs-site`, `@lifefs/extension`, `@lifefs/ui` |
+| `@tabler/icons-react` | 3.52.0 | MIT | `@lifefs/desktop`, `@lifefs/docs-site`, `@lifefs/ui` |
 | `@tailwindcss/node` | 4.3.5 | MIT | `@lifefs/extension` |
 | `@tailwindcss/oxide` | 4.3.5 | MIT | `@lifefs/extension` |
 | `@tailwindcss/vite` | 4.3.5 | MIT | `@lifefs/desktop`, `@lifefs/docs-site` |

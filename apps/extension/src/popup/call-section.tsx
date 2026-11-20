@@ -29,7 +29,7 @@ function CaptureLine({ call, nowMs }: { readonly call: InCall; readonly nowMs: n
         <div className="flex flex-col gap-1.5">
           <LiveBadge tone="neutral">Not recorded</LiveBadge>
           <p className="text-caption text-muted">
-            lifefs missed the start of this call. Rejoin to record it.
+            lifefs missed the start of this call. Rejoin to record the rest.
           </p>
         </div>
       );
