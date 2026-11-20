@@ -7,7 +7,7 @@ import { useDeleteMeeting } from "../client/queries";
 import { type AppCommand, useCommands } from "../commands";
 import { closedPrompt, DeleteMeetingConfirm, type DeletePrompt } from "./delete-meeting";
 import { MeetingResults } from "./meeting-results";
-import { UndoDeleteNotice, useOfferUndo } from "./undo-delete";
+import { UndoDeleteNotice, useMeetingDeleted } from "./undo-delete";
 
 const SEARCH_DEBOUNCE_MS = 250;
 
@@ -79,14 +79,15 @@ function useSearchCommand(searchInput: RefObject<HTMLInputElement | null>) {
   useCommands(screenCommands);
 }
 
+const meetingsView = { view: "meetings" } as const;
+
 /** Every meeting, newest first, grouped by IST day, with search and delete. */
 export function MeetingsScreen(): ReactNode {
   const [searchText, setSearchText] = useState("");
   const [deletePrompt, setDeletePrompt] = useState<DeletePrompt>(closedPrompt);
   const searchInput = useRef<HTMLInputElement>(null);
   const query = useSettledText(searchText.trim(), SEARCH_DEBOUNCE_MS);
-  const deleteMeeting = useDeleteMeeting();
-  const offerUndo = useOfferUndo();
+  const deleteMeeting = useDeleteMeeting(useMeetingDeleted(meetingsView));
 
   useSearchCommand(searchInput);
 
@@ -116,11 +117,7 @@ export function MeetingsScreen(): ReactNode {
           setDeletePrompt(closedPrompt);
         }}
         onConfirm={(meeting) => {
-          deleteMeeting.mutate(meeting, {
-            onSuccess: () => {
-              offerUndo(meeting);
-            },
-          });
+          deleteMeeting.mutate(meeting);
         }}
       />
     </Page>

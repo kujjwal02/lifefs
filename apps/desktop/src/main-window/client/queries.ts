@@ -39,6 +39,8 @@ function useLibraryClient(): LibraryClient {
 const libraryKeys = {
   meetings: (query: string) => ["meetings", "list", query] as const,
   allMeetings: ["meetings"] as const,
+  meetingLists: ["meetings", "list"] as const,
+  callLookups: ["meetings", "call"] as const,
   meeting: (meetingId: string) => ["meetings", "detail", meetingId] as const,
   meetingForCall: (folderName: string) => ["meetings", "call", folderName] as const,
   transcript: (meetingId: string) => ["meetings", "transcript", meetingId] as const,
@@ -171,13 +173,30 @@ export function useExportNote() {
   return useMutation({ mutationFn: (meetingId: string) => api.exportNote({ meetingId }) });
 }
 
-/** The variables name the meeting, so the undo offer can say which one went. */
-export function useDeleteMeeting() {
+/**
+ * The variables name the meeting, so the undo offer can say which one went. `onDeleted` sits on
+ * the mutation, not on `mutate`, so it runs even when the deleting page has unmounted.
+ */
+export function useDeleteMeeting(onDeleted: (meeting: DeletedMeeting) => void) {
   const { api } = useLibraryClient();
   const client = useQueryClient();
   return useMutation({
     mutationFn: (meeting: DeletedMeeting) => api.deleteMeeting({ meetingId: meeting.id }),
-    onSuccess: () => client.invalidateQueries({ queryKey: libraryKeys.allMeetings }),
+    onSuccess: (_reply, meeting) => {
+      // Rereading the deleted meeting's own records would only find it gone, so they are
+      // dropped. A call page's lookup does not name the meeting, so every lookup goes.
+      for (const queryKey of [
+        libraryKeys.meeting(meeting.id),
+        libraryKeys.transcript(meeting.id),
+        libraryKeys.note(meeting.id),
+        libraryKeys.speakers(meeting.id),
+        libraryKeys.callLookups,
+      ]) {
+        client.removeQueries({ queryKey });
+      }
+      onDeleted(meeting);
+      return client.invalidateQueries({ queryKey: libraryKeys.meetingLists });
+    },
   });
 }
 

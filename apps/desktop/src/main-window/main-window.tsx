@@ -1,5 +1,5 @@
 import { Confirm, cn } from "@lifefs/ui";
-import { useEffect, useMemo, useReducer, useState } from "react";
+import { useMemo, useReducer, useState } from "react";
 import { commands as appCommands } from "../gen/bindings";
 import { CrashBoundary } from "../shell/crash-boundary";
 import { AskPanel } from "./ask/ask-panel";
@@ -10,16 +10,23 @@ import { CommandPalette } from "./command-palette";
 import {
   type AppCommand,
   CommandRegistryContext,
+  useCommandKeys,
   createCommandRegistry,
-  useCommandList,
   useCommands,
 } from "./commands";
 import { CallScreen, MeetingScreen } from "./meeting/meeting-screen";
 import { MeetingsScreen } from "./meetings/meetings-screen";
-import { UndoDeleteProvider } from "./meetings/undo-delete";
+import { type UndoDelete, UndoDeleteContext } from "./meetings/undo-delete";
 import { PeopleScreen } from "./people/people-screen";
 import { type ShellHolds, ShellHoldsContext } from "./shell-holds";
-import { initialShell, type ShellModal, screenKey, step, type ViewArrival } from "./shell-state";
+import {
+  initialShell,
+  keyAccess,
+  type ShellModal,
+  screenKey,
+  step,
+  type ViewArrival,
+} from "./shell-state";
 import { useAppViewRequests } from "./shown-view";
 import { Sidebar, sections } from "./sidebar";
 import { TodayScreen } from "./today/today-screen";
@@ -94,50 +101,9 @@ function shellCommands({ show, toggleAsk, togglePalette }: ShellControls): AppCo
   ];
 }
 
-/** The one key that works while the palette is open: Cmd+K closes it. */
-const PALETTE_KEY = "k";
-
-/**
- * Runs the command whose key is pressed with Cmd alone. One listener serves every screen. While
- * the palette, a dialog or the leave prompt holds the keys, the screen behind takes none.
- */
-function useCommandKeys(modal: ShellModal): void {
-  const commands = useCommandList();
-  const holder = modal.holder;
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      // A held key repeats; a toggle such as Cmd+K would flicker.
-      if (event.repeat || !event.metaKey || event.altKey || event.ctrlKey || event.shiftKey) {
-        return;
-      }
-      const key = event.key.toLowerCase();
-      switch (holder) {
-        case "none":
-          break;
-        case "palette":
-          if (key !== PALETTE_KEY) return;
-          break;
-        case "dialog":
-        case "leave_prompt":
-          return;
-      }
-      const command = commands.find((known) => known.commandKey === key);
-      if (command === undefined) return;
-      event.preventDefault();
-      command.run();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [commands, holder]);
-}
-
 /** The shell's state, its controls, and the holds screens report. */
 function useShell(initialView: MainView) {
   const [state, dispatch] = useReducer(step, initialView, initialShell);
-  // Draft holders register here; the shell reads them only when a page change is asked for.
-  const [drafts] = useState(() => new Set<symbol>());
   const holds = useMemo(
     (): ShellHolds => ({
       openDialog: () => {
@@ -147,19 +113,17 @@ function useShell(initialView: MainView) {
         };
       },
       holdDraft: () => {
-        const token = Symbol("draft");
-        drafts.add(token);
+        dispatch({ type: "draft_held" });
         return () => {
-          drafts.delete(token);
+          dispatch({ type: "draft_released" });
         };
       },
     }),
-    [drafts],
+    [],
   );
   const controls = useMemo((): ShellControls => {
     const requestView = (view: MainView, arrival: ViewArrival) => {
-      const draft = drafts.size === 0 ? "none" : "unsaved";
-      dispatch({ type: "show_requested", view, arrival, draft });
+      dispatch({ type: "show_requested", view, arrival });
     };
     return {
       show: (view) => {
@@ -173,16 +137,28 @@ function useShell(initialView: MainView) {
         dispatch({ type: "palette_toggled" });
       },
     };
-  }, [drafts]);
-  const { view } = state;
+  }, []);
+  const { view, undo: offer } = state;
   const navigation = useMemo(
     (): Navigation => ({ current: view, show: controls.show, toggleAsk: controls.toggleAsk }),
     [view, controls],
   );
   useAppViewRequests(controls.requestView);
   useCommands(useMemo(() => shellCommands(controls), [controls]));
-  useCommandKeys(state.modal);
-  return { state, dispatch, navigation, controls, holds };
+  const undo = useMemo(
+    (): UndoDelete => ({
+      offer,
+      meetingDeleted: (meeting, deletedFrom) => {
+        dispatch({ type: "meeting_deleted", meeting, deletedFrom });
+      },
+      dropOffer: () => {
+        dispatch({ type: "undo_dropped" });
+      },
+    }),
+    [offer],
+  );
+  useCommandKeys(keyAccess(state));
+  return { state, dispatch, navigation, controls, holds, undo };
 }
 
 /** Asked when a page change would drop an unsaved note draft. */
@@ -212,12 +188,12 @@ function LeavePrompt({
 }
 
 function Shell({ initialView }: { readonly initialView: MainView }) {
-  const { state, dispatch, navigation, controls, holds } = useShell(initialView);
+  const { state, dispatch, navigation, controls, holds, undo } = useShell(initialView);
   const { view, askPanel, modal } = state;
   return (
     <NavigationContext value={navigation}>
       <ShellHoldsContext value={holds}>
-        <UndoDeleteProvider shownView={view.view}>
+        <UndoDeleteContext value={undo}>
           <div
             className={cn(
               "grid h-dvh overflow-hidden bg-ground text-body text-ink",
@@ -262,7 +238,7 @@ function Shell({ initialView }: { readonly initialView: MainView }) {
               dispatch({ type: "leave_cancelled" });
             }}
           />
-        </UndoDeleteProvider>
+        </UndoDeleteContext>
       </ShellHoldsContext>
     </NavigationContext>
   );

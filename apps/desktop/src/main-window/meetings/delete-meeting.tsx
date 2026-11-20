@@ -32,7 +32,7 @@ export function DeleteMeetingConfirm({
               if (!isOpen) onClose();
             }}
             title={`Delete "${meetingTitle(prompt.meeting)}"?`}
-            description="lifefs hides the meeting and stops its jobs. You can undo this for 30 days. After that, lifefs erases its transcript, note, exports and recording."
+            description="lifefs hides the meeting and stops its jobs. Meetings offers Undo until you leave it. After 30 days, lifefs erases its transcript, note, exports and recording."
             action="Delete meeting"
             tone="danger"
             onConfirm={() => {

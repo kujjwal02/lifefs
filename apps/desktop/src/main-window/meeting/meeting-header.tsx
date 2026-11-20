@@ -6,7 +6,7 @@ import { istStamp } from "../../format";
 import { failureMessage } from "../../server/api";
 import { useDeleteMeeting } from "../client/queries";
 import type { ExportedNote, MeetingDetail } from "../client/schema";
-import { useOfferUndo } from "../meetings/undo-delete";
+import { useMeetingDeleted } from "../meetings/undo-delete";
 import { closedPrompt, DeleteMeetingConfirm, type DeletePrompt } from "../meetings/delete-meeting";
 import { meetingTitle } from "../meetings/meeting-title";
 import { useNavigation } from "../view";
@@ -78,9 +78,7 @@ export function MeetingHeader({
   readonly exported: ExportMutation;
   readonly onExport: () => void;
 }) {
-  const navigation = useNavigation();
-  const remove = useDeleteMeeting();
-  const offerUndo = useOfferUndo();
+  const remove = useDeleteMeeting(useMeetingDeleted(useNavigation().current));
   const [prompt, setPrompt] = useState<DeletePrompt>(closedPrompt);
   return (
     <header className="flex flex-col gap-1">
@@ -107,12 +105,7 @@ export function MeetingHeader({
           setPrompt(closedPrompt);
         }}
         onConfirm={(deleted) => {
-          remove.mutate(deleted, {
-            onSuccess: () => {
-              offerUndo(deleted);
-              navigation.show({ view: "meetings" });
-            },
-          });
+          remove.mutate(deleted);
         }}
       />
     </header>

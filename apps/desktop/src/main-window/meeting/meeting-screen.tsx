@@ -215,6 +215,8 @@ function MeetingPage({
 
 const emptyMeeting = {
   title: "Meeting not found",
+  // The page pads itself, so the empty state matches its inset.
+  className: "px-6",
   children: "It may have been deleted. Pick another from Meetings.",
 };
 
