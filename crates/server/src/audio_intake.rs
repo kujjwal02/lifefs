@@ -19,6 +19,7 @@ use crate::store_port::{NewObservation, ObservationWrite};
 enum RerunCause {
     TranscriptsComplete,
     SpeakersWritten,
+    CaptureClosed,
 }
 
 /// Checks the body and stores the line. A new `transcripts_complete` line queues its meeting's
@@ -58,7 +59,7 @@ async fn rerun_after_speakers(
         Some(DiarizationIntake::NoCall) => {
             return Ok((TranscriptRerun::NoCall, RerunCause::SpeakersWritten));
         }
-        None => return Ok((write.rerun, RerunCause::TranscriptsComplete)),
+        None => return Ok((write.rerun, line_cause(line))),
     };
     if has_no_turns(line) {
         return Ok((TranscriptRerun::NotDue, RerunCause::SpeakersWritten));
@@ -72,6 +73,21 @@ async fn rerun_after_speakers(
         store_unavailable("the meeting's transcribe step could not be queued; send the line again.")
     })?;
     Ok((rerun, RerunCause::SpeakersWritten))
+}
+
+/// Why the store's own write asked for a rerun: a capture edge, or else a complete line.
+const fn line_cause(line: &CallAudioLine) -> RerunCause {
+    match line {
+        CallAudioLine::CaptureStarted { .. } | CallAudioLine::CaptureEnded { .. } => {
+            RerunCause::CaptureClosed
+        }
+        CallAudioLine::TranscriptWindow { .. }
+        | CallAudioLine::TranscriptsComplete { .. }
+        | CallAudioLine::MediaFinalized { .. }
+        | CallAudioLine::Diarization { .. }
+        | CallAudioLine::MediaArchived { .. }
+        | CallAudioLine::MediaPurged { .. } => RerunCause::TranscriptsComplete,
+    }
 }
 
 /// A diarization line gives its call its speaker rows and voice matches, from the call's newest
@@ -199,25 +215,33 @@ fn log_rerun(observation: &NewObservation, rerun: TranscriptRerun, cause: RerunC
     match (rerun, cause) {
         (
             TranscriptRerun::NotDue,
-            RerunCause::TranscriptsComplete | RerunCause::SpeakersWritten,
+            RerunCause::TranscriptsComplete
+            | RerunCause::SpeakersWritten
+            | RerunCause::CaptureClosed,
         ) => {}
         (TranscriptRerun::Queued, RerunCause::TranscriptsComplete) => {
             log_complete_and_queued(source);
         }
         (TranscriptRerun::Queued, RerunCause::SpeakersWritten) => log_speakers_and_queued(source),
-        (TranscriptRerun::Held, RerunCause::TranscriptsComplete | RerunCause::SpeakersWritten) => {
-            log_rerun_for_held_meeting(source);
-        }
+        (TranscriptRerun::Queued, RerunCause::CaptureClosed) => log_capture_and_queued(source),
+        (
+            TranscriptRerun::Held,
+            RerunCause::TranscriptsComplete
+            | RerunCause::SpeakersWritten
+            | RerunCause::CaptureClosed,
+        ) => log_rerun_for_held_meeting(source),
         (
             TranscriptRerun::CallOpen,
-            RerunCause::TranscriptsComplete | RerunCause::SpeakersWritten,
+            RerunCause::TranscriptsComplete
+            | RerunCause::SpeakersWritten
+            | RerunCause::CaptureClosed,
         ) => log_line_in_open_call(source),
         (
             TranscriptRerun::NoCall,
-            RerunCause::TranscriptsComplete | RerunCause::SpeakersWritten,
-        ) => {
-            log_line_without_call(source);
-        }
+            RerunCause::TranscriptsComplete
+            | RerunCause::SpeakersWritten
+            | RerunCause::CaptureClosed,
+        ) => log_line_without_call(source),
     }
 }
 
@@ -225,6 +249,13 @@ fn log_complete_and_queued(source: &str) {
     tracing::info!(
         source.kind = source,
         "speech transcripts are complete; queued the meeting's transcribe step again"
+    );
+}
+
+fn log_capture_and_queued(source: &str) {
+    tracing::info!(
+        source.kind = source,
+        "a closed capture moved call audio lines; queued the transcribe step of its calls again"
     );
 }
 

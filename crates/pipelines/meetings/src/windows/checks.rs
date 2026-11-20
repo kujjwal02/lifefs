@@ -82,8 +82,7 @@ fn have_failed(captions: &Transcript, report: &CaptionReport) -> bool {
                 reason = "a call has far fewer than 2^52 caption events"
             )]
             let events_per_min = refusal.caption_event_count as f64 / refused_min.max(1.0);
-            refusal.refused_for > MIN_REFUSAL
-                && events_per_min < MAX_CAPTION_EVENTS_PER_REFUSED_MIN
+            refusal.refused_for > MIN_REFUSAL && events_per_min < MAX_CAPTION_EVENTS_PER_REFUSED_MIN
         }
     }
 }

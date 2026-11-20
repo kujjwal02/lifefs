@@ -123,6 +123,24 @@ impl KeyBook {
         })
     }
 
+    /// The calls a closed capture with an edge at `at` can move lines between: every call of the
+    /// key within the slack of the capture, its owner among them. Empty when no closed capture
+    /// starts or ends at `at`, so the edge changed no line's call.
+    pub(crate) fn calls_near_capture_edge(&self, at: Timestamp) -> Vec<CallId> {
+        let Some(capture) = self
+            .captures
+            .iter()
+            .find(|capture| capture.started_at == at || capture.ended_at == Some(at))
+        else {
+            return Vec::new();
+        };
+        self.calls
+            .iter()
+            .filter(|call| call.span.overlap(capture) >= -CALL_EDGE_SLACK)
+            .map(|call| call.id)
+            .collect()
+    }
+
     fn capture_at(&self, at: Timestamp) -> Option<&Span> {
         self.captures
             .iter()
