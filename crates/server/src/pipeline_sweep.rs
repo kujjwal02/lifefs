@@ -54,7 +54,7 @@ impl PipelineSweep {
                 Ok(count) => log_repaired(count),
                 Err(_error) => log_failed("store_failed"),
             }
-            meeting_purge::purge_due(&self.store, self.media.as_ref()).await;
+            meeting_purge::purge_due(&self.store, self.media.as_ref(), &self.settings).await;
             self.pull_calendars().await;
         }
     }

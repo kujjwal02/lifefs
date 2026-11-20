@@ -58,7 +58,7 @@ pub use extractions::{ExtractionBody, ExtractionRecord, NewExtraction};
 pub use jobs::{ControlEvent, JobChange, JobFilter, JobLease, JobSummary, JobTransition};
 pub use journey::{JobJourney, Journey, JourneySubject, MeetingRecord, SourceObservations};
 pub use library::{
-    ContentErasure, DueMeetingPurge, MeetingDeletion, MeetingDetail, MeetingListPage,
+    ContentErasure, DueMeetingPurge, MediaGone, MeetingDeletion, MeetingDetail, MeetingListPage,
     MeetingListQuery, MeetingMedia, MeetingPurgeStep, MeetingRestoreOutcome, MeetingSummary,
     MeetingTitleSource,
 };

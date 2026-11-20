@@ -18,7 +18,7 @@ mod erasure;
 mod late;
 
 pub use delete::{MeetingDeletion, MeetingRestoreOutcome};
-pub use erase::{ContentErasure, DueMeetingPurge, MeetingPurgeStep};
+pub use erase::{ContentErasure, DueMeetingPurge, MediaGone, MeetingPurgeStep};
 pub(crate) use late::cover_new_input;
 
 /// Who gave a meeting its title.

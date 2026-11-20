@@ -207,24 +207,13 @@ pub fn plan_note(
     // The `updated` date moves every day, so a note that changed in nothing else is left alone:
     // a reprocess then writes 0 bytes whatever the day.
     if without_updated_key(&on_disk) == without_updated_key(&contents) {
-        let update = match update {
-            OwnershipUpdate::WholeNote {
-                section_sha256s, ..
-            } => OwnershipUpdate::WholeNote {
-                note_sha256: sha256_hex(on_disk.as_bytes()),
-                section_sha256s,
-            },
-            one_section @ OwnershipUpdate::OneSection { .. } => one_section,
-        };
-        return Ok(NotePlan {
+        return Ok(unchanged(
             path,
-            // The file keeps its date, so the uncorrected note takes the same date.
-            uncorrected: with_updated_line_of(&on_disk, &uncorrected),
-            contents: on_disk,
-            outcome: WriteOutcome::Unchanged,
+            on_disk,
+            &uncorrected,
             update,
             expected_sha256s,
-        });
+        ));
     }
     Ok(NotePlan {
         path,
@@ -234,6 +223,34 @@ pub fn plan_note(
         update,
         expected_sha256s,
     })
+}
+
+/// The plan for a note whose file already holds this render: it keeps the file's bytes.
+fn unchanged(
+    path: PathBuf,
+    on_disk: String,
+    uncorrected: &str,
+    update: OwnershipUpdate,
+    expected_sha256s: BTreeSet<String>,
+) -> NotePlan {
+    let update = match update {
+        OwnershipUpdate::WholeNote {
+            section_sha256s, ..
+        } => OwnershipUpdate::WholeNote {
+            note_sha256: sha256_hex(on_disk.as_bytes()),
+            section_sha256s,
+        },
+        one_section @ OwnershipUpdate::OneSection { .. } => one_section,
+    };
+    NotePlan {
+        path,
+        // The file keeps its date, so the uncorrected note takes the same date.
+        uncorrected: with_updated_line_of(&on_disk, uncorrected),
+        contents: on_disk,
+        outcome: WriteOutcome::Unchanged,
+        update,
+        expected_sha256s,
+    }
 }
 
 struct Fitted {
