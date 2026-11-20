@@ -4893,7 +4893,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description Not a source kind, or a source the Mac pauses: `meet`, `slack-huddle` or `call-audio` */
+            /** @description Not a source kind, or a source the server does not pause: `meet` or `slack-huddle` (the Mac pauses them), or `call-audio` (it follows the calls) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -5085,7 +5085,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description Not a source kind, or a source the Mac pauses: `meet`, `slack-huddle` or `call-audio` */
+            /** @description Not a source kind, or a source the server does not pause: `meet` or `slack-huddle` (the Mac pauses them), or `call-audio` (it follows the calls) */
             422: {
                 headers: {
                     [name: string]: unknown;

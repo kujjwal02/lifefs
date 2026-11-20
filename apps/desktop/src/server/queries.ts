@@ -40,18 +40,27 @@ export function useLiveCalls() {
   });
 }
 
-/** The sources whose calls start on this Mac. The app owns their pause; the server never holds it. */
-const DEVICE_SOURCES = {
-  meet: true,
-  "slack-huddle": true,
-  "google-calendar": false,
-  "mc-legacy": false,
-  "call-audio": false,
-} as const satisfies Record<SourceKind, boolean>;
+/**
+ * Each source kind's device source, as the app's `DeviceSource::of` maps it: the kind itself when
+ * the generated `DeviceSource` names it, else null. The type fixes every entry, so a source added
+ * on either side fails the typecheck. The app owns the pause of a device source; the server never
+ * holds it.
+ */
+const DEVICE_SOURCE_OF: { readonly [Kind in SourceKind]: Kind extends DeviceSource ? Kind : null } =
+  {
+    meet: "meet",
+    "slack-huddle": "slack-huddle",
+    "google-calendar": null,
+    "mc-legacy": null,
+    "call-audio": null,
+  };
 
 export function isDeviceSource(source: SourceKind): source is DeviceSource {
-  return DEVICE_SOURCES[source];
+  return DEVICE_SOURCE_OF[source] !== null;
 }
+
+/** What a window outside the app answers to a device source switch: only the app holds it. */
+const DEVICE_PAUSE_OUTSIDE_APP = "Pause this source in the lifefs app on the Mac that records it.";
 
 /** The server's source rows, with the pauses this Mac holds for Meet and Slack huddles. */
 async function sourcesWithDevicePauses(
@@ -110,11 +119,13 @@ export function useSetSourcePaused() {
   const client = useQueryClient();
   return useMutation({
     // The app owns the pause of Meet and Slack huddles: it stops new calls on this Mac, and a
-    // call already recording goes on. The server owns the pause of cloud sources.
-    mutationFn: (change: { readonly source: SourceKind; readonly isPaused: boolean }) =>
-      isTauri() && isDeviceSource(change.source)
-        ? commands.setDevicePause(change.source, change.isPaused)
-        : api.setSourcePaused(change),
+    // call already recording goes on. The server owns the pause of cloud sources and refuses
+    // the others, so a browser window answers a device source itself.
+    mutationFn: (change: { readonly source: SourceKind; readonly isPaused: boolean }) => {
+      if (!isDeviceSource(change.source)) return api.setSourcePaused(change);
+      if (!isTauri()) return Promise.reject(new Error(DEVICE_PAUSE_OUTSIDE_APP));
+      return commands.setDevicePause(change.source, change.isPaused);
+    },
     onSettled: () => refresh(client, keys.sourcesHealth),
   });
 }

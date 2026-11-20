@@ -3903,7 +3903,7 @@
             }
           },
           "422": {
-            "description": "Not a source kind, or a source the Mac pauses: `meet`, `slack-huddle` or `call-audio`",
+            "description": "Not a source kind, or a source the server does not pause: `meet` or `slack-huddle` (the Mac pauses them), or `call-audio` (it follows the calls)",
             "content": {
               "application/json": {
                 "schema": {
@@ -4142,7 +4142,7 @@
             }
           },
           "422": {
-            "description": "Not a source kind, or a source the Mac pauses: `meet`, `slack-huddle` or `call-audio`",
+            "description": "Not a source kind, or a source the server does not pause: `meet` or `slack-huddle` (the Mac pauses them), or `call-audio` (it follows the calls)",
             "content": {
               "application/json": {
                 "schema": {
