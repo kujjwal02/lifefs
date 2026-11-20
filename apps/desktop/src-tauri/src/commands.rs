@@ -4,13 +4,13 @@
 // Tauri hands commands their `State` and `AppHandle` by value.
 #![allow(clippy::needless_pass_by_value)]
 
-use lifefs_settings::Appearance;
+use lifefs_device_token::{DeviceToken, DeviceTokenProblem};
+use lifefs_settings::{Appearance, CallLanguage};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, State};
 use tauri_plugin_autostart::ManagerExt as _;
 use tauri_plugin_dialog::DialogExt as _;
 
-use crate::device_token::{DeviceToken, TokenFile};
 use crate::state::{DesktopState, apply_appearance};
 use crate::windows::{self, MainTarget, SettingsPane};
 
@@ -28,17 +28,27 @@ impl CommandError {
     }
 }
 
-/// How the webview reaches the server. The token is a `DeviceToken`, so `Debug` prints it as
-/// `<set>` and only serializing it for the webview writes the text.
+/// The device token on its way to the webview's server client: the one place that writes the
+/// token's text. `Debug` prints `<set>`, as `DeviceToken` does.
+#[derive(Debug)]
+pub struct WebviewToken(DeviceToken);
+
+impl Serialize for WebviewToken {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.0.reveal())
+    }
+}
+
+/// How the webview reaches the server. `Debug` prints the token as `<set>`.
 #[derive(Debug, Serialize, specta::Type)]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum ServerConnection {
     Ready {
         base_url: String,
         #[specta(type = String)]
-        token: DeviceToken,
+        token: WebviewToken,
     },
-    /// No device token file yet.
+    /// No device token yet, or a file that is empty, unreadable or malformed.
     NoToken { base_url: String },
     /// Group or others can read the token file, or another user owns it, so the app refuses it.
     TokenFileExposed { base_url: String, path: String },
@@ -52,16 +62,24 @@ pub fn server_connection(state: State<'_, DesktopState>) -> ServerConnection {
 
 fn connection_of(server: &crate::server::ServerClient) -> ServerConnection {
     let base_url = server.base_url().as_str().trim_end_matches('/').to_owned();
-    match server.token_file() {
-        TokenFile::Present(token) => ServerConnection::Ready {
+    match (server.token(), server.token_path()) {
+        (Ok(token), _) => ServerConnection::Ready {
             base_url,
-            token: token.clone(),
+            token: WebviewToken(token.clone()),
         },
-        TokenFile::Missing => ServerConnection::NoToken { base_url },
-        TokenFile::Exposed { path } => ServerConnection::TokenFileExposed {
+        (Err(DeviceTokenProblem::Exposed), Some(path)) => ServerConnection::TokenFileExposed {
             base_url,
             path: path.display().to_string(),
         },
+        (
+            Err(
+                DeviceTokenProblem::Missing
+                | DeviceTokenProblem::Unreadable
+                | DeviceTokenProblem::Malformed
+                | DeviceTokenProblem::Exposed,
+            ),
+            _,
+        ) => ServerConnection::NoToken { base_url },
     }
 }
 
@@ -70,6 +88,7 @@ fn connection_of(server: &crate::server::ServerClient) -> ServerConnection {
 pub struct DesktopPreferences {
     pub appearance: Appearance,
     pub notify_note_ready: bool,
+    pub call_language: CallLanguage,
     pub open_at_login: bool,
 }
 
@@ -80,6 +99,7 @@ pub fn desktop_preferences(app: AppHandle, state: State<'_, DesktopState>) -> De
     DesktopPreferences {
         appearance: settings.appearance,
         notify_note_ready: settings.notify_note_ready,
+        call_language: settings.call_language,
         // An unreadable login item reads as off; turning it on rewrites it.
         open_at_login: app.autolaunch().is_enabled().unwrap_or(false),
     }
@@ -107,6 +127,20 @@ pub fn set_notify_note_ready(
 ) -> Result<(), CommandError> {
     state
         .change_settings(|settings| settings.notify_note_ready = is_on)
+        .map(|_| ())
+        .map_err(|error| CommandError::new(error.to_string()))
+}
+
+/// Sets the language of this Mac's calls. A call whose job has started keeps the language it
+/// pinned; the next call reads this one.
+#[tauri::command]
+#[specta::specta]
+pub fn set_call_language(
+    state: State<'_, DesktopState>,
+    language: CallLanguage,
+) -> Result<(), CommandError> {
+    state
+        .change_settings(|settings| settings.call_language = language)
         .map(|_| ())
         .map_err(|error| CommandError::new(error.to_string()))
 }

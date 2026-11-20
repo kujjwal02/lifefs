@@ -22,6 +22,7 @@ jiff = { workspace = true }
 lifefs-capture-supervisor = { path = "../../../crates/capture-supervisor" }
 lifefs-core = { path = "../../../crates/core" }
 lifefs-desktop-jobs = { path = "../../../crates/desktop-jobs" }
+lifefs-device-token = { path = "../../../crates/device-token" }
 lifefs-huddle-captions = { path = "../../../crates/huddle-captions" }
 lifefs-native-host = { path = "../../../crates/native-host" }
 lifefs-outbox = { path = "../../../crates/outbox" }

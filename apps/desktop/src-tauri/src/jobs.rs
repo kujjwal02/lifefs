@@ -1,105 +1,24 @@
 //! Keeps the desktop job host running: spawns `lifefs-jobs`, starts it again when it exits, and
-//! kills it when the app quits. A host an earlier run left after a crash is ended first. The host transcribes finished calls; a crash there must not take
-//! the app down, which is why it is its own process (decision D3).
+//! stops it when the app quits. A host an earlier run left after a crash is ended first. The
+//! host transcribes finished calls; a crash there must not take the app down, which is why it is
+//! its own process (decision D3). The host's lifecycle is `JobHost` in `job_host`.
 
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use lifefs_desktop_jobs::{DesktopJob, DesktopJobQueue, JobFailure};
-use serde::Serialize;
 use tauri::{AppHandle, Manager as _};
 
 use crate::DesktopState;
-use crate::commands::CommandError;
+use crate::job_host::{JobHost, JobHostEvent, name};
 use crate::job_host_pid;
 use crate::sibling_binary::{self, SiblingBinary};
 
 const EXIT_CHECK_EVERY: Duration = Duration::from_secs(1);
-/// A host that ran this long was healthy, so its next restart is quick again.
-const HEALTHY_AFTER: Duration = Duration::from_secs(60);
-const LONGEST_WAIT_SECS: u64 = 60;
-
-/// The job host process as the app sees it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum JobHost {
-    /// Due to be spawned now.
-    Due {
-        failed_starts: u8,
-    },
-    Running {
-        failed_starts: u8,
-        since: Instant,
-    },
-    /// Exited or failed to spawn; spawned again at `until`.
-    Waiting {
-        failed_starts: u8,
-        until: Instant,
-    },
-    /// The app is quitting. Nothing is spawned again.
-    Closed,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum JobHostEvent {
-    Spawned { at: Instant },
-    SpawnFailed { at: Instant },
-    Exited { at: Instant },
-    WaitEnded,
-    AppQuit,
-}
-
-impl JobHost {
-    /// The next state. An event that does not apply keeps the state.
-    #[must_use]
-    pub fn step(self, event: JobHostEvent) -> Self {
-        match (self, event) {
-            (_, JobHostEvent::AppQuit) => Self::Closed,
-            (Self::Due { failed_starts }, JobHostEvent::Spawned { at }) => Self::Running {
-                failed_starts,
-                since: at,
-            },
-            (Self::Due { failed_starts }, JobHostEvent::SpawnFailed { at }) => {
-                waiting(failed_starts, at)
-            }
-            (
-                Self::Running {
-                    failed_starts,
-                    since,
-                },
-                JobHostEvent::Exited { at },
-            ) => {
-                let was_healthy = at.duration_since(since) >= HEALTHY_AFTER;
-                waiting(if was_healthy { 0 } else { failed_starts }, at)
-            }
-            (Self::Waiting { failed_starts, .. }, JobHostEvent::WaitEnded) => {
-                Self::Due { failed_starts }
-            }
-            (
-                state @ (Self::Due { .. }
-                | Self::Running { .. }
-                | Self::Waiting { .. }
-                | Self::Closed),
-                JobHostEvent::Spawned { .. }
-                | JobHostEvent::SpawnFailed { .. }
-                | JobHostEvent::Exited { .. }
-                | JobHostEvent::WaitEnded,
-            ) => state,
-        }
-    }
-}
-
-/// 1, 2, 4 s and on, to a minute.
-fn waiting(failed_starts: u8, at: Instant) -> JobHost {
-    let wait_secs = 1_u64
-        .checked_shl(u32::from(failed_starts))
-        .map_or(LONGEST_WAIT_SECS, |secs| secs.min(LONGEST_WAIT_SECS));
-    JobHost::Waiting {
-        failed_starts: failed_starts.saturating_add(1),
-        until: at + Duration::from_secs(wait_secs),
-    }
-}
+/// The host writes one queue row before it exits; this bounds a host stuck in native code.
+const STOP_WAIT: Duration = Duration::from_secs(2);
+const STOP_CHECK_EVERY: Duration = Duration::from_millis(50);
 
 /// The running child, so the app's quit can kill it.
 pub struct JobHostProcess {
@@ -119,12 +38,13 @@ struct HostArguments {
     models: PathBuf,
     server: String,
     device_token_file: PathBuf,
+    desktop_settings: PathBuf,
     logs: PathBuf,
     crash_dumps: PathBuf,
 }
 
-/// Starts the keeper thread. With no binary or no token file path, transcription on this Mac is
-/// off and the rest of the app runs.
+/// Starts the keeper thread and the owner watch. With no binary or no token file path,
+/// transcription on this Mac is off and the rest of the app runs.
 pub fn start(app: &AppHandle) {
     let Some(arguments) = host_arguments(app) else {
         return;
@@ -148,6 +68,7 @@ pub fn start(app: &AppHandle) {
     if spawned.is_err() {
         crate::log::error("jobs.keeper_failed", "could not start the job host keeper");
     }
+    tauri::async_runtime::spawn(crate::call_job_watch::run(app.clone()));
 }
 
 fn host_arguments(app: &AppHandle) -> Option<HostArguments> {
@@ -158,7 +79,7 @@ fn host_arguments(app: &AppHandle) -> Option<HostArguments> {
         );
         return None;
     };
-    let Some(device_token_file) = crate::device_token::token_path() else {
+    let Some(device_token_file) = crate::server::device_token_path() else {
         crate::log::error("jobs.no_token_path", "no home folder, so no job host");
         return None;
     };
@@ -172,6 +93,7 @@ fn host_arguments(app: &AppHandle) -> Option<HostArguments> {
         models: dirs.speech_models(),
         server: state.server().base_url().to_string(),
         device_token_file,
+        desktop_settings: dirs.desktop_settings(),
         logs: dirs.logs(),
         crash_dumps: dirs.crash_dumps(),
     })
@@ -215,11 +137,17 @@ impl JobHostProcess {
         true
     }
 
-    /// Kills the host, for the app's quit. A job it was running resumes at the next start.
+    /// Stops the host, for the app's quit: closes its stdin, so it queues its running job again
+    /// and exits, then waits up to `STOP_WAIT` before it kills it.
     pub fn close(&self) {
         let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
         held.state = held.state.step(JobHostEvent::AppQuit);
         if let Some(mut child) = held.child.take() {
+            drop(child.stdin.take());
+            let deadline = Instant::now() + STOP_WAIT;
+            while matches!(child.try_wait(), Ok(None)) && Instant::now() < deadline {
+                std::thread::sleep(STOP_CHECK_EVERY);
+            }
             // An error means it already exited.
             child.kill().ok();
             child.wait().ok();
@@ -239,25 +167,19 @@ fn spawn(arguments: &HostArguments) -> std::io::Result<Child> {
         .arg(&arguments.server)
         .arg("--device-token-file")
         .arg(&arguments.device_token_file)
+        .arg("--desktop-settings")
+        .arg(&arguments.desktop_settings)
+        .arg("--stop-when-stdin-closes")
         .arg("--log-dir")
         .arg(&arguments.logs)
         .arg("--debug-dir")
         .arg(&arguments.crash_dumps)
-        // The pipe closes when this process dies, crash included, so the host can see its
-        // parent is gone.
+        // The pipe closes at quit and when this process dies, crash included. The host then
+        // queues its running job again as not interrupted, and exits.
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
-}
-
-const fn name(state: JobHost) -> &'static str {
-    match state {
-        JobHost::Due { .. } => "due",
-        JobHost::Running { .. } => "running",
-        JobHost::Waiting { .. } => "waiting",
-        JobHost::Closed => "closed",
-    }
 }
 
 fn log_transition(from: JobHost, to: JobHost) {
@@ -267,86 +189,4 @@ fn log_transition(from: JobHost, to: JobHost) {
         lifecycle.to = name(to),
         "the job host changed state"
     );
-}
-
-/// One call's job as the job list shows it.
-#[derive(Debug, Clone, Serialize, specta::Type)]
-pub struct CallJob {
-    pub call_key: String,
-    pub folder: String,
-    pub progress: CallJobProgress,
-    /// UTC, RFC 3339. The webview shows it in IST.
-    pub updated_at: String,
-}
-
-#[derive(Debug, Clone, Copy, Serialize, specta::Type)]
-#[serde(tag = "state", rename_all = "snake_case")]
-pub enum CallJobProgress {
-    Queued,
-    Running,
-    WaitingRetry,
-    Done,
-    Failed { reason: CallJobFailure },
-}
-
-#[derive(Debug, Clone, Copy, Serialize, specta::Type)]
-#[serde(rename_all = "snake_case")]
-pub enum CallJobFailure {
-    Refused,
-    Local,
-    ModelNotInstalled,
-    RetriesSpent,
-}
-
-/// Every call job on this Mac, oldest first.
-#[tauri::command]
-#[specta::specta]
-#[allow(clippy::needless_pass_by_value)] // Tauri hands commands their arguments by value.
-pub fn list_call_jobs(app: AppHandle) -> Result<Vec<CallJob>, CommandError> {
-    let listed = open_queue(&app)?
-        .list_jobs()
-        .map_err(|error| CommandError::new(format!("The job list could not be read: {error}")))?;
-    Ok(listed
-        .into_iter()
-        .map(|job| CallJob {
-            call_key: job.call_key,
-            folder: job.folder.display().to_string(),
-            progress: progress_of(&job.state),
-            updated_at: job.updated_at,
-        })
-        .collect())
-}
-
-/// Queues the failed job of `folder` again. Finished steps are not repeated.
-#[tauri::command]
-#[specta::specta]
-#[allow(clippy::needless_pass_by_value)] // Tauri hands commands their arguments by value.
-pub fn requeue_call_job(app: AppHandle, folder: String) -> Result<(), CommandError> {
-    open_queue(&app)?
-        .requeue_failed(std::path::Path::new(&folder))
-        .map_err(|error| CommandError::new(format!("The job could not be queued again: {error}")))
-}
-
-// SQLite opens the file in under a millisecond, so a command holds no queue of its own.
-fn open_queue(app: &AppHandle) -> Result<DesktopJobQueue, CommandError> {
-    let queue_file = app.state::<DesktopState>().dirs().desktop_jobs();
-    DesktopJobQueue::open(&queue_file)
-        .map_err(|error| CommandError::new(format!("The job queue could not be opened: {error}")))
-}
-
-const fn progress_of(state: &DesktopJob) -> CallJobProgress {
-    match state {
-        DesktopJob::Queued { .. } => CallJobProgress::Queued,
-        DesktopJob::Running { .. } => CallJobProgress::Running,
-        DesktopJob::WaitingRetry { .. } => CallJobProgress::WaitingRetry,
-        DesktopJob::Done => CallJobProgress::Done,
-        DesktopJob::Failed { failure } => CallJobProgress::Failed {
-            reason: match failure {
-                JobFailure::Refused => CallJobFailure::Refused,
-                JobFailure::Local => CallJobFailure::Local,
-                JobFailure::ModelNotInstalled => CallJobFailure::ModelNotInstalled,
-                JobFailure::RetriesSpent => CallJobFailure::RetriesSpent,
-            },
-        },
-    }
 }

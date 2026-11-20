@@ -3254,6 +3254,7 @@ dependencies = [
  "lifefs-core",
  "lifefs-desktop-jobs",
  "lifefs-desktop-macos",
+ "lifefs-device-token",
  "lifefs-huddle-captions",
  "lifefs-native-host",
  "lifefs-outbox",

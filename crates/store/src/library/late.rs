@@ -75,8 +75,13 @@ async fn cover_call_audio(connection: &mut PgConnection, meeting: MeetingId) -> 
             let mut erased = Vec::new();
             for (observation, raw) in owned {
                 if let Some(line) = without_content(read_body(&raw)?) {
-                    write_erased(connection, meeting, observation, &serde_json::to_vec(&line)?)
-                        .await?;
+                    write_erased(
+                        connection,
+                        meeting,
+                        observation,
+                        &serde_json::to_vec(&line)?,
+                    )
+                    .await?;
                     erased.push(observation);
                 }
             }

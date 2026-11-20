@@ -26,8 +26,12 @@ pub const UPDATE_ALERT_ID: &str = "lifefs-update";
 /// (`NotificationCenter::submit`), so two reminders never replace each other.
 pub const REMINDER_ALERT_ID: &str = "lifefs-reminder";
 
+/// The click target of a call job that waits for the owner. A click opens Settings on the
+/// Speech pane, which lists the job.
+pub const SPEECH_SETTINGS_ALERT_ID: &str = "lifefs-speech-settings";
+
 /// One notification. `click_target` is where a click goes: a meeting id, [`UPDATE_ALERT_ID`],
-/// [`REMINDER_ALERT_ID`] or [`job_target`].
+/// [`REMINDER_ALERT_ID`], [`SPEECH_SETTINGS_ALERT_ID`] or [`job_target`].
 #[derive(Debug, Clone)]
 pub struct NoteAlert {
     pub title: String,
@@ -42,6 +46,8 @@ pub enum Click {
     Update,
     /// A calendar reminder: the menu bar menu, whose first row shows the live call or its absence.
     Reminder,
+    /// Settings, on the Speech pane.
+    SpeechSettings,
     /// The main window, on this meeting.
     Note { meeting_id: String },
     /// The inspector, on this job.
@@ -58,6 +64,7 @@ fn parse_click(target: String) -> Click {
     match target.as_str() {
         UPDATE_ALERT_ID => return Click::Update,
         REMINDER_ALERT_ID => return Click::Reminder,
+        SPEECH_SETTINGS_ALERT_ID => return Click::SpeechSettings,
         _ => {}
     }
     match target

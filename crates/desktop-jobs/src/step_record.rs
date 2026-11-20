@@ -116,6 +116,35 @@ pub(crate) fn delete_saved_replies(folder: &Path) -> Result<(), DesktopJobError>
     })
 }
 
+/// Every record file a job leaves in a call folder. Each but the receipt holds call content:
+/// words, voice vectors or the language.
+const RECORD_FILE_NAMES: [&str; 5] = [
+    TRANSCRIPT_RECORD_FILE_NAME,
+    MANIFEST_FILE_NAME,
+    DIARIZATION_FILE_NAME,
+    RECEIPT_FILE_NAME,
+    LANGUAGE_FILE_NAME,
+];
+
+/// Deletes every record and saved reply a job left in `folder`, with the `.partial` file a
+/// crash mid-save left, so no words or voice vectors stay after the purge. A file already gone
+/// is no error.
+///
+/// # Errors
+///
+/// Returns `WriteFile` naming the first file or folder that could not be removed.
+pub fn delete_job_records(folder: &Path) -> Result<(), DesktopJobError> {
+    for file_name in RECORD_FILE_NAMES {
+        remove_if_present(&folder.join(file_name), |path| std::fs::remove_file(path))?;
+        remove_if_present(&folder.join(format!("{file_name}.partial")), |path| {
+            std::fs::remove_file(path)
+        })?;
+    }
+    remove_if_present(&folder.join(REPLY_FOLDER_NAME), |path| {
+        std::fs::remove_dir_all(path)
+    })
+}
+
 fn remove_if_present(
     path: &Path,
     remove: impl FnOnce(&Path) -> std::io::Result<()>,

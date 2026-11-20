@@ -4,7 +4,7 @@
 //! and writes a `media_purged` line.
 //!
 //! This is the only code in the app that deletes a media file, and [`delete_media`] is its only
-//! delete call. A file is deleted only when all of these hold:
+//! media delete call. A file is deleted only when all of these hold:
 //!
 //! - The server listed the record in `GET /media/purge-due`, in state `Purged` with the delete
 //!   still due, and `core::call_media::step` gives that state for `Archived` + `PurgeDue`.
@@ -23,10 +23,15 @@
 //! stays in the folder: it is small, it is written only by the finalize run that made the
 //! manifest, and it lets a run that was killed between the delete and the outbox write find the
 //! folder again and write the line. No folder is removed.
+//!
+//! Once the media is gone, the records the desktop job left in the folder go too, through
+//! `lifefs_desktop_jobs::delete_job_records`: they hold words, voice vectors and the call
+//! language. The line is written only after both deletes.
 
 mod folder_match;
 
 use std::collections::BTreeSet;
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -34,6 +39,7 @@ use std::time::Duration;
 use jiff::{SignedDuration, Timestamp};
 use lifefs_core::call_media::step;
 use lifefs_core::{CallAudioLine, CallKey, CallMedia, CallMediaEvent, MediaManifest, SourceKind};
+use lifefs_desktop_jobs::delete_job_records;
 use lifefs_outbox::{Outbox, PendingUpload};
 use serde::Deserialize;
 
@@ -103,14 +109,17 @@ impl Kept {
     }
 }
 
-/// What the purge does with one record.
+/// What the purge does with one record. `folder` is the one call folder that matched.
 #[derive(Debug)]
 enum PurgePlan {
     Delete {
+        folder: PathBuf,
         media: Vec<CallFolderFile>,
     },
-    /// The files are gone; only the `media_purged` line is left to write.
-    ReportOnly,
+    /// The media files are gone; the job records and the `media_purged` line are left.
+    ReportOnly {
+        folder: PathBuf,
+    },
     Keep(Kept),
 }
 
@@ -156,18 +165,26 @@ fn plan(calls_dir: &Path, record: &PurgeDueRecord) -> PurgePlan {
     if let Some(kept) = record_refusal(record, Timestamp::now()) {
         return PurgePlan::Keep(kept);
     }
-    let mut matches: Vec<FolderMatch> = folders_of_key(calls_dir, &record.call_key)
-        .iter()
-        .map(|folder_name| folder_match(calls_dir, folder_name, &record.manifest))
-        .filter(|found| !matches!(found, FolderMatch::Different))
+    let mut matches: Vec<(OsString, FolderMatch)> = folders_of_key(calls_dir, &record.call_key)
+        .into_iter()
+        .map(|folder_name| {
+            let found = folder_match(calls_dir, &folder_name, &record.manifest);
+            (folder_name, found)
+        })
+        .filter(|(_, found)| !matches!(found, FolderMatch::Different))
         .collect();
     let only_match = matches.pop().filter(|_| matches.is_empty());
     match only_match {
-        Some(FolderMatch::Complete { media } | FolderMatch::Partial { media }) => {
-            PurgePlan::Delete { media }
+        Some((folder_name, FolderMatch::Complete { media } | FolderMatch::Partial { media })) => {
+            PurgePlan::Delete {
+                folder: calls_dir.join(folder_name),
+                media,
+            }
         }
-        Some(FolderMatch::MediaGone) => PurgePlan::ReportOnly,
-        Some(FolderMatch::Different) | None => PurgePlan::Keep(Kept::NoMatchingFolder),
+        Some((folder_name, FolderMatch::MediaGone)) => PurgePlan::ReportOnly {
+            folder: calls_dir.join(folder_name),
+        },
+        Some((_, FolderMatch::Different)) | None => PurgePlan::Keep(Kept::NoMatchingFolder),
     }
 }
 
@@ -232,19 +249,20 @@ fn report_purged(outbox: &Outbox, record: &PurgeDueRecord) -> bool {
 }
 
 /// Purges one record. The line is written only after every delete succeeded, so the server
-/// never reads "deleted" for files still on disk.
+/// never reads "deleted" for files still on disk, and a failed delete is tried again at the next
+/// check.
 fn purge_record(calls_dir: &Path, outbox: &Outbox, record: &PurgeDueRecord) {
-    let is_deleted = match plan(calls_dir, record) {
+    let (folder, is_deleted) = match plan(calls_dir, record) {
         // Every file is tried, so one failure leaves no more files than it must.
-        PurgePlan::Delete { media } => {
-            media
+        PurgePlan::Delete { folder, media } => {
+            let failed_count = media
                 .into_iter()
                 .map(delete_media)
                 .filter(|is_deleted| !is_deleted)
-                .count()
-                == 0
+                .count();
+            (folder, failed_count == 0)
         }
-        PurgePlan::ReportOnly => true,
+        PurgePlan::ReportOnly { folder } => (folder, true),
         PurgePlan::Keep(kept) => {
             crate::log::warn(kept.kind(), "a call's media is not purged; its files stay");
             return;
@@ -254,6 +272,13 @@ fn purge_record(calls_dir: &Path, outbox: &Outbox, record: &PurgeDueRecord) {
         crate::log::warn(
             "media_purge.delete_failed",
             "a media file could not be deleted; the purge of its call is not reported",
+        );
+        return;
+    }
+    if let Err(error) = delete_job_records(&folder) {
+        crate::log::warn(
+            error.kind(),
+            "a job record could not be deleted; the purge of its call is not reported",
         );
         return;
     }

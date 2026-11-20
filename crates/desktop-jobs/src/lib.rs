@@ -38,3 +38,4 @@ pub use job::{DesktopJob, InvalidJobStep, JobFailure, JobStep, OwnerAction};
 pub use queue::DesktopJobQueue;
 pub use queue_read::{ListedJob, ListedState};
 pub use speaker_models::{SpeakerStep, SpeakerStepSkip};
+pub use step_record::delete_job_records;

@@ -112,9 +112,7 @@ pub(super) fn step(
                 Ok(S::ContentErased)
             }
         }
-        (S::ContentErased | S::Purged, E::ContentErased) => {
-            Err(ErasureRefusal::UndoWindowOver)
-        }
+        (S::ContentErased | S::Purged, E::ContentErased) => Err(ErasureRefusal::UndoWindowOver),
         (S::Hidden { .. }, E::MediaErased) => Err(ErasureRefusal::ContentNotErased),
         (S::ContentErased | S::Purged, E::MediaErased) => Ok(S::Purged),
     }

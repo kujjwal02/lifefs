@@ -122,8 +122,8 @@ impl Store {
             .await?
             .ok_or_else(|| refused(ErasureRefusal::NotDeleted))?;
         let now = clock::now(&mut transaction).await?;
-        let erased = erasure::step(current, MeetingErasureEvent::ContentErased, now)
-            .map_err(refused)?;
+        let erased =
+            erasure::step(current, MeetingErasureEvent::ContentErased, now).map_err(refused)?;
         let erased_observations = erase_observations(&mut transaction, meeting).await?;
         erase_derived(&mut transaction, meeting).await?;
         sqlx::query(

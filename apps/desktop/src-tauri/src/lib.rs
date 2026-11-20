@@ -5,12 +5,14 @@
 pub mod app_dirs;
 mod bundle;
 mod call_folder_file;
+mod call_job_watch;
+mod call_jobs;
 mod call_stop;
 mod capture;
 mod commands;
-mod device_token;
 pub mod host_mode;
 mod huddle;
+mod job_host;
 mod job_host_pid;
 mod job_watch;
 mod jobs;
@@ -86,6 +88,7 @@ fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             commands::desktop_preferences,
             commands::set_appearance,
             commands::set_notify_note_ready,
+            commands::set_call_language,
             commands::set_open_at_login,
             commands::open_settings,
             commands::take_pending_main_view,
@@ -96,8 +99,8 @@ fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             permission_rows::request_permission,
             speech_model::speech_model,
             speech_model::install_speech_model,
-            jobs::list_call_jobs,
-            jobs::requeue_call_job,
+            call_jobs::list_call_jobs,
+            call_jobs::requeue_call_job,
         ])
         .events(collect_events![
             state::AppearanceChanged,
@@ -322,6 +325,9 @@ fn route_notification_clicks(app: &tauri::AppHandle) {
             match notifications::next_click(&mut clicks).await {
                 notifications::Click::Update | notifications::Click::Reminder => {
                     tray::open_menu(&app);
+                }
+                notifications::Click::SpeechSettings => {
+                    windows::open_settings(&app, windows::SettingsPane::Speech);
                 }
                 notifications::Click::Note { meeting_id } => open_meeting(&app, meeting_id),
                 notifications::Click::Job { job_id } => {
