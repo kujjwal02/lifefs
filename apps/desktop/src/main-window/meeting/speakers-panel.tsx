@@ -5,6 +5,7 @@ import { asyncState } from "../../server/queries";
 import type { VoiceMemory } from "../client/api";
 import {
   useAssignSpeaker,
+  useMarkSpeakerUnknown,
   useMeetingSpeakers,
   useMergeSpeakers,
   usePeople,
@@ -12,6 +13,7 @@ import {
 import type { MeetingSpeaker, Person } from "../client/schema";
 import { DialogHold } from "../shell-holds";
 import { SpeakerHeading, speakerTitle } from "./speaker-heading";
+import { MarkUnknownControl } from "./speaker-mark-unknown";
 import { NewPersonForSpeaker } from "./speaker-new-person";
 
 /** A merge removes the speaker, so the owner confirms the target first. */
@@ -151,7 +153,8 @@ function SpeakerRow({
 }) {
   const assign = useAssignSpeaker(meetingId);
   const merge = useMergeSpeakers(meetingId);
-  const failure = assign.isError ? assign.error : merge.isError ? merge.error : null;
+  const markUnknown = useMarkSpeakerUnknown(meetingId);
+  const failure = [assign, merge, markUnknown].find((change) => change.isError)?.error ?? null;
   return (
     <li className="flex flex-col gap-2 border-b border-line py-3">
       <SpeakerHeading speaker={speaker} totalMs={totalMs} />
@@ -164,6 +167,15 @@ function SpeakerRow({
             assign.mutate({ speaker: speaker.speaker, personId, voice }, { onSuccess: onDone });
           }}
         />
+        {speaker.identity === "marked_unknown" ? null : (
+          <MarkUnknownControl
+            speakerTitle={speakerTitle(speaker)}
+            isPending={markUnknown.isPending}
+            onMark={() => {
+              markUnknown.mutate(speaker.speaker);
+            }}
+          />
+        )}
         {others.length === 0 ? null : (
           <MergeControl
             speaker={speaker}

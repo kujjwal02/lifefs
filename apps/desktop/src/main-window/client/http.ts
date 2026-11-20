@@ -184,6 +184,13 @@ function peopleRoutes(): Omit<
       await replyOf(client.POST(path, { params, body, signal: signal ?? null }));
       return null;
     },
+    markSpeakerUnknown: async ({ meetingId, speaker }, signal) => {
+      const client = await lifefsClient();
+      const params = { path: { id: meetingId, speaker } };
+      const path = "/meetings/{id}/speakers/{speaker}/mark-unknown";
+      await replyOf(client.POST(path, { params, signal: signal ?? null }));
+      return null;
+    },
     mergeSpeakers: async ({ meetingId, fromSpeaker, intoSpeaker }, signal) => {
       const client = await lifefsClient();
       const params = { path: { id: meetingId } };

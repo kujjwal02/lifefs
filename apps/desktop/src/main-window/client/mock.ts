@@ -18,6 +18,7 @@ import {
   mockSpeakers,
   mockTranscript,
 } from "./mock-world";
+import { peopleHandlers } from "./mock-people";
 import type { MeetingSpeaker, Person, TranscriptLine } from "./schema";
 
 const PAGE_MEETINGS = 4;
@@ -128,65 +129,6 @@ function meetingHandlers(
   };
 }
 
-type PeopleOperation =
-  | "people"
-  | "createPerson"
-  | "forgetVoice"
-  | "meetingSpeakers"
-  | "assignSpeaker"
-  | "mergeSpeakers";
-
-function peopleHandlers(
-  library: MockLibrary,
-): Pick<MockHandlers<LibraryOperations>, PeopleOperation> {
-  return {
-    people: () => library.people,
-    createPerson: ({ name }) => {
-      const created = {
-        id: crypto.randomUUID(),
-        name,
-        voice: "none" as const,
-        meeting_count: 0,
-      };
-      library.people = [...library.people, created];
-      return created;
-    },
-    forgetVoice: ({ personId }) => {
-      library.people = library.people.map((person) =>
-        person.id === personId ? { ...person, voice: "none" as const } : person,
-      );
-      return null;
-    },
-    meetingSpeakers: () => library.speakers,
-    assignSpeaker: ({ speaker, personId, voice }) => {
-      const assigned = library.people.find((person) => person.id === personId);
-      library.speakers = library.speakers.map((entry) =>
-        entry.speaker === speaker
-          ? { ...entry, identity: "confirmed", person_id: personId, name: assigned?.name ?? null }
-          : entry,
-      );
-      if (voice === "remember") {
-        library.people = library.people.map((person) =>
-          person.id === personId ? { ...person, voice: "enrolled" as const } : person,
-        );
-      }
-      return null;
-    },
-    mergeSpeakers: ({ fromSpeaker, intoSpeaker }) => {
-      const movedMs =
-        library.speakers.find((entry) => entry.speaker === fromSpeaker)?.spoken_ms ?? 0;
-      library.speakers = library.speakers
-        .filter((entry) => entry.speaker !== fromSpeaker)
-        .map((entry) =>
-          entry.speaker === intoSpeaker
-            ? { ...entry, spoken_ms: entry.spoken_ms + movedMs }
-            : entry,
-        );
-      return null;
-    },
-  };
-}
-
 /** Chats whose turn was asked to stop. The stream ends such a turn as the server does. */
 const stoppedChats = new Set<string>();
 
@@ -285,6 +227,7 @@ function mockLibraryApi(scenario: Scenario): LibraryApi {
     forgetVoice: call("forgetVoice"),
     meetingSpeakers: call("meetingSpeakers"),
     assignSpeaker: call("assignSpeaker"),
+    markSpeakerUnknown: call("markSpeakerUnknown"),
     mergeSpeakers: call("mergeSpeakers"),
     createChat: call("createChat"),
     cancelTurn: call("cancelTurn"),

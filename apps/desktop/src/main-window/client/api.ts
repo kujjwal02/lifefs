@@ -82,6 +82,11 @@ export interface LibraryOperations {
     };
     readonly output: null;
   };
+  /** The owner says the speaker is nobody to name; a voice stored from them is forgotten. */
+  readonly markSpeakerUnknown: {
+    readonly params: { readonly meetingId: string; readonly speaker: number };
+    readonly output: null;
+  };
   readonly createChat: { readonly params: null; readonly output: Chat };
   /** `ended`: the turn had finished before the stop arrived (409), so nothing runs. */
   readonly cancelTurn: {

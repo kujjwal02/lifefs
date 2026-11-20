@@ -232,6 +232,13 @@ export function useAssignSpeaker(meetingId: string) {
   );
 }
 
+export function useMarkSpeakerUnknown(meetingId: string) {
+  const { api } = useLibraryClient();
+  return useSpeakerChange(meetingId, (speaker: number) =>
+    api.markSpeakerUnknown({ meetingId, speaker }),
+  );
+}
+
 export function useMergeSpeakers(meetingId: string) {
   const { api } = useLibraryClient();
   return useSpeakerChange(
