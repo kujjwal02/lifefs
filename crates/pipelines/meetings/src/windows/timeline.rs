@@ -11,17 +11,17 @@ use lifefs_core::{Segment, SpeakerNaming, Stem, Transcript, TranscriptOrigin};
 use super::checks;
 use super::{CallSpan, LineOrigin, MergeCounts, Merged, SpokenWord};
 
-/// A mic word within this many seconds of the same remote word is that word heard again.
-const MAX_ECHO_OFFSET_S: f64 = 0.4;
+mod echo_words;
+
+use echo_words::drop_echo;
+
 /// Speech-to-text lines this much wider on each side still count as overlapping a caption
 /// line, since the two clocks place a line a little apart.
 const SPEAKER_OVERLAP_SLACK_S: f64 = 1.0;
-/// A pause longer than this ends a speech line. The words carry no speaker turn, so a pause is
-/// the only line break.
+/// A pause longer than this ends a speech line. A change of speaker number ends one too.
 const MAX_PAUSE_IN_LINE_S: f64 = 0.8;
 /// A speech line this long ends at the next word, so a monologue stays readable.
 const MAX_LINE_WORDS: usize = 60;
-/// The label of a remote line no caption names.
 /// The label of a remote line no caption speaker names. The speaker labels step replaces it.
 pub(crate) const UNNAMED_SPEAKER: &str = "Speaker";
 
@@ -30,30 +30,43 @@ pub(super) struct SpeechLine {
     stem: Stem,
     start_s: f64,
     end_s: f64,
+    /// The speaker number of the line's words. A word in no turn joins the line it follows.
+    speaker_number: Option<u8>,
     words: Vec<SpokenWord>,
 }
 
-/// One stem's words in one window as lines, split at pauses.
+/// One stem's words in one window as lines, split at pauses and at a change of speaker.
 pub(super) fn speech_lines(stem: Stem, words: &[SpokenWord]) -> Vec<SpeechLine> {
     let mut lines: Vec<SpeechLine> = Vec::new();
     for word in words {
         match lines.last_mut() {
             Some(line)
                 if word.start_s - line.end_s <= MAX_PAUSE_IN_LINE_S
-                    && line.words.len() < MAX_LINE_WORDS =>
+                    && line.words.len() < MAX_LINE_WORDS
+                    && is_same_speaker(line.speaker_number, word.speaker_number) =>
             {
                 line.end_s = line.end_s.max(word.end_s);
+                line.speaker_number = line.speaker_number.or(word.speaker_number);
                 line.words.push(word.clone());
             }
             Some(_) | None => lines.push(SpeechLine {
                 stem,
                 start_s: word.start_s,
                 end_s: word.end_s,
+                speaker_number: word.speaker_number,
                 words: vec![word.clone()],
             }),
         }
     }
     lines
+}
+
+/// Whether a word may join a line: only two known, different speaker numbers part them.
+fn is_same_speaker(line: Option<u8>, word: Option<u8>) -> bool {
+    match (line, word) {
+        (Some(line), Some(word)) => line == word,
+        (Some(_) | None, None) | (None, Some(_)) => true,
+    }
 }
 
 /// The captions with their lines in `speech_spans` replaced by `lines`. Title, attendees and
@@ -146,6 +159,7 @@ fn ordered_segments(
             end_s: line.end_s,
             speaker,
             text: joined(&line.words),
+            speaker_number: line.speaker_number,
         };
         (segment, origin)
     }));
@@ -223,6 +237,7 @@ fn outside_speech(segment: &Segment, speech_spans: &[CallSpan]) -> Vec<Segment> 
                         .copied()
                         .collect::<Vec<_>>()
                         .join(" "),
+                    speaker_number: segment.speaker_number,
                 });
                 run_start = None;
             }
@@ -298,83 +313,10 @@ fn speaker_names(
         .collect()
 }
 
-/// Removes the mic's words that a remote speaker said at the same moment, heard again through
-/// the user's speakers. A lone match among the user's own words stays: it is more likely the
-/// user saying the same common word. Returns how many words went.
-fn drop_echo(lines: &mut Vec<SpeechLine>) -> usize {
-    let mut remote: Vec<(f64, String)> = lines
-        .iter()
-        .filter(|line| line.stem == Stem::Remote)
-        .flat_map(|line| &line.words)
-        .map(|word| (centre_s(word), normalised(&word.text)))
-        .filter(|(_, text)| !text.is_empty())
-        .collect();
-    remote.sort_by(|first, second| first.0.total_cmp(&second.0));
-    let is_heard = |word: &SpokenWord| {
-        let centre = centre_s(word);
-        let text = normalised(&word.text);
-        let first = remote.partition_point(|(other_s, _)| *other_s < centre - MAX_ECHO_OFFSET_S);
-        remote
-            .iter()
-            .skip(first)
-            .take_while(|(other_s, _)| *other_s <= centre + MAX_ECHO_OFFSET_S)
-            .any(|(_, other)| *other == text)
-    };
-    let mut dropped = 0;
-    for line in lines.iter_mut().filter(|line| line.stem == Stem::Local) {
-        let words = &line.words;
-        let heard: Vec<bool> = words.iter().map(is_heard).collect();
-        // A word at either end of the line has no neighbour on that side.
-        let is_heard_at = |index: Option<usize>| {
-            index
-                .and_then(|index| heard.get(index))
-                .copied()
-                .unwrap_or(false)
-        };
-        let is_echo: Vec<bool> = (0..words.len())
-            .map(|index| {
-                is_heard_at(Some(index))
-                    && (words.len() == 1
-                        || is_heard_at(index.checked_sub(1))
-                        || is_heard_at(index.checked_add(1)))
-            })
-            .collect();
-        let echo_count = is_echo.iter().filter(|is_echo| **is_echo).count();
-        if echo_count == 0 {
-            continue;
-        }
-        dropped += echo_count;
-        let kept: Vec<SpokenWord> = words
-            .iter()
-            .zip(&is_echo)
-            .filter(|(_, is_echo)| !**is_echo)
-            .map(|(word, _)| word.clone())
-            .collect();
-        if let (Some(first), Some(last)) = (kept.first(), kept.last()) {
-            line.start_s = first.start_s;
-            line.end_s = last.end_s;
-        }
-        line.words = kept;
-    }
-    lines.retain(|line| !joined(&line.words).trim().is_empty());
-    dropped
-}
-
 fn joined(words: &[SpokenWord]) -> String {
     words
         .iter()
         .map(|word| word.text.as_str())
         .collect::<Vec<_>>()
         .join(" ")
-}
-
-fn centre_s(word: &SpokenWord) -> f64 {
-    f64::midpoint(word.start_s, word.end_s)
-}
-
-fn normalised(text: &str) -> String {
-    text.chars()
-        .filter(|character| character.is_alphanumeric())
-        .flat_map(char::to_lowercase)
-        .collect()
 }

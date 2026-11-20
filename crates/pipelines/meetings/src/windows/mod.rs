@@ -9,8 +9,10 @@
 mod checks;
 mod plan;
 mod timeline;
+mod turns;
 
 pub(crate) use timeline::UNNAMED_SPEAKER;
+pub(crate) use turns::CallTurns;
 
 use std::collections::BTreeMap;
 
@@ -44,12 +46,15 @@ impl CallSpan {
     }
 }
 
-/// One speech word on the transcript's clock.
+/// One speech word on the transcript's clock. A remote word carries the speaker number of the
+/// turn it falls in; a mic word, and a remote word of a call with no diarization or in no turn,
+/// has none.
 #[derive(Debug, Clone)]
 struct SpokenWord {
     text: String,
     start_s: f64,
     end_s: f64,
+    speaker_number: Option<u8>,
 }
 
 /// The speech words of one window of the capture, per stem.
@@ -90,9 +95,14 @@ pub(crate) struct Merged {
 
 /// The caption transcript with the windows that fail the caption checks replaced by the speech
 /// in `lines`. With no speech lines, or when every window keeps its captions, the reply is the
-/// captions from the capture's start (see [`from_capture_start`]).
-pub(crate) fn merged_transcript(captions: &Transcript, lines: &[CallAudioLine]) -> Merged {
-    let windows = speech_windows(captions, lines);
+/// captions from the capture's start (see [`from_capture_start`]). `turns` splits the remote
+/// speech into one line per speaker.
+pub(crate) fn merged_transcript(
+    captions: &Transcript,
+    lines: &[CallAudioLine],
+    turns: Option<&CallTurns>,
+) -> Merged {
+    let windows = speech_windows(captions, lines, turns);
     let call_flag = checks::first_failed(captions);
     let plans = plan::plan(captions, &windows, call_flag);
     let mut speech_spans = Vec::new();
@@ -168,7 +178,12 @@ fn from_capture_start(captions: &Transcript, lines: &[CallAudioLine]) -> Transcr
 /// carry its audio length, and the last window of a capture segment is shorter than 5 minutes,
 /// so a fixed length would reach into a pause or the next window. Captions after a window's
 /// last speech word stay.
-fn speech_windows(captions: &Transcript, lines: &[CallAudioLine]) -> Vec<SpeechWindow> {
+fn speech_windows(
+    captions: &Transcript,
+    lines: &[CallAudioLine],
+    turns: Option<&CallTurns>,
+) -> Vec<SpeechWindow> {
+    let clock = turns.map(|turns| turns.on_clock(captions.started_at));
     let mut by_number: BTreeMap<u32, SpeechWindow> = BTreeMap::new();
     for line in lines {
         match line {
@@ -194,8 +209,14 @@ fn speech_windows(captions: &Transcript, lines: &[CallAudioLine]) -> Vec<SpeechW
                 entry.span.from_s = entry.span.from_s.min(from_s);
                 let spoken = words.iter().map(|word| on_call_clock(word, from_s));
                 match stem {
+                    // The mic stem holds the owner alone and is not diarised.
                     Stem::Local => entry.local.extend(spoken),
-                    Stem::Remote => entry.remote.extend(spoken),
+                    Stem::Remote => entry.remote.extend(spoken.map(|mut word| {
+                        word.speaker_number = clock
+                            .as_ref()
+                            .and_then(|clock| clock.speaker(word.start_s, word.end_s));
+                        word
+                    })),
                 }
             }
             CallAudioLine::CaptureStarted { .. }
@@ -245,5 +266,6 @@ fn on_call_clock(word: &TimedWord, window_from_s: f64) -> SpokenWord {
         text: word.text.clone(),
         start_s: window_from_s + f64::from(word.start_ms) / 1000.0,
         end_s: window_from_s + f64::from(word.end_ms) / 1000.0,
+        speaker_number: None,
     }
 }

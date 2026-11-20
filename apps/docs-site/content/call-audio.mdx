@@ -218,8 +218,12 @@ call at its start, and the intake stores every line it gets. `POST /sources/call
 The transcribe step parses the captions, reads the call's audio lines and calls
 `merged_transcript`, a pure function. It checks the captions of the call and of each 5-minute
 window: empty, too few, failed, sparse or another language. A window that fails takes its speech
-words. Caption lines stay outside those windows. A remote speech line takes the name of the
-caption speaker with the most overlap. The merge drops a mic line that echoes the remote audio.
+words. Caption lines stay outside those windows. Each remote speech word takes the speaker
+number of the call's newest diarization turn that covers it most. A speech line ends at a pause
+over 0.8 s, at 60 words, and at a change of speaker number, and it carries that number as
+`speaker_number`. A word in no turn joins the line before it. A remote speech line takes the name
+of the caption speaker with the most overlap. The merge drops a mic line that echoes the remote
+audio.
 
 The transcript windows count only once the call has its `transcripts_complete` line. A job that
 hangs midway leaves the captions as they are, and a later rerun merges no partial windows. A call
@@ -239,8 +243,8 @@ transcript changed: an equal transcript reuses the extraction and writes no note
 - A window runs to its end. A hung model blocks the job host.
 - The failed check for refused captions works for a huddle only. A Meet call with refused
   captions falls back only through the empty, too-few or sparse checks.
-- A timed word carries no speaker number. Two remote speakers with no pause between them share
-  one line and one name.
+- A call with no diarization has no speaker numbers. Two remote speakers with no pause between
+  them share one line and one name.
 - A done job from before the diarise step reported a skip reads as diarised. A call such a host
   left without speakers stays so.
 - A job that fails as `RetriesSpent` or `Refused` writes no closing line, so the server does not

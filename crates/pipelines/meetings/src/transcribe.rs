@@ -37,14 +37,19 @@ pub(crate) async fn run(
         .call_audio_lines(meeting)
         .await
         .map_err(|error| StepFault::store(&error))?;
-    let merged = windows::merged_transcript(&captions, &speech_lines);
+    let diarized = speaker_labels::diarized(store, meeting).await?;
+    let merged = windows::merged_transcript(
+        &captions,
+        &speech_lines,
+        diarized.as_ref().map(speaker_labels::Diarized::turns),
+    );
     log_merged(merged.counts);
     // A call already too short for a note gets no model call; muting only shortens it further.
     let transcript = match short_call::judge(&merged.transcript) {
         TranscriptVerdict::Kept => echo::reconciled(merged, settings).await,
         TranscriptVerdict::TooShort => merged.transcript,
     };
-    let transcript = speaker_labels::labelled(store, meeting, transcript).await?;
+    let transcript = speaker_labels::labelled(store, diarized.as_ref(), transcript).await?;
     let verdict = short_call::judge(&transcript);
     let transcript_json = serde_json::to_value(&transcript)
         .map_err(|error| StepFault::needs_code_fix(format!("transcript json: {error}")))?;
