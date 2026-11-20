@@ -112,21 +112,24 @@ pub fn run_host(options: &HostOptions) -> Result<(), DesktopJobError> {
                 }
             }
         }
+        let mut run_with = |parakeet, detector| {
+            let context = JobContext {
+                parakeet,
+                detector,
+                deepgram: &deepgram,
+                outbox: &outbox,
+                drive_grants: &drive_grants,
+                queue: &queue,
+                desktop_settings: options.desktop_settings.as_deref(),
+            };
+            finished_event(&job, run_call_job(&job, &context, &mut speaker_models))
+        };
         let event = match &local_model {
             LocalModel::NotInstalled => DesktopJobEvent::RunFailedForGood {
                 failure: JobFailure::ModelNotInstalled,
             },
-            LocalModel::Loaded(parakeet) => {
-                let context = JobContext {
-                    parakeet,
-                    deepgram: &deepgram,
-                    outbox: &outbox,
-                    drive_grants: &drive_grants,
-                    queue: &queue,
-                    desktop_settings: options.desktop_settings.as_deref(),
-                };
-                finished_event(&job, run_call_job(&job, &context, &mut speaker_models))
-            }
+            LocalModel::DetectorOnly(detector) => run_with(None, detector),
+            LocalModel::Loaded { parakeet, detector } => run_with(Some(parakeet), detector),
         };
         finish(&queue, &slot, job.job_id, event)?;
     }

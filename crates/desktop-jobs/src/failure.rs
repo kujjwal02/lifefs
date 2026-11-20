@@ -68,6 +68,10 @@ fn outcome_of(error: &DesktopJobError) -> RunOutcome {
         DesktopJobError::LiveCallHold => RunOutcome::LiveCall,
         // A settings file that does not read is fixed in the app, not by a retry.
         DesktopJobError::Settings(_) => RunOutcome::AwaitingOwner(OwnerAction::FixSettingsFile),
+        // The host queues the job again once the speech set is on disk.
+        DesktopJobError::SpeechModelNotInstalled => {
+            RunOutcome::ForGood(JobFailure::ModelNotInstalled)
+        }
         DesktopJobError::LanguageNeedsLocalModel { .. } => {
             RunOutcome::AwaitingOwner(OwnerAction::InstallMultilingualModel)
         }
@@ -83,6 +87,7 @@ fn outcome_of(error: &DesktopJobError) -> RunOutcome {
         | DesktopJobError::Stems(_)
         | DesktopJobError::NoMedia { .. }
         | DesktopJobError::ReadFile { .. }
+        | DesktopJobError::ReplyCache(_)
         // Only `lifefs-jobs history` meets it; a run never does.
         | DesktopJobError::UnknownJob { .. }
         | DesktopJobError::WriteFile { .. }

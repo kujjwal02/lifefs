@@ -21,7 +21,7 @@ use std::path::Path;
 
 use lifefs_outbox::Outbox;
 use lifefs_stt::DeepgramProxy;
-use lifefs_stt_local::Parakeet;
+use lifefs_stt_local::{Parakeet, SpeechDetector};
 
 use crate::archive_step::archive_finalized_call;
 use crate::diarize_step::diarize_call;
@@ -36,7 +36,9 @@ use crate::transcribe::{CallEngines, transcribe_call};
 
 /// What a job runs with: the host's engines and stores.
 pub(crate) struct JobContext<'host> {
-    pub parakeet: &'host Parakeet,
+    /// `None` when only the voice detector is installed.
+    pub parakeet: Option<&'host Parakeet>,
+    pub detector: &'host SpeechDetector,
     pub deepgram: &'host DeepgramProxy,
     pub outbox: &'host Outbox,
     pub drive_grants: &'host DriveGrantClient,
@@ -88,6 +90,7 @@ pub(crate) fn run_call_job(
     let capture = capture_span(&job.folder)?;
     let engines = CallEngines {
         parakeet: context.parakeet,
+        detector: context.detector,
         deepgram: context.deepgram,
         desktop_settings: context.desktop_settings,
     };

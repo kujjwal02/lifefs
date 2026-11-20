@@ -40,6 +40,12 @@ pub enum DesktopJobError {
     Speech(#[from] lifefs_stt::SttError),
     #[error("the local speech model could not be loaded: {detail}")]
     LoadModel { detail: String },
+    /// The call's route needs Parakeet, and only the voice detector is installed.
+    #[error("the call needs a Parakeet speech model, and none is installed")]
+    SpeechModelNotInstalled,
+    /// Its text holds the call folder's path, so only the kind is logged.
+    #[error("the saved speech-to-text replies failed: {0}")]
+    ReplyCache(#[from] lifefs_stt::ReplyCacheError),
     #[error("the outbox refused a line: {0}")]
     Outbox(#[from] lifefs_outbox::OutboxError),
     #[error("could not write a line as JSON: {0}")]
@@ -127,6 +133,12 @@ impl DesktopJobError {
             Self::WriteFile { .. } => "write_file",
             Self::Speech(error) => error.kind(),
             Self::LoadModel { .. } => "load_model",
+            Self::SpeechModelNotInstalled => "speech_model_not_installed",
+            Self::ReplyCache(error) => match error {
+                lifefs_stt::ReplyCacheError::ReadFile { .. } => "reply_cache.read_file",
+                lifefs_stt::ReplyCacheError::WriteFile { .. } => "reply_cache.write_file",
+                lifefs_stt::ReplyCacheError::Encode(_) => "reply_cache.encode",
+            },
             Self::Outbox(_) => "outbox",
             Self::LineJson(_) => "line_json",
             Self::Finalize(error) => finalize_kind(error),

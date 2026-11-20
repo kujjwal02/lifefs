@@ -5,10 +5,10 @@
 use std::path::Path;
 
 use lifefs_settings::{CallLanguage, DesktopSettings};
-use lifefs_stt_local::{ModelCatalogue, Parakeet, parakeet_to_load};
+use lifefs_stt_local::{ModelCatalogue, ModelId, Parakeet, parakeet_to_load};
 use serde::{Deserialize, Serialize};
 
-use crate::engines::is_local_model_installed;
+use crate::engines::{is_detector_installed, is_local_model_installed};
 use crate::error::DesktopJobError;
 use crate::step_record::{LANGUAGE_FILE_NAME, save_record, saved_record};
 
@@ -63,22 +63,30 @@ pub(crate) struct CallSpeech {
 
 /// The language and route pinned in `folder`, or the ones the setting in `desktop_settings` and
 /// the loaded model give now, which are then pinned. With no settings file the host has no
-/// setting to read and takes English.
+/// setting to read and takes English. With no Parakeet loaded, only a language Parakeet v3 does
+/// not cover gets a route: any other waits for the model rather than going to Deepgram.
 ///
 /// # Errors
 ///
 /// Returns `LanguageNeedsLocalModel` when the loaded model does not cover a language the route
-/// needs it for, `Settings` when the settings file does not read, `UnreadableRecord` for a pin
-/// this build cannot read, or `WriteFile` when the pin cannot be saved.
+/// needs it for, `SpeechModelNotInstalled` when the route needs Parakeet and none is loaded,
+/// `Settings` when the settings file does not read, `UnreadableRecord` for a pin this build
+/// cannot read, or `WriteFile` when the pin cannot be saved.
 pub(crate) fn pinned_speech(
     folder: &Path,
     desktop_settings: Option<&Path>,
-    parakeet: &Parakeet,
+    parakeet: Option<&Parakeet>,
 ) -> Result<CallSpeech, DesktopJobError> {
     if let Some(pinned) = saved_record::<CallSpeech>(folder, LANGUAGE_FILE_NAME)? {
         // The model loaded now may not be the one the route was picked with.
-        if pinned.route.hears_on_mac() && !parakeet.covers(pinned.language.code()) {
-            return Err(needs_local_model(pinned.language));
+        if pinned.route.hears_on_mac() {
+            match parakeet {
+                None => return Err(DesktopJobError::SpeechModelNotInstalled),
+                Some(parakeet) if !parakeet.covers(pinned.language.code()) => {
+                    return Err(needs_local_model(pinned.language));
+                }
+                Some(_) => {}
+            }
         }
         return Ok(pinned);
     }
@@ -86,8 +94,14 @@ pub(crate) fn pinned_speech(
         Some(path) => DesktopSettings::load(path)?.call_language,
         None => CallLanguage::default(),
     };
-    let route = route_of(language, parakeet.covers(language.code()))
-        .ok_or_else(|| needs_local_model(language))?;
+    let is_covered_on_mac = match parakeet {
+        Some(parakeet) => parakeet.covers(language.code()),
+        None if is_parakeet_language(language) => {
+            return Err(DesktopJobError::SpeechModelNotInstalled);
+        }
+        None => false,
+    };
+    let route = route_of(language, is_covered_on_mac).ok_or_else(|| needs_local_model(language))?;
     let speech = CallSpeech { language, route };
     save_record(folder, LANGUAGE_FILE_NAME, &speech)?;
     Ok(speech)
@@ -97,6 +111,16 @@ const fn needs_local_model(language: CallLanguage) -> DesktopJobError {
     DesktopJobError::LanguageNeedsLocalModel {
         language: language.code(),
     }
+}
+
+/// Whether Parakeet v3, the widest model, covers `language`. A catalogue that does not read
+/// counts as covered, so no call goes to Deepgram on a guess.
+fn is_parakeet_language(language: CallLanguage) -> bool {
+    ModelCatalogue::pinned().map_or(true, |catalogue| {
+        catalogue
+            .model(ModelId::ParakeetTdtV3)
+            .is_none_or(|entry| entry.languages.iter().any(|code| code == language.code()))
+    })
 }
 
 /// The route for `language` when the loaded Parakeet model covers it or not. `None` when
@@ -114,8 +138,8 @@ const fn route_of(language: CallLanguage, is_covered_on_mac: bool) -> Option<Spe
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NextCallRoute {
     Route(SpeechRoute),
-    /// The speech set (a Parakeet model and the VAD) is not complete, so the host cannot hear
-    /// any call: it needs the VAD even for a Deepgram route.
+    /// The model the language needs is not on disk: the VAD for any route, and Parakeet for a
+    /// language Parakeet v3 covers.
     NeedsSpeechModel,
     /// The installed model does not cover the language and Deepgram does not take it.
     NeedsMultilingualModel,
@@ -127,7 +151,14 @@ pub enum NextCallRoute {
 #[must_use]
 pub fn next_call_route(language: CallLanguage, models_dir: &Path) -> NextCallRoute {
     if !is_local_model_installed(models_dir) {
-        return NextCallRoute::NeedsSpeechModel;
+        let is_deepgram_only = !is_parakeet_language(language)
+            && language.deepgram_code().is_some()
+            && is_detector_installed(models_dir);
+        return if is_deepgram_only {
+            NextCallRoute::Route(SpeechRoute::Deepgram)
+        } else {
+            NextCallRoute::NeedsSpeechModel
+        };
     }
     let Ok(Some(model)) = parakeet_to_load(models_dir) else {
         return NextCallRoute::NeedsSpeechModel;

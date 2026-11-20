@@ -153,6 +153,9 @@ its language. The host loads a new model at its next start.
 On the Mac route, a window goes to Deepgram only when the local VAD found speech and Parakeet
 returned no words. Loud audio alone is not a reason. On the Deepgram route, the local VAD still
 decides which windows hold speech. A window with no speech gets an empty line and no request.
+The Deepgram route needs only the VAD, `SpeechDetector`, so it runs with no Parakeet model on
+disk. With no Parakeet model, a language Parakeet v3 covers waits for the model and never goes
+to Deepgram.
 
 Deepgram gets the window's speech only. The job cuts every silence longer than 1 s, sends the
 rest as Ogg Opus, and moves the reply's times back to the window. The request goes to
@@ -242,7 +245,9 @@ transcript changed: an equal transcript reuses the extraction and writes no note
 - Zoom, Teams and other call apps are not recorded.
 - The stems stay as 16 kHz WAV segments in the call folder. Nothing compresses them.
 - The proxy's limits live in the server process and start full at each server start.
-- The Deepgram route still needs the Parakeet set installed: its VAD decides what is speech.
+- The Speech model pane installs the VAD only as part of the speech set, with Parakeet v3. A Mac
+  that needs only the Deepgram route still downloads Parakeet; `lifefs-models` can install the
+  VAD alone.
 - A window runs to its end. A hung model blocks the job host.
 - The failed check for refused captions works for a huddle only. A Meet call with refused
   captions falls back only through the empty, too-few or sparse checks.

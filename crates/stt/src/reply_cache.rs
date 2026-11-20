@@ -32,8 +32,7 @@ impl ReplyCacheKey {
 
     /// A file name for the saved reply: the hex SHA-256 of both parts, then `.json`. The request
     /// key holds `?`, `&` and `/`, so it cannot be a file name itself.
-    #[must_use]
-    pub fn file_name(&self) -> String {
+    fn file_name(&self) -> String {
         let joined = format!("{}\n{}", self.request_key, self.samples_sha256);
         format!("{}.json", hex_sha256(joined.as_bytes()))
     }

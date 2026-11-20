@@ -26,10 +26,10 @@ use jiff::Timestamp;
 use lifefs_core::{CallAudioLine, SourceKind, SttProvider, TimedWord};
 use lifefs_outbox::{Outbox, PendingUpload};
 use lifefs_stt::{
-    DeepgramProxy, LocalReply, ReplyCacheKey, SilenceCut, SpeechSpan, SpeechToText, SttError,
-    Utterance, read_utterances,
+    DeepgramProxy, LocalReply, ReplyCache, ReplyCacheKey, SilenceCut, SpeechSpan, SpeechToText,
+    SttError, Utterance, read_utterances,
 };
-use lifefs_stt_local::Parakeet;
+use lifefs_stt_local::{Parakeet, SpeechDetector};
 use serde::{Deserialize, Serialize};
 
 use crate::call_job::JobProgress;
@@ -37,10 +37,9 @@ use crate::error::DesktopJobError;
 use crate::job::{DesktopJobId, JobStep};
 use crate::language::{CallSpeech, SpeechRoute, pinned_speech};
 use crate::queue::ClaimedJob;
-use crate::replies::{save_reply, saved_reply};
 use crate::stems::{CaptureSpan, StemWindow, call_windows};
 use crate::step_record::{
-    TRANSCRIPT_RECORD_FILE_NAME, delete_saved_replies, save_record, saved_record,
+    REPLY_FOLDER_NAME, TRANSCRIPT_RECORD_FILE_NAME, delete_saved_replies, save_record, saved_record,
 };
 
 /// What a finished transcribe step wrote. No words: the lines are in the outbox.
@@ -52,7 +51,9 @@ struct TranscriptRecord {
 /// What the host gives the transcribe step: its two engines and the settings that name the call
 /// language.
 pub(crate) struct CallEngines<'host> {
-    pub parakeet: &'host Parakeet,
+    /// `None` when only the voice detector is installed: then only the Deepgram route runs.
+    pub parakeet: Option<&'host Parakeet>,
+    pub detector: &'host SpeechDetector,
     /// The host's proxy client. Each call asks a copy set to its own language.
     pub deepgram: &'host DeepgramProxy,
     pub desktop_settings: Option<&'host Path>,
@@ -89,6 +90,7 @@ pub(crate) fn transcribe_call(
     let mut run = WindowRun {
         job,
         parakeet: engines.parakeet,
+        detector: engines.detector,
         deepgram: match speech.language.deepgram_code() {
             Some(code) => engines.deepgram.in_language(code),
             // The `OnMacOnly` route, which never asks Deepgram.
@@ -165,7 +167,8 @@ enum Heard {
 
 struct WindowRun<'run> {
     job: &'run ClaimedJob,
-    parakeet: &'run Parakeet,
+    parakeet: Option<&'run Parakeet>,
+    detector: &'run SpeechDetector,
     deepgram: DeepgramProxy,
     route: SpeechRoute,
     fallback: Fallback,
@@ -178,9 +181,12 @@ impl WindowRun<'_> {
             window.start_sample,
             window.sample_count,
         )?;
-        let parakeet = self.parakeet;
         match self.route {
             SpeechRoute::OnMac | SpeechRoute::OnMacOnly => {
+                // `pinned_speech` gives an on-Mac route only with Parakeet loaded.
+                let parakeet = self
+                    .parakeet
+                    .ok_or(DesktopJobError::SpeechModelNotInstalled)?;
                 let local = LocalReply::read(&heard_reply(parakeet, &self.job.folder, &samples)?)?;
                 let words = timed_words(&local.utterances);
                 // Audio leaves the Mac only when the voice detector found speech that Parakeet
@@ -196,7 +202,7 @@ impl WindowRun<'_> {
                 }
             }
             SpeechRoute::Deepgram => {
-                let spans = parakeet.speech_spans(&samples)?;
+                let spans = self.detector.speech_spans(&samples)?;
                 if spans.is_empty() {
                     return Ok(Heard::Words {
                         provider: SttProvider::Deepgram,
@@ -242,7 +248,8 @@ fn heard_reply(
 ) -> Result<serde_json::Value, DesktopJobError> {
     let key = ReplyCacheKey::of(engine, samples);
     let provider = engine.kind();
-    if let Some(reply) = saved_reply(folder, &key)
+    let cache = ReplyCache::at(folder.join(REPLY_FOLDER_NAME));
+    if let Some(reply) = cache.saved(&key)?
         && read_utterances(provider, &reply).is_ok()
     {
         return Ok(reply);
@@ -251,7 +258,7 @@ fn heard_reply(
     let reply = engine.transcribe(&audio)?;
     // A reply saved unread would pass for a cache hit and fail every later run.
     read_utterances(provider, &reply)?;
-    save_reply(folder, &key, &reply)?;
+    cache.save(&key, &reply)?;
     Ok(reply)
 }
 
