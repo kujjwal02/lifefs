@@ -87,8 +87,8 @@ pub(crate) enum RowSight {
 pub(crate) struct WindowSight {
     /// `None` while the caption panel is hidden.
     pub(crate) list: Option<ListMatch>,
-    /// Slack answered the recent reads of the list; many busy reads in a row make this false.
-    pub(crate) is_list_answering: bool,
+    /// Slack answered the last list or window read; the judge's settle time absorbs short runs.
+    pub(crate) is_slack_answering: bool,
     pub(crate) has_overlay: bool,
 }
 

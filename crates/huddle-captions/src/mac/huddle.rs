@@ -39,11 +39,6 @@ pub(super) struct Huddle {
     overlay: Option<Element>,
 }
 
-/// A busy read is Slack missing the 0.5 s messaging timeout. A renderer pause (a GC, a layout
-/// pass) lasts under a few seconds, so 20 busy reads in a row, 10 s at the 500 ms poll and the
-/// same span as health's warning settle, mean the list stopped answering and lines are missed.
-const BUSY_READS_DEGRADED: u32 = 20;
-
 impl Huddle {
     /// Starts a huddle, or continues the one `resumed` names.
     pub(super) fn start(
@@ -127,12 +122,32 @@ impl Huddle {
         if self.list.is_none() && settings.presses_captions_of(self.tracker.huddle_id()) {
             self.press_captions_tab(&profile, nodes, moment);
         }
-        let sight = WindowSight {
+        self.tracker.saw_window(self.sight(), moment)
+    }
+
+    /// Slack did not answer a walk of the huddle's window, so health is judged without one. A
+    /// walk makes many reads and times out far more often than a list read, so with a list cached
+    /// its own reads say whether Slack answers. With none, the busy walk counts as a busy read.
+    pub(super) fn window_was_busy(&mut self) -> Option<HealthChange> {
+        if self.list.is_none() {
+            self.busy_reads = self.busy_reads.saturating_add(1);
+            tracing::debug!(
+                huddle.busy_reads = self.busy_reads,
+                "Slack did not answer a huddle window walk in time"
+            );
+        }
+        self.tracker.saw_window(self.sight(), Moment::now())
+    }
+
+    /// What the window shows the health judge. A busy read is a warning from the first one: a
+    /// renderer pause (a GC, a layout pass) lasts under a few seconds, and the judge's settle
+    /// time lets it pass, while Slack still busy after it means lines are being missed.
+    fn sight(&self) -> WindowSight {
+        WindowSight {
             list: self.list.as_ref().map(|(_, level)| *level),
-            is_list_answering: self.busy_reads < BUSY_READS_DEGRADED,
+            is_slack_answering: self.busy_reads == 0,
             has_overlay: self.overlay.is_some(),
-        };
-        self.tracker.saw_window(sight, moment)
+        }
     }
 
     /// Finds the caption list in this walk and reads that one from now on. Slack can replace the

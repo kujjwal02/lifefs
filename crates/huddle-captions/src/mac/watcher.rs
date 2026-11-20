@@ -187,9 +187,18 @@ impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
                 return false;
             }
         }
-        let Some(nodes) = tree::walk(window, &self.profiles) else {
-            // Slack is busy, or the tree is still being built. Try again next time.
-            return is_known;
+        let nodes = match tree::walk(window, &self.profiles) {
+            tree::Walk::Read(nodes) => nodes,
+            tree::Walk::Busy => {
+                // A known window that stays busy is a huddle whose lines are being missed.
+                if is_known && let Some(huddle) = &mut self.huddle {
+                    let checked = huddle.window_was_busy();
+                    self.report_check(checked);
+                }
+                return is_known;
+            }
+            // Try again next time.
+            tree::Walk::Unbuilt => return is_known,
         };
         let profile = profile::probe_order(&self.profiles, &slack.version)
             .into_iter()
