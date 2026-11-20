@@ -25,7 +25,7 @@ use crate::call_port::call_failure;
         (status = 401, description = "No token, or an unknown one", body = ApiError),
         (status = 403, description = "The token's scopes do not open this route", body = ApiError),
         (status = 404, description = "The source has no connection to pause", body = ApiError),
-        (status = 422, description = "Not a source kind, or a source the Mac pauses: `meet`, `slack-huddle` or `call-audio`", body = ApiError),
+        (status = 422, description = "Not a source kind, or a source the server does not pause: `meet` or `slack-huddle` (the Mac pauses them), or `call-audio` (it follows the calls)", body = ApiError),
         (status = 503, description = "The database cannot be reached", body = ApiError),
     )
 )]
@@ -36,7 +36,7 @@ pub async fn pause_source(
     let event = SourceConnectionEvent::PauseRequested {
         at: Timestamp::now(),
     };
-    switch(&app, path, &event).await
+    apply_pause(&app, path, &event).await
 }
 
 /// Resume every connection of a source. Resuming a source that is not paused changes nothing.
@@ -51,7 +51,7 @@ pub async fn pause_source(
         (status = 401, description = "No token, or an unknown one", body = ApiError),
         (status = 403, description = "The token's scopes do not open this route", body = ApiError),
         (status = 404, description = "The source has no connection to resume", body = ApiError),
-        (status = 422, description = "Not a source kind, or a source the Mac pauses: `meet`, `slack-huddle` or `call-audio`", body = ApiError),
+        (status = 422, description = "Not a source kind, or a source the server does not pause: `meet` or `slack-huddle` (the Mac pauses them), or `call-audio` (it follows the calls)", body = ApiError),
         (status = 503, description = "The database cannot be reached", body = ApiError),
     )
 )]
@@ -62,17 +62,17 @@ pub async fn resume_source(
     let event = SourceConnectionEvent::ResumeRequested {
         at: Timestamp::now(),
     };
-    switch(&app, path, &event).await
+    apply_pause(&app, path, &event).await
 }
 
-async fn switch(
+async fn apply_pause(
     app: &AppState,
     path: Result<Path<SourcePath>, PathRejection>,
     event: &SourceConnectionEvent,
 ) -> Result<StatusCode, ApiError> {
     let source = source_of(path)?;
     match source {
-        SourceKind::Meet | SourceKind::SlackHuddle | SourceKind::CallAudio => {
+        SourceKind::Meet | SourceKind::SlackHuddle => {
             return Err(ApiError::new(
                 ErrorCode::InvalidParams,
                 format!(
@@ -82,11 +82,19 @@ async fn switch(
                 ),
             ));
         }
+        SourceKind::CallAudio => {
+            return Err(ApiError::new(
+                ErrorCode::InvalidParams,
+                "path field `source`: call-audio has no pause of its own; it follows the Meet and \
+                 slack-huddle calls the Mac records. The server pauses google-calendar and \
+                 mc-legacy.",
+            ));
+        }
         SourceKind::GoogleCalendar | SourceKind::McLegacy => {}
     }
     let touched = app
         .calls
-        .switch_source(source, event)
+        .apply_source_pause(source, event)
         .await
         .map_err(call_failure)?;
     if touched == 0 {

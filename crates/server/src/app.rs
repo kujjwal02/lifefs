@@ -24,7 +24,7 @@ use crate::reminder_port::ReminderStore;
 use crate::routes::drive_token;
 use crate::routes::{
     calls, debug_bundle, health, jobs, journey, observations, reminders, search, settings,
-    source_switch, sources, stt_proxy,
+    source_pause, sources, stt_proxy,
 };
 use crate::routes::{export, meetings, notes};
 use crate::routes::{people, speakers};
@@ -164,11 +164,11 @@ fn source_routes() -> OpenApiRouter<AppState> {
         ))
         .merge(guarded(
             ApiRoute::PauseSource,
-            routes!(source_switch::pause_source),
+            routes!(source_pause::pause_source),
         ))
         .merge(guarded(
             ApiRoute::ResumeSource,
-            routes!(source_switch::resume_source),
+            routes!(source_pause::resume_source),
         ))
 }
 
