@@ -208,6 +208,7 @@ plan in [engineering-standards.md](engineering-standards.md). Add the telemetry 
 | Media archive: FLAC step, hourly sweep and CLI commands | mc F24 |
 | Playback audio muting for echo | mrec 4.8 |
 | Today screen: calendar "Up next", dictation, record button, a clickable live call row | phase 4 window |
+| Ask streams tokens: Ask replies as Markdown or one JSON tool-call line with no schema, so text streams as it arrives; one runner session lives across the moves of one turn | phase 4 Ask |
 
 Not ported: the Wispr Flow provider (mc F17, against Wispr's terms) and mrec's pi extension
 (replaced by the MCP server).
