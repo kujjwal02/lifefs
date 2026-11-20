@@ -16,7 +16,7 @@ import { atPosition, type MeetingAt, useNavigation } from "../view";
 import { MeetingHeader } from "./meeting-header";
 import { NotePane } from "./note-pane";
 import { createPlayback, type Playback } from "./playback";
-import { Player, playerMediaOf } from "./player";
+import { Player, type PlayerMedia, playerMediaOf } from "./player";
 import { SpeakersPanel } from "./speakers-panel";
 import { Transcript } from "./transcript";
 
@@ -37,16 +37,18 @@ function TabBodies({
   meetingId,
   transcript,
   playback,
+  seekLine,
 }: {
   readonly tab: MeetingTab;
   readonly meetingId: string;
   readonly transcript: WholeTranscript;
   readonly playback: Playback;
+  readonly seekLine: (positionMs: number) => void;
 }): ReactNode {
   return (
     <>
       <div hidden={tab !== "transcript"} className="h-full">
-        <Transcript transcript={transcript} playback={playback} />
+        <Transcript transcript={transcript} playback={playback} seekLine={seekLine} />
       </div>
       <div hidden={tab !== "note"} className="h-full overflow-y-auto">
         <NotePane meetingId={meetingId} />
@@ -108,12 +110,20 @@ function positionOf(at: MeetingAt, transcript: WholeTranscript): number | "unkno
 /**
  * Moves the player to where each opening asks. The first opening cues it, so the page does not
  * start playing on its own; a later one (a citation or link for the meeting on screen) seeks
- * and plays. A line that has left the transcript leaves the player where it is.
+ * and plays. A line that has left the transcript leaves the player where it is. Until the
+ * player knows its file, it does not know which clock `at` is on, so the opening waits.
  */
-function useOpening(playback: Playback, at: MeetingAt, transcript: WholeTranscript) {
+function useOpening(
+  playback: Playback,
+  at: MeetingAt,
+  transcript: WholeTranscript,
+  player: PlayerMedia,
+) {
   const served = useRef<MeetingAt | "none_yet">("none_yet");
+  // A failed media read can still turn out to be a stem after Retry.
+  const isFileKnown = player.kind !== "loading" && player.kind !== "failed";
   useEffect(() => {
-    if (served.current === at) return;
+    if (!isFileKnown || served.current === at) return;
     const positionMs = positionOf(at, transcript);
     if (positionMs === "unknown") return;
     const wasFirst = served.current === "none_yet";
@@ -121,11 +131,48 @@ function useOpening(playback: Playback, at: MeetingAt, transcript: WholeTranscri
     if (positionMs === "gone") return;
     if (wasFirst) playback.cue(positionMs);
     else playback.seek(positionMs);
-  }, [playback, at, transcript]);
+  }, [playback, at, transcript, isFileKnown]);
 }
 
 /** A meeting page plays the whole call unless a media link named one file. */
 const wholeCall: PlayedMedia = { file: "folder" };
+
+/**
+ * The page's two clocks. The transcript follows the call's clock. A stem is one segment on its
+ * own clock, so its element gets a playback the transcript does not read, and while it plays the
+ * transcript reads a clock that stands still, so it marks no line.
+ */
+function useClocks(player: PlayerMedia) {
+  const [callPlayback] = useState(() => createPlayback(0));
+  const [stemPlayback] = useState(() => createPlayback(0));
+  const [stillClock] = useState(() => createPlayback(-1));
+  const { show } = useNavigation();
+  const stemFolder =
+    player.kind === "playable" && player.clock.kind === "stem" ? player.folderName : null;
+  // A transcript line is on the call's clock, so while a stem plays it opens the whole call there.
+  const seekLine = useCallback(
+    (positionMs: number) => {
+      if (stemFolder === null) {
+        callPlayback.seek(positionMs);
+        return;
+      }
+      show({ view: "call", folderName: stemFolder, media: wholeCall, at: atPosition(positionMs) });
+    },
+    [stemFolder, callPlayback, show],
+  );
+  const playWholeCall = useCallback(
+    (folderName: string) => {
+      show({ view: "call", folderName, media: wholeCall, at: atPosition(0) });
+    },
+    [show],
+  );
+  return {
+    playerPlayback: stemFolder === null ? callPlayback : stemPlayback,
+    transcriptPlayback: stemFolder === null ? callPlayback : stillClock,
+    seekLine,
+    playWholeCall,
+  };
+}
 
 function MeetingPage({
   meeting,
@@ -136,27 +183,12 @@ function MeetingPage({
   readonly at: MeetingAt;
   readonly played: PlayedMedia;
 }) {
-  // The transcript follows the call's clock. A stem is one segment on its own clock, so its
-  // element gets a playback the transcript does not read.
-  const [playback] = useState(() => createPlayback(0));
-  const [stemPlayback] = useState(() => createPlayback(0));
   const transcript = useWholeTranscript(meeting.id);
   const media = useCallMedia(meeting.call_id);
   const player = playerMediaOf(meeting, media, played);
-  const isStem = player.kind === "playable" && player.clock.kind === "stem";
-  const shownPlayback = isStem ? stemPlayback : playback;
-  useOpening(shownPlayback, at, transcript);
+  const { playerPlayback, transcriptPlayback, seekLine, playWholeCall } = useClocks(player);
+  useOpening(playerPlayback, at, transcript, player);
   const [tab, setTab] = useState<MeetingTab>("transcript");
-  const navigation = useNavigation();
-  const playWholeCall = () => {
-    if (meeting.call_folder === null) return;
-    navigation.show({
-      view: "call",
-      folderName: meeting.call_folder,
-      media: wholeCall,
-      at: atPosition(0),
-    });
-  };
   const exported = useExportNote();
   const { mutate: startExport } = exported;
   const exportNote = useCallback(() => {
@@ -166,10 +198,16 @@ function MeetingPage({
   return (
     <div className="flex h-full min-h-0 flex-col gap-3 px-6 pt-5">
       <MeetingHeader meeting={meeting} exported={exported} onExport={exportNote} />
-      <Player media={player} playback={shownPlayback} onPlayWholeCall={playWholeCall} />
+      <Player media={player} playback={playerPlayback} onPlayWholeCall={playWholeCall} />
       <Segmented label="Meeting part" value={tab} options={tabs} onValueChange={setTab} />
       <div className="min-h-0 flex-1">
-        <TabBodies tab={tab} meetingId={meeting.id} transcript={transcript} playback={playback} />
+        <TabBodies
+          tab={tab}
+          meetingId={meeting.id}
+          transcript={transcript}
+          playback={transcriptPlayback}
+          seekLine={seekLine}
+        />
       </div>
     </div>
   );

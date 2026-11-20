@@ -63,8 +63,10 @@ function mediaFrom(params: URLSearchParams): PlayedMedia {
       return { file };
     case "stem": {
       const segment = Number(required(params, "segment"));
-      if (!Number.isSafeInteger(segment) || segment < 0) {
-        throw new Error(`segment: "${String(params.get("segment"))}" is not a segment number`);
+      if (!Number.isSafeInteger(segment) || segment < 1) {
+        throw new Error(
+          `segment: "${String(params.get("segment"))}" is not a segment number; segments count from 1`,
+        );
       }
       const requested = required(params, "side");
       const side = stemSides.find((known) => known === requested);

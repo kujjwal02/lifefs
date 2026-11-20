@@ -10,14 +10,18 @@ import type { Playback } from "./playback";
 import { type PlayedClock, playedFile, sideWords } from "./played-file";
 
 /** What the player can show for a meeting. Exactly one holds. */
-type PlayerMedia =
+export type PlayerMedia =
   | { readonly kind: "loading" }
   | { readonly kind: "failed"; readonly message: string; readonly retry: () => void }
   /** No file to play, and why, in words the owner can act on. */
   | { readonly kind: "absent"; readonly reason: string }
+  /** A link named a file the recording lacks; the whole call can still play. */
+  | { readonly kind: "link_file_missing"; readonly reason: string; readonly folderName: string }
   | {
       readonly kind: "playable";
       readonly source: string;
+      /** The call folder the file is in, which a switch to the whole call opens. */
+      readonly folderName: string;
       readonly file: MediaFile;
       readonly clock: PlayedClock;
       /** `delete_due`: the files are still here, marked for removal from this Mac. */
@@ -25,6 +29,8 @@ type PlayerMedia =
     };
 
 type Playable = Extract<PlayerMedia, { kind: "playable" }>;
+
+const outsideApp = "This page runs outside the lifefs app, so it cannot open call files.";
 
 const notListed = "The recording's files are not listed for this Mac yet.";
 
@@ -49,11 +55,25 @@ function fromCallMedia(
     case "on_disk":
     case "delete_due": {
       const choice = playedFile(media.manifest, played);
-      if (choice.kind === "missing") return { kind: "absent", reason: choice.reason };
       if (meeting.call_folder === null) return { kind: "absent", reason: notListed };
+      switch (choice.kind) {
+        case "recording_empty":
+          return { kind: "absent", reason: "The recording has no file to play." };
+        case "link_missing":
+          return {
+            kind: "link_file_missing",
+            reason: choice.reason,
+            folderName: meeting.call_folder,
+          };
+        case "found":
+          break;
+      }
+      const source = mediaUrl(meeting.call_folder, choice.file.relative_path);
+      if (source === null) return { kind: "absent", reason: outsideApp };
       return {
         kind: "playable",
-        source: mediaUrl(meeting.call_folder, choice.file.relative_path),
+        source,
+        folderName: meeting.call_folder,
         file: choice.file,
         clock: choice.clock,
         localFiles: media.local_files.local_files,
@@ -214,7 +234,7 @@ export function Player({
 }: {
   readonly media: PlayerMedia;
   readonly playback: Playback;
-  readonly onPlayWholeCall: () => void;
+  readonly onPlayWholeCall: (folderName: string) => void;
 }) {
   switch (media.kind) {
     case "loading":
@@ -234,6 +254,24 @@ export function Player({
       );
     case "absent":
       return <Notice>{media.reason}</Notice>;
+    case "link_file_missing":
+      return (
+        <Notice
+          action={
+            <Button
+              size="sm"
+              variant="tinted"
+              onClick={() => {
+                onPlayWholeCall(media.folderName);
+              }}
+            >
+              Play the whole call
+            </Button>
+          }
+        >
+          {media.reason}
+        </Notice>
+      );
     case "playable":
       // A new file is a new element, so its state starts at "openable" again.
       return (
@@ -241,7 +279,9 @@ export function Player({
           key={media.source}
           media={media}
           playback={playback}
-          onPlayWholeCall={onPlayWholeCall}
+          onPlayWholeCall={() => {
+            onPlayWholeCall(media.folderName);
+          }}
         />
       );
   }
