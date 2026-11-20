@@ -64,7 +64,7 @@ impl Store {
         .await?;
         rows.into_iter()
             .map(|row| {
-                // The only reader, MCP `search_meetings`, returns the snippet without offsets.
+                // A note hit carries no offsets: its readers show the snippet as plain text.
                 let (snippet, _) = terms::snippet(row.try_get("marked")?);
                 Ok(NoteHit {
                     meeting: MeetingId::from_uuid(row.try_get("meeting_id")?),
