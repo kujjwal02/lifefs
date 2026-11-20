@@ -23,23 +23,19 @@ use std::sync::Arc;
 
 use lifefs_store::Store;
 use tokio::task::JoinHandle;
-use uuid::Uuid;
 
 pub use connection::DatabaseUrlError;
 use connection::PgTarget;
 use folder::BackupFolder;
-pub use folder::{DumpPath, FolderError, ForeignDumpPath};
+pub use folder::{DumpPath, FolderError};
 use operation::Operation;
-pub use record::{BackupRunRecord, StoredRunError};
-pub use run::{
-    BackupRun, BackupRunError, BackupRunEvent, BackupRunEventKind, BackupRunState, DumpFile,
-    InvalidSha256, Sha256Hex, UnknownBackupRunState, step,
-};
+pub use record::{BackupRunId, BackupRunRecord, StoredRunError};
+pub use run::{BackupRun, BackupRunError, BackupRunEventKind, BackupRunState, DumpFile, Sha256Hex};
 use tools::PgTools;
 pub use tools::ToolMissing;
 
-/// The most runs `GET /backups` and [`BackupService::recent`] return.
-pub const RECENT_RUNS_LIMIT: u32 = 50;
+/// The most runs [`BackupService::recent`] returns.
+const RECENT_RUNS_LIMIT: u32 = 50;
 
 /// A backup operation that did not record an outcome. Messages hold no URL and no tool output,
 /// so each may be logged.
@@ -47,6 +43,8 @@ pub const RECENT_RUNS_LIMIT: u32 = 50;
 pub enum BackupError {
     #[error(transparent)]
     DatabaseUrl(#[from] DatabaseUrlError),
+    /// The folder could not be prepared at start; operations fail until it is fixed and the
+    /// service starts again.
     #[error(transparent)]
     Folder(#[from] FolderError),
     #[error(transparent)]
@@ -57,17 +55,17 @@ pub enum BackupError {
     #[error("another backup operation is running")]
     Busy,
     #[error("backup run {0} does not exist")]
-    NotFound(Uuid),
+    NotFound(BackupRunId),
     #[error(transparent)]
     Transition(#[from] BackupRunError),
     /// Another writer moved the run first. The lock makes this a sign of a manual edit.
     #[error("backup run {0} changed state during the operation")]
-    ChangedMeanwhile(Uuid),
+    ChangedMeanwhile(BackupRunId),
     #[error(transparent)]
     StoredRun(#[from] StoredRunError),
     /// The run's file is not in this service's backup folder.
     #[error("backup run {0} has its file outside the backup folder")]
-    OutsideFolder(Uuid),
+    OutsideFolder(BackupRunId),
     #[error("the password file could not be written: {0:?}")]
     PasswordFile(std::io::ErrorKind),
     /// The task that ran the operation panicked or was cancelled by shutdown.
@@ -116,7 +114,7 @@ impl BackupOperation {
 pub(crate) struct Backups {
     store: Store,
     target: PgTarget,
-    folder: BackupFolder,
+    folder: Result<BackupFolder, FolderError>,
     tools: Result<PgTools, ToolMissing>,
 }
 
@@ -127,13 +125,13 @@ pub struct BackupService {
 }
 
 impl BackupService {
-    /// Parses the URL, prepares `backup_dir` (created 0700, canonical), and looks up the four
-    /// Postgres tools in `tool_dir`, or on `PATH` when it is `None`. A missing tool is logged
-    /// here and fails each operation by name; listing still works.
+    /// Parses the URL, prepares `backup_dir` (created 0700 when missing, canonical), and looks
+    /// up the four Postgres tools in `tool_dir`, or on `PATH` when it is `None`. An unusable
+    /// folder or a missing tool is logged here and fails each operation by name; listing still
+    /// works, and the server still starts.
     ///
     /// # Errors
-    /// [`BackupError::DatabaseUrl`] for an unusable URL, [`BackupError::Folder`] when the folder
-    /// cannot be created or resolved.
+    /// [`BackupError::DatabaseUrl`] for an unusable URL.
     pub fn start(
         store: Store,
         database_url: &str,
@@ -141,15 +139,9 @@ impl BackupService {
         tool_dir: Option<&Path>,
     ) -> Result<Self, BackupError> {
         let target = PgTarget::parse(database_url)?;
-        let folder = BackupFolder::prepare(backup_dir)?;
+        let folder = BackupFolder::prepare(backup_dir);
         let tools = PgTools::find_all(tool_dir);
-        if let Err(missing) = &tools {
-            tracing::warn!(
-                backup.tool = missing.tool,
-                error.kind = "tool_missing",
-                "a Postgres client tool is missing; backups fail until it is installed"
-            );
-        }
+        log_unusable(folder.as_ref().err().copied(), tools.as_ref().err());
         Ok(Self {
             backups: Arc::new(Backups {
                 store,
@@ -177,7 +169,7 @@ impl BackupService {
     /// # Errors
     /// [`BackupError::Busy`], [`BackupError::NotFound`], [`BackupError::OutsideFolder`],
     /// [`BackupError::Transition`] when the run has no file to verify, and store errors.
-    pub async fn verify(&self, id: Uuid) -> Result<BackupOperation, BackupError> {
+    pub async fn verify(&self, id: BackupRunId) -> Result<BackupOperation, BackupError> {
         let operation = Operation::begin(self.backups.clone()).await?;
         let (started, dump) = operation.start_verify(id).await?;
         let finished = spawn_logged(started.id, operation.restore(started.clone(), dump));
@@ -186,11 +178,11 @@ impl BackupService {
 
     /// # Errors
     /// [`BackupError::NotFound`] for an unknown id, and store errors.
-    pub async fn run(&self, id: Uuid) -> Result<BackupRunRecord, BackupError> {
+    pub async fn run(&self, id: BackupRunId) -> Result<BackupRunRecord, BackupError> {
         let row = self
             .backups
             .store
-            .backup_run(id)
+            .backup_run(id.as_uuid())
             .await?
             .ok_or(BackupError::NotFound(id))?;
         Ok(BackupRunRecord::parse(row)?)
@@ -213,8 +205,32 @@ impl BackupService {
     }
 }
 
+fn log_unusable(folder: Option<FolderError>, tool: Option<&ToolMissing>) {
+    if let Some(error) = folder {
+        warn_folder(error);
+    }
+    if let Some(missing) = tool {
+        warn_tool(missing);
+    }
+}
+
+fn warn_folder(error: FolderError) {
+    tracing::warn!(
+        error.kind = error.kind(),
+        "the backup folder cannot be used; backups fail until it is fixed and the service restarts"
+    );
+}
+
+fn warn_tool(missing: &ToolMissing) {
+    tracing::warn!(
+        backup.tool = missing.tool,
+        error.kind = "tool_missing",
+        "a Postgres client tool is missing; backups fail until it is installed and the service restarts"
+    );
+}
+
 fn spawn_logged(
-    id: Uuid,
+    id: BackupRunId,
     work: impl Future<Output = Result<BackupRunRecord, BackupError>> + Send + 'static,
 ) -> JoinHandle<Result<BackupRunRecord, BackupError>> {
     tokio::spawn(async move {

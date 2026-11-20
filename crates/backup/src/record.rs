@@ -7,10 +7,36 @@ use uuid::Uuid;
 use crate::folder::DumpPath;
 use crate::run::{BackupRun, BackupRunState, DumpFile, Sha256Hex};
 
+/// The id of one backup run: a UUID v7, so ids sort by start time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct BackupRunId(Uuid);
+
+impl BackupRunId {
+    pub(crate) fn mint() -> Self {
+        Self(Uuid::now_v7())
+    }
+
+    #[must_use]
+    pub const fn from_uuid(id: Uuid) -> Self {
+        Self(id)
+    }
+
+    #[must_use]
+    pub const fn as_uuid(self) -> Uuid {
+        self.0
+    }
+}
+
+impl std::fmt::Display for BackupRunId {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(formatter)
+    }
+}
+
 /// One backup run as stored.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BackupRunRecord {
-    pub id: Uuid,
+    pub id: BackupRunId,
     pub started_at: Timestamp,
     pub run: BackupRun,
 }
@@ -26,7 +52,7 @@ fn required<T>(value: Option<T>, field: &'static str) -> Result<T, StoredRunErro
     value.ok_or(StoredRunError { field })
 }
 
-fn dump_path(file_path: Option<String>, id: Uuid) -> Result<DumpPath, StoredRunError> {
+fn dump_path(file_path: Option<String>, id: BackupRunId) -> Result<DumpPath, StoredRunError> {
     DumpPath::parse(required(file_path, "file_path")?, id)
         .map_err(|_| StoredRunError { field: "file_path" })
 }
@@ -35,7 +61,7 @@ fn dump_file(
     file_path: Option<String>,
     bytes: Option<u64>,
     sha256: Option<String>,
-    id: Uuid,
+    id: BackupRunId,
 ) -> Result<DumpFile, StoredRunError> {
     Ok(DumpFile {
         path: dump_path(file_path, id)?,
@@ -48,7 +74,7 @@ fn dump_file(
 impl BackupRunRecord {
     /// # Errors
     /// [`StoredRunError`] naming the first column that the state needs and the row lacks.
-    pub fn parse(row: BackupRunRow) -> Result<Self, StoredRunError> {
+    pub(crate) fn parse(row: BackupRunRow) -> Result<Self, StoredRunError> {
         let BackupRunRow {
             id,
             state,
@@ -61,6 +87,7 @@ impl BackupRunRecord {
             pruned_at,
             failure,
         } = row;
+        let id = BackupRunId::from_uuid(id);
         let state = BackupRunState::parse(&state).map_err(|_| StoredRunError { field: "state" })?;
         let created_at = || required(created_at, "created_at");
         let run = match state {
@@ -104,7 +131,7 @@ impl BackupRunRecord {
     pub(crate) fn row(&self) -> BackupRunRow {
         let dump = self.run.dump();
         BackupRunRow {
-            id: self.id,
+            id: self.id.as_uuid(),
             state: self.run.state().as_str().to_owned(),
             file_path: self.run.path().map(|path| path.as_str().to_owned()),
             bytes: dump.map(|dump| dump.bytes),

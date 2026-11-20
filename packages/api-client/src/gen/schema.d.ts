@@ -901,37 +901,80 @@ export interface components {
         BackupRunList: {
             runs: components["schemas"]["BackupRunView"][];
         };
-        /**
-         * @description The state names of a backup run.
-         * @enum {string}
-         */
-        BackupRunStateView: "running" | "created" | "verifying" | "verified" | "verify_failed" | "dump_failed" | "pruned";
-        /**
-         * @description One backup run. No field holds the database URL. Which optional fields hold a value
-         *     depends on `state`.
-         */
+        /** @description One backup run, by state. No field holds the database URL. */
         BackupRunView: {
-            /** Format: int64 */
-            bytes?: number | null;
-            /** Format: date-time */
-            created_at?: string | null;
-            /**
-             * @description Why the dump or the verification failed, with the tool's exit and the tail of its
-             *     stderr. Can quote stored rows.
-             */
-            failure?: string | null;
-            /** @description The dump file on the server: planned while `running`, deleted once `pruned`. */
-            file_path?: string | null;
+            file_path: string;
             /** Format: uuid */
             id: string;
             /** Format: date-time */
-            pruned_at?: string | null;
-            sha256?: string | null;
+            started_at: string;
+            /** @enum {string} */
+            state: "running";
+        } | {
+            /** Format: date-time */
+            created_at: string;
+            dump: components["schemas"]["DumpFileView"];
+            /** Format: uuid */
+            id: string;
             /** Format: date-time */
             started_at: string;
-            state: components["schemas"]["BackupRunStateView"];
+            /** @enum {string} */
+            state: "created";
+        } | {
             /** Format: date-time */
-            verified_at?: string | null;
+            created_at: string;
+            dump: components["schemas"]["DumpFileView"];
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            started_at: string;
+            /** @enum {string} */
+            state: "verifying";
+        } | {
+            /** Format: date-time */
+            created_at: string;
+            dump: components["schemas"]["DumpFileView"];
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            started_at: string;
+            /** @enum {string} */
+            state: "verified";
+            /** Format: date-time */
+            verified_at: string;
+        } | {
+            /** Format: date-time */
+            created_at: string;
+            dump: components["schemas"]["DumpFileView"];
+            /** @description The tool's exit and the tail of its stderr. Can quote stored rows. */
+            failure: string;
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            started_at: string;
+            /** @enum {string} */
+            state: "verify_failed";
+        } | {
+            /** @description The tool's exit and the tail of its stderr. Can quote stored rows. */
+            failure: string;
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            started_at: string;
+            /** @enum {string} */
+            state: "dump_failed";
+        } | {
+            /** Format: date-time */
+            created_at: string;
+            dump: components["schemas"]["DumpFileView"];
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            pruned_at: string;
+            /** Format: date-time */
+            started_at: string;
+            /** @enum {string} */
+            state: "pruned";
         };
         BundledCallView: {
             /** Format: uuid */
@@ -1168,6 +1211,14 @@ export interface components {
              * @description UTC. Send it back with the claim.
              */
             stage_closes_at: string;
+        };
+        /** @description A finished dump file on the server. */
+        DumpFileView: {
+            /** Format: int64 */
+            bytes: number;
+            file_path: string;
+            /** @description Lowercase hex. */
+            sha256: string;
         };
         /**
          * @description Failure kinds. Clients decide wording and retry behaviour from these.
@@ -1746,6 +1797,15 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
+            /** @description The run could not be recorded or read */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
             /** @description The database cannot be reached */
             503: {
                 headers: {
@@ -1802,7 +1862,16 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description The database or a Postgres tool is not available */
+            /** @description The run could not be recorded */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The database, the backup folder or a Postgres tool is not available */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -1863,6 +1932,15 @@ export interface operations {
             };
             /** @description The id is not a UUID */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The run could not be recorded or read */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1947,7 +2025,16 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description The database or a Postgres tool is not available */
+            /** @description The run could not be recorded */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The database, the backup folder or a Postgres tool is not available */
             503: {
                 headers: {
                     [name: string]: unknown;

@@ -1,7 +1,8 @@
 //! Where the tools connect. Each tool gets the configured URL as `--dbname=<url>` with the
 //! password removed, so query options (`sslmode`, `host=` socket folders) and IPv6 hosts reach
 //! libpq unchanged. The password goes into a 0600 `PGPASSFILE` in a private 0700 folder for one
-//! operation, so it is in no argument list, no child environment and no error text.
+//! operation, so it is in no argument list and no error text, and the tools run without
+//! `DATABASE_URL` in their environment.
 
 use std::fs::Permissions;
 use std::io::Write as _;
@@ -32,6 +33,8 @@ pub enum DatabaseUrlError {
         "database_url must not set dbname or service in its query; name the database in the path"
     )]
     DatabaseOverride,
+    #[error("database_url must not set sslpassword; the tools would see it in their arguments")]
+    SslPassword,
     #[error("database_url password or database is not valid percent-encoded UTF-8")]
     NotUtf8,
     #[error("database_url password must not hold a line break")]
@@ -58,26 +61,24 @@ fn decoded(text: &str) -> Result<String, DatabaseUrlError> {
 }
 
 /// Takes the password out of the URL, from its user part or a `password` query parameter.
+/// The other query pieces stay as written: re-encoding them would turn `%20` into `+`, which
+/// libpq does not decode.
 fn without_password(mut url: Url) -> Result<(Url, Option<String>), DatabaseUrlError> {
     let mut password = url.password().map(decoded).transpose()?;
     url.set_password(None)
         .map_err(|()| DatabaseUrlError::NotUrl)?;
-    let pairs: Vec<(String, String)> = url.query_pairs().into_owned().collect();
-    if pairs.iter().any(|(key, _)| key == "password") {
-        url.set_query(None);
-        let mut query = url.query_pairs_mut();
-        for (key, value) in pairs {
-            if key == "password" {
-                password = Some(value);
-            } else {
-                query.append_pair(&key, &value);
-            }
+    let query = url.query().unwrap_or_default().to_owned();
+    let mut kept = Vec::new();
+    for piece in query.split('&').filter(|piece| !piece.is_empty()) {
+        let (key, value) = piece.split_once('=').unwrap_or((piece, ""));
+        if decoded(key)? == "password" {
+            password = Some(decoded(value)?);
+        } else {
+            kept.push(piece);
         }
-        drop(query);
     }
-    if url.query() == Some("") {
-        url.set_query(None);
-    }
+    let kept = kept.join("&");
+    url.set_query((!kept.is_empty()).then_some(kept.as_str()));
     Ok((url, password))
 }
 
@@ -92,6 +93,9 @@ impl PgTarget {
             .any(|(key, _)| DATABASE_OVERRIDES.contains(&key.as_ref()))
         {
             return Err(DatabaseUrlError::DatabaseOverride);
+        }
+        if url.query_pairs().any(|(key, _)| key == "sslpassword") {
+            return Err(DatabaseUrlError::SslPassword);
         }
         let database = decoded(url.path().trim_start_matches('/'))?;
         if database.is_empty() || database.contains('/') {

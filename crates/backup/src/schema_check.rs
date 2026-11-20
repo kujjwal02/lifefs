@@ -1,6 +1,8 @@
-//! The check a restored database must pass: its latest applied migration and its set of `public`
-//! tables equal the live database's. A count of tables would pass a restore that stopped early
-//! or a dump of another database.
+//! The check a restored database must pass. Its latest applied migration must be one the live
+//! database also applied. When it is the live database's latest, the sets of `public` tables
+//! must be equal. When the live database has migrated since the dump, the table sets may
+//! differ, and the restore must hold tables. A count of tables alone would pass a restore that
+//! stopped early or a dump of another database.
 
 use std::collections::BTreeSet;
 
@@ -15,25 +17,35 @@ use crate::scratch::ScratchDatabase;
 pub(crate) enum SchemaMismatch {
     #[error("the {0} database could not be read")]
     Unreadable(&'static str),
-    #[error("the restored database is at migration {restored:?}, the live one at {live:?}")]
+    #[error(
+        "the restored database is at migration {restored:?}, which the live one (at {live:?}) never applied"
+    )]
     Migration {
         restored: Option<i64>,
         live: Option<i64>,
     },
     #[error("the restored database lacks {missing} of the live public tables and has {extra} more")]
     Tables { missing: usize, extra: usize },
+    #[error("the restored database holds no tables")]
+    NoTables,
 }
 
 #[derive(Debug, PartialEq, Eq)]
 struct SchemaFacts {
-    latest_migration: Option<i64>,
+    migrations: BTreeSet<i64>,
     tables: BTreeSet<String>,
 }
 
+impl SchemaFacts {
+    fn latest_migration(&self) -> Option<i64> {
+        self.migrations.last().copied()
+    }
+}
+
 async fn schema_facts(connection: &mut PgConnection) -> Result<SchemaFacts, sqlx::Error> {
-    let latest_migration: Option<i64> =
-        sqlx::query_scalar("SELECT max(version) FROM _sqlx_migrations WHERE success")
-            .fetch_one(&mut *connection)
+    let migrations: Vec<i64> =
+        sqlx::query_scalar("SELECT version FROM _sqlx_migrations WHERE success")
+            .fetch_all(&mut *connection)
             .await?;
     let tables: Vec<String> = sqlx::query_scalar(
         "SELECT table_name::text FROM information_schema.tables
@@ -42,7 +54,7 @@ async fn schema_facts(connection: &mut PgConnection) -> Result<SchemaFacts, sqlx
     .fetch_all(&mut *connection)
     .await?;
     Ok(SchemaFacts {
-        latest_migration,
+        migrations: migrations.into_iter().collect(),
         tables: tables.into_iter().collect(),
     })
 }
@@ -78,17 +90,23 @@ pub(crate) async fn check_restored(
 ) -> Result<(), SchemaMismatch> {
     let restored = read_facts(target, Some(scratch)).await?;
     let live = read_facts(target, None).await?;
-    if restored.latest_migration != live.latest_migration {
+    let restored_latest = restored.latest_migration();
+    let live_latest = live.latest_migration();
+    let is_known = restored_latest.is_some_and(|version| live.migrations.contains(&version));
+    if !is_known {
         return Err(SchemaMismatch::Migration {
-            restored: restored.latest_migration,
-            live: live.latest_migration,
+            restored: restored_latest,
+            live: live_latest,
         });
     }
-    if restored.tables != live.tables {
+    if restored_latest == live_latest && restored.tables != live.tables {
         return Err(SchemaMismatch::Tables {
             missing: live.tables.difference(&restored.tables).count(),
             extra: restored.tables.difference(&live.tables).count(),
         });
+    }
+    if restored.tables.is_empty() {
+        return Err(SchemaMismatch::NoTables);
     }
     Ok(())
 }

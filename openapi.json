@@ -100,6 +100,16 @@
               }
             }
           },
+          "500": {
+            "description": "The run could not be recorded or read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
           "503": {
             "description": "The database cannot be reached",
             "content": {
@@ -162,8 +172,18 @@
               }
             }
           },
+          "500": {
+            "description": "The run could not be recorded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
           "503": {
-            "description": "The database or a Postgres tool is not available",
+            "description": "The database, the backup folder or a Postgres tool is not available",
             "content": {
               "application/json": {
                 "schema": {
@@ -240,6 +260,16 @@
           },
           "422": {
             "description": "The id is not a UUID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The run could not be recorded or read",
             "content": {
               "application/json": {
                 "schema": {
@@ -344,8 +374,18 @@
               }
             }
           },
+          "500": {
+            "description": "The run could not be recorded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
           "503": {
-            "description": "The database or a Postgres tool is not available",
+            "description": "The database, the backup folder or a Postgres tool is not available",
             "content": {
               "application/json": {
                 "schema": {
@@ -4203,64 +4243,194 @@
           }
         }
       },
-      "BackupRunStateView": {
-        "type": "string",
-        "description": "The state names of a backup run.",
-        "enum": [
-          "running",
-          "created",
-          "verifying",
-          "verified",
-          "verify_failed",
-          "dump_failed",
-          "pruned"
-        ]
-      },
       "BackupRunView": {
-        "type": "object",
-        "description": "One backup run. No field holds the database URL. Which optional fields hold a value\ndepends on `state`.",
-        "required": ["id", "state", "started_at"],
-        "properties": {
-          "bytes": {
-            "type": ["integer", "null"],
-            "format": "int64",
-            "minimum": 0
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "`pg_dump` writes the partial file beside `file_path`.",
+            "required": ["id", "started_at", "file_path", "state"],
+            "properties": {
+              "file_path": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "started_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "state": {
+                "type": "string",
+                "enum": ["running"]
+              }
+            }
           },
-          "created_at": {
-            "type": ["string", "null"],
-            "format": "date-time"
+          {
+            "type": "object",
+            "required": ["id", "started_at", "dump", "created_at", "state"],
+            "properties": {
+              "created_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "dump": {
+                "$ref": "#/components/schemas/DumpFileView"
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "started_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "state": {
+                "type": "string",
+                "enum": ["created"]
+              }
+            }
           },
-          "failure": {
-            "type": ["string", "null"],
-            "description": "Why the dump or the verification failed, with the tool's exit and the tail of its\nstderr. Can quote stored rows."
+          {
+            "type": "object",
+            "required": ["id", "started_at", "dump", "created_at", "state"],
+            "properties": {
+              "created_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "dump": {
+                "$ref": "#/components/schemas/DumpFileView"
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "started_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "state": {
+                "type": "string",
+                "enum": ["verifying"]
+              }
+            }
           },
-          "file_path": {
-            "type": ["string", "null"],
-            "description": "The dump file on the server: planned while `running`, deleted once `pruned`."
+          {
+            "type": "object",
+            "required": ["id", "started_at", "dump", "created_at", "verified_at", "state"],
+            "properties": {
+              "created_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "dump": {
+                "$ref": "#/components/schemas/DumpFileView"
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "started_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "state": {
+                "type": "string",
+                "enum": ["verified"]
+              },
+              "verified_at": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
           },
-          "id": {
-            "type": "string",
-            "format": "uuid"
+          {
+            "type": "object",
+            "description": "The verification failed. `POST /backups/{backup_id}/verify` may run it again.",
+            "required": ["id", "started_at", "dump", "created_at", "failure", "state"],
+            "properties": {
+              "created_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "dump": {
+                "$ref": "#/components/schemas/DumpFileView"
+              },
+              "failure": {
+                "type": "string",
+                "description": "The tool's exit and the tail of its stderr. Can quote stored rows."
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "started_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "state": {
+                "type": "string",
+                "enum": ["verify_failed"]
+              }
+            }
           },
-          "pruned_at": {
-            "type": ["string", "null"],
-            "format": "date-time"
+          {
+            "type": "object",
+            "description": "The dump failed and left no file. Final.",
+            "required": ["id", "started_at", "failure", "state"],
+            "properties": {
+              "failure": {
+                "type": "string",
+                "description": "The tool's exit and the tail of its stderr. Can quote stored rows."
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "started_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "state": {
+                "type": "string",
+                "enum": ["dump_failed"]
+              }
+            }
           },
-          "sha256": {
-            "type": ["string", "null"]
-          },
-          "started_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "state": {
-            "$ref": "#/components/schemas/BackupRunStateView"
-          },
-          "verified_at": {
-            "type": ["string", "null"],
-            "format": "date-time"
+          {
+            "type": "object",
+            "description": "Retention deleted the file. Final.",
+            "required": ["id", "started_at", "dump", "created_at", "pruned_at", "state"],
+            "properties": {
+              "created_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "dump": {
+                "$ref": "#/components/schemas/DumpFileView"
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "pruned_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "started_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "state": {
+                "type": "string",
+                "enum": ["pruned"]
+              }
+            }
           }
-        }
+        ],
+        "description": "One backup run, by state. No field holds the database URL."
       },
       "BundledCallView": {
         "type": "object",
@@ -4857,6 +5027,25 @@
             "type": "string",
             "format": "date-time",
             "description": "UTC. Send it back with the claim."
+          }
+        }
+      },
+      "DumpFileView": {
+        "type": "object",
+        "description": "A finished dump file on the server.",
+        "required": ["file_path", "bytes", "sha256"],
+        "properties": {
+          "bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "file_path": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string",
+            "description": "Lowercase hex."
           }
         }
       },

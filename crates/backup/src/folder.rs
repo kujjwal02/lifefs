@@ -4,7 +4,6 @@
 //! A dump is a full plain copy of the store, so the folder is 0700 and each file 0600 (Unix
 //! modes: the server runs on macOS and Linux).
 
-use std::fs::Permissions;
 use std::os::unix::fs::{DirBuilderExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 
@@ -12,6 +11,7 @@ use sha2::{Digest as _, Sha256};
 use tokio::io::AsyncReadExt as _;
 use uuid::Uuid;
 
+use crate::record::BackupRunId;
 use crate::run::Sha256Hex;
 
 const FOLDER_MODE: u32 = 0o700;
@@ -26,9 +26,12 @@ pub enum FolderError {
     Io(std::io::ErrorKind),
     #[error("the backup folder path is not UTF-8")]
     NotUtf8,
+    /// An existing folder is never changed: it may be a folder the owner uses for more.
+    #[error("the backup folder allows other accounts in; run chmod 700 on it")]
+    OpenToOthers,
 }
 
-/// The canonical backup folder, created 0700.
+/// The canonical backup folder, 0700.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct BackupFolder {
     path: PathBuf,
@@ -41,15 +44,28 @@ pub struct DumpPath(String);
 /// A stored file path that does not name the run's own dump file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[error("file_path must end in lifefs-<id>.dump")]
-pub struct ForeignDumpPath;
+pub(crate) struct ForeignDumpPath;
 
-fn dump_file_name(id: Uuid) -> String {
+fn dump_file_name(id: BackupRunId) -> String {
     format!("lifefs-{id}.dump")
 }
 
+impl FolderError {
+    /// A closed code for logs.
+    #[must_use]
+    pub const fn kind(&self) -> &'static str {
+        match self {
+            Self::Io(_) => "folder_io",
+            Self::NotUtf8 => "folder_not_utf8",
+            Self::OpenToOthers => "folder_open_to_others",
+        }
+    }
+}
+
 impl BackupFolder {
-    /// Creates the folder when missing, sets it to 0700, and resolves it to a canonical path so
-    /// a stored file path does not depend on the working folder.
+    /// Creates the folder 0700 when missing, refuses an existing one that other accounts can
+    /// enter, and resolves it to a canonical path so a stored file path does not depend on the
+    /// working folder.
     pub(crate) fn prepare(folder: &Path) -> Result<Self, FolderError> {
         let io = |error: std::io::Error| FolderError::Io(error.kind());
         std::fs::DirBuilder::new()
@@ -57,8 +73,10 @@ impl BackupFolder {
             .mode(FOLDER_MODE)
             .create(folder)
             .map_err(io)?;
-        // A folder an earlier version made with the umask is tightened too.
-        std::fs::set_permissions(folder, Permissions::from_mode(FOLDER_MODE)).map_err(io)?;
+        let mode = std::fs::metadata(folder).map_err(io)?.permissions().mode();
+        if mode & 0o077 != 0 {
+            return Err(FolderError::OpenToOthers);
+        }
         let path = std::fs::canonicalize(folder).map_err(io)?;
         if path.to_str().is_none() {
             return Err(FolderError::NotUtf8);
@@ -66,7 +84,7 @@ impl BackupFolder {
         Ok(Self { path })
     }
 
-    pub(crate) fn dump_path(&self, id: Uuid) -> DumpPath {
+    pub(crate) fn dump_path(&self, id: BackupRunId) -> DumpPath {
         let path = self.path.join(dump_file_name(id));
         // `prepare` checked the folder is UTF-8, and the file name is ASCII.
         DumpPath(path.to_string_lossy().into_owned())
@@ -77,17 +95,21 @@ impl BackupFolder {
         dump.as_path().parent() == Some(self.path.as_path())
     }
 
-    /// Partial files a dead run left in the folder.
-    pub(crate) async fn partial_files(&self) -> Result<Vec<PathBuf>, std::io::Error> {
+    /// The partial files in the folder, with the run id each name carries.
+    pub(crate) async fn partial_files(
+        &self,
+    ) -> Result<Vec<(BackupRunId, PathBuf)>, std::io::Error> {
         let mut entries = tokio::fs::read_dir(&self.path).await?;
         let mut partials = Vec::new();
         while let Some(entry) = entries.next_entry().await? {
-            let name = entry.file_name();
-            let is_partial = name.to_str().is_some_and(|name| {
-                name.starts_with("lifefs-") && name.ends_with(&format!(".dump{PARTIAL_SUFFIX}"))
+            let id = entry.file_name().to_str().and_then(|name| {
+                let id = name
+                    .strip_prefix("lifefs-")?
+                    .strip_suffix(&format!(".dump{PARTIAL_SUFFIX}"))?;
+                Uuid::parse_str(id).ok().map(BackupRunId::from_uuid)
             });
-            if is_partial {
-                partials.push(entry.path());
+            if let Some(id) = id {
+                partials.push((id, entry.path()));
             }
         }
         Ok(partials)
@@ -101,7 +123,7 @@ impl DumpPath {
     ///
     /// # Errors
     /// [`ForeignDumpPath`] when the path names another file.
-    pub fn parse(text: String, id: Uuid) -> Result<Self, ForeignDumpPath> {
+    pub(crate) fn parse(text: String, id: BackupRunId) -> Result<Self, ForeignDumpPath> {
         let is_own_file = Path::new(&text).file_name().and_then(|name| name.to_str())
             == Some(&dump_file_name(id));
         if is_own_file {

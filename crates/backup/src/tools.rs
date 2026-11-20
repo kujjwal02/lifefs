@@ -13,7 +13,7 @@ use tokio::io::AsyncReadExt as _;
 use tokio::process::{ChildStderr, Command};
 
 use crate::connection::{PasswordFile, PgTarget};
-use crate::scratch::{DropRefused, ScratchDatabase};
+use crate::scratch::{DropRefused, ScratchDatabase, ScratchOwner};
 
 /// A dump or restore of the whole store; a tool still running after this is stuck.
 const PG_TOOL_TIMEOUT_MS: u64 = 600_000;
@@ -49,7 +49,7 @@ impl PgTool {
 /// A tool that is not in the tool folder, or not on `PATH` when no folder is set.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[error(
-    "{tool} was not found {where_looked}; install the Postgres client tools or set the tool folder"
+    "{tool} was not found {where_looked}; install the Postgres client tools or set the tool folder, then restart"
 )]
 pub struct ToolMissing {
     pub tool: &'static str,
@@ -61,6 +61,11 @@ pub struct ToolMissing {
 pub(crate) enum PgToolError {
     #[error("{} could not start: {kind:?}", .tool.program())]
     Spawn {
+        tool: PgTool,
+        kind: std::io::ErrorKind,
+    },
+    #[error("{} could not be waited on: {kind:?}", .tool.program())]
+    Wait {
         tool: PgTool,
         kind: std::io::ErrorKind,
     },
@@ -81,6 +86,7 @@ impl PgToolError {
     pub(crate) const fn kind(&self) -> &'static str {
         match self {
             Self::Spawn { .. } => "tool_spawn",
+            Self::Wait { .. } => "tool_wait",
             Self::Exit { .. } => "tool_exit",
             Self::Timeout { .. } => "tool_timeout",
             Self::DropRefused(_) => "drop_refused",
@@ -146,6 +152,7 @@ pub(crate) struct ToolRun<'a> {
     pub(crate) tools: &'a PgTools,
     pub(crate) target: &'a PgTarget,
     pub(crate) password_file: Option<&'a PasswordFile>,
+    pub(crate) owner: &'a ScratchOwner,
 }
 
 impl ToolRun<'_> {
@@ -158,7 +165,10 @@ impl ToolRun<'_> {
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
             // A timed-out tool must not keep writing after its future is dropped.
-            .kill_on_drop(true);
+            .kill_on_drop(true)
+            // The CLI reads the URL, password included, from this variable; the tool needs none
+            // of it, and a child's environment is readable by the same user.
+            .env_remove("DATABASE_URL");
         if let Some(password_file) = self.password_file {
             command.env("PGPASSFILE", password_file.path());
         }
@@ -208,7 +218,7 @@ impl ToolRun<'_> {
     pub(crate) async fn drop_scratch(&self, scratch: &ScratchDatabase) -> Result<(), PgToolError> {
         // The name is checked here, next to the command, and not only where it is made: this
         // call destroys a database, and the configured one must never be its argument.
-        let droppable_name = scratch.droppable_name(self.target.database())?;
+        let droppable_name = scratch.droppable_name(self.owner)?;
         let mut command = self.command(PgTool::DropDatabase);
         command
             .arg(self.target.maintenance_db_arg())
@@ -233,7 +243,10 @@ async fn finish(tool: PgTool, mut command: Command) -> Result<(), PgToolError> {
         timeout_ms: PG_TOOL_TIMEOUT_MS,
     })?;
     let (status, stderr_tail) = waited;
-    let status = status.map_err(spawn_failed)?;
+    let status = status.map_err(|error| PgToolError::Wait {
+        tool,
+        kind: error.kind(),
+    })?;
     if status.success() {
         Ok(())
     } else {

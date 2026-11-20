@@ -8,7 +8,7 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use lifefs_backup::{BackupRun, BackupRunRecord, BackupService};
+use lifefs_backup::{BackupRun, BackupRunId, BackupRunRecord, BackupService};
 use uuid::Uuid;
 
 use crate::registry::{Context, RunCommand};
@@ -64,7 +64,11 @@ impl RunCommand for BackupCreate {
 impl RunCommand for BackupVerify {
     async fn run(self, context: &Context) -> anyhow::Result<ExitCode> {
         let service = backup_service(context, &self.folders).await?;
-        let run = service.verify(self.id).await?.finish().await?;
+        let run = service
+            .verify(BackupRunId::from_uuid(self.id))
+            .await?
+            .finish()
+            .await?;
         report(&run, std::io::stdout().lock())
     }
 }

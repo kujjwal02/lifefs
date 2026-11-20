@@ -9,7 +9,9 @@ use axum::extract::rejection::PathRejection;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use jiff::Timestamp;
-use lifefs_backup::{BackupError, BackupRunRecord, BackupService};
+use lifefs_backup::{
+    BackupError, BackupRun, BackupRunId, BackupRunRecord, BackupService, DumpFile,
+};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -30,39 +32,68 @@ pub struct BackupKey {
     pub backup_id: Uuid,
 }
 
-/// The state names of a backup run.
-#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum BackupRunStateView {
-    Running,
-    Created,
-    Verifying,
-    Verified,
-    /// The verification failed. `POST /backups/{backup_id}/verify` may run it again.
-    VerifyFailed,
-    /// The dump failed and left no file. Final.
-    DumpFailed,
-    /// Retention deleted the file. Final.
-    Pruned,
+/// A finished dump file on the server.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct DumpFileView {
+    pub file_path: String,
+    pub bytes: u64,
+    /// Lowercase hex.
+    pub sha256: String,
 }
 
-/// One backup run. No field holds the database URL. Which optional fields hold a value
-/// depends on `state`.
+/// One backup run, by state. No field holds the database URL.
 #[derive(Debug, Clone, Serialize, ToSchema)]
-pub struct BackupRunView {
-    pub id: Uuid,
-    pub state: BackupRunStateView,
-    /// The dump file on the server: planned while `running`, deleted once `pruned`.
-    pub file_path: Option<String>,
-    pub bytes: Option<u64>,
-    pub sha256: Option<String>,
-    pub started_at: Timestamp,
-    pub created_at: Option<Timestamp>,
-    pub verified_at: Option<Timestamp>,
-    pub pruned_at: Option<Timestamp>,
-    /// Why the dump or the verification failed, with the tool's exit and the tail of its
-    /// stderr. Can quote stored rows.
-    pub failure: Option<String>,
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum BackupRunView {
+    /// `pg_dump` writes the partial file beside `file_path`.
+    Running {
+        id: Uuid,
+        started_at: Timestamp,
+        file_path: String,
+    },
+    Created {
+        id: Uuid,
+        started_at: Timestamp,
+        dump: DumpFileView,
+        created_at: Timestamp,
+    },
+    Verifying {
+        id: Uuid,
+        started_at: Timestamp,
+        dump: DumpFileView,
+        created_at: Timestamp,
+    },
+    Verified {
+        id: Uuid,
+        started_at: Timestamp,
+        dump: DumpFileView,
+        created_at: Timestamp,
+        verified_at: Timestamp,
+    },
+    /// The verification failed. `POST /backups/{backup_id}/verify` may run it again.
+    VerifyFailed {
+        id: Uuid,
+        started_at: Timestamp,
+        dump: DumpFileView,
+        created_at: Timestamp,
+        /// The tool's exit and the tail of its stderr. Can quote stored rows.
+        failure: String,
+    },
+    /// The dump failed and left no file. Final.
+    DumpFailed {
+        id: Uuid,
+        started_at: Timestamp,
+        /// The tool's exit and the tail of its stderr. Can quote stored rows.
+        failure: String,
+    },
+    /// Retention deleted the file. Final.
+    Pruned {
+        id: Uuid,
+        started_at: Timestamp,
+        dump: DumpFileView,
+        created_at: Timestamp,
+        pruned_at: Timestamp,
+    },
 }
 
 /// Up to 50 runs, newest first.
@@ -71,46 +102,90 @@ pub struct BackupRunList {
     pub runs: Vec<BackupRunView>,
 }
 
-const fn state_view(state: lifefs_backup::BackupRunState) -> BackupRunStateView {
-    use lifefs_backup::BackupRunState as State;
-    match state {
-        State::Running => BackupRunStateView::Running,
-        State::Created => BackupRunStateView::Created,
-        State::Verifying => BackupRunStateView::Verifying,
-        State::Verified => BackupRunStateView::Verified,
-        State::VerifyFailed => BackupRunStateView::VerifyFailed,
-        State::DumpFailed => BackupRunStateView::DumpFailed,
-        State::Pruned => BackupRunStateView::Pruned,
+fn dump_view(dump: &DumpFile) -> DumpFileView {
+    DumpFileView {
+        file_path: dump.path.as_str().to_owned(),
+        bytes: dump.bytes,
+        sha256: dump.sha256.as_str().to_owned(),
     }
 }
 
 fn backup_view(record: &BackupRunRecord) -> BackupRunView {
-    let run = &record.run;
-    let dump = run.dump();
-    BackupRunView {
-        id: record.id,
-        state: state_view(run.state()),
-        file_path: run.path().map(|path| path.as_str().to_owned()),
-        bytes: dump.map(|dump| dump.bytes),
-        sha256: dump.map(|dump| dump.sha256.as_str().to_owned()),
-        started_at: record.started_at,
-        created_at: run.created_at(),
-        verified_at: run.verified_at(),
-        pruned_at: run.pruned_at(),
-        failure: run.failure().map(str::to_owned),
+    let id = record.id.as_uuid();
+    let started_at = record.started_at;
+    match &record.run {
+        BackupRun::Running { path } => BackupRunView::Running {
+            id,
+            started_at,
+            file_path: path.as_str().to_owned(),
+        },
+        BackupRun::Created { dump, created_at } => BackupRunView::Created {
+            id,
+            started_at,
+            dump: dump_view(dump),
+            created_at: *created_at,
+        },
+        BackupRun::Verifying { dump, created_at } => BackupRunView::Verifying {
+            id,
+            started_at,
+            dump: dump_view(dump),
+            created_at: *created_at,
+        },
+        BackupRun::Verified {
+            dump,
+            created_at,
+            verified_at,
+        } => BackupRunView::Verified {
+            id,
+            started_at,
+            dump: dump_view(dump),
+            created_at: *created_at,
+            verified_at: *verified_at,
+        },
+        BackupRun::VerifyFailed {
+            dump,
+            created_at,
+            failure,
+        } => BackupRunView::VerifyFailed {
+            id,
+            started_at,
+            dump: dump_view(dump),
+            created_at: *created_at,
+            failure: failure.clone(),
+        },
+        BackupRun::DumpFailed { failure } => BackupRunView::DumpFailed {
+            id,
+            started_at,
+            failure: failure.clone(),
+        },
+        BackupRun::Pruned {
+            dump,
+            created_at,
+            pruned_at,
+        } => BackupRunView::Pruned {
+            id,
+            started_at,
+            dump: dump_view(dump),
+            created_at: *created_at,
+            pruned_at: *pruned_at,
+        },
     }
 }
 
 fn backup_failure(error: &BackupError) -> ApiError {
-    match error {
+    let failure = match error {
         BackupError::NotFound(_) => ApiError::new(ErrorCode::NotFound, "No backup has this id."),
         BackupError::Busy => ApiError::new(
             ErrorCode::Conflict,
             "Another backup or verification is running. Try again when it ends.",
         ),
-        BackupError::Transition(_) | BackupError::ChangedMeanwhile(_) => ApiError::new(
+        BackupError::Transition(_) => ApiError::new(
             ErrorCode::Conflict,
             "The backup has no file to verify in its current state.",
+        ),
+        BackupError::ChangedMeanwhile(_) => ApiError::new(
+            ErrorCode::Conflict,
+            "The backup run changed state during the request. Read it and try again.",
         ),
         BackupError::OutsideFolder(_) => ApiError::new(
             ErrorCode::Conflict,
@@ -118,26 +193,36 @@ fn backup_failure(error: &BackupError) -> ApiError {
         ),
         BackupError::ToolMissing(missing) => ApiError::new(
             ErrorCode::Unavailable,
-            format!("{} was not found on the server.", missing.tool),
+            format!(
+                "{} was not found on the server. Install the Postgres client tools and restart the server.",
+                missing.tool
+            ),
+        ),
+        BackupError::Folder(folder) => ApiError::new(
+            ErrorCode::Unavailable,
+            format!("The backup folder cannot be used: {folder}. Fix it and restart the server."),
         ),
         BackupError::Store(lifefs_store::Error::Unreachable(_)) => {
             ApiError::new(ErrorCode::Unavailable, "The database cannot be reached.")
         }
         BackupError::Store(_)
         | BackupError::DatabaseUrl(_)
-        | BackupError::Folder(_)
         | BackupError::StoredRun(_)
         | BackupError::PasswordFile(_)
         | BackupError::TaskEnded => {
             ApiError::new(ErrorCode::Internal, "The backup run could not be recorded.")
         }
+    };
+    if failure.code.status().is_server_error() {
+        tracing::warn!(error.kind = error.kind(), "a backup request failed");
     }
+    failure
 }
 
-fn backup_key(path: Result<Path<BackupKey>, PathRejection>) -> Result<Uuid, ApiError> {
+fn backup_key(path: Result<Path<BackupKey>, PathRejection>) -> Result<BackupRunId, ApiError> {
     let Path(BackupKey { backup_id }) =
         path.map_err(|_| ApiError::new(ErrorCode::InvalidParams, "backup_id must be a UUID."))?;
-    Ok(backup_id)
+    Ok(BackupRunId::from_uuid(backup_id))
 }
 
 /// Starts `pg_dump -Fc` into the server's backup folder and returns the run in `running`.
@@ -151,7 +236,8 @@ fn backup_key(path: Result<Path<BackupKey>, PathRejection>) -> Result<Uuid, ApiE
         (status = 401, description = "No token, or an unknown one", body = ApiError),
         (status = 403, description = "The token has no admin scope", body = ApiError),
         (status = 409, description = "Another backup operation is running", body = ApiError),
-        (status = 503, description = "The database or a Postgres tool is not available", body = ApiError),
+        (status = 500, description = "The run could not be recorded", body = ApiError),
+        (status = 503, description = "The database, the backup folder or a Postgres tool is not available", body = ApiError),
     )
 )]
 pub async fn create_backup(
@@ -181,7 +267,8 @@ pub async fn create_backup(
         (status = 404, description = "No backup has this id", body = ApiError),
         (status = 409, description = "No file to verify, or another backup operation is running", body = ApiError),
         (status = 422, description = "The id is not a UUID", body = ApiError),
-        (status = 503, description = "The database or a Postgres tool is not available", body = ApiError),
+        (status = 500, description = "The run could not be recorded", body = ApiError),
+        (status = 503, description = "The database, the backup folder or a Postgres tool is not available", body = ApiError),
     )
 )]
 pub async fn verify_backup(
@@ -208,6 +295,7 @@ pub async fn verify_backup(
         (status = 200, description = "The newest runs", body = BackupRunList),
         (status = 401, description = "No token, or an unknown one", body = ApiError),
         (status = 403, description = "The token has no admin scope", body = ApiError),
+        (status = 500, description = "The run could not be recorded or read", body = ApiError),
         (status = 503, description = "The database cannot be reached", body = ApiError),
     )
 )]
@@ -236,6 +324,7 @@ pub async fn list_backups(State(app): State<AppState>) -> Result<Json<BackupRunL
         (status = 403, description = "The token has no admin scope", body = ApiError),
         (status = 404, description = "No backup has this id", body = ApiError),
         (status = 422, description = "The id is not a UUID", body = ApiError),
+        (status = 500, description = "The run could not be recorded or read", body = ApiError),
         (status = 503, description = "The database cannot be reached", body = ApiError),
     )
 )]

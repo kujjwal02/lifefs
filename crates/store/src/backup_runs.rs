@@ -111,17 +111,41 @@ impl Store {
         from_db(at, "now")
     }
 
+    /// The oid of the connected database. Scratch database names carry it, so a sweep drops
+    /// only the scratch databases of its own database on a shared server.
+    ///
+    /// # Errors
+    /// [`Error::Database`] or [`Error::Unreachable`] when the read fails.
+    pub async fn database_oid(&self) -> Result<u32> {
+        let oid: i64 = sqlx::query_scalar(
+            "SELECT oid::bigint FROM pg_database WHERE datname = current_database()",
+        )
+        .fetch_one(&self.pool)
+        .await?;
+        u32::try_from(oid).map_err(|_| Error::Corrupt { field: "oid" })
+    }
+
+    /// Inserts the run and its first transition, with `cause`, in one statement.
+    ///
     /// # Errors
     /// [`Error::Invalid`] when `bytes` exceeds a bigint; database errors otherwise, including a
     /// CHECK violation when the columns do not fit the state.
-    pub async fn insert_backup_run(&self, run: &BackupRunRow) -> Result<BackupRunRow> {
+    pub async fn insert_backup_run(&self, run: &BackupRunRow, cause: &str) -> Result<BackupRunRow> {
         let row = sqlx::query(concat!(
-            "INSERT INTO backup_runs (",
+            "WITH inserted AS (
+                INSERT INTO backup_runs (",
             columns!(),
             ")
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-             RETURNING ",
-            columns!()
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+                RETURNING ",
+            columns!(),
+            "), logged AS (
+                INSERT INTO backup_run_transitions (backup_run_id, to_state, cause)
+                SELECT id, state, $11 FROM inserted
+             )
+             SELECT ",
+            columns!(),
+            " FROM inserted"
         ))
         .bind(run.id)
         .bind(&run.state)
@@ -133,13 +157,15 @@ impl Store {
         .bind(optional_db_time(run.verified_at, "verified_at")?)
         .bind(optional_db_time(run.pruned_at, "pruned_at")?)
         .bind(&run.failure)
+        .bind(cause)
         .fetch_one(&self.pool)
         .await?;
         backup_run_row(&row)
     }
 
-    /// Writes every column of `run` when the stored row is still in `from_state`. `None` when
-    /// it is not, which is how a second writer of the same run loses.
+    /// Writes every column of `run` and a transition with `cause` when the stored row is still
+    /// in `from_state`, in one statement. `None` when it is not, which is how a second writer of
+    /// the same run loses.
     ///
     /// # Errors
     /// [`Error::Invalid`] when `bytes` exceeds a bigint; database errors otherwise.
@@ -147,14 +173,23 @@ impl Store {
         &self,
         from_state: &str,
         run: &BackupRunRow,
+        cause: &str,
     ) -> Result<Option<BackupRunRow>> {
         let row = sqlx::query(concat!(
-            "UPDATE backup_runs
-             SET state = $3, file_path = $4, bytes = $5, sha256 = $6, created_at = $7,
-                 verified_at = $8, pruned_at = $9, failure = $10
-             WHERE id = $1 AND state = $2
-             RETURNING ",
-            columns!()
+            "WITH moved AS (
+                UPDATE backup_runs
+                SET state = $3, file_path = $4, bytes = $5, sha256 = $6, created_at = $7,
+                    verified_at = $8, pruned_at = $9, failure = $10
+                WHERE id = $1 AND state = $2
+                RETURNING ",
+            columns!(),
+            "), logged AS (
+                INSERT INTO backup_run_transitions (backup_run_id, from_state, to_state, cause)
+                SELECT id, $2, state, $11 FROM moved
+             )
+             SELECT ",
+            columns!(),
+            " FROM moved"
         ))
         .bind(run.id)
         .bind(from_state)
@@ -166,6 +201,7 @@ impl Store {
         .bind(optional_db_time(run.verified_at, "verified_at")?)
         .bind(optional_db_time(run.pruned_at, "pruned_at")?)
         .bind(&run.failure)
+        .bind(cause)
         .fetch_optional(&self.pool)
         .await?;
         row.as_ref().map(backup_run_row).transpose()

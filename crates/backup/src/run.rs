@@ -21,12 +21,12 @@ pub struct Sha256Hex(String);
 /// A stored checksum that is not 64 lowercase hex characters.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[error("sha256 must be 64 lowercase hex characters")]
-pub struct InvalidSha256;
+pub(crate) struct InvalidSha256;
 
 impl Sha256Hex {
     /// # Errors
     /// [`InvalidSha256`] when `text` is not 64 lowercase hex characters.
-    pub fn parse(text: String) -> Result<Self, InvalidSha256> {
+    pub(crate) fn parse(text: String) -> Result<Self, InvalidSha256> {
         let is_hex = text.len() == 64
             && text
                 .chars()
@@ -107,10 +107,10 @@ pub enum BackupRunState {
     "backup run state must be one of running, created, verifying, verified, verify_failed, \
      dump_failed, pruned"
 )]
-pub struct UnknownBackupRunState;
+pub(crate) struct UnknownBackupRunState;
 
 impl BackupRunState {
-    pub const VARIANTS: [Self; 7] = [
+    const VARIANTS: [Self; 7] = [
         Self::Running,
         Self::Created,
         Self::Verifying,
@@ -135,7 +135,7 @@ impl BackupRunState {
 
     /// # Errors
     /// [`UnknownBackupRunState`] when `text` names no state.
-    pub fn parse(text: &str) -> Result<Self, UnknownBackupRunState> {
+    pub(crate) fn parse(text: &str) -> Result<Self, UnknownBackupRunState> {
         Self::VARIANTS
             .into_iter()
             .find(|state| state.as_str() == text)
@@ -236,4 +236,5 @@ impl BackupRun {
     }
 }
 
-pub use crate::run_step::{BackupRunError, BackupRunEvent, BackupRunEventKind, step};
+pub use crate::run_step::{BackupRunError, BackupRunEventKind};
+pub(crate) use crate::run_step::{BackupRunEvent, step};

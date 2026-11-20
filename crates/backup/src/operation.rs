@@ -4,14 +4,13 @@
 use std::sync::Arc;
 
 use lifefs_store::backup_runs::BackupLock;
-use uuid::Uuid;
 
 use crate::connection::PasswordFile;
-use crate::folder::{DumpPath, create_partial, hash_file, remove_if_present};
-use crate::record::BackupRunRecord;
+use crate::folder::{BackupFolder, DumpPath, create_partial, hash_file, remove_if_present};
+use crate::record::{BackupRunId, BackupRunRecord};
 use crate::run::{BackupRun, BackupRunEvent, BackupRunState, DumpFile, Sha256Hex, step};
 use crate::schema_check::{SchemaMismatch, check_restored};
-use crate::scratch::ScratchDatabase;
+use crate::scratch::{ScratchDatabase, ScratchOwner};
 use crate::tools::{PgToolError, PgTools, ToolRun};
 use crate::{BackupError, Backups};
 
@@ -38,6 +37,8 @@ impl From<std::io::Error> for StepFailure {
 pub(crate) struct Operation {
     pub(crate) backups: Arc<Backups>,
     pub(crate) tools: PgTools,
+    pub(crate) folder: BackupFolder,
+    pub(crate) owner: ScratchOwner,
     password_file: Option<PasswordFile>,
     // Held until the task ends; dropping it closes the session that holds the advisory lock.
     _lock: BackupLock,
@@ -47,6 +48,7 @@ impl Operation {
     /// Takes the lock and sweeps what a dead operation left.
     pub(crate) async fn begin(backups: Arc<Backups>) -> Result<Self, BackupError> {
         let tools = backups.tools.clone()?;
+        let folder = backups.folder.clone()?;
         let lock = backups
             .store
             .try_lock_backups()
@@ -56,9 +58,15 @@ impl Operation {
             .target
             .password_file()
             .map_err(|error| BackupError::PasswordFile(error.kind()))?;
+        let owner = ScratchOwner::new(
+            backups.target.database().to_owned(),
+            backups.store.database_oid().await?,
+        );
         let operation = Self {
             backups,
             tools,
+            folder,
+            owner,
             password_file,
             _lock: lock,
         };
@@ -71,6 +79,7 @@ impl Operation {
             tools: &self.tools,
             target: &self.backups.target,
             password_file: self.password_file.as_ref(),
+            owner: &self.owner,
         }
     }
 
@@ -81,6 +90,7 @@ impl Operation {
         event: BackupRunEvent,
     ) -> Result<BackupRunRecord, BackupError> {
         let from = record.run.state();
+        let cause = event.kind().as_str();
         let next = BackupRunRecord {
             id: record.id,
             started_at: record.started_at,
@@ -89,21 +99,25 @@ impl Operation {
         let row = self
             .backups
             .store
-            .replace_backup_run(from.as_str(), &next.row())
+            .replace_backup_run(from.as_str(), &next.row(), cause)
             .await?
             .ok_or(BackupError::ChangedMeanwhile(next.id))?;
         Ok(BackupRunRecord::parse(row)?)
     }
 
     pub(crate) async fn insert_running(&self) -> Result<(BackupRunRecord, DumpPath), BackupError> {
-        let id = Uuid::now_v7();
-        let path = self.backups.folder.dump_path(id);
+        let id = BackupRunId::mint();
+        let path = self.folder.dump_path(id);
         let running = BackupRunRecord {
             id,
             started_at: self.backups.store.backup_clock().await?,
             run: BackupRun::Running { path: path.clone() },
         };
-        let row = self.backups.store.insert_backup_run(&running.row()).await?;
+        let row = self
+            .backups
+            .store
+            .insert_backup_run(&running.row(), "started")
+            .await?;
         Ok((BackupRunRecord::parse(row)?, path))
     }
 
@@ -149,17 +163,17 @@ impl Operation {
     /// Reads the run, checks its file lies in this folder, and moves it to `verifying`.
     pub(crate) async fn start_verify(
         &self,
-        id: Uuid,
+        id: BackupRunId,
     ) -> Result<(BackupRunRecord, DumpFile), BackupError> {
         let row = self
             .backups
             .store
-            .backup_run(id)
+            .backup_run(id.as_uuid())
             .await?
             .ok_or(BackupError::NotFound(id))?;
         let stored = BackupRunRecord::parse(row)?;
         if let Some(path) = stored.run.path()
-            && !self.backups.folder.holds(path)
+            && !self.folder.holds(path)
         {
             return Err(BackupError::OutsideFolder(id));
         }
@@ -188,8 +202,16 @@ impl Operation {
             },
         };
         let ended = self.advance(verifying, event).await?;
-        if ended.run.state() == BackupRunState::Verified {
-            self.prune().await?;
+        // The run is verified whatever retention does; a failed prune is retried by the next
+        // sweep and must not turn this outcome into an error.
+        if ended.run.state() == BackupRunState::Verified
+            && let Err(error) = self.prune().await
+        {
+            tracing::warn!(
+                backup.id = %ended.id,
+                error.kind = error.kind(),
+                "retention did not run after the verification; the next sweep runs it"
+            );
         }
         Ok(ended)
     }
@@ -199,7 +221,7 @@ impl Operation {
         if sha256 != dump.sha256 {
             return Err(StepFailure::ChecksumMismatch);
         }
-        let scratch = ScratchDatabase::generate();
+        let scratch = ScratchDatabase::generate(&self.owner);
         let tools = self.tool_run();
         tools.create_scratch(&scratch).await?;
         let checked = self.check_restore(&scratch, dump).await;

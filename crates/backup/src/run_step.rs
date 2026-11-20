@@ -7,7 +7,7 @@ use crate::run::{BackupRun, BackupRunState, DumpFile, Sha256Hex};
 
 /// What happened to a backup run.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum BackupRunEvent {
+pub(crate) enum BackupRunEvent {
     /// `pg_dump` exited 0, the file was hashed and renamed to its final name.
     DumpWritten {
         bytes: u64,
@@ -39,9 +39,23 @@ pub enum BackupRunEventKind {
     Pruned,
 }
 
+impl BackupRunEventKind {
+    /// Stored as the cause of a `backup_run_transitions` row.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::DumpWritten => "dump_written",
+            Self::StepFailed => "step_failed",
+            Self::VerifyStarted => "verify_started",
+            Self::RestoreChecked => "restore_checked",
+            Self::Pruned => "pruned",
+        }
+    }
+}
+
 impl BackupRunEvent {
     #[must_use]
-    pub const fn kind(&self) -> BackupRunEventKind {
+    pub(crate) const fn kind(&self) -> BackupRunEventKind {
         match self {
             Self::DumpWritten { .. } => BackupRunEventKind::DumpWritten,
             Self::StepFailed { .. } => BackupRunEventKind::StepFailed,
@@ -63,7 +77,7 @@ pub struct BackupRunError {
 ///
 /// # Errors
 /// [`BackupRunError`] when `current` does not take `event`.
-pub fn step(current: BackupRun, event: BackupRunEvent) -> Result<BackupRun, BackupRunError> {
+pub(crate) fn step(current: BackupRun, event: BackupRunEvent) -> Result<BackupRun, BackupRunError> {
     let refused = BackupRunError {
         current: current.state(),
         event: event.kind(),
