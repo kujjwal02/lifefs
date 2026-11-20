@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
 use crate::SpeechToText;
-use crate::ogg_opus::hex_sha256;
+use crate::ogg_opus::{hex_sha256, lower_hex};
 
 /// What a saved reply must match to be reused.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -46,14 +46,7 @@ pub fn samples_sha256(samples: &[i16]) -> String {
     for sample in samples {
         hasher.update(sample.to_le_bytes());
     }
-    hasher
-        .finalize()
-        .iter()
-        .fold(String::with_capacity(64), |mut hex, byte| {
-            use std::fmt::Write as _;
-            let _infallible = write!(hex, "{byte:02x}");
-            hex
-        })
+    lower_hex(&hasher.finalize())
 }
 
 /// The replies saved in one folder, one file per key. The caller owns the folder and deletes it.
@@ -62,9 +55,15 @@ pub struct ReplyCache {
     folder: PathBuf,
 }
 
-/// Why a reply could not be saved. Holds the path, never the reply.
+/// Why a saved reply could not be read or a reply could not be saved. Holds the path, never
+/// the reply.
 #[derive(Debug, thiserror::Error)]
 pub enum ReplyCacheError {
+    #[error("could not read {path}: {source}")]
+    ReadFile {
+        path: PathBuf,
+        source: std::io::Error,
+    },
     #[error("could not write {path}: {source}")]
     WriteFile {
         path: PathBuf,
@@ -94,14 +93,27 @@ impl ReplyCache {
         }
     }
 
-    /// The reply saved for `key`, when one is. A file that does not read, or was saved for
-    /// another request, counts as no reply.
-    #[must_use]
-    pub fn saved(&self, key: &ReplyCacheKey) -> Option<serde_json::Value> {
-        let text = std::fs::read_to_string(self.path_of(key)).ok()?;
-        let saved: SavedReply = serde_json::from_str(&text).ok()?;
-        (saved.request_key == key.request_key && saved.samples_sha256 == key.samples_sha256)
-            .then_some(saved.reply)
+    /// The reply saved for `key`, when one is. A missing file, a file that does not parse, or
+    /// one saved for another request counts as no reply; the next save replaces it.
+    ///
+    /// # Errors
+    ///
+    /// Returns `ReadFile` when the file exists but cannot be read, so the caller does not pay
+    /// for a request the cache may hold.
+    pub fn saved(&self, key: &ReplyCacheKey) -> Result<Option<serde_json::Value>, ReplyCacheError> {
+        let path = self.path_of(key);
+        let text = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(source) if source.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(source) => return Err(ReplyCacheError::ReadFile { path, source }),
+        };
+        let Ok(saved) = serde_json::from_str::<SavedReply>(&text) else {
+            return Ok(None);
+        };
+        Ok(
+            (saved.request_key == key.request_key && saved.samples_sha256 == key.samples_sha256)
+                .then_some(saved.reply),
+        )
     }
 
     /// Saves `reply` under `key`. The file appears whole or not at all.
