@@ -1,7 +1,11 @@
 //! Finalize: after a call, one `call.mp4` in its call folder, with the video segments as one
 //! track and the mic and remote stems mixed into one AAC track, each at its place in time. A
-//! call with no video gets a `call.mp4` with the mix alone. The WAV stems and the video
-//! fragments stay as they are: this crate deletes no input.
+//! call with no video gets a `call.mp4` with the mix alone. This crate deletes no input.
+//!
+//! The repair is the one write to the originals. Before a run reads the folder, it closes what a
+//! dead writer left open: it rewrites WAV headers to the length on disk, cuts a partial trailing
+//! sample, and rewrites `audio.json` and `video.json` to match. The stem samples and the video
+//! fragments are otherwise left as they are.
 //!
 //! Placing and mixing are portable, in `plan` and `mix`, so a Windows capture can reuse them.
 //! Writing the MP4 is macOS only, in `mac`, through `AVFoundation`: the video passes through as it
@@ -104,13 +108,29 @@ pub fn finalize_folder(folder: &Path) -> Result<MediaManifest, FinalizeError> {
             };
             // Any manifest that can be stamped gets the failure, so the launch run does not
             // meet the same early error at every launch.
-            if let Ok(inputs) = record::InputStamp::read(folder) {
-                record::write_finished(folder, &inputs, &outcome)?;
+            if let Ok(inputs) = record::InputStamp::read(folder)
+                && let Err(cleanup) = record::write_finished(folder, &inputs, &outcome)
+            {
+                log_cleanup_failed("finalize.failure_record_not_written", &cleanup);
             }
-            remove_stray_files(folder)?;
+            if let Err(cleanup) = remove_stray_files(folder) {
+                log_cleanup_failed("finalize.stray_files_not_removed", &cleanup);
+            }
+            // The run's own error says why the call has no `call.mp4`; a cleanup error after it
+            // must not take its place.
             Err(error)
         }
     }
+}
+
+/// A failed cleanup after a failed run. The next run removes stray files first and writes the
+/// record again, so the cleanup error is logged and the run's own error is returned.
+fn log_cleanup_failed(event: &'static str, cleanup: &FinalizeError) {
+    tracing::warn!(
+        error.kind = event,
+        exception.message = %cleanup,
+        "a cleanup after a failed finalize run failed"
+    );
 }
 
 /// Repairs what a dead writer left open and writes nothing else. A caller that reads the stems
