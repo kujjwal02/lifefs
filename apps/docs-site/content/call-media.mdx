@@ -28,9 +28,15 @@ those fragments into the same folder layout.
 
 Video follows the audio. The supervisor runs one `lifefs-capture video` process beside the audio
 helper. It starts the process when an audio segment is open and the huddle reader has named the
-call window. It stops the process whenever the audio helper stops, so a pause leaves no process
-that writes frames. `VideoTrack` is one enum with a pure step: off, starting, recording, stalled
-or failed.
+call window. It stops the process whenever the audio segment closes: at a pause, a stop, a sleep, a
+rotation and an audio failure. A pause leaves no process that writes frames. Each process gets one
+`stop`, then its stdin closes. `VideoTrack` is one enum with a pure step: off, starting,
+recording, stalled, restarting or failed.
+
+A video process that exits, hangs or reports a stream, encoder or disk error restarts on the
+backoff the audio uses, beside the same audio segment. A process with no first frame after 30 s,
+or whose heartbeat counts stand still for 15 s, has hung. A Screen Recording refusal or a stop by
+the user is not restarted: video stays off until the next audio segment.
 
 ## Finalize
 

@@ -3,8 +3,9 @@
 use jiff::Timestamp;
 use lifefs_core::CallAudioLine;
 
+use crate::closing::HelperClose;
 use crate::lifecycle::{CaptureEvent, CaptureProcess};
-use crate::run::{CallRun, HelperClose, Request, StartedLine};
+use crate::run::{CallRun, Request, StartedLine};
 use crate::{CaptureError, CaptureReport};
 
 impl CallRun {

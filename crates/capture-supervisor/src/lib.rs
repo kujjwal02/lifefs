@@ -6,6 +6,7 @@
 //! with an error, only when the helper process has exited or was killed, and only `resume`
 //! starts a new one.
 
+mod closing;
 mod error;
 mod helper;
 mod helper_slot;

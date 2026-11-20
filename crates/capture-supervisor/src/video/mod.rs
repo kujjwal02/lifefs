@@ -6,9 +6,11 @@
 //! A failed video process restarts on the backoff the audio uses, beside the same audio segment.
 
 mod run;
+mod state;
 mod watch;
 
-pub(crate) use run::{VideoClose, VideoRun};
+pub(crate) use run::VideoClose;
+pub(crate) use state::VideoRun;
 
 use VideoTrack as S;
 use VideoTrackEvent as E;
