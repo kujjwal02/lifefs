@@ -15,6 +15,7 @@ mod calls;
 mod chats;
 mod clock;
 mod debug_bundle;
+mod echo_judgements;
 mod error;
 mod extractions;
 pub mod import;
@@ -53,6 +54,7 @@ pub use chats::{
     EndedTurn, NewChatStep,
 };
 pub use debug_bundle::{BundledCall, BundledJob, DebugSnapshot};
+pub use echo_judgements::{EchoJudgementKey, NewEchoJudgement};
 pub use error::{Error, Result};
 pub use extractions::{ExtractionBody, ExtractionRecord, NewExtraction};
 pub use jobs::{ControlEvent, JobChange, JobFilter, JobLease, JobSummary, JobTransition};

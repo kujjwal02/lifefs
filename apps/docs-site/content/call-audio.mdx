@@ -231,8 +231,12 @@ fails takes its speech words. Caption lines stay outside those windows. Each rem
 number of the call's newest diarization turn that covers it most. A speech line ends at a pause
 over 0.8 s, at 60 words, and at a change of speaker number, and it carries that number as
 `speaker_number`. A word in no turn joins the line before it. A remote speech line takes the name
-of the caption speaker with the most overlap. The merge drops a mic line that echoes the remote
-audio.
+of the caption speaker with the most overlap. The merge drops a mic word that echoes the remote
+audio. Then the echo pass asks the model which whole mic lines repeat remote speech, checks each
+proposal, and mutes those lines. It stores the checked mutes in `echo_judgements`, keyed by the
+merged transcript's SHA-256 and the prompt's SHA-256. A rerun over the same merge reuses them
+with no model call, so the transcript and its hash stay the same. A failed pass stores nothing
+and keeps every mic line.
 
 A capture's transcript windows count only once that capture has its `transcripts_complete`
 line: one follows the window before the next `capture_started`. A job that hangs midway leaves

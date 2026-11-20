@@ -51,7 +51,7 @@ pub(crate) async fn run(
     log_merged(merged.counts);
     // A call already too short for a note gets no model call; muting only shortens it further.
     let transcript = match short_call::judge(&merged.transcript) {
-        TranscriptVerdict::Kept => echo::reconciled(merged, settings).await,
+        TranscriptVerdict::Kept => echo::reconciled(store, meeting, merged, settings).await?,
         TranscriptVerdict::TooShort => merged.transcript,
     };
     let transcript = speaker_labels::labelled(store, diarized.as_ref(), transcript).await?;
