@@ -602,8 +602,9 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Deletes every stored voice of a person and erases the voice vectors of their speakers from
-         *     the stored diarization lines. The person, the speaker turns and the speaker names stay.
+         * Deletes every stored voice of a person, withdraws the voice matches to them, and erases the
+         *     voice vectors of their speakers from the stored diarization lines. The person, the speaker
+         *     turns and the speakers the owner confirmed as them stay.
          */
         delete: operations["delete_person_voice"];
         options?: never;
@@ -863,11 +864,6 @@ export interface components {
             /** @enum {string} */
             identity: "suggested_name";
             name: string;
-        } | {
-            /** @enum {string} */
-            identity: "auto_labelled";
-            /** Format: uuid */
-            person_id: string;
         } | {
             /** @enum {string} */
             identity: "confirmed";
@@ -1561,6 +1557,12 @@ export interface components {
              * @description The separation's number for the speaker within the call.
              */
             speaker: number;
+            /**
+             * Format: int32
+             * @description How long the speaker spoke in the meeting, merged speakers included. 0 when the meeting
+             *     has no speaker separation.
+             */
+            spoken_ms: number;
         };
         /**
          * @description Who gave the meeting its title.
@@ -3054,7 +3056,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description The path or body does not parse, or from equals into */
+            /** @description The path or body does not parse, from equals into, or the two are confirmed as two different people */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3137,7 +3139,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description The path or body does not parse */
+            /** @description The path or body does not parse, or another speaker of the meeting is confirmed as the person */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -4296,7 +4298,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description Not a source kind, or `at` is not a time or is ahead of the server's clock */
+            /** @description Not a source kind, `call-audio`, or `at` is not a time or is ahead of the server's clock */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -4488,7 +4490,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description Not a source kind */
+            /** @description Not a source kind, or `call-audio` */
             422: {
                 headers: {
                     [name: string]: unknown;
