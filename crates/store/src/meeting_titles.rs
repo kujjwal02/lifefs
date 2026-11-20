@@ -1,11 +1,13 @@
-//! Titles a meeting gets after capture: a generated one for an untitled call. A
-//! failed title call is tried again later, with a growing wait, up to [`MAX_TITLE_ATTEMPTS`].
+//! Titles a meeting gets after capture: a generated one for an untitled call, and the owner's.
+//! A failed title call is tried again later, with a growing wait, up to [`MAX_TITLE_ATTEMPTS`].
+//! A title stored after the note was rendered queues the render again, so the note shows it.
 
 use lifefs_core::MeetingId;
 use sqlx::Row as _;
 use uuid::Uuid;
 
 use crate::library::MeetingTitleSource;
+use crate::meeting_pipeline::rerender_note_in;
 use crate::{Result, Store};
 
 /// Title calls one meeting gets before the sweep stops trying.
@@ -23,6 +25,14 @@ pub enum GeneratedTitleOutcome {
     Stored,
     /// The meeting has a title already. Nothing changed.
     KeptExisting,
+}
+
+/// What the owner's title did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UserTitleOutcome {
+    Stored,
+    /// The meeting is unknown or deleted. Nothing changed.
+    NoMeeting,
 }
 
 /// What a counted title failure means for the meeting.
@@ -89,6 +99,7 @@ impl Store {
         .await?;
         if updated.rows_affected() > 0 {
             crate::meetings::index_title(&mut transaction, id, title).await?;
+            rerender_note_in(&mut transaction, meeting).await?;
             transaction.commit().await?;
             return Ok(GeneratedTitleOutcome::Stored);
         }
@@ -103,6 +114,42 @@ impl Store {
         } else {
             Err(crate::Error::MeetingNotFound(meeting))
         }
+    }
+
+    /// Stores the owner's title, which no later step replaces, indexes it for search and ends
+    /// the meeting's title retries.
+    ///
+    /// # Errors
+    /// [`crate::Error::Database`].
+    pub async fn store_user_title(
+        &self,
+        meeting: MeetingId,
+        title: &str,
+    ) -> Result<UserTitleOutcome> {
+        let id = meeting.as_uuid();
+        let mut transaction = self.pool.begin().await?;
+        let updated = sqlx::query!(
+            "UPDATE meetings SET title = $2, title_source = 'user'
+             WHERE id = $1
+               AND NOT EXISTS (SELECT 1 FROM meeting_deletions WHERE meeting_id = $1)",
+            id,
+            title,
+        )
+        .execute(&mut *transaction)
+        .await?;
+        if updated.rows_affected() == 0 {
+            return Ok(UserTitleOutcome::NoMeeting);
+        }
+        sqlx::query!(
+            "DELETE FROM meeting_title_retries WHERE meeting_id = $1",
+            id
+        )
+        .execute(&mut *transaction)
+        .await?;
+        crate::meetings::index_title(&mut transaction, id, title).await?;
+        rerender_note_in(&mut transaction, meeting).await?;
+        transaction.commit().await?;
+        Ok(UserTitleOutcome::Stored)
     }
 
     /// Counts a failed title call and sets when the next may run.

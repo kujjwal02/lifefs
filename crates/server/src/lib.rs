@@ -17,6 +17,7 @@ pub mod config;
 pub mod guard;
 pub mod job_port;
 pub mod lease_sweeper;
+pub mod library_port;
 pub mod mcp;
 pub mod media;
 pub mod meeting_purge;

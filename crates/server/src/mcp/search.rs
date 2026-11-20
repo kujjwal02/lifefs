@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::calls::{ToolFailure, as_json, parsed};
-use super::meeting_port::{MeetingPortError, MeetingSummary};
+use super::views::{self, MeetingSummary};
 use crate::app::AppState;
 use crate::store_port::{SearchQuery, SearchTarget, StoreError};
 
@@ -74,18 +74,11 @@ pub(super) async fn search_meetings(
             continue;
         }
         // The library hides a deleted meeting; the search index still holds its text.
-        match app.meetings.meeting(hit.meeting.as_uuid()).await {
-            Ok(detail) => matches.push(SearchMatch {
-                meeting: MeetingSummary {
-                    id: detail.id,
-                    title: detail.title,
-                    started_at: detail.started_at,
-                    ended_at: detail.ended_at,
-                },
+        if let Some(detail) = app.library.meeting_detail(hit.meeting).await? {
+            matches.push(SearchMatch {
+                meeting: views::summary(detail.summary),
                 snippet: hit.snippet,
-            }),
-            Err(MeetingPortError::NotFound) => {}
-            Err(error) => return Err(error.into()),
+            });
         }
     }
     Ok(json!({ "meetings": as_json(&matches)? }))
@@ -127,11 +120,7 @@ async fn meeting_hits(
             })
         })
         .collect();
-    let notes = app
-        .library
-        .search_notes(&note_query)
-        .await
-        .map_err(|error| search_failure(StoreError::from(error)))?;
+    let notes = app.library.search_notes(&note_query).await?;
     hits.extend(notes.into_iter().map(|note| MeetingHit {
         meeting: note.meeting,
         rank: note.rank,

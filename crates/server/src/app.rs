@@ -26,7 +26,7 @@ use crate::routes::{
     calls, debug_bundle, health, jobs, journey, observations, reminders, search, settings,
     source_pause, sources, stt_proxy,
 };
-use crate::routes::{export, meetings, notes};
+use crate::routes::{export, meeting_writes, meetings, notes};
 use crate::routes::{people, speakers};
 use crate::store_port::ServerStore;
 
@@ -39,16 +39,14 @@ pub struct AppState {
     pub reminders: Arc<dyn ReminderStore>,
     pub media: Arc<dyn crate::media::MediaStore>,
     pub settings: Arc<SettingsService<Store>>,
-    /// The meeting library, note revisions and exports.
-    pub library: Store,
+    /// The meeting library, note revisions and exports, for the routes, the MCP tools and Ask.
+    pub library: Arc<dyn crate::library_port::MeetingLibrary>,
     /// Recorded on the meeting a call's end creates.
     pub pipeline_version: PipelineVersion,
     pub started_at: Timestamp,
     pub agent_health: Arc<AgentHealthCache>,
     /// Where the server's log goes, for the debug bundle's log lines.
     pub logs: LogsConfig,
-    /// The meeting library, for the MCP tools and Ask.
-    pub meetings: Arc<dyn crate::mcp::meeting_port::MeetingPort>,
     pub ask: Arc<crate::ask::AskService>,
     /// The pool the speakers pipeline reads and writes people and speakers through.
     pub speaker_store: Store,
@@ -327,11 +325,15 @@ fn library_routes() -> OpenApiRouter<AppState> {
         ))
         .merge(guarded(
             ApiRoute::DeleteMeeting,
-            routes!(meetings::delete_meeting),
+            routes!(meeting_writes::delete_meeting),
         ))
         .merge(guarded(
             ApiRoute::RestoreMeeting,
-            routes!(meetings::restore_meeting),
+            routes!(meeting_writes::restore_meeting),
+        ))
+        .merge(guarded(
+            ApiRoute::RenameMeeting,
+            routes!(meeting_writes::rename_meeting),
         ))
         .merge(guarded(ApiRoute::GetMeetingNote, routes!(notes::get_note)))
         .merge(guarded(

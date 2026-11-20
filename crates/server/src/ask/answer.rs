@@ -3,10 +3,10 @@
 
 use std::collections::{HashMap, HashSet};
 
-use uuid::Uuid;
+use lifefs_core::MeetingId;
 
 use super::citations::{Citation, Mark, find_marks};
-use crate::mcp::meeting_port::MeetingPort;
+use crate::library_port::MeetingLibrary;
 
 /// Distinct citations checked per answer, in one store query. Later distinct marks are removed
 /// unchecked, so a long answer cannot make the query unbounded.
@@ -23,9 +23,9 @@ pub struct CheckedAnswer {
 
 /// Removes each mark that is malformed or names a line the store does not have. A store error
 /// on one check removes that mark only, so the answer is still sent.
-pub async fn check_citations(meetings: &dyn MeetingPort, answer: &str) -> CheckedAnswer {
+pub async fn check_citations(library: &dyn MeetingLibrary, answer: &str) -> CheckedAnswer {
     let spans = find_marks(answer);
-    let stored = stored_citations(meetings, spans.iter().map(|span| span.mark)).await;
+    let stored = stored_citations(library, spans.iter().map(|span| span.mark)).await;
     let mut checked = CheckedAnswer {
         text: String::with_capacity(answer.len()),
         citations: Vec::new(),
@@ -66,7 +66,7 @@ pub async fn check_citations(meetings: &dyn MeetingPort, answer: &str) -> Checke
 
 /// Whether each distinct citation names a stored line, all checked in one store query.
 async fn stored_citations(
-    meetings: &dyn MeetingPort,
+    library: &dyn MeetingLibrary,
     marks: impl Iterator<Item = Mark>,
 ) -> HashMap<Citation, bool> {
     let mut distinct: Vec<Citation> = Vec::new();
@@ -77,11 +77,17 @@ async fn stored_citations(
         }
     }
     distinct.truncate(MAX_CHECKED_CITATIONS);
-    let lines: Vec<(Uuid, i64)> = distinct
+    // A seq outside u32 names no stored line, so it is left out of the query.
+    let lines: Vec<(MeetingId, u32)> = distinct
         .iter()
-        .map(|citation| (citation.meeting_id, citation.seq))
+        .filter_map(|citation| {
+            Some((
+                MeetingId::from_uuid(citation.meeting_id),
+                stored_seq(citation)?,
+            ))
+        })
         .collect();
-    let found = match meetings.stored_transcript_lines(&lines).await {
+    let found = match library.stored_transcript_lines(&lines).await {
         Ok(found) => found,
         Err(error) => {
             log_check_failed(error.kind());
@@ -91,10 +97,16 @@ async fn stored_citations(
     distinct
         .into_iter()
         .map(|citation| {
-            let is_stored = found.contains(&(citation.meeting_id, citation.seq));
+            let is_stored = stored_seq(&citation).is_some_and(|seq| {
+                found.contains(&(MeetingId::from_uuid(citation.meeting_id), seq))
+            });
             (citation, is_stored)
         })
         .collect()
+}
+
+fn stored_seq(citation: &Citation) -> Option<u32> {
+    u32::try_from(citation.seq).ok()
 }
 
 /// A removed mark leaves no doubled or dangling space: "claim [mark]." reads "claim.".

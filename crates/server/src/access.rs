@@ -68,6 +68,7 @@ pub enum ApiRoute {
     MeetingTranscript,
     DeleteMeeting,
     RestoreMeeting,
+    RenameMeeting,
     GetMeetingNote,
     EditMeetingNote,
     ExportMeetingNote,
@@ -78,6 +79,9 @@ const DEVICE_OR_READER: &[TokenScope] = &[TokenScope::Device, TokenScope::AgentR
 
 /// The library reads: agents and the main window.
 const LIBRARY_READER: &[TokenScope] = &[TokenScope::AgentRead, TokenScope::MainWindow];
+
+/// The library writes every later reader sees: control agents and the main window.
+const LIBRARY_EDITOR: &[TokenScope] = &[TokenScope::AgentControl, TokenScope::MainWindow];
 
 /// Reads the device, agents and the main window all make.
 const EVERY_READER: &[TokenScope] = &[
@@ -149,7 +153,7 @@ impl ApiRoute {
             | Self::VerifyBackup
             | Self::RestoreMeeting
             | Self::MediaPurgeDue => "POST",
-            Self::RenamePerson => "PATCH",
+            Self::RenamePerson | Self::RenameMeeting => "PATCH",
             Self::DeleteMeeting
             | Self::StopChatTurn
             | Self::DeleteChat
@@ -206,7 +210,9 @@ impl ApiRoute {
             Self::GetBackup => "/backups/{backup_id}",
             Self::VerifyBackup => "/backups/{backup_id}/verify",
             Self::ListMeetings => "/meetings",
-            Self::GetMeeting | Self::DeleteMeeting => "/meetings/{meeting_id}",
+            Self::GetMeeting | Self::DeleteMeeting | Self::RenameMeeting => {
+                "/meetings/{meeting_id}"
+            }
             Self::RestoreMeeting => "/meetings/{meeting_id}/restore",
             Self::MeetingByCallFolder => "/meetings/by-call-folder/{folder}",
             Self::MeetingTranscript => "/meetings/{meeting_id}/transcript",
@@ -288,9 +294,9 @@ impl ApiRoute {
             | Self::SourceConnections
             | Self::GetNotesSettings
             | Self::AgentsHealth => DEVICE_OR_READER,
-            // A note edit changes what every later reader sees: control agents, the main window
-            // and admin.
-            Self::EditMeetingNote => &[TokenScope::AgentControl, TokenScope::MainWindow],
+            // A note edit or a title changes what every later reader sees: control agents, the
+            // main window and admin.
+            Self::EditMeetingNote | Self::RenameMeeting => LIBRARY_EDITOR,
             // A backup copies the whole store and a verification creates and drops a database:
             // admin only. A run's failure text can quote stored rows, so the reads are admin
             // only too. `permits` opens every route to admin, so no other scope is listed.

@@ -1,12 +1,12 @@
-//! The meeting library: `GET /meetings`, `GET /meetings/{meeting_id}`, its transcript pages and
-//! `DELETE /meetings/{meeting_id}` with its undo. The reply shapes are in [`super::meeting_views`].
+//! The meeting library reads: `GET /meetings`, `GET /meetings/{meeting_id}` and its transcript
+//! pages. The writes are in [`super::meeting_writes`], the reply shapes in
+//! [`super::meeting_views`].
 
 use axum::Json;
 use axum::extract::rejection::{PathRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
 use lifefs_core::{CallFolderName, MeetingId};
-use lifefs_store::{MeetingDeletion, MeetingListQuery, MeetingRestoreOutcome};
+use lifefs_store::MeetingListQuery;
 use serde::Deserialize;
 use utoipa::IntoParams;
 use uuid::Uuid;
@@ -19,9 +19,10 @@ use super::notes;
 use crate::api_error::{ApiError, ErrorCode};
 use crate::app::AppState;
 use crate::guard::store_failure;
+use crate::library_port::{CurrentNote, LibraryError};
 use crate::store_port::StoreError;
 
-const MAX_TITLE_TEXT_CHARS: usize = 256;
+pub(super) const MAX_TITLE_TEXT_CHARS: usize = 256;
 const DEFAULT_MEETING_LIMIT: u16 = 50;
 const MAX_MEETING_LIMIT: u16 = 200;
 const DEFAULT_LINE_LIMIT: u16 = 200;
@@ -69,8 +70,11 @@ pub(crate) fn no_such_meeting() -> ApiError {
     ApiError::new(ErrorCode::NotFound, "No such meeting.")
 }
 
-pub(crate) fn library_failure(error: lifefs_store::Error) -> ApiError {
-    store_failure(StoreError::from(error))
+pub(crate) fn library_failure(error: LibraryError) -> ApiError {
+    store_failure(match error {
+        LibraryError::Unreachable => StoreError::Unreachable,
+        LibraryError::Internal => StoreError::Internal,
+    })
 }
 
 pub(crate) fn meeting_id(
@@ -203,7 +207,17 @@ async fn detail_view(app: &AppState, meeting: MeetingId) -> Result<MeetingDetail
         .await
         .map_err(library_failure)?
         .ok_or_else(no_such_meeting)?;
-    let note = notes::current_note(app, meeting, detail.note_path.as_deref()).await?;
+    let note = match app
+        .library
+        .current_note(meeting)
+        .await
+        .map_err(library_failure)?
+    {
+        CurrentNote::Revision(note) => Some(note),
+        CurrentNote::NoNote => None,
+        // Deleted since the detail read.
+        CurrentNote::NoMeeting => return Err(no_such_meeting()),
+    };
     let call_id = detail.summary.call;
     let call_folder = detail.summary.call_folder.clone();
     // A note seeded by this request has a revision the summary read before it.
@@ -263,80 +277,4 @@ pub async fn meeting_transcript(
         offset,
         total_lines: page.total_lines,
     }))
-}
-
-/// Deletes a meeting from the library: it is hidden at once and its jobs stop. Refused while its
-/// call is live. `POST /meetings/{meeting_id}/restore` undoes it for 30 days; then a purge
-/// erases its transcript, notes, note file, exports, observation content and media.
-#[utoipa::path(
-    delete,
-    path = "/meetings/{meeting_id}",
-    tag = "meetings",
-    security(("bearer" = [])),
-    params(MeetingKey),
-    responses(
-        (status = 204, description = "Deleted; the undo window is 30 days"),
-        (status = 409, description = "The call is live", body = ApiError),
-        (status = 401, description = "No token, or an unknown one", body = ApiError),
-        (status = 403, description = "The token lacks the scope", body = ApiError),
-        (status = 404, description = "No such meeting", body = ApiError),
-        (status = 422, description = "A parameter is invalid", body = ApiError),
-        (status = 503, description = "The database cannot be reached", body = ApiError),
-    )
-)]
-pub async fn delete_meeting(
-    State(app): State<AppState>,
-    path: Result<Path<MeetingKey>, PathRejection>,
-) -> Result<StatusCode, ApiError> {
-    let meeting = meeting_id(path)?;
-    let deletion = app
-        .library
-        .delete_meeting(meeting)
-        .await
-        .map_err(library_failure)?
-        .ok_or_else(no_such_meeting)?;
-    match deletion {
-        MeetingDeletion::Deleted => Ok(StatusCode::NO_CONTENT),
-        MeetingDeletion::RefusedLive => Err(ApiError::new(
-            ErrorCode::Conflict,
-            "The call is live. Stop it, then delete the meeting.",
-        )),
-    }
-}
-
-/// Undoes a delete within its 30 days. Jobs the delete stopped stay cancelled until a retry.
-#[utoipa::path(
-    post,
-    path = "/meetings/{meeting_id}/restore",
-    tag = "meetings",
-    security(("bearer" = [])),
-    params(MeetingKey),
-    responses(
-        (status = 204, description = "The library shows the meeting again"),
-        (status = 401, description = "No token, or an unknown one", body = ApiError),
-        (status = 403, description = "The token lacks the scope", body = ApiError),
-        (status = 404, description = "No such deleted meeting", body = ApiError),
-        (status = 409, description = "The undo window is over; the content is erased", body = ApiError),
-        (status = 422, description = "A parameter is invalid", body = ApiError),
-        (status = 503, description = "The database cannot be reached", body = ApiError),
-    )
-)]
-pub async fn restore_meeting(
-    State(app): State<AppState>,
-    path: Result<Path<MeetingKey>, PathRejection>,
-) -> Result<StatusCode, ApiError> {
-    let meeting = meeting_id(path)?;
-    let restore = app
-        .library
-        .restore_meeting(meeting)
-        .await
-        .map_err(library_failure)?
-        .ok_or_else(|| ApiError::new(ErrorCode::NotFound, "No such deleted meeting."))?;
-    match restore {
-        MeetingRestoreOutcome::Restored => Ok(StatusCode::NO_CONTENT),
-        MeetingRestoreOutcome::Erased => Err(ApiError::new(
-            ErrorCode::Conflict,
-            "The undo window is over. The meeting's content is erased.",
-        )),
-    }
 }

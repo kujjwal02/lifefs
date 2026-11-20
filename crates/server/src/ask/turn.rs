@@ -285,7 +285,7 @@ async fn send_answer<R>(
     answer: &str,
     named: &BTreeSet<MeetingId>,
 ) -> Result<TurnEnd, Interrupt> {
-    let checked = check_citations(scope.app.meetings.as_ref(), answer).await;
+    let checked = check_citations(scope.app.library.as_ref(), answer).await;
     let mut answer_named: Vec<MeetingId> = named.iter().copied().collect();
     answer_named.extend(
         checked

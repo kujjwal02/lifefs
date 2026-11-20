@@ -35,6 +35,9 @@ pub const JOB_TRANSITIONS: &[JobTransitionRule] = &[
     rule(S::Succeeded, E::InputRevised, S::Queued),
     rule(S::Failed, E::InputRevised, S::Queued),
     rule(S::Cancelled, E::InputRevised, S::Queued),
+    // A finished step whose side input changed runs again on the same revision. A job still to
+    // run reads the new fact anyway, and a failed or cancelled one waits for its own retry.
+    rule(S::Succeeded, E::OutputStale, S::Queued),
     // A person retries a job they cancelled, from the inspector, the CLI or the tray.
     rule(S::Cancelled, E::ManualRetry, S::Queued),
     rule(S::Failed, E::ManualRetry, S::Queued),

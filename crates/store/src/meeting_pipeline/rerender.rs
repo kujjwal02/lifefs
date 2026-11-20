@@ -1,0 +1,48 @@
+//! A render that runs again on its revision when a fact it reads beside its input changes: the
+//! meeting's title, set by the owner or by a retried title call after the note was written.
+
+use lifefs_core::{ClosedSet as _, JobEvent, JobKind, JobState, MeetingId};
+use sqlx::PgConnection;
+
+use super::chain::{is_held, lock_meeting};
+use crate::jobs::row::{ErrorNote, JobRow, apply};
+use crate::jobs::select_jobs;
+use crate::{Result, clock};
+
+/// Queues the meeting's finished render again on its current revision, inside the caller's
+/// transaction. A render still to run reads the new fact anyway. A held meeting queues nothing
+/// until a person retries (decision 53), and a failed render waits for its own retry.
+pub(crate) async fn rerender_note_in(
+    connection: &mut PgConnection,
+    meeting: MeetingId,
+) -> Result<()> {
+    let current = lock_meeting(&mut *connection, meeting).await?;
+    if is_held(&mut *connection, meeting).await? {
+        return Ok(());
+    }
+    let row: Option<JobRow> = select_jobs!(
+        "WHERE meeting_id = $1 AND kind = $2 FOR UPDATE",
+        meeting.as_uuid(),
+        JobKind::RenderNote.as_str(),
+    )
+    .fetch_optional(&mut *connection)
+    .await?;
+    let Some(row) = row else {
+        return Ok(());
+    };
+    let progress = row.progress()?;
+    let is_done_on_current =
+        progress.input_revision == current && progress.state.kind() == JobState::Succeeded;
+    if is_done_on_current {
+        let now = clock::now(&mut *connection).await?;
+        apply(
+            &mut *connection,
+            &row,
+            &JobEvent::OutputStale,
+            now,
+            ErrorNote::Clear,
+        )
+        .await?;
+    }
+    Ok(())
+}

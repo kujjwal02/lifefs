@@ -59,7 +59,11 @@ pub struct NoteRevision {
     pub made_at: Timestamp,
 }
 
+/// Most characters in a correction's `old_text` or `new_text`.
+pub const MAX_CORRECTION_TEXT_CHARS: usize = 20_000;
+
 /// One replacement in a note: `old_text` must occur exactly once in the revision the editor read.
+/// [`Store::correct_note`] checks every rule, so each transport takes the texts as sent.
 #[derive(Debug, Clone)]
 pub struct NoteCorrection {
     pub meeting: MeetingId,
@@ -86,6 +90,35 @@ pub enum NoteCorrectionOutcome {
     },
     /// The replacement would change the note's shape, such as text outside its sections.
     BreaksNoteShape,
+    /// The replacement would leave a note of whitespace only, which no later edit could anchor.
+    LeavesNoteBlank,
+    /// The correction itself breaks a rule. Nothing was read.
+    Refused(CorrectionFault),
+}
+
+/// Why a correction is refused before the note is read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CorrectionFault {
+    OldTextEmpty,
+    /// `new_text` equals `old_text`.
+    Unchanged,
+    /// `old_text` or `new_text` holds more than [`MAX_CORRECTION_TEXT_CHARS`] characters.
+    TooLong,
+}
+
+impl NoteCorrection {
+    fn fault(&self) -> Option<CorrectionFault> {
+        let is_too_long = |text: &str| text.chars().count() > MAX_CORRECTION_TEXT_CHARS;
+        if self.old_text.is_empty() {
+            Some(CorrectionFault::OldTextEmpty)
+        } else if self.old_text == self.new_text {
+            Some(CorrectionFault::Unchanged)
+        } else if is_too_long(&self.old_text) || is_too_long(&self.new_text) {
+            Some(CorrectionFault::TooLong)
+        } else {
+            None
+        }
+    }
 }
 
 impl Store {
@@ -129,7 +162,8 @@ impl Store {
     }
 
     /// Applies one correction as a new revision row, inside one transaction that locks the note.
-    /// A deleted meeting's note reads as `NoNote`.
+    /// A deleted meeting's note reads as `NoNote`. A correction that breaks a rule of its own is
+    /// `Refused` before any read.
     ///
     /// # Errors
     /// [`crate::Error::Database`].
@@ -138,6 +172,9 @@ impl Store {
         correction: &NoteCorrection,
         keeps_shape: &KeepsNoteShape,
     ) -> Result<NoteCorrectionOutcome> {
+        if let Some(fault) = correction.fault() {
+            return Ok(NoteCorrectionOutcome::Refused(fault));
+        }
         let id = correction.meeting.as_uuid();
         let mut transaction = self.pool.begin().await?;
         lock_note(&mut transaction, correction.meeting).await?;
@@ -160,6 +197,10 @@ impl Store {
                 return Ok(NoteCorrectionOutcome::OldTextRepeated { occurrence_count });
             }
         };
+        // Before the shape rule, which refuses a blank note too but names the wrong cause.
+        if markdown.trim().is_empty() {
+            return Ok(NoteCorrectionOutcome::LeavesNoteBlank);
+        }
         if !keeps_shape(&current.markdown, &markdown) {
             return Ok(NoteCorrectionOutcome::BreaksNoteShape);
         }

@@ -4,16 +4,20 @@
 //! checks in [`super::tool`] make.
 
 use lifefs_core::{CallId, MeetingId};
+use lifefs_store::{
+    CorrectionFault, MAX_CORRECTION_TEXT_CHARS, MeetingListQuery, NoteCorrection,
+    NoteCorrectionOutcome, NoteRevision, NoteRevisionOrigin,
+};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::meeting_port::{MeetingPortError, NoteEdit};
 use super::tool::{MeetingTool, PermittedTool};
-use crate::api_error::ErrorCode;
+use super::views::{self, PAGE_SIZE, page_offset};
 use crate::app::AppState;
 use crate::call_port::CallStoreError;
+use crate::library_port::{CurrentNote, LibraryError};
 use crate::routes::calls::CallView;
 
 /// Why a tool call failed. The message goes to the agent, so it holds no store text.
@@ -57,13 +61,11 @@ impl ToolFailure {
     }
 }
 
-impl From<MeetingPortError> for ToolFailure {
-    fn from(error: MeetingPortError) -> Self {
+impl From<LibraryError> for ToolFailure {
+    fn from(error: LibraryError) -> Self {
         match error {
-            MeetingPortError::NotFound => Self::NotFound,
-            MeetingPortError::Conflict => Self::Conflict,
-            MeetingPortError::Unreachable => Self::Unavailable,
-            MeetingPortError::Internal => Self::Internal,
+            LibraryError::Unreachable => Self::Unavailable,
+            LibraryError::Internal => Self::Internal,
         }
     }
 }
@@ -103,7 +105,7 @@ struct TranscriptArguments {
 #[serde(deny_unknown_fields)]
 struct EditNoteArguments {
     meeting_id: Uuid,
-    expected_revision: i64,
+    expected_revision: u32,
     old_text: String,
     new_text: String,
 }
@@ -127,23 +129,44 @@ pub async fn call_tool(
         MeetingTool::SearchMeetings => super::search::search_meetings(app, arguments).await,
         MeetingTool::ListMeetings => {
             let PageArguments { page } = parsed(arguments)?;
-            let meetings = app.meetings.list_meetings(page.unwrap_or(0)).await?;
+            let query = MeetingListQuery {
+                title_text: None,
+                limit: PAGE_SIZE,
+                offset: page_offset(page.unwrap_or(0)),
+            };
+            let listed = app.library.list_meetings(&query).await?;
+            let meetings: Vec<_> = listed.meetings.into_iter().map(views::summary).collect();
             Ok(json!({ "meetings": as_json(&meetings)? }))
         }
         MeetingTool::GetMeeting => {
             let MeetingArguments { meeting_id } = parsed(arguments)?;
-            as_json(&app.meetings.meeting(meeting_id).await?)
+            let detail = app
+                .library
+                .meeting_detail(MeetingId::from_uuid(meeting_id))
+                .await?
+                .ok_or(ToolFailure::NotFound)?;
+            as_json(&views::detail(detail))
         }
         MeetingTool::GetTranscript => {
             let TranscriptArguments { meeting_id, page } = parsed(arguments)?;
             let page = page.unwrap_or(0);
-            let lines = app.meetings.transcript(meeting_id, page).await?;
+            let lines = app
+                .library
+                .transcript_page(
+                    MeetingId::from_uuid(meeting_id),
+                    page_offset(page),
+                    PAGE_SIZE,
+                )
+                .await?
+                .ok_or(ToolFailure::NotFound)?
+                .lines;
+            let lines: Vec<_> = lines.into_iter().map(views::line).collect();
             Ok(json!({ "page": page, "lines": as_json(&lines)? }))
         }
         MeetingTool::GetNote => {
             let MeetingArguments { meeting_id } = parsed(arguments)?;
-            seed_note(app, meeting_id).await?;
-            as_json(&app.meetings.note(meeting_id).await?)
+            let note = current_note(app, MeetingId::from_uuid(meeting_id)).await?;
+            as_json(&views::note(note))
         }
         MeetingTool::EditNote => edit_note(app, arguments).await,
         MeetingTool::StopRecording => {
@@ -157,31 +180,13 @@ pub async fn call_tool(
     }
 }
 
-/// Stores a note that exists only as the rendered file as revision 1, as the HTTP note routes
-/// do, so both transports read and edit the same revision numbers.
-async fn seed_note(app: &AppState, meeting: Uuid) -> Result<(), ToolFailure> {
-    let meeting = MeetingId::from_uuid(meeting);
-    let detail = app
-        .library
-        .meeting_detail(meeting)
-        .await
-        .map_err(|error| ToolFailure::from(MeetingPortError::from(error)))?
-        .ok_or(ToolFailure::NotFound)?;
-    crate::routes::notes::current_note(app, meeting, detail.note_path.as_deref())
-        .await
-        .map(|_current| ())
-        .map_err(|error| match error.code {
-            ErrorCode::NotFound => ToolFailure::NotFound,
-            ErrorCode::Unavailable => ToolFailure::Unavailable,
-            ErrorCode::InvalidParams
-            | ErrorCode::Unauthenticated
-            | ErrorCode::Forbidden
-            | ErrorCode::Conflict
-            | ErrorCode::Timeout
-            | ErrorCode::Cancelled
-            | ErrorCode::Busy
-            | ErrorCode::Internal => ToolFailure::Internal,
-        })
+/// The newest revision, seeded from the rendered file as the HTTP note routes do, so both
+/// transports read and edit the same revision numbers.
+async fn current_note(app: &AppState, meeting: MeetingId) -> Result<NoteRevision, ToolFailure> {
+    match app.library.current_note(meeting).await? {
+        CurrentNote::Revision(note) => Ok(note),
+        CurrentNote::NoMeeting | CurrentNote::NoNote => Err(ToolFailure::NotFound),
+    }
 }
 
 async fn edit_note(app: &AppState, arguments: &Value) -> Result<Value, ToolFailure> {
@@ -191,13 +196,47 @@ async fn edit_note(app: &AppState, arguments: &Value) -> Result<Value, ToolFailu
         old_text,
         new_text,
     } = parsed(arguments)?;
-    seed_note(app, meeting_id).await?;
-    let edit = NoteEdit {
+    let meeting = MeetingId::from_uuid(meeting_id);
+    current_note(app, meeting).await?;
+    let correction = NoteCorrection {
+        meeting,
         expected_revision,
         old_text,
         new_text,
+        origin: NoteRevisionOrigin::AgentEdit,
     };
-    as_json(&app.meetings.edit_note(meeting_id, &edit).await?)
+    let outcome = app.library.correct_note(&correction).await?;
+    as_json(&views::note(saved_note(outcome)?))
+}
+
+/// A refusal the agent can fix by sending other text is `InvalidArguments`, so it is not retried
+/// as a conflict. Only a note that moved is a conflict: reading it again may fix the edit.
+fn saved_note(outcome: NoteCorrectionOutcome) -> Result<NoteRevision, ToolFailure> {
+    let invalid = |reason: &str| Err(ToolFailure::InvalidArguments(reason.to_owned()));
+    match outcome {
+        NoteCorrectionOutcome::Saved(note) => Ok(note),
+        NoteCorrectionOutcome::NoNote => Err(ToolFailure::NotFound),
+        NoteCorrectionOutcome::RevisionConflict { .. }
+        | NoteCorrectionOutcome::OldTextMissing
+        | NoteCorrectionOutcome::OldTextRepeated { .. } => Err(ToolFailure::Conflict),
+        NoteCorrectionOutcome::BreaksNoteShape => {
+            invalid("the edit must change text inside one section only, between its %% mc: lines")
+        }
+        NoteCorrectionOutcome::LeavesNoteBlank => {
+            invalid("the edit would leave the note blank; keep at least one line")
+        }
+        NoteCorrectionOutcome::Refused(CorrectionFault::OldTextEmpty) => {
+            invalid("old_text must not be empty")
+        }
+        NoteCorrectionOutcome::Refused(CorrectionFault::Unchanged) => {
+            invalid("new_text must differ from old_text")
+        }
+        NoteCorrectionOutcome::Refused(CorrectionFault::TooLong) => {
+            Err(ToolFailure::InvalidArguments(format!(
+                "old_text and new_text must be at most {MAX_CORRECTION_TEXT_CHARS} characters"
+            )))
+        }
+    }
 }
 
 /// Parses the arguments object. The reason names the field path and never holds serde's text,

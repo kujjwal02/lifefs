@@ -99,6 +99,15 @@ fn propose(current: &JobProgress, event: &JobEvent) -> Result<JobProgress, Rejec
         }
         JobEvent::InputRevised { revision } => revise(current, *revision),
         JobEvent::PipelineDeployed { version } => redeploy(current, version),
+        // Same revision, counters back at zero: the step runs once more on the input it had.
+        JobEvent::OutputStale => match current.state {
+            Job::Succeeded => Ok(fresh(current.input_revision)),
+            Job::Queued
+            | Job::Leased { .. }
+            | Job::WaitingRetry { .. }
+            | Job::Failed { .. }
+            | Job::Cancelled => Err(Rejection::NotInTable),
+        },
         JobEvent::UserActed => requeue_failed(current, Some(FailureKind::NeedsUser)),
         JobEvent::ManualRetry => requeue_stopped(current),
         JobEvent::CancelRequested => Ok(with_state(current, Job::Cancelled)),
