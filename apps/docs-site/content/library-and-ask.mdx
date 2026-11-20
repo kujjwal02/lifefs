@@ -39,11 +39,16 @@ names the revision it read, so two editors cannot overwrite each other.
 | `get_transcript` | AgentRead |
 | `get_note` | AgentRead |
 | `edit_note` | AgentControl |
-| `stop_recording` | AgentControl |
+| `stop_recording` | Device or admin, as the `StopCall` route (decision 56) |
 
-One route carries every tool, so the route table cannot tell the tools apart.
-`MeetingTool::permits` is the scope check, and every caller of a tool runs it first. The tools
-read meetings through one trait, the meeting port.
+One route, `POST /mcp`, carries every tool, so the route table cannot tell the tools apart.
+`MeetingTool::permit` checks the scope and returns a `PermittedTool`, the only value
+`call_tool` runs. `search_meetings` searches meeting titles and transcript text, one hit per
+meeting. The tools read meetings through one trait, the meeting port.
+
+`lifefs mcp` relays stdio JSON-RPC to `POST /mcp`. It reads the token from the file that
+`LIFEFS_TOKEN_FILE` names, which must be owner-only, and refuses a `LIFEFS_TOKEN` value. Plain
+http goes only to a loopback host.
 
 ## Ask
 
@@ -51,11 +56,24 @@ A chat holds turns. `ChatTurn` is one enum with a pure `chat_step` in `lifefs-co
 running, cancelling or failed. The store changes the turn of a chat only through `chat_step`,
 under a row lock. The steps of a chat are append-only.
 
-An answer cites a transcript line as `[meeting:<uuid>:seq:N]`. `transcript_line_exists` tells
-the server whether a cited line is in the store.
+The token that creates a chat owns it. Another token gets 404 for it; an admin token opens every
+chat. A chat from before owners existed opens for admin only.
+
+Each turn runs in its own task, so a client that leaves never strands a chat in `running`. At
+most two turns run at once; a third gets 429. A turn runs read tools only. The store keeps a
+tool result up to 24 KiB and marks a longer one `truncated`. A move sends the newest 256 KiB of
+history. Closing the event stream stops the turn. A failed turn records a `failure` step with
+its code. At start the server ends every turn a restart left open.
+
+Each step records the meetings it copies text from. A step that names a deleted meeting is not
+read back.
+
+An answer cites a transcript line as `[meeting:<uuid>:seq:N]`. `transcript_line_exists` checks
+each distinct citation, at most 32 per answer, and the answer drops a mark that fails.
 
 ## Known limits
 
-- No HTTP route serves the library, the note revisions, the chats or the meeting tools.
-- The desktop app has no main window. The tray popover and Settings are its only screens.
-- The CLI has no `mcp` command.
+- Ask needs `llm.provider = claude-code`. Another provider fails the turn with `no_runner`.
+- An answer arrives whole, not token by token.
+- The meeting purge does not yet erase chat steps that name the meeting; reads hide them.
+- `search_meetings` does not search note text.

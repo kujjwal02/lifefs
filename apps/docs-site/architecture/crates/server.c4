@@ -54,8 +54,13 @@ model {
       }
       mcp-tools = module 'Meeting tools' {
         technology 'Rust'
-        description 'MeetingTool is the closed list of tools an agent calls: search_meetings, list_meetings, get_meeting, get_transcript and get_note need AgentRead; edit_note and stop_recording need AgentControl. MeetingTool::permits is the scope check, and every caller of a tool runs it first. The meeting port is the trait the tools read meetings through.'
+        description 'MeetingTool is the closed list of tools an agent calls: search_meetings, list_meetings, get_meeting, get_transcript and get_note need AgentRead; edit_note needs AgentControl; stop_recording follows the StopCall route (device or admin, decision 56). MeetingTool::permit returns a PermittedTool, the only value call_tool runs. POST /mcp takes the caller from the route guard and answers JSON-RPC: -32700 for a body that is not JSON, -32600 for JSON that is not a request. The meeting port is the trait the tools read meetings through.'
         summary 'Seven tools, a scope per tool'
+      }
+      ask = module 'Ask' {
+        technology 'tokio, axum SSE'
+        description 'POST and GET /chats, GET and DELETE /chats/{id}, POST /chats/{id}/turns (SSE) and DELETE /chats/{id}/turns/current, for device, main_window and admin tokens. The token that creates a chat owns it; another token gets 404. Each turn runs in its own task with at most two at once (429 after). The task steps ChatTurn through the store, runs read tools only, caps each tool result at 24 KiB and the history at 256 KiB, checks citations, and records a failure step. A closed stream stops the turn. At start the server ends turns a restart left open.'
+        summary 'Chats, turns, citations'
       }
       call-sweeper = module 'Idle call sweeper' {
         technology 'tokio'
@@ -97,6 +102,9 @@ model {
   lifefs.server.routes -> lifefs.server.people 'people and speakers routes' { #runtime }
   lifefs.server.people -> lifefs.speakers 'assign, merge, people, voiceprints' { #runtime }
   lifefs.server.mcp-tools -> lifefs.server.store-port 'reads meetings, transcripts and notes' { #runtime }
+  lifefs.server.routes -> lifefs.server.ask 'chat routes' { #runtime }
+  lifefs.server.ask -> lifefs.server.mcp-tools 'read tools inside a turn' { #runtime }
+  lifefs.server.ask -> lifefs.agents 'one model call per move, claude-code runner' { #runtime }
   lifefs.check -> lifefs.server 'clippy, openapi.json up to date' { #runtime }
   lifefs.server.guard -> lifefs.server.routes 'passes authorized requests' { #runtime }
   lifefs.server.guard -> lifefs.server.store-port 'looks tokens up by hash' { #runtime }
