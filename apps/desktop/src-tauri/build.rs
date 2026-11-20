@@ -16,6 +16,8 @@ const COMMANDS: &[&str] = &[
     "set_appearance",
     "set_notify_note_ready",
     "set_remind_calendar_events",
+    "set_call_language",
+    "call_language_route",
     "set_open_at_login",
     "open_settings",
     "take_pending_main_view",

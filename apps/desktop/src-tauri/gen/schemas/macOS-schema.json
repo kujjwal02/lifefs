@@ -483,6 +483,12 @@
       "description": "Permission identifier",
       "oneOf": [
         {
+          "description": "Enables the call_language_route command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-call-language-route",
+          "markdownDescription": "Enables the call_language_route command without any pre-configured scope."
+        },
+        {
           "description": "Enables the choose_notes_folder command without any pre-configured scope.",
           "type": "string",
           "const": "allow-choose-notes-folder",
@@ -555,6 +561,12 @@
           "markdownDescription": "Enables the set_appearance command without any pre-configured scope."
         },
         {
+          "description": "Enables the set_call_language command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-set-call-language",
+          "markdownDescription": "Enables the set_call_language command without any pre-configured scope."
+        },
+        {
           "description": "Enables the set_device_pause command without any pre-configured scope.",
           "type": "string",
           "const": "allow-set-device-pause",
@@ -601,6 +613,12 @@
           "type": "string",
           "const": "allow-write-debug-bundle",
           "markdownDescription": "Enables the write_debug_bundle command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the call_language_route command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-call-language-route",
+          "markdownDescription": "Denies the call_language_route command without any pre-configured scope."
         },
         {
           "description": "Denies the choose_notes_folder command without any pre-configured scope.",
@@ -673,6 +691,12 @@
           "type": "string",
           "const": "deny-set-appearance",
           "markdownDescription": "Denies the set_appearance command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the set_call_language command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-set-call-language",
+          "markdownDescription": "Denies the set_call_language command without any pre-configured scope."
         },
         {
           "description": "Denies the set_device_pause command without any pre-configured scope.",
