@@ -12,7 +12,7 @@
 import type { CaptionSource } from "../shared/call-events";
 
 /** The DOM reader starts when no caption arrives this long after the caption channels open. */
-export const CAPTION_WAIT_MS = 20_000;
+const CAPTION_WAIT_MS = 20_000;
 /** A press still unanswered this long after is treated as ignored. */
 const PRESS_ANSWER_MS = 45_000;
 /** Presses per set of caption channels, the first included. */

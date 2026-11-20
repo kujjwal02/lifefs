@@ -12,6 +12,7 @@ model {
   lifefs.check -> lifefs.video-capture 'clippy, cargo deny' { #runtime }
   lifefs.video-capture -> lifefs.core 'Platform in the manifest'
   lifefs.video-capture -> lifefs.stem-timing 'host time stamps, clock reading'
+  lifefs.video-capture -> lifefs.stem-writer 'FolderLock for video.lock; audio.json for the tab video pairing'
 }
 
 views {

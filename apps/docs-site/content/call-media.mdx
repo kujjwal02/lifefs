@@ -26,8 +26,10 @@ stems do.
 The video of a Meet call comes from the tab capture of the extension. `TabVideoWriter` writes
 those fragments into the same folder layout. The native host takes the newest call folder for
 the meeting code that started at or after the call's `call_started`, less 1 min. Until that folder
-exists it holds up to 30 fragments per session, oldest dropped first, and writes them in order
-when the folder shows. A capture that ends first drops what it held. The host logs the first lost
+exists, and until its `audio.json` lists an audio segment, it holds up to 30 fragments per
+session, oldest dropped first, and writes them in order when the audio starts. The video pairs
+with the newest audio segment `audio.json` lists, and names the call by the log id it finds there.
+A capture that ends first drops what it held. The host logs the first lost
 fragment of a session once. Each fragment names its meeting code, so the worker forwards it at
 once, ahead of the state that ends its capture.
 
@@ -38,10 +40,12 @@ rotation and an audio failure. A pause leaves no process that writes frames. Eac
 `stop`, then its stdin closes. `VideoTrack` is one enum with a pure step: off, starting,
 recording, stalled, restarting or failed.
 
-A video process that exits, hangs or reports a stream, encoder or disk error restarts on the
-backoff the audio uses, beside the same audio segment. A process with no first frame after 30 s,
-or whose heartbeat counts stand still for 15 s, has hung. A Screen Recording refusal or a stop by
-the user is not restarted: video stays off until the next audio segment.
+A video process that exits, hangs or reports a stream, encoder or disk error restarts on the backoff
+the audio uses, beside the same audio segment. A process with no first frame after 30 s, or whose
+heartbeat counts stand still for 15 s, has hung. A Screen Recording refusal or a stop by the user is
+not restarted: video stays off until the next audio segment. The first time video moves to failed in
+a call, from a refusal or a spent restart count, the app posts one notification. The desktop sends
+the huddle window hint only when it differs from the one the capture holds.
 
 ## Finalize
 
@@ -240,5 +244,6 @@ files on disk although the desktop deleted them.
   call's start, and takes the newest folder for the code. Its folder exists by then.
 - Tab video for a Meet lookup path (`/lookup/...`) is not recorded: the path is no call key, so
   the desktop records no audio folder for it either.
-- A video process that fails is restarted with no message to the user. After the restart count
-  of the call runs out, each new audio segment tries video once.
+- After the restart count of the call runs out, each new audio segment tries video once.
+- A tab video session pairs with the audio segment open when its writer opened. A pause or a
+  sleep later in the session does not move it to the new audio segment.

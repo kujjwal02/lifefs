@@ -37,6 +37,12 @@ holds its session until the tab says it records again. Two sessions of one meeti
 live session that holds holds the call. At start the app reads every Meet stream that had a line in
 the last 4 h from its first line, so a call that began any time before a restart is found.
 
+The capture also reads the server's live calls every 10 s. A session that a live call listed, and
+that a later read no longer lists, ends its capture as a `call_ended` line would: the server ended
+its call (a sibling's end, a split, a Stop from another client). The session stays known, so a
+read that lists it again brings it back. A session that no read has listed yet
+is left alone, since its lines may not have reached the server. A failed read changes nothing.
+
 `CallAudio` is one enum with a pure `step`: `Absent`, `Recording`, `Held`, `StartDue`,
 `ResumeDue` and `GaveUp`. A start or resume the supervisor refuses is tried again after 5 s, 30 s,
 then every 2 min while the call wants to record. A pause the call thread did not answer in time
@@ -44,8 +50,8 @@ counts as a pause: the supervisor killed the helper, and the next resume writes 
 folder. `GaveUp` follows a helper that failed after the supervisor's restarts.
 
 The first huddle that records reads Screen Recording. When the user never answered, the app asks
-macOS once. With it denied, no huddle video starts and the app logs
-`capture.screen_recording_denied`.
+macOS once. With it denied, no huddle video starts and the app posts one notification, logged as
+`capture.permission_missing`.
 
 ## Capture
 
@@ -74,6 +80,13 @@ never change.
 At a sleep the helper closes its segment and the capture moves to `Asleep`. No time limit runs
 while asleep, so a dark wake does not count as a failure. At the wake the supervisor sends `start`
 for the next segment, unless the helper still holds one from before the sleep.
+
+The supervisor tells the app when a capture needs the user, and the app posts one notification each
+time a condition starts: both stems silent for 5 min, the call audio stem silent for 60 s, a
+permission read as denied or restricted, no safe mic, or video that failed. Silent call audio and
+failed video post once per call. A click opens the menu bar menu. A lost stream, a helper error, a
+missing mic and both stems silent also ask the helper to dump its flight recorder. Capture lines
+name the call by its log id, a keyed hash of the call key.
 
 The supervisor writes a `capture_started` line and a `capture_ended` line for the call into the
 outbox. If no sample arrived, it writes neither. A `capture_ended` the outbox refused stays owed in
@@ -265,3 +278,11 @@ transcript changed: an equal transcript reuses the extraction and writes no note
 - A failing capture retries for about an hour before it reports `Failed`. The tray shows nothing
   in that hour.
 - Two calls with the same key that start within one second share a call folder.
+- A silence notification has no "keep going" control. It comes once per quiet stretch.
+- The server ends a call whose lines stop for 5 min. If uploads lag that long while the server
+  answers, or a session is held with no lines, its capture ends. The session's next line and a
+  read that lists it again start a new capture.
+- After an app restart the first read finds every session unlisted, so a call the server ended
+  while the app was down records until its tab ends it.
+- The Permissions pane reads macOS alone. A denial the helper reports reaches the user as a
+  notification only.

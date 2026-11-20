@@ -6,8 +6,8 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use jiff::Timestamp;
-use lifefs_core::{SourceKind, SourcePause, SourcePauseEvent};
-use lifefs_outbox::Outbox;
+use lifefs_core::{SourceKind, SourcePause};
+use lifefs_outbox::{Outbox, PauseChange};
 
 use crate::outbox_drain::on_outbox;
 
@@ -135,11 +135,12 @@ impl DevicePauses {
         let _writing = self.writing.lock().await;
         // A step judges the stored state, so an unread one is read first.
         self.reread_if_unread().await;
-        let at = Timestamp::now();
-        let event = if is_paused {
-            SourcePauseEvent::Pause { at }
+        // The outbox stamps the time under its write lock, so the span starts when it becomes
+        // visible to the native host, not before a wait for the lock.
+        let change = if is_paused {
+            PauseChange::Pause
         } else {
-            SourcePauseEvent::Resume { at }
+            PauseChange::Resume
         };
         let mut outcome = Ok(());
         for source in sources.iter().copied() {
@@ -148,7 +149,7 @@ impl DevicePauses {
             }
             let kind = source.kind();
             let stepped = on_outbox(&self.outbox, move |outbox| {
-                outbox.step_source_pause(kind, event)
+                outbox.step_source_pause(kind, change)
             })
             .await;
             if stepped.is_none() {
@@ -159,7 +160,7 @@ impl DevicePauses {
                 outcome = Err(PauseWriteFailed);
                 break;
             }
-            log_step(kind, event);
+            log_step(kind, change);
         }
         self.reload().await;
         outcome
@@ -207,10 +208,10 @@ fn read_quietly(outbox: &Outbox) -> Option<Known> {
     Some(Known::Read { meet, slack_huddle })
 }
 
-fn log_step(source: SourceKind, event: SourcePauseEvent) {
-    match event {
-        SourcePauseEvent::Pause { .. } => log_paused(source),
-        SourcePauseEvent::Resume { .. } => log_resumed(source),
+fn log_step(source: SourceKind, change: PauseChange) {
+    match change {
+        PauseChange::Pause => log_paused(source),
+        PauseChange::Resume => log_resumed(source),
     }
 }
 

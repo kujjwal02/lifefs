@@ -5,7 +5,7 @@ import type { HealthReading } from "../shared/call-events";
 import type { CaptionSourceState } from "./caption-source";
 import { captionsTextCode, captionsUnavailableText, findIconButton, selectors } from "./selectors";
 
-export type ControlKind = "button" | "menu" | "none";
+type ControlKind = "button" | "menu" | "none";
 
 export interface CaptionsControl {
   readonly isFound: boolean;

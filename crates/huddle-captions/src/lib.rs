@@ -33,7 +33,9 @@ pub use line::{HuddleEndCause, HuddleHealth};
 pub use outbox::{
     Enqueued, LineOutbox, OutboxRefused, OutboxUnreadable, PendingUpload, StoredHuddle,
 };
-pub use state::{BadChannelSecret, CHANNEL_SECRET_LEN, ChannelKeys, HuddleId, ReaderState};
+pub use state::{
+    BadChannelSecret, CHANNEL_SECRET_LEN, ChannelKeys, HuddleId, InvalidHuddleId, ReaderState,
+};
 
 /// Read before each huddle step, so a settings change applies without a restart.
 #[derive(Debug, Clone)]

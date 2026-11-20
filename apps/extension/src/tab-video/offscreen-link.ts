@@ -13,7 +13,7 @@ async function ask(message: WorkerToOffscreen): Promise<unknown> {
   return chrome.runtime.sendMessage(message);
 }
 
-export async function ensureOffscreen(): Promise<void> {
+async function ensureOffscreen(): Promise<void> {
   if (await chrome.offscreen.hasDocument()) return;
   await chrome.offscreen.createDocument({
     url: OFFSCREEN_PATH,

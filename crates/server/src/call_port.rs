@@ -119,11 +119,6 @@ pub trait CallStore: Send + Sync + 'static {
         reader_state: &serde_json::Value,
     ) -> Result<(), CallStoreError>;
 
-    async fn reader_state(
-        &self,
-        source: SourceKind,
-    ) -> Result<Option<serde_json::Value>, CallStoreError>;
-
     /// Applies a pause or resume to every connection of a cloud `source`. Returns how many
     /// connections it touched; 0 means the source has none.
     async fn apply_source_pause(

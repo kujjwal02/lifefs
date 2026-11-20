@@ -28,7 +28,6 @@ pub enum ApiRoute {
     StopCall,
     SourceConnections,
     PutReaderState,
-    GetReaderState,
     GetNotesSettings,
     PutNotesSettings,
     AgentsHealth,
@@ -109,7 +108,6 @@ impl ApiRoute {
             | Self::RecentCalls
             | Self::CallTransitions
             | Self::SourceConnections
-            | Self::GetReaderState
             | Self::GetNotesSettings
             | Self::DueReminders
             | Self::AgentsHealth
@@ -174,7 +172,7 @@ impl ApiRoute {
             Self::CallTransitions => "/calls/{call_id}/transitions",
             Self::StopCall => "/calls/{call_id}/stop",
             Self::SourceConnections => "/sources",
-            Self::PutReaderState | Self::GetReaderState => "/sources/{source}/reader-state",
+            Self::PutReaderState => "/sources/{source}/reader-state",
             Self::GetNotesSettings | Self::PutNotesSettings => "/settings/notes",
             Self::AgentsHealth => "/agents/health",
             Self::PauseSource => "/sources/{source}/pause",
@@ -221,7 +219,6 @@ impl ApiRoute {
             | Self::RetryJob
             | Self::StopCall
             | Self::PutReaderState
-            | Self::GetReaderState
             | Self::PutNotesSettings
             | Self::PauseSource
             | Self::ResumeSource

@@ -1,8 +1,10 @@
 //! The Meet calls that are live now, read from the lines the native host writes to the outbox.
 //! The host is another process, so the outbox is where the app learns that a Meet call started,
-//! that the user stopped or resumed it in the popup, and that it ended.
+//! that the user stopped or resumed it in the popup, and that it ended. The server's list of
+//! live calls also ends a session: a call the server listed and then ended (a sibling's end, a
+//! split, a Stop from another client) stops recording at the next read, not 180 s later.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use jiff::Timestamp;
@@ -33,11 +35,27 @@ enum TabRecording {
     Unread,
 }
 
+/// What the server's live call list said about a session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ServerView {
+    /// No read since the session started listed it. Its lines may not have reached the server
+    /// yet, so an absence says nothing.
+    Unlisted,
+    /// A live call of the server holds the session.
+    Listed,
+    /// A read omitted the session after one listed it: the server ended its call. The session
+    /// gives no wish, so its capture ends. It stays known, since the server attaches a session
+    /// again at its next line; a read that lists it again brings it back.
+    Ended,
+}
+
 #[derive(Debug, Clone)]
 struct MeetSession {
     call_key: CallKey,
     tab: TabRecording,
+    started_at: Timestamp,
     last_line_at: Timestamp,
+    server: ServerView,
 }
 
 impl MeetSession {
@@ -115,6 +133,29 @@ impl MeetCalls {
         }
     }
 
+    /// Takes one read of the server's live Meet calls, made at `read_at`, as the session ids
+    /// they hold. A session the server listed before and now omits moves to `Ended`, which ends
+    /// its capture as a `call_ended` line would. A session that started after the read began is
+    /// left alone.
+    pub(super) fn take_server_read(&mut self, listed: &BTreeSet<String>, read_at: Timestamp) {
+        for (session_id, session) in &mut self.sessions {
+            if session.started_at >= read_at {
+                continue;
+            }
+            let next = match (session.server, listed.contains(session_id)) {
+                (ServerView::Unlisted | ServerView::Listed | ServerView::Ended, true) => {
+                    ServerView::Listed
+                }
+                (ServerView::Unlisted, false) => ServerView::Unlisted,
+                (ServerView::Listed | ServerView::Ended, false) => ServerView::Ended,
+            };
+            if next != session.server {
+                log_server_view(session.server, next);
+                session.server = next;
+            }
+        }
+    }
+
     /// Reads the new Meet lines and returns one wish per live Meet call. Two sessions of one
     /// meeting (a second tab, a rejoin) share a call key; `CallVote` decides between them.
     ///
@@ -144,13 +185,15 @@ impl MeetCalls {
             let silence = session.silence(now);
             let is_live = silence < SILENT_SESSION_AFTER;
             let is_kept = is_live || (wish == CaptureWish::Hold && silence < HELD_SESSION_KEPT_FOR);
-            if is_kept {
+            let is_server_ended = session.server == ServerView::Ended;
+            if is_kept && !is_server_ended {
                 votes
                     .entry(session.call_key.clone())
                     .and_modify(|vote| *vote = vote.with(wish, is_live))
                     .or_insert_with(|| CallVote::first(wish, is_live));
             }
-            is_kept
+            // A server-ended session is kept like a held one, so a later listing finds it.
+            is_kept || (is_server_ended && silence < HELD_SESSION_KEPT_FOR)
         });
         Ok(votes
             .into_iter()
@@ -194,7 +237,9 @@ impl MeetCalls {
                         MeetSession {
                             call_key,
                             tab: TabRecording::Recording,
+                            started_at: line.received_at,
                             last_line_at: line.received_at,
+                            server: ServerView::Unlisted,
                         },
                     );
                 }
@@ -256,4 +301,23 @@ impl MeetCalls {
             );
         }
     }
+}
+
+impl ServerView {
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Unlisted => "unlisted",
+            Self::Listed => "listed",
+            Self::Ended => "ended",
+        }
+    }
+}
+
+fn log_server_view(from: ServerView, to: ServerView) {
+    tracing::info!(
+        lifecycle.name = "meet_session_server_view",
+        lifecycle.from = from.name(),
+        lifecycle.to = to.name(),
+        "the server's view of a Meet session changed"
+    );
 }

@@ -6,7 +6,7 @@
 // so seq runs 1, 2, 3 ... per session and survives a worker restart. An event the worker makes
 // itself (a call_ended) takes the next seq, and the session is ended from then on: a later tab
 // event with a new `n` is queued after that end at the next seq, so no seq is ever used twice.
-import type { TabToWorker } from "../shared/tab-messages";
+import { isRefused, type TabToWorker } from "../shared/tab-messages";
 import {
   attachTab,
   type Effect,
@@ -17,10 +17,11 @@ import {
   schedulePendingEnds,
   type Session,
   type SessionBook,
+  type SessionRefusal,
   withSession,
 } from "./session-book";
 import { onPendingDue, onTabClosed, onTabGone, onTabsMissing, onUnloading } from "./session-page";
-import { desktopStop, onDeclined, onResumeRecording, onStop } from "./session-recording";
+import { desktopStop, onRefused, onResumeRecording, onStop } from "./session-recording";
 
 export type SessionInput =
   | { readonly kind: "tab_message"; readonly tabId: number; readonly message: TabToWorker }
@@ -32,14 +33,41 @@ export type SessionInput =
   | { readonly kind: "stop"; readonly tabId: number }
   | { readonly kind: "stop_session"; readonly sessionId: string; readonly requestId: number }
   | { readonly kind: "resume_recording"; readonly tabId: number }
-  /** The host answered an event of the session `rejected` with reason `declined`. */
-  | { readonly kind: "declined"; readonly sessionId: string };
+  /** The host answered an event of the session `rejected` with reason `declined` or `unjudged`. */
+  | { readonly kind: "refused"; readonly sessionId: string; readonly refusal: SessionRefusal };
 
 export interface Decision {
   /** The input book itself when nothing changed, so the caller skips the write. */
   readonly book: SessionBook;
   readonly queued: readonly QueuedEvent[];
   readonly effects: readonly Effect[];
+}
+
+/**
+ * Kept events of a session the worker already ended (a reload after the resume window) are sent
+ * as late lines after the worker's own end. The server rejoins them to the call, settles the end
+ * with them or files them, by their capture time.
+ */
+function onLateEvent(
+  outcome: Outcome,
+  tabId: number,
+  message: Extract<TabToWorker, { type: "event" }>,
+  known: Extract<Session, { phase: "ended" }>,
+) {
+  const sessionId = message.session_id;
+  const stored: Effect = { kind: "stored", tabId, sessionId, n: message.n };
+  if (known.lastTabN >= message.n) {
+    outcome.effects.push(stored);
+    return;
+  }
+  const seq = known.lastSeq + 1;
+  outcome.book = withSession(outcome.book, sessionId, {
+    ...known,
+    lastSeq: seq,
+    lastTabN: message.n,
+  });
+  queueEvent(outcome, sessionId, seq, message.event);
+  outcome.effects.push(stored, { kind: "session_ended", tabId, sessionId });
 }
 
 function onEvent(
@@ -52,33 +80,19 @@ function onEvent(
   const stored: Effect = { kind: "stored", tabId, sessionId, n: message.n };
   const known = outcome.book.sessions[sessionId];
   if (known?.phase === "ended") {
-    if (known.lastTabN >= message.n) {
-      outcome.effects.push(stored);
-      return;
-    }
-    // Kept events of a session the worker already ended (a reload after the resume window) are
-    // sent as late lines after the worker's own end. The server rejoins them to the call, settles
-    // the end with them or files them, by their capture time.
-    const seq = known.lastSeq + 1;
-    outcome.book = withSession(outcome.book, sessionId, {
-      ...known,
-      lastSeq: seq,
-      lastTabN: message.n,
-    });
-    queueEvent(outcome, sessionId, seq, message.event);
-    outcome.effects.push(stored, { kind: "session_ended", tabId, sessionId });
+    onLateEvent(outcome, tabId, message, known);
     return;
   }
   if (known && known.lastSeq >= message.n) {
     outcome.effects.push(stored);
     return;
   }
-  // The host refuses every event of a declined session, so the worker keeps them from it. Only the
+  // The host refuses every event of a refused session, so the worker keeps them from it. Only the
   // end goes: the host's answer to it lets the idle worker close the native port. The tab drops
-  // what it held when it heard of the decline, so a gap in its numbers is no fault.
-  const isDeclined = known?.recording.kind === "declined";
+  // what it held when it heard of the refusal, so a gap in its numbers is no fault.
+  const isSessionRefused = known !== undefined && isRefused(known.recording.kind);
   const expectedSeq = (known?.lastSeq ?? 0) + 1;
-  if (message.n > expectedSeq && !isDeclined) {
+  if (message.n > expectedSeq && !isSessionRefused) {
     outcome.effects.push({ kind: "fault", fault: "seq_gap", sessionId, seq: expectedSeq });
   }
   let event = message.event;
@@ -92,7 +106,7 @@ function onEvent(
       lastTabN: message.n,
       endedAtMs: nowMs,
     };
-    outcome.book = pruneEnded(withSession(outcome.book, sessionId, ended));
+    outcome.book = withSession(outcome.book, sessionId, ended);
     outcome.effects.push({ kind: "set_discardable", tabId, isDiscardable: true });
   } else {
     const current = outcome.book.sessions[sessionId];
@@ -104,7 +118,8 @@ function onEvent(
       });
     }
   }
-  if (!isDeclined || event.kind === "call_ended") queueEvent(outcome, sessionId, message.n, event);
+  if (!isSessionRefused || event.kind === "call_ended")
+    queueEvent(outcome, sessionId, message.n, event);
   schedulePendingEnds(outcome, nowMs);
   outcome.effects.push(stored);
 }
@@ -155,8 +170,8 @@ function apply(outcome: Outcome, input: SessionInput, nowMs: number): void {
     case "resume_recording":
       onResumeRecording(outcome, input.tabId, nowMs);
       return;
-    case "declined":
-      onDeclined(outcome, input.sessionId);
+    case "refused":
+      onRefused(outcome, input.sessionId, input.refusal);
       return;
   }
 }
@@ -165,5 +180,6 @@ function apply(outcome: Outcome, input: SessionInput, nowMs: number): void {
 export function decide(book: SessionBook, input: SessionInput, nowMs: number): Decision {
   const outcome: Outcome = { start: book, book, queued: [], effects: [] };
   apply(outcome, input, nowMs);
+  outcome.book = pruneEnded(outcome.book, nowMs);
   return { book: outcome.book, queued: outcome.queued, effects: outcome.effects };
 }

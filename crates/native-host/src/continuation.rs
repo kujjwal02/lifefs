@@ -6,9 +6,10 @@
 //! a closed tab, a kick, the user's Stop) leaves nothing to continue.
 
 use jiff::{SignedDuration, Timestamp};
-use lifefs_core::{CallEndReason, CallLimits, EndKind, SourceKind};
-use lifefs_outbox::{Outbox, OutboxError};
+use lifefs_core::{CallEndReason, CallLimits, EndKind};
+use lifefs_outbox::{MarkKinds, Outbox, OutboxError};
 use lifefs_source_meet::{CallEvent, MeetEnd, read_lines};
+use strum::VariantNames;
 
 /// The server's rejoin window under its default idle limit. The host cannot read the server's
 /// config, so a server with another idle limit joins over a slightly other window.
@@ -52,8 +53,10 @@ impl SessionState {
 /// Whether the session `session_id`, which started at `started_at` in `meeting_code`, continues
 /// a call another recorded session of the meeting holds. Only a session that started at or
 /// before this one can hold it, so a late start of a call made in the pause never continues a
-/// call that began after the resume. The sibling with the newest sign of life decides: after a
-/// drop, a rejoin and a Leave, the Leave holds and the old drop does not.
+/// call that began after the resume. Each sibling is judged by its lines and its stop at or
+/// before `started_at`: a stop or an end after this start, such as a second tab that left a
+/// moment later, says nothing of the meeting this start joined. The sibling with the newest sign
+/// of life decides: after a drop, a rejoin and a Leave, the Leave holds and the old drop does not.
 pub fn continues_recorded_call(
     outbox: &Outbox,
     session_id: &str,
@@ -62,7 +65,7 @@ pub fn continues_recorded_call(
 ) -> Result<bool, OutboxError> {
     let mut newest: Option<SessionState> = None;
     for sibling in outbox.recorded_sessions_of_meeting(meeting_code, session_id, started_at)? {
-        if let Some(state) = session_state(outbox, &sibling)? {
+        if let Some(state) = session_state(outbox, &sibling, started_at)? {
             newest = Some(match newest {
                 Some(held) if held.at() >= state.at() => held,
                 Some(_) | None => state,
@@ -72,17 +75,38 @@ pub fn continues_recorded_call(
     Ok(newest.is_some_and(|state| state.is_continued_by(started_at)))
 }
 
-/// The state of `session_id` from all its stored lines, or `None` when the outbox holds no line
-/// of it the parser reads. It reads every row: this runs once per session that starts in a
-/// pause, and a cap on the rows read would hide an end or a stop behind later lines.
-fn session_state(outbox: &Outbox, session_id: &str) -> Result<Option<SessionState>, OutboxError> {
-    // A desktop Stop the worker has not confirmed holds over the lines.
-    let stop_requested_at = outbox.stop_requested_at(session_id)?;
+/// The wire kinds of the events `session_state` matches below, other than the newest line.
+const MARK_KINDS: [&str; 3] = ["call_ended", "recording_stopped", "recording_resumed"];
+
+/// The one `CallEvent::VARIANTS` entry with no time (`CallEvent::at` is `None` for it).
+const UNTIMED_KIND: &str = "unknown";
+
+/// The state of `session_id` at `until` from its stored lines up to then, or `None` when the
+/// outbox holds no line of it the parser reads. The outbox hands back only its ends, stops,
+/// resumes and newest line, which are all the state needs.
+fn session_state(
+    outbox: &Outbox,
+    session_id: &str,
+    until: Timestamp,
+) -> Result<Option<SessionState>, OutboxError> {
+    // A desktop Stop the worker has not confirmed holds over the lines, from its time on.
+    let stop_requested_at = outbox
+        .stop_requested_at(session_id)?
+        .filter(|at| *at <= until);
     // When the newest stop or resume line is a stop: the time of that stop.
     let mut line_stopped_at: Option<Timestamp> = None;
     let mut ended: Option<(EndKind, Timestamp)> = None;
     let mut last_at: Option<Timestamp> = None;
-    for row in outbox.stream_rows(SourceKind::Meet, session_id)? {
+    let timed: Vec<&str> = CallEvent::VARIANTS
+        .iter()
+        .copied()
+        .filter(|kind| *kind != UNTIMED_KIND)
+        .collect();
+    let kinds = MarkKinds {
+        marks: &MARK_KINDS,
+        timed: &timed,
+    };
+    for row in outbox.meet_session_marks_until(session_id, until, kinds)? {
         // One line the parser cannot read must not hide the others.
         let Ok(lines) = read_lines(&[row.body.as_bytes()]) else {
             continue;

@@ -9,11 +9,11 @@ import { createTabVideo } from "../tab-video/tab-video";
 import { DEBUG_MODE_KEY, popupToWorkerSchema } from "../shared/worker-state";
 import { closeIfIdle, onAppMessage } from "./app-messages";
 import { NativeConnection } from "./native-port";
-import { isCapturing, type Session } from "./session-book";
+import { capturingSessions, isCapturing, type Session } from "./session-book";
 import { apply, PENDING_END_ALARM } from "./session-runner";
 import { relayTelemetry, tellDebugMode } from "./telemetry-relay";
 import { hasWork, refreshLooks, serially, TabPorts, type WorkerContext } from "./worker-context";
-import { readBook } from "./worker-storage";
+import { BOOK_KEY, readBook } from "./worker-storage";
 
 const RECONNECT_ALARM = "lifefs-meet-reconnect";
 // The isolated-world content script, as scripts/build.ts names it.
@@ -40,6 +40,7 @@ const context: WorkerContext = { tabs, popups, native };
 const tabVideo = createTabVideo({
   sendToApp: (message) => native.send(message),
   ensureApp: () => void native.ensure(),
+  capturingSessions: async () => capturingSessions(await readBook()),
 });
 
 function connectTab(port: chrome.runtime.Port): void {
@@ -143,6 +144,8 @@ chrome.tabs.onUpdated.addListener((_tabId, change, tab) => {
 });
 
 chrome.storage.onChanged.addListener((changes, area) => {
+  // Every change of a session's recording state lands in the stored book.
+  if (area === "local" && BOOK_KEY in changes) tabVideo.onBookChanged();
   if (area !== "session") return;
   if (DEBUG_MODE_KEY in changes) for (const port of tabs.ports()) void tellDebugMode(port);
   // A tab video that waits for a click shows on the toolbar until the click comes.

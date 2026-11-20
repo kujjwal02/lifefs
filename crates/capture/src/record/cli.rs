@@ -19,6 +19,9 @@ use super::{
 };
 use crate::{LineKind, MicChoice};
 
+/// The `call_id` of a `record` run given none.
+const MANUAL_CALL_ID: &str = "manual-record";
+
 /// The CLI's `record`: one segment for a fixed length, with status lines.
 pub(crate) struct RecordRequest {
     pub folder: PathBuf,
@@ -234,12 +237,11 @@ pub(crate) fn record(request: &RecordRequest) -> anyhow::Result<()> {
         Some(number) => number,
         None => stem_writer::next_segment_number(folder)?,
     };
-    let call_id = request.call_id.clone().unwrap_or_else(|| {
-        folder
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_default()
-    });
+    // The folder name holds a call key, which must not reach `call.id`.
+    let call_id = request
+        .call_id
+        .clone()
+        .unwrap_or_else(|| MANUAL_CALL_ID.to_owned());
     let power = watch_power();
     let mut printer = StatusPrinter {
         ends_at: Instant::now() + request.length,

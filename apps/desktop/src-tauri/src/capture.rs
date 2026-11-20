@@ -8,9 +8,11 @@
 
 mod call_audio;
 mod meet_calls;
+mod notices;
 mod orders;
 mod quit;
 mod reports;
+mod server_calls;
 mod stopped_folders;
 mod video_permission;
 
@@ -25,6 +27,7 @@ use lifefs_core::CallKey;
 use lifefs_desktop_jobs::DesktopJobQueue;
 use lifefs_outbox::Outbox;
 use tauri::{AppHandle, Manager as _};
+use telemetry::CallLogKey;
 
 use crate::app_dirs::AppDirs;
 use crate::huddle::{HuddleControl, HuddleWindowSeen};
@@ -41,11 +44,21 @@ const RECONCILE_EVERY: Duration = Duration::from_millis(500);
 const SLACK_BUNDLE_ID: &str = "com.tinyspeck.slackmacgap";
 
 /// The calls the driver steers, and the folder of each call the supervisor holds a capture
-/// for. A call has a folder exactly while `CallAudio::holds_capture` is true.
+/// for. A call has a folder exactly while `CallAudio::holds_capture` is true, and a window hint
+/// only then too: the hint its capture holds, so the next reconcile sends only a changed one.
 struct DrivenCalls {
     meet: MeetCalls,
     calls: BTreeMap<CallKey, CallAudio>,
     folders: BTreeMap<CallKey, PathBuf>,
+    windows: BTreeMap<CallKey, WindowHint>,
+}
+
+impl DrivenCalls {
+    /// The supervisor no longer holds a capture for the call.
+    fn release(&mut self, call_key: &CallKey) {
+        self.folders.remove(call_key);
+        self.windows.remove(call_key);
+    }
 }
 
 enum Driven {
@@ -64,6 +77,8 @@ pub struct CaptureDriver {
     huddle: Arc<HuddleControl>,
     call_media: PathBuf,
     driven: Mutex<Driven>,
+    /// Names a call in the desktop's own capture lines, as the supervisor does in its lines.
+    call_log_key: CallLogKey,
     video_permission: Arc<Mutex<VideoPermission>>,
     /// Stopped call folders whose job the queue refused. Each reconcile tries them again.
     unqueued_folders: Mutex<Vec<(CallKey, PathBuf)>>,
@@ -82,6 +97,10 @@ pub fn start(app: &AppHandle, dirs: &AppDirs, outbox: Arc<Outbox>, huddle: Arc<H
     // Subscribed before the first start, so no report is missed.
     let reports = driver.supervisor.reports();
     tauri::async_runtime::spawn(reports::follow_reports(Arc::clone(&driver), reports));
+    tauri::async_runtime::spawn(server_calls::follow_server_calls(
+        app.clone(),
+        Arc::clone(&driver),
+    ));
     tauri::async_runtime::spawn(async move {
         // Before the first reconcile no capture runs, so every call folder is a stopped one.
         let scan = Arc::clone(&driver);
@@ -113,34 +132,8 @@ fn driver(
     outbox: Arc<Outbox>,
     huddle: Arc<HuddleControl>,
 ) -> Option<CaptureDriver> {
-    let Ok(helper) = sibling_binary::locate(SiblingBinary::CaptureHelper) else {
-        crate::log::error(
-            "capture.helper_missing",
-            "the lifefs-capture binary was not found, so call audio is off",
-        );
-        return None;
-    };
-    // The supervisor owns its own handle on the outbox file; SQLite's WAL lets both write.
-    let Ok(supervisor_outbox) = Outbox::open(&dirs.outbox()) else {
-        crate::log::error("outbox.open_failed", "no outbox for the capture supervisor");
-        return None;
-    };
-    let supervisor = match Supervisor::new(
-        &helper,
-        HelperLogFolders {
-            log: dirs.logs(),
-            debug: dirs.crash_dumps(),
-        },
-        supervisor_outbox,
-        &dirs.capture_segments(),
-        &dirs.call_media(),
-    ) {
-        Ok(supervisor) => supervisor,
-        Err(error) => {
-            tracing::error!(exception.message = %error, "the capture supervisor did not start");
-            return None;
-        }
-    };
+    let call_log_key = call_log_key(dirs)?;
+    let supervisor = supervisor(dirs, call_log_key.clone())?;
     let job_queue = match DesktopJobQueue::open(&dirs.desktop_jobs()) {
         Ok(job_queue) => job_queue,
         Err(error) => {
@@ -159,7 +152,9 @@ fn driver(
             meet: MeetCalls::new(),
             calls: BTreeMap::new(),
             folders: BTreeMap::new(),
+            windows: BTreeMap::new(),
         })),
+        call_log_key,
         video_permission: Arc::new(Mutex::new(VideoPermission::Unread)),
         unqueued_folders: Mutex::new(Vec::new()),
     })
@@ -203,7 +198,7 @@ impl CaptureDriver {
                 .get(&call_key)
                 .copied()
                 .unwrap_or(CallAudio::Absent);
-            self.start_huddle_video(&call_key, state);
+            self.start_huddle_video(driving, &call_key, state);
         }
     }
 
@@ -229,7 +224,7 @@ impl CaptureDriver {
             log_transition(current, next);
         }
         if !next.holds_capture() {
-            driving.folders.remove(&call_key);
+            driving.release(&call_key);
         }
         match next {
             CallAudio::Absent => {
@@ -260,9 +255,9 @@ impl CaptureDriver {
     }
 
     /// Names the huddle's window to the supervisor, which starts window video beside an open
-    /// audio segment. The supervisor drops a hint it already has, so each reconcile may send it.
-    /// The first huddle that records asks for Screen Recording; with it denied, no hint is sent.
-    fn start_huddle_video(&self, call_key: &CallKey, state: CallAudio) {
+    /// audio segment. A hint goes out only when it differs from the one the capture holds. The
+    /// first huddle that records asks for Screen Recording; with it denied, no hint is sent.
+    fn start_huddle_video(&self, driving: &mut DrivenCalls, call_key: &CallKey, state: CallAudio) {
         match state {
             CallAudio::Recording => {}
             CallAudio::Absent
@@ -271,7 +266,8 @@ impl CaptureDriver {
             | CallAudio::ResumeDue { .. }
             | CallAudio::GaveUp => return,
         }
-        if !video_permission::allows_video(&self.app, &self.video_permission) {
+        let log_id = || self.call_log_key.log_id(call_key.as_str());
+        if !video_permission::allows_video(&self.app, &self.video_permission, log_id) {
             return;
         }
         let HuddleWindowSeen::Seen { huddle_id, window } = self.huddle.window_seen() else {
@@ -291,8 +287,62 @@ impl CaptureDriver {
             pid: Some(window.pid),
             window_id,
         };
-        if let Err(error) = self.supervisor.set_video_window(call_key, window_hint) {
-            tracing::warn!(exception.message = %error, "the huddle window did not reach video");
+        if driving.windows.get(call_key) == Some(&window_hint) {
+            return;
+        }
+        match self
+            .supervisor
+            .set_video_window(call_key, window_hint.clone())
+        {
+            Ok(()) => {
+                driving.windows.insert(call_key.clone(), window_hint);
+            }
+            Err(error) => {
+                tracing::warn!(exception.message = %error, "the huddle window did not reach video");
+            }
+        }
+    }
+}
+
+/// The supervisor over the helper binary beside the app, with its own outbox handle.
+fn supervisor(dirs: &AppDirs, call_log_key: CallLogKey) -> Option<Supervisor> {
+    let Ok(helper) = sibling_binary::locate(SiblingBinary::CaptureHelper) else {
+        crate::log::error(
+            "capture.helper_missing",
+            "the lifefs-capture binary was not found, so call audio is off",
+        );
+        return None;
+    };
+    // The supervisor owns its own handle on the outbox file; SQLite's WAL lets both write.
+    let Ok(supervisor_outbox) = Outbox::open(&dirs.outbox()) else {
+        crate::log::error("outbox.open_failed", "no outbox for the capture supervisor");
+        return None;
+    };
+    match Supervisor::new(
+        &helper,
+        HelperLogFolders {
+            log: dirs.logs(),
+            debug: dirs.crash_dumps(),
+        },
+        supervisor_outbox,
+        &dirs.capture_segments(),
+        &dirs.call_media(),
+        call_log_key,
+    ) {
+        Ok(supervisor) => Some(supervisor),
+        Err(error) => {
+            tracing::error!(exception.message = %error, "the capture supervisor did not start");
+            None
+        }
+    }
+}
+
+fn call_log_key(dirs: &AppDirs) -> Option<CallLogKey> {
+    match CallLogKey::load_or_create(dirs.data_dir()) {
+        Ok(call_log_key) => Some(call_log_key),
+        Err(error) => {
+            tracing::error!(exception.message = %error, "no call log key, so call audio is off");
+            None
         }
     }
 }

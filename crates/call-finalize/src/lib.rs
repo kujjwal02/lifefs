@@ -15,11 +15,10 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use lifefs_core::call_media::MediaManifest;
+use stem_writer::FolderLock;
 
-use crate::folder_lock::FolderLock;
 use crate::outcome::FinalizeOutcome;
 
-mod folder_lock;
 #[cfg(target_os = "macos")]
 mod mac;
 mod media_manifest;

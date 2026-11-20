@@ -9,8 +9,19 @@ use crate::line::HuddleLine;
 use crate::outbox::{Enqueued, LineOutbox, OutboxRefused, PendingUpload, StoredHuddle};
 use crate::state::{HuddleId, ReaderState, line_hash};
 
+/// Whether the emitter's seq is known to follow what the outbox holds of the huddle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Numbering {
+    Checked,
+    /// A resumed huddle whose stored lines could not be read. The cursor's seq can lag the
+    /// outbox, so a line numbered from it could take a stored line's key. The first flush reads
+    /// the outbox before it numbers a line.
+    Unchecked,
+}
+
 pub(crate) struct Emitter {
     state: ReaderState,
+    numbering: Numbering,
     /// Decided once, when the reader first saw the huddle.
     admission: CallAdmission,
     waiting: VecDeque<HuddleLine>,
@@ -23,6 +34,7 @@ impl Emitter {
     pub(crate) fn new(state: ReaderState, admission: CallAdmission) -> Self {
         Self {
             state,
+            numbering: Numbering::Checked,
             admission,
             waiting: VecDeque::new(),
             resume_sent: None,
@@ -32,15 +44,29 @@ impl Emitter {
     /// Continues the huddle the cursor `state` names, after what the outbox already holds of it.
     /// Slack still shows the lines read before the restart, and those the outbox holds are not
     /// sent again.
-    pub(crate) fn resumed(mut state: ReaderState, stored: &StoredHuddle) -> Self {
-        state.last_seq = stored.last_seq(&state);
-        let sent = stored.sent_hashes();
+    pub(crate) fn resumed(state: ReaderState, stored: &StoredHuddle) -> Self {
+        let mut emitter = Self::new(state, CallAdmission::Record);
+        emitter.take_stored(stored);
+        emitter
+    }
+
+    /// Continues the huddle the cursor `state` names when the outbox could not be read. It
+    /// numbers no line until a read works.
+    pub(crate) fn resumed_unchecked(state: ReaderState) -> Self {
         Self {
-            state,
-            admission: CallAdmission::Record,
-            waiting: VecDeque::new(),
-            resume_sent: (!sent.is_empty()).then_some(sent),
+            numbering: Numbering::Unchecked,
+            ..Self::new(state, CallAdmission::Record)
         }
+    }
+
+    /// Numbers after the outbox's highest seq, and drops the waiting lines it already holds.
+    fn take_stored(&mut self, stored: &StoredHuddle) {
+        self.state.last_seq = stored.last_seq(&self.state);
+        let sent = stored.sent_hashes();
+        self.resume_sent = (!sent.is_empty()).then_some(sent);
+        self.numbering = Numbering::Checked;
+        let waiting = std::mem::take(&mut self.waiting);
+        self.push(waiting.into());
     }
 
     pub(crate) fn huddle_id(&self) -> &HuddleId {
@@ -86,8 +112,23 @@ impl Emitter {
 
     /// Sends every waiting line. Stops at the first refusal and keeps that line for the next
     /// call. Returns whether the state moved. A line the app withholds is dropped before it
-    /// gets a seq, so the numbers stay gapless.
+    /// gets a seq, so the numbers stay gapless. An unchecked resume reads the outbox first, and a
+    /// failed read keeps every line for the next call.
     pub(crate) fn flush(&mut self, outbox: &impl LineOutbox) -> Result<bool, OutboxRefused> {
+        if self.waiting.is_empty() {
+            return Ok(false);
+        }
+        match self.numbering {
+            Numbering::Checked => {}
+            Numbering::Unchecked => {
+                let stored = outbox
+                    .stored_lines(&self.state.huddle_id)
+                    .map_err(|error| OutboxRefused {
+                        reason: error.to_string(),
+                    })?;
+                self.take_stored(&stored);
+            }
+        }
         let mut has_moved = false;
         while let Some(line) = self.waiting.pop_front() {
             let seq = self.state.last_seq + 1;

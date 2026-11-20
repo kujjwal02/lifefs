@@ -1,12 +1,17 @@
 //! Screen Recording for the huddle video. The first huddle that records is the permission's
 //! first use: it reads the permission and, when the user never answered, asks macOS once. A
-//! denial is logged and no video starts. macOS applies a new Screen Recording grant only to a
+//! denial read before any ask posts one notification and no video starts. After an ask the
+//! answer is unknown, since macOS returns while its prompt is still open; the video helper then
+//! reports a refusal itself. macOS applies a new Screen Recording grant only to a
 //! relaunched app, so an answer is kept for the app's life.
 
 use std::sync::{Arc, Mutex, PoisonError};
 
+use lifefs_capture_supervisor::PermissionService;
 use lifefs_permissions::{Permission, PermissionState, Permissions};
 use tauri::{AppHandle, Manager as _};
+
+use super::notices::{self, CaptureNotice};
 
 /// What the app knows of Screen Recording.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -35,8 +40,13 @@ impl VideoPermission {
 }
 
 /// Whether the huddle video may start now. The first call starts the read off this thread and
-/// answers `false` until it is in.
-pub(super) fn allows_video(app: &AppHandle, permission: &Arc<Mutex<VideoPermission>>) -> bool {
+/// answers `false` until it is in. A denial reaches the user once, named in the log by the log
+/// id of the huddle that asked.
+pub(super) fn allows_video(
+    app: &AppHandle,
+    permission: &Arc<Mutex<VideoPermission>>,
+    log_id: impl FnOnce() -> String,
+) -> bool {
     let mut state = permission.lock().unwrap_or_else(PoisonError::into_inner);
     match *state {
         VideoPermission::Granted | VideoPermission::Unknown => true,
@@ -44,13 +54,17 @@ pub(super) fn allows_video(app: &AppHandle, permission: &Arc<Mutex<VideoPermissi
         VideoPermission::Unread => {
             *state = VideoPermission::Reading;
             log_transition(VideoPermission::Unread, VideoPermission::Reading);
-            tauri::async_runtime::spawn(read_and_ask(app.clone(), Arc::clone(permission)));
+            tauri::async_runtime::spawn(read_and_ask(
+                app.clone(),
+                Arc::clone(permission),
+                log_id(),
+            ));
             false
         }
     }
 }
 
-async fn read_and_ask(app: AppHandle, permission: Arc<Mutex<VideoPermission>>) {
+async fn read_and_ask(app: AppHandle, permission: Arc<Mutex<VideoPermission>>, log_id: String) {
     let answer = match app.try_state::<Arc<Permissions>>() {
         Some(permissions) => first_use_answer(&permissions).await,
         None => VideoPermission::Unknown,
@@ -58,9 +72,10 @@ async fn read_and_ask(app: AppHandle, permission: Arc<Mutex<VideoPermission>>) {
     *permission.lock().unwrap_or_else(PoisonError::into_inner) = answer;
     log_transition(VideoPermission::Reading, answer);
     if answer == VideoPermission::Denied {
-        crate::log::warn(
-            "capture.screen_recording_denied",
-            "Screen Recording is denied, so huddle video is off",
+        notices::notify(
+            &app,
+            CaptureNotice::PermissionMissing(PermissionService::ScreenRecording),
+            &log_id,
         );
     }
 }
@@ -71,7 +86,15 @@ async fn read_and_ask(app: AppHandle, permission: Arc<Mutex<VideoPermission>>) {
 async fn first_use_answer(permissions: &Permissions) -> VideoPermission {
     let read = match permissions.status(Permission::ScreenRecording).await {
         Ok(PermissionState::NotDetermined) => {
-            permissions.request(Permission::ScreenRecording).await
+            match permissions.request(Permission::ScreenRecording).await {
+                Ok(PermissionState::Granted) => return VideoPermission::Granted,
+                Ok(
+                    PermissionState::Denied
+                    | PermissionState::NotDetermined
+                    | PermissionState::Unknown,
+                )
+                | Err(_) => return VideoPermission::Unknown,
+            }
         }
         other => other,
     };

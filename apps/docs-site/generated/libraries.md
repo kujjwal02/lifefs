@@ -23,10 +23,10 @@ members that use it. `just check-arch` writes this page from `cargo metadata` an
 | `dispatch2` | 0.3.1 | Zlib OR Apache-2.0 OR MIT | `lifefs-desktop-macos` |
 | `fs2` | 0.4.3 | MIT/Apache-2.0 | `lifefs-stt-local` |
 | `futures` | 0.3.34 | MIT OR Apache-2.0 | `lifefs-agents`, `lifefs-server`, `lifefs-stt-local` |
-| `getrandom` | 0.3.4 | MIT OR Apache-2.0 | `lifefs-desktop`, `lifefs-store` |
+| `getrandom` | 0.3.4 | MIT OR Apache-2.0 | `lifefs-desktop`, `lifefs-store`, `lifefs-telemetry` |
 | `governor` | 0.10.4 | MIT | `lifefs-server` |
 | `hkdf` | 0.13.0 | MIT OR Apache-2.0 | `lifefs-settings` |
-| `hmac` | 0.13.0 | MIT OR Apache-2.0 | `lifefs-huddle-captions`, `lifefs-settings` |
+| `hmac` | 0.13.0 | MIT OR Apache-2.0 | `lifefs-huddle-captions`, `lifefs-settings`, `lifefs-telemetry` |
 | `hound` | 3.5.1 | Apache-2.0 | `lifefs-capture-helper`, `lifefs-diarize`, `lifefs-stt` |
 | `jiff` | 0.2.46 | Unlicense OR MIT | `lifefs-agents`, `lifefs-backup`, `lifefs-call-finalize`, `lifefs-capture-helper`, `lifefs-capture-supervisor`, `lifefs-cli`, `lifefs-core`, `lifefs-desktop`, `lifefs-desktop-jobs`, `lifefs-extraction`, `lifefs-huddle-captions`, `lifefs-import-mc`, `lifefs-live`, `lifefs-media-archive`, `lifefs-meetings`, `lifefs-native-host`, `lifefs-outbox`, `lifefs-projector`, `lifefs-server`, `lifefs-settings`, `lifefs-source-google-calendar`, `lifefs-source-meet`, `lifefs-source-sdk`, `lifefs-source-slack-huddle`, `lifefs-speakers`, `lifefs-stem-writer`, `lifefs-store`, `lifefs-telemetry`, `lifefs-video-capture` |
 | `libc` | 0.2.191 | MIT OR Apache-2.0 | `lifefs-permissions` |
@@ -76,7 +76,7 @@ members that use it. `just check-arch` writes this page from `cargo metadata` an
 | `tauri-plugin-single-instance` | 2.5.5 | Apache-2.0 OR MIT | `lifefs-desktop` |
 | `tauri-plugin-updater` | 2.14.1 | Apache-2.0 OR MIT | `lifefs-desktop` |
 | `tauri-specta` | 2.0.0-rc.29 | MIT | `lifefs-desktop` |
-| `tempfile` | 3.27.0 | MIT OR Apache-2.0 | `lifefs-agents`, `lifefs-backup`, `lifefs-desktop`, `lifefs-permissions`, `lifefs-projector`, `lifefs-settings`, `lifefs-stem-writer`, `lifefs-stt-local`, `lifefs-video-capture` |
+| `tempfile` | 3.27.0 | MIT OR Apache-2.0 | `lifefs-agents`, `lifefs-backup`, `lifefs-desktop`, `lifefs-permissions`, `lifefs-projector`, `lifefs-settings`, `lifefs-stem-writer`, `lifefs-stt-local`, `lifefs-telemetry`, `lifefs-video-capture` |
 | `thiserror` | 2.0.21 | MIT OR Apache-2.0 | `lifefs-agents`, `lifefs-backup`, `lifefs-call-finalize`, `lifefs-capture-audio`, `lifefs-capture-helper`, `lifefs-capture-supervisor`, `lifefs-cli`, `lifefs-core`, `lifefs-desktop`, `lifefs-desktop-jobs`, `lifefs-diarize`, `lifefs-extraction`, `lifefs-huddle-captions`, `lifefs-import-mc`, `lifefs-media-archive`, `lifefs-meetings`, `lifefs-native-host`, `lifefs-outbox`, `lifefs-permissions`, `lifefs-projector`, `lifefs-server`, `lifefs-settings`, `lifefs-source-google-calendar`, `lifefs-source-meet`, `lifefs-source-sdk`, `lifefs-source-slack-huddle`, `lifefs-speakers`, `lifefs-stem-writer`, `lifefs-store`, `lifefs-store-import-mc`, `lifefs-stt`, `lifefs-stt-local`, `lifefs-telemetry`, `lifefs-video-capture` |
 | `time` | 0.3.55 | MIT OR Apache-2.0 | `lifefs-store`, `lifefs-store-import-mc` |
 | `tokio` | 1.54.1 | MIT | `lifefs-agents`, `lifefs-backup`, `lifefs-capture-supervisor`, `lifefs-cli`, `lifefs-desktop`, `lifefs-desktop-jobs`, `lifefs-desktop-macos`, `lifefs-extraction`, `lifefs-import-mc`, `lifefs-live`, `lifefs-media-archive`, `lifefs-meetings`, `lifefs-permissions`, `lifefs-server`, `lifefs-settings`, `lifefs-source-google-calendar`, `lifefs-speakers`, `lifefs-store`, `lifefs-store-import-mc`, `lifefs-stt-local` |
@@ -102,7 +102,7 @@ members that use it. `just check-arch` writes this page from `cargo metadata` an
 | `@eslint/js` | 9.39.5 | MIT | `lifefs` |
 | `@fontsource-variable/newsreader` | 5.3.0 | OFL-1.1 | `@lifefs/docs-site` |
 | `@react-router/dev` | 8.5.1 | MIT | `@lifefs/docs-site` |
-| `@tabler/icons-react` | 3.52.0 | MIT | `@lifefs/desktop`, `@lifefs/docs-site`, `@lifefs/extension`, `@lifefs/ui` |
+| `@tabler/icons-react` | 3.52.0 | MIT | `@lifefs/desktop`, `@lifefs/docs-site`, `@lifefs/ui` |
 | `@tailwindcss/node` | 4.3.5 | MIT | `@lifefs/extension` |
 | `@tailwindcss/oxide` | 4.3.5 | MIT | `@lifefs/extension` |
 | `@tailwindcss/vite` | 4.3.5 | MIT | `@lifefs/desktop`, `@lifefs/docs-site` |

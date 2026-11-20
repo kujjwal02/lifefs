@@ -1,6 +1,6 @@
 // The popup's call section and its line counts.
 import { LiveBadge } from "./live-badge";
-import type { TabStatus } from "../shared/tab-messages";
+import { isRefused, type TabStatus } from "../shared/tab-messages";
 import type { TabView } from "./popup-state";
 
 type InCall = Extract<TabStatus, { kind: "in_call" }>;
@@ -22,6 +22,15 @@ function CaptureLine({ call, nowMs }: { readonly call: InCall; readonly nowMs: n
         <div className="flex flex-col gap-1.5">
           <LiveBadge tone="neutral">Not recorded</LiveBadge>
           <p className="text-caption text-muted">Meet was paused when this call started.</p>
+        </div>
+      );
+    case "unjudged":
+      return (
+        <div className="flex flex-col gap-1.5">
+          <LiveBadge tone="neutral">Not recorded</LiveBadge>
+          <p className="text-caption text-muted">
+            lifefs missed the start of this call. Rejoin to record the rest.
+          </p>
         </div>
       );
     case "capturing":
@@ -75,7 +84,7 @@ function CallDetails({ call, nowMs }: { readonly call: InCall; readonly nowMs: n
         <p className="font-mono text-caption text-muted">meet.google.com/{call.meeting_code}</p>
         <CaptureLine call={call} nowMs={nowMs} />
       </section>
-      {call.capture !== "declined" && (
+      {!isRefused(call.capture) && (
         <dl className="grid grid-cols-3 gap-2" aria-label="Captured so far">
           <Count label="Caption lines" value={call.caption_lines} />
           <Count label="Chat" value={call.chat_lines} />

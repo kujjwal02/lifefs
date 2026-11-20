@@ -12,8 +12,9 @@ use crate::video::{VideoFragmentFrame, VideoStateFrame};
 /// frames, and `rejected` names its reason from the closed set `RejectionReason` instead of free
 /// text. Version 6 (decision 72): the host judges a session once, at its `call_started`, and
 /// refuses every event of a declined session with `declined`; `call_status` and `titled` are
-/// gone.
-pub const PROTOCOL_VERSION: u32 = 6;
+/// gone. Version 7: a session whose `call_started` never reached the host is refused with
+/// `unjudged`, not `declined`.
+pub const PROTOCOL_VERSION: u32 = 7;
 
 /// A frame from the extension.
 #[derive(Deserialize, TS)]
@@ -124,8 +125,8 @@ pub enum HostMessage {
     },
 }
 
-/// Why the host refused an event. The worker acts on it: `declined` marks the session as not
-/// recorded for its whole life, and only `invalid` is a fault.
+/// Why the host refused an event. The worker acts on it: `declined` and `unjudged` mark the
+/// session as not recorded for its whole life, and only `invalid` is a fault.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export)]
@@ -133,6 +134,10 @@ pub enum RejectionReason {
     /// The session's call started while the user had Meet paused (decision 72). The host
     /// stores none of its events.
     Declined,
+    /// The session's `call_started` never reached the host (the tab dropped it from a full
+    /// queue), so the host cannot judge its start against the pause, or the start or its
+    /// judgement is older than the kept span (7 days). The host stores none of its events.
+    Unjudged,
     /// Content captured after the user stopped the session in the desktop app.
     Stopped,
     /// An event that can never become an observation: its frame does not decode, or its session
