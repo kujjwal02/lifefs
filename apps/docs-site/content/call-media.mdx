@@ -91,22 +91,49 @@ its own four states, and media never moves a call.
 
 The server holds one media record per call: the state, the manifest and the call folder name. The
 record moves only through `step`, and each change is written to `call_media_transitions` with its
-event. The `media_finalized`, `media_archived` and `media_purged` lines of the desktop move it at
-intake. A `media_archived` line is refused when its Drive folder id is empty or holds a character
-other than a letter, a digit, `-` or `_`; the table's CHECK holds the same rule. A resend of a
-finalize or archive line changes nothing. A `media_purged` line applies only to a record the purge
-job marked, and it applies on every send, also when its bytes differ from a line stored before the
-mark. Each purge sweep first replays the stored `media_finalized` and `media_archived` lines that
-their record has not taken, such as a line that came before its call. The sweep picks those lines in
-SQL and decodes only them. It skips a body that does not decode and logs its observation id. The
-replay never applies a `media_purged` line: one that came before the mark must not report a delete
-the desktop has not done since. The desktop sends the line again after the mark, and intake applies
-it.
+event. The desktop's media lines move it at intake. Every media line carries the capture's end as a
+`CaptureEnd`, so the store finds the record by the call key and that time. A `media_finalized` line
+makes a `finalized` record. A `media_finalize_failed` line makes a `finalize_failed` record with no
+manifest (decision 88); a later `media_finalized` line for the same capture moves it on. A
+`media_archived` line whose Drive folder id is no `DriveFileId` gets a 422 at intake: empty, or
+with a character other than a letter, a digit, `-` or `_`. The table's CHECK holds the same rule.
+A resend of a finalize or archive line changes nothing. Intake also refuses a manifest file whose
+path is no `MediaPath` (absolute, or with an empty, `.` or `..` part) or whose hash is no
+`Sha256Hex`.
 
-The replay rebuilds a lost record up to `archived`. The purge mark lives only in `call_media`,
-so a rebuilt record that was `purged` comes back `archived`. While `media.purge_enabled` is on,
-the next sweep marks it again and the desktop reports the delete again.
-`GET /calls/{call_id}/media` returns the record.
+A `media_purged`, `media_purge_kept` or `media_restored` line applies on every send, also when its
+bytes differ from a line stored before. `media_purged` and `media_purge_kept` apply only to a record
+marked due for purge. `media_purge_kept` stores why the desktop kept the files and when its pass
+ran (decision 79). `GET /calls/{call_id}/media` then shows `local_files: kept` with the reason, and
+`GET /media/purge-kept` lists those records for Settings. `media_restored` moves a record back to
+`archived` with its files on disk, and the retention counts again from the restore. Both lines
+carry `reported_at`, and their external id holds that time, so each report is a new observation.
+The store keeps the newest keep report and the newest restore. A restore no newer than the
+reported delete changes nothing.
+
+The server's replay job runs every hour. It applies the stored `media_finalize_failed`,
+`media_finalized`, `media_archived` and `media_restored` lines that their record has not taken,
+such as a line that came before its call. It reads only those kinds, through a partial index. It
+leaves out an archive line with a bad Drive id and a restore no newer than the record's. It skips
+a body that does not decode and logs its observation id. It never applies `media_purged` or
+`media_purge_kept`: a report that came before the mark must not report a delete the desktop has
+not done since. The desktop sends those lines again, and intake applies them. `lifefs media
+replay` runs the replay now and prints the counts.
+
+The replay rebuilds a lost record up to `archived`, with its newest restore. The purge mark and a
+keep reason live only in `call_media`, so a rebuilt record that was `purged` comes back
+`archived`. While `media.purge_enabled` is on, the next purge-due poll marks it again and the
+desktop reports the delete again. `GET /calls/{call_id}/media` returns the record.
+
+## Drive connection
+
+Google Drive is its own connection, apart from the calendar accounts (decision 77). Each answer of
+`POST /google/drive/token` steps it with core's `SourceConnection` lifecycle: `granted` is
+`Authorized`, `needs_consent` is `AuthLost` with the reason, and an unreachable Google is a failed
+check. A revoked Drive grant marks only Drive. The state belongs to the account whose grant the
+request used: `drive.account` when its token is stored, else the first calendar account. A change
+of account starts the state again from "not signed in". `GET /google/drive/connection` returns
+the state and that account for Settings, or `not_checked` before the first token request.
 
 ## Archive
 
@@ -178,11 +205,13 @@ skips the call on `archive_off` and fails with `DriveNeedsConsent` on `needs_con
 Purge frees disk space on the Mac only when Drive holds a verified copy. `step` accepts the
 purge only from the archived state.
 
-The server runs the purge job every hour while the setting `media.purge_enabled` is on. The
-setting starts off. The job marks a record due for purge 90 days after the call. The server
-deletes no file. `GET /media/purge-due` lists the marked records for the desktop. The sweep reads
-only `archived` records, which `step` always moves; a refusal means the table and the lifecycle
-disagree, so the sweep fails and marks nothing.
+The retention is the desktop setting `media_retention_days`, 1 to 3650 days, 90 by default
+(decision 84). The desktop sends it as `{"retention_days": n}` in each `POST /media/purge-due`.
+The route is a POST because the mark moves records. While the
+setting `media.purge_enabled` is on, the server then marks every `archived` record whose capture
+ended, and whose last restore happened, that many days ago, and lists the marked records. The
+setting starts off. The server deletes no file. The mark reads only `archived` records, which
+`step` always moves; a refusal means the table and the lifecycle disagree, so the mark fails.
 
 The desktop deletes the files of a marked record when one call folder matches its manifest. It takes
 the folder's `archive.lock` and holds it to the last delete. Before the first delete it checks three
@@ -201,9 +230,13 @@ run killed before the line finds the folder again.
 
 A marked record the desktop keeps gets a `media_purge_kept` line with the reason: `too_recent`
 by the Mac's clock, `no_archive_folder`, `duplicate_path`, `no_media`, `no_matching_folder`,
-`archive_not_verified` when the Drive check or the grant fails, `job_open`, or `delete_failed`.
-A busy `archive.lock`, a purge record that cannot be written and a job queue that cannot be read
-give no line: each is a fault of the Mac, logged with its kind, and the next pass tries again.
+`archive_not_verified` when the archive setting is off, Drive needs consent, the receipt names
+another Drive folder or Drive does not hold the files, `job_open`, or `delete_failed` when a media
+file stays. A pass sends no line when the server already holds the same reason. These give no
+line: a busy `archive.lock`, a Drive network fault or expired token, a failed Drive grant, a job
+queue or receipt that cannot be read, a purge record that cannot be written, and a job record
+that cannot be deleted after the media went. Each is logged with its kind, and the next pass
+tries again.
 
 A finalize that fails for good writes a `media_finalize_failed` line with the call folder name and
 the `at` the `media_finalized` line would have had. A finalize that is busy or still recording
@@ -218,16 +251,27 @@ back to `finalized`. Its stored archive line holds the same id, so it stays `fin
 old store holds such a `purged` record with a reported delete, the migration stops: nothing can
 rebuild that record's archive. To repair it, delete the row with
 `DELETE FROM call_media WHERE drive_folder_id !~ '^[A-Za-z0-9_-]+$'`, then start the server again.
-The next purge sweep rebuilds the record from the stored lines as `finalized`, and it shows its
-files on disk although the desktop deleted them.
+The next replay rebuilds the record from the stored lines as `finalized`, and it shows its files
+on disk although the desktop deleted them.
+
+The migration `20261122050001` writes the missing transition row of that repair, with the event
+`archive_id_repaired`. No `step` makes that event. It writes the row only where the stored
+finalize line came before the bad archive line: intake then applied the archive on arrival. The
+migration `20261122050000` stops and names the row when a stored manifest holds a path or a hash
+that core no longer reads.
 
 ## Known limits
 
-- No lifefs screen signs in to Google with the `drive.file` scope.
-- No step calls `erase_call_media` or `restore_call` yet.
-- A purge the desktop refuses shows only as a warning in the desktop log, every 6 hours. It
-  refuses while the archive setting is off, while Drive needs consent, and while the call's job
-  has not finished.
+- No lifefs screen signs in to Google with the `drive.file` scope. The owner stores a Drive refresh
+  token with `lifefs secrets set`.
+- No step calls `erase_call_media` or `restore_call` yet, so no `media_restored` line is sent.
+- A refused purge shows in the desktop log and as a `media_purge_kept` line. It refuses while the
+  archive setting is off, while Drive needs consent, and while the call's job has not finished.
+- No Settings screen shows the Drive connection or the kept records yet.
+- A record marked under a shorter retention stays marked when the owner raises it. The desktop
+  then reports it `too_recent` until the new retention has passed.
+- The desktop checks the retention from the capture end only; the server also counts from the
+  last restore, which the purge list does not carry.
 - An erase does not check for a capture that still writes the folder. It runs 30 days after the
   delete, when no capture can.
 - A Drive outage longer than the retries fails the run. The job runs it again later.
@@ -236,20 +280,12 @@ files on disk although the desktop deleted them.
 - The outbox keeps a sent line for 48 hours and drops a resend of the same bytes in that time.
   A `media_purged` line resent within 48 hours of the first send therefore never reaches the
   server. The desktop tries again on each purge pass, so the resend lands after 48 hours.
-- The migration that moves an `archived` record with an empty Drive id back to `finalized`
-  writes no transition row. No `CallMediaEvent` names that repair.
 - With `media.purge_enabled` off, a record the replay rebuilt from `purged` shows its files on
   disk although the desktop deleted them.
 - The token limit is shared by every device token, so a leaked token can hold off the archive.
   The archive step treats a 429 as a passing failure and runs again later.
-- The replay checks every stored call-audio line name on each sweep, transcript windows
-  included. The cost grows with the line count.
 - A finalize line of a second capture of the same call never applies: the call has a record
-  from the first capture. The sweep counts it as waiting every hour.
-- A Drive consent problem shows only in the archive job's failure. No connection row records
-  it, because Drive is no source.
-- A failed finalize stays in the job queue row and `finalize.json`. The server record does not
-  show it.
+  from the first capture. The replay counts it as waiting every hour.
 - A native host started after the call's `call_started` (a worker restart) does not know the
   call's start, and takes the newest folder for the code. Its folder exists by then.
 - Tab video for a Meet lookup path (`/lookup/...`) is not recorded: the path is no call key, so

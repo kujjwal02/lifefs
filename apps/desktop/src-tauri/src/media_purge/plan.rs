@@ -23,12 +23,14 @@ use crate::call_folder_file::CallFolderFile;
 enum LocalFiles {
     OnDisk,
     DeleteDue,
-    /// Due, and an earlier pass kept the files; this pass tries again.
-    Kept,
+    /// Due, and an earlier pass kept the files for `reason`; this pass tries again.
+    Kept {
+        reason: PurgeKept,
+    },
     Deleted,
 }
 
-/// One entry of `GET /media/purge-due`: the server's `CallMediaView`.
+/// One entry of `POST /media/purge-due`: the server's `CallMediaView`.
 #[derive(Debug, Clone, Deserialize)]
 pub(super) struct PurgeDueRecord {
     pub(super) call_key: CallKey,
@@ -40,45 +42,36 @@ pub(super) struct PurgeDueRecord {
     local_files: LocalFiles,
 }
 
+impl PurgeDueRecord {
+    /// Whether the server already holds `reason` as the last report, so a line would only add
+    /// an observation every pass.
+    pub(super) fn is_kept_for(&self, reason: PurgeKept) -> bool {
+        self.local_files == LocalFiles::Kept { reason }
+    }
+}
+
 /// Why a record's files stay.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Kept {
-    /// The record is not in the state `step` gives for a purge, or the delete is not due.
+    /// The record is not in the state `step` gives for a purge, or the delete is not due. There
+    /// is no purge to report on.
     NotMarked,
-    /// The call ended less than the retention period ago by this Mac's clock.
-    TooRecent,
-    /// The record names no Drive folder, so no archive can be checked.
-    NoArchiveFolder,
-    /// Two manifest entries name the same path.
-    DuplicatePath,
-    /// The manifest lists no media file.
-    NoMedia,
-    /// No folder of the call key holds the manifest's files, or more than one does.
-    NoMatchingFolder,
+    /// A marked record the pass keeps, for the reason its `media_purge_kept` line gives.
+    Refused(PurgeKept),
 }
 
 impl Kept {
     pub(super) const fn kind(self) -> &'static str {
         match self {
             Self::NotMarked => "media_purge.not_marked",
-            Self::TooRecent => "media_purge.too_recent",
-            Self::NoArchiveFolder => "media_purge.no_archive_folder",
-            Self::DuplicatePath => "media_purge.duplicate_path",
-            Self::NoMedia => "media_purge.no_media",
-            Self::NoMatchingFolder => "media_purge.no_matching_folder",
-        }
-    }
-
-    /// The reason the `media_purge_kept` line gives. A record the server has not marked gets
-    /// no line: there is no purge to report on.
-    pub(super) const fn reported(self) -> Option<PurgeKept> {
-        match self {
-            Self::NotMarked => None,
-            Self::TooRecent => Some(PurgeKept::TooRecent),
-            Self::NoArchiveFolder => Some(PurgeKept::NoArchiveFolder),
-            Self::DuplicatePath => Some(PurgeKept::DuplicatePath),
-            Self::NoMedia => Some(PurgeKept::NoMedia),
-            Self::NoMatchingFolder => Some(PurgeKept::NoMatchingFolder),
+            Self::Refused(PurgeKept::TooRecent) => "media_purge.too_recent",
+            Self::Refused(PurgeKept::NoArchiveFolder) => "media_purge.no_archive_folder",
+            Self::Refused(PurgeKept::DuplicatePath) => "media_purge.duplicate_path",
+            Self::Refused(PurgeKept::NoMedia) => "media_purge.no_media",
+            Self::Refused(PurgeKept::NoMatchingFolder) => "media_purge.no_matching_folder",
+            Self::Refused(PurgeKept::ArchiveNotVerified) => "media_purge.archive_not_verified",
+            Self::Refused(PurgeKept::JobOpen) => "media_purge.job_not_done",
+            Self::Refused(PurgeKept::DeleteFailed) => "media_purge.delete_failed",
         }
     }
 }
@@ -102,8 +95,9 @@ pub(super) enum PurgePlan {
 /// The record-only checks: the server's mark, the retention, the archive, and the manifest
 /// paths. Gives the record's Drive folder id when every check passes.
 ///
-/// The retention is checked again here, so a server bug or a wrong server clock cannot delete
-/// media early.
+/// The retention is checked again here from the capture end, so a server bug or a wrong server
+/// clock cannot delete media early. The server also counts from the last restore, which the
+/// record does not carry; no restore runs yet.
 fn record_refusal(
     record: &PurgeDueRecord,
     now: Timestamp,
@@ -111,7 +105,7 @@ fn record_refusal(
 ) -> Result<&DriveFileId, Kept> {
     let marked = step(&CallMedia::Archived, &CallMediaEvent::PurgeDue);
     let is_due = match record.local_files {
-        LocalFiles::DeleteDue | LocalFiles::Kept => true,
+        LocalFiles::DeleteDue | LocalFiles::Kept { .. } => true,
         LocalFiles::OnDisk | LocalFiles::Deleted => false,
     };
     if marked != Ok(record.state) || !is_due {
@@ -119,14 +113,14 @@ fn record_refusal(
     }
     let retention = SignedDuration::from_hours(i64::from(retention.days()) * 24);
     if now.duration_since(record.media_at.timestamp()) < retention {
-        return Err(Kept::TooRecent);
+        return Err(Kept::Refused(PurgeKept::TooRecent));
     }
     let Some(drive_folder_id) = &record.drive_folder_id else {
-        return Err(Kept::NoArchiveFolder);
+        return Err(Kept::Refused(PurgeKept::NoArchiveFolder));
     };
     let files = &record.manifest.files;
     if !files.iter().any(|file| is_deleted_role(file.role)) {
-        return Err(Kept::NoMedia);
+        return Err(Kept::Refused(PurgeKept::NoMedia));
     }
     // A path listed twice opens one file twice; the second delete would find it gone.
     let paths: BTreeSet<&str> = files
@@ -134,7 +128,7 @@ fn record_refusal(
         .map(|file| file.relative_path.as_str())
         .collect();
     if paths.len() != files.len() {
-        return Err(Kept::DuplicatePath);
+        return Err(Kept::Refused(PurgeKept::DuplicatePath));
     }
     Ok(drive_folder_id)
 }
@@ -168,6 +162,8 @@ pub(super) fn plan(
         Some((folder_name, FolderMatch::MediaGone)) => PurgePlan::ReportOnly {
             folder: calls_dir.join(folder_name),
         },
-        Some((_, FolderMatch::Different)) | None => PurgePlan::Keep(Kept::NoMatchingFolder),
+        Some((_, FolderMatch::Different)) | None => {
+            PurgePlan::Keep(Kept::Refused(PurgeKept::NoMatchingFolder))
+        }
     }
 }

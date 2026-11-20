@@ -97,17 +97,18 @@ pub(crate) fn run_call_job(
     };
     let transcribed = transcribe_call(job, &engines, context.outbox, &capture, &progress);
     log_failed_step(job.job_id, "transcribe", &transcribed);
-    let finalized = progress
-        .started(JobStep::Finalize)
-        .and_then(|()| finalize_call(job, context.outbox, capture.ended_at));
+    let finalized = progress.started(JobStep::Finalize).and_then(|()| {
+        let finalized = finalize_call(job, context.outbox, capture.ended_at);
+        if let Err(error) = &finalized
+            && is_for_good(error)
+        {
+            // The run still fails with the finalize error; a lost line only hides the stems.
+            let reported = report_finalize_failed(job, context.outbox, capture.ended_at);
+            log_failed_step(job.job_id, JobStep::Finalize.as_str(), &reported);
+        }
+        finalized
+    });
     log_failed_step(job.job_id, JobStep::Finalize.as_str(), &finalized);
-    if let Err(error) = &finalized
-        && is_for_good(error)
-    {
-        // The run still fails with the finalize error; a lost line only hides the stems.
-        let reported = report_finalize_failed(job, context.outbox, capture.ended_at);
-        log_failed_step(job.job_id, JobStep::Finalize.as_str(), &reported);
-    }
     let diarized = progress
         .started(JobStep::Diarize)
         .and_then(|()| diarize_call(job, speaker_models, context.outbox, &capture));

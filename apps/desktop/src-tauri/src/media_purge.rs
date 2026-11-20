@@ -54,7 +54,7 @@ use serde::Serialize;
 
 use crate::call_folder_file::{CallFolderFile, RemoveOutcome};
 use crate::server::{ServerClient, ServerError};
-use plan::{PurgeDueRecord, PurgePlan, plan};
+use plan::{Kept, PurgeDueRecord, PurgePlan, plan};
 
 /// The retention is counted in days, so a check every six hours is soon enough.
 const PURGE_CHECK_INTERVAL: Duration = Duration::from_hours(6);
@@ -123,10 +123,11 @@ fn report_purged(outbox: &Outbox, record: &PurgeDueRecord) -> bool {
     enqueue_line(outbox, &line)
 }
 
-/// Queues the `media_purge_kept` line for a record the pass keeps, when `reason` has one. A
-/// line that is not queued only hides the reason; the next pass reports again.
+/// Queues the `media_purge_kept` line for a record the pass keeps, when `reason` has one and
+/// the server does not hold it already. A line that is not queued only hides the reason; the
+/// next pass reports again.
 fn report_kept(outbox: &Outbox, record: &PurgeDueRecord, reason: Option<PurgeKept>) {
-    let Some(reason) = reason else {
+    let Some(reason) = reason.filter(|reason| !record.is_kept_for(*reason)) else {
         return;
     };
     let line = CallAudioLine::MediaPurgeKept {
@@ -213,8 +214,10 @@ impl PurgeGate {
     }
 }
 
-/// Deletes the media files, then the job records. Gives whether every delete succeeded.
-fn delete_folder_media(folder: &Path, media: Vec<CallFolderFile>) -> bool {
+/// Deletes the media files, then the job records. A failed media delete gives `delete_failed`.
+/// A failed job record delete gives no reason: the media is gone, and the next pass finds the
+/// folder as report-only.
+fn delete_folder_media(folder: &Path, media: Vec<CallFolderFile>) -> Result<(), Option<PurgeKept>> {
     // Every file is tried, so one failure leaves no more files than it must.
     let failed_count = media
         .into_iter()
@@ -226,16 +229,16 @@ fn delete_folder_media(folder: &Path, media: Vec<CallFolderFile>) -> bool {
             "media_purge.delete_failed",
             "a media file could not be deleted; the purge of its call is not reported",
         );
-        return false;
+        return Err(Some(PurgeKept::DeleteFailed));
     }
     if let Err(error) = delete_job_records(folder) {
         crate::log::warn(
             error.kind(),
             "a job record could not be deleted; the purge of its call is not reported",
         );
-        return false;
+        return Err(None);
     }
-    true
+    Ok(())
 }
 
 /// Purges one record. The line is written only after every delete succeeded, so the server
@@ -257,7 +260,11 @@ fn purge_record(
         PurgePlan::ReportOnly { folder } => (folder, Vec::new(), FolderLeft::RecordsOnly),
         PurgePlan::Keep(kept) => {
             crate::log::warn(kept.kind(), "a call's media is not purged; its files stay");
-            report_kept(outbox, record, kept.reported());
+            let reason = match kept {
+                Kept::NotMarked => None,
+                Kept::Refused(reason) => Some(reason),
+            };
+            report_kept(outbox, record, reason);
             return;
         }
     };
@@ -280,8 +287,8 @@ fn purge_record(
     if !has_purge_record(&folder, record) {
         return;
     }
-    if !delete_folder_media(&folder, media) {
-        report_kept(outbox, record, Some(PurgeKept::DeleteFailed));
+    if let Err(reason) = delete_folder_media(&folder, media) {
+        report_kept(outbox, record, reason);
         return;
     }
     if report_purged(outbox, record) {

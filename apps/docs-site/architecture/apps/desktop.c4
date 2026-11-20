@@ -77,7 +77,7 @@ model {
       }
       media-purge = module 'Media purge' {
         technology 'Rust, tokio'
-        description 'Every 6 h reads GET /media/purge-due. For each record 90 days old by this Mac too, with a verified archive, it finds the one call folder whose files match the manifest. Before the first delete it checks on Drive that the archive is whole, by the folder\'s archive receipt, closes the folder\'s desktop job, and writes the purge record. Then it deletes the media files, then the job\'s content records, then queues the media_purged line. Any failed check keeps every file.'
+        description 'Every 6 h sends media_retention_days in POST /media/purge-due. For each record that old by this Mac too, with a verified archive, it finds the one call folder whose files match the manifest. Before the first delete it checks on Drive that the archive is whole, by the folder\'s archive receipt, closes the folder\'s desktop job, and writes the purge record. Then it deletes the media files, then the job\'s content records, then queues the media_purged line. Any failed check keeps every file, and a marked record it keeps gets a media_purge_kept line with the reason.'
         summary 'Deletes archived call media'
       }
     }
@@ -102,12 +102,12 @@ model {
   lifefs.desktop -> lifefs.settings 'reads appearance, notes settings and the call language'
   lifefs.desktop -> lifefs.device-token 'reads the device token file'
   lifefs.desktop -> lifefs.media-archive 'takes the folder lock, writes the purge record before the media purge'
-  lifefs.desktop.media-purge -> lifefs.server 'GET /media/purge-due' { #runtime }
+  lifefs.desktop.media-purge -> lifefs.server 'POST /media/purge-due with the retention' { #runtime }
   lifefs.desktop.media-purge -> lifefs.desktop-jobs 'verifies the archive on Drive, closes the job, deletes its records' { #runtime }
   lifefs.desktop.media-purge -> lifefs.call-folders 'deletes the media files' { #runtime }
   lifefs.desktop-jobs -> lifefs.server 'POST /google/drive/token for an archive or its check' { #runtime }
   lifefs.desktop.media-purge -> lifefs.media-archive 'holds archive.lock, writes the purge record' { #runtime }
-  lifefs.desktop.media-purge -> lifefs.outbox 'queues the media_purged line' { #runtime }
+  lifefs.desktop.media-purge -> lifefs.outbox 'queues the media_purged and media_purge_kept lines' { #runtime }
   lifefs.desktop.settings-window -> lifefs.desktop-jobs 'reads the route of the call language' { #runtime }
   lifefs.desktop.job-host -> lifefs.desktop-jobs 'reads the queue for jobs that wait for the owner' { #runtime }
   lifefs.desktop.settings-window -> lifefs.desktop-jobs 'lists call jobs, requeues one' { #runtime }
@@ -163,7 +163,7 @@ views {
   dynamic view desktop-media-purge {
     title 'Desktop media purge order'
     description 'What the purge does for one record, in order. A failed step keeps every file and the next check, 6 h on, starts again.'
-    lifefs.desktop.media-purge -> lifefs.server 'GET /media/purge-due'
+    lifefs.desktop.media-purge -> lifefs.server 'POST /media/purge-due'
     lifefs.desktop.media-purge -> lifefs.media-archive 'take archive.lock'
     lifefs.desktop.media-purge -> lifefs.desktop-jobs 'verify the archive by the folder receipt'
     lifefs.desktop-jobs -> lifefs.server 'POST /google/drive/token, once per pass'
@@ -172,7 +172,7 @@ views {
     lifefs.desktop.media-purge -> lifefs.media-archive 'write media-purge.json'
     lifefs.desktop.media-purge -> lifefs.call-folders 'delete the media files'
     lifefs.desktop.media-purge -> lifefs.desktop-jobs 'delete the job content records'
-    lifefs.desktop.media-purge -> lifefs.outbox 'queue media_purged'
+    lifefs.desktop.media-purge -> lifefs.outbox 'queue media_purged or media_purge_kept'
   }
 
   dynamic view desktop-owner-alert {

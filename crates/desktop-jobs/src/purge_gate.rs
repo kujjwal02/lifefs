@@ -8,7 +8,7 @@ use lifefs_core::CallKey;
 use lifefs_core::{DriveFileId, MediaManifest, PurgeKept};
 use lifefs_device_token::DeviceTokenFile;
 use lifefs_media_archive::{
-    ArchiveError, ArchiveReceipt, DriveClient, rebuild_receipt, verify_call,
+    ArchiveError, ArchiveReceipt, DriveClient, DriveError, rebuild_receipt, verify_call,
 };
 use rusqlite::TransactionBehavior;
 use tokio::sync::OnceCell;
@@ -53,17 +53,21 @@ impl PurgeRefusal {
         }
     }
 
-    /// The reason the `media_purge_kept` line gives. A job queue that cannot be read gives
-    /// none: it is a fault of this Mac, logged with its kind, and the next pass tries again.
+    /// The reason the `media_purge_kept` line gives. A Drive fault that clears by itself gives
+    /// none, and so does `Job`: a queue, receipt or grant fault of this Mac, logged with its
+    /// kind. The next pass tries again.
     #[must_use]
     pub const fn kept_reason(&self) -> Option<PurgeKept> {
         match self {
+            Self::Drive(ArchiveError::Drive(
+                DriveError::Network { .. } | DriveError::AccessTokenExpired,
+            ))
+            | Self::Job(_) => None,
             Self::OtherDriveFolder
             | Self::ArchiveOff
             | Self::DriveNeedsConsent
             | Self::Drive(_) => Some(PurgeKept::ArchiveNotVerified),
             Self::JobNotDone => Some(PurgeKept::JobOpen),
-            Self::Job(_) => None,
         }
     }
 }
