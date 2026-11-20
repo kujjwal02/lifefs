@@ -253,7 +253,7 @@ async fn check_citations(
                 checked.citations.push(citation);
             }
             None => {
-                checked.dropped_citation_count = checked.dropped_citation_count.saturating_add(1)
+                checked.dropped_citation_count = checked.dropped_citation_count.saturating_add(1);
             }
         }
     }

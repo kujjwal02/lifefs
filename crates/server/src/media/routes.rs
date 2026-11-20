@@ -54,7 +54,7 @@ pub struct CallMediaView {
     pub media_at: Timestamp,
     #[schema(schema_with = call_media_schema)]
     pub state: CallMedia,
-    /// core's `MediaManifest`: `files` (role, relative_path, bytes, sha256), `duration_ms`,
+    /// core's `MediaManifest`: `files` (role, `relative_path`, bytes, sha256), `duration_ms`,
     /// `video`.
     #[schema(value_type = Object)]
     pub manifest: MediaManifest,

@@ -19,7 +19,7 @@ use crate::call_port::CallStoreError;
 pub const MEDIA_RETENTION_DAYS: u32 = 90;
 
 /// The retention is counted in days, so an hourly sweep marks a record at most an hour late.
-pub const PURGE_SWEEP_INTERVAL: Duration = Duration::from_secs(60 * 60);
+pub const PURGE_SWEEP_INTERVAL: Duration = Duration::from_hours(1);
 
 pub struct MediaPurgeJob {
     pub media: Arc<dyn MediaStore>,
