@@ -241,12 +241,24 @@ fn people_routes() -> OpenApiRouter<AppState> {
             routes!(people::post_person),
         ))
         .merge(guarded(
+            ApiRoute::RenamePerson,
+            routes!(people::patch_person),
+        ))
+        .merge(guarded(
+            ApiRoute::DeletePerson,
+            routes!(people::delete_person_route),
+        ))
+        .merge(guarded(
             ApiRoute::MeetingSpeakers,
             routes!(speakers::meeting_speakers),
         ))
         .merge(guarded(
             ApiRoute::AssignSpeaker,
             routes!(speakers::assign_meeting_speaker),
+        ))
+        .merge(guarded(
+            ApiRoute::MarkSpeakerUnknown,
+            routes!(speakers::mark_meeting_speaker_unknown),
         ))
         .merge(guarded(
             ApiRoute::MergeSpeakers,
