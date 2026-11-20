@@ -266,6 +266,9 @@ The data dir and the notes folder stay. Delete them by hand to remove every note
   recording and only the log names the error. The Stop row stays for another try. When the server
   does not answer at all, the first row says Server unreachable.
 - The notes folder is a path on the Mac. A server on another machine cannot write there.
+- When the outbox cannot be read at start, the huddle reader waits for its cursor and the menu
+  shows "Huddle capture is off: the outbox file cannot be read". When the pauses cannot be read
+  while a new huddle shows, that huddle is declined for its whole life.
 - When the server cannot be reached at the first start after an upgrade, the huddle reader
   starts without its cursor, and a huddle open before the upgrade gets a new id. A menu Stop of
   that huddle is lost with it, so the huddle records again.

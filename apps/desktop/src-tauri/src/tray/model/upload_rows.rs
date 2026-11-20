@@ -35,6 +35,9 @@ pub(super) fn upload_entries(uploads: &Feed<UploadsStatus>) -> Vec<MenuEntry> {
         HuddleNotice::KeyUnreadable { path } => entries.push(MenuEntry::Status(format!(
             "Huddle capture is off: fix or remove {path}"
         ))),
+        HuddleNotice::OutboxUnreadable => entries.push(MenuEntry::Status(
+            "Huddle capture is off: the outbox file cannot be read".to_owned(),
+        )),
         HuddleNotice::Declined => entries.push(MenuEntry::Status(
             "Huddle not recorded: Slack huddles was paused when it started".to_owned(),
         )),

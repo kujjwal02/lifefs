@@ -188,8 +188,14 @@ pub enum CursorOrigin {
 /// The cursor the outbox holds, or the server's when the outbox never stored one. A failed
 /// outbox read is tried again until it works, so the reader never starts without a stored
 /// judgement: a broken outbox takes no huddle line either.
-pub async fn load(outbox: &Arc<Outbox>, server: &ServerClient) -> (HuddleCursor, CursorOrigin) {
+/// `note_unreadable` runs once, at the first failed read, so the menu shows that capture is off.
+pub async fn load(
+    outbox: &Arc<Outbox>,
+    server: &ServerClient,
+    note_unreadable: impl FnOnce(),
+) -> (HuddleCursor, CursorOrigin) {
     let mut retry = FIRST_RETRY;
+    let mut note_unreadable = Some(note_unreadable);
     loop {
         let stored = on_outbox(outbox, |outbox| {
             outbox.reader_state(SourceKind::SlackHuddle)
@@ -208,10 +214,14 @@ pub async fn load(outbox: &Arc<Outbox>, server: &ServerClient) -> (HuddleCursor,
                 );
             }
             None => {
-                crate::log::error(
-                    "huddle.cursor_unreadable",
-                    "could not read the huddle cursor from the outbox; the reader waits",
-                );
+                // Logged once: the retries repeat the same fault.
+                if let Some(note) = note_unreadable.take() {
+                    crate::log::error(
+                        "huddle.cursor_unreadable",
+                        "could not read the huddle cursor from the outbox; the reader waits",
+                    );
+                    note();
+                }
                 tokio::time::sleep(retry).await;
                 retry = retry.saturating_mul(2).min(MAX_RETRY);
             }

@@ -151,7 +151,7 @@ fn read_pause(
     };
     let mut statement = transaction.prepare_cached(
         "SELECT paused_at_ms, resumed_at_ms FROM source_pause_spans
-         WHERE source = ?1 ORDER BY rowid",
+         WHERE source = ?1 ORDER BY id",
     )?;
     let rows = statement
         .query_map(params![name], |row| {

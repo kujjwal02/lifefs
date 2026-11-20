@@ -76,10 +76,10 @@ CREATE INDEX outbox_by_state_age ON outbox (state, enqueued_at);
     // a declined huddle stays declined while the server is down.
     "
 CREATE TABLE source_pause_spans (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
     source        TEXT NOT NULL,
     paused_at_ms  INTEGER NOT NULL,
-    resumed_at_ms INTEGER,
-    PRIMARY KEY (source, paused_at_ms)
+    resumed_at_ms INTEGER
 );
 CREATE UNIQUE INDEX source_pause_spans_one_open ON source_pause_spans (source)
     WHERE resumed_at_ms IS NULL;
@@ -96,7 +96,7 @@ FROM (
 ) AS pause
 WHERE pause.switched_to = 'paused'
   AND (pause.switched_before IS NULL OR pause.switched_before <> 'paused')
-ON CONFLICT DO NOTHING;
+ORDER BY pause.source, pause.at_ms, pause.id;
 DROP TABLE source_switches;
 CREATE TABLE session_judgements (
     session_id   TEXT PRIMARY KEY,

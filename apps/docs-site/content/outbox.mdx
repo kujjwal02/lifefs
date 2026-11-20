@@ -58,7 +58,7 @@ Every other pair is an `InvalidTransition` error and changes nothing.
   session. The first judgement holds, and each is kept 7 days. The upgrade to this table judges
   each Meet session in the outbox, since the build before stored it unjudged: a session whose
   stored `call_started` falls in a pause span is declined and its rows are deleted, and any other
-  records.
+  records. A session whose start row was already pruned records, even if it started in a pause.
 - Reader states: `reader_state(source)` and `put_reader_state(source, value)` keep the cursor a
   device source resumes from after a restart. The huddle reader is the one user. The outbox
   stores the JSON object as given.

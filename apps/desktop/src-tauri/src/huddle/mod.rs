@@ -58,7 +58,11 @@ pub enum HuddleWindowSeen {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HuddleNotice {
     Nothing,
-    KeyUnreadable { path: String },
+    KeyUnreadable {
+        path: String,
+    },
+    /// The outbox cannot be read, so the reader does not start.
+    OutboxUnreadable,
     Declined,
 }
 
@@ -108,6 +112,7 @@ impl HuddleControl {
                 HuddleNotice::KeyUnreadable { path: path.clone() }
             }
             ReaderView::Declined { .. } => HuddleNotice::Declined,
+            ReaderView::CursorUnreadable => HuddleNotice::OutboxUnreadable,
             ReaderView::Starting
             | ReaderView::PermissionMissing
             | ReaderView::NoHuddle
@@ -131,6 +136,7 @@ impl HuddleControl {
             ReaderView::Starting
             | ReaderView::PermissionMissing
             | ReaderView::KeyUnreadable { .. }
+            | ReaderView::CursorUnreadable
             | ReaderView::NoHuddle
             | ReaderView::Declined { .. } => None,
         }
@@ -188,7 +194,11 @@ pub fn start(
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let server = || app.state::<DesktopState>().server();
-        let (loaded, origin) = cursor::load(&outbox, &server()).await;
+        let (loaded, origin) = cursor::load(&outbox, &server(), || {
+            control.apply(ReaderEvent::CursorUnreadable);
+        })
+        .await;
+        control.apply(ReaderEvent::CursorLoaded);
         // A cursor read from the server goes into the outbox at once, so the outbox task
         // subscribes before it is set; one read from the outbox is not written back. The server
         // task subscribes after, so it does not store the loaded cursor again.
@@ -207,7 +217,10 @@ pub fn start(
         if !spawn_reader(
             &control,
             paths,
-            loaded.resume(origin, &control.pauses.pause_of(DeviceSource::SlackHuddle)),
+            loaded.resume(
+                origin,
+                &control.pauses.pause_of_now(DeviceSource::SlackHuddle),
+            ),
             Arc::clone(&outbox),
         ) {
             return;

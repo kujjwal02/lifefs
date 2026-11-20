@@ -100,7 +100,11 @@ impl DevicePauses {
         let is_unread = matches!(*self.lock(), Known::Unread);
         // The first failed read logged; a read on each reader poll would repeat it.
         if is_unread && let Some(known) = read_quietly(&self.outbox) {
-            *self.lock() = known;
+            // A reload after a pause or resume may have landed meanwhile; it is newer.
+            let mut held = self.lock();
+            if matches!(*held, Known::Unread) {
+                *held = known;
+            }
         }
         self.pause_of(source)
     }

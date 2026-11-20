@@ -16,6 +16,9 @@ pub enum ReaderView {
     KeyUnreadable {
         path: String,
     },
+    /// The outbox cannot be read, so the reader waits for its stored cursor and reads nothing.
+    /// Only a later read of the cursor leaves it.
+    CursorUnreadable,
     /// No huddle window is open.
     NoHuddle,
     Recording {
@@ -34,6 +37,9 @@ pub enum ReaderEvent {
     },
     /// The channel secret loaded after it could not, and the reader starts.
     KeyLoaded,
+    CursorUnreadable,
+    /// The cursor loaded after the outbox could not be read.
+    CursorLoaded,
     PermissionMissing,
     PermissionGranted,
     /// No huddle showed in the first seconds after start.
@@ -54,7 +60,16 @@ impl ReaderView {
     #[must_use]
     pub fn step(self, event: ReaderEvent) -> Self {
         match (self, event) {
-            (Self::KeyUnreadable { .. }, ReaderEvent::KeyLoaded) => Self::Starting,
+            (Self::KeyUnreadable { .. }, ReaderEvent::KeyLoaded)
+            | (Self::CursorUnreadable, ReaderEvent::CursorLoaded) => Self::Starting,
+            (_, ReaderEvent::CursorUnreadable)
+            | (
+                Self::CursorUnreadable,
+                ReaderEvent::KeyLoaded
+                | ReaderEvent::PermissionGranted
+                | ReaderEvent::NoWindowYet
+                | ReaderEvent::HuddleEnded { .. },
+            ) => Self::CursorUnreadable,
             (
                 view @ Self::KeyUnreadable { .. },
                 ReaderEvent::KeyUnreadable { .. }
@@ -63,7 +78,8 @@ impl ReaderView {
                 | ReaderEvent::NoWindowYet
                 | ReaderEvent::HuddleStarted { .. }
                 | ReaderEvent::HuddleDeclined { .. }
-                | ReaderEvent::HuddleEnded { .. },
+                | ReaderEvent::HuddleEnded { .. }
+                | ReaderEvent::CursorLoaded,
             ) => view,
             (_, ReaderEvent::KeyUnreadable { path }) => Self::KeyUnreadable { path },
             (_, ReaderEvent::PermissionMissing) => Self::PermissionMissing,
@@ -84,7 +100,8 @@ impl ReaderView {
                 ReaderEvent::KeyLoaded
                 | ReaderEvent::PermissionGranted
                 | ReaderEvent::NoWindowYet
-                | ReaderEvent::HuddleEnded { .. },
+                | ReaderEvent::HuddleEnded { .. }
+                | ReaderEvent::CursorLoaded,
             ) => view,
         }
     }
@@ -95,6 +112,7 @@ impl ReaderView {
             Self::Starting => "starting",
             Self::PermissionMissing => "permission_missing",
             Self::KeyUnreadable { .. } => "key_unreadable",
+            Self::CursorUnreadable => "cursor_unreadable",
             Self::NoHuddle => "no_huddle",
             Self::Recording { .. } => "recording",
             Self::Declined { .. } => "declined",
