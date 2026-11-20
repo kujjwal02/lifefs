@@ -80,6 +80,9 @@ pub struct TranscriptLineView {
     /// The line's index in the transcript, from 0. Citations name it.
     pub seq: u32,
     pub speaker: String,
+    /// The call's speaker separation number of a remote speech line. Null for a caption line, a
+    /// mic line, and a remote line no speaker turn covers.
+    pub speaker_number: Option<u8>,
     /// From the start of the call.
     pub start_ms: u64,
     pub end_ms: u64,
@@ -134,6 +137,7 @@ pub(super) fn line_view(line: TranscriptLine) -> TranscriptLineView {
     TranscriptLineView {
         seq: line.seq,
         speaker: line.speaker,
+        speaker_number: line.speaker_number,
         start_ms: line.start_ms,
         end_ms: line.end_ms,
         text: line.text,

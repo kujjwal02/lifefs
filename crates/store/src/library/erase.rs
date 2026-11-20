@@ -43,9 +43,10 @@ pub struct ContentErasure {
 
 impl Store {
     /// Erases the content of a deleted meeting whose undo window is over, in one transaction:
-    /// its transcripts, extractions, calendar match, note revisions and corrections, note and
-    /// export records, imported note records, search entries, titles, the call's speakers, job
-    /// voices, job error texts, the chat steps that cite it and the content of its observations. The files on disk are the caller's to
+    /// its transcripts with their echo judgements and merged audio lists, extractions, calendar
+    /// match, note revisions and corrections, note and export records, imported note records,
+    /// search entries, titles, the call's speakers and voices, job error texts, the chat steps
+    /// that cite it and the content of its observations. The files on disk are the caller's to
     /// delete first.
     ///
     /// # Errors
@@ -238,6 +239,9 @@ async fn erase_derived(connection: &mut PgConnection, meeting: MeetingId) -> Res
     for statement in [
         "DELETE FROM search_documents WHERE meeting_id = $1",
         "DELETE FROM meeting_transcripts WHERE meeting_id = $1",
+        // The echo pass's muted spans and the audio lines a transcript merged describe it.
+        "DELETE FROM echo_judgements WHERE meeting_id = $1",
+        "DELETE FROM meeting_transcript_audio WHERE meeting_id = $1",
         "DELETE FROM meeting_calendar_matches WHERE meeting_id = $1",
         "DELETE FROM extractions WHERE meeting_id = $1",
         "DELETE FROM note_correction_replays WHERE meeting_id = $1",

@@ -50,14 +50,14 @@ steps tried longest ago first, so a step that fails on every sweep holds back no
   the same way on arrival.
 - `POST /meetings/{meeting_id}/restore` undoes the delete until `purge_after`, 30 days after
   the delete. Jobs the delete cancelled stay cancelled until a person retries one.
-- After `purge_after`, the pipeline sweep runs the purge. It deletes the note file, the export
-  files and an mc-imported meeting's note files under the mc vault folder (`vault_dir`, else
-  `~/knowledge`). An imported note file is deleted only when its hash is one mc or lifefs
-  wrote; the owner's changed file stays. Then the store erases the transcript, extraction,
-  calendar match, note revisions and corrections, export records, imported note records, search
-  rows, the meeting and call titles, the call's speakers, speaker aliases and voices (decision
-  67), the imported note's tombstone, job error texts, the chat steps that cite the meeting and an
-  mc-imported meeting's extraction and calendar match, in one transaction.
+- After `purge_after`, the pipeline sweep runs the purge. It deletes the note file, the export files
+  and an mc-imported meeting's note files under the mc vault folder (`vault_dir`, else
+  `~/knowledge`). An imported note file is deleted only when its hash is one mc or lifefs wrote; the
+  owner's changed file stays. Then the store erases the transcript, its echo judgements and merged
+  audio list, extraction, calendar match, note revisions and corrections, export records, imported
+  note records, search rows, the meeting and call titles, the call's speakers, speaker aliases and
+  voices (decision 67), the imported note's tombstone, job error texts, the chat steps that cite the
+  meeting and an mc-imported meeting's extraction and calendar match, in one transaction.
 - Observations follow the redaction pattern of decision 58. Each row keeps its id, times and
   keys. A Meet or huddle line becomes `{"erased":true}`. A call audio line keeps its shape
   without its words and voice vectors, because every call of one Meet code reads every line of

@@ -15,6 +15,9 @@ use crate::{Result, Store};
 pub struct TranscriptLine {
     pub seq: u32,
     pub speaker: String,
+    /// The call's speaker separation number of a remote speech line. `None` for a caption line,
+    /// a mic line, and a remote line no speaker turn covers.
+    pub speaker_number: Option<u8>,
     pub start_ms: u64,
     pub end_ms: u64,
     pub text: String,
@@ -114,6 +117,7 @@ fn transcript_line(seq: u32, segment: Segment) -> TranscriptLine {
     TranscriptLine {
         seq,
         speaker: segment.speaker,
+        speaker_number: segment.speaker_number,
         start_ms: seconds_to_ms(segment.start_s),
         end_ms: seconds_to_ms(segment.end_s),
         text: segment.text,
