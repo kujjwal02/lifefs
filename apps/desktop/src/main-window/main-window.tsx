@@ -16,6 +16,7 @@ import {
 } from "./commands";
 import { CallScreen, MeetingScreen } from "./meeting/meeting-screen";
 import { MeetingsScreen } from "./meetings/meetings-screen";
+import { UndoDeleteProvider } from "./meetings/undo-delete";
 import { PeopleScreen } from "./people/people-screen";
 import { type ShellHolds, ShellHoldsContext } from "./shell-holds";
 import { initialShell, type ShellModal, screenKey, step, type ViewArrival } from "./shell-state";
@@ -216,50 +217,52 @@ function Shell({ initialView }: { readonly initialView: MainView }) {
   return (
     <NavigationContext value={navigation}>
       <ShellHoldsContext value={holds}>
-        <div
-          className={cn(
-            "grid h-dvh overflow-hidden bg-ground text-body text-ink",
-            askPanel === "open" ? "grid-cols-shell-ask" : "grid-cols-shell",
-          )}
-        >
-          <Sidebar
-            current={view}
-            askPanel={askPanel}
-            onShow={controls.show}
-            onToggleAsk={controls.toggleAsk}
-            onOpenPalette={controls.togglePalette}
-          />
-          <main className="min-h-0 min-w-0 overflow-hidden">
-            {/* A new screen is a new boundary, so leaving a crashed screen clears the crash. */}
-            <CrashBoundary key={screenKey(view)} subject="This screen">
-              <Screen view={view} />
-            </CrashBoundary>
-          </main>
-          {/* The chat lives in the window, so closing the panel keeps the conversation. */}
-          {askPanel === "open" ? (
-            <AskPanel
+        <UndoDeleteProvider shownView={view.view}>
+          <div
+            className={cn(
+              "grid h-dvh overflow-hidden bg-ground text-body text-ink",
+              askPanel === "open" ? "grid-cols-shell-ask" : "grid-cols-shell",
+            )}
+          >
+            <Sidebar
+              current={view}
+              askPanel={askPanel}
+              onShow={controls.show}
+              onToggleAsk={controls.toggleAsk}
+              onOpenPalette={controls.togglePalette}
+            />
+            <main className="min-h-0 min-w-0 overflow-hidden">
+              {/* A new screen is a new boundary, so leaving a crashed screen clears the crash. */}
+              <CrashBoundary key={screenKey(view)} subject="This screen">
+                <Screen view={view} />
+              </CrashBoundary>
+            </main>
+            {/* The chat lives in the window, so closing the panel keeps the conversation. */}
+            {askPanel === "open" ? (
+              <AskPanel
+                onClose={() => {
+                  dispatch({ type: "ask_closed" });
+                }}
+              />
+            ) : null}
+          </div>
+          {modal.holder === "palette" ? (
+            <CommandPalette
               onClose={() => {
-                dispatch({ type: "ask_closed" });
+                dispatch({ type: "palette_closed" });
               }}
             />
           ) : null}
-        </div>
-        {modal.holder === "palette" ? (
-          <CommandPalette
-            onClose={() => {
-              dispatch({ type: "palette_closed" });
+          <LeavePrompt
+            modal={modal}
+            onLeave={() => {
+              dispatch({ type: "leave_confirmed" });
+            }}
+            onStay={() => {
+              dispatch({ type: "leave_cancelled" });
             }}
           />
-        ) : null}
-        <LeavePrompt
-          modal={modal}
-          onLeave={() => {
-            dispatch({ type: "leave_confirmed" });
-          }}
-          onStay={() => {
-            dispatch({ type: "leave_cancelled" });
-          }}
-        />
+        </UndoDeleteProvider>
       </ShellHoldsContext>
     </NavigationContext>
   );

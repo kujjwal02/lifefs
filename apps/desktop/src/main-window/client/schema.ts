@@ -17,6 +17,9 @@ export interface MeetingSummary {
   readonly media: MediaState;
 }
 
+/** What a delete and its undo name: enough to say which meeting went. */
+export type DeletedMeeting = Pick<MeetingSummary, "id" | "title">;
+
 export interface MeetingPage {
   readonly meetings: readonly MeetingSummary[];
   /** The page to ask for next; `null` on the last page. */

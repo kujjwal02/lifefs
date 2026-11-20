@@ -1,13 +1,13 @@
 // The one delete dialog for a meeting, from its row menu or its page.
 import { Confirm } from "@lifefs/ui";
 import { DialogHold } from "../shell-holds";
-import type { MeetingSummary } from "../client/schema";
+import type { DeletedMeeting } from "../client/schema";
 import { meetingTitle } from "./meeting-title";
 
 /** The dialog holds the meeting it asks about, so no row can be deleted by a stale id. */
 export type DeletePrompt =
   | { readonly step: "closed" }
-  | { readonly step: "confirming"; readonly meeting: Pick<MeetingSummary, "id" | "title"> };
+  | { readonly step: "confirming"; readonly meeting: DeletedMeeting };
 
 export const closedPrompt: DeletePrompt = { step: "closed" };
 
@@ -18,7 +18,7 @@ export function DeleteMeetingConfirm({
 }: {
   readonly prompt: DeletePrompt;
   readonly onClose: () => void;
-  readonly onConfirm: (meetingId: string) => void;
+  readonly onConfirm: (meeting: DeletedMeeting) => void;
 }) {
   switch (prompt.step) {
     case "closed":
@@ -32,11 +32,11 @@ export function DeleteMeetingConfirm({
               if (!isOpen) onClose();
             }}
             title={`Delete "${meetingTitle(prompt.meeting)}"?`}
-            description="lifefs removes the meeting, its transcript and its note. The recording files on this Mac and the stored observations stay."
+            description="lifefs hides the meeting and stops its jobs. You can undo this for 30 days. After that, lifefs erases its transcript, note, exports and recording."
             action="Delete meeting"
             tone="danger"
             onConfirm={() => {
-              onConfirm(prompt.meeting.id);
+              onConfirm(prompt.meeting);
               onClose();
             }}
           />

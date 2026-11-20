@@ -26,6 +26,8 @@ const PAGE_LINES = 50;
 /** The library one mock engine holds. Handlers replace its lists; the transcript never changes. */
 interface MockLibrary {
   meetings: MockMeeting[];
+  /** Deleted meetings, which a restore puts back. */
+  deleted: MockMeeting[];
   people: Person[];
   speakers: MeetingSpeaker[];
   readonly transcript: readonly TranscriptLine[];
@@ -37,6 +39,7 @@ type MeetingOperation =
   | "meetingForCall"
   | "transcript"
   | "deleteMeeting"
+  | "restoreMeeting"
   | "callMedia";
 
 type NoteOperation = "note" | "editNote" | "exportNote";
@@ -103,7 +106,18 @@ function meetingHandlers(
       };
     },
     deleteMeeting: ({ meetingId }) => {
+      const deleted = library.meetings.filter((meeting) => meeting.id === meetingId);
+      library.deleted = [...library.deleted, ...deleted];
       library.meetings = library.meetings.filter((meeting) => meeting.id !== meetingId);
+      return null;
+    },
+    restoreMeeting: ({ meetingId }) => {
+      const restored = library.deleted.find((meeting) => meeting.id === meetingId);
+      if (restored === undefined) throw new MockError("not_found", "No such deleted meeting.");
+      library.deleted = library.deleted.filter((meeting) => meeting !== restored);
+      library.meetings = [...library.meetings, restored].toSorted((left, right) =>
+        right.started_at.localeCompare(left.started_at),
+      );
       return null;
     },
     callMedia: ({ callId }) => {
@@ -180,6 +194,7 @@ function handlers(scenario: DataScenario): MockHandlers<LibraryOperations> {
   const isPopulated = scenario === "populated";
   const library: MockLibrary = {
     meetings: isPopulated ? mockMeetings() : [],
+    deleted: [],
     people: isPopulated ? mockPeople() : [],
     speakers: isPopulated ? mockSpeakers() : [],
     transcript: isPopulated ? mockTranscript() : [],
@@ -260,6 +275,7 @@ function mockLibraryApi(scenario: Scenario): LibraryApi {
     meetingForCall: call("meetingForCall"),
     transcript: call("transcript"),
     deleteMeeting: call("deleteMeeting"),
+    restoreMeeting: call("restoreMeeting"),
     note: call("note"),
     editNote: call("editNote"),
     exportNote: call("exportNote"),

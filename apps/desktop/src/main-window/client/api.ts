@@ -38,6 +38,11 @@ export interface LibraryOperations {
     readonly params: { readonly meetingId: string };
     readonly output: null;
   };
+  /** Undoes a delete within its 30 days. */
+  readonly restoreMeeting: {
+    readonly params: { readonly meetingId: string };
+    readonly output: null;
+  };
   readonly note: { readonly params: { readonly meetingId: string }; readonly output: Note };
   readonly editNote: {
     readonly params: {

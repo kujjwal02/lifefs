@@ -21,7 +21,7 @@ const PAGE_LINES = 500;
 
 function meetingRoutes(): Pick<
   LibraryApi,
-  "meetings" | "meeting" | "meetingForCall" | "transcript" | "deleteMeeting" | "callMedia"
+  "meetings" | "meeting" | "meetingForCall" | "transcript" | "callMedia"
 > {
   const meeting = meetingPath;
   return {
@@ -58,12 +58,6 @@ function meetingRoutes(): Pick<
       });
       return transcriptPageOf(await replyOf(sent));
     },
-    deleteMeeting: async ({ meetingId }, signal) => {
-      const client = await lifefsClient();
-      const params = meeting(meetingId);
-      await replyOf(client.DELETE("/meetings/{meeting_id}", { params, signal: signal ?? null }));
-      return null;
-    },
     callMedia: async ({ callId }, signal) => {
       const client = await lifefsClient();
       const params = { path: { call_id: callId } };
@@ -75,6 +69,29 @@ function meetingRoutes(): Pick<
 }
 
 const meetingPath = (meetingId: string) => ({ path: { meeting_id: meetingId } });
+
+/** A delete hides the meeting; a restore within 30 days shows it again. */
+function deletionRoutes(): Pick<LibraryApi, "deleteMeeting" | "restoreMeeting"> {
+  const meeting = meetingPath;
+  return {
+    deleteMeeting: async ({ meetingId }, signal) => {
+      const client = await lifefsClient();
+      const params = meeting(meetingId);
+      await replyOf(client.DELETE("/meetings/{meeting_id}", { params, signal: signal ?? null }));
+      return null;
+    },
+    restoreMeeting: async ({ meetingId }, signal) => {
+      const client = await lifefsClient();
+      const params = meeting(meetingId);
+      const sent = client.POST("/meetings/{meeting_id}/restore", {
+        params,
+        signal: signal ?? null,
+      });
+      await replyOf(sent);
+      return null;
+    },
+  };
+}
 
 function noteRoutes(): Pick<LibraryApi, "note" | "editNote" | "exportNote"> {
   const meeting = meetingPath;
@@ -132,6 +149,7 @@ function chatRoutes(): Pick<LibraryApi, "createChat" | "cancelTurn"> {
 function peopleRoutes(): Omit<
   LibraryApi,
   | keyof ReturnType<typeof meetingRoutes>
+  | keyof ReturnType<typeof deletionRoutes>
   | keyof ReturnType<typeof noteRoutes>
   | keyof ReturnType<typeof chatRoutes>
 > {
@@ -204,7 +222,13 @@ const sendTurn: SendTurn = async ({ chatId, text }, onEvent, signal) => {
 
 export function httpLibraryClient(): LibraryClient {
   return {
-    api: { ...meetingRoutes(), ...noteRoutes(), ...peopleRoutes(), ...chatRoutes() },
+    api: {
+      ...meetingRoutes(),
+      ...deletionRoutes(),
+      ...noteRoutes(),
+      ...peopleRoutes(),
+      ...chatRoutes(),
+    },
     sendTurn,
   };
 }

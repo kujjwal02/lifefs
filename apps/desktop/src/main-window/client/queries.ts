@@ -11,7 +11,7 @@ import {
 import { createContext, useContext, useEffect, useMemo } from "react";
 import { failureMessage, ServerFailure } from "../../server/api";
 import type { LibraryClient, LibraryOperations } from "./api";
-import type { TranscriptLine } from "./schema";
+import type { DeletedMeeting, TranscriptLine } from "./schema";
 
 /** A record the server does not have reads as `null`, so its screen shows the empty state. */
 async function absentWhenNotFound<Found>(reading: Promise<Found>): Promise<Found | null> {
@@ -171,11 +171,21 @@ export function useExportNote() {
   return useMutation({ mutationFn: (meetingId: string) => api.exportNote({ meetingId }) });
 }
 
+/** The variables name the meeting, so the undo offer can say which one went. */
 export function useDeleteMeeting() {
   const { api } = useLibraryClient();
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (meetingId: string) => api.deleteMeeting({ meetingId }),
+    mutationFn: (meeting: DeletedMeeting) => api.deleteMeeting({ meetingId: meeting.id }),
+    onSuccess: () => client.invalidateQueries({ queryKey: libraryKeys.allMeetings }),
+  });
+}
+
+export function useRestoreMeeting() {
+  const { api } = useLibraryClient();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (meetingId: string) => api.restoreMeeting({ meetingId }),
     onSuccess: () => client.invalidateQueries({ queryKey: libraryKeys.allMeetings }),
   });
 }
