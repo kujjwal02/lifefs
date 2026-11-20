@@ -148,7 +148,6 @@ checks each tool's scope.
 
 ## Known limits
 
-- `lifefs mcp` sends `Accept: application/json` only, so `POST /mcp` answers it with 406.
 - Search ranks are not normalized for length: a long note that repeats a word can outrank a
   title match.
 - Ask needs `llm.provider = claude-code`. Another provider fails the turn with `no_runner`.
