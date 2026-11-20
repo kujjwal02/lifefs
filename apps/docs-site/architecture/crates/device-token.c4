@@ -1,0 +1,22 @@
+model {
+  extend lifefs {
+    device-token = module 'device-token' {
+      #crate
+      technology 'Rust'
+      description 'The device token file of this Mac, ~/.config/lifefs/device.token. DeviceTokenFile::read returns the token, or a DeviceTokenProblem: missing, exposed, unreadable or malformed. A file that group or others can read, or that another user owns, is refused. DeviceToken prints as <set> in Debug.'
+      summary 'Reads the device token file'
+      metadata { cargo 'lifefs-device-token' }
+    }
+  }
+
+  lifefs.check -> lifefs.device-token 'clippy, cargo deny' { #runtime }
+}
+
+views {
+  view device-token of lifefs.device-token {
+    title 'device-token'
+    description 'The device token file and the crates that read it.'
+    include *, lifefs.stt, lifefs.desktop-jobs
+    autoLayout LeftRight
+  }
+}
