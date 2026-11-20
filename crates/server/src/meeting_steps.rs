@@ -15,11 +15,12 @@ use crate::store_port::{JobLease, ServerStore};
 use crate::worker::{StepError, StepHandler, StepHandlers};
 
 /// The kinds the meeting pipeline runs, in chain order.
-pub const MEETING_STEPS: [JobKind; 4] = [
+pub const MEETING_STEPS: [JobKind; 5] = [
     JobKind::Transcribe,
     JobKind::MatchCalendar,
     JobKind::Extract,
     JobKind::RenderNote,
+    JobKind::EchoPass,
 ];
 
 pub struct MeetingStep {

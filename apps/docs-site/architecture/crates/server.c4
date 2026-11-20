@@ -128,7 +128,7 @@ model {
   lifefs.server.routes -> lifefs.server.call-port 'call writes, reads, Stop' { #runtime }
   lifefs.server.routes -> lifefs.server.audio-intake 'reads call-audio bodies' { #runtime }
   lifefs.server.audio-intake -> lifefs.server.call-port 'stores the line, queues transcribe' { #runtime }
-  lifefs.server.audio-intake -> lifefs.meetings.steps 'a closing line queues transcribe again' { #runtime }
+  lifefs.server.audio-intake -> lifefs.meetings.steps 'a complete line or a moving capture edge queues transcribe again' { #runtime }
   lifefs.server.call-sweeper -> lifefs.server.call-port 'ends idle and restarted calls' { #runtime }
   lifefs.server -> lifefs.meet.meet-parser 'reads a Meet body into a call line'
   lifefs.server -> lifefs.slack-huddle.huddle-parser 'reads a huddle body into a call line'

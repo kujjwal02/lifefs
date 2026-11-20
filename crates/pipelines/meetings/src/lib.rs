@@ -147,6 +147,13 @@ impl MeetingPipeline {
                 }
                 self.advance(meeting, JobKind::MatchCalendar, revision, WhenDone::Leave)
                     .await?;
+                // Beside the chain: the note does not wait for the judgement (decision 90).
+                self.advance(meeting, JobKind::EchoPass, revision, WhenDone::Leave)
+                    .await?;
+            }
+            JobKind::EchoPass => {
+                transcribe::echo_pass(&self.store, meeting, revision, &step_settings.settings)
+                    .await?;
             }
             JobKind::MatchCalendar => {
                 calendar::run(&self.store, meeting, revision, &step_settings.settings).await?;
