@@ -412,6 +412,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/media/old-call-logs/erased": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Records that the desktop deleted the listed raw call log of `meeting_id`. A repeat, or a
+         *     meeting with no listed log, changes nothing.
+         */
+        post: operations["old_call_log_erased"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/media/purge-due": {
         parameters: {
             query?: never;
@@ -1473,6 +1493,12 @@ export interface components {
             /** @enum {string} */
             kind: "voice";
             speakers: number[];
+        } | {
+            input_file: string;
+            /** @enum {string} */
+            kind: "old_call_log";
+            /** Format: uuid */
+            meeting_id: string;
         };
         /**
          * @description Failure kinds. Clients decide wording and retry behaviour from these.
@@ -1753,6 +1779,23 @@ export interface components {
             stream_key: string;
         };
         /**
+         * @description What the report changed.
+         * @enum {string}
+         */
+        OldCallLogErasedOutcome: "recorded" | "not_listed";
+        /** @description `POST /media/old-call-logs/erased` reply. */
+        OldCallLogErasedReply: {
+            outcome: components["schemas"]["OldCallLogErasedOutcome"];
+        };
+        /** @description `POST /media/old-call-logs/erased` body. */
+        OldCallLogErasedRequest: {
+            /**
+             * Format: uuid
+             * @description The `meeting_id` of the `old_call_log` erase order.
+             */
+            meeting_id: string;
+        };
+        /**
          * @description What the OS did with the notification.
          * @enum {string}
          */
@@ -1782,7 +1825,8 @@ export interface components {
         /** @description `POST /media/purge-due` reply. */
         PurgeDueReply: {
             /**
-             * @description The copies the desktop must erase: purged meetings' media first, then voice vectors.
+             * @description The copies the desktop must erase: purged meetings' media first, then old call logs,
+             *     then voice vectors.
              *     Sent whatever `media.purge_enabled` says: it is the owner's delete, not the retention.
              */
             erase: components["schemas"]["EraseOrder"][];
@@ -3574,6 +3618,66 @@ export interface operations {
                 content?: never;
             };
             /** @description The token could not be checked: the database is unreachable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    old_call_log_erased: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OldCallLogErasedRequest"];
+            };
+        };
+        responses: {
+            /** @description Whether the report took the log off the erase list */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OldCallLogErasedReply"];
+                };
+            };
+            /** @description No token, or an unknown one */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token's scopes do not open this route */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The body is no JSON object with a meeting_id UUID */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The database cannot be read */
             503: {
                 headers: {
                     [name: string]: unknown;

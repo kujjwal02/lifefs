@@ -17,11 +17,13 @@ mod due;
 mod erase;
 mod erasure;
 mod late;
+mod old_call_log;
 
 pub use delete::{MeetingDeletion, MeetingRestoreOutcome};
 pub use due::{DueMeetingPurge, ImportedNote, MeetingPurgeStep, StepWait};
-pub use erase::{ContentErasure, MediaGone};
+pub use erase::{ContentErasure, MediaGone, MeetingPurge};
 pub(crate) use late::cover_new_input;
+pub use old_call_log::{OldCallLogErase, OldCallLogReport};
 
 /// Who gave a meeting its title.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

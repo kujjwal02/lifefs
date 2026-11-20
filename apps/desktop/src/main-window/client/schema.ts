@@ -118,6 +118,8 @@ export interface CallMedia {
   readonly state: Exclude<MediaState, "none">;
   readonly local_files: LocalFiles;
   readonly manifest: MediaManifest;
+  /** The capture end, UTC RFC 3339: with the call folder, it names the record a restore reports. */
+  readonly media_at: string;
 }
 
 export interface Chat {

@@ -1,6 +1,7 @@
 // What the meeting's player shows, from the meeting, its media query and the file asked for. The
 // one place that decides it, so the page's clocks and the player never disagree.
 import type { UseQueryResult } from "@tanstack/react-query";
+import { isTauri } from "@tauri-apps/api/core";
 import { istDate } from "../../format";
 import type { PlayedMedia } from "../../gen/bindings";
 import { failureMessage } from "../../server/api";
@@ -17,6 +18,8 @@ export type PlayerMedia =
   | { readonly kind: "failed"; readonly message: string; readonly retry: () => void }
   /** No file to play, and why, in words the owner can act on. */
   | { readonly kind: "absent"; readonly reason: string }
+  /** The purge took the files off this Mac. `restore` is null when no Drive copy can return. */
+  | { readonly kind: "removed"; readonly reason: string; readonly restore: RestoreTarget | null }
   /** A link named a file the recording lacks; the whole call can still play. */
   | { readonly kind: "link_file_missing"; readonly reason: string; readonly folderName: string }
   | {
@@ -31,6 +34,13 @@ export type PlayerMedia =
 
 export type Playable = Extract<PlayerMedia, { kind: "playable" }>;
 
+/** What the restore from Drive needs, and the read that shows its files once they are back. */
+export interface RestoreTarget {
+  readonly callFolder: string;
+  readonly mediaAt: string;
+  readonly onRestored: () => void;
+}
+
 const outsideApp = "This page runs outside the lifefs app, so it cannot open call files.";
 
 const notListed = "The recording's files are not listed for this Mac yet.";
@@ -40,17 +50,28 @@ function fromCallMedia(
   meeting: MeetingDetail,
   media: CallMedia | null,
   played: PlayedMedia,
+  reread: () => void,
 ): PlayerMedia {
   if (media === null) return { kind: "absent", reason: notListed };
   switch (media.local_files.local_files) {
     case "deleted": {
       const deletedOn = istDate(media.local_files.deleted_at);
+      if (media.state === "finalized") {
+        return {
+          kind: "removed",
+          reason: `The recording was removed from this Mac on ${deletedOn}.`,
+          restore: null,
+        };
+      }
+      const callFolder = meeting.call_folder;
       return {
-        kind: "absent",
-        reason:
-          media.state === "finalized"
-            ? `The recording was removed from this Mac on ${deletedOn}.`
-            : `The recording was removed from this Mac on ${deletedOn}. The Drive archive keeps a copy.`,
+        kind: "removed",
+        reason: `The recording was removed from this Mac on ${deletedOn}. The Drive archive keeps a copy.`,
+        // Outside the app no command can write the call folder.
+        restore:
+          callFolder !== null && isTauri()
+            ? { callFolder, mediaAt: media.media_at, onRestored: reread }
+            : null,
       };
     }
     case "on_disk":
@@ -117,7 +138,7 @@ export function playerMediaOf(
             retry: () => void media.refetch(),
           };
         case "success":
-          return fromCallMedia(meeting, media.data, played);
+          return fromCallMedia(meeting, media.data, played, () => void media.refetch());
       }
   }
 }

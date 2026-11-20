@@ -1,6 +1,7 @@
 //! The erase list of `POST /media/purge-due` (decision 87): every copy of a purged meeting's
 //! media (decision 93), and the voice vectors the server erased from a redacted line (decision
-//! 58). A meeting's erase removes the whole call folder and the Drive folder through
+//! 58), and an imported meeting's old call log (decision 96, in `old_call_log`). A meeting's
+//! erase removes the whole call folder and the Drive folder through
 //! `lifefs_media_archive::erase_call_media`, then writes a `media_erased` line. A voice erase
 //! needs no line: the server lists every redaction on every poll, and the erase repeats as a
 //! no-op.
@@ -18,7 +19,7 @@
 use std::path::Path;
 
 use jiff::Timestamp;
-use lifefs_core::{CallAudioLine, CallFolderName, CallKey, CaptureEnd, DriveFileId};
+use lifefs_core::{CallAudioLine, CallFolderName, CallKey, CaptureEnd, DriveFileId, MeetingId};
 use lifefs_desktop_jobs::{JobRow, VoiceErase, erase_diarized_voices};
 use serde::Deserialize;
 
@@ -42,6 +43,10 @@ pub(super) enum EraseOrder {
         external_id: String,
         speakers: Vec<u8>,
     },
+    OldCallLog {
+        meeting_id: MeetingId,
+        input_file: String,
+    },
 }
 
 /// Carries out every voice erase, on the blocking thread: the record reads and writes are
@@ -54,7 +59,7 @@ pub(super) fn erase_voices(calls_dir: &Path, orders: &[EraseOrder]) {
                 external_id,
                 speakers,
             } => erase_voice(calls_dir, call_key, external_id, speakers),
-            EraseOrder::MeetingMedia { .. } => {}
+            EraseOrder::MeetingMedia { .. } | EraseOrder::OldCallLog { .. } => {}
         }
     }
 }
@@ -118,7 +123,7 @@ pub(super) async fn erase_meetings(
                     );
                 }
             }
-            EraseOrder::Voice { .. } => {}
+            EraseOrder::Voice { .. } | EraseOrder::OldCallLog { .. } => {}
         }
     }
 }

@@ -41,8 +41,10 @@
 
 mod erase;
 mod folder_match;
+mod old_call_log;
 mod plan;
 mod report;
+pub mod restore;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -54,12 +56,13 @@ use lifefs_desktop_jobs::{ArchiveCheck, DesktopJobQueue, delete_job_records};
 use lifefs_device_token::DeviceTokenFile;
 use lifefs_media_archive::{ArchiveLock, PurgeRecord};
 use lifefs_outbox::Outbox;
-use lifefs_settings::MediaRetention;
+use lifefs_settings::{DesktopSettings, MediaRetention};
 use serde::{Deserialize, Serialize};
 
 use crate::call_folder_file::{CallFolderFile, RemoveOutcome};
 use crate::server::{ServerClient, ServerError};
 use erase::{EraseOrder, erase_meetings, erase_voices};
+use old_call_log::erase_old_call_logs;
 use plan::{Kept, PurgeDueRecord, PurgePlan, plan};
 use report::{report_kept, report_purged};
 
@@ -321,8 +324,9 @@ async fn check_once(
     queue_file: &Path,
     outbox: &Arc<Outbox>,
     server: &ServerClient,
-    retention: MediaRetention,
+    settings: &DesktopSettings,
 ) {
+    let retention = settings.media_retention_days;
     let PurgeDueReply { records, erase } = match purge_due(server, retention).await {
         Ok(reply) => reply,
         // A reply that does not parse would stop every purge with no other sign.
@@ -343,6 +347,7 @@ async fn check_once(
     };
     // The erase goes first: it is the owner's delete, and the retention can wait.
     erase_meetings(calls_dir, outbox, &gate, &erase).await;
+    erase_old_call_logs(settings.meeting_capture_folder.as_ref(), server, &erase).await;
     let (calls_dir, outbox) = (calls_dir.to_path_buf(), Arc::clone(outbox));
     // Hashing a call's video blocks for seconds.
     let purged = tokio::task::spawn_blocking(move || {
@@ -359,14 +364,14 @@ async fn check_once(
 
 /// Checks the server's purge list after start and then every six hours, for as long as the app
 /// runs, and at once on each `retry` (Settings' Retry). `server` gives the current client, so a
-/// reconnect is followed, and `retention` the current `media_retention_days`, so a changed
-/// setting counts at the next check. `queue_file` is the desktop job queue.
+/// reconnect is followed, and `settings` the current desktop settings, so a changed
+/// `media_retention_days` or `meeting_capture_folder` counts at the next check. `queue_file` is the desktop job queue.
 pub async fn run(
     calls_dir: PathBuf,
     queue_file: PathBuf,
     outbox: Arc<Outbox>,
     server: impl Fn() -> ServerClient + Send + 'static,
-    retention: impl Fn() -> MediaRetention + Send + 'static,
+    settings: impl Fn() -> DesktopSettings + Send + 'static,
     retry: Arc<tokio::sync::Notify>,
 ) {
     tokio::select! {
@@ -380,6 +385,6 @@ pub async fn run(
             _ = tick.tick() => {}
             () = retry.notified() => {}
         }
-        check_once(&calls_dir, &queue_file, &outbox, &server(), retention()).await;
+        check_once(&calls_dir, &queue_file, &outbox, &server(), &settings()).await;
     }
 }

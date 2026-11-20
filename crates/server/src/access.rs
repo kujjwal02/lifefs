@@ -57,6 +57,7 @@ pub enum ApiRoute {
     ForgetVoice,
     CallMedia,
     MediaPurgeDue,
+    OldCallLogErased,
     MediaPurgeKept,
     CreateBackup,
     VerifyBackup,
@@ -152,7 +153,8 @@ impl ApiRoute {
             | Self::CreateBackup
             | Self::VerifyBackup
             | Self::RestoreMeeting
-            | Self::MediaPurgeDue => "POST",
+            | Self::MediaPurgeDue
+            | Self::OldCallLogErased => "POST",
             Self::RenamePerson | Self::RenameMeeting => "PATCH",
             Self::DeleteMeeting
             | Self::StopChatTurn
@@ -205,6 +207,7 @@ impl ApiRoute {
             Self::ForgetVoice => "/people/{id}/voice",
             Self::CallMedia => "/calls/{call_id}/media",
             Self::MediaPurgeDue => "/media/purge-due",
+            Self::OldCallLogErased => "/media/old-call-logs/erased",
             Self::MediaPurgeKept => "/media/purge-kept",
             Self::CreateBackup | Self::ListBackups => "/backups",
             Self::GetBackup => "/backups/{backup_id}",
@@ -244,8 +247,9 @@ impl ApiRoute {
             | Self::DriveToken
             // Server log lines: the owner's device and admin, never an agent.
             | Self::DebugBundle
-            // The delete list: the owner's device and admin, never an agent.
-            | Self::MediaPurgeDue => &[TokenScope::Device],
+            // The delete list and its reports: the owner's device and admin, never an agent.
+            | Self::MediaPurgeDue
+            | Self::OldCallLogErased => &[TokenScope::Device],
             // A chat turn spends the owner's model budget, and the main window shows file
             // names, people and speaker names: never an agent, which reads meetings through
             // `/mcp`. A delete hides the owner's meeting, an undo shows it again, an export

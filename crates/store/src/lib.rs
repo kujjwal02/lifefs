@@ -61,8 +61,9 @@ pub use jobs::{ControlEvent, JobChange, JobFilter, JobLease, JobSummary, JobTran
 pub use journey::{JobJourney, Journey, JourneySubject, MeetingRecord, SourceObservations};
 pub use library::{
     ContentErasure, DueMeetingPurge, ImportedNote, MediaGone, MeetingDeletion, MeetingDetail,
-    MeetingListPage, MeetingListQuery, MeetingMedia, MeetingPurgeStep, MeetingRestoreOutcome,
-    MeetingSummary, MeetingTitleSource, StepWait,
+    MeetingListPage, MeetingListQuery, MeetingMedia, MeetingPurge, MeetingPurgeStep,
+    MeetingRestoreOutcome, MeetingSummary, MeetingTitleSource, OldCallLogErase, OldCallLogReport,
+    StepWait,
 };
 pub use meeting_pipeline::{
     Advance, CalendarMatchRecord, InputObservation, MeetingHold, NewNoteWrite, NewTranscript,

@@ -4,9 +4,10 @@
 use lifefs_core::{CallFolderName, CaptureEnd, DriveFileId};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
+use uuid::Uuid;
 
 use super::routes::CallMediaView;
-use super::{CallMediaRecord, DesktopVoiceErase};
+use super::{CallMediaRecord, DesktopVoiceErase, OldCallLogErase};
 
 /// One copy the desktop must erase (decision 87).
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -36,6 +37,23 @@ pub enum EraseOrder {
         external_id: String,
         speakers: Vec<u8>,
     },
+    /// The raw call log of a purged meeting imported from the old meeting-capture app
+    /// (decision 96): `input_file` is `browser-calls/<file>` or `huddles/<file>` under that app's
+    /// data folder. The desktop deletes it, then sends `POST /media/old-call-logs/erased` with
+    /// `meeting_id`. Listed until then.
+    OldCallLog {
+        meeting_id: Uuid,
+        input_file: String,
+    },
+}
+
+impl From<OldCallLogErase> for EraseOrder {
+    fn from(erase: OldCallLogErase) -> Self {
+        Self::OldCallLog {
+            meeting_id: erase.meeting.as_uuid(),
+            input_file: erase.input_file,
+        }
+    }
 }
 
 impl From<CallMediaRecord> for EraseOrder {
@@ -65,7 +83,8 @@ pub struct PurgeDueReply {
     /// The records the desktop may delete local files for, oldest first: state `purge_due` or
     /// `purge_kept`, each with a verified Drive copy. Empty while `media.purge_enabled` is off.
     pub records: Vec<CallMediaView>,
-    /// The copies the desktop must erase: purged meetings' media first, then voice vectors.
+    /// The copies the desktop must erase: purged meetings' media first, then old call logs,
+    /// then voice vectors.
     /// Sent whatever `media.purge_enabled` says: it is the owner's delete, not the retention.
     pub erase: Vec<EraseOrder>,
 }

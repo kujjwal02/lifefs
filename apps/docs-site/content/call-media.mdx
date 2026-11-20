@@ -180,7 +180,9 @@ SHA-256, and links it into place. It checks each folder of the path before it cr
 never creates or writes through a symlinked folder. It removes only its own staged file. It syncs
 the folder after each file. On a volume with no hard links it renames the file after a check that
 the target is absent. A local file with the right content stays. A local file with other
-content stops the restore.
+content stops the restore. The meeting page's Restore from Drive runs it through the desktop's
+`restore_call_media` (decision 95), then sends `media_restored`; the retention then counts from the
+later of the capture end and the restore.
 
 `erase_call_media` erases one call's media for a deleted meeting (decision 65); the desktop calls
 it for the erase list (see Erase). It takes the
@@ -299,6 +301,18 @@ record, so the erase order names that copy too.
   folder erased. The row goes once the line is queued. It then runs `erase_call_media`
   with the purge pass's Drive grant, deletes the folder's job row with its history and alerts,
   and writes a `media_erased` line. The order is listed until that line arrives.
+- `old_call_log`: the raw Meet or huddle log of a meeting imported from the old meeting-capture
+  app (decision 96), listed once the purge erased the meeting's content: the meeting id and
+  `browser-calls/<file>.jsonl` or `huddles/<file>.jsonl`. The desktop setting
+  `meeting_capture_folder`, an absolute path with no default, names that app's data folder. The
+  desktop deletes the log only when the path is one of those two subfolders and one `.jsonl`
+  name, the subfolder exists and its real path stays inside the real data folder, and the log is
+  a regular file, not a symlink. It writes an empty `<file>.erased` marker, deletes the log, sends
+  `POST /media/old-call-logs/erased` with the meeting id, then removes the marker. A missing log
+  with a marker is reported again; a missing log with no marker is never reported, since the
+  setting may name a copy of the folder or another Mac's. The server records the report as an
+  `old_call_log_erased` transition of the meeting's erasure, which stays `content_erased`. The
+  meeting purge marks the meeting `purged` only after that report.
 - `voice`: a redacted speaker's vectors (decision 58), by the `diarization` line's external id.
   The desktop removes them from the diarisation record of the call folder that gave that line.
   It sends no line: the server lists every redaction on every poll, and a repeat changes nothing.
@@ -307,9 +321,15 @@ The erase runs before the purge of the same pass.
 
 ## Known limits
 
+- No screen sets `meeting_capture_folder`; the owner writes it into the desktop's
+  `settings.json`. Until then a purged imported meeting waits, and the purge pass warns
+  `media_erase.meeting_capture_folder_unset`.
+- A log the owner deleted by hand has no marker, so its meeting's purge waits for good. The pass
+  warns `media_erase.old_call_log_missing`, and the daily stuck-purge warning names the meeting.
+- A report the server recorded but whose reply was lost leaves an empty `<file>.erased` marker in
+  the old app's folder. No later pass lists the meeting, so the marker stays. It holds no data.
 - Only the CLI signs in for Drive: `lifefs sources sign-in google-drive --secrets-key <file>` asks
   for `drive.file` only, stores the Drive grant and sets `drive.account`. No screen does it yet.
-- No step calls `restore_call` yet, so no `media_restored` line is sent.
 - An erase order whose record has no call folder name is skipped and logged on every pass; the
   meeting purge then waits for it. An erase also waits while the archive is off or Drive needs
   consent. Neither wait shows in the app yet.

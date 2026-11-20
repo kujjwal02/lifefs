@@ -103,6 +103,15 @@ export const commands = {
 	requeueCallJob: (folder: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("requeue_call_job", { folder }, options),
 	/**  Runs the media purge pass now. The Settings list reads the server again to see the outcome. */
 	retryMediaPurge: (options?: InvokeOptions) => __TAURI_INVOKE<void>("retry_media_purge", undefined, options),
+	/**
+	 *  Puts a purged call's files back into `call_folder` from Drive, and reports the restore.
+	 *  `media_at` is the record's capture end, RFC 3339, which joins the line to the record.
+	 * 
+	 *  # Errors
+	 * 
+	 *  A message for the owner: what stopped the restore and what to do.
+	 */
+	restoreCallMedia: (callFolder: string, mediaAt: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("restore_call_media", { callFolder, mediaAt }, options),
 	/**  The route of the next call in `language`. */
 	callLanguageRoute: (language: CallLanguage, options?: InvokeOptions) => __TAURI_INVOKE<CallRoute>("call_language_route", { language }, options),
 	/**  Logs `failure` with its `error.kind`. */

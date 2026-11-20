@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { reportFailure } from "../app-log";
 import type { Playback } from "./playback";
 import type { Playable, PlayerMedia } from "./player-media";
-import { RemovalNote, StemNote } from "./player-notes";
+import { RemovalNote, RestoreNotice, StemNote } from "./player-notes";
 
 /** Whether the element could open its file. A missing file shows a reason, not a dead control. */
 type ElementState = "openable" | "unplayable";
@@ -102,6 +102,17 @@ function LoadFailed({
   );
 }
 
+function RemovedNotice({
+  media,
+  focusPlayer,
+}: {
+  readonly media: Extract<PlayerMedia, { kind: "removed" }>;
+  readonly focusPlayer: () => void;
+}) {
+  if (media.restore === null) return <Notice>{media.reason}</Notice>;
+  return <RestoreNotice reason={media.reason} target={media.restore} focusPlayer={focusPlayer} />;
+}
+
 function PlayerBody({
   media,
   playback,
@@ -128,6 +139,8 @@ function PlayerBody({
       );
     case "absent":
       return <Notice>{media.reason}</Notice>;
+    case "removed":
+      return <RemovedNotice media={media} focusPlayer={focusPlayer} />;
     case "link_file_missing":
       return (
         <Notice

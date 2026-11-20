@@ -65,6 +65,7 @@ Reads never overlap, so an older read never replaces a newer one.
 | Sources | Keep recordings on this Mac: 7, 14, 30, 60, 90, 180 or 365 days | `settings.json`, `media_retention_days` |
 | Sources | Google Drive: the server's Drive connection and its account, read only | The server, `GET /google/drive/connection` |
 | Sources | Kept on this Mac: the calls the last purge kept, each with its reason, and Try again | The server, `GET /media/purge-kept` |
+| None yet | The old meeting-capture app's data folder, for the meeting purge's erase of its call logs (decision 96) | `settings.json`, `meeting_capture_folder`, an absolute path |
 | Permissions | Microphone, system audio, screen recording, accessibility, input monitoring, calendar, notifications | macOS. The pane only reads and requests. macOS reads system audio as unknown, so a refusal the capture helper met shows as denied |
 | Speech model | The local Parakeet model set: install and its progress | The models folder in the data folder |
 
@@ -234,7 +235,11 @@ and it closes the palette.
 The player reads `local_files` from the call media as the fact (decision 70): files on disk or
 marked for removal still play, and a purged record says when its files left the Mac. Files the
 purge kept play too, and the page says why they stayed, with a button that opens Settings at
-Sources.
+Sources. A purged record with a Drive copy offers Restore from Drive (decision 95): the
+`restore_call_media` command downloads the files back into the call folder by its archive receipt,
+removes the folder's purge record and queues a `media_restored` line. While it runs, a line under
+the notice says the download can take minutes; a refusal names its cause, and the button reads
+Try again. When the files are back, the player reads the record again and plays them.
 
 A crash in a screen shows a fallback in that screen only, and the main window reports it as
 `screen_crashed`. Focus stays in the Ask composer across a turn. Load more keeps focus on its
