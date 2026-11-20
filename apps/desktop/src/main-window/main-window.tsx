@@ -1,6 +1,7 @@
-import { cn } from "@lifefs/ui";
-import { useEffect, useMemo, useState } from "react";
+import { Confirm, cn } from "@lifefs/ui";
+import { useMemo, useReducer, useState } from "react";
 import { commands as appCommands } from "../gen/bindings";
+import { CrashBoundary } from "../shell/crash-boundary";
 import { AskPanel } from "./ask/ask-panel";
 import { ChatSessionContext, createChatSession } from "./ask/chat-session";
 import type { LibraryClient } from "./client/api";
@@ -9,20 +10,27 @@ import { CommandPalette } from "./command-palette";
 import {
   type AppCommand,
   CommandRegistryContext,
+  useCommandKeys,
   createCommandRegistry,
-  useCommandList,
   useCommands,
 } from "./commands";
 import { CallScreen, MeetingScreen } from "./meeting/meeting-screen";
 import { MeetingsScreen } from "./meetings/meetings-screen";
+import { type UndoDelete, UndoDeleteContext } from "./meetings/undo-delete";
 import { PeopleScreen } from "./people/people-screen";
-import { useShownView } from "./shown-view";
-import { type AskPanelState, Sidebar, sections } from "./sidebar";
+import { type ShellHolds, ShellHoldsContext } from "./shell-holds";
+import {
+  initialShell,
+  keyAccess,
+  type ShellModal,
+  screenKey,
+  step,
+  type ViewArrival,
+} from "./shell-state";
+import { useAppViewRequests } from "./shown-view";
+import { Sidebar, sections } from "./sidebar";
 import { TodayScreen } from "./today/today-screen";
 import { type MainView, type Navigation, NavigationContext } from "./view";
-
-/** The palette is one state, never two flags that disagree. */
-type PaletteState = "closed" | "open";
 
 function Screen({ view }: { readonly view: MainView }) {
   switch (view.view) {
@@ -33,16 +41,19 @@ function Screen({ view }: { readonly view: MainView }) {
     case "people":
       return <PeopleScreen />;
     case "meeting":
-      // The key remounts the page for another meeting, so no playback state crosses over.
-      return <MeetingScreen key={view.meetingId} meetingId={view.meetingId} at={view.at} />;
+      // The boundary's key remounts the page for another meeting, so no playback state
+      // crosses over.
+      return <MeetingScreen meetingId={view.meetingId} at={view.at} />;
     case "call":
-      return <CallScreen key={view.folderName} folderName={view.folderName} at={view.at} />;
+      return <CallScreen folderName={view.folderName} media={view.media} at={view.at} />;
   }
 }
 
 /** The shell's own controls. Each one changes state through a stable setter. */
 interface ShellControls {
   readonly show: (view: MainView) => void;
+  /** A request from the app or the window's URL, which may repeat the shown view. */
+  readonly requestView: (view: MainView, arrival: ViewArrival) => void;
   readonly toggleAsk: () => void;
   readonly togglePalette: () => void;
 }
@@ -90,100 +101,145 @@ function shellCommands({ show, toggleAsk, togglePalette }: ShellControls): AppCo
   ];
 }
 
-/** The one key that works while the palette is open: Cmd+K closes it. */
-const PALETTE_KEY = "k";
-
-/**
- * Runs the command whose key is pressed with Cmd alone. One listener serves every screen. While
- * the palette is open, the screen behind it takes no keys.
- */
-function useCommandKeys(palette: PaletteState): void {
-  const commands = useCommandList();
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      // A held key repeats; a toggle such as Cmd+K would flicker.
-      if (event.repeat || !event.metaKey || event.altKey || event.ctrlKey || event.shiftKey) {
-        return;
-      }
-      const key = event.key.toLowerCase();
-      if (palette === "open" && key !== PALETTE_KEY) return;
-      const command = commands.find((known) => known.commandKey === key);
-      if (command === undefined) return;
-      event.preventDefault();
-      command.run();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [commands, palette]);
-}
-
-/** The shell's state: the shown view, the Ask panel, the palette, and the commands over them. */
+/** The shell's state, its controls, and the holds screens report. */
 function useShell(initialView: MainView) {
-  const [view, setView] = useShownView(initialView);
-  const [askPanel, setAskPanel] = useState<AskPanelState>("closed");
-  const [palette, setPalette] = useState<PaletteState>("closed");
-  const controls = useMemo(
-    (): ShellControls => ({
-      show: setView,
-      toggleAsk: () => {
-        setAskPanel((shown) => (shown === "open" ? "closed" : "open"));
+  const [state, dispatch] = useReducer(step, initialView, initialShell);
+  const holds = useMemo(
+    (): ShellHolds => ({
+      openDialog: () => {
+        dispatch({ type: "dialog_opened" });
+        return () => {
+          dispatch({ type: "dialog_closed" });
+        };
       },
-      togglePalette: () => {
-        setPalette((shown) => (shown === "open" ? "closed" : "open"));
+      holdDraft: () => {
+        dispatch({ type: "draft_held" });
+        return () => {
+          dispatch({ type: "draft_released" });
+        };
       },
     }),
-    [setView],
+    [],
   );
+  const controls = useMemo((): ShellControls => {
+    const requestView = (view: MainView, arrival: ViewArrival) => {
+      dispatch({ type: "show_requested", view, arrival });
+    };
+    return {
+      show: (view) => {
+        requestView(view, "owner");
+      },
+      requestView,
+      toggleAsk: () => {
+        dispatch({ type: "ask_toggled" });
+      },
+      togglePalette: () => {
+        dispatch({ type: "palette_toggled" });
+      },
+    };
+  }, []);
+  const { view, undo: offer } = state;
   const navigation = useMemo(
     (): Navigation => ({ current: view, show: controls.show, toggleAsk: controls.toggleAsk }),
     [view, controls],
   );
+  useAppViewRequests(controls.requestView);
   useCommands(useMemo(() => shellCommands(controls), [controls]));
-  useCommandKeys(palette);
-  return { view, navigation, controls, askPanel, setAskPanel, palette, setPalette };
+  const undo = useMemo(
+    (): UndoDelete => ({
+      offer,
+      meetingDeleted: (meeting, deletedFrom) => {
+        dispatch({ type: "meeting_deleted", meeting, deletedFrom });
+      },
+      dropOffer: () => {
+        dispatch({ type: "undo_dropped" });
+      },
+    }),
+    [offer],
+  );
+  useCommandKeys(keyAccess(state));
+  return { state, dispatch, navigation, controls, holds, undo };
+}
+
+/** Asked when a page change would drop an unsaved note draft. */
+function LeavePrompt({
+  modal,
+  onLeave,
+  onStay,
+}: {
+  readonly modal: ShellModal;
+  readonly onLeave: () => void;
+  readonly onStay: () => void;
+}) {
+  if (modal.holder !== "leave_prompt") return null;
+  return (
+    <Confirm
+      open
+      onOpenChange={(isOpen) => {
+        if (!isOpen) onStay();
+      }}
+      title="Discard your note edits?"
+      description="This meeting's note has edits you have not saved. Leaving the meeting drops them."
+      action="Discard edits"
+      tone="danger"
+      onConfirm={onLeave}
+    />
+  );
 }
 
 function Shell({ initialView }: { readonly initialView: MainView }) {
-  const { view, navigation, controls, askPanel, setAskPanel, palette, setPalette } =
-    useShell(initialView);
+  const { state, dispatch, navigation, controls, holds, undo } = useShell(initialView);
+  const { view, askPanel, modal } = state;
   return (
     <NavigationContext value={navigation}>
-      <div
-        className={cn(
-          "grid h-dvh overflow-hidden bg-ground text-body text-ink",
-          askPanel === "open" ? "grid-cols-shell-ask" : "grid-cols-shell",
-        )}
-      >
-        <Sidebar
-          current={view}
-          askPanel={askPanel}
-          onShow={controls.show}
-          onToggleAsk={controls.toggleAsk}
-          onOpenPalette={() => {
-            setPalette("open");
-          }}
-        />
-        <main className="min-h-0 min-w-0 overflow-hidden">
-          <Screen view={view} />
-        </main>
-        {/* The chat lives in the window, so closing the panel keeps the conversation. */}
-        {askPanel === "open" ? (
-          <AskPanel
-            onClose={() => {
-              setAskPanel("closed");
+      <ShellHoldsContext value={holds}>
+        <UndoDeleteContext value={undo}>
+          <div
+            className={cn(
+              "grid h-dvh overflow-hidden bg-ground text-body text-ink",
+              askPanel === "open" ? "grid-cols-shell-ask" : "grid-cols-shell",
+            )}
+          >
+            <Sidebar
+              current={view}
+              askPanel={askPanel}
+              onShow={controls.show}
+              onToggleAsk={controls.toggleAsk}
+              onOpenPalette={controls.togglePalette}
+            />
+            <main className="min-h-0 min-w-0 overflow-hidden">
+              {/* A new screen is a new boundary, so leaving a crashed screen clears the crash. */}
+              <CrashBoundary key={screenKey(view)} subject="This screen">
+                <Screen view={view} />
+              </CrashBoundary>
+            </main>
+            {/* The chat lives in the window, so closing the panel keeps the conversation. */}
+            {askPanel === "open" ? (
+              <AskPanel
+                onClose={() => {
+                  dispatch({ type: "ask_closed" });
+                }}
+              />
+            ) : null}
+          </div>
+          {modal.holder === "palette" ? (
+            <CommandPalette
+              onClose={() => {
+                dispatch({ type: "palette_closed" });
+              }}
+            />
+          ) : null}
+          <LeavePrompt
+            modal={modal}
+            onLeave={() => {
+              dispatch({ type: "leave_confirmed" });
+            }}
+            onStay={() => {
+              dispatch({ type: "leave_cancelled" });
             }}
           />
-        ) : null}
-      </div>
-      {palette === "open" ? (
-        <CommandPalette
-          onClose={() => {
-            setPalette("closed");
-          }}
-        />
-      ) : null}
+        </UndoDeleteContext>
+      </ShellHoldsContext>
     </NavigationContext>
   );
 }

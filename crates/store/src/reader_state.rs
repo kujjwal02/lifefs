@@ -1,6 +1,6 @@
-//! The reader state a desktop source resumes from after an app restart (E6), kept as the
-//! `cursor` of its `source_connections` row, and observation counts per source for the e2e
-//! driver.
+//! The copy of a desktop source's reader state, kept as the `cursor` of its `source_connections`
+//! row so the connection is listed (decision 82), and observation counts per source for the e2e
+//! driver. Nothing reads the copy back.
 
 use jiff::Timestamp;
 use lifefs_core::{ClosedSet, SourceConnection, SourceKind};
@@ -51,21 +51,6 @@ impl Store {
         .execute(&mut *connection)
         .await?;
         Ok(())
-    }
-
-    /// The reader state a source stored last, if any.
-    ///
-    /// # Errors
-    /// [`Error::Database`].
-    pub async fn reader_state(&self, source: SourceKind) -> Result<Option<serde_json::Value>> {
-        let cursor = sqlx::query_scalar!(
-            "SELECT cursor FROM source_connections WHERE source_kind = $1 AND account = $2",
-            source.as_str(),
-            SINGLE_ACCOUNT,
-        )
-        .fetch_optional(&self.pool)
-        .await?;
-        Ok(cursor.flatten())
     }
 
     /// Counts the observations of `source` in streams whose first observation is at or after

@@ -32,6 +32,7 @@ function calls(): InspectorCall[] {
         started_at: minutesAgo(23),
         updated_at: minutesAgo(0, 4),
         session_id: "huddle-1",
+        session_ids: ["huddle-1"],
         observation_count: 412,
       },
     },
@@ -45,6 +46,7 @@ function calls(): InspectorCall[] {
         started_at: minutesAgo(71),
         updated_at: minutesAgo(40),
         session_id: "meet-2",
+        session_ids: ["meet-2"],
         observation_count: 538,
       },
     },
@@ -58,6 +60,7 @@ function calls(): InspectorCall[] {
         started_at: minutesAgo(130),
         updated_at: minutesAgo(95),
         session_id: "meet-3",
+        session_ids: ["meet-3"],
         observation_count: 204,
       },
     },
@@ -68,9 +71,9 @@ function callTransitionsOf(callId: string): CallTransition[] {
   const step = (
     from: CallTransition["from"],
     to: CallTransition["to"],
-    cause: string,
+    cause: CallTransition["cause"],
     at: string,
-  ): CallTransition => ({ from, to, cause, at });
+  ): CallTransition => ({ from, to, cause, at, event: {} });
   const byCall: Readonly<Record<string, readonly CallTransition[]>> = {
     [LIVE_CALL]: [
       step("detected", "recording", "heard", minutesAgo(23)),
@@ -100,19 +103,19 @@ function job(
   state: JobView["state"],
   attempts: number,
   updatedMinutesAgo: number,
-  failureKind: string | null = null,
+  failureKind: JobView["failure_kind"] | "none" = "none",
 ): JobView {
-  return {
+  const view: JobView = {
     id,
     meeting_id: meetingId,
     kind,
     state,
     attempts,
     input_revision: 1,
-    failure_kind: failureKind,
     due_at: null,
     updated_at: minutesAgo(updatedMinutesAgo),
   };
+  return failureKind === "none" ? view : { ...view, failure_kind: failureKind };
 }
 
 function jobList(): JobView[] {
@@ -132,7 +135,7 @@ function jobTransitionsOf(job: JobView): JobTransition[] {
   const step = (
     from: JobTransition["from"],
     to: JobTransition["to"],
-    cause: string,
+    cause: JobTransition["cause"],
     at: string,
   ): JobTransition => ({ from, to, cause, at });
   switch (job.state) {
@@ -212,9 +215,11 @@ export function inspectorHandlers(isPopulated: boolean): Handlers {
     journey: ({ subject }) => journeyOf(subject, jobs),
     debugBundle: () => ({
       generated_at: new Date().toISOString(),
-      calls: (isPopulated ? calls() : []).map((entry) => ({
-        ...entry.call,
-        transitions: callTransitionsOf(entry.call.id),
+      calls: (isPopulated ? calls() : []).map(({ call, meetingId }) => ({
+        ...call,
+        meeting_id: meetingId,
+        note: meetingId === null ? "call_open" : "note_ready",
+        transitions: callTransitionsOf(call.id),
       })),
       jobs: jobs.map((entry) => ({ job: entry, transitions: jobTransitionsOf(entry) })),
       sources: [],
@@ -227,7 +232,7 @@ export function inspectorHandlers(isPopulated: boolean): Handlers {
       }
       jobs = jobs.map((entry) =>
         entry.id === target.id
-          ? { ...entry, state: "queued", failure_kind: null, updated_at: new Date().toISOString() }
+          ? job(entry.id, entry.meeting_id, entry.kind, "queued", entry.attempts, 0)
           : entry,
       );
       return null;

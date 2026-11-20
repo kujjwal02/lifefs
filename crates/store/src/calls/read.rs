@@ -118,7 +118,8 @@ struct RecentRow {
 }
 
 /// Selects every [`RecentRow`] column of `calls c` with its meeting, note state, note file and
-/// newest stopped job, then `$tail` with its arguments.
+/// newest stopped job, then `$tail` with its arguments. The `hidden_calls` view leaves out an
+/// ended call whose meeting the user deleted.
 macro_rules! select_recent {
     ($tail:literal $(, $argument:expr)* $(,)?) => {
         // The meeting's stream key is the call id (see `end.rs`).
@@ -144,7 +145,8 @@ macro_rules! select_recent {
                  SELECT j.id FROM jobs j
                  WHERE j.meeting_id = m.id AND j.state IN ('failed', 'cancelled')
                  ORDER BY j.input_revision DESC, j.updated_at DESC, j.id DESC LIMIT 1
-               ) AS stopped ON true "# + $tail
+               ) AS stopped ON true
+               WHERE c.id NOT IN (SELECT call_id FROM hidden_calls) "# + $tail
             $(, $argument)*
         )
     };
@@ -162,8 +164,10 @@ pub(crate) async fn open_and_recent(
         });
     }
     let rows = select_recent!(
-        "WHERE c.state <> 'ended'
-            OR c.id IN (SELECT id FROM calls ORDER BY started_at DESC, id DESC LIMIT $1)
+        "AND (c.state <> 'ended'
+              OR c.id IN (SELECT shown.id FROM calls shown
+                          WHERE shown.id NOT IN (SELECT call_id FROM hidden_calls)
+                          ORDER BY shown.started_at DESC, shown.id DESC LIMIT $1))
          ORDER BY c.started_at DESC, c.id DESC",
         i64::from(limit)
     )

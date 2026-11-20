@@ -1,6 +1,8 @@
 // The offscreen document's one running capture: the tab stream, its encoder and the part and
-// fragment being filled. The fields change in place because the encoder calls back between awaits.
+// fragment being filled. The buffers and counters change in place because the encoder calls back
+// between awaits; `phase` changes only through `stepPhase`.
 import type { FragmentCodec } from "../gen/FragmentCodec";
+import type { CapturePhase } from "./capture-step";
 import type { OffscreenToWorker } from "./offscreen-messages";
 
 export type Slot<T> = { readonly kind: "empty" } | { readonly kind: "held"; readonly value: T };
@@ -9,10 +11,7 @@ export function held<T>(value: T): Slot<T> {
   return { kind: "held", value };
 }
 
-/** `stopping` sends what the encoder holds; `torn_down` released the stream and sends nothing. */
-export type CapturePhase = "running" | "stopping" | "torn_down";
-
-export interface OpenEncoder {
+interface OpenEncoder {
   readonly encoder: VideoEncoder;
   readonly config: VideoEncoderConfig;
   readonly codec: FragmentCodec;
@@ -50,6 +49,8 @@ export interface Capture {
   phase: CapturePhase;
   reader: Slot<ReadableStreamDefaultReader<VideoFrame>>;
   readingDone: Promise<void>;
+  /** Settles when the drain the phase step started has sent its last fragment. */
+  drainDone: Promise<void>;
   encoder: Slot<OpenEncoder>;
   /** The encoder's last decoder description, for the next part's init segment. */
   description: Slot<Uint8Array>;
@@ -57,8 +58,6 @@ export interface Capture {
   partCount: number;
   openFragment: Slot<EncodedSample[]>;
   fragmentIndex: number;
-  /** The last index sent; an oversized fragment takes an index but is not sent. */
-  lastSentIndex: number;
   lastKeyRequestUs: number;
   skippedFrameCount: number;
   droppedFragmentCount: number;

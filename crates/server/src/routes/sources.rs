@@ -1,5 +1,5 @@
-//! Source connections for the tray's Sources rows, and the reader state a desktop source resumes
-//! from after an app restart (E6).
+//! Source connections for the tray's Sources rows, and the copy of a desktop source's reader
+//! state that keeps its connection listed (decision 82).
 
 use axum::Json;
 use axum::extract::rejection::{JsonRejection, PathRejection};
@@ -246,8 +246,9 @@ pub async fn source_connections(
     ))
 }
 
-/// Store the reader state the source resumes from after a restart, replacing the last one.
-/// The server keeps the JSON object as sent and never reads inside it.
+/// Store a copy of the source's reader state, replacing the last one. The copy keeps the
+/// source's connection listed; the Mac resumes from its own copy. The server keeps the JSON
+/// object as sent and never reads inside it.
 #[utoipa::path(
     put,
     path = "/sources/{source}/reader-state",
@@ -282,33 +283,4 @@ pub async fn put_reader_state(
         .await
         .map_err(call_failure)?;
     Ok(StatusCode::NO_CONTENT)
-}
-
-/// The reader state the source stored last.
-#[utoipa::path(
-    get,
-    path = "/sources/{source}/reader-state",
-    tag = "sources",
-    security(("bearer" = [])),
-    params(SourcePath),
-    responses(
-        (status = 200, description = "The stored JSON object", body = Object),
-        (status = 401, description = "No token, or an unknown one", body = ApiError),
-        (status = 403, description = "The token's scopes do not open this route", body = ApiError),
-        (status = 404, description = "The source stored none", body = ApiError),
-        (status = 422, description = "The source keeps no reader state", body = ApiError),
-        (status = 503, description = "The database cannot be reached", body = ApiError),
-    )
-)]
-pub async fn get_reader_state(
-    State(app): State<AppState>,
-    path: Result<Path<SourcePath>, PathRejection>,
-) -> Result<Json<serde_json::Value>, ApiError> {
-    let source = reader_source(path)?;
-    app.calls
-        .reader_state(source)
-        .await
-        .map_err(call_failure)?
-        .map(Json)
-        .ok_or_else(|| ApiError::new(ErrorCode::NotFound, "This source stored no reader state."))
 }

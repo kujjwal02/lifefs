@@ -94,8 +94,6 @@ pub enum SpeakerIdentity {
     Unassigned,
     /// lifefs proposes a person. The owner has not answered.
     Suggested,
-    /// A stored voice matched closely enough that lifefs set the person.
-    AutoLabelled,
     /// The owner set or accepted the person.
     Confirmed,
     /// The owner said the speaker is nobody they want named.
@@ -127,14 +125,14 @@ pub enum SpeakerIdentityEvent {
     VoiceSuggested,
     /// The transcript gave a name for the speaker.
     NameSuggested,
-    /// A stored voice is near enough to set the person.
-    AutoLabelled,
     /// lifefs has no proposal for the speaker any more.
     MatchWithdrawn,
     /// The owner set or accepted the person.
     OwnerConfirmed,
     /// The owner said the speaker is nobody they want named.
     OwnerMarkedUnknown,
+    /// The owner deleted the person tied to the speaker.
+    PersonDeleted,
     /// Another speaker of the call, with identity `merged`, was merged into this one.
     Merged { merged: SpeakerIdentity },
 }
@@ -145,43 +143,54 @@ pub enum SpeakerIdentityError {
     /// The owner answered for this speaker, and lifefs never replaces the owner's answer.
     #[error("the owner decided this speaker ({current}); a machine event cannot change it")]
     OwnerDecided { current: SpeakerIdentity },
+    /// A person delete reached a speaker that names no person.
+    #[error("speaker {current} names no person, so a person delete cannot release it")]
+    NoPerson { current: SpeakerIdentity },
 }
 
 /// The one rule for every change of a speaker's identity.
 ///
-/// The owner's latest answer always wins. A machine event moves a speaker only while the owner
+/// The owner's latest answer always wins, and a deleted person leaves every speaker tied to them
+/// unassigned. A machine event moves a speaker only while the owner
 /// has not answered. A merge carries the merged speaker's confirmed person to a kept speaker
 /// the owner has not answered for; every other merge keeps the identity.
 ///
 /// # Errors
-/// [`SpeakerIdentityError::OwnerDecided`] for a machine event on a speaker the owner decided.
+/// [`SpeakerIdentityError::OwnerDecided`] for a machine event on a speaker the owner decided,
+/// [`SpeakerIdentityError::NoPerson`] for a person delete on a speaker with no person.
 pub const fn speaker_identity_step(
     current: SpeakerIdentity,
     event: SpeakerIdentityEvent,
 ) -> Result<SpeakerIdentity, SpeakerIdentityError> {
     let owner_decided = match current {
         SpeakerIdentity::Confirmed | SpeakerIdentity::MarkedUnknown => true,
-        SpeakerIdentity::Unassigned
-        | SpeakerIdentity::Suggested
-        | SpeakerIdentity::AutoLabelled => false,
+        SpeakerIdentity::Unassigned | SpeakerIdentity::Suggested => false,
     };
     let machine_target = match event {
         SpeakerIdentityEvent::OwnerConfirmed => return Ok(SpeakerIdentity::Confirmed),
         SpeakerIdentityEvent::OwnerMarkedUnknown => return Ok(SpeakerIdentity::MarkedUnknown),
+        SpeakerIdentityEvent::PersonDeleted => {
+            return match current {
+                SpeakerIdentity::Suggested | SpeakerIdentity::Confirmed => {
+                    Ok(SpeakerIdentity::Unassigned)
+                }
+                SpeakerIdentity::Unassigned | SpeakerIdentity::MarkedUnknown => {
+                    Err(SpeakerIdentityError::NoPerson { current })
+                }
+            };
+        }
         SpeakerIdentityEvent::Merged { merged } => {
             return match merged {
                 SpeakerIdentity::Confirmed if !owner_decided => Ok(SpeakerIdentity::Confirmed),
                 SpeakerIdentity::Confirmed
                 | SpeakerIdentity::Unassigned
                 | SpeakerIdentity::Suggested
-                | SpeakerIdentity::AutoLabelled
                 | SpeakerIdentity::MarkedUnknown => Ok(current),
             };
         }
         SpeakerIdentityEvent::VoiceSuggested | SpeakerIdentityEvent::NameSuggested => {
             SpeakerIdentity::Suggested
         }
-        SpeakerIdentityEvent::AutoLabelled => SpeakerIdentity::AutoLabelled,
         SpeakerIdentityEvent::MatchWithdrawn => SpeakerIdentity::Unassigned,
     };
     if owner_decided {

@@ -1,4 +1,4 @@
-//! The owner's decisions: this speaker is this person, and forget this person's voice.
+//! The owner's decisions: this speaker is this person, and this speaker is nobody to name.
 //!
 //! This is the only caller of [`crate::voiceprint::enroll_in`]. A voice vector is stored only
 //! when the owner assigns a speaker with [`RememberVoice::Remember`].
@@ -57,12 +57,38 @@ pub async fn assign_speaker(
     let mut transaction = pool.begin().await?;
     speakers::locked_assignment(&mut transaction, call_id, speaker).await?;
     release_person_in_call(&mut transaction, call_id, speaker, person_id).await?;
-    voiceprint::forget_other_people_in(&mut transaction, call_id, speaker, person_id).await?;
+    voiceprint::forget_other_people_in(&mut transaction, call_id, speaker, Some(person_id)).await?;
     let confirmed = SpeakerAssignment::Confirmed { person_id };
     set_assignment_in(&mut transaction, call_id, speaker, &confirmed).await?;
     if let Some((voice, spoken_ms)) = voice {
         voiceprint::enroll_in(&mut transaction, person_id, call_id, &voice, spoken_ms).await?;
     }
+    transaction.commit().await?;
+    Ok(())
+}
+
+/// Marks `speaker` of the call as nobody the owner wants named, in one transaction. The
+/// owner's answer replaces any earlier one, and a voice stored from the speaker for a person is
+/// deleted: the owner said the speaker is not that person.
+///
+/// # Errors
+/// [`SpeakersError::UnknownSpeaker`], [`SpeakersError::Stored`] for columns that disagree, or
+/// [`SpeakersError::Database`].
+pub async fn mark_speaker_unknown(
+    pool: &PgPool,
+    call_id: Uuid,
+    speaker: u8,
+) -> Result<(), SpeakersError> {
+    let mut transaction = pool.begin().await?;
+    speakers::locked_assignment(&mut transaction, call_id, speaker).await?;
+    voiceprint::forget_other_people_in(&mut transaction, call_id, speaker, None).await?;
+    set_assignment_in(
+        &mut transaction,
+        call_id,
+        speaker,
+        &SpeakerAssignment::MarkedUnknown,
+    )
+    .await?;
     transaction.commit().await?;
     Ok(())
 }

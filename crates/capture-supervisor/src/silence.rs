@@ -1,36 +1,87 @@
-//! Five minutes of observed silence on both fresh stems, not missing data or paused time.
+//! The silence watchdog, on fresh observed levels only, never on missing data or paused time.
+//! Both stems quiet for five minutes is one warning; the call audio stem quiet for one minute is
+//! another, since a call that plays nothing usually means the wrong output device.
 
 use capture_protocol::StemLevel;
 
 /// A stem at or below this linear peak is silent.
 const SILENT_PEAK: f64 = 0.01;
-/// Both stems silent for this long raises the warning.
-const SILENCE_LIMIT_MS: u64 = 300_000;
+/// Both stems silent for this long raises `BothStems`.
+const BOTH_STEMS_LIMIT_MS: u64 = 300_000;
+/// The remote stem silent for this long raises `SystemAudio`.
+const SYSTEM_AUDIO_LIMIT_MS: u64 = 60_000;
 /// Two observations further apart than this are not one stretch.
 const FRESH_GAP_MS: u64 = 1_000;
 
-/// Whether the quiet stretch has raised its warning.
+/// A warning the watchdog raises once per quiet stretch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SilenceWarning {
+    BothStems,
+    SystemAudio,
+}
+
+/// Whether one quiet stretch has raised its warning.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Stretch {
     /// No quiet stretch is open.
     Loud,
-    /// Both stems are quiet since `since_ms`.
+    /// Quiet since `since_ms`.
     Quiet { since_ms: u64 },
     /// The warning of this stretch was raised.
     Warned,
 }
 
+/// One quiet stretch and the length that raises its warning.
+#[derive(Debug, Clone, Copy)]
+struct QuietRun {
+    stretch: Stretch,
+    limit_ms: u64,
+}
+
+impl QuietRun {
+    const fn new(limit_ms: u64) -> Self {
+        Self {
+            stretch: Stretch::Loud,
+            limit_ms,
+        }
+    }
+
+    /// Takes one fresh observation. True once, when the stretch reaches the limit.
+    fn observe(&mut self, at_ms: u64, is_quiet: bool) -> bool {
+        if !is_quiet {
+            self.stretch = Stretch::Loud;
+            return false;
+        }
+        match self.stretch {
+            Stretch::Loud => {
+                self.stretch = Stretch::Quiet { since_ms: at_ms };
+                false
+            }
+            Stretch::Quiet { since_ms } => {
+                let is_due = at_ms.saturating_sub(since_ms) >= self.limit_ms;
+                if is_due {
+                    self.stretch = Stretch::Warned;
+                }
+                is_due
+            }
+            Stretch::Warned => false,
+        }
+    }
+}
+
 /// The watchdog of one capture. `reset` it at a pause, a resume and a helper restart.
 #[derive(Debug)]
 pub(crate) struct Silence {
-    stretch: Stretch,
+    both_stems: QuietRun,
+    system_audio: QuietRun,
     last_observed_ms: u64,
 }
 
 impl Silence {
     pub(crate) const fn new() -> Self {
         Self {
-            stretch: Stretch::Loud,
+            both_stems: QuietRun::new(BOTH_STEMS_LIMIT_MS),
+            system_audio: QuietRun::new(SYSTEM_AUDIO_LIMIT_MS),
             last_observed_ms: 0,
         }
     }
@@ -39,43 +90,36 @@ impl Silence {
         *self = Self::new();
     }
 
-    /// Takes the levels of one heartbeat at `at_ms` on a monotonic clock. Returns the length of
-    /// the quiet stretch once, when it reaches the limit.
+    /// Takes the levels of one heartbeat at `at_ms` on a monotonic clock. Returns each warning
+    /// whose stretch reached its limit with this heartbeat.
     pub(crate) fn observe(
         &mut self,
         at_ms: u64,
         mic: Option<StemLevel>,
         remote: Option<StemLevel>,
-    ) -> Option<u64> {
+    ) -> Vec<SilenceWarning> {
         if at_ms < self.last_observed_ms || at_ms - self.last_observed_ms > FRESH_GAP_MS {
-            self.stretch = Stretch::Loud;
+            self.both_stems.stretch = Stretch::Loud;
+            self.system_audio.stretch = Stretch::Loud;
         }
         self.last_observed_ms = at_ms;
-        if !is_silent(mic) || !is_silent(remote) {
-            self.stretch = Stretch::Loud;
-            return None;
+        let is_remote_quiet = is_silent(remote);
+        let mut warnings = Vec::new();
+        if self
+            .both_stems
+            .observe(at_ms, is_silent(mic) && is_remote_quiet)
+        {
+            warnings.push(SilenceWarning::BothStems);
         }
-        match self.stretch {
-            Stretch::Loud => {
-                self.stretch = Stretch::Quiet { since_ms: at_ms };
-                None
-            }
-            Stretch::Quiet { since_ms } => {
-                let quiet_ms = at_ms.saturating_sub(since_ms);
-                if quiet_ms >= SILENCE_LIMIT_MS {
-                    self.stretch = Stretch::Warned;
-                    Some(quiet_ms)
-                } else {
-                    None
-                }
-            }
-            Stretch::Warned => None,
+        if self.system_audio.observe(at_ms, is_remote_quiet) {
+            warnings.push(SilenceWarning::SystemAudio);
         }
+        warnings
     }
 }
 
 /// A stem with no file writes nothing, so it counts as silent. A level that is not a number
-/// counts as sound, so bad data never raises the warning.
+/// counts as sound, so bad data never raises a warning.
 fn is_silent(level: Option<StemLevel>) -> bool {
     match level {
         None => true,

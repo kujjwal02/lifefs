@@ -56,9 +56,21 @@ pub(crate) enum SegmentEnd {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SegmentEvent {
-    /// The stem delivered its first buffer.
-    FirstBuffer,
+    /// The stem delivered its first buffer at `at`, which becomes the row's `started_at`.
+    FirstBuffer {
+        at: Timestamp,
+    },
     Ended(SegmentEnd),
+}
+
+impl SegmentEvent {
+    const fn name(self) -> &'static str {
+        match self {
+            Self::FirstBuffer { .. } => "first_buffer",
+            Self::Ended(SegmentEnd::Closed) => "ended_closed",
+            Self::Ended(SegmentEnd::Interrupted) => "ended_interrupted",
+        }
+    }
 }
 
 /// The state after `event`, or `None` when the table has no rule for it.
@@ -67,7 +79,7 @@ pub(crate) const fn segment_step(
     event: SegmentEvent,
 ) -> Option<SegmentState> {
     match (current, event) {
-        (SegmentState::Requested, SegmentEvent::FirstBuffer) => Some(SegmentState::Open),
+        (SegmentState::Requested, SegmentEvent::FirstBuffer { .. }) => Some(SegmentState::Open),
         (SegmentState::Requested | SegmentState::Open, SegmentEvent::Ended(SegmentEnd::Closed)) => {
             Some(SegmentState::Closed)
         }
@@ -75,10 +87,10 @@ pub(crate) const fn segment_step(
             SegmentState::Requested | SegmentState::Open,
             SegmentEvent::Ended(SegmentEnd::Interrupted),
         ) => Some(SegmentState::Interrupted),
-        (SegmentState::Open, SegmentEvent::FirstBuffer)
+        (SegmentState::Open, SegmentEvent::FirstBuffer { .. })
         | (
             SegmentState::Closed | SegmentState::Interrupted,
-            SegmentEvent::FirstBuffer | SegmentEvent::Ended(_),
+            SegmentEvent::FirstBuffer { .. } | SegmentEvent::Ended(_),
         ) => None,
     }
 }
@@ -189,22 +201,10 @@ impl SegmentStore {
         segment: u32,
         at: Timestamp,
     ) -> Result<(), rusqlite::Error> {
-        let opened = self.transition(
+        self.transition(
             &RowFilter::Stem(folder, stem, segment),
-            SegmentEvent::FirstBuffer,
+            SegmentEvent::FirstBuffer { at },
         )?;
-        if !opened.is_empty() {
-            self.lock().execute(
-                "UPDATE capture_segments SET started_at = ?4
-                 WHERE folder = ?1 AND stem = ?2 AND segment = ?3",
-                params![
-                    folder.to_string_lossy(),
-                    stem_name(stem),
-                    segment,
-                    at.to_string()
-                ],
-            )?;
-        }
         Ok(())
     }
 
@@ -252,19 +252,38 @@ impl SegmentStore {
         let rows = read_rows(&transaction, filter)?;
         let mut moved = Vec::new();
         for (folder, stem, segment, state) in rows {
-            let Some(next) = segment_step(SegmentState::parse(&state)?, event) else {
+            let current = SegmentState::parse(&state)?;
+            let Some(next) = segment_step(current, event) else {
+                log_segment_refused(current, event);
                 continue;
             };
-            transaction.execute(
-                "UPDATE capture_segments SET state = ?4
-                 WHERE folder = ?1 AND stem = ?2 AND segment = ?3",
-                params![folder, stem, segment, next.name()],
-            )?;
+            match event {
+                SegmentEvent::FirstBuffer { at } => transaction.execute(
+                    "UPDATE capture_segments SET state = ?4, started_at = ?5
+                     WHERE folder = ?1 AND stem = ?2 AND segment = ?3",
+                    params![folder, stem, segment, next.name(), at.to_string()],
+                )?,
+                SegmentEvent::Ended(_) => transaction.execute(
+                    "UPDATE capture_segments SET state = ?4
+                     WHERE folder = ?1 AND stem = ?2 AND segment = ?3",
+                    params![folder, stem, segment, next.name()],
+                )?,
+            };
             moved.push(PathBuf::from(folder));
         }
         transaction.commit()?;
         Ok(moved)
     }
+}
+
+/// DEBUG, not WARN: ending a whole folder steps its final rows too, and they refuse by design.
+fn log_segment_refused(from: SegmentState, event: SegmentEvent) {
+    tracing::debug!(
+        lifecycle.name = "capture_segment",
+        lifecycle.from = from.name(),
+        lifecycle.event = event.name(),
+        "capture segment row refused an event"
+    );
 }
 
 type SegmentRow = (String, String, u32, String);

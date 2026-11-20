@@ -14,10 +14,36 @@ use rusqlite::{OptionalExtension as _, params};
 
 use crate::{Outbox, OutboxError};
 
-// A tab keeps an unsent `call_started` in memory for as long as it stays open, which the Mac
-// cannot see. A Meet session lasts hours and a tab open for a week is not a call, so a start older
-// than this is never judged: its span and its judgement are dropped.
-const JUDGED_STARTS_SPAN: SignedDuration = SignedDuration::from_hours(7 * 24);
+/// How long a Meet session's judgement lasts. A tab keeps an unsent `call_started` in memory for
+/// as long as it stays open, which the Mac cannot see. A Meet session lasts hours and a tab open
+/// for a week is not a call, so a start older than this is never judged, and a judgement older
+/// than this reads as none: its span and its judgement are dropped. The extension keeps an ended
+/// session for twice this, so an event it no longer knows can only meet an unjudged session.
+pub const JUDGED_STARTS_SPAN: SignedDuration = SignedDuration::from_hours(7 * 24);
+
+/// Whether a call that started at `started_at` is young enough to judge at `now`.
+#[must_use]
+pub fn is_judgeable(started_at: Timestamp, now: Timestamp) -> bool {
+    now.duration_since(started_at) <= JUDGED_STARTS_SPAN
+}
+
+/// The user's pause or resume of a source. The outbox stamps it once the write holds the
+/// database lock. A time taken before a wait for the lock would let a Meet start in that wait be
+/// judged before the commit, by the old state, though its time falls in the new span.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PauseChange {
+    Pause,
+    Resume,
+}
+
+impl PauseChange {
+    const fn at(self, at: Timestamp) -> SourcePauseEvent {
+        match self {
+            Self::Pause => SourcePauseEvent::Pause { at },
+            Self::Resume => SourcePauseEvent::Resume { at },
+        }
+    }
+}
 
 fn oldest_judged_ms(now: Timestamp) -> i64 {
     now.checked_sub(JUDGED_STARTS_SPAN)
@@ -34,8 +60,9 @@ impl Outbox {
         self.read(|transaction| read_pause(transaction, source))
     }
 
-    /// Applies the user's pause or resume of `source` and returns the new state. Drops closed
-    /// spans no judged start can fall in. Commits before it returns.
+    /// Applies the user's pause or resume of `source`, at the time the write takes the database
+    /// lock, and returns the new state. Drops closed spans no judged start can fall in. Commits
+    /// before it returns.
     ///
     /// # Errors
     ///
@@ -44,11 +71,12 @@ impl Outbox {
     pub fn step_source_pause(
         &self,
         source: SourceKind,
-        event: SourcePauseEvent,
+        change: PauseChange,
     ) -> Result<SourcePause, OutboxError> {
         let name: &'static str = source.into();
-        let oldest_kept_ms = oldest_judged_ms(Timestamp::now());
         self.write(|transaction| {
+            let now = Timestamp::now();
+            let event = change.at(now);
             read_pause(transaction, source)?.step(event)?;
             match event {
                 SourcePauseEvent::Pause { at } => transaction.execute(
@@ -63,7 +91,7 @@ impl Outbox {
             };
             transaction.execute(
                 "DELETE FROM source_pause_spans WHERE source = ?1 AND resumed_at_ms < ?2",
-                params![name, oldest_kept_ms],
+                params![name, oldest_judged_ms(now)],
             )?;
             read_pause(transaction, source)
         })
@@ -87,6 +115,11 @@ impl Outbox {
         let now = Timestamp::now();
         let oldest_kept_ms = oldest_judged_ms(now);
         self.write(|transaction| {
+            // An expired judgement goes first, so it cannot hold the key against this one.
+            transaction.execute(
+                "DELETE FROM session_judgements WHERE judged_at_ms < ?1",
+                params![oldest_kept_ms],
+            )?;
             transaction.execute(
                 "INSERT INTO session_judgements
                      (session_id, admission, judged_at_ms, meeting_code, started_at_ms)
@@ -99,16 +132,13 @@ impl Outbox {
                     started_at.as_millisecond()
                 ],
             )?;
-            transaction.execute(
-                "DELETE FROM session_judgements WHERE judged_at_ms < ?1",
-                params![oldest_kept_ms],
-            )?;
-            read_judgement(transaction, session_id)?.ok_or(OutboxError::CorruptJudgement)
+            read_judgement(transaction, session_id, oldest_kept_ms)?
+                .ok_or(OutboxError::CorruptJudgement)
         })
     }
 
     /// The judgement of the Meet session `session_id`, or `None` when its `call_started` never
-    /// reached this Mac.
+    /// reached this Mac or its judgement is past the kept span.
     ///
     /// # Errors
     ///
@@ -117,7 +147,8 @@ impl Outbox {
         &self,
         session_id: &str,
     ) -> Result<Option<CallAdmission>, OutboxError> {
-        self.read(|transaction| read_judgement(transaction, session_id))
+        let oldest_kept_ms = oldest_judged_ms(Timestamp::now());
+        self.read(|transaction| read_judgement(transaction, session_id, oldest_kept_ms))
     }
 }
 
@@ -135,16 +166,23 @@ impl Outbox {
         session_id: &str,
         started_at: Timestamp,
     ) -> Result<Vec<String>, OutboxError> {
+        let oldest_kept_ms = oldest_judged_ms(Timestamp::now());
         self.read(|transaction| {
             let mut statement = transaction.prepare_cached(
                 "SELECT session_id FROM session_judgements
                  WHERE meeting_code = ?1 AND admission = 'record' AND session_id <> ?2
                    AND (started_at_ms IS NULL OR started_at_ms <= ?3)
+                   AND judged_at_ms >= ?4
                  ORDER BY judged_at_ms DESC",
             )?;
             let sessions = statement
                 .query_map(
-                    params![meeting_code, session_id, started_at.as_millisecond()],
+                    params![
+                        meeting_code,
+                        session_id,
+                        started_at.as_millisecond(),
+                        oldest_kept_ms
+                    ],
                     |row| row.get(0),
                 )?
                 .collect::<Result<Vec<String>, _>>()?;
@@ -163,11 +201,13 @@ const fn admission_name(admission: CallAdmission) -> &'static str {
 fn read_judgement(
     transaction: &rusqlite::Transaction<'_>,
     session_id: &str,
+    oldest_kept_ms: i64,
 ) -> Result<Option<CallAdmission>, OutboxError> {
     let stored = transaction
         .query_row(
-            "SELECT admission FROM session_judgements WHERE session_id = ?1",
-            params![session_id],
+            "SELECT admission FROM session_judgements
+             WHERE session_id = ?1 AND judged_at_ms >= ?2",
+            params![session_id, oldest_kept_ms],
             |row| row.get::<_, String>(0),
         )
         .optional()?;

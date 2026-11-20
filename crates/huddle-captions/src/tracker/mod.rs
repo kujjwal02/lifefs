@@ -18,9 +18,13 @@ use crate::line::{self as huddle_line, HuddleEndCause, HuddleLine};
 use crate::profile::LayoutProfile;
 use crate::state::HuddleId;
 use jiff::Timestamp;
+use lifefs_core::CallLimits;
 
-/// The server ends a call after 5 min with no line, so a quiet huddle needs a line more often.
-const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(60);
+/// The server ends a call after its idle limit with no line, so a quiet huddle sends a line on
+/// the shared heartbeat cadence.
+fn heartbeat_interval() -> Duration {
+    Duration::from_millis(u64::from(CallLimits::SESSION_HEARTBEAT_MS))
+}
 
 /// One reading of the clock, so every check in a step sees the same time.
 #[derive(Debug, Clone, Copy)]
@@ -144,7 +148,7 @@ impl HuddleTracker {
             book: captions::Book::default(),
             unread_list: None,
             judge: health::Judge::new(moment.instant),
-            heartbeat_due_at: moment.instant + HEARTBEAT_INTERVAL,
+            heartbeat_due_at: moment.instant + heartbeat_interval(),
         }
     }
 
@@ -168,7 +172,7 @@ impl HuddleTracker {
         if moment.instant < self.heartbeat_due_at {
             return;
         }
-        self.heartbeat_due_at = moment.instant + HEARTBEAT_INTERVAL;
+        self.heartbeat_due_at = moment.instant + heartbeat_interval();
         self.buffer.append(HuddleLine::Heartbeat {
             seen_at: moment.seen_at,
         });

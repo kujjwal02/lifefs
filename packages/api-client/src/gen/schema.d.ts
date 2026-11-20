@@ -385,8 +385,8 @@ export interface paths {
          * The MCP endpoint for agents. One JSON-RPC message per request; a notification gets 202.
          *     Any agent token opens the route: `agent_read` opens the read tools, `agent_control` adds
          *     `edit_note`, and `stop_recording` needs `admin` (decision 56). `tools/list` shows only the tools
-         *     the token's scopes open, and `tools/call` refuses the others with error -32001. A body that is
-         *     not JSON gets -32700; JSON that is not one request, such as a batch, gets -32600.
+         *     the token's scopes open, and `tools/call` refuses the others with error -32001. The request
+         *     must accept both `application/json` and `text/event-stream`.
          */
         post: operations["mcp"];
         delete?: never;
@@ -814,11 +814,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The reader state the source stored last. */
-        get: operations["get_reader_state"];
+        get?: never;
         /**
-         * Store the reader state the source resumes from after a restart, replacing the last one.
-         *     The server keeps the JSON object as sent and never reads inside it.
+         * Store a copy of the source's reader state, replacing the last one. The copy keeps the
+         *     source's connection listed; the Mac resumes from its own copy. The server keeps the JSON
+         *     object as sent and never reads inside it.
          */
         put: operations["put_reader_state"];
         post?: never;
@@ -2196,7 +2196,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Newest first */
+            /** @description Newest first. An ended call whose meeting was deleted is left out */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -3224,13 +3224,14 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The JSON-RPC response */
+            /** @description The JSON-RPC response, as JSON or as an SSE stream of JSON-RPC messages */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": unknown;
+                    "text/event-stream": string;
                 };
             };
             /** @description A notification or a response was accepted */
@@ -3256,7 +3257,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description The token has no agent scope */
+            /** @description The token has no agent scope (an ApiError body), or the Host header is not a loopback name, or the request carries an Origin header (a plain text body) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -3265,7 +3266,28 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description The database cannot be reached */
+            /** @description The Accept header lacks application/json or text/event-stream */
+            406: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The body is over 4 MiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The Content-Type is not application/json, or the body is not one JSON-RPC message, such as a batch or text that is not JSON */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The token could not be checked: the database is unreachable */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -4896,74 +4918,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description Not a source kind, or a source the Mac pauses: `meet`, `slack-huddle` or `call-audio` */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            /** @description The database cannot be reached */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
-    get_reader_state: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy" | "call-audio";
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The stored JSON object */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": Record<string, never>;
-                };
-            };
-            /** @description No token, or an unknown one */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            /** @description The token's scopes do not open this route */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            /** @description The source stored none */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            /** @description The source keeps no reader state */
+            /** @description Not a source kind, or a source the server does not pause: `meet` or `slack-huddle` (the Mac pauses them), or `call-audio` (it follows the calls) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -5088,7 +5043,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description Not a source kind, or a source the Mac pauses: `meet`, `slack-huddle` or `call-audio` */
+            /** @description Not a source kind, or a source the server does not pause: `meet` or `slack-huddle` (the Mac pauses them), or `call-audio` (it follows the calls) */
             422: {
                 headers: {
                     [name: string]: unknown;

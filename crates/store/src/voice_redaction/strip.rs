@@ -1,5 +1,6 @@
 //! The strip at intake: a diarization line stored after a forget loses the vectors of the
-//! speakers erased from another line of the same capture.
+//! speakers erased from another line of the same capture, and a line of another capture of the
+//! call loses every vector (decision 89).
 
 use std::collections::BTreeSet;
 
@@ -8,7 +9,7 @@ use lifefs_core::{CallAudioLine, ClosedSet, SourceKind};
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
-use super::{without_voices, write_redacted};
+use super::{RedactionCause, voices_of, without_voices, write_redacted};
 use crate::call_audio::{key_book, read_body, said_at};
 use crate::{Error, Result};
 
@@ -16,7 +17,10 @@ use crate::{Error, Result};
 /// spoke mostly inside the turns of a speaker erased from another line of the same capture. The
 /// erased voice is gone, so the speakers are matched by when they spoke, and a person the new
 /// line splits in two loses both vectors. A line's time is its capture's end, and turn times
-/// count from the capture's start, so only lines of one capture are compared.
+/// count from the capture's start, so only lines of one capture are compared. Speaker numbers
+/// and turn times do not compare across captures, so a line of another capture of a call that
+/// holds a forget keeps no vector at all (decision 89). Only rows a forget wrote count, so a line
+/// this strip emptied never strips the forget's own capture.
 ///
 /// # Errors
 /// As [`super::redact_voice_vectors`].
@@ -32,21 +36,31 @@ pub(crate) async fn strip_redacted_in(
     let rows = sqlx::query(
         "SELECT r.speaker, o.raw FROM observation_voice_redactions r
          JOIN observations o ON o.id = r.observation_id
-         WHERE o.source_id = $1 AND o.stream_key = $2 AND o.id <> $3",
+         WHERE o.source_id = $1 AND o.stream_key = $2 AND o.id <> $3 AND r.cause = $4",
     )
     .bind(SourceKind::CallAudio.as_str())
     .bind(line.call_key().as_str())
     .bind(observation)
+    .bind(RedactionCause::Forget.as_str())
     .fetch_all(&mut *connection)
     .await?;
     let new_turns = turns_of(line);
     let mut redacted = BTreeSet::new();
     for row in &rows {
         let redacted_line = read_body(&row.try_get::<Vec<u8>, _>("raw")?)?;
-        if said_at(&redacted_line) != said_at(line)
-            || book.owning_call(said_at(&redacted_line)) != Some(call)
-        {
+        if book.owning_call(said_at(&redacted_line)) != Some(call) {
             continue;
+        }
+        if said_at(&redacted_line) != said_at(line) {
+            let every_speaker = voices_of(line).iter().map(|voice| voice.speaker).collect();
+            return strip(
+                connection,
+                observation,
+                line,
+                &every_speaker,
+                RedactionCause::OtherCapture,
+            )
+            .await;
         }
         let speaker =
             u8::try_from(row.try_get::<i16, _>("speaker")?).map_err(|_| Error::Corrupt {
@@ -55,10 +69,34 @@ pub(crate) async fn strip_redacted_in(
         let erased_turns = speaker_turns(turns_of(&redacted_line), speaker);
         redacted.extend(mostly_inside(new_turns, &erased_turns));
     }
-    let Some((stripped_line, erased_speakers)) = without_voices(line.clone(), &redacted) else {
+    strip(
+        connection,
+        observation,
+        line,
+        &redacted,
+        RedactionCause::Forget,
+    )
+    .await
+}
+
+async fn strip(
+    connection: &mut PgConnection,
+    observation: Uuid,
+    line: &CallAudioLine,
+    speakers: &BTreeSet<u8>,
+    cause: RedactionCause,
+) -> Result<()> {
+    let Some((stripped_line, erased_speakers)) = without_voices(line.clone(), speakers) else {
         return Ok(());
     };
-    write_redacted(connection, observation, &stripped_line, &erased_speakers).await
+    write_redacted(
+        connection,
+        observation,
+        &stripped_line,
+        &erased_speakers,
+        cause,
+    )
+    .await
 }
 
 fn turns_of(line: &CallAudioLine) -> &[SpeakerTurn] {

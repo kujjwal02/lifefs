@@ -2,8 +2,9 @@
 //! its own lines say. The call's end is decided from its sessions' ends.
 //!
 //! The session has no transitions table: each move is caused by one stored line of the session,
-//! kept in `call_lines`, or by a call rejoin, kept in `call_transitions`. Replaying those
-//! rebuilds it.
+//! kept in `call_lines`, or by a call event kept in `call_transitions` (a rejoin, a tray Stop).
+//! Replaying those rebuilds it. A new session starts `Attached`; every move after that is a
+//! method here, and the store only reads and writes the row.
 
 use jiff::{SignedDuration, Timestamp};
 
@@ -42,6 +43,59 @@ impl CallSession {
             | CallLine::PauseRequested
             | CallLine::ResumeRequested => self.heard(at),
             CallLine::Unrecognised => self,
+        }
+    }
+
+    /// The session after a later line of it opened a new call and moved it there. It holds the
+    /// new call, whatever end it had in the old one, so the move needs no read of it.
+    #[must_use]
+    pub const fn relinked() -> Self {
+        CallSession::Attached
+    }
+
+    /// The session after another session rejoined its call, undoing the call's drop end
+    /// (`reason` at `ended_at`). An attached session whose newest line, at `last_line_at`, is not
+    /// after that end was silent through the drop, so it died unseen: it takes the drop as its
+    /// end and holds the call no longer. A later line of it attaches it again, by
+    /// [`after_line`](Self::after_line). An ended session keeps its own end.
+    #[must_use]
+    pub fn after_sibling_rejoin(
+        self,
+        last_line_at: Timestamp,
+        reason: CallEndReason,
+        ended_at: Timestamp,
+    ) -> Self {
+        match (self, reason.end_kind()) {
+            // Only a drop end rejoins, so a deliberate one moves nothing.
+            (CallSession::Attached, EndKind::Drop) if last_line_at <= ended_at => {
+                CallSession::Ended {
+                    reason,
+                    at: ended_at,
+                }
+            }
+            (
+                CallSession::Attached | CallSession::Ended { .. },
+                EndKind::Drop | EndKind::Deliberate,
+            ) => self,
+        }
+    }
+
+    /// The session after the tray stopped its call at `at`. The stop is its end, so a line it
+    /// sends before it hears of the stop opens no new call. A drop end gives way to the stop, so
+    /// a tab that dropped, never heard the stop and comes back stays out of a new call. A
+    /// deliberate end of its own stands, as [`after_line`](Self::after_line) keeps it.
+    #[must_use]
+    pub fn after_tray_stop(self, at: Timestamp) -> Self {
+        let stopped = CallSession::Ended {
+            reason: CallEndReason::UserStopped,
+            at,
+        };
+        match self {
+            CallSession::Attached => stopped,
+            CallSession::Ended { reason, .. } => match reason.end_kind() {
+                EndKind::Drop => stopped,
+                EndKind::Deliberate => self,
+            },
         }
     }
 

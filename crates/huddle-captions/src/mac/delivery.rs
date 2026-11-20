@@ -8,7 +8,7 @@ use super::waiting::WaitingHuddle;
 use super::watcher::Watcher;
 use crate::emitter::Emitter;
 use crate::line::{HuddleEndCause, HuddleLine};
-use crate::outbox::{LineOutbox, StoredHuddle};
+use crate::outbox::LineOutbox;
 use crate::{Notice, Resume};
 
 /// How long after the reader last saw a huddle a window in the same channel still continues it:
@@ -45,9 +45,9 @@ impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
     }
 
     /// An emitter for the waiting huddle. A held one keeps its emitter and its waiting lines. A
-    /// stored cursor numbers after the outbox's highest seq. An unreadable outbox leaves the
-    /// cursor's seq: the enqueue that follows fails the same way, and the reader keeps its lines
-    /// until the outbox reads again. A declined huddle stays declined and reads nothing.
+    /// stored cursor numbers after the outbox's highest seq. With an unreadable outbox the
+    /// emitter numbers nothing until a read works, and the reader keeps its lines meanwhile. A
+    /// declined huddle stays declined and reads nothing.
     fn continue_huddle(&self, pending: WaitingHuddle) -> Emitter {
         let Resume {
             reader: state,
@@ -60,14 +60,13 @@ impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
             CallAdmission::Record => {}
             CallAdmission::Decline => return Emitter::new(state, admission),
         }
-        let stored = self
-            .outbox
-            .stored_lines(&state.huddle_id)
-            .unwrap_or_else(|error| {
+        match self.outbox.stored_lines(&state.huddle_id) {
+            Ok(stored) => Emitter::resumed(state, &stored),
+            Err(error) => {
                 tracing::warn!(exception.message = %error, "could not read the huddle's stored lines");
-                StoredHuddle::default()
-            });
-        Emitter::resumed(state, &stored)
+                Emitter::resumed_unchecked(state)
+            }
+        }
     }
 
     /// The waiting huddle did not show again in a window list Slack gave. Sends its `ended`

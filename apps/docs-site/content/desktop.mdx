@@ -186,17 +186,18 @@ After each batch the outbox takes, the app stores the reader's cursor (huddle id
 the channel, last seq, last line hash) in the outbox at once, and sends a copy with
 `PUT /sources/slack-huddle/reader-state` at most every 2 s, which keeps the connection listed. A
 declined huddle's cursor says so, and the outbox copy keeps it declined across a restart while the
-server is down. At start the app reads the outbox copy. Only when the outbox never stored one, the
-first start after an upgrade, it reads the server's. The reader resumes the same huddle when Slack
-shows the same channel within 60 s. When a huddle ends, the cursor is stored as closed, so the next
-start does not send its end again. The key of the hash is a random secret in the app data folder
-(`huddle-channel-secret`, mode 600), never sent to the server. A file of the wrong size is moved
-aside as `huddle-channel-secret.damaged-<UTC stamp>-<random>` and a new secret replaces it, so only
-the resume of the open huddle is lost. The newest three asides are kept. When the file cannot be
-read or written (permissions, disk), huddle capture is off and the menu shows "Huddle capture is
-off" with the file's path. Each 10 s menu poll tries the file again, so a fixed file needs no
-restart. A menu Stop of a huddle is stored with the cursor at once and lasts until the huddle ends.
-Five seconds after start with no huddle open, the log says `no huddle window`.
+server is down. At start the app reads the outbox copy, and starts closed when the outbox never
+stored one. It never reads the server's copy back (decision 82). The reader resumes the same huddle
+when Slack shows the same channel within 60 s. When a huddle ends, the cursor is stored as closed,
+so the next start does not send its end again. The key of the hash is a random secret in the app
+data folder (`huddle-channel-secret`, mode 600), never sent to the server. A file of the wrong size
+is moved aside as `huddle-channel-secret.damaged-<UTC stamp>-<random>` and a new secret replaces it,
+so only the resume of the open huddle is lost. The newest three asides are kept. When the file
+cannot be read or written (permissions, disk), huddle capture is off and the menu shows "Huddle
+capture is off" with the file's path. The reader tries the file again every 5 s, so a fixed file
+needs no restart. A menu Stop whose session id is not a huddle id logs `huddle.stop_session_invalid`
+and stops nothing. A menu Stop of a huddle is stored with the cursor at once and lasts until the
+huddle ends. Five seconds after start with no huddle open, the log says `no huddle window`.
 
 ## Main window
 

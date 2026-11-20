@@ -49,7 +49,7 @@ export interface ServerOperations {
   readonly debugBundle: { readonly params: null; readonly output: DebugBundle };
 }
 
-export type OperationName = keyof ServerOperations;
+type OperationName = keyof ServerOperations;
 
 /** One function per operation. A failure rejects with `ServerFailure`. */
 export type ServerApi = {

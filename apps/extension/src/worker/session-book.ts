@@ -1,23 +1,32 @@
 // The worker's book of call sessions and the step helpers `decide` builds on. Pure.
 import { callEnded, type CallEndReason, type CallEvent } from "../shared/call-events";
+import { JUDGED_STARTS_SPAN_MS } from "../gen/JudgedStartsSpan";
 import { RESUME_WINDOW_MS } from "../shared/names";
 import type { Capture } from "../shared/tab-messages";
+import type { CapturingSession } from "../tab-video/wanted-tab";
 import type { ErrorKind } from "../shared/worker-state";
 
-// Ended sessions kept so a late resend of one is dropped, not taken for a new session.
-const ENDED_SESSIONS_KEPT = 50;
+// An ended session is kept so a late event of it is numbered after the worker's own end, not
+// under a seq the end holds. It is kept for twice the host's judgement span: a session's start
+// is judged at most one span after it, and the judgement lasts one span. So an event of a session
+// the worker forgot meets no judgement on the host, which refuses it as unjudged and stores
+// nothing under its key.
+const ENDED_SESSION_KEPT_MS = JUDGED_STARTS_SPAN_MS * 2;
 const MIN_ALARM_DELAY_MS = 1000;
 
 export type Recording =
   | { readonly kind: "capturing" }
   | { readonly kind: "stopped"; readonly stoppedAtMs: number }
   /** The host refused the call at its start: Meet was paused then. It lasts the session's life. */
-  | { readonly kind: "declined" };
+  | { readonly kind: "declined" }
+  /** The host never saw the call's start, so it refuses the call. It lasts the session's life. */
+  | { readonly kind: "unjudged" };
+
+/** The host's refusal of a whole session. */
+export type SessionRefusal = Extract<Recording["kind"], "declined" | "unjudged">;
 
 /** The tab of a session whose page went away. "lost" after a browser restart or crash. */
-export type AwayTab =
-  | { readonly kind: "known"; readonly tabId: number }
-  | { readonly kind: "lost" };
+type AwayTab = { readonly kind: "known"; readonly tabId: number } | { readonly kind: "lost" };
 
 /**
  * What the worker knows of an attached session's page. Chrome documents no order between a tab's
@@ -133,11 +142,20 @@ export function sessionOfTab(book: SessionBook, tabId: number): [string, Session
   });
 }
 
-export function isOpen(session: Session): boolean {
+function isOpen(session: Session): boolean {
   return session.phase !== "ended";
 }
 
-/** Whether the session records content now: not stopped, not declined, not ended. */
+/** The sessions that capture now, with their tabs. Tab video records one of them. */
+export function capturingSessions(book: SessionBook): CapturingSession[] {
+  return Object.entries(book.sessions).flatMap(([sessionId, session]) =>
+    session.phase === "attached" && session.recording.kind === "capturing"
+      ? [{ sessionId, tabId: session.tabId }]
+      : [],
+  );
+}
+
+/** Whether the session records content now: not stopped, refused or ended. */
 export function isCapturing(book: SessionBook, sessionId: string): boolean {
   const session = book.sessions[sessionId];
   if (session === undefined || session.phase === "ended") return false;
@@ -157,18 +175,14 @@ export function queueEvent(
   outcome.queued.push({ type: "event", seq, session_id: sessionId, event });
 }
 
-export function pruneEnded(book: SessionBook): SessionBook {
-  const ended = Object.entries(book.sessions).flatMap(([sessionId, session]) =>
-    session.phase === "ended" ? [{ sessionId, endedAtMs: session.endedAtMs }] : [],
+/** The book without the ended sessions past their kept span. The same book when none is. */
+export function pruneEnded(book: SessionBook, nowMs: number): SessionBook {
+  const entries = Object.entries(book.sessions);
+  const kept = entries.filter(
+    ([, session]) =>
+      session.phase !== "ended" || nowMs - session.endedAtMs <= ENDED_SESSION_KEPT_MS,
   );
-  if (ended.length <= ENDED_SESSIONS_KEPT) return book;
-  const dropped = new Set(
-    ended
-      .sort((a, b) => a.endedAtMs - b.endedAtMs)
-      .slice(0, ended.length - ENDED_SESSIONS_KEPT)
-      .map((entry) => entry.sessionId),
-  );
-  const kept = Object.entries(book.sessions).filter(([sessionId]) => !dropped.has(sessionId));
+  if (kept.length === entries.length) return book;
   return { sessions: Object.fromEntries(kept) };
 }
 
@@ -192,7 +206,7 @@ export function endSession(
     lastTabN: session.lastSeq,
     endedAtMs: atMs,
   };
-  outcome.book = pruneEnded(withSession(outcome.book, sessionId, ended));
+  outcome.book = withSession(outcome.book, sessionId, ended);
   queueEvent(outcome, sessionId, seq, callEnded(atMs, reason));
 }
 

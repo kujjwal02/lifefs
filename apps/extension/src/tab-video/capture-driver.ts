@@ -1,8 +1,8 @@
 // Runs the capture lifecycle (capture-rules.ts) against Chrome: stores each state, carries out its
 // effects on the offscreen document, and feeds the answers back in. Every task runs on one chain,
 // so two steps never interleave.
-import { readBook, readSessionValue } from "../worker/worker-storage";
-import type { VideoMessage } from "./app-forward";
+import { readSessionValue } from "../shared/worker-state";
+import type { TabVideoHost, VideoMessage } from "./app-forward";
 import {
   type CaptureEffect,
   type CaptureEvent,
@@ -12,6 +12,7 @@ import {
   type TabCapture,
   tabCaptureSchema,
 } from "./capture-rules";
+import { followClickNotice } from "./click-notice";
 import { closeOffscreen, offscreenStatus, startOffscreen, stopOffscreen } from "./offscreen-link";
 import { wantedTab } from "./wanted-tab";
 
@@ -21,14 +22,19 @@ export const VIDEO_CAPTURE_KEY = "video_capture";
 /** What every capture step shares. */
 export interface CaptureDriver {
   readonly forwardToApp: (message: VideoMessage) => void;
+  readonly capturingSessions: TabVideoHost["capturingSessions"];
   /** Queues a task behind every earlier one. A failed task is logged and the chain goes on. */
   readonly serially: (task: () => Promise<void>) => void;
 }
 
-export function createCaptureDriver(forwardToApp: (message: VideoMessage) => void): CaptureDriver {
+export function createCaptureDriver(
+  forwardToApp: (message: VideoMessage) => void,
+  capturingSessions: TabVideoHost["capturingSessions"],
+): CaptureDriver {
   let chain: Promise<unknown> = Promise.resolve();
   return {
     forwardToApp,
+    capturingSessions,
     serially(task) {
       chain = chain.then(task).catch((error: unknown) => {
         console.error("lifefs-meet video:", error);
@@ -97,8 +103,10 @@ async function run(
 }
 
 export async function dispatch(driver: CaptureDriver, event: CaptureEvent): Promise<void> {
-  const step = stepCapture(await readCapture(), event);
+  const before = await readCapture();
+  const step = stepCapture(before, event);
   await chrome.storage.session.set({ [VIDEO_CAPTURE_KEY]: step.state });
+  await followClickNotice(before, step.state);
   for (const effect of step.effects) {
     const answer = await run(driver, effect);
     if (answer !== undefined) await dispatch(driver, answer);
@@ -133,5 +141,8 @@ async function settleStale(driver: CaptureDriver): Promise<void> {
 
 export async function reconcileNow(driver: CaptureDriver): Promise<void> {
   await settleStale(driver);
-  await dispatch(driver, { kind: "wanted", wanted: await wantedTab(await readBook()) });
+  await dispatch(driver, {
+    kind: "wanted",
+    wanted: await wantedTab(await driver.capturingSessions()),
+  });
 }

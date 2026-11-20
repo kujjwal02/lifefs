@@ -1,4 +1,5 @@
 import { AsyncView, Badge, Skeleton, Switch } from "@lifefs/ui";
+import { isTauri } from "@tauri-apps/api/core";
 import { failureMessage } from "../server/api";
 import {
   asyncState,
@@ -20,11 +21,16 @@ function pauseScope(health: SourceHealth): string {
     : " · Turning off stops new calls; a call in progress records to its end";
 }
 
+/** Only the app holds a device source's pause, so a window outside it cannot change one. */
+const DEVICE_PAUSE_OUTSIDE_APP = "Pause this source in the lifefs app on the Mac that records it.";
+
 function SourceSwitch({ health }: { readonly health: SourceHealth }) {
   const setPaused = useSetSourcePaused();
+  const isOutsideApp = isDeviceSource(health.source) && !isTauri();
   const badge = connectionBadge(health.connection);
-  const synced =
-    health.last_synced_at === null ? "" : ` · last sync ${istClock(health.last_synced_at)}`;
+  // The field is absent or null when no pull has finished.
+  const syncedAt = health.last_synced_at ?? null;
+  const synced = syncedAt === null ? "" : ` · last sync ${istClock(syncedAt)}`;
   return (
     <SettingCell>
       <Switch
@@ -34,9 +40,13 @@ function SourceSwitch({ health }: { readonly health: SourceHealth }) {
             <Badge tone={badge.tone}>{badge.word}</Badge>
           </span>
         }
-        hint={`${sourcePurpose(health.source)}${synced}${pauseScope(health)}`}
+        hint={
+          isOutsideApp
+            ? DEVICE_PAUSE_OUTSIDE_APP
+            : `${sourcePurpose(health.source)}${synced}${pauseScope(health)}`
+        }
         checked={health.connection !== "paused"}
-        disabled={setPaused.isPending}
+        disabled={isOutsideApp || setPaused.isPending}
         onCheckedChange={(isOn) => {
           setPaused.mutate({ source: health.source, isPaused: !isOn });
         }}

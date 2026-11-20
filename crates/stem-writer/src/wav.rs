@@ -3,7 +3,7 @@
 
 use std::fs::File;
 use std::io::{BufWriter, Seek, SeekFrom, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use crate::{OUTPUT_RATE_HZ, StemWriterError};
 
@@ -11,7 +11,6 @@ pub(crate) const HEADER_BYTES: u32 = 44;
 pub(crate) const BYTES_PER_SAMPLE: u32 = 2;
 
 pub(crate) struct StemWav {
-    path: PathBuf,
     file: BufWriter<File>,
     /// A second handle on the same file, used only to rewrite the header. Its cursor is its own,
     /// so a failed header write never leaves the sample handle pointing into the header. Windows
@@ -67,17 +66,9 @@ impl StemWav {
     /// Creates the file. Fails when it exists: a finished segment is never opened for writing
     /// again.
     pub(crate) fn create(path: &Path) -> Result<Self, StemWriterError> {
-        let file = File::options()
-            .write(true)
-            .create_new(true)
-            .open(path)
-            .map_err(|source| io_error(path, source))?;
-        let header_file = File::options()
-            .write(true)
-            .open(path)
-            .map_err(|source| io_error(path, source))?;
+        let file = File::options().write(true).create_new(true).open(path)?;
+        let header_file = File::options().write(true).open(path)?;
         let mut wav = Self {
-            path: path.to_owned(),
             file: BufWriter::new(file),
             header_file,
             samples_written: 0,
@@ -85,9 +76,7 @@ impl StemWav {
             level: OutputLevel::default(),
         };
         let header = wav_header(0);
-        wav.file
-            .write_all(&header)
-            .map_err(|source| io_error(path, source))?;
+        wav.file.write_all(&header)?;
         Ok(wav)
     }
 
@@ -108,9 +97,7 @@ impl StemWav {
     pub(crate) fn write(&mut self, samples: &[f32]) -> Result<(), StemWriterError> {
         let total = self.samples_written + samples.len() as u64;
         if data_bytes(total).is_none() {
-            return Err(StemWriterError::WavFull {
-                path: self.path.clone(),
-            });
+            return Err(StemWriterError::WavFull);
         }
         for &sample in samples {
             let pcm = pcm16(sample);
@@ -119,9 +106,7 @@ impl StemWav {
             let written = f32::from(pcm) / f32::from(i16::MAX);
             self.level.sum_of_squares += f64::from(written) * f64::from(written);
             self.level.peak = self.level.peak.max(written.abs());
-            self.file
-                .write_all(&pcm.to_le_bytes())
-                .map_err(|source| io_error(&self.path, source))?;
+            self.file.write_all(&pcm.to_le_bytes())?;
         }
         self.samples_written += samples.len() as u64;
         self.level.sample_count += samples.len() as u64;
@@ -132,20 +117,16 @@ impl StemWav {
     /// fsync the samples, rewrite the RIFF and data sizes, fsync again. A crash between the two
     /// leaves an older header over durable samples, never a header over missing ones.
     pub(crate) fn sync(&mut self) -> Result<(), StemWriterError> {
-        let path = self.path.clone();
         let samples = self.samples_written;
-        let data_bytes =
-            data_bytes(samples).ok_or(StemWriterError::WavFull { path: path.clone() })?;
+        let data_bytes = data_bytes(samples).ok_or(StemWriterError::WavFull)?;
         self.file
             .flush()
-            .and_then(|()| self.file.get_ref().sync_data())
-            .map_err(|source| io_error(&path, source))?;
+            .and_then(|()| self.file.get_ref().sync_data())?;
         let header = wav_header(data_bytes);
         self.header_file
             .seek(SeekFrom::Start(0))
             .and_then(|_| self.header_file.write_all(&header))
-            .and_then(|()| self.header_file.sync_data())
-            .map_err(|source| io_error(&path, source))?;
+            .and_then(|()| self.header_file.sync_data())?;
         self.synced_samples = samples;
         Ok(())
     }
@@ -200,11 +181,4 @@ pub(crate) fn wav_header(data_bytes: u32) -> [u8; HEADER_BYTES as usize] {
 )]
 fn pcm16(sample: f32) -> i16 {
     (sample.clamp(-1.0, 1.0) * f32::from(i16::MAX)).round() as i16
-}
-
-fn io_error(path: &Path, source: std::io::Error) -> StemWriterError {
-    StemWriterError::Io {
-        path: path.to_owned(),
-        source,
-    }
 }

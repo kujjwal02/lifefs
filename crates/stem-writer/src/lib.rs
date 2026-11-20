@@ -3,7 +3,7 @@
 //! so the stems line up with each other and with UTC. Knows nothing about the capture crate: the
 //! helper hands it stamps and samples.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::{Duration, SystemTime};
 
 use jiff::Timestamp;
@@ -16,6 +16,7 @@ mod segment;
 mod track;
 mod wav;
 
+pub use folder_lock::FolderLock;
 pub use manifest::{
     AheadRecord, AudioManifest, ClockRecord, DeviceRecord, GapCause, GapRecord, MANIFEST_FILE_NAME,
     MANIFEST_SCHEMA_VERSION, RateRecord, SegmentRecord, SegmentRepair, SegmentState, StemFix,
@@ -25,8 +26,6 @@ pub use repair::{FolderRepair, repair_folder, repair_under_lock};
 pub use segment::{ClockReader, Segment, SegmentEvent, SegmentReport};
 pub use track::StemProgress;
 pub use wav::{OutputLevel, SILENCE_DBFS, STEM_WAV_HEADER_BYTES, stem_wav_header};
-
-use crate::folder_lock::FolderLock;
 
 /// The rate of every stem file.
 pub const OUTPUT_RATE_HZ: u32 = 16_000;
@@ -50,41 +49,30 @@ pub const LOCK_FILE_NAME: &str = "audio.lock";
 /// milliseconds. The rest is headroom for a slow disk.
 const LOCK_WAIT: Duration = Duration::from_secs(3);
 
+/// A message names no path: a call folder's name holds the call key, and a message is kept in
+/// `audio.json` as a `skipped_reason` and sent in the helper's error reports.
 #[derive(Debug, thiserror::Error)]
 pub enum StemWriterError {
-    #[error("{}: {source}", path.display())]
+    #[error("a call folder file could not be read or written: {source}")]
     Io {
-        path: PathBuf,
-        #[source]
+        #[from]
         source: std::io::Error,
     },
-    #[error("{} reached the WAV size limit", path.display())]
-    WavFull { path: PathBuf },
-    #[error("could not read or write {}: {source}", path.display())]
+    #[error("a stem file reached the WAV size limit")]
+    WavFull,
+    #[error("could not read or write {MANIFEST_FILE_NAME}: {source}")]
     Manifest {
-        path: PathBuf,
-        #[source]
+        #[from]
         source: serde_json::Error,
     },
-    #[error("{} has schema_version {found}; this build reads up to {supported}", path.display())]
-    ManifestVersion {
-        path: PathBuf,
-        found: u32,
-        supported: u32,
-    },
-    #[error(
-        "segment {number} cannot start in {}: segment {highest} already exists there",
-        folder.display()
-    )]
-    SegmentNumberTaken {
-        folder: PathBuf,
-        number: u32,
-        highest: u32,
-    },
-    #[error("{} is in use by another process", folder.display())]
-    FolderBusy { folder: PathBuf },
-    #[error("{} does not start with this writer's WAV header; repair left it as it is", path.display())]
-    NotOwnWav { path: PathBuf },
+    #[error("{MANIFEST_FILE_NAME} has schema_version {found}; this build reads up to {supported}")]
+    ManifestVersion { found: u32, supported: u32 },
+    #[error("segment {number} cannot start: segment {highest} already exists in the call folder")]
+    SegmentNumberTaken { number: u32, highest: u32 },
+    #[error("the call folder is in use by another process")]
+    FolderBusy,
+    #[error("a stem file does not start with this writer's WAV header; repair left it as it is")]
+    NotOwnWav,
     #[error("the {stem} stem reports an input rate of 0 Hz")]
     ZeroRate { stem: Stem },
     #[error("could not set up a resampler from {rate_hz} Hz: {source}")]
@@ -143,20 +131,21 @@ pub fn stem_file_name(number: u32, stem: Stem) -> String {
     format!("{number:03}-{stem}.wav")
 }
 
+/// The call's stem for a writer stem. The writer names its files `mic` and `remote`; the rest of
+/// lifefs calls the mic side `local`. The orphan rule keeps a `From` impl out of this crate, which
+/// owns neither type, so the mapping lives here as a function.
+#[must_use]
+pub const fn core_stem(stem: Stem) -> lifefs_core::Stem {
+    match stem {
+        Stem::Mic => lifefs_core::Stem::Local,
+        Stem::Remote => lifefs_core::Stem::Remote,
+    }
+}
+
 /// Creates the call folder and takes its lock, waiting up to `LOCK_WAIT` for another holder.
 fn lock_folder(folder: &Path) -> Result<FolderLock, StemWriterError> {
-    std::fs::create_dir_all(folder).map_err(|source| StemWriterError::Io {
-        path: folder.to_owned(),
-        source,
-    })?;
-    FolderLock::take_within(folder, LOCK_FILE_NAME, LOCK_WAIT)
-        .map_err(|source| StemWriterError::Io {
-            path: folder.join(LOCK_FILE_NAME),
-            source,
-        })?
-        .ok_or_else(|| StemWriterError::FolderBusy {
-            folder: folder.to_owned(),
-        })
+    std::fs::create_dir_all(folder)?;
+    FolderLock::take_within(folder, LOCK_FILE_NAME, LOCK_WAIT)?.ok_or(StemWriterError::FolderBusy)
 }
 
 fn clock_record(clock: UtcAnchor, utc: Timestamp) -> ClockRecord {
@@ -174,18 +163,14 @@ fn utc_timestamp(utc: SystemTime) -> Result<Timestamp, StemWriterError> {
 /// The highest segment number in the manifest or in any `NNN-*` name in the folder. A file whose
 /// segment never reached the manifest still counts, so it is never overwritten.
 fn highest_segment_number(folder: &Path, manifest: &AudioManifest) -> Result<u32, StemWriterError> {
-    let io_error = |source| StemWriterError::Io {
-        path: folder.to_owned(),
-        source,
-    };
     let mut highest = manifest
         .segments
         .iter()
         .map(|segment| segment.number)
         .max()
         .unwrap_or(0);
-    for entry in std::fs::read_dir(folder).map_err(io_error)? {
-        let name = entry.map_err(io_error)?.file_name();
+    for entry in std::fs::read_dir(folder)? {
+        let name = entry?.file_name();
         let Some(name) = name.to_str() else {
             continue;
         };

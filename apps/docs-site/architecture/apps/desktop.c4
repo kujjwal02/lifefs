@@ -57,7 +57,7 @@ model {
       }
       huddle-reader = module 'Huddle reader' {
         technology 'Rust, tokio'
-        description 'Runs the huddle-captions reader. A huddle that started while the slack-huddle source was paused is declined and sends nothing (decision 72); a declined cursor keeps it so across a restart. While the user has stopped a recorded huddle, it sends end and heartbeat lines but no caption or tile line. Lines go into the outbox. The reader cursor is stored in the outbox, with a copy as the source reader state on the server, and passed back at start, so a restart resumes the same huddle, and a declined one stays declined while the server is down; an ended huddle stores a closed cursor.'
+        description 'Runs the huddle-captions reader. A huddle that started while the slack-huddle source was paused is declined and sends nothing (decision 72); a declined cursor keeps it so across a restart. While the user has stopped a recorded huddle, it sends end and heartbeat lines but no caption or tile line. Lines go into the outbox. The reader cursor is stored in the outbox and passed back at start, with a copy sent as the source reader state on the server that keeps the connection listed, so a restart resumes the same huddle, and a declined one stays declined while the server is down; an ended huddle stores a closed cursor.'
         summary 'Slack huddle captions'
       }
       device-pauses = module 'Device pauses' {
@@ -139,7 +139,7 @@ model {
   lifefs.desktop.outbox-drain -> lifefs.server 'GET /health after an unexplained failure' { #runtime }
   lifefs.desktop -> lifefs.huddle-captions 'runs the reader, LineOutbox over the outbox'
   lifefs.desktop.huddle-reader -> lifefs.huddle-captions 'starts with the stored cursor' { #runtime }
-  lifefs.desktop.huddle-reader -> lifefs.server 'copy of the slack-huddle reader state' { #runtime }
+  lifefs.desktop.huddle-reader -> lifefs.server 'sends a copy of the slack-huddle reader state' { #runtime }
   lifefs.desktop.huddle-reader -> lifefs.outbox.reader-states 'stores and loads its cursor' { #runtime }
   lifefs.desktop.shell -> lifefs.server 'polls live calls and notes for alerts and the update guard' { #runtime }
   lifefs.desktop.tray -> lifefs.desktop.main-window 'open_main' { #runtime }

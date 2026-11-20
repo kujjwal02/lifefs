@@ -12,8 +12,13 @@ const MAX_TERMS: usize = 64;
 const SNIPPET_CHARS: usize = 200;
 const SNIPPET_LEAD_CHARS: usize = 60;
 /// `ts_headline` wraps each hit in these. Neither can occur in parsed terms.
-pub(crate) const HIT_START: char = '\u{1}';
-pub(crate) const HIT_END: char = '\u{2}';
+const HIT_START: char = '\u{1}';
+const HIT_END: char = '\u{2}';
+
+/// The `ts_headline` options that wrap each hit in [`HIT_START`] and [`HIT_END`].
+pub(crate) fn headline_options() -> String {
+    format!("StartSel=\"{HIT_START}\", StopSel=\"{HIT_END}\", HighlightAll=true")
+}
 
 /// The `to_tsquery('simple', ...)` text for `input`, or `None` when it holds no term.
 pub(crate) fn tsquery(input: &str) -> Result<Option<String>> {

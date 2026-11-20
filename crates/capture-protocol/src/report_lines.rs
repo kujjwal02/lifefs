@@ -3,7 +3,8 @@
 
 use crate::{AudioReport, DeviceChangeCause, PermissionService, PermissionState, Stem};
 
-/// Logs one audio helper report for the call. Heartbeats stay DEBUG with no `event.name`:
+/// Logs one audio helper report for the call. `call_id` is the call's log id, never its call
+/// key: these lines leave the Mac (decision 78). Heartbeats stay DEBUG with no `event.name`:
 /// detectors read the level rows instead.
 pub fn log_audio_report(call_id: &str, report: &AudioReport) {
     match report {

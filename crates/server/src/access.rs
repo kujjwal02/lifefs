@@ -28,7 +28,6 @@ pub enum ApiRoute {
     StopCall,
     SourceConnections,
     PutReaderState,
-    GetReaderState,
     GetNotesSettings,
     PutNotesSettings,
     AgentsHealth,
@@ -48,8 +47,11 @@ pub enum ApiRoute {
     StopChatTurn,
     ListPeople,
     CreatePerson,
+    RenamePerson,
+    DeletePerson,
     MeetingSpeakers,
     AssignSpeaker,
+    MarkSpeakerUnknown,
     MergeSpeakers,
     ForgetVoice,
     CallMedia,
@@ -106,7 +108,6 @@ impl ApiRoute {
             | Self::RecentCalls
             | Self::CallTransitions
             | Self::SourceConnections
-            | Self::GetReaderState
             | Self::GetNotesSettings
             | Self::DueReminders
             | Self::AgentsHealth
@@ -139,13 +140,17 @@ impl ApiRoute {
             | Self::StartChatTurn
             | Self::CreatePerson
             | Self::AssignSpeaker
+            | Self::MarkSpeakerUnknown
             | Self::MergeSpeakers
             | Self::CreateBackup
             | Self::VerifyBackup
             | Self::RestoreMeeting => "POST",
-            Self::DeleteMeeting | Self::StopChatTurn | Self::DeleteChat | Self::ForgetVoice => {
-                "DELETE"
-            }
+            Self::RenamePerson => "PATCH",
+            Self::DeleteMeeting
+            | Self::StopChatTurn
+            | Self::DeleteChat
+            | Self::DeletePerson
+            | Self::ForgetVoice => "DELETE",
         }
     }
 
@@ -167,7 +172,7 @@ impl ApiRoute {
             Self::CallTransitions => "/calls/{call_id}/transitions",
             Self::StopCall => "/calls/{call_id}/stop",
             Self::SourceConnections => "/sources",
-            Self::PutReaderState | Self::GetReaderState => "/sources/{source}/reader-state",
+            Self::PutReaderState => "/sources/{source}/reader-state",
             Self::GetNotesSettings | Self::PutNotesSettings => "/settings/notes",
             Self::AgentsHealth => "/agents/health",
             Self::PauseSource => "/sources/{source}/pause",
@@ -183,8 +188,10 @@ impl ApiRoute {
             Self::StartChatTurn => "/chats/{chat_id}/turns",
             Self::StopChatTurn => "/chats/{chat_id}/turns/current",
             Self::ListPeople | Self::CreatePerson => "/people",
+            Self::RenamePerson | Self::DeletePerson => "/people/{id}",
             Self::MeetingSpeakers => "/meetings/{id}/speakers",
             Self::AssignSpeaker => "/meetings/{id}/speakers/{speaker}/assign",
+            Self::MarkSpeakerUnknown => "/meetings/{id}/speakers/{speaker}/mark-unknown",
             Self::MergeSpeakers => "/meetings/{id}/speakers/merge",
             Self::ForgetVoice => "/people/{id}/voice",
             Self::CallMedia => "/calls/{call_id}/media",
@@ -212,7 +219,6 @@ impl ApiRoute {
             | Self::RetryJob
             | Self::StopCall
             | Self::PutReaderState
-            | Self::GetReaderState
             | Self::PutNotesSettings
             | Self::PauseSource
             | Self::ResumeSource
@@ -246,7 +252,10 @@ impl ApiRoute {
             | Self::RestoreMeeting
             | Self::ExportMeetingNote
             | Self::CreatePerson
+            | Self::RenamePerson
+            | Self::DeletePerson
             | Self::AssignSpeaker
+            | Self::MarkSpeakerUnknown
             | Self::MergeSpeakers
             | Self::ForgetVoice => &[TokenScope::MainWindow],
             Self::Search

@@ -3,7 +3,7 @@
 //! both.
 
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use jiff::Timestamp;
 use lifefs_core::Platform;
@@ -301,35 +301,25 @@ impl AudioManifest {
     /// Fails when the file is missing or unreadable, is not a manifest, or comes from a newer
     /// schema.
     pub fn load(folder: &Path) -> Result<Self, StemWriterError> {
-        let path = folder.join(MANIFEST_FILE_NAME);
-        match std::fs::read_to_string(&path) {
-            Ok(text) => Self::parse(path, &text),
-            Err(source) => Err(StemWriterError::Io { path, source }),
-        }
+        Self::parse(&std::fs::read_to_string(folder.join(MANIFEST_FILE_NAME))?)
     }
 
     /// Reads the folder's manifest, or starts an empty one when the folder has none.
     pub(crate) fn load_or_new(folder: &Path) -> Result<Self, StemWriterError> {
-        let path = folder.join(MANIFEST_FILE_NAME);
-        match std::fs::read_to_string(&path) {
-            Ok(text) => Self::parse(path, &text),
+        match std::fs::read_to_string(folder.join(MANIFEST_FILE_NAME)) {
+            Ok(text) => Self::parse(&text),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Self {
                 schema_version: MANIFEST_SCHEMA_VERSION,
                 segments: Vec::new(),
             }),
-            Err(source) => Err(StemWriterError::Io { path, source }),
+            Err(source) => Err(source.into()),
         }
     }
 
-    fn parse(path: PathBuf, text: &str) -> Result<Self, StemWriterError> {
-        let mut manifest: Self =
-            serde_json::from_str(text).map_err(|source| StemWriterError::Manifest {
-                path: path.clone(),
-                source,
-            })?;
+    fn parse(text: &str) -> Result<Self, StemWriterError> {
+        let mut manifest: Self = serde_json::from_str(text)?;
         if manifest.schema_version > MANIFEST_SCHEMA_VERSION {
             return Err(StemWriterError::ManifestVersion {
-                path,
                 found: manifest.schema_version,
                 supported: MANIFEST_SCHEMA_VERSION,
             });
@@ -342,25 +332,17 @@ impl AudioManifest {
     /// Replaces the folder's manifest in one step: a temp file in the same folder, fsync,
     /// rename, then fsync of the folder so the rename itself survives a power cut.
     pub(crate) fn store(&self, folder: &Path) -> Result<(), StemWriterError> {
-        let path = folder.join(MANIFEST_FILE_NAME);
-        let io_error = |path: PathBuf| move |source| StemWriterError::Io { path, source };
-        let json = serde_json::to_vec_pretty(self).map_err(|source| StemWriterError::Manifest {
-            path: path.clone(),
-            source,
-        })?;
+        let json = serde_json::to_vec_pretty(self)?;
         let mut staged = tempfile::Builder::new()
             .prefix(".audio.")
             .suffix(".json")
-            .tempfile_in(folder)
-            .map_err(io_error(folder.to_owned()))?;
+            .tempfile_in(folder)?;
         staged
             .write_all(&json)
-            .and_then(|()| staged.as_file().sync_all())
-            .map_err(io_error(staged.path().to_owned()))?;
-        staged.persist(&path).map_err(|error| StemWriterError::Io {
-            path: path.clone(),
-            source: error.error,
-        })?;
+            .and_then(|()| staged.as_file().sync_all())?;
+        staged
+            .persist(folder.join(MANIFEST_FILE_NAME))
+            .map_err(|error| error.error)?;
         sync_folder(folder)
     }
 }
@@ -369,10 +351,7 @@ impl AudioManifest {
 fn sync_folder(folder: &Path) -> Result<(), StemWriterError> {
     std::fs::File::open(folder)
         .and_then(|handle| handle.sync_all())
-        .map_err(|source| StemWriterError::Io {
-            path: folder.to_owned(),
-            source,
-        })
+        .map_err(StemWriterError::from)
 }
 
 /// Windows cannot open a folder as a file to flush it. NTFS journals the rename itself.

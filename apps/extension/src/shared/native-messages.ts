@@ -11,11 +11,12 @@ export const appearanceSchema = z.enum(["system", "light", "dark"]) satisfies z.
 export type { RejectionReason };
 const rejectionReasonSchema = z.enum([
   "declined",
+  "unjudged",
   "stopped",
   "invalid",
 ]) satisfies z.ZodType<RejectionReason>;
 
-export const appSettingsSchema = z.object({ hide_captions: z.boolean() });
+const appSettingsSchema = z.object({ hide_captions: z.boolean() });
 
 export const appMessageSchema = z.discriminatedUnion("type", [
   z.object({
@@ -51,10 +52,11 @@ export const appMessageSchema = z.discriminatedUnion("type", [
   // the worker confirms its id, so the worker applies each id once.
   z.object({ type: z.literal("stop_session"), session_id: z.string(), request_id: z.number() }),
 ]);
-export type AppMessage = z.infer<typeof appMessageSchema>;
+/** `Super`, when `Sub` is assignable to it; a compile error otherwise. */
+type Within<Sub extends Super, Super> = Sub extends Super ? Super : never;
 
-// Compile-time check: every message the Rust host can send passes the schema above.
-export const hostMessageParses = (message: HostMessage): AppMessage => message;
+// Every message the Rust host can send passes the schema above, or this fails to compile.
+export type AppMessage = Within<HostMessage, z.infer<typeof appMessageSchema>>;
 
 /** The native link as the popup and the toolbar show it. */
 export const linkStatusSchema = z.discriminatedUnion("kind", [

@@ -38,6 +38,11 @@ export interface LibraryOperations {
     readonly params: { readonly meetingId: string };
     readonly output: null;
   };
+  /** Undoes a delete within its 30 days. */
+  readonly restoreMeeting: {
+    readonly params: { readonly meetingId: string };
+    readonly output: null;
+  };
   readonly note: { readonly params: { readonly meetingId: string }; readonly output: Note };
   readonly editNote: {
     readonly params: {
@@ -75,6 +80,11 @@ export interface LibraryOperations {
       readonly fromSpeaker: number;
       readonly intoSpeaker: number;
     };
+    readonly output: null;
+  };
+  /** The owner says the speaker is nobody to name; a voice stored from them is forgotten. */
+  readonly markSpeakerUnknown: {
+    readonly params: { readonly meetingId: string; readonly speaker: number };
     readonly output: null;
   };
   readonly createChat: { readonly params: null; readonly output: Chat };
