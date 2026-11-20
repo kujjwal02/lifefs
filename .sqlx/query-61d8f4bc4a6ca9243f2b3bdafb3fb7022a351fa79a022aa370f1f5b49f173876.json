@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE meetings m SET title = $2\n         FROM calls c\n         WHERE c.id = $1 AND m.source_id = c.source_kind AND m.stream_key = c.id::text\n           AND m.title IS NULL\n           AND NOT EXISTS (SELECT 1 FROM meeting_deletions d WHERE d.meeting_id = m.id)\n         RETURNING m.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "meetings",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "61d8f4bc4a6ca9243f2b3bdafb3fb7022a351fa79a022aa370f1f5b49f173876"
+}

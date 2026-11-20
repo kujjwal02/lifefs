@@ -260,18 +260,20 @@ impl Store {
     /// `next` is missing or on an older revision: a chain a crash broke between the two writes.
     /// A too-short transcript has no next step and is skipped. A cancelled `next` on an older
     /// revision is repaired: only a person's retry starts a chain on a held meeting, so the
-    /// chain that reached `next` is one they started. At most `limit`.
+    /// chain that reached `next` is one they started. Only meetings of `sources`, since a
+    /// step can follow another for some sources only. At most `limit`.
     ///
     /// # Errors
     /// [`Error::Database`].
     pub async fn broken_chains(
         &self,
-        step: JobKind,
-        step_states: &[JobState],
-        next: JobKind,
+        link: (JobKind, &[JobState], JobKind),
+        sources: &[SourceKind],
         limit: u32,
     ) -> Result<Vec<(MeetingId, InputRevision)>> {
+        let (step, step_states, next) = link;
         let states: Vec<&str> = step_states.iter().map(|state| state.as_str()).collect();
+        let source_kinds: Vec<&str> = sources.iter().map(|source| source.as_str()).collect();
         let rows = sqlx::query!(
             r#"SELECT meetings.id, meetings.input_revision
                FROM meetings
@@ -280,6 +282,7 @@ impl Store {
                 AND done.input_revision = meetings.input_revision
                LEFT JOIN jobs AS next ON next.meeting_id = meetings.id AND next.kind = $3
                WHERE (next.id IS NULL OR next.input_revision < meetings.input_revision)
+                 AND meetings.source_kind = ANY($5)
                  AND NOT EXISTS (
                    SELECT 1 FROM meeting_deletions AS gone WHERE gone.meeting_id = meetings.id)
                  AND NOT EXISTS (
@@ -293,6 +296,7 @@ impl Store {
             &states as &[&str],
             next.as_str(),
             i64::from(limit),
+            &source_kinds as &[&str],
         )
         .fetch_all(&self.pool)
         .await?;

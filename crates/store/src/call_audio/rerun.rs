@@ -1,15 +1,13 @@
 //! Queuing a call's transcribe step again when a stored line changes what it would merge: a
-//! new `transcripts_complete` line, a capture whose second edge moves lines between calls, or
-//! changed speaker rows.
-
-use std::collections::BTreeSet;
+//! new `transcripts_complete` line, a capture whose second edge moves lines between calls
+//! (`moves`), or changed speaker rows.
 
 use jiff::Timestamp;
 use lifefs_core::{CallAudioLine, CallId, CallKey, MeetingId};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use super::lines::{LineKind, line_times_of_key};
+use super::moves::after_capture_edge;
 use super::ownership::KeyBook;
 use super::{key_book, owning_call_in, said_at};
 use crate::meeting_pipeline::{Resubmit, Submission, submit_input_in};
@@ -31,15 +29,6 @@ pub enum TranscriptRerun {
     /// `transcribe` is queued on a new revision of the meeting's input.
     Queued,
 }
-
-/// The lines a transcript merges or reads to place the windows, and so the lines whose move
-/// between calls, or between captures, reruns the calls.
-const MERGED_KINDS: [LineKind; 4] = [
-    LineKind::CaptureStarted,
-    LineKind::TranscriptWindow,
-    LineKind::TranscriptsComplete,
-    LineKind::Diarization,
-];
 
 /// The key's book before a capture edge is stored, to find the lines the edge moves. `None`
 /// for every other line.
@@ -79,7 +68,7 @@ pub(super) async fn rerun_after_put(
             CallAudioLine::CaptureStarted { call_key, .. }
             | CallAudioLine::CaptureEnded { call_key, .. },
             Some(before),
-        ) => rerun_moved_lines(transaction, call_key, before).await,
+        ) => after_capture_edge(transaction, call_key, before).await,
         (ObservationWrite::Inserted(_), CallAudioLine::TranscriptsComplete { call_key, .. }, _) => {
             rerun_transcript(transaction, call_key, said_at(line)).await
         }
@@ -104,39 +93,6 @@ pub(super) async fn rerun_after_put(
             Ok(TranscriptRerun::NotDue)
         }
     }
-}
-
-/// Queues `transcribe` again for the meetings of the calls a new capture edge moved a merged
-/// line between, or whose lines it moved to another capture. `before` is the key's book read
-/// before the edge was stored. Each stored line's owner and capture are asked of both books, so
-/// a call that gained a line and one that lost its last line both rerun, however far the rule
-/// reached. A call whose diarization moved writes its speaker rows again in its transcribe step.
-pub(super) async fn rerun_moved_lines(
-    connection: &mut PgConnection,
-    key: &CallKey,
-    before: &KeyBook,
-) -> Result<TranscriptRerun> {
-    let after = key_book(connection, key.as_str()).await?;
-    let times = line_times_of_key(connection, key.as_str(), &MERGED_KINDS).await?;
-    let mut moved: BTreeSet<CallId> = BTreeSet::new();
-    for said_at in times {
-        let place = |book: &KeyBook| {
-            (
-                book.owning_call(said_at),
-                book.capture_started_near(said_at),
-            )
-        };
-        let (owner_before, capture_before) = place(before);
-        let (owner_after, capture_after) = place(&after);
-        if (owner_before, capture_before) != (owner_after, capture_after) {
-            moved.extend(owner_before.into_iter().chain(owner_after));
-        }
-    }
-    let mut rerun = TranscriptRerun::NotDue;
-    for call in moved {
-        rerun = rerun.max(rerun_transcript_in(connection, call).await?);
-    }
-    Ok(rerun)
 }
 
 /// Queues `transcribe` again for the meeting of the call that owns a new `transcripts_complete`
@@ -166,7 +122,7 @@ pub async fn rerun_transcript_of_call(store: &Store, call: CallId) -> Result<Tra
     Ok(rerun)
 }
 
-async fn rerun_transcript_in(
+pub(super) async fn rerun_transcript_in(
     connection: &mut PgConnection,
     call: CallId,
 ) -> Result<TranscriptRerun> {

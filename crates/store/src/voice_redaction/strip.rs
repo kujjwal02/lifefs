@@ -1,16 +1,17 @@
-//! The strip at intake: a diarization line stored after a forget loses the vectors of the
-//! speakers erased from another line of the same capture, and a line of another capture of the
-//! call loses every vector (decision 89).
+//! The strip: a diarization line of a call that holds a forget loses the vectors of the speakers
+//! erased from another line of the same capture, and a line of any other capture of the call
+//! loses every vector (decision 89). It runs when a line is stored, and again on every line of
+//! a call that a line moved into.
 
 use std::collections::BTreeSet;
 
 use lifefs_core::speaker::SpeakerTurn;
-use lifefs_core::{CallAudioLine, ClosedSet, SourceKind};
+use lifefs_core::{CallAudioLine, CallId, ClosedSet, SourceKind};
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
 use super::{RedactionCause, voices_of, without_voices, write_redacted};
-use crate::call_audio::{key_book, read_body, said_at};
+use crate::call_audio::{key_book, owned_diarization_lines, read_body, said_at};
 use crate::{Error, Result};
 
 /// Erases, from a diarization line just stored as `observation`, the vector of each speaker who
@@ -77,6 +78,19 @@ pub(crate) async fn strip_redacted_in(
         RedactionCause::Forget,
     )
     .await
+}
+
+/// Runs [`strip_redacted_in`] on every diarization line the ownership rule gives `call`: lines
+/// that moved into the call, from a call book write or a capture edge, were stored before the
+/// call held its forget, or brought the forget with them.
+///
+/// # Errors
+/// As [`strip_redacted_in`].
+pub(crate) async fn strip_call_in(connection: &mut PgConnection, call: CallId) -> Result<()> {
+    for owned in owned_diarization_lines(connection, call).await? {
+        strip_redacted_in(connection, owned.observation, &owned.line).await?;
+    }
+    Ok(())
 }
 
 async fn strip(

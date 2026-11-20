@@ -296,7 +296,7 @@ async fn events_for(
             let ended = settle::end_open_call(connection, arrival, call_row, current).await?;
             return Ok(ended.into_iter().collect());
         }
-        CallLine::Unrecognised => return Ok(Vec::new()),
+        CallLine::Titled { .. } | CallLine::Unrecognised => return Ok(Vec::new()),
     };
     Ok(vec![event])
 }

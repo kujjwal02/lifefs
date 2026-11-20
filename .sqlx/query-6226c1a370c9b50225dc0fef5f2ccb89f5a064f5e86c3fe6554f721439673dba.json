@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE calls SET title = $2\n         WHERE id = $1 AND title IS NULL\n           AND NOT EXISTS (SELECT 1 FROM hidden_calls WHERE call_id = $1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6226c1a370c9b50225dc0fef5f2ccb89f5a064f5e86c3fe6554f721439673dba"
+}

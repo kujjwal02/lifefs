@@ -41,6 +41,18 @@ pub(crate) struct Span {
 }
 
 impl Span {
+    /// The span of a call that started at `started_at` and is now `call`.
+    pub(crate) fn of_call(started_at: Timestamp, call: &Call) -> Self {
+        let ended_at = match call {
+            Call::Detected { .. } | Call::Recording { .. } | Call::Paused { .. } => None,
+            Call::Ended { ended_at, .. } => Some(*ended_at),
+        };
+        Self {
+            started_at,
+            ended_at,
+        }
+    }
+
     /// How far `at` falls outside the span: zero from its start to its end, or to any later time
     /// while it is open.
     fn distance_to(&self, at: Timestamp) -> SignedDuration {
@@ -100,6 +112,22 @@ impl KeyBook {
                     .and_then(|capture| self.capture_owner(capture))
             })
             .or_else(|| self.nearest_call(at))
+    }
+
+    /// The book with `call` at `span`, or without it for `None`: the book as it stood before
+    /// the call book opened, ended, reopened or settled that one call.
+    pub(crate) fn with_call_span(&self, call: CallId, span: Option<Span>) -> Self {
+        let mut calls: Vec<KeyedCall> = self
+            .calls
+            .iter()
+            .copied()
+            .filter(|keyed| keyed.id != call)
+            .collect();
+        calls.extend(span.map(|span| KeyedCall { id: call, span }));
+        Self {
+            calls,
+            captures: self.captures.clone(),
+        }
     }
 
     pub(crate) fn owning_call(&self, at: Timestamp) -> Option<CallId> {
@@ -183,16 +211,10 @@ async fn calls_of_key(connection: &mut PgConnection, key: &str) -> Result<Vec<Ke
     rows.iter()
         .map(|row| {
             let started_at: OffsetDateTime = row.try_get("started_at")?;
-            let ended_at = match serde_json::from_value::<Call>(row.try_get("call")?)? {
-                Call::Detected { .. } | Call::Recording { .. } | Call::Paused { .. } => None,
-                Call::Ended { ended_at, .. } => Some(ended_at),
-            };
+            let call: Call = serde_json::from_value(row.try_get("call")?)?;
             Ok(KeyedCall {
                 id: CallId::from_uuid(row.try_get("id")?),
-                span: Span {
-                    started_at: clock::from_db(started_at, "started_at")?,
-                    ended_at,
-                },
+                span: Span::of_call(clock::from_db(started_at, "started_at")?, &call),
             })
         })
         .collect()

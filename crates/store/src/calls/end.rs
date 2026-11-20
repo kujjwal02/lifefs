@@ -2,7 +2,7 @@
 //! line of the call. The meeting's stream key is the call id, so a rejoined call that
 //! ends again submits a new input to the same meeting instead of adding one.
 
-use lifefs_core::{MeetingId, PipelineVersion};
+use lifefs_core::{CallId, MeetingId, PipelineVersion};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
@@ -66,4 +66,39 @@ async fn upsert_meeting(
         index_title(connection, meeting.id, title).await?;
     }
     Ok(MeetingId::from_uuid(meeting.id))
+}
+
+/// Names a call that has no title, and its meeting when that has none, from an old build's
+/// `titled` line. A call or meeting with a title keeps it, and a deleted meeting's call stays
+/// untitled: the purge blanked its title on purpose.
+pub(super) async fn title_untitled(
+    connection: &mut PgConnection,
+    call: CallId,
+    title: &str,
+) -> Result<()> {
+    sqlx::query!(
+        "UPDATE calls SET title = $2
+         WHERE id = $1 AND title IS NULL
+           AND NOT EXISTS (SELECT 1 FROM hidden_calls WHERE call_id = $1)",
+        call.as_uuid(),
+        title,
+    )
+    .execute(&mut *connection)
+    .await?;
+    let meeting = sqlx::query_scalar!(
+        "UPDATE meetings m SET title = $2
+         FROM calls c
+         WHERE c.id = $1 AND m.source_id = c.source_kind AND m.stream_key = c.id::text
+           AND m.title IS NULL
+           AND NOT EXISTS (SELECT 1 FROM meeting_deletions d WHERE d.meeting_id = m.id)
+         RETURNING m.id",
+        call.as_uuid(),
+        title,
+    )
+    .fetch_optional(&mut *connection)
+    .await?;
+    if let Some(meeting) = meeting {
+        index_title(connection, meeting, title).await?;
+    }
+    Ok(())
 }
