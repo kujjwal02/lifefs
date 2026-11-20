@@ -984,7 +984,7 @@ export interface components {
             /** Format: date-time */
             at: string;
             /** @enum {string} */
-            cause: "heard" | "pause_requested" | "resume_requested" | "source_ended" | "idle_checked" | "user_stopped" | "rejoined" | "session_started_after_silence";
+            cause: "heard" | "pause_requested" | "resume_requested" | "source_ended" | "idle_checked" | "user_stopped" | "rejoined" | "session_started_after_silence" | "next_meeting_split";
             /** @description Core's `CallEvent` as stored. Holds times and closed codes, no content. */
             event: Record<string, never>;
             /** @enum {string} */

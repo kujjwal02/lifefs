@@ -195,7 +195,14 @@ impl Store {
                 last_received_at: open.last_received_at,
                 intake: server_intake,
             };
-            let current = open.row.call()?;
+            let current = split::split_next_meeting(
+                &mut transaction,
+                &open.row,
+                open.row.call()?,
+                version,
+                self.call_limits,
+            )
+            .await?;
             let moved = row::apply(
                 &mut transaction,
                 &open.row,

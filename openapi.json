@@ -4313,7 +4313,8 @@
               "idle_checked",
               "user_stopped",
               "rejoined",
-              "session_started_after_silence"
+              "session_started_after_silence",
+              "next_meeting_split"
             ]
           },
           "event": {

@@ -2,8 +2,8 @@
 //!
 //! - An `Opened` line joins the newest call with its meeting key while that call is open and
 //!   heard within the idle limit of the start, such as a second tab on a meeting, paused or not.
-//!   A call silent for longer ends `idle` at its last line first, and settles as the sweep's idle
-//!   end does. Otherwise it rejoins a call
+//!   The newest call first splits off a next meeting, which then is the newest. A call silent
+//!   for longer ends `idle` at its last line first, and settles as the sweep's idle end does. Otherwise it rejoins a call
 //!   that ended in a drop, within the rejoin window, and opens a new call when `step` refuses
 //!   the rejoin.
 //! - A session whose first stored line is not `Opened` opens a call keyed by the session itself,
@@ -18,6 +18,7 @@ use super::RefusedSettle;
 use super::book::{Arrival, end_silent_siblings};
 use super::row::{self, CallRow};
 use super::settle::{self, IdleSettle};
+use super::split;
 use crate::Result;
 
 /// The call the session's first line joins, its state, and an idle settle `step` refused on the
@@ -41,6 +42,17 @@ pub(super) async fn join_or_open(
     };
     let source = new.source_kind;
     let mut refused = None;
+    if let Some(latest) = row::latest_for_key(connection, source, meeting_key).await? {
+        split::split_next_meeting(
+            connection,
+            &latest,
+            latest.call()?,
+            arrival.version,
+            arrival.limits,
+        )
+        .await?;
+    }
+    // A split makes the next meeting's call the newest with the key: the start belongs there.
     if let Some(latest) = row::latest_for_key(connection, source, meeting_key).await? {
         let current = match end_if_silent(connection, arrival, &latest).await? {
             Silence::HeardLately(open) => return Ok((latest, open, None)),

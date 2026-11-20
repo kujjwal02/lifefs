@@ -4,7 +4,9 @@
 use std::str::FromStr;
 
 use jiff::{SignedDuration, Timestamp};
-use lifefs_core::{CallEndReason, CallId, CallSession, ClosedSet, ObservationId, SourceKind};
+use lifefs_core::{
+    CallEndReason, CallId, CallSession, ClosedSet, ObservationId, SessionSpan, SourceKind,
+};
 use sqlx::PgConnection;
 use time::OffsetDateTime;
 
@@ -267,26 +269,11 @@ pub(super) async fn unended_last_lines(
         .collect()
 }
 
-/// The sessions of the next meeting with the same key, which joined a call only because the
-/// call's end reached the server after their start, as after an outage.
-pub(super) struct NextMeeting {
-    pub stream_keys: Vec<String>,
-    /// Their first line and their newest line, by capture time.
-    pub first_at: Timestamp,
-    pub last_at: Timestamp,
-    /// How each of them stands now.
-    pub sessions: Vec<CallSession>,
-}
-
-/// The next meeting inside `call`, when its deliberate end at `ended_at` ended the meeting: the
-/// sessions whose first line, by capture time, came after the end. None when no session started
-/// after it, or when a session that was there before it kept the meeting going past it
-/// ([`CallSession::kept_meeting_past`]), as a tab that reloaded after a sibling left.
-pub(super) async fn started_after(
+/// Every session of `call` with its first and newest line, by capture time, keyed by stream key.
+pub(super) async fn spans(
     connection: &mut PgConnection,
     call: CallId,
-    ended_at: Timestamp,
-) -> Result<Option<NextMeeting>> {
+) -> Result<Vec<(String, SessionSpan)>> {
     let rows = sqlx::query!(
         r#"SELECT s.stream_key, s.state, s.end_reason, s.ended_at,
                   seen.first_at AS "first_at!", seen.last_at AS "last_at!"
@@ -300,29 +287,32 @@ pub(super) async fn started_after(
     )
     .fetch_all(connection)
     .await?;
-    let mut next_meeting: Option<NextMeeting> = None;
-    for found in rows {
-        let session = from_columns(&found.state, found.end_reason, found.ended_at)?;
-        let first_at = clock::from_db(found.first_at, "first_at")?;
-        let last_at = clock::from_db(found.last_at, "last_at")?;
-        if first_at <= ended_at {
-            if session.kept_meeting_past(last_at, ended_at) {
-                return Ok(None);
-            }
-            continue;
-        }
-        let later = next_meeting.get_or_insert_with(|| NextMeeting {
-            stream_keys: Vec::new(),
-            first_at,
-            last_at,
-            sessions: Vec::new(),
-        });
-        later.first_at = later.first_at.min(first_at);
-        later.last_at = later.last_at.max(last_at);
-        later.sessions.push(session);
-        later.stream_keys.push(found.stream_key);
-    }
-    Ok(next_meeting)
+    rows.into_iter()
+        .map(|found| {
+            let span = SessionSpan {
+                first_line_at: clock::from_db(found.first_at, "first_at")?,
+                last_line_at: clock::from_db(found.last_at, "last_at")?,
+                session: from_columns(&found.state, found.end_reason, found.ended_at)?,
+            };
+            Ok((found.stream_key, span))
+        })
+        .collect()
+}
+
+/// The newest line of `call`, by capture time.
+pub(super) async fn last_line_at(
+    connection: &mut PgConnection,
+    call: CallId,
+) -> Result<Option<Timestamp>> {
+    let last_at = sqlx::query_scalar!(
+        "SELECT max(o.observed_at) FROM call_lines l
+         JOIN observations o ON o.id = l.observation_id
+         WHERE l.call_id = $1",
+        call.as_uuid(),
+    )
+    .fetch_one(connection)
+    .await?;
+    last_at.map(|at| clock::from_db(at, "last_at")).transpose()
 }
 
 /// Moves the sessions `stream_keys` of `source` from call `from` to call `to`, with the lines
