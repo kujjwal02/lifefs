@@ -11,14 +11,8 @@ const MIN_ALARM_DELAY_MS = 1000;
 export type Recording =
   | { readonly kind: "capturing" }
   | { readonly kind: "stopped"; readonly stoppedAtMs: number }
-  /** The user paused the Meet source in the desktop app. It lasts until the app resumes it. */
-  | { readonly kind: "paused" };
-
-/**
- * Whether the app holds this session's title. The host drops the title of a call that starts
- * while Meet is paused, so every session owes it until the app acks a `titled` event.
- */
-export type TitleDelivery = "owed" | "refused" | "delivered";
+  /** The host refused the call at its start: Meet was paused then. It lasts the session's life. */
+  | { readonly kind: "declined" };
 
 /** The tab of a session whose page went away. "lost" after a browser restart or crash. */
 export type AwayTab =
@@ -53,7 +47,6 @@ export type Session =
       readonly lastSeq: number;
       readonly recording: Recording;
       readonly stopRequestId: number;
-      readonly title: TitleDelivery;
     }
   | {
       readonly phase: "away";
@@ -63,7 +56,6 @@ export type Session =
       readonly lastSeq: number;
       readonly recording: Recording;
       readonly stopRequestId: number;
-      readonly title: TitleDelivery;
     }
   | {
       readonly phase: "ended";
@@ -102,14 +94,12 @@ export type Effect =
       readonly tabId: number;
       readonly sessionId: string;
       readonly capture: Capture;
-      readonly title: TitleDelivery;
     }
   | {
       readonly kind: "recording_changed";
       readonly tabId: number;
       readonly sessionId: string;
       readonly capture: Capture;
-      readonly title: TitleDelivery;
     }
   | { readonly kind: "set_discardable"; readonly tabId: number; readonly isDiscardable: boolean }
   | { readonly kind: "set_pending_alarm"; readonly whenMs: number }
@@ -147,7 +137,7 @@ export function isOpen(session: Session): boolean {
   return session.phase !== "ended";
 }
 
-/** Whether the session records content now: not stopped, not paused, not ended. */
+/** Whether the session records content now: not stopped, not declined, not ended. */
 export function isCapturing(book: SessionBook, sessionId: string): boolean {
   const session = book.sessions[sessionId];
   if (session === undefined || session.phase === "ended") return false;
@@ -224,7 +214,6 @@ export function attachTab(outcome: Outcome, tabId: number, sessionId: string, no
     lastSeq,
     recording: isKnownOpen ? known.recording : { kind: "capturing" },
     stopRequestId: isKnownOpen ? known.stopRequestId : 0,
-    title: isKnownOpen ? known.title : "owed",
   });
   outcome.effects.push({ kind: "set_discardable", tabId, isDiscardable: false });
 }

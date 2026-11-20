@@ -7,35 +7,6 @@ use serde::{Deserialize, Serialize};
 /// The line format version, written on the `started` line.
 pub const SCHEMA: u32 = 1;
 
-/// The channel a huddle runs in. `Withheld` while the huddle starts with capture stopped or
-/// paused, since a channel name or a DM's people are content (decision 54). On the wire a withheld
-/// channel is `null`; an empty string, which an earlier build wrote, reads as `Withheld`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(from = "Option<String>", into = "Option<String>")]
-pub enum Channel {
-    Withheld,
-    /// A channel name, or the other people's names in a DM.
-    Named(String),
-}
-
-impl From<Option<String>> for Channel {
-    fn from(name: Option<String>) -> Self {
-        match name {
-            Some(name) if !name.is_empty() => Self::Named(name),
-            Some(_) | None => Self::Withheld,
-        }
-    }
-}
-
-impl From<Channel> for Option<String> {
-    fn from(channel: Channel) -> Self {
-        match channel {
-            Channel::Withheld => None,
-            Channel::Named(name) => Some(name),
-        }
-    }
-}
-
 /// Why the reader stopped following a huddle. Only `WindowClosed` says the person left
 /// (decision 55); `Lost` is a drop, which the server lets rejoin.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -58,30 +29,20 @@ impl HuddleEndCause {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "event", rename_all = "snake_case")]
 pub enum HuddleLine {
-    /// The first line. `channel`, `window_title` and `workspace` are withheld when the huddle
-    /// starts while capture is stopped or paused, since a title that names people is content
-    /// (decision 54); `titled` follows at the resume.
+    /// The first line. `channel` is a channel name, or the other people's names in a DM.
     Started {
         schema: u32,
         seen_at: Timestamp,
         slack_version: String,
         layout_profile: String,
-        window_title: Option<String>,
-        channel: Channel,
-        workspace: Option<String>,
+        window_title: String,
+        channel: String,
+        workspace: String,
     },
     Health {
         seen_at: Timestamp,
         state: HuddleHealth,
         reason: String,
-    },
-    /// The huddle's real title, sent when capture is recording for the first time in a huddle
-    /// whose `started` line carried none.
-    Titled {
-        seen_at: Timestamp,
-        window_title: String,
-        channel: String,
-        workspace: Option<String>,
     },
     /// A participant tile appeared.
     Tile {
@@ -134,7 +95,7 @@ pub enum HuddleLine {
     RecordingResumed {
         seen_at: Timestamp,
     },
-    /// Sent every 60 s while the huddle is open, stopped or paused too, so the server can tell a
+    /// Sent every 60 s while the huddle is open, stopped too, so the server can tell a
     /// quiet huddle from one the reader lost.
     Heartbeat {
         seen_at: Timestamp,
@@ -149,9 +110,8 @@ pub enum HuddleLine {
 }
 
 impl HuddleLine {
-    /// Whether the line carries the huddle's content: caption text, a participant's name or a title
-    /// that names people, including a `started` line that still has its names. A stop or a pause
-    /// sends no such line; every other line still goes out.
+    /// Whether the line carries the huddle's content: caption text, a participant's name or a
+    /// title that names people. A Stop sends no such line; every other line still goes out.
     #[must_use]
     pub const fn is_content(&self) -> bool {
         match self {
@@ -159,17 +119,7 @@ impl HuddleLine {
             | HuddleLine::Overlay { .. }
             | HuddleLine::Tile { .. }
             | HuddleLine::TileGone { .. }
-            | HuddleLine::Titled { .. } => true,
-            HuddleLine::Started {
-                window_title,
-                channel,
-                workspace,
-                ..
-            } => {
-                window_title.is_some()
-                    || matches!(channel, Channel::Named(_))
-                    || workspace.is_some()
-            }
+            | HuddleLine::Started { .. } => true,
             HuddleLine::Health { .. }
             | HuddleLine::Language { .. }
             | HuddleLine::LayoutProfile { .. }
@@ -181,62 +131,11 @@ impl HuddleLine {
         }
     }
 
-    /// Splits a `started` line that carries names into the same line without them and the
-    /// `titled` line that holds them for the resume. Another line comes back as it is.
-    #[must_use]
-    pub fn split_names(self) -> (Self, Option<Self>) {
-        match self {
-            HuddleLine::Started {
-                schema,
-                seen_at,
-                slack_version,
-                layout_profile,
-                window_title,
-                channel,
-                workspace,
-            } => {
-                let titled = match (window_title, &channel) {
-                    (Some(window_title), Channel::Named(channel)) => Some(HuddleLine::Titled {
-                        seen_at,
-                        window_title,
-                        channel: channel.clone(),
-                        workspace,
-                    }),
-                    _ => None,
-                };
-                let bare = HuddleLine::Started {
-                    schema,
-                    seen_at,
-                    slack_version,
-                    layout_profile,
-                    window_title: None,
-                    channel: Channel::Withheld,
-                    workspace: None,
-                };
-                (bare, titled)
-            }
-            other @ (HuddleLine::Health { .. }
-            | HuddleLine::Titled { .. }
-            | HuddleLine::Tile { .. }
-            | HuddleLine::TileGone { .. }
-            | HuddleLine::Language { .. }
-            | HuddleLine::Row { .. }
-            | HuddleLine::Overlay { .. }
-            | HuddleLine::LayoutProfile { .. }
-            | HuddleLine::CaptionsTabPressed { .. }
-            | HuddleLine::RecordingStopped { .. }
-            | HuddleLine::RecordingResumed { .. }
-            | HuddleLine::Heartbeat { .. }
-            | HuddleLine::Ended { .. }) => (other, None),
-        }
-    }
-
     #[must_use]
     pub fn seen_at(&self) -> Timestamp {
         match self {
             HuddleLine::Started { seen_at, .. }
             | HuddleLine::Health { seen_at, .. }
-            | HuddleLine::Titled { seen_at, .. }
             | HuddleLine::Tile { seen_at, .. }
             | HuddleLine::TileGone { seen_at, .. }
             | HuddleLine::Language { seen_at, .. }

@@ -1,7 +1,7 @@
 // The tab's call: finds call start and end, runs the caption source policy and the DOM reader it
 // picks, forwards readings as events, and sends health and roster changes. While the call is
-// stopped or paused it sends no content (caption, chat, roster) but keeps its heartbeat, so the
-// server keeps the call open (decision 54).
+// stopped it sends no content (caption, chat, roster) but keeps its heartbeat, so the server keeps
+// the call open. A declined call sends nothing but its end, which the worker needs to close it.
 import {
   type CallEvent,
   captionLine,
@@ -11,11 +11,10 @@ import {
   roster,
   type RosterParticipant,
   rosterParticipants,
-  titled,
 } from "../shared/call-events";
 import type { Reading } from "../shared/page-messages";
 import { postToPage } from "../shared/page-messages";
-import type { Capture, TitleDelivery } from "../shared/tab-messages";
+import type { Capture } from "../shared/tab-messages";
 import {
   type CaptionFact,
   type CaptionSourceState,
@@ -27,14 +26,14 @@ import { CaptionsControlReader, healthReading } from "./captions-control";
 import { CaptionsPresser, type HeldTelemetry } from "./captions-press";
 import { DomCaptions, readDomRoster } from "./dom-readers";
 import { captionsTextCode, findIconButton, isDialogShown, selectors } from "./selectors";
-import { meetingTitle, TabSession } from "./tab-session";
+import { TabSession } from "./tab-session";
 import type { WorkerPort } from "./worker-port";
 
 const ROSTER_WAIT_MS = 30_000;
 const DOM_ROSTER_EVERY_MS = 10_000;
 const STORE_SESSION_EVERY_MS = 5000;
-// The server ends a call that got no line for 5 min. A heartbeat each minute keeps a silent,
-// stopped or paused meeting open while the tab is in it.
+// The server ends a call that got no line for 5 min. A heartbeat each minute keeps a silent or
+// stopped meeting open while the tab is in it.
 const HEARTBEAT_EVERY_MS = 60_000;
 
 type TabCall =
@@ -52,9 +51,6 @@ export class CallTracker {
   call: TabCall = { kind: "idle" };
   captionSource: CaptionSourceState = initialCaptionSource;
   recording: Recording = "capturing";
-  // The worker keeps this per session, so a reload, a Stop or a pause that ended unheard cannot
-  // lose it. The tab sends `titled` at each entry to capturing while it reads "owed".
-  #title: TitleDelivery = "owed";
   // Lines seen since the last stop or resume, and the lines a stop or resume cut. A cut line that
   // grows on would mix words from both sides of the change, so it is dropped.
   #liveUtterances = new Set<string>();
@@ -134,21 +130,25 @@ export class CallTracker {
     }
   }
 
-  /** The worker's word on this session: whether it captures, and whether the app has the title. */
-  setRecording(recording: Recording, title: TitleDelivery): void {
-    this.#title = title;
-    if (recording !== this.recording) {
-      this.recording = recording;
-      for (const key of this.#liveUtterances) this.#cutUtterances.add(key);
-      this.#liveUtterances = new Set();
+  /** The worker's word on this session: whether it captures. */
+  setRecording(recording: Recording): void {
+    if (recording === this.recording) return;
+    this.recording = recording;
+    for (const key of this.#liveUtterances) this.#cutUtterances.add(key);
+    this.#liveUtterances = new Set();
+    switch (recording) {
       // The roster held back while not capturing goes out with the resume.
-      if (recording === "capturing") {
+      case "capturing":
         this.#lastRosterKey = "";
         this.#sendRoster(this.#rosterSource === "channel" ? this.#channelRoster : readDomRoster());
-      }
+        return;
+      case "stopped":
+        return;
+      // The host refuses every event of the session, so what waits for the worker can go.
+      case "declined":
+        if (this.session) this.#port.dropSession(this.session.sessionId);
+        return;
     }
-    // Also with no change of state: a reloaded tab already reads "capturing".
-    if (recording === "capturing") this.#sendTitleIfOwed();
   }
 
   /** The worker ended the session while the page was away. A new one starts on the next check. */
@@ -193,6 +193,8 @@ export class CallTracker {
     const session = this.session;
     if (!session || !isInCall) return;
     if (nowMs - session.session.last_seen_ms >= STORE_SESSION_EVERY_MS) session.store(nowMs);
+    // A declined call needs no captions turned on, no health and no heartbeat.
+    if (this.recording === "declined") return;
     const control = this.controlReader.read();
     const decision = this.follow({
       kind: "tick",
@@ -223,7 +225,7 @@ export class CallTracker {
 
   reportHealth(): void {
     const session = this.session;
-    if (!session) return;
+    if (!session || this.recording === "declined") return;
     const reading = healthReading(this.captionSource, this.controlReader.read());
     const key = JSON.stringify(reading);
     if (key === this.#lastHealthKey) return;
@@ -238,9 +240,8 @@ export class CallTracker {
   }
 
   #begin(nowMs: number): void {
-    // The worker tells a resumed stopped session again; a new session records.
+    // The worker tells a resumed stopped or declined session again; a new session records.
     this.recording = "capturing";
-    this.#title = "owed";
     const session = TabSession.begin(this.#port, nowMs);
     this.call = { kind: "in_call", session };
     this.#exit = inCall;
@@ -251,8 +252,6 @@ export class CallTracker {
     // The last call's "unavailable" text would read as this call's notice.
     this.controlReader.forget();
     if (this.#channelRoster.length > 0) this.#sendRoster(this.#channelRoster);
-    // A resumed session waits for the worker's word, which says if the app holds the title.
-    if (!session.isResumed) this.#sendTitleIfOwed();
     this.follow({ kind: "call_began", atMs: session.pageStartedMs });
     // The hook may have opened its channels before the page showed the call controls.
     postToPage({ t: "listen" });
@@ -269,19 +268,9 @@ export class CallTracker {
     this.#channelRoster = [];
   }
 
-  // The host stores the start of a call that began or ran while paused without its title, which
-  // can name people. It cannot tell the tab, so every session owes the title until the app acks
-  // a `titled` event, and the paused host refuses one until capture records.
-  #sendTitleIfOwed(): void {
-    const session = this.session;
-    if (!session || this.#title === "delivered") return;
-    const title = meetingTitle(session.session.meeting_code) || session.session.title;
-    if (title !== "") session.send(titled(Date.now(), title));
-  }
-
   #sendRoster(participants: readonly RosterParticipant[]): void {
     const session = this.session;
-    // Roster names are content, which a stop or a pause must not send.
+    // Roster names are content, which a stopped or declined call must not send.
     if (!session || participants.length === 0 || this.recording !== "capturing") return;
     const key = JSON.stringify(participants);
     if (key === this.#lastRosterKey) return;

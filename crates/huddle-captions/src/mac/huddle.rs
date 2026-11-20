@@ -5,6 +5,7 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use jiff::Timestamp;
+use lifefs_core::CallAdmission;
 
 use super::ax::{AxFailure, Element, SlackProcess};
 use super::tree::{self, Node};
@@ -15,7 +16,7 @@ use crate::state::{HuddleId, ReaderState};
 use crate::tracker::{
     HealthChange, HuddleTracker, ListMatch, Moment, RowSight, Tile, WindowSight, WindowTitle,
 };
-use crate::{ChannelKeys, WatchSettings};
+use crate::{Capture, ChannelKeys, WatchSettings};
 
 pub(super) struct Huddle {
     pub(super) channel: String,
@@ -40,7 +41,8 @@ pub(super) struct Huddle {
 }
 
 impl Huddle {
-    /// Starts a huddle, or continues the one `resumed` names.
+    /// Starts a huddle, or continues the one `resumed` names. A new huddle is judged here, once,
+    /// against the `slack-huddle` pause; a resumed one keeps the judgement of its first run.
     pub(super) fn start(
         resumed: Option<Emitter>,
         slack: &SlackProcess,
@@ -56,11 +58,14 @@ impl Huddle {
         let is_window_hinted = profile.is_some();
         let is_resumed = resumed.is_some();
         let emitter = resumed.unwrap_or_else(|| {
-            Emitter::new(ReaderState::new(
-                HuddleId::at(moment.seen_at),
-                channel_keys.key_of(&channel),
-                moment.seen_at,
-            ))
+            Emitter::new(
+                ReaderState::new(
+                    HuddleId::at(moment.seen_at),
+                    channel_keys.key_of(&channel),
+                    moment.seen_at,
+                ),
+                settings.pause.admits(moment.seen_at),
+            )
         });
         let tracker = HuddleTracker::start(
             emitter.huddle_id().clone(),
@@ -87,6 +92,14 @@ impl Huddle {
         }
     }
 
+    /// Whether lifefs records this huddle. A declined one is followed only to see it end.
+    pub(super) const fn is_recorded(&self) -> bool {
+        match self.emitter.admission() {
+            CallAdmission::Record => true,
+            CallAdmission::Decline => false,
+        }
+    }
+
     /// Moves the lifecycle by one discovery result.
     pub(super) fn apply(&mut self, event: DiscoveryEvent) {
         self.phase = lifecycle::step(self.phase, event);
@@ -101,12 +114,15 @@ impl Huddle {
     }
 
     /// Reads tiles, finds the caption list and overlay, presses the Captions tab when allowed,
-    /// and works out the health.
+    /// and works out the health. A declined huddle's window is not read.
     pub(super) fn check_window(
         &mut self,
         nodes: &[Node],
         settings: &WatchSettings,
     ) -> Option<HealthChange> {
+        if !self.is_recorded() {
+            return None;
+        }
         let moment = Moment::now();
         let Some(profile) = self.tracker.profile() else {
             return self.tracker.saw_unreadable_window(moment);
@@ -119,7 +135,10 @@ impl Huddle {
             .iter()
             .find(|node| node.has_class(&profile.overlay.class))
             .map(|node| node.element.clone());
-        if self.list.is_none() && settings.presses_captions_of(self.tracker.huddle_id()) {
+        if self.list.is_none()
+            && settings.auto_start_captions
+            && settings.capture_of(self.tracker.huddle_id()) == Capture::Recording
+        {
             self.press_captions_tab(&profile, nodes, moment);
         }
         self.tracker.saw_window(self.sight(), moment)
@@ -213,8 +232,12 @@ impl Huddle {
     }
 
     /// Reads the cached caption list, or the overlay while the list is missing. While the user
-    /// has the huddle stopped or paused, the rows are read so they count as seen, but not logged.
+    /// has the huddle stopped, the rows are read so they count as seen, but not logged. A
+    /// declined huddle is not read.
     pub(super) fn read_captions(&mut self, settings: &WatchSettings) {
+        if !self.is_recorded() {
+            return;
+        }
         let capture = settings.capture_of(self.tracker.huddle_id());
         self.tracker.set_capture(capture, Timestamp::now());
         let Some(profile) = self.tracker.profile() else {

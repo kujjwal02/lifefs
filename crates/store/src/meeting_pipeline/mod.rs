@@ -26,7 +26,7 @@ pub(crate) use chain::{cancel_active_jobs, submit_input_in};
 
 pub use guard::MeetingHold;
 pub use notes::{
-    NewNoteWrite, NoteState, NoteStatus, NoteTitleSource, NoteWriteOutcome, StoredNoteProjection,
+    NewNoteWrite, NoteState, NoteStatus, NoteWriteOutcome, StoredNoteProjection,
 };
 pub use records::{
     CalendarMatchRecord, NewTranscript, NoMatchReason, StoredTranscript, TranscriptVerdict,

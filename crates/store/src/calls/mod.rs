@@ -176,8 +176,8 @@ impl Store {
     /// Ends every open call whose newest line is older than the idle timeout (`CallLimits::idle_timeout`), both by the line's
     /// own time and by the time the server received it, while the server's [`LineIntake`] has
     /// been open that long too ([`IntakeOpen::ThisSweep`] opens it at this sweep's own time). A
-    /// source pause does not stop the clock: a paused call's heartbeats keep arriving
-    /// (decision 54). Times are on the database clock.
+    /// Stop does not stop the clock: a stopped call's heartbeats keep arriving. Times are on the
+    /// database clock.
     ///
     /// # Errors
     /// [`Error::Database`] or a stored-value error.

@@ -17,9 +17,7 @@ use lifefs_outbox::RowFault;
 use crate::device_token::{DeviceToken, TokenFile};
 
 mod recent_calls;
-mod source_switch;
 use recent_calls::{RECENT_CALL_WINDOW, RecentCallReply};
-pub use source_switch::SourceSwitchOutcome;
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 const DEFAULT_BASE_URL: &str = "http://127.0.0.1:7420";

@@ -255,8 +255,7 @@ pub enum CallEvent {
     /// `Idle` at its last line. `last_received_at` is when the server
     /// last received a line for the call, on its own clock: a backlog upload carries old line
     /// times, and must not read as a quiet call. `intake` says whether the server could store
-    /// lines, and since when: lines that waited out an outage are not quiet time either. A
-    /// source pause is not an outage: the paused call's heartbeats keep arriving.
+    /// lines, and since when: lines that waited out an outage are not quiet time either.
     IdleChecked {
         at: Timestamp,
         last_received_at: Timestamp,

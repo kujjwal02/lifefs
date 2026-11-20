@@ -13,11 +13,6 @@ pub enum CallLine {
         title: Option<String>,
     },
     Heard(CallSignal),
-    /// The call's real title, said after an `Opened` line that had a neutral one: a huddle that
-    /// started while paused (decision 54). It names people, so it counts as content.
-    Titled {
-        title: String,
-    },
     PauseRequested,
     ResumeRequested,
     SourceEnded(SourceEndReason),
@@ -61,7 +56,6 @@ impl CallLine {
             CallLine::UserStopped => Some(CallEndReason::UserStopped),
             CallLine::Opened { .. }
             | CallLine::Heard(_)
-            | CallLine::Titled { .. }
             | CallLine::PauseRequested
             | CallLine::ResumeRequested
             | CallLine::Unrecognised => None,
@@ -71,8 +65,9 @@ impl CallLine {
     #[must_use]
     pub const fn class(&self) -> LineClass {
         match self {
-            CallLine::Heard(CallSignal::Caption | CallSignal::Roster | CallSignal::Chat)
-            | CallLine::Titled { .. } => LineClass::Speech,
+            CallLine::Heard(CallSignal::Caption | CallSignal::Roster | CallSignal::Chat) => {
+                LineClass::Speech
+            }
             CallLine::Opened { .. } => LineClass::SessionStart,
             CallLine::ResumeRequested => LineClass::Resume,
             CallLine::Heard(CallSignal::Health | CallSignal::Heartbeat) => LineClass::Alive,

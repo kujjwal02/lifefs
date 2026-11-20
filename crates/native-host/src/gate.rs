@@ -1,11 +1,15 @@
-//! What the host does with one decoded event: store it, store its known fields, or refuse it.
-//! Every gate judges the event by when the tab captured it, not when it arrived: a line can wait
-//! in a tab or worker queue across a host outage, and a pause or Stop made meanwhile must still
-//! hold it back, while a line captured before them was recorded while recording (decision 54).
+//! What the host does with one decoded event: store it or refuse it. A session is judged once, at
+//! its `call_started`, against the Meet pause (decision 72): a call that started while Meet was
+//! paused is declined, and the decline is stored, so every later event of it is refused whatever
+//! the pause says by then. A pause never reaches inside a call that records.
+//!
+//! The user's Stop is separate: content captured after the desktop's Stop is refused by its
+//! capture time, since a line can wait in a tab or worker queue across a host outage.
 
+use lifefs_core::{CallAdmission, SourceKind};
 use lifefs_outbox::{Outbox, OutboxError, PendingUpload};
 
-use crate::event::{DecodedEvent, EventReading, WhilePaused};
+use crate::event::{DecodedEvent, EventContent, EventReading};
 
 pub enum Admission {
     Store(PendingUpload),
@@ -16,10 +20,8 @@ pub enum Admission {
 pub enum Refusal {
     /// Content captured after the user stopped the session in the desktop app.
     Stopped,
-    /// Content captured while Meet was paused. The tab has not applied the pause.
-    PausedContent,
-    /// A body the host cannot read, captured while Meet was paused. It may carry content.
-    PausedUnread,
+    /// The session's call started while Meet was paused.
+    Declined,
 }
 
 /// The gate for one event of `session_id`.
@@ -28,25 +30,28 @@ pub fn admit(
     session_id: &str,
     decoded: DecodedEvent,
 ) -> Result<Admission, OutboxError> {
-    let while_paused = decoded.while_paused();
-    if while_paused != WhilePaused::Stored
+    if outbox.is_session_declined(session_id)? {
+        return Ok(Admission::Refused(Refusal::Declined));
+    }
+    if let Some(started_at) = decoded.call_start_at() {
+        match outbox.source_pause(SourceKind::Meet)?.admits(started_at) {
+            CallAdmission::Record => {}
+            CallAdmission::Decline => {
+                outbox.decline_session(session_id, started_at)?;
+                log_declined();
+                return Ok(Admission::Refused(Refusal::Declined));
+            }
+        }
+    }
+    if decoded.content() != EventContent::NoContent
         && is_stopped_when_captured(outbox, session_id, &decoded)?
     {
         return Ok(Admission::Refused(Refusal::Stopped));
     }
-    if !decoded.was_captured_while_paused(&outbox.switch_log()?) {
-        if matches!(decoded.reading, EventReading::Unreadable) {
-            log_unreadable();
-        }
-        return Ok(Admission::Store(decoded.upload));
+    if matches!(decoded.reading, EventReading::Unreadable) {
+        log_unreadable();
     }
-    Ok(match while_paused {
-        WhilePaused::Stored => decoded
-            .into_known_fields_upload()
-            .map_or(Admission::Refused(Refusal::PausedUnread), Admission::Store),
-        WhilePaused::RefusedContent => Admission::Refused(Refusal::PausedContent),
-        WhilePaused::RefusedUnread => Admission::Refused(Refusal::PausedUnread),
-    })
+    Ok(Admission::Store(decoded.upload))
 }
 
 /// Whether the user stopped the session in the desktop app at or before the event's capture,
@@ -64,6 +69,10 @@ fn is_stopped_when_captured(
     Ok(decoded
         .captured_at()
         .is_none_or(|captured_at| captured_at >= stopped_at))
+}
+
+fn log_declined() {
+    tracing::info!("declined a Meet call that started while Meet was paused");
 }
 
 fn log_unreadable() {

@@ -12,18 +12,25 @@
 //   appearance          the app's appearance setting
 import { z } from "zod";
 import { noteError } from "./error-log";
-import { callEventSchema, titleDeliverySchema } from "../shared/tab-messages";
+import { callEventSchema } from "../shared/tab-messages";
 import { type QueuedEvent, type SessionBook, emptyBook } from "./session-book";
 
 const QUEUE_PREFIX = "q:";
 /** The chrome.storage.local key of the session book. Tab video follows its changes. */
 export const BOOK_KEY = "sessions";
 
-const recordingSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("capturing") }),
-  z.object({ kind: z.literal("stopped"), stoppedAtMs: z.number() }),
-  z.object({ kind: z.literal("paused") }),
-]);
+const recordingSchema = z.union(
+  [
+    z.object({ kind: z.literal("capturing") }),
+    z.object({ kind: z.literal("stopped"), stoppedAtMs: z.number() }),
+    z.object({ kind: z.literal("declined") }),
+    // A book from an older build, whose desktop Pause held a live call. A pause does not touch a
+    // call in progress, so the call records. The host judged the call at its start: one it
+    // declined is refused at its next event, and the worker marks it declined then.
+    z.object({ kind: z.literal("paused") }).transform(() => ({ kind: "capturing" as const })),
+  ],
+  { error: "recording.kind must be one of: capturing, stopped, declined" },
+);
 
 const sessionSchema = z.discriminatedUnion("phase", [
   z.object({
@@ -47,8 +54,6 @@ const sessionSchema = z.discriminatedUnion("phase", [
     recording: recordingSchema,
     // A book stored before stop request ids has none applied.
     stopRequestId: z.number().default(0),
-    // A book stored before the title was tracked owes it, which a duplicate title costs nothing.
-    title: titleDeliverySchema.default("owed"),
   }),
   z.object({
     phase: z.literal("away"),
@@ -63,8 +68,6 @@ const sessionSchema = z.discriminatedUnion("phase", [
     recording: recordingSchema,
     // A book stored before stop request ids has none applied.
     stopRequestId: z.number().default(0),
-    // A book stored before the title was tracked owes it, which a duplicate title costs nothing.
-    title: titleDeliverySchema.default("owed"),
   }),
   z
     .object({
@@ -98,7 +101,7 @@ export async function readBook(): Promise<SessionBook> {
   const parsed = bookSchema.safeParse(stored[BOOK_KEY]);
   if (parsed.success) return parsed.data;
   if (stored[BOOK_KEY] !== undefined) {
-    console.error("lifefs-meet: stored session book is invalid");
+    console.error("lifefs-meet: stored session book is invalid:", z.prettifyError(parsed.error));
     await noteError({ kind: "session_book_invalid" });
   }
   return emptyBook;
@@ -122,16 +125,31 @@ export async function removeAcked(
   return parsed.success ? parsed.data : undefined;
 }
 
+/** Forgets every event of the session still waiting for its ack. */
+export async function removeQueued(sessionId: string): Promise<void> {
+  const prefix = `${QUEUE_PREFIX}${sessionId}:`;
+  const keys = await chrome.storage.local.getKeys();
+  await chrome.storage.local.remove(keys.filter((key) => key.startsWith(prefix)));
+}
+
 /** Every event still waiting for its ack, by session and then seq. */
 export async function unacked(): Promise<QueuedEvent[]> {
   const stored = await chrome.storage.local.get(null);
-  return Object.entries(stored)
-    .filter(([key]) => key.startsWith(QUEUE_PREFIX))
-    .flatMap(([, message]) => {
-      const parsed = queuedEventSchema.safeParse(message);
-      return parsed.success ? [parsed.data] : [];
-    })
-    .sort((a, b) => a.session_id.localeCompare(b.session_id) || a.seq - b.seq);
+  const queued: QueuedEvent[] = [];
+  // An event no schema of this build reads (a kind an older build sent) can never go, and its key
+  // would keep the native port open for good.
+  const unreadable: string[] = [];
+  for (const [key, message] of Object.entries(stored)) {
+    if (!key.startsWith(QUEUE_PREFIX)) continue;
+    const parsed = queuedEventSchema.safeParse(message);
+    if (parsed.success) queued.push(parsed.data);
+    else unreadable.push(key);
+  }
+  if (unreadable.length > 0) {
+    console.warn("lifefs-meet: dropped unreadable queued events:", unreadable.length);
+    await chrome.storage.local.remove(unreadable);
+  }
+  return queued.sort((a, b) => a.session_id.localeCompare(b.session_id) || a.seq - b.seq);
 }
 
 /** Unacked events per session, counted from the keys alone. */

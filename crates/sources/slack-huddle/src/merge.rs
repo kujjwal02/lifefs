@@ -35,10 +35,6 @@ pub(crate) struct Collected {
     pub(crate) worst_health: HuddleHealth,
     pub(crate) language: Option<String>,
     pub(crate) later_layout_profile: Option<String>,
-    /// The channel of the last `titled` line.
-    pub(crate) later_channel: Option<String>,
-    /// The workspace of the last `titled` line that named one.
-    pub(crate) later_workspace: Option<String>,
 }
 
 pub(crate) fn collect(lines: &[HuddleLine]) -> Collected {
@@ -77,14 +73,6 @@ pub(crate) fn collect(lines: &[HuddleLine]) -> Collected {
             HuddleLine::LayoutProfile { layout_profile, .. } => {
                 collector.collected.later_layout_profile = Some(layout_profile.clone());
             }
-            HuddleLine::Titled {
-                channel, workspace, ..
-            } => {
-                collector.collected.later_channel = Some(channel.clone());
-                if workspace.is_some() {
-                    collector.collected.later_workspace.clone_from(workspace);
-                }
-            }
             HuddleLine::Started { .. }
             | HuddleLine::TileGone { .. }
             | HuddleLine::CaptionsTabPressed { .. }
@@ -115,8 +103,6 @@ impl Default for Collector<'_> {
                 worst_health: HuddleHealth::Healthy,
                 language: None,
                 later_layout_profile: None,
-                later_channel: None,
-                later_workspace: None,
             },
             row_index: BTreeMap::new(),
             has_live_row: false,

@@ -21,6 +21,10 @@ pub enum ReaderView {
     Recording {
         huddle_id: HuddleId,
     },
+    /// A huddle is open that started while `slack-huddle` was paused. Nothing of it is recorded.
+    Declined {
+        huddle_id: HuddleId,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -35,6 +39,9 @@ pub enum ReaderEvent {
     /// No huddle showed in the first seconds after start.
     NoWindowYet,
     HuddleStarted {
+        huddle_id: HuddleId,
+    },
+    HuddleDeclined {
         huddle_id: HuddleId,
     },
     HuddleEnded {
@@ -55,6 +62,7 @@ impl ReaderView {
                 | ReaderEvent::PermissionGranted
                 | ReaderEvent::NoWindowYet
                 | ReaderEvent::HuddleStarted { .. }
+                | ReaderEvent::HuddleDeclined { .. }
                 | ReaderEvent::HuddleEnded { .. },
             ) => view,
             (_, ReaderEvent::KeyUnreadable { path }) => Self::KeyUnreadable { path },
@@ -62,16 +70,17 @@ impl ReaderView {
             (Self::PermissionMissing | Self::Starting, ReaderEvent::PermissionGranted)
             | (Self::Starting, ReaderEvent::NoWindowYet) => Self::NoHuddle,
             (_, ReaderEvent::HuddleStarted { huddle_id }) => Self::Recording { huddle_id },
-            (Self::Recording { huddle_id }, ReaderEvent::HuddleEnded { huddle_id: ended })
-                if huddle_id == ended =>
-            {
-                Self::NoHuddle
-            }
+            (_, ReaderEvent::HuddleDeclined { huddle_id }) => Self::Declined { huddle_id },
+            (
+                Self::Recording { huddle_id } | Self::Declined { huddle_id },
+                ReaderEvent::HuddleEnded { huddle_id: ended },
+            ) if huddle_id == ended => Self::NoHuddle,
             (
                 view @ (Self::Starting
                 | Self::PermissionMissing
                 | Self::NoHuddle
-                | Self::Recording { .. }),
+                | Self::Recording { .. }
+                | Self::Declined { .. }),
                 ReaderEvent::KeyLoaded
                 | ReaderEvent::PermissionGranted
                 | ReaderEvent::NoWindowYet
@@ -88,6 +97,7 @@ impl ReaderView {
             Self::KeyUnreadable { .. } => "key_unreadable",
             Self::NoHuddle => "no_huddle",
             Self::Recording { .. } => "recording",
+            Self::Declined { .. } => "declined",
         }
     }
 }

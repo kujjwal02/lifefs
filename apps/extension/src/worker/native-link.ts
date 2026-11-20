@@ -4,7 +4,7 @@
 /**
  * Whether a welcomed link may take a new tab event. A new port first replays every unacked
  * event in seq order; an event sent before that replay would reach the host ahead of older
- * ones, and the host stores rows in arrival order (a `titled` ahead of its `call_started`).
+ * ones, and the host stores rows in arrival order (a caption ahead of its `call_started`).
  */
 export type EventOrder = "replay_owed" | "in_order";
 

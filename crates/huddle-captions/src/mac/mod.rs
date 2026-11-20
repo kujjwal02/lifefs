@@ -10,15 +10,14 @@ mod watcher;
 use std::time::Duration;
 
 use crate::outbox::LineOutbox;
-use crate::state::ReaderState;
-use crate::{Notice, WatchPaths, WatchSettings};
+use crate::{Notice, Resume, WatchPaths, WatchSettings};
 
 const POLL_INTERVAL: Duration = Duration::from_millis(500);
 
 pub(crate) fn run(
     paths: &WatchPaths,
     settings: &impl Fn() -> WatchSettings,
-    resume: Option<ReaderState>,
+    resume: Option<Resume>,
     outbox: impl LineOutbox,
     notify: impl FnMut(Notice),
 ) {

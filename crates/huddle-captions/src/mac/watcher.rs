@@ -5,6 +5,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use jiff::Timestamp;
+use lifefs_core::CallAdmission;
 
 use crate::line::HuddleEndCause;
 
@@ -18,7 +19,7 @@ use crate::outbox::LineOutbox;
 use crate::profile::{self, LayoutProfile};
 use crate::state::ReaderState;
 use crate::tracker::{HealthChange, Moment, WindowTitle};
-use crate::{ChannelKeys, HuddleStart, HuddleWindow, Notice, WatchPaths, WatchSettings};
+use crate::{ChannelKeys, HuddleStart, HuddleWindow, Notice, Resume, WatchPaths, WatchSettings};
 
 // Walking a window costs one IPC call per attribute per node, so windows are walked less often
 // than the cached caption list is read.
@@ -29,6 +30,7 @@ const PERMISSION_CHECK_INTERVAL: Duration = Duration::from_secs(5);
 /// reboot Slack can take minutes to start.
 pub(super) struct PendingResume {
     pub(super) state: ReaderState,
+    pub(super) admission: CallAdmission,
 }
 
 pub(super) struct Watcher<O, N> {
@@ -51,7 +53,7 @@ pub(super) struct Watcher<O, N> {
 impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
     pub(super) fn new(
         paths: &WatchPaths,
-        resume: Option<ReaderState>,
+        resume: Option<Resume>,
         outbox: O,
         notify: N,
     ) -> Self {
@@ -65,7 +67,10 @@ impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
             permission_checked_at: None,
             discovered_at: None,
             huddle: None,
-            resume: resume.map(|state| PendingResume { state }),
+            resume: resume.map(|resume| PendingResume {
+                state: resume.reader,
+                admission: resume.admission,
+            }),
             draining: Vec::new(),
             has_reported_refusal: false,
         };
@@ -171,9 +176,7 @@ impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
             .as_ref()
             .is_some_and(|huddle| huddle.window.as_ref() == Some(window));
         let mut place = None;
-        if is_known {
-            self.note_known_window_title(window);
-        } else {
+        if !is_known {
             // A second huddle window is ignored: a person is in one huddle at a time.
             if self
                 .huddle
@@ -232,18 +235,6 @@ impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
         true
     }
 
-    /// Re-reads a known window's title while the huddle's title is withheld, so the `titled` line
-    /// sent at the resume carries the title the window shows then, not the one at attach.
-    fn note_known_window_title(&mut self, window: &Element) {
-        let Some(huddle) = &self.huddle else { return };
-        if huddle.tracker.is_title_withheld()
-            && let Some(window_title) = self.huddle_window_title(window)
-            && let Some(huddle) = &mut self.huddle
-        {
-            huddle.tracker.note_window_title(window_title);
-        }
-    }
-
     /// The title parts of `window` when it can be a huddle window.
     fn huddle_window_title(&self, window: &Element) -> Option<WindowTitle> {
         // The sharing toolbar ("Slack") and an untitled window open with a screen share; a
@@ -263,7 +254,7 @@ impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
         let Some(huddle) = &mut self.huddle else {
             return;
         };
-        if has_profile && !huddle.is_window_hinted {
+        if has_profile && huddle.is_recorded() && !huddle.is_window_hinted {
             huddle.is_window_hinted = true;
             (self.notify)(Notice::HuddleWindowFound {
                 huddle_id: huddle.tracker.huddle_id().clone(),
@@ -317,6 +308,32 @@ impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
             settings,
             &self.channel_keys,
         );
+        if huddle.is_recorded() {
+            self.announce_start(&huddle, start, slack, window, window_title_text);
+        } else {
+            self.announce_decline(&huddle, start);
+        }
+        self.huddle = Some(huddle);
+    }
+
+    fn announce_decline(&mut self, huddle: &Huddle, start: HuddleStart) {
+        tracing::info!(
+            huddle.is_resumed = matches!(start, HuddleStart::Resumed),
+            "declined a Slack huddle that started while slack-huddle was paused"
+        );
+        (self.notify)(Notice::HuddleDeclined {
+            reader: huddle.emitter.state().clone(),
+        });
+    }
+
+    fn announce_start(
+        &mut self,
+        huddle: &Huddle,
+        start: HuddleStart,
+        slack: &SlackProcess,
+        window: &Element,
+        window_title_text: String,
+    ) {
         tracing::info!(
             slack.version = slack.version,
             slack.layout_profile = huddle.tracker.layout_profile_id(),
@@ -336,7 +353,6 @@ impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
                     .flatten(),
             },
         });
-        self.huddle = Some(huddle);
     }
 
     // A huddle whose window is gone ends, unless Slack still offers "Leave huddle": the user
@@ -368,6 +384,9 @@ impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
         let Some(huddle) = &mut self.huddle else {
             return;
         };
+        if !huddle.is_recorded() {
+            return;
+        }
         if let Some(HealthChange { state, reason }) = checked {
             (self.notify)(Notice::Health {
                 huddle_id: huddle.tracker.huddle_id().clone(),

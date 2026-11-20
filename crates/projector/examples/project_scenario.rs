@@ -16,7 +16,7 @@ use lifefs_core::{MeetingId, Transcript};
 use lifefs_projector::{
     ActionItem, CalendarEvent, CalendarMatch, CaptionFix, Citation, Commitment, CommitmentStrength,
     Decision, EditPolicy, ExtractedNotes, Extraction, NoteModel, NoteOwnership, OpenQuestion,
-    OwnershipUpdate, TitleSource, TranscriptionSource, WriteScope, project_note, render_note,
+    OwnershipUpdate, TranscriptionSource, WriteScope, project_note, render_note,
 };
 use serde::{Deserialize, Serialize};
 
@@ -192,7 +192,6 @@ fn model(path: &Path, as_imported: bool) -> Result<NoteModel> {
         time_zone: TimeZone::get("Asia/Kolkata")?,
         recording: None,
         transcription: TranscriptionSource::Captions,
-        title_source: TitleSource::Captured,
     })
 }
 
@@ -246,7 +245,6 @@ fn write(scenario: &Path, folder: &Path, state_path: &Path, policy: EditPolicy) 
     note.meeting_id = *state.meeting_id.get_or_insert(note.meeting_id);
     let ownership = NoteOwnership {
         note_path: state.note_path.clone(),
-        note_path_title_source: TitleSource::Captured,
         known_note_sha256s: state.known_note_sha256s.clone(),
         section_sha256s: state.section_sha256s.clone(),
         paths_held_by_other_notes: std::collections::BTreeSet::new(),

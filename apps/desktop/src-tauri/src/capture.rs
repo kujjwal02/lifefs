@@ -1,10 +1,10 @@
 //! Drives the capture supervisor from the call sources. Twice a second it reads what each live
 //! call wants (record, hold, ended) and sends the supervisor the one order that gets there.
 //!
-//! Every pause path ends in the same place. The popup's Stop, the tray's Stop, the tray's pause
-//! item, a source switch in Settings and a switch adopted from the server each change a fact
-//! this module reads (a Meet line in the outbox, a stop request, the switch log, the huddle
-//! reader's view), and `CaptureDriver::send` is the only caller of `Supervisor::pause`.
+//! Every Stop ends in the same place. The popup's Stop and the tray's Stop each change a fact
+//! this module reads (a Meet line in the outbox, a stop request, the huddle cursor), and
+//! `CaptureDriver::send` is the only caller of `Supervisor::pause`. A source pause never reaches
+//! a recording call: a call declined at its start has no lines, so it never asks to record.
 
 mod call_audio;
 mod meet_calls;
@@ -29,7 +29,6 @@ use tauri::{AppHandle, Manager as _};
 use crate::app_dirs::AppDirs;
 use crate::huddle::{HuddleControl, HuddleWindowSeen};
 use crate::sibling_binary::{self, SiblingBinary};
-use crate::source_switches::SourceSwitches;
 use call_audio::CallAudio;
 pub use call_audio::CaptureWish;
 use meet_calls::MeetCalls;
@@ -62,7 +61,6 @@ pub struct CaptureDriver {
     supervisor: Supervisor,
     job_queue: DesktopJobQueue,
     outbox: Arc<Outbox>,
-    switches: Arc<SourceSwitches>,
     huddle: Arc<HuddleControl>,
     call_media: PathBuf,
     driven: Mutex<Driven>,
@@ -77,10 +75,9 @@ pub fn start(
     app: &AppHandle,
     dirs: &AppDirs,
     outbox: Arc<Outbox>,
-    switches: Arc<SourceSwitches>,
     huddle: Arc<HuddleControl>,
 ) {
-    let Some(driver) = driver(app, dirs, outbox, switches, huddle) else {
+    let Some(driver) = driver(app, dirs, outbox, huddle) else {
         return;
     };
     let driver = Arc::new(driver);
@@ -119,7 +116,6 @@ fn driver(
     app: &AppHandle,
     dirs: &AppDirs,
     outbox: Arc<Outbox>,
-    switches: Arc<SourceSwitches>,
     huddle: Arc<HuddleControl>,
 ) -> Option<CaptureDriver> {
     let Ok(helper) = sibling_binary::locate(SiblingBinary::CaptureHelper) else {
@@ -162,7 +158,6 @@ fn driver(
         supervisor,
         job_queue,
         outbox,
-        switches,
         huddle,
         call_media: dirs.call_media(),
         driven: Mutex::new(Driven::Driving(DrivenCalls {
@@ -187,7 +182,7 @@ impl CaptureDriver {
         let known: Vec<CallKey> = driving.calls.keys().cloned().collect();
         let mut wishes = driving
             .meet
-            .wishes(&self.outbox, &self.switches, now)
+            .wishes(&self.outbox, now)
             .unwrap_or_else(|_| {
                 crate::log::warn(
                     "capture.meet_lines_unread",

@@ -109,7 +109,7 @@ mod item {
 ///
 /// When macOS refuses the status item or the icon bytes do not decode.
 pub fn install(app: &AppHandle) -> tauri::Result<()> {
-    let pause = MenuItem::with_id(app, item::PAUSE, "Pause all sources", true, None::<&str>)?;
+    let pause = MenuItem::with_id(app, item::PAUSE, "Pause new calls", true, None::<&str>)?;
     let main = MenuItem::with_id(app, item::MAIN, "Open lifefs", true, Some("Cmd+O"))?;
     let settings = MenuItem::with_id(app, item::SETTINGS, "Settings…", true, Some("Cmd+,"))?;
     let inspector = MenuItem::with_id(app, item::INSPECTOR, "Inspector", true, Some("Alt+Cmd+I"))?;
@@ -151,7 +151,7 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
         icon,
         pause,
         install_update,
-        pause_label: Mutex::new(PauseLabel::PauseAll),
+        pause_label: Mutex::new(PauseLabel::PauseNewCalls),
         call: Mutex::new(CallIndicator::Idle),
         shade,
     });

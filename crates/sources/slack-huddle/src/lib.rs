@@ -94,11 +94,9 @@ pub fn parse<B: AsRef<[u8]>>(bodies: &[B]) -> Result<Transcript, ParseError> {
         worst_health,
         language,
         later_layout_profile,
-        later_channel,
-        later_workspace,
     } = collect(&lines);
-    let channel = later_channel.or_else(|| channel.into_name());
-    let workspace = later_workspace.or(workspace).unwrap_or_default();
+    let channel = channel.into_name();
+    let workspace = workspace.unwrap_or_default();
     let layout_profile = later_layout_profile.unwrap_or(layout_profile);
     let rows = merge_overlays(rows, overlays);
     let segments = segments(rows, started_at, ended_at);
@@ -142,7 +140,7 @@ pub fn is_dm(channel: &str) -> bool {
     channel.contains(char::is_whitespace)
 }
 
-/// The call's title when the huddle never recorded, so no line named its channel.
+/// The call's title when no `started` line named the huddle's channel.
 pub const UNNAMED_HUDDLE_TITLE: &str = "Slack huddle";
 
 /// "Huddle in #team-review" for a channel, "Huddle with <names>" for a DM.

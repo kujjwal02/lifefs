@@ -118,5 +118,4 @@ async fn refresh_menu_bar(app: &AppHandle, server: &ServerClient) {
     if let Ok(calls) = server.live_calls().await {
         tray::show_recording(app, !calls.is_empty());
     }
-    crate::pause_menu::refresh_pause_label(app);
 }

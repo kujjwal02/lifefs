@@ -12,8 +12,8 @@ pub(super) struct LineBuffer {
 }
 
 impl LineBuffer {
-    /// A buffer that starts in `capture`, so a huddle that opens while the user has capture
-    /// paused or stopped never takes a content line first.
+    /// A buffer that starts in `capture`, so a huddle resumed while the user has it stopped
+    /// never takes a content line first.
     pub(super) const fn new(capture: Capture) -> Self {
         Self {
             lines: Vec::new(),
@@ -21,7 +21,7 @@ impl LineBuffer {
         }
     }
 
-    /// Adds `line`, except a content line while the user has the huddle stopped or paused.
+    /// Adds `line`, except a content line while the user has the huddle stopped.
     pub(super) fn append(&mut self, line: HuddleLine) {
         if line.is_content() && !self.is_recording() {
             return;
@@ -32,23 +32,20 @@ impl LineBuffer {
     pub(super) const fn is_recording(&self) -> bool {
         match self.capture {
             Capture::Recording => true,
-            Capture::Stopped | Capture::Paused => false,
+            Capture::Stopped => false,
         }
     }
 
-    /// Adds a stop or a resume line when the user's own Stop changes; a source pause adds none.
-    /// Returns whether the capture changed.
+    /// Adds a stop or a resume line when the user's own Stop changes. Returns whether the
+    /// capture changed.
     pub(super) fn set_capture(&mut self, capture: Capture, seen_at: Timestamp) -> bool {
         if self.capture == capture {
             return false;
         }
-        let was_stopped = self.capture == Capture::Stopped;
-        let is_stopped = capture == Capture::Stopped;
-        if is_stopped && !was_stopped {
-            self.lines.push(HuddleLine::RecordingStopped { seen_at });
-        } else if was_stopped && !is_stopped {
-            self.lines.push(HuddleLine::RecordingResumed { seen_at });
-        }
+        self.lines.push(match capture {
+            Capture::Stopped => HuddleLine::RecordingStopped { seen_at },
+            Capture::Recording => HuddleLine::RecordingResumed { seen_at },
+        });
         self.capture = capture;
         true
     }

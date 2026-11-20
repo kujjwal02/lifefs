@@ -29,7 +29,6 @@ export type CallStarted = EventOfKind<"call_started"> & {
   /** The worker fills it in: a content script cannot read its tab id. */
   readonly tab_id: number | null;
 };
-export type Titled = EventOfKind<"titled">;
 export type CallEnded = EventOfKind<"call_ended"> & { readonly reason: CallEndReason };
 export type CaptionLine = EventOfKind<"caption">;
 export type ChatLine = EventOfKind<"chat">;
@@ -41,7 +40,6 @@ export type RecordingResumed = EventOfKind<"recording_resumed">;
 
 export type CallEvent =
   | CallStarted
-  | Titled
   | CallEnded
   | CaptionLine
   | ChatLine
@@ -62,12 +60,6 @@ export function callStarted(atMs: number, meetingCode: string, title: string): C
     title,
     tab_id: null,
   };
-}
-
-/** The call's title, sent when capture records after a pause: the host stores a paused call's
- * start without it (decision 54). */
-export function titled(atMs: number, title: string): Titled {
-  return { kind: "titled", at: iso(atMs), title };
 }
 
 export function callEnded(atMs: number, reason: CallEndReason): CallEnded {

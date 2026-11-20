@@ -11,10 +11,11 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
+use lifefs_core::{CallAdmission, SourcePause};
 use lifefs_huddle_captions::{
     CHANNEL_SECRET_LEN, ChannelKeys, Enqueued, HuddleId, LineOutbox, Notice, OutboxRefused,
-    OutboxUnreadable, PendingUpload, ReaderState, SourceCapture, StoppedHuddle, StoredHuddle,
-    WatchPaths, WatchSettings,
+    OutboxUnreadable, PendingUpload, ReaderState, Resume, StoppedHuddle, StoredHuddle, WatchPaths,
+    WatchSettings,
 };
 
 struct PrintOutbox;
@@ -78,10 +79,13 @@ fn start_watcher(state_file: &Path, resume: Option<ReaderState>, notices: Sender
         move || WatchSettings {
             read_captions: true,
             auto_start_captions,
-            source: SourceCapture::Recording,
+            pause: SourcePause::NeverPaused,
             stopped: StoppedHuddle::NoStop,
         },
-        resume,
+        resume.map(|reader| Resume {
+            reader,
+            admission: CallAdmission::Record,
+        }),
         PrintOutbox,
         move |notice| {
             // The receiver only closes when the example is exiting.
@@ -113,7 +117,9 @@ fn follow(state_file: &Path, received: &Receiver<Notice>, run_for: Option<Durati
             Ok(Notice::StateAdvanced(state)) => save_state(state_file, &state),
             Ok(notice) => {
                 match notice {
-                    Notice::HuddleStarted { .. } => is_in_huddle = true,
+                    Notice::HuddleStarted { .. } | Notice::HuddleDeclined { .. } => {
+                        is_in_huddle = true;
+                    }
                     Notice::HuddleEnded { .. } => is_in_huddle = false,
                     Notice::PermissionMissing
                     | Notice::PermissionGranted

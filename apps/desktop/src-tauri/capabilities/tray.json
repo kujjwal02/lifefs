@@ -19,6 +19,6 @@
     "allow-request-huddle-stop",
     "allow-outbox-status",
     "allow-desktop-preferences",
-    "allow-refresh-source-switches"
+    "allow-paused-device-sources"
   ]
 }

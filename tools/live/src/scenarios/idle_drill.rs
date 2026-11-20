@@ -1,8 +1,6 @@
 //! The idle timeout drill, on a 30 s idle timeout. A call through a 90 s Postgres outage ends
-//! `idle` one idle timeout after its intake opens again. Under decision 54 a Meet pause stops
-//! content, not the call's life: heartbeats keep a paused call open as one call, a meeting that
-//! ends during a pause ends at once, and a second tab on the same code joins the open call. A
-//! same-code meeting after a deliberate end opens a call of its own; after a dropped call it
+//! `idle` one idle timeout after its intake opens again. A second tab on the same code joins the
+//! open call, and heartbeats alone keep it open. A same-code meeting after a deliberate end opens a call of its own; after a dropped call it
 //! rejoins. A drop end is provisional: a `left` that arrives after the idle end settles it, and a
 //! sibling tab that went silent does not hold the call against the last tab's `left`.
 
@@ -26,11 +24,10 @@ pub const TIMERS: Timers = Timers {
     idle_sweep_interval_ms: 2_000,
     idle_timeout_ms: 30_000,
 };
-/// Three idle timeouts, so a wrong end during the outage or pause would show.
+/// Three idle timeouts, so a wrong end during the outage would show.
 const OUTAGE: Duration = Duration::from_secs(90);
-const PAUSE: Duration = Duration::from_secs(90);
 /// More than one idle timeout, so only heartbeats keep the second tab's call open.
-const TWO_TAB_PAUSE: Duration = Duration::from_secs(40);
+const TWO_TAB_SPAN: Duration = Duration::from_secs(40);
 const STATUS_EVERY: Duration = Duration::from_secs(15);
 /// The tab's real heartbeat is one a minute; the drill sends them faster than its 30 s timeout.
 const HEARTBEAT_EVERY: Duration = Duration::from_secs(10);
@@ -47,8 +44,6 @@ const PROMPT_END_LIMIT: Duration = Duration::from_secs(10);
 pub async fn run(live: &Live) -> anyhow::Result<()> {
     let stamp = Timestamp::now().as_second();
     outage(live, stamp).await?;
-    pause(live, stamp).await?;
-    end_in_pause(live, stamp).await?;
     second_tab(live, stamp).await?;
     same_code_after_end(live, stamp).await?;
     same_code_after_drop(live, stamp).await?;
@@ -93,64 +88,13 @@ async fn outage(live: &Live, stamp: i64) -> anyhow::Result<()> {
     report_calls(live, "outage", &call.key, "ended idle").await
 }
 
-/// A paused call stays open as one call through three idle timeouts on heartbeats alone, then
-/// ends with its real reason.
-async fn pause(live: &Live, stamp: i64) -> anyhow::Result<()> {
-    let mut call = MeetSession::new("pause", stamp, None);
-    call.open(live, "pause").await?;
-    tokio::time::sleep(SETTLE).await;
-    source(live, "pause").await?;
-    let paused = Instant::now();
-    let mut stayed_open = true;
-    let mut next_status = Duration::ZERO;
-    while paused.elapsed() < PAUSE {
-        call.heartbeat(live).await?;
-        tokio::time::sleep(HEARTBEAT_EVERY).await;
-        let state = state_of(live, &call.key).await?;
-        stayed_open &= state != "not live";
-        if paused.elapsed() >= next_status {
-            say(format!("pause: session {state}"));
-            next_status += STATUS_EVERY;
-        }
-    }
-    live.check(
-        "pause: the call stayed open for three idle timeouts on heartbeats",
-        stayed_open,
-    );
-    source(live, "resume").await?;
-    call.caption(live).await?;
-    call.end(live, "left").await?;
-    wait_end(live, &call.key, PROMPT_END_LIMIT).await?;
-    report_calls(live, "pause", &call.key, "ended left").await?;
-    count_calls(live, "pause", &[&call.key], 1).await
-}
-
-/// A meeting that ends during a pause ends at once with its real reason, not at Resume.
-async fn end_in_pause(live: &Live, stamp: i64) -> anyhow::Result<()> {
-    let mut call = MeetSession::new("endpause", stamp, None);
-    call.open(live, "endpause").await?;
-    source(live, "pause").await?;
-    call.heartbeat(live).await?;
-    call.end(live, "left").await?;
-    let ended = Instant::now();
-    wait_end(live, &call.key, PROMPT_END_LIMIT).await?;
-    say(format!(
-        "endpause: ended {} ms after call_ended, still paused",
-        ended.elapsed().as_millis()
-    ));
-    source(live, "resume").await?;
-    report_calls(live, "endpause", &call.key, "ended left").await
-}
-
-/// A second tab on the same code during a pause joins the open call, and the call ends when the
-/// last tab does.
+/// A second tab on the same code joins the open call, and the call ends when the last tab does.
 async fn second_tab(live: &Live, stamp: i64) -> anyhow::Result<()> {
     let shared = format!("codetabs{stamp}");
     let mut first = MeetSession::new("tabA", stamp, Some(&shared));
     first.open(live, "tabA").await?;
-    source(live, "pause").await?;
     let mut second = MeetSession::new("tabB", stamp, Some(&shared));
-    second.start_while_paused(live).await?;
+    second.start(live).await?;
     beat_both(live, &mut first, &mut second).await?;
     say(format!(
         "tabs: A {}, B {}",
@@ -164,7 +108,6 @@ async fn second_tab(live: &Live, stamp: i64) -> anyhow::Result<()> {
         1,
     )
     .await?;
-    source(live, "resume").await?;
     first.end(live, "tab_closed").await?;
     tokio::time::sleep(SETTLE).await;
     live.check(
@@ -180,17 +123,15 @@ async fn second_tab(live: &Live, stamp: i64) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// A meeting that ended on purpose (`call_ended` during a pause) never rejoins: the next meeting
+/// A meeting that ended on purpose (`call_ended`) never rejoins: the next meeting
 /// with the same code is a call of its own. Passes once `p2/r7-rejoin` is merged: before it,
 /// a rejoin inside the window takes the new session back into the ended call.
 async fn same_code_after_end(live: &Live, stamp: i64) -> anyhow::Result<()> {
     let shared = format!("codeended{stamp}");
     let mut first = MeetSession::new("endA", stamp, Some(&shared));
     first.open(live, "endA").await?;
-    source(live, "pause").await?;
     first.end(live, "left").await?;
     wait_end(live, &first.key, PROMPT_END_LIMIT).await?;
-    source(live, "resume").await?;
     let mut second = MeetSession::new("endB", stamp, Some(&shared));
     second.open(live, "endB").await?;
     tokio::time::sleep(SETTLE).await;
@@ -237,7 +178,7 @@ async fn same_code_after_drop(live: &Live, stamp: i64) -> anyhow::Result<()> {
     wait_end(live, &second.key, PROMPT_END_LIMIT).await
 }
 
-/// Heartbeats from both tabs through the pause, the only thing that keeps the call open.
+/// Heartbeats from both tabs, the only thing that keeps the call open.
 /// The server guesses `idle` while the tab's lines wait elsewhere; the tab's `left`, arriving
 /// after, settles the end to `left` at its own time (decision 55).
 async fn idle_then_left(live: &Live, stamp: i64) -> anyhow::Result<()> {
@@ -273,8 +214,8 @@ async fn beat_both(
     first: &mut MeetSession,
     second: &mut MeetSession,
 ) -> anyhow::Result<()> {
-    let paused = Instant::now();
-    while paused.elapsed() < TWO_TAB_PAUSE {
+    let began = Instant::now();
+    while began.elapsed() < TWO_TAB_SPAN {
         first.heartbeat(live).await?;
         second.heartbeat(live).await?;
         tokio::time::sleep(HEARTBEAT_EVERY).await;
@@ -326,16 +267,6 @@ async fn report_calls(
         &format!("{label}: one call, {expected}"),
         calls == [expected],
     );
-    Ok(())
-}
-
-async fn source(live: &Live, action: &str) -> anyhow::Result<()> {
-    let status = live
-        .api(Method::POST, &format!("/sources/meet/{action}"), None)
-        .await?
-        .status;
-    say(format!("POST /sources/meet/{action} -> {status}"));
-    anyhow::ensure!(status == 204, "{action} answered {status}");
     Ok(())
 }
 

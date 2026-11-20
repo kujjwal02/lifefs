@@ -50,8 +50,8 @@ impl HuddleId {
 pub struct ReaderState {
     pub huddle_id: HuddleId,
     /// `channel_key` of the huddle's channel. A restart resumes only a huddle whose window title
-    /// names the same channel. It holds no name, since the cursor goes to the server while
-    /// capture may be paused (decision 54).
+    /// names the same channel. It holds no name, since the cursor goes to the server, and a
+    /// declined huddle's cursor must not name its channel either.
     pub channel_key: String,
     /// The seq of the last line the outbox accepted when the cursor was stored. The first line of
     /// a huddle has seq 1. A resume continues after the outbox's own highest seq, since the
@@ -93,7 +93,6 @@ pub fn line_hash(line: &HuddleLine) -> Option<String> {
             serde_json::json!(["tile_gone", slack_user_id])
         }
         HuddleLine::Started { .. }
-        | HuddleLine::Titled { .. }
         | HuddleLine::Health { .. }
         | HuddleLine::Language { .. }
         | HuddleLine::LayoutProfile { .. }

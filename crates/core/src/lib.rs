@@ -16,6 +16,7 @@ mod job;
 mod kinds;
 pub mod legacy;
 mod media_link;
+mod pause;
 pub mod reminder;
 pub mod speaker;
 mod transcript;
@@ -53,6 +54,7 @@ pub use job::{
 };
 pub use kinds::{InvalidPipelineVersion, JobKind, PipelineVersion, SourceKind, TokenScope};
 pub use media_link::{MediaLink, MediaLinkError, MediaTarget};
+pub use pause::{CallAdmission, SourcePause, SourcePauseEvent, SourcePauseTransitionError};
 pub use speaker::{Separation, SpeakerIdentity, SpeakerTurn, VOICE_EMBEDDING_DIMS, VoiceEmbedding};
 pub use transcript::{
     Attendee, ChatMessage, HuddleHealth, Platform, Segment, SlackHuddle, SpeakerNaming, Transcript,

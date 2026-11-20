@@ -10,9 +10,9 @@ use serde::{Deserialize, Serialize};
 /// [`idle_timeout`](Self::idle_timeout) old ends with [`CallEndReason::Idle`] at that line: the
 /// browser quit or crashed without a `call_ended`. A live Meet tab sends a heartbeat every
 /// minute, so a silent meeting stays open. The server must also have been able to store the
-/// call's lines for this long: quiet time starts when its [`LineIntake`] opened. A paused tab
-/// keeps its heartbeat, so a pause of any length keeps the call open, and a browser that dies in
-/// a pause ends it idle.
+/// call's lines for this long: quiet time starts when its [`LineIntake`] opened. A tab the user
+/// stopped keeps its heartbeat, so a Stop of any length keeps the call open, and a browser that
+/// dies in a Stop ends it idle.
 ///
 /// A call that ended [`rejoin_window`](Self::rejoin_window) ago or less, with an end that was a
 /// [`EndKind::Drop`], opens again on a rejoin or a late line and keeps its id. The window is

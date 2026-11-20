@@ -1,6 +1,6 @@
 use jiff::Timestamp;
 use lifefs_core::SourceKind;
-use lifefs_outbox::{PendingUpload, SwitchLog};
+use lifefs_outbox::PendingUpload;
 use lifefs_source_meet::{CallEvent, read_lines};
 
 const MAX_SESSION_ID_CHARS: usize = 128;
@@ -20,20 +20,16 @@ pub enum EventReading {
     Unreadable,
 }
 
-/// What a pause of Meet does with an event (decision 54). A pause stops the meeting's content,
-/// not the call's life: lines with no content still reach the server, so it keeps a paused call
-/// open on its heartbeats and ends it at its real end.
+/// Whether an event carries the meeting's content, for the user's Stop: content captured after
+/// a Stop is refused, and the call's start, end, heartbeats and health still pass.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WhilePaused {
-    /// A line with no content: the call's start, end, heartbeats and health, and the user's own
-    /// Stop and Resume. The start gives the call its Meet code, and its title only when Meet is not paused.
-    Stored,
-    /// A caption, chat or roster line: the meeting's content, which a pause must not record.
-    /// A tab that sends one after it confirmed the pause was resumed in its popup.
-    RefusedContent,
-    /// A kind the host cannot read may carry content, so it is refused too. It says nothing
-    /// about the tab's own state.
-    RefusedUnread,
+pub enum EventContent {
+    /// The call's start, end, heartbeats and health, and the user's own Stop and Resume.
+    NoContent,
+    /// A caption, chat or roster line.
+    Content,
+    /// A kind the host cannot read may carry content.
+    Unread,
 }
 
 /// One event from the tab, as the host's Meet parser reads it, with the observation that
@@ -42,16 +38,16 @@ pub struct DecodedEvent {
     pub reading: EventReading,
     /// The observation with the body as the tab sent it.
     pub upload: PendingUpload,
-    seq: u64,
+    /// The tab's `kind` is `call_started`, read or not.
+    is_call_start: bool,
     received_at: Timestamp,
 }
 
 impl DecodedEvent {
-    /// What a pause of Meet does with the event. This is the one place that says which kinds
-    /// pass a pause.
-    pub const fn while_paused(&self) -> WhilePaused {
+    /// Whether the event carries content. This is the one place that says which kinds do.
+    pub const fn content(&self) -> EventContent {
         let EventReading::Read(event) = &self.reading else {
-            return WhilePaused::RefusedUnread;
+            return EventContent::Unread;
         };
         match event {
             CallEvent::CallStarted { .. }
@@ -59,25 +55,24 @@ impl DecodedEvent {
             | CallEvent::Heartbeat { .. }
             | CallEvent::Health { .. }
             | CallEvent::RecordingStopped { .. }
-            | CallEvent::RecordingResumed { .. } => WhilePaused::Stored,
-            // A title names people, so it is content (decision 54).
-            CallEvent::Titled { .. }
-            | CallEvent::Caption { .. }
-            | CallEvent::Chat { .. }
-            | CallEvent::Roster { .. } => WhilePaused::RefusedContent,
-            CallEvent::Unknown => WhilePaused::RefusedUnread,
+            | CallEvent::RecordingResumed { .. } => EventContent::NoContent,
+            CallEvent::Caption { .. } | CallEvent::Chat { .. } | CallEvent::Roster { .. } => {
+                EventContent::Content
+            }
+            CallEvent::Unknown => EventContent::Unread,
         }
     }
-}
 
-impl DecodedEvent {
-    /// When the call started, for a `call_started` event. Tab video takes only a call folder the
-    /// supervisor made from then on.
-    pub fn call_started_at(&self) -> Option<Timestamp> {
-        match &self.reading {
-            EventReading::Read(event @ CallEvent::CallStarted { .. }) => event.at(),
-            EventReading::Read(_) | EventReading::Unreadable => None,
+    /// When the call started, for a `call_started` event. The pause check and tab video read
+    /// it. A `call_started` the parser cannot read counts from its arrival, so it is still judged.
+    pub fn call_start_at(&self) -> Option<Timestamp> {
+        if !self.is_call_start {
+            return None;
         }
+        Some(match &self.reading {
+            EventReading::Read(event) => event.at().unwrap_or(self.received_at),
+            EventReading::Unreadable => self.received_at,
+        })
     }
 
     /// When the tab captured the event, if the parser read a time from it.
@@ -87,58 +82,6 @@ impl DecodedEvent {
             EventReading::Unreadable => None,
         }
     }
-
-    /// Whether Meet was paused when the tab captured the event. A line can reach the host long
-    /// after its capture (a tab or worker queue across a host outage), so the pause at arrival
-    /// says nothing about it. A line with no capture time is judged by the pause now.
-    pub fn was_captured_while_paused(&self, switches: &SwitchLog) -> bool {
-        self.captured_at().map_or_else(
-            || switches.is_paused(SourceKind::Meet),
-            |at| switches.is_paused_at(SourceKind::Meet, at),
-        )
-    }
-}
-
-impl DecodedEvent {
-    /// The observation to store while Meet is paused: the body rebuilt from the fields this build
-    /// knows, not the tab's raw body. The Meet wire type ignores unknown fields, so a newer
-    /// extension that adds a content field to a kind with no content (`heartbeat`, `health`)
-    /// would pass the pause gate by its kind alone. `None` for an event the parser did not read.
-    pub fn into_known_fields_upload(self) -> Option<PendingUpload> {
-        let EventReading::Read(event) = &self.reading else {
-            return None;
-        };
-        // The calendar title of a call names people, so the stored start line has none. The tab
-        // sends it as `titled` when capture records.
-        let known = match event {
-            CallEvent::CallStarted {
-                at,
-                platform,
-                meeting_code,
-                ..
-            } => CallEvent::CallStarted {
-                at: *at,
-                platform: *platform,
-                meeting_code: meeting_code.clone(),
-                title: None,
-            }
-            .to_wire_value()?,
-            CallEvent::Titled { .. }
-            | CallEvent::Caption { .. }
-            | CallEvent::Chat { .. }
-            | CallEvent::Roster { .. }
-            | CallEvent::Health { .. }
-            | CallEvent::Heartbeat { .. }
-            | CallEvent::RecordingStopped { .. }
-            | CallEvent::RecordingResumed { .. }
-            | CallEvent::CallEnded { .. }
-            | CallEvent::Unknown => event.to_wire_value()?,
-        };
-        Some(PendingUpload {
-            body: body_text(self.seq, self.received_at, &known),
-            ..self.upload
-        })
-    }
 }
 
 fn body_text(seq: u64, received_at: Timestamp, event: impl std::fmt::Display) -> String {
@@ -146,8 +89,8 @@ fn body_text(seq: u64, received_at: Timestamp, event: impl std::fmt::Display) ->
 }
 
 /// Decodes one event. Its body is mc's log line, which the Meet parser reads: `seq`,
-/// `received_at` and the event. The host reads it with the same parser, for its pause rule
-/// and the line's time. A body the parser cannot read is stored as it came: the host must not
+/// `received_at` and the event. The host reads it with the same parser, for its pause check,
+/// its Stop rule and the line's time. A body the parser cannot read is stored as it came: the host must not
 /// drop a line a newer extension wrote.
 ///
 /// # Errors
@@ -178,7 +121,7 @@ pub fn decode_event(
             body,
         },
         reading,
-        seq,
+        is_call_start: event.get("kind").and_then(serde_json::Value::as_str) == Some("call_started"),
         received_at,
     })
 }

@@ -39,7 +39,6 @@ impl CallSession {
             CallLine::UserStopped => self.ended(CallEndReason::UserStopped, at),
             CallLine::Opened { .. }
             | CallLine::Heard(_)
-            | CallLine::Titled { .. }
             | CallLine::PauseRequested
             | CallLine::ResumeRequested => self.heard(at),
             CallLine::Unrecognised => self,

@@ -5,20 +5,16 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use jiff::Timestamp;
-use lifefs_core::SourceKind;
 use lifefs_outbox::{Outbox, OutboxError, StopRequest};
 
 use crate::event::decode_event;
 use crate::frames::{FrameFlow, read_frame, write_frame};
 use crate::gate::{Admission, Refusal, admit};
-use crate::message::{
-    CallStatusState, ExtensionMessage, HostMessage, PROTOCOL_VERSION, RejectionReason,
-};
+use crate::message::{ExtensionMessage, HostMessage, PROTOCOL_VERSION, RejectionReason};
 use crate::settings::read_appearance;
-use crate::switch_notice::SwitchNotice;
 use crate::video::TabVideos;
 
-/// How often the host looks for stop requests and pause changes the desktop wrote. A timer sets
+/// How often the host looks for stop requests the desktop wrote. A timer sets
 /// it, not an idle port: a tab in a busy call sends frames faster than once a second.
 const STOP_POLL: Duration = Duration::from_secs(1);
 
@@ -48,15 +44,12 @@ struct Port {
     /// Sessions this host saw in `hello` or in an event. A second Chrome profile runs a second
     /// host on the same outbox, and it must not take this host's stop requests.
     held_sessions: Vec<String>,
-    /// What each held session was last told about the Meet switch. A session the host never
-    /// told, or must tell again, has no entry, so the next relay tells it.
-    switch_notices: HashMap<String, SwitchNotice>,
     /// The stop request this host last sent for each session, kept until the worker confirms its
     /// id with `stop_applied`. A request that is not here, or differs (the user pressed Stop
     /// again), is sent at the next relay. A new host starts empty, so it sends every request the
     /// worker never confirmed.
     stops_in_flight: HashMap<String, StopRequest>,
-    /// When the stop and pause relays last ran. `None` runs them at the next turn.
+    /// When the stop relay last ran. `None` runs it at the next turn.
     last_relay: Option<Instant>,
     /// The Meet tab videos this port writes into call folders.
     tab_videos: TabVideos,
@@ -94,10 +87,9 @@ impl Port {
 /// extension never writes one. A known frame that does not decode is skipped, and an event is
 /// answered `rejected`, so it cannot block the frames behind it. Once the extension has said
 /// hello, the host also sends a `stop_session` for each stop request of a session it holds (kept
-/// until the worker confirms its id), and a `call_status` `paused` or `recording` for each held
-/// session after hello and on each change, checked on a 1 s timer. While Meet is paused, an event
-/// whose decoded kind does not pass a pause (`WhilePaused`) is answered `rejected` with reason
-/// `paused` and not stored. A `hello` on another protocol version is answered `protocol_mismatch`
+/// until the worker confirms its id), checked on a 1 s timer. A session whose `call_started` came
+/// while Meet was paused is declined, and each of its events is answered `rejected` with reason
+/// `declined` and not stored. A `hello` on another protocol version is answered `protocol_mismatch`
 /// and the host ends. An event the Meet parser cannot read is stored as it came, so a newer
 /// extension loses no line.
 ///
@@ -128,7 +120,6 @@ pub fn serve<R: Read + Send + 'static, W: Write>(
     let mut port = Port {
         is_welcomed: false,
         held_sessions: Vec::new(),
-        switch_notices: HashMap::new(),
         stops_in_flight: HashMap::new(),
         last_relay: None,
         tab_videos: TabVideos::new(data_dir),
@@ -157,7 +148,6 @@ pub fn serve<R: Read + Send + 'static, W: Write>(
         }
         if port.is_welcomed && port.last_relay.is_none_or(|at| at.elapsed() >= STOP_POLL) {
             relay_stops(to_extension, outbox, &mut port)?;
-            relay_pause(to_extension, outbox, &mut port)?;
             port.last_relay = Some(Instant::now());
         }
     }
@@ -205,48 +195,6 @@ fn confirm_stop(
     Ok(())
 }
 
-/// The worker stored the switch state it was sent.
-fn confirm_switch(port: &mut Port, session_id: &str, state: CallStatusState) {
-    if let Some(notice) = port.switch_notices.get_mut(session_id) {
-        *notice = notice.confirm(state);
-    }
-}
-
-/// Tells each held session the current Meet switch once, and again each time it changes. A sent
-/// state counts as told until the worker confirms or a paused tab sends content. A new host has
-/// told nobody, so it sends the state after `hello` even when no change happened: a tab
-/// paused by an earlier host would never resume otherwise.
-fn relay_pause<W: Write>(
-    to_extension: &mut W,
-    outbox: &Outbox,
-    port: &mut Port,
-) -> Result<(), HostError> {
-    let state = if outbox.switch_log()?.is_paused(SourceKind::Meet) {
-        CallStatusState::Paused
-    } else {
-        CallStatusState::Recording
-    };
-    for session_id in &port.held_sessions {
-        if port
-            .switch_notices
-            .get(session_id)
-            .is_some_and(|notice| notice.state() == state)
-        {
-            continue;
-        }
-        send(
-            to_extension,
-            &HostMessage::CallStatus {
-                session_id: session_id.clone(),
-                state,
-            },
-        )?;
-        port.switch_notices
-            .insert(session_id.clone(), SwitchNotice::Sent(state));
-    }
-    Ok(())
-}
-
 fn send<W: Write>(to_extension: &mut W, message: &HostMessage) -> Result<(), HostError> {
     write_frame(
         to_extension,
@@ -278,10 +226,6 @@ fn answer(
         ExtensionMessage::GetAppearance => HostMessage::Appearance {
             appearance: read_appearance(data_dir),
         },
-        ExtensionMessage::CallStatusApplied { session_id, state } => {
-            confirm_switch(port, &session_id, state);
-            return Ok(None);
-        }
         ExtensionMessage::StopApplied {
             session_id,
             request_id,
@@ -318,7 +262,7 @@ fn answer(
 }
 
 /// Stores one event from the tab, or refuses it: a session id that cannot name an observation,
-/// or a kind a pause of Meet holds back.
+/// an event of a declined session, or content after the desktop's Stop.
 fn take_event(
     outbox: &Outbox,
     port: &mut Port,
@@ -343,7 +287,7 @@ fn take_event(
         }
     };
     port.hold(&session_id);
-    let call_started_at = decoded.call_started_at();
+    let call_started_at = decoded.call_start_at();
     let reason = match admit(outbox, &session_id, decoded)? {
         Admission::Store(upload) => {
             outbox.enqueue(upload)?;
@@ -353,15 +297,7 @@ fn take_event(
             return Ok(HostMessage::Ack { session_id, seq });
         }
         Admission::Refused(Refusal::Stopped) => RejectionReason::Stopped,
-        Admission::Refused(Refusal::PausedContent) => {
-            // A tab that sends content while paused has not applied the pause, whatever it
-            // confirmed before (a popup Resume, a reload, a relay it never heard). Forgetting its
-            // notice makes the next relay tell it the current state again; the worker resends
-            // `titled` on that edge.
-            port.switch_notices.remove(&session_id);
-            RejectionReason::Paused
-        }
-        Admission::Refused(Refusal::PausedUnread) => RejectionReason::Paused,
+        Admission::Refused(Refusal::Declined) => RejectionReason::Declined,
     };
     Ok(HostMessage::Rejected {
         session_id,

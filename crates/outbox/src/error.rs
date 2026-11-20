@@ -21,8 +21,13 @@ pub enum OutboxError {
     },
     #[error("a stop request has an unreadable requested_at")]
     CorruptStopRequest,
-    #[error("source switch {id} has an invalid {field} column")]
-    CorruptSwitch { id: i64, field: &'static str },
+    #[error("the pause of source {source_kind} has an invalid {field} column")]
+    CorruptPause {
+        source_kind: &'static str,
+        field: &'static str,
+    },
+    #[error(transparent)]
+    InvalidPause(#[from] lifefs_core::SourcePauseTransitionError),
     #[error("outbox schema version {found} is newer than this build supports ({supported})")]
     SchemaTooNew { found: i64, supported: i64 },
 }

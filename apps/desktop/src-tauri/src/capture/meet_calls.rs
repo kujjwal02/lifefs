@@ -11,11 +11,10 @@ use lifefs_outbox::{Outbox, OutboxError, OutboxId, TailFrom, TailRow};
 use lifefs_source_meet::{CallEvent, read_lines};
 
 use super::call_audio::CaptureWish;
-use crate::source_switches::SourceSwitches;
 
 /// The tab sends a heartbeat every 60 s. Three missed ones mean the tab died with no end line.
 const SILENT_SESSION_AFTER: Duration = Duration::from_secs(180);
-/// A held session (stopped, paused or unread) is kept this long past its last line, so a
+/// A held session (stopped or unread) is kept this long past its last line, so a
 /// resume after the host or the tab went quiet still finds it. A held call records nothing, so
 /// keeping it costs only the delay of its job.
 const HELD_SESSION_KEPT_FOR: Duration = Duration::from_hours(4);
@@ -42,12 +41,12 @@ struct MeetSession {
 }
 
 impl MeetSession {
-    const fn wish(&self, is_meet_paused: bool) -> CaptureWish {
+    /// A Meet call declined at its start has no lines here, since the host refused them all,
+    /// so only the tab's own state decides.
+    const fn wish(&self) -> CaptureWish {
         match self.tab {
-            TabRecording::Recording if !is_meet_paused => CaptureWish::Record,
-            TabRecording::Recording | TabRecording::StoppedByUser | TabRecording::Unread => {
-                CaptureWish::Hold
-            }
+            TabRecording::Recording => CaptureWish::Record,
+            TabRecording::StoppedByUser | TabRecording::Unread => CaptureWish::Hold,
         }
     }
 
@@ -125,11 +124,9 @@ impl MeetCalls {
     pub(super) fn wishes(
         &mut self,
         outbox: &Outbox,
-        switches: &SourceSwitches,
         now: Timestamp,
     ) -> Result<BTreeMap<CallKey, CaptureWish>, OutboxError> {
         self.read_new_lines(outbox, now)?;
-        let is_meet_paused = switches.is_paused(SourceKind::Meet);
         let mut votes: BTreeMap<CallKey, CallVote> = BTreeMap::new();
         self.sessions.retain(|session_id, session| {
             let wish = match outbox.stop_requested_at(session_id) {
@@ -138,9 +135,9 @@ impl MeetCalls {
                 // the tab says it resumed.
                 Ok(Some(_)) => {
                     session.tab = TabRecording::StoppedByUser;
-                    session.wish(is_meet_paused)
+                    session.wish()
                 }
-                Ok(None) => session.wish(is_meet_paused),
+                Ok(None) => session.wish(),
                 // An unreadable stop request holds the call for this pass: the safe side.
                 Err(_) => CaptureWish::Hold,
             };
@@ -224,8 +221,7 @@ impl MeetCalls {
                 );
             }
             CallEvent::Unknown => self.heard_unread(&row.stream_key, Some(line.received_at)),
-            CallEvent::Titled { .. }
-            | CallEvent::Caption { .. }
+            CallEvent::Caption { .. }
             | CallEvent::Chat { .. }
             | CallEvent::Roster { .. }
             | CallEvent::Health { .. }

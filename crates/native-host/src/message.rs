@@ -8,13 +8,12 @@ use crate::video::{VideoFragmentFrame, VideoStateFrame};
 /// The port protocol both sides must share. The host and the extension refuse a peer on another
 /// version, because a frame one side sends (such as `stop_session`) is dropped as unknown by the
 /// other. Bump it with any change to a frame's meaning or to the set of frames, or to what the
-/// host relies on a tab to send. Version 3: the host reads liveness during a pause from the
-/// tab's heartbeat, which an extension on version 2 does not send while paused. Version 4: the
-/// host stores a paused `call_started` with no title, and the tab sends the title as `titled`
-/// when capture records; a version 3 tab would leave the call untitled. Version 5 (decision 69):
-/// the `video_fragment` and `video_state` frames, and `rejected` names its reason from the
-/// closed set `RejectionReason` instead of free text.
-pub const PROTOCOL_VERSION: u32 = 5;
+/// host relies on a tab to send. Version 5 (decision 69): the `video_fragment` and `video_state`
+/// frames, and `rejected` names its reason from the closed set `RejectionReason` instead of free
+/// text. Version 6 (decision 72): the host judges a session once, at its `call_started`, and
+/// refuses every event of a declined session with `declined`; `call_status` and `titled` are
+/// gone.
+pub const PROTOCOL_VERSION: u32 = 6;
 
 /// A frame from the extension.
 #[derive(Deserialize, TS)]
@@ -42,12 +41,6 @@ pub enum ExtensionMessage {
         event: serde_json::Value,
     },
     GetAppearance,
-    /// The worker applied a `call_status` to its session and stored the result, or found the
-    /// session already ended.
-    CallStatusApplied {
-        session_id: String,
-        state: CallStatusState,
-    },
     /// The worker stored a `stop_session`, or had already applied that request, or found the
     /// session ended. The host keeps the stop request until this arrives.
     StopApplied {
@@ -66,12 +59,11 @@ impl ExtensionMessage {
     /// The `type` values this enum decodes. Any other type comes from a newer extension or is for
     /// the app, so the host skips it. ts-rs cannot read `#[serde(other)]`, so a catch-all
     /// variant is not possible here.
-    pub const TYPES: [&'static str; 8] = [
+    pub const TYPES: [&'static str; 7] = [
         "ping",
         "hello",
         "event",
         "get_appearance",
-        "call_status_applied",
         "stop_applied",
         "video_fragment",
         "video_state",
@@ -116,11 +108,6 @@ pub enum HostMessage {
     Appearance {
         appearance: Appearance,
     },
-    /// The user paused or resumed the Meet source in the desktop.
-    CallStatus {
-        session_id: String,
-        state: CallStatusState,
-    },
     /// The `hello` named another protocol version. The host ends the port after this frame, and
     /// the extension shows the state instead of retrying as if the app were missing.
     ProtocolMismatch {
@@ -137,28 +124,18 @@ pub enum HostMessage {
     },
 }
 
-/// Why the host refused an event. The worker acts on it: a `paused` refusal of a title asks
-/// for a resend once Meet records again, and only `invalid` is a fault.
+/// Why the host refused an event. The worker acts on it: `declined` marks the session as not
+/// recorded for its whole life, and only `invalid` is a fault.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export)]
 pub enum RejectionReason {
-    /// Content captured while the user had Meet paused.
-    Paused,
+    /// The session's call started while the user had Meet paused (decision 72). The host
+    /// stores none of its events.
+    Declined,
     /// Content captured after the user stopped the session in the desktop app.
     Stopped,
     /// An event that can never become an observation: its frame does not decode, or its session
     /// id cannot name one.
     Invalid,
-}
-
-/// The Meet switch in the desktop. `paused` stops the content of every Meet session while the
-/// user has paused the Meet source: the tab sends no caption, chat or roster line, and keeps its
-/// heartbeat. `recording` ends the pause.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "snake_case")]
-#[ts(export)]
-pub enum CallStatusState {
-    Paused,
-    Recording,
 }

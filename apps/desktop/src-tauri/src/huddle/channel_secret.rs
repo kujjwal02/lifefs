@@ -1,6 +1,6 @@
 //! The secret that keys the huddle cursor's channel key. It is random, made once, and kept in the
 //! app data folder with owner-only access. It never goes to the server, so the channel key the
-//! server holds cannot be tested against a list of channel or DM names (decision 54).
+//! server holds cannot be tested against a list of channel or DM names.
 
 use std::io::{Read as _, Write as _};
 use std::os::unix::fs::PermissionsExt as _;

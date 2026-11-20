@@ -16,7 +16,6 @@ export const callEventSchema = z.discriminatedUnion("kind", [
     title: z.string(),
     tab_id: z.number().nullable(),
   }),
-  z.object({ kind: z.literal("titled"), at: z.string(), title: z.string() }),
   z.object({
     kind: z.literal("call_ended"),
     at: z.string(),
@@ -110,17 +109,12 @@ export type TabToWorker = z.infer<typeof tabToWorkerSchema>;
 export type EventMessage = z.infer<typeof eventMessageSchema>;
 export type TabTelemetry = Extract<TabToWorker, { type: "telemetry" }>;
 
-/** Whether a tab sends content: the user's Stop, or a Pause of the Meet source in the desktop app. */
-export const captureSchema = z.enum(["capturing", "stopped", "paused"]);
-export type Capture = z.infer<typeof captureSchema>;
-
 /**
- * Whether the app holds the call's title; the tab sends it at each entry to capturing until
- * "delivered". "refused" means the paused host refused a `titled`, so the next word that Meet
- * records prompts a resend even when the worker never saw the pause.
+ * Whether a tab sends content. "stopped" is the user's Stop. "declined" is the host's refusal of a
+ * call that started while Meet was paused: the tab sends nothing more for that session.
  */
-export const titleDeliverySchema = z.enum(["owed", "refused", "delivered"]);
-export type TitleDelivery = z.infer<typeof titleDeliverySchema>;
+export const captureSchema = z.enum(["capturing", "stopped", "declined"]);
+export type Capture = z.infer<typeof captureSchema>;
 
 export const workerToTabSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("stored"), session_id: z.string(), n: z.number() }),
@@ -129,15 +123,13 @@ export const workerToTabSchema = z.discriminatedUnion("type", [
     type: z.literal("recording_state"),
     session_id: z.string(),
     capture: captureSchema,
-    title: titleDeliverySchema,
   }),
-  // Stop, Resume, or the desktop's Pause. A Stop or Resume is recorded as an event with the tab's
-  // next number; a Pause is not, since the server reads it from the source's switch.
+  // Stop, Resume, or the host's decline. A Stop or Resume is recorded as an event with the tab's
+  // next number; a decline is not, since the host refuses every event of the session.
   z.object({
     type: z.literal("recording_changed"),
     session_id: z.string(),
     capture: captureSchema,
-    title: titleDeliverySchema,
   }),
   z.object({ type: z.literal("snapshot_request"), session_id: z.string() }),
   z.object({ type: z.literal("debug_mode"), until_ms: z.number() }),

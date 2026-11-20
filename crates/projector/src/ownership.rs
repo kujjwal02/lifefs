@@ -5,16 +5,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
-use crate::model::TitleSource;
-
 /// The note lifefs wrote last, as the store holds it.
 #[derive(Debug, Clone, Default)]
 pub struct NoteOwnership {
     /// `None` until a first write chose a path. Later writes use the stored path even when the
     /// user moved or renamed the title.
     pub note_path: Option<PathBuf>,
-    /// The title `note_path` was named from.
-    pub note_path_title_source: TitleSource,
     /// SHA-256 of every whole note lifefs wrote or started to write, so a crash between the write
     /// and the store update leaves the note recognisable. Empty for a note never written.
     pub known_note_sha256s: BTreeSet<String>,

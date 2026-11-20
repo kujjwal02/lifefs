@@ -17,8 +17,13 @@ function CaptureLine({ call, nowMs }: { readonly call: InCall; readonly nowMs: n
   switch (call.capture) {
     case "stopped":
       return <LiveBadge tone="neutral">Capture stopped</LiveBadge>;
-    case "paused":
-      return <LiveBadge tone="neutral">Meet paused in lifefs</LiveBadge>;
+    case "declined":
+      return (
+        <div className="flex flex-col gap-1.5">
+          <LiveBadge tone="neutral">Not recorded</LiveBadge>
+          <p className="text-caption text-muted">Meet was paused when this call started.</p>
+        </div>
+      );
     case "capturing":
       break;
   }
@@ -70,11 +75,13 @@ function CallDetails({ call, nowMs }: { readonly call: InCall; readonly nowMs: n
         <p className="font-mono text-caption text-muted">meet.google.com/{call.meeting_code}</p>
         <CaptureLine call={call} nowMs={nowMs} />
       </section>
-      <dl className="grid grid-cols-3 gap-2" aria-label="Captured so far">
-        <Count label="Caption lines" value={call.caption_lines} />
-        <Count label="Chat" value={call.chat_lines} />
-        <Count label="People" value={call.people} />
-      </dl>
+      {call.capture !== "declined" && (
+        <dl className="grid grid-cols-3 gap-2" aria-label="Captured so far">
+          <Count label="Caption lines" value={call.caption_lines} />
+          <Count label="Chat" value={call.chat_lines} />
+          <Count label="People" value={call.people} />
+        </dl>
+      )}
     </>
   );
 }

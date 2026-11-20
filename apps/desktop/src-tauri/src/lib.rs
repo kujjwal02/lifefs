@@ -7,6 +7,7 @@ mod bundle;
 mod call_folder_file;
 mod capture;
 mod commands;
+mod device_pauses;
 mod device_token;
 pub mod host_mode;
 mod huddle;
@@ -28,7 +29,6 @@ mod permission_rows;
 mod server;
 mod server_watch;
 mod sibling_binary;
-mod source_switches;
 mod speech_model;
 mod state;
 mod tray;
@@ -100,7 +100,8 @@ fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             commands::outbox::request_huddle_stop,
             commands::outbox::outbox_status,
             commands::outbox::requeue_rejected_uploads,
-            pause_menu::set_source_switch,
+            pause_menu::set_device_pause,
+            pause_menu::paused_device_sources,
             permission_rows::permission_rows,
             permission_rows::request_permission,
             speech_model::speech_model,
@@ -287,17 +288,11 @@ fn start_drainer(app: &tauri::AppHandle) {
         outbox: Arc::clone(&outbox),
         drain: Arc::clone(&drain),
     });
-    let switches = Arc::new(source_switches::SourceSwitches::new(Arc::clone(&outbox)));
-    app.manage(Arc::clone(&switches));
-    let reader_app = app.clone();
-    let followed = Arc::clone(&switches);
-    tauri::async_runtime::spawn(async move {
-        followed
-            .follow(|| reader_app.state::<DesktopState>().server())
-            .await;
-    });
-    let huddle = huddle::start(app, Arc::clone(&outbox), Arc::clone(&switches));
-    capture::start(app, &dirs, Arc::clone(&outbox), switches, huddle);
+    let pauses = Arc::new(device_pauses::DevicePauses::new(Arc::clone(&outbox)));
+    app.manage(Arc::clone(&pauses));
+    pause_menu::show_pause_label(app, pause_menu::PauseLabel::of(&pauses, false));
+    let huddle = huddle::start(app, Arc::clone(&outbox), pauses);
+    capture::start(app, &dirs, Arc::clone(&outbox), huddle);
     let purger = app.clone();
     tauri::async_runtime::spawn(media_purge::run(
         dirs.call_media(),

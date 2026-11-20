@@ -6,7 +6,7 @@ import { APPEARANCE_KEY, DEBUG_MODE_KEY } from "../shared/worker-state";
 import { noteError } from "./error-log";
 import { apply } from "./session-runner";
 import { refreshLooks, serially, type WorkerContext } from "./worker-context";
-import { readBook, readLocalValue, removeAcked, unacked } from "./worker-storage";
+import { readBook, readLocalValue, removeAcked, removeQueued, unacked } from "./worker-storage";
 
 const SETTINGS_KEY = "settings";
 const RELOADED_FOR_KEY = "reloaded_for";
@@ -21,25 +21,11 @@ async function resendUnacked(context: WorkerContext): Promise<void> {
 /** The host's answer to one event. */
 type Verdict = "acked" | RejectionReason;
 
-// A title refused as invalid would be refused again, and a stopped session records no title, so
-// only a pause refusal asks for a resend.
-function titleVerdictOf(verdict: Verdict): "acked" | "refused" | undefined {
-  switch (verdict) {
-    case "acked":
-      return "acked";
-    case "paused":
-      return "refused";
-    case "stopped":
-    case "invalid":
-      return undefined;
-  }
-}
-
-// A pause or a Stop refusal is the host's gate doing its job: every call that starts paused has
-// its `titled` refused. Only an event the host can never store is a fault.
+// A decline or a Stop refusal is the host's gate doing its job. Only an event the host can never
+// store is a fault.
 function noteRejection(message: Extract<AppMessage, { type: "rejected" }>): void {
   switch (message.reason) {
-    case "paused":
+    case "declined":
     case "stopped":
       console.debug("lifefs-meet: the app held back event", message.seq, message.reason);
       return;
@@ -54,14 +40,28 @@ function noteRejection(message: Extract<AppMessage, { type: "rejected" }>): void
 async function onAck(context: WorkerContext, sessionId: string, seq: number, verdict: Verdict) {
   const acked = await removeAcked(sessionId, seq);
   await context.native.noteAck();
-  const titleVerdict = titleVerdictOf(verdict);
-  if (acked?.event.kind === "titled" && titleVerdict !== undefined) {
-    await apply(context, { kind: "title_delivered", sessionId, verdict: titleVerdict });
-  }
+  await followVerdict(context, sessionId, verdict);
   // Only a call_ended ack can make the worker idle, so only it pays for the full check.
   if (acked?.event.kind !== "call_ended") return;
   await refreshLooks();
   await closeIfIdle(context);
+}
+
+// A declined session records nothing for its whole life, so the events still queued for it would
+// only be refused again on the next replay. Its call_ended may be among them, when the call ended
+// before the first refusal came, and then no later answer runs the idle check.
+async function followVerdict(context: WorkerContext, sessionId: string, verdict: Verdict) {
+  switch (verdict) {
+    case "declined":
+      await apply(context, { kind: "declined", sessionId });
+      await removeQueued(sessionId);
+      await closeIfIdle(context);
+      return;
+    case "acked":
+    case "stopped":
+    case "invalid":
+      return;
+  }
 }
 
 export async function closeIfIdle(context: WorkerContext): Promise<void> {
@@ -132,9 +132,6 @@ export function onAppMessage(context: WorkerContext, message: AppMessage): void 
     case "appearance":
       void chrome.storage.session.set({ [APPEARANCE_KEY]: message.appearance });
       return;
-    case "call_status":
-      serially(() => onCallStatus(context, message));
-      return;
     case "stop_session":
       serially(() => onStopSession(context, message));
       return;
@@ -144,30 +141,6 @@ export function onAppMessage(context: WorkerContext, message: AppMessage): void 
     case "pong":
       return;
   }
-}
-
-function switchInput(
-  state: Extract<AppMessage, { type: "call_status" }>["state"],
-): "desktop_paused" | "desktop_resumed" {
-  switch (state) {
-    case "paused":
-      return "desktop_paused";
-    case "recording":
-      return "desktop_resumed";
-  }
-}
-
-async function onCallStatus(
-  context: WorkerContext,
-  message: Extract<AppMessage, { type: "call_status" }>,
-): Promise<void> {
-  await apply(context, { kind: switchInput(message.state), sessionId: message.session_id });
-  const applied: ExtensionMessage = {
-    type: "call_status_applied",
-    session_id: message.session_id,
-    state: message.state,
-  };
-  context.native.send(applied);
 }
 
 // Confirms only after the book is stored: the host keeps the stop until this arrives, and the

@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use self::buffer::LineBuffer;
 pub(crate) use self::health::HealthChange;
 use crate::Capture;
-use crate::line::{self as huddle_line, Channel, HuddleEndCause, HuddleLine};
+use crate::line::{self as huddle_line, HuddleEndCause, HuddleLine};
 use crate::profile::LayoutProfile;
 use crate::state::HuddleId;
 use jiff::Timestamp;
@@ -99,13 +99,6 @@ pub(crate) struct WindowTitle {
     pub(crate) workspace: String,
 }
 
-/// Whether the huddle's real title went to the server. A title names people, so it waits for
-/// capture to be recording.
-enum TitleSend {
-    Sent,
-    Withheld(WindowTitle),
-}
-
 pub(crate) struct HuddleTracker {
     huddle_id: HuddleId,
     buffer: LineBuffer,
@@ -117,7 +110,6 @@ pub(crate) struct HuddleTracker {
     unread_list: Option<ListFind>,
     judge: health::Judge,
     heartbeat_due_at: Instant,
-    title: TitleSend,
 }
 
 impl HuddleTracker {
@@ -132,28 +124,18 @@ impl HuddleTracker {
         capture: Capture,
     ) -> Self {
         let mut buffer = LineBuffer::new(capture);
-        let is_titled_at_start = !is_resumed && buffer.is_recording();
         if !is_resumed {
-            let (title, channel, workspace) = if is_titled_at_start {
-                (
-                    Some(window_title.title.clone()),
-                    Channel::from(Some(window_title.channel.clone())),
-                    Some(window_title.workspace.clone()),
-                )
-            } else {
-                (None, Channel::Withheld, None)
-            };
             buffer.append(HuddleLine::Started {
                 schema: huddle_line::SCHEMA,
                 seen_at: moment.seen_at,
                 slack_version: slack_version.clone(),
                 layout_profile: profile_id(profile.as_deref()).to_owned(),
-                window_title: title,
-                channel,
-                workspace,
+                window_title: window_title.title,
+                channel: window_title.channel,
+                workspace: window_title.workspace,
             });
         }
-        let mut tracker = Self {
+        Self {
             huddle_id,
             buffer,
             slack_version,
@@ -163,45 +145,6 @@ impl HuddleTracker {
             unread_list: None,
             judge: health::Judge::new(moment.instant),
             heartbeat_due_at: moment.instant + HEARTBEAT_INTERVAL,
-            title: if is_titled_at_start {
-                TitleSend::Sent
-            } else {
-                TitleSend::Withheld(window_title)
-            },
-        };
-        // A resumed huddle may have started withheld in the earlier run; a repeat is harmless.
-        tracker.send_withheld_title(moment.seen_at);
-        tracker
-    }
-
-    /// Adds the `titled` line once capture is recording and the title is still withheld.
-    fn send_withheld_title(&mut self, seen_at: Timestamp) {
-        if !self.buffer.is_recording() {
-            return;
-        }
-        if let TitleSend::Withheld(title) = std::mem::replace(&mut self.title, TitleSend::Sent) {
-            self.buffer.append(HuddleLine::Titled {
-                seen_at,
-                window_title: title.title,
-                channel: title.channel,
-                workspace: Some(title.workspace),
-            });
-        }
-    }
-
-    /// Whether the title still waits for capture to record, so the window's current title matters.
-    pub(crate) fn is_title_withheld(&self) -> bool {
-        match self.title {
-            TitleSend::Withheld(_) => true,
-            TitleSend::Sent => false,
-        }
-    }
-
-    /// Keeps the window's current title for the `titled` line: a DM huddle's title changes as
-    /// people join, and the title sent at the resume names the huddle as it is then.
-    pub(crate) fn note_window_title(&mut self, window_title: WindowTitle) {
-        if let TitleSend::Withheld(held) = &mut self.title {
-            *held = window_title;
         }
     }
 
@@ -218,7 +161,6 @@ impl HuddleTracker {
         if self.buffer.set_capture(capture, seen_at) {
             self.book.cut_at_capture_change();
         }
-        self.send_withheld_title(seen_at);
     }
 
     /// Adds a `heartbeat` line when one is due, in every capture state.
@@ -258,7 +200,7 @@ impl HuddleTracker {
     }
 
     /// Takes the participant tiles by Slack user id.
-    /// While stopped or paused the tiles are not taken, so the resume sends what changed.
+    /// While stopped the tiles are not taken, so the resume sends what changed.
     pub(crate) fn saw_tiles(&mut self, tiles: BTreeMap<String, Tile>, seen_at: Timestamp) {
         if !self.buffer.is_recording() {
             return;

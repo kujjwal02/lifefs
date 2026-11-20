@@ -1,6 +1,7 @@
 //! Hands a huddle's lines to the outbox, and ends or resumes huddles.
 
 use jiff::Timestamp;
+use lifefs_core::CallAdmission;
 
 use super::huddle::Huddle;
 use super::watcher::{PendingResume, Watcher};
@@ -8,7 +9,6 @@ use crate::Notice;
 use crate::emitter::Emitter;
 use crate::line::{HuddleEndCause, HuddleLine};
 use crate::outbox::{LineOutbox, StoredHuddle};
-use crate::state::ReaderState;
 
 impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
     /// The earlier run's huddle, when this window is its channel. A window for another channel
@@ -16,7 +16,7 @@ impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
     pub(super) fn take_resume(&mut self, channel: &str) -> Option<Emitter> {
         let pending = self.resume.take()?;
         if pending.state.channel_key == self.channel_keys.key_of(channel) {
-            return Some(self.continue_huddle(pending.state));
+            return Some(self.continue_huddle(pending));
         }
         self.resume = Some(pending);
         self.discard_resume();
@@ -25,8 +25,14 @@ impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
 
     /// An emitter for the huddle the cursor `state` names, numbering after the outbox's highest
     /// seq. An unreadable outbox leaves the cursor's seq: the enqueue that follows fails the same
-    /// way, and the reader keeps its lines until the outbox reads again.
-    fn continue_huddle(&self, state: ReaderState) -> Emitter {
+    /// way, and the reader keeps its lines until the outbox reads again. A declined huddle stays
+    /// declined and reads nothing.
+    fn continue_huddle(&self, pending: PendingResume) -> Emitter {
+        let PendingResume { state, admission } = pending;
+        match admission {
+            CallAdmission::Record => {}
+            CallAdmission::Decline => return Emitter::new(state, admission),
+        }
         let stored = self
             .outbox
             .stored_lines(&state.huddle_id)
@@ -44,7 +50,7 @@ impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
             return;
         };
         let ended_at = pending.state.last_seen_at;
-        let mut emitter = self.continue_huddle(pending.state);
+        let mut emitter = self.continue_huddle(pending);
         emitter.push(vec![HuddleLine::Ended {
             seen_at: ended_at,
             cause: HuddleEndCause::Lost,
@@ -72,10 +78,11 @@ impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
             return;
         }
         let state = huddle.emitter.state().clone();
+        let admission = huddle.emitter.admission();
         self.huddle = None;
         // One huddle waits at a time; an older waiting one is over.
         self.discard_resume();
-        self.resume = Some(PendingResume { state });
+        self.resume = Some(PendingResume { state, admission });
     }
 
     pub(super) fn send_lines(&mut self) {
@@ -149,7 +156,6 @@ impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
             &mut self.notify,
             &mut self.has_reported_refusal,
         );
-        emitter.forget_held_title();
         let huddle_id = emitter.huddle_id().clone();
         if emitter.has_waiting() {
             self.draining.push(emitter);

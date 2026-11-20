@@ -1,10 +1,6 @@
 //! The call lifecycle's intake model: whether the server could store a call's lines. Quiet time
 //! counts toward an idle end only while the intake is open, so lines held during a server or
 //! store outage are never read as a quiet call.
-//!
-//! A source pause does not shut the intake. A pause stops content, not the call's life
-//! (decision 54): the paused call's heartbeats still arrive, so its idle clock reads them like any
-//! other line.
 
 use jiff::Timestamp;
 use schemars::JsonSchema;

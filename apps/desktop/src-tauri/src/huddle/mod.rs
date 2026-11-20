@@ -1,7 +1,7 @@
-//! Runs the Slack huddle caption reader in the app. While the user has a huddle stopped or the
-//! `slack-huddle` source paused, it sends the huddle's life but not its content (decision 54).
-//! Its lines go into the outbox; its cursor goes to the server, and comes back as `resume` at the
-//! next start (E6).
+//! Runs the Slack huddle caption reader in the app. While the user has a huddle stopped, it sends
+//! the huddle's life but not its content. A huddle that starts while `slack-huddle` is paused is
+//! declined and sends nothing (decision 72). Its lines go into the outbox; its cursor goes to the
+//! server, and comes back as `resume` at the next start (E6).
 
 mod channel_secret;
 mod cursor;
@@ -12,10 +12,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use jiff::Timestamp;
-use lifefs_core::SourceKind;
 use lifefs_huddle_captions::{
-    ChannelKeys, HuddleId, HuddleWindow, Notice, ReaderState, SourceCapture, WatchPaths,
-    WatchSettings,
+    ChannelKeys, HuddleId, HuddleWindow, Notice, ReaderState, Resume, WatchPaths, WatchSettings,
 };
 use lifefs_outbox::Outbox;
 use tauri::{AppHandle, Manager as _};
@@ -24,7 +22,7 @@ use tokio::sync::{Notify, mpsc, watch};
 use crate::DesktopState;
 use crate::capture::CaptureWish;
 use crate::commands::outbox::HuddleKey;
-use crate::source_switches::SourceSwitches;
+use crate::device_pauses::{DevicePauses, DeviceSource};
 use cursor::{CursorEvent, HuddleCursor};
 use reader_view::{ReaderEvent, ReaderView};
 
@@ -36,6 +34,8 @@ enum ReaderMessage {
     View(ReaderEvent),
     /// The outbox took lines; the reader stands here now.
     CursorMoved(Box<ReaderState>),
+    /// The open huddle started while `slack-huddle` was paused, so nothing of it is recorded.
+    Declined(Box<ReaderState>),
     /// The huddle content showed in this window. Video records it.
     WindowFound {
         huddle_id: HuddleId,
@@ -61,7 +61,7 @@ pub struct HuddleControl {
     cursor: watch::Sender<HuddleCursor>,
     /// Wakes the start task to load an unreadable channel secret again.
     key_retry: Notify,
-    switches: Arc<SourceSwitches>,
+    pauses: Arc<DevicePauses>,
     messages: mpsc::UnboundedSender<ReaderMessage>,
 }
 
@@ -101,18 +101,18 @@ impl HuddleControl {
             ReaderView::Starting
             | ReaderView::PermissionMissing
             | ReaderView::NoHuddle
+            | ReaderView::Declined { .. }
             | ReaderView::Recording { .. } => HuddleKey::Usable,
         }
     }
 
-    /// What the huddle the reader follows wants for its audio. `None` with no huddle open.
+    /// What the huddle the reader records wants for its audio. `None` with no huddle open, or a
+    /// declined one.
     pub fn capture_wish(&self) -> Option<(HuddleId, CaptureWish)> {
         match &*self.view.lock().unwrap_or_else(PoisonError::into_inner) {
             ReaderView::Recording { huddle_id } => {
-                // The tray's Stop or a pause: the huddle goes on, and nothing more is recorded.
-                let wish = if self.cursor.borrow().is_huddle_stopped(huddle_id)
-                    || self.switches.is_paused(SourceKind::SlackHuddle)
-                {
+                // The tray's Stop: the huddle goes on, and nothing more is recorded.
+                let wish = if self.cursor.borrow().is_huddle_stopped(huddle_id) {
                     CaptureWish::Hold
                 } else {
                     CaptureWish::Record
@@ -122,20 +122,16 @@ impl HuddleControl {
             ReaderView::Starting
             | ReaderView::PermissionMissing
             | ReaderView::KeyUnreadable { .. }
-            | ReaderView::NoHuddle => None,
+            | ReaderView::NoHuddle
+            | ReaderView::Declined { .. } => None,
         }
     }
 
     fn settings(&self) -> WatchSettings {
-        let source = if self.switches.is_paused(SourceKind::SlackHuddle) {
-            SourceCapture::Paused
-        } else {
-            SourceCapture::Recording
-        };
         WatchSettings {
             read_captions: true,
             auto_start_captions: true,
-            source,
+            pause: self.pauses.pause_of(DeviceSource::SlackHuddle),
             stopped: self.cursor.borrow().stopped_huddle(),
         }
     }
@@ -167,7 +163,7 @@ fn log_transition(from: &'static str, to: &'static str) {
 pub fn start(
     app: &AppHandle,
     outbox: Arc<Outbox>,
-    switches: Arc<SourceSwitches>,
+    pauses: Arc<DevicePauses>,
 ) -> Arc<HuddleControl> {
     let (messages, received) = mpsc::unbounded_channel();
     let control = Arc::new(HuddleControl {
@@ -175,7 +171,7 @@ pub fn start(
         window: Mutex::new(HuddleWindowSeen::Unseen),
         cursor: watch::Sender::new(HuddleCursor::Closed),
         key_retry: Notify::new(),
-        switches,
+        pauses,
         messages,
     });
     app.manage(Arc::clone(&control));
@@ -184,7 +180,6 @@ pub fn start(
     tauri::async_runtime::spawn(async move {
         let server = || app.state::<DesktopState>().server();
         let loaded = cursor::load_with_retries(&server()).await;
-        control.switches.refresh(&server()).await;
         // Set before the store task subscribes, so the loaded cursor is not stored again.
         control.cursor.send_replace(loaded.clone());
         let newest = control.cursor.subscribe();
@@ -242,7 +237,7 @@ fn note_key_unreadable(
 fn spawn_reader(
     control: &Arc<HuddleControl>,
     paths: WatchPaths,
-    resume: Option<ReaderState>,
+    resume: Option<Resume>,
     outbox: Arc<Outbox>,
 ) -> bool {
     let messages = control.messages.clone();
@@ -253,7 +248,6 @@ fn spawn_reader(
         resume,
         lines::OutboxLines {
             outbox,
-            switches: Arc::clone(&control.switches),
             cursor: control.cursor.subscribe(),
         },
         move |notice| {
@@ -289,6 +283,7 @@ fn spawn_reader(
 fn reader_message(notice: Notice) -> Option<ReaderMessage> {
     let event = match notice {
         Notice::StateAdvanced(state) => return Some(ReaderMessage::CursorMoved(Box::new(state))),
+        Notice::HuddleDeclined { reader } => return Some(ReaderMessage::Declined(Box::new(reader))),
         Notice::PermissionMissing => ReaderEvent::PermissionMissing,
         Notice::PermissionGranted => ReaderEvent::PermissionGranted,
         Notice::HuddleStarted { huddle_id, .. } => ReaderEvent::HuddleStarted { huddle_id },
@@ -338,6 +333,12 @@ async fn follow_notices(
         match message {
             ReaderMessage::CursorMoved(state) if ended.contains(&state.huddle_id) => {}
             ReaderMessage::CursorMoved(state) => step_cursor(CursorEvent::Moved(*state)),
+            ReaderMessage::Declined(state) => {
+                control.apply(ReaderEvent::HuddleDeclined {
+                    huddle_id: state.huddle_id.clone(),
+                });
+                step_cursor(CursorEvent::Declined(*state));
+            }
             ReaderMessage::View(event) => {
                 if let ReaderEvent::HuddleEnded { huddle_id } = &event {
                     ended.push(huddle_id.clone());

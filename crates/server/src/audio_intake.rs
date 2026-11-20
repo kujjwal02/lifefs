@@ -2,12 +2,8 @@
 //! The body must be a [`CallAudioLine`] whose call key and id match the upload's `stream_key`
 //! and `external_id`. The store keeps the line and decides which call it belongs to
 //! (`lifefs_store::call_audio` has the rule and the lifecycle of a line). Audio opens no call
-//! and moves none.
-//!
-//! Call audio follows the pause of its source (decision 61): a transcript window said while
-//! the call's Meet or huddle source was paused is withheld, as decision 54's second gate. The
-//! other lines carry no content of their own time: a diarization line is cut from samples the
-//! capture's pause already kept out, and its time is the capture's end.
+//! and moves none. A source pause never reaches here: the desktop records audio only for a call
+//! it admitted at its start (decision 72).
 
 use lifefs_core::{CallAudioLine, CallId, ClosedSet};
 use lifefs_speakers::intake::DiarizationIntake;
@@ -26,7 +22,7 @@ enum RerunCause {
 }
 
 /// Checks the body and stores the line. A new `transcripts_complete` line queues its meeting's
-/// transcribe step again. `None` when the line was withheld for a pause.
+/// transcribe step again.
 ///
 /// # Errors
 /// `InvalidParams` when the body is no call audio line or disagrees with the upload's keys, and
@@ -34,15 +30,8 @@ enum RerunCause {
 pub async fn put_call_audio(
     app: &AppState,
     observation: &NewObservation,
-) -> Result<Option<ObservationWrite>, ApiError> {
+) -> Result<ObservationWrite, ApiError> {
     let line = checked_line(observation)?;
-    if is_withheld(app, &line).await? {
-        tracing::info!(
-            source.kind = observation.source_kind.as_str(),
-            "withheld a transcript window said while its call's source was paused"
-        );
-        return Ok(None);
-    }
     let write = app
         .calls
         .put_call_audio(observation, &line)
@@ -52,39 +41,7 @@ pub async fn put_call_audio(
     let (rerun, cause) = rerun_after_speakers(app, &line, &write, speakers).await?;
     log_rerun(observation, rerun, cause);
     crate::media::log_line_change(write.media);
-    Ok(Some(write.observation))
-}
-
-/// Whether the line is content said while a source that judges it was paused.
-async fn is_withheld(app: &AppState, line: &CallAudioLine) -> Result<bool, ApiError> {
-    let at = match line {
-        CallAudioLine::TranscriptWindow {
-            window_started_at, ..
-        } => *window_started_at,
-        CallAudioLine::CaptureStarted { .. }
-        | CallAudioLine::CaptureEnded { .. }
-        | CallAudioLine::TranscriptsComplete { .. }
-        | CallAudioLine::MediaFinalized { .. }
-        | CallAudioLine::Diarization { .. }
-        | CallAudioLine::MediaArchived { .. }
-        | CallAudioLine::MediaPurged { .. } => return Ok(false),
-    };
-    let sources = lifefs_store::call_audio::pause_sources(&app.speaker_store, line.call_key(), at)
-        .await
-        .map_err(|_| {
-            store_unavailable("the call's pause could not be read; send the line again.")
-        })?;
-    for source in sources.sources() {
-        if app
-            .calls
-            .was_source_paused_at(*source, at)
-            .await
-            .map_err(call_failure)?
-        {
-            return Ok(true);
-        }
-    }
-    Ok(false)
+    Ok(write.observation)
 }
 
 /// The rerun of a diarization line is queued here, after the call's speaker rows and voice

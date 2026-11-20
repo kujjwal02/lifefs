@@ -23,7 +23,7 @@ use sqlx::{PgConnection, Row};
 use time::OffsetDateTime;
 
 use super::lines::{read_body, said_at};
-use crate::{Error, Result, clock};
+use crate::{Result, clock};
 
 /// How far a line's time may fall outside its call or its capture. The desktop starts and stops
 /// capture on the events that also open and end the call, so the times differ by scheduling only.
@@ -75,8 +75,6 @@ impl Span {
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct KeyedCall {
     pub(crate) id: CallId,
-    /// Meet or `slack-huddle`: the source whose pause the call's audio follows (decision 61).
-    pub(crate) source: SourceKind,
     span: Span,
 }
 
@@ -169,7 +167,7 @@ async fn calls_of_key(connection: &mut PgConnection, key: &str) -> Result<Vec<Ke
     let call_sources: Vec<&str> = CALL_SOURCES.map(SourceKind::as_str).to_vec();
     // Naming the source kinds lets the `calls_by_key` index serve the query.
     let rows = sqlx::query(
-        "SELECT id, source_kind, started_at, call FROM calls
+        "SELECT id, started_at, call FROM calls
          WHERE source_kind = ANY($1) AND meeting_key = $2",
     )
     .bind(call_sources)
@@ -183,15 +181,8 @@ async fn calls_of_key(connection: &mut PgConnection, key: &str) -> Result<Vec<Ke
                 Call::Detected { .. } | Call::Recording { .. } | Call::Paused { .. } => None,
                 Call::Ended { ended_at, .. } => Some(ended_at),
             };
-            let source = row
-                .try_get::<String, _>("source_kind")?
-                .parse::<SourceKind>()
-                .map_err(|_unknown| Error::Corrupt {
-                    field: "calls.source_kind",
-                })?;
             Ok(KeyedCall {
                 id: CallId::from_uuid(row.try_get("id")?),
-                source,
                 span: Span {
                     started_at: clock::from_db(started_at, "started_at")?,
                     ended_at,

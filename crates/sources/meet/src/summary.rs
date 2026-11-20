@@ -35,8 +35,7 @@ impl CallStart {
                     title,
                 })
             }
-            CallEvent::Titled { .. }
-            | CallEvent::Caption { .. }
+            CallEvent::Caption { .. }
             | CallEvent::Chat { .. }
             | CallEvent::Roster { .. }
             | CallEvent::Health { .. }
@@ -99,21 +98,7 @@ pub fn summarize(lines: &[MeetLine]) -> CallSummary {
         .as_ref()
         .map(|(at, _)| *at)
         .or_else(|| event_times().min());
-    // A call that started or ran while paused has a `call_started` with no title (decision 54);
-    // the title the tab sent when capture recorded names it. The last `titled` said wins, as it
-    // does for the call row, so the note and the call list agree.
-    let start = first_start.map(|(_, mut start)| {
-        let last_titled = lines.iter().rev().find_map(|line| {
-            let CallEvent::Titled { title, .. } = &line.event else {
-                return None;
-            };
-            clean_title(title)
-        });
-        if last_titled.is_some() {
-            start.title = last_titled;
-        }
-        start
-    });
+    let start = first_start.map(|(_, start)| start);
     CallSummary {
         start,
         started_at,
@@ -126,7 +111,6 @@ pub fn summarize(lines: &[MeetLine]) -> CallSummary {
                 CallEvent::RecordingStopped { .. } => Some(true),
                 CallEvent::RecordingResumed { .. } => Some(false),
                 CallEvent::CallStarted { .. }
-                | CallEvent::Titled { .. }
                 | CallEvent::Caption { .. }
                 | CallEvent::Chat { .. }
                 | CallEvent::Roster { .. }
@@ -179,7 +163,6 @@ pub fn caption_refusal(lines: &[MeetLine]) -> CaptionRefusal {
                 }
             }
             CallEvent::CallStarted { .. }
-            | CallEvent::Titled { .. }
             | CallEvent::Chat { .. }
             | CallEvent::Roster { .. }
             | CallEvent::Heartbeat { .. }

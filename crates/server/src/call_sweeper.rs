@@ -11,8 +11,8 @@
 //! sweep, and `step` refuses idle ends for the idle timeout after that. The store classifies a
 //! dropped connection and a restarting or recovering Postgres as unreachable; any other failed
 //! sweep stops the clock too, because a sweep that could not run is evidence lines could not be
-//! stored either. A user's Pause of a source does not stop the clock: a paused tab or huddle keeps
-//! its heartbeat (decision 54). An outage shorter than one sweep interval can go unseen; it costs
+//! stored either. A user's Stop of a call does not stop the clock: a stopped tab or huddle keeps
+//! its heartbeat. An outage shorter than one sweep interval can go unseen; it costs
 //! at most one interval of quiet time, far under the idle timeout.
 //!
 //! A sleeping Mac stops the server with everything else. The monotonic clock stops during sleep

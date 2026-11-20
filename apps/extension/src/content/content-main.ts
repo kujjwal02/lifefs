@@ -46,16 +46,14 @@ function onWorkerMessage(message: WorkerToTab): void {
   const sessionId = tracker.session?.sessionId;
   switch (message.type) {
     case "recording_state":
-      if (sessionId === message.session_id) {
-        tracker.setRecording(message.capture, message.title);
-      }
+      if (sessionId === message.session_id) tracker.setRecording(message.capture);
       return;
     case "recording_changed":
       if (sessionId === message.session_id) {
         // The marker goes first, so a roster sent on resume lands after the server's resume.
         const marker = captureMarker(tracker.recording, message.capture, Date.now());
         if (marker) tracker.session?.send(marker);
-        tracker.setRecording(message.capture, message.title);
+        tracker.setRecording(message.capture);
       }
       return;
     case "snapshot_request":
@@ -79,16 +77,16 @@ function onWorkerMessage(message: WorkerToTab): void {
 
 function forwardTelemetry(message: PageTelemetry): void {
   telemetry.add(message.events);
-  // Counters and frames outside a call have no call to land in.
+  // Counters and frames outside a call have no call to land in, and a declined call takes none.
   const session = tracker.session;
-  if (!session) return;
+  if (!session || tracker.recording === "declined") return;
   port.post({
     type: "telemetry",
     session_id: session.sessionId,
     at_ms: message.at_ms,
     channels: message.channels,
     events: telemetry.take(),
-    // Raw frames hold the call's speech, which a stopped or paused call must not send. The
+    // Raw frames hold the call's speech, which a stopped call must not send. The
     // worker checks again when it relays them.
     frames: tracker.recording === "capturing" ? message.frames : [],
   });
@@ -240,10 +238,15 @@ if (Reflect.get(globalThis, CONTENT_GUARD) !== true) {
   start();
 }
 
-// A Stop or Resume of the user's own is an event; a desktop Pause or its Resume is not, since
-// the server reads it from the source's switch.
+// A Stop or Resume of the user's own is an event; a decline is not, since the host refuses every
+// event of the session.
 function captureMarker(before: Capture, after: Capture, nowMs: number) {
-  if (after === "stopped") return recordingStopped(nowMs);
-  if (before === "stopped" && after === "capturing") return recordingResumed(nowMs);
-  return null;
+  switch (after) {
+    case "stopped":
+      return recordingStopped(nowMs);
+    case "capturing":
+      return before === "stopped" ? recordingResumed(nowMs) : null;
+    case "declined":
+      return null;
+  }
 }

@@ -27,7 +27,7 @@ const storedSessionSchema = z.object({
 });
 export type StoredSession = z.infer<typeof storedSessionSchema>;
 
-export function meetingTitle(code: string): string {
+function meetingTitle(code: string): string {
   const fromAttribute = document
     .querySelector("[data-meeting-title]")
     ?.getAttribute("data-meeting-title")
@@ -67,15 +67,12 @@ function forgetStored(): void {
 export class TabSession {
   readonly #session: StoredSession;
   readonly pageStartedMs: number;
-  /** Whether this page continued a stored session; a new one just sent its call_started. */
-  readonly isResumed: boolean;
   readonly #port: WorkerPort;
   readonly #captionKeys = new Set<string>();
   people = 0;
 
-  private constructor(session: StoredSession, port: WorkerPort, isResumed: boolean) {
+  private constructor(session: StoredSession, port: WorkerPort) {
     this.#session = session;
-    this.isResumed = isResumed;
     this.pageStartedMs = Date.now();
     this.#port = port;
   }
@@ -87,7 +84,7 @@ export class TabSession {
     if (stored?.meeting_code === code && nowMs - stored.last_seen_ms < RESUME_WINDOW_MS) {
       // The kept outbox goes out again with its numbers, so the next event follows the highest.
       const next_n = Math.max(stored.next_n, port.highestKept(stored.session_id) + 1);
-      const resumed = new TabSession({ ...stored, next_n }, port, true);
+      const resumed = new TabSession({ ...stored, next_n }, port);
       resumed.store(nowMs);
       port.post({ type: "resume", session_id: stored.session_id });
       return resumed;
@@ -104,7 +101,7 @@ export class TabSession {
       chat_lines: 0,
       chat_ids: [],
     };
-    const started = new TabSession(session, port, false);
+    const started = new TabSession(session, port);
     started.send(callStarted(nowMs, code, title));
     return started;
   }
@@ -174,7 +171,6 @@ export class TabSession {
         this.people = event.participants.length;
         return;
       case "call_started":
-      case "titled":
       case "call_ended":
       case "health":
       case "heartbeat":

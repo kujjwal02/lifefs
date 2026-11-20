@@ -36,11 +36,9 @@ struct MeetingRow {
     title: Option<String>,
 }
 
-/// The call's meeting, made on its first end. A later end, or a late line such as `titled`,
-/// carries the call's current title to the meeting and its search entry: a title withheld during
-/// a pause can arrive after the first end. The title is read from the stored call row,
-/// since the caller's row can predate the `titled` line it is handling. The revision is the
-/// input's business, so a later end leaves it as it is.
+/// The call's meeting, made on its first end. A later end carries the call's current title to
+/// the meeting and its search entry. The title is read from the stored call row. The revision is
+/// the input's business, so a later end leaves it as it is.
 async fn upsert_meeting(
     connection: &mut PgConnection,
     call: &CallRow,

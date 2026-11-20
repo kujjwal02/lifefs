@@ -36,13 +36,6 @@ pub enum CallEvent {
         #[ts(optional = nullable)]
         title: Option<String>,
     },
-    /// The call's title, sent when capture records after a call that started or ran while Meet
-    /// was paused. The paused `call_started` carries none (decision 54).
-    Titled {
-        #[ts(type = "string")]
-        at: Timestamp,
-        title: String,
-    },
     /// A caption with a higher `version` for the same `device_id` and `utterance_id` replaces
     /// the earlier text.
     Caption {
@@ -138,7 +131,6 @@ impl CallEvent {
     pub fn at(&self) -> Option<Timestamp> {
         match self {
             CallEvent::CallStarted { at, .. }
-            | CallEvent::Titled { at, .. }
             | CallEvent::Caption { at, .. }
             | CallEvent::Chat { at, .. }
             | CallEvent::Roster { at, .. }
@@ -157,7 +149,6 @@ impl CallEvent {
         match self {
             CallEvent::CallEnded { reason, .. } => Some(*reason),
             CallEvent::CallStarted { .. }
-            | CallEvent::Titled { .. }
             | CallEvent::Caption { .. }
             | CallEvent::Chat { .. }
             | CallEvent::Roster { .. }
@@ -167,24 +158,6 @@ impl CallEvent {
             | CallEvent::RecordingResumed { .. }
             | CallEvent::Unknown => None,
         }
-    }
-
-    /// The event in its wire form, `{"kind": ..., fields}`, holding only the fields this build
-    /// knows. The host stores this instead of the raw body while Meet is paused, so a field a
-    /// newer extension added to a kind with no content cannot carry content past the pause.
-    /// `None` for an unknown kind, which has no known fields.
-    #[must_use]
-    pub fn to_wire_value(&self) -> Option<serde_json::Value> {
-        let serde_json::Value::Object(nested) = serde_json::to_value(self).ok()? else {
-            return None;
-        };
-        let (kind, serde_json::Value::Object(fields)) = nested.into_iter().next()? else {
-            return None;
-        };
-        let mut wire = serde_json::Map::with_capacity(fields.len() + 1);
-        wire.insert("kind".to_owned(), serde_json::Value::String(kind));
-        wire.extend(fields);
-        Some(serde_json::Value::Object(wire))
     }
 
     /// Whether the event ends its call.

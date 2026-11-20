@@ -36,20 +36,8 @@ Each event the worker has not stored yet is kept there too, one key per event, s
 during a worker outage sends them again with their numbers.
 
 While the tab is in the call, it sends a `heartbeat` event each minute, also while the user has
-stopped it or paused Meet. The server ends a call that got no line for the idle timeout, so the
-heartbeat keeps a silent, stopped or paused meeting open.
-
-The host stores a paused call's start with no title, since a calendar title can name people, and
-it cannot tell the tab. So each session owes its title: the worker's book holds `owed`, `refused`
-or `delivered` per session, and the tab sends the meeting's title as a `titled` event when the call
-starts and at every entry to capturing (a resume after a pause or a Stop, a reloaded page) until
-it reads `delivered`. The host's answer to the `titled` event settles it, not a pause edge the
-worker may miss: an ack marks it `delivered`, and a refusal with reason `paused` marks it
-`refused`. The host's next `recording` then tells a capturing session "capturing" again, and the
-tab sends the title once more. This covers a call that starts paused and resumes before the
-host's first status relay, so the worker never saw it paused. Any other refusal leaves it `owed`
-with no resend, since the same event would be refused again. The server sets the call's title and
-the transcript's title from it.
+stopped it. The server ends a call that got no line for the idle timeout, so the heartbeat keeps a
+silent or stopped meeting open. The `call_started` event carries the meeting's title.
 
 The tab ends a call `left` only after it saw a click on Meet's Leave button and the call controls
 then vanished. A click inside the dialog Leave opens keeps the press, and any other click clears
@@ -66,7 +54,8 @@ The worker never drops an event silently. An event numbered past the next one re
 ended goes on as a late line, and the server rejoins it to its call or files it.
 
 `session-rules.ts` holds the worker's lifecycle: one union per session, `attached`, `away` or
-`ended`, and a pure `decide` step. A session whose page stays away for 5 min ends with a
+`ended`, and a pure `decide` step. An open session also holds its recording state: `capturing`,
+`stopped` or `declined`. A session whose page stays away for 5 min ends with a
 `call_ended` that the worker makes at the next seq.
 
 ## Queue until ack
@@ -85,6 +74,19 @@ worker closes the port before it sends an event, stores the link as `protocol_mi
 popup shows "Update needed" and the toolbar icon shows OFF. Lines stay queued. The worker retries
 on the same backoff, so updating the app needs no Chrome restart.
 
+## Declined calls
+
+Pause on the Meet source in the desktop app affects new calls only (decision 72). The host judges
+each session once, at its `call_started`: a call that starts while Meet is paused is declined, and
+the host answers that event and every later one of the session `rejected` with reason `declined`.
+The first such answer marks the session `declined` in the worker's book for its whole life, so the
+mark outlasts a worker restart and a page reload. The worker drops the session's queued events
+and tells the tab, which drops what it still held and sends nothing more for that call: no
+captions, chat, roster, health, heartbeat, telemetry or tab video. Only its `call_ended` goes on,
+so the worker can close the session. The popup shows "Not recorded" with the line "Meet was paused
+when this call started", and has no Stop or Resume for it. A call that started before the pause
+records to its end, and the next call after a resume records.
+
 ## Stop and resume
 
 Stop marks the session stopped and tells the tab, which drops captions and chat until Resume.
@@ -97,29 +99,19 @@ the call: when its call controls vanished, or the unload. A close or a lost page
 at that time, and a session lost over a Chrome restart ends at its last event. The tab keeps the ids
 of the chat messages a session saw, so a chat Meet replays after a reload is never sent again.
 
-The host answers a refused event `rejected` with a reason. `paused` and `stopped` are expected and
-logged at debug; only `invalid` records the `event_rejected` fault. Raw page frames for the debug
-report (`frame_failed`, `page_snapshot`, `telemetry_frames`) go to the host only for a session
-that captures. While the tab video waits for the user to click the extension, the toolbar shows
-`VID`. The tab keeps the newest 1000 chat ids of a session; a replay of an older one is judged by
-when it arrives.
+The host answers a refused event `rejected` with a reason. `declined` and `stopped` are expected
+and logged at debug; only `invalid` records the `event_rejected` fault. Raw page frames for the
+debug report (`frame_failed`, `page_snapshot`, `telemetry_frames`) go to the host only for a
+session that captures. While the tab video waits for the user to click the extension, the
+toolbar shows `VID`. The tab keeps the newest 1000 chat ids of a session; a replay of an older one
+is judged by when it arrives.
 
 The desktop's Stop arrives as `stop_session` with a request id. It also stops a session whose
 page is away (a reload): the session keeps the stop, and the tab hears it when it resumes. The
 session stores the newest id it applied (`stopRequestId`), and a request with that id or an older
 one changes nothing, so a stop the next host sends again after a closed port never stops a session
 the user resumed in the popup since. After the worker stores the book, it answers `stop_applied`
-with the id, and the host then forgets the request. The desktop's Pause and Resume arrive as
-`call_status` `paused` and `recording`, answered with `call_status_applied`.
-
-When the user pauses the Meet source in the desktop app, the host sends `call_status` `paused`. The
-session is paused with no time limit: the tab drops captions, chat and roster lines, keeps its
-heartbeat, and the popup shows "Meet paused in lifefs" with no Stop button. A pause stops content,
-not the call's life (decision 54). `call_status` `recording` resumes it, and the tab sends the
-current roster. Neither change is stored as an event, since the server reads the pause from the
-source's switch. A session whose page is away keeps the pause or the resume, and the worker
-confirms each with `call_status_applied`. The user's own Stop drops the same content and keeps the
-heartbeat too.
+with the id, and the host then forgets the request. A declined session ignores Stop.
 
 ## Theme and debug report
 

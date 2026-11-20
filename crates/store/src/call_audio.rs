@@ -25,9 +25,6 @@
 //!   `Conflict`; neither queues anything, so a desktop job that resumes after a kill reruns no
 //!   transcript.
 //!
-//! The server intake withholds a transcript window said while the call's source was paused
-//! (decision 61); [`pause_sources`] names the sources whose switch log judges a line.
-//!
 //! A new `diarization` line queues nothing in its own write. The intake writes the call's
 //! speaker rows after the line is stored and then calls [`rerun_transcript_of_call`], so the
 //! merged transcript reads the speaker names. An assign or a merge calls it too.
@@ -80,27 +77,6 @@ pub struct AudioLineWrite {
     pub rerun: TranscriptRerun,
     /// What the line did to its call's media record.
     pub media: MediaLineChange,
-}
-
-/// The sources whose pause judges a call audio line (decision 61: call audio follows the pause
-/// of its source).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PauseSources {
-    /// The line's call is a Meet call or a huddle.
-    OwningCall(SourceKind),
-    /// No call owns the line yet, so the key's source is not known. Both call sources judge it,
-    /// so a line said in either pause is withheld.
-    EveryCallSource,
-}
-
-impl PauseSources {
-    #[must_use]
-    pub fn sources(&self) -> &[SourceKind] {
-        match self {
-            Self::OwningCall(source) => std::slice::from_ref(source),
-            Self::EveryCallSource => &ownership::CALL_SOURCES,
-        }
-    }
 }
 
 /// Whether a write must hold the call book lock while it reads the ownership rule.
@@ -190,20 +166,6 @@ pub async fn put_line(
         rerun,
         media,
     })
-}
-
-/// The sources whose switch log judges a line of `key` said at `at`.
-///
-/// # Errors
-/// As [`key_book`].
-pub async fn pause_sources(store: &Store, key: &CallKey, at: Timestamp) -> Result<PauseSources> {
-    let mut connection = store.pool.acquire().await?;
-    let book = key_book(&mut connection, key.as_str()).await?;
-    Ok(book
-        .owner(at)
-        .map_or(PauseSources::EveryCallSource, |call| {
-            PauseSources::OwningCall(call.source)
-        }))
 }
 
 /// When the desktop first started capture for the call. `None` when it recorded no audio, or

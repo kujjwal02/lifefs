@@ -16,7 +16,7 @@ use super::{checked_key, parse_source, source_kind_schema};
 use crate::api_error::{ApiError, ErrorCode};
 use crate::app::AppState;
 use crate::audio_intake::put_call_audio;
-use crate::call_intake::{LineContent, call_intake};
+use crate::call_intake::call_intake;
 use crate::call_port::call_failure;
 use crate::guard::store_failure;
 use crate::store_port::{NewObservation, ObservationWrite};
@@ -54,16 +54,12 @@ pub enum WriteOutcome {
     Unchanged,
     /// Other bytes are stored under this key. They stay; the upload is refused.
     Conflict,
-    /// A content line captured while the user had paused its source (decision 54). Nothing is
-    /// stored, and sending it again changes nothing.
-    WithheldPaused,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct ObservationReceipt {
-    /// `null` when the line was withheld.
-    #[schema(value_type = Option<String>, format = Uuid)]
-    pub observation_id: Option<ObservationId>,
+    #[schema(value_type = String, format = Uuid)]
+    pub observation_id: ObservationId,
     pub outcome: WriteOutcome,
 }
 
@@ -77,7 +73,7 @@ pub struct ObservationReceipt {
     request_body(content = ObservationUpload, content_type = "application/json"),
     responses(
         (status = 201, description = "Stored", body = ObservationReceipt),
-        (status = 200, description = "The same bytes are already stored, or a paused source's content was withheld", body = ObservationReceipt),
+        (status = 200, description = "The same bytes are already stored", body = ObservationReceipt),
         (status = 409, description = "Other bytes are stored under this key", body = ObservationReceipt),
         (status = 401, description = "No token, or an unknown one", body = ApiError),
         (status = 403, description = "The token has no device scope", body = ApiError),
@@ -121,17 +117,8 @@ pub async fn put_observation(
         observed_at: upload.observed_at,
         raw: upload.payload.get().as_bytes().to_vec(),
     };
-    let receipt = match store_upload(&app, &observation).await? {
-        Some(write) => receipt(write, source),
-        None => (
-            StatusCode::OK,
-            Json(ObservationReceipt {
-                observation_id: None,
-                outcome: WriteOutcome::WithheldPaused,
-            }),
-        ),
-    };
-    Ok(receipt)
+    let write = store_upload(&app, &observation).await?;
+    Ok(receipt(write, source))
 }
 
 fn receipt(write: ObservationWrite, source: SourceKind) -> (StatusCode, Json<ObservationReceipt>) {
@@ -150,21 +137,19 @@ fn receipt(write: ObservationWrite, source: SourceKind) -> (StatusCode, Json<Obs
     (
         status,
         Json(ObservationReceipt {
-            observation_id: Some(observation_id),
+            observation_id,
             outcome,
         }),
     )
 }
 
-/// A Meet or huddle line moves its call in the transaction that stores it. `None` when the line
-/// is content captured while its source was paused: the clients gate it first, and this is the
-/// second line for any gap they leave (a late pause, a queue that outlived a resume). A call
-/// audio line follows the pause of its call's source (decision 61).
+/// A Meet or huddle line moves its call in the transaction that stores it. A call audio line
+/// joins its call by call key.
 async fn store_upload(
     app: &AppState,
     observation: &NewObservation,
-) -> Result<Option<ObservationWrite>, ApiError> {
-    let Some(line) = call_intake(observation) else {
+) -> Result<ObservationWrite, ApiError> {
+    let Some(intake) = call_intake(observation) else {
         return match observation.source_kind {
             SourceKind::CallAudio => put_call_audio(app, observation).await,
             SourceKind::Meet
@@ -174,28 +159,11 @@ async fn store_upload(
                 .store
                 .put_observation(observation)
                 .await
-                .map(Some)
                 .map_err(store_failure),
         };
     };
-    let is_withheld = match line.content {
-        LineContent::Content => app
-            .calls
-            .was_source_paused_at(observation.source_kind, line.intake.at)
-            .await
-            .map_err(call_failure)?,
-        LineContent::NoContent => false,
-    };
-    if is_withheld {
-        tracing::info!(
-            source.kind = observation.source_kind.as_str(),
-            "withheld a content line captured while its source was paused"
-        );
-        return Ok(None);
-    }
     app.calls
-        .put_call_observation(observation, &line.intake, &app.pipeline_version)
+        .put_call_observation(observation, &intake, &app.pipeline_version)
         .await
-        .map(Some)
         .map_err(call_failure)
 }

@@ -47,8 +47,13 @@ function lookOf(
   switch (session.phase) {
     case "attached":
     case "away":
-      if (session.recording.kind === "stopped") {
-        return { icon: "idle", badge: "", title: "lifefs: capture stopped" };
+      switch (session.recording.kind) {
+        case "stopped":
+          return { icon: "idle", badge: "", title: "lifefs: capture stopped" };
+        case "declined":
+          return { icon: "idle", badge: "", title: "lifefs: not recorded, Meet was paused" };
+        case "capturing":
+          break;
       }
       // Chrome gives the tab's video only after the user invokes the extension on the tab.
       return tabId === clickTabId

@@ -42,21 +42,6 @@ impl MeetSession {
         self.send(live, event).await
     }
 
-    /// `call_started` alone, as the host stores it for a tab that joins while the source is
-    /// paused: no title, since a title names people. The server withholds a titled start
-    /// captured in a pause.
-    pub async fn start_while_paused(&mut self, live: &Live) -> anyhow::Result<()> {
-        let event = json!({"kind": "call_started", "at": now(), "platform": "meet",
-                           "meeting_code": self.code, "title": null});
-        self.send(live, event).await
-    }
-
-    /// `titled`, said at `at`.
-    pub async fn titled(&mut self, live: &Live, at: Timestamp, title: &str) -> anyhow::Result<()> {
-        let event = json!({"kind": "titled", "at": at.to_string(), "title": title});
-        self.send(live, event).await
-    }
-
     pub async fn caption(&mut self, live: &Live) -> anyhow::Result<()> {
         let event = json!({"kind": "caption", "at": now(), "device_id": "d1",
                            "utterance_id": (self.seq + 1).to_string(), "version": 1,

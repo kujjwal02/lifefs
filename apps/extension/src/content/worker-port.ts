@@ -112,6 +112,11 @@ export class WorkerPort {
     return highest;
   }
 
+  /** Drops every unstored event of the session: the host refuses all of them. */
+  dropSession(sessionId: string): void {
+    this.noteStored(sessionId, Number.POSITIVE_INFINITY);
+  }
+
   /** Drops the events the worker stored: every one of the session up to n. */
   noteStored(sessionId: string, n: number): void {
     for (let index = this.#outbox.length - 1; index >= 0; index -= 1) {

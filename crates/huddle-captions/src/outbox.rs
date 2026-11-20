@@ -31,8 +31,8 @@ pub struct OutboxRefused {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Enqueued {
     Stored,
-    /// The app keeps the line on this Mac now, such as a content line while the source is paused
-    /// (decision 54). It is an expected outcome, not a failure, and the line gets no seq.
+    /// The app keeps the line off the outbox: a content line seen after the user's Stop. It is an
+    /// expected outcome, not a failure, and the line gets no seq.
     Withheld,
 }
 
@@ -70,8 +70,8 @@ pub struct OutboxUnreadable {
 
 pub trait LineOutbox {
     /// Commits the line before it returns, so the reader advances its seq only after `Stored`.
-    /// The app reads its pause switch once, here, so one line gets one decision and a withheld
-    /// line leaves no gap in the huddle's numbers.
+    /// The app checks its Stop once, here, so one line gets one decision and a withheld line
+    /// leaves no gap in the huddle's numbers.
     ///
     /// # Errors
     ///

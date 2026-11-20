@@ -121,11 +121,10 @@ impl CallStore for PostgresStore {
         &self,
     ) -> Result<Vec<(ConnectionKey, StoredConnection)>, CallStoreError> {
         let mut connections = self.0.connections().await.map_err(CallStoreError::from)?;
-        // A desktop source gets a stored row only from a pause or a reader cursor, so Meet had
-        // none and "Pause all" and the settings pane skipped it. Every desktop source is listed,
-        // healthy since the epoch (never switched), so a desktop never reads it as a resume
-        // newer than its own pause. `switch_source` creates the row on its first switch.
-        let never_switched = Timestamp::UNIX_EPOCH;
+        // A desktop source gets a stored row only from a reader cursor, so Meet has none. Every
+        // desktop source is listed, healthy since the epoch, so the settings pane shows its row;
+        // the desktop overlays its own pause on it.
+        let listed_since = Timestamp::UNIX_EPOCH;
         for source in SourceKind::VARIANTS.iter().copied() {
             if is_desktop_source(source) && !connections.iter().any(|(key, _)| key.kind == source) {
                 connections.push((
@@ -133,7 +132,7 @@ impl CallStore for PostgresStore {
                         kind: source,
                         account: String::new(),
                     },
-                    StoredConnection::new(never_switched),
+                    StoredConnection::new(listed_since),
                 ));
             }
         }
@@ -166,7 +165,7 @@ impl CallStore for PostgresStore {
         source: SourceKind,
         event: &SourceConnectionEvent,
     ) -> Result<usize, CallStoreError> {
-        let mut keys: Vec<ConnectionKey> = self
+        let keys: Vec<ConnectionKey> = self
             .0
             .connections()
             .await
@@ -175,13 +174,6 @@ impl CallStore for PostgresStore {
             .map(|(key, _)| key)
             .filter(|key| key.kind == source)
             .collect();
-        if keys.is_empty() && is_desktop_source(source) {
-            // Desktop sources keep one connection with an empty account, as the reader state does.
-            keys.push(ConnectionKey {
-                kind: source,
-                account: String::new(),
-            });
-        }
         for key in &keys {
             lifefs_source_sdk::record(&self.0, key, event)
                 .await
@@ -189,21 +181,10 @@ impl CallStore for PostgresStore {
         }
         Ok(keys.len())
     }
-
-    async fn was_source_paused_at(
-        &self,
-        source: SourceKind,
-        at: Timestamp,
-    ) -> Result<bool, CallStoreError> {
-        self.0
-            .was_source_paused_at(source, at)
-            .await
-            .map_err(CallStoreError::from)
-    }
 }
 
-/// Sources whose reader runs in the desktop app rather than on the server. Call audio has no
-/// switch of its own: capture follows the pause of the source that opened the call.
+/// Sources whose reader runs in the desktop app rather than on the server. The desktop owns the
+/// pause of Meet and huddles (decision 72); call audio follows the calls the desktop records.
 const fn is_desktop_source(source: SourceKind) -> bool {
     match source {
         SourceKind::Meet | SourceKind::SlackHuddle => true,

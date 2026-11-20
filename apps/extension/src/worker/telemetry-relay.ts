@@ -28,7 +28,7 @@ export async function relayTelemetry(context: WorkerContext, post: TabTelemetry)
   heldEvents.delete(post.session_id);
   const telemetry = telemetryMessage(post, events);
   if (telemetry) context.native.send(telemetry);
-  // Raw frames can hold content, which a stop or a pause must not send.
+  // Raw frames can hold content, which a stopped or declined session must not send.
   const frames = framesMessage(post);
   if (!frames || !isDebugModeOn(await readDebugModeUntil(), Date.now())) return;
   if (isCapturing(await readBook(), post.session_id)) context.native.send(frames);

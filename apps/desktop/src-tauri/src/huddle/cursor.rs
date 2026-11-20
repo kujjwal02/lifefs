@@ -5,8 +5,8 @@
 use std::time::Duration;
 
 use jiff::Timestamp;
-use lifefs_core::{ClosedSet as _, SourceKind};
-use lifefs_huddle_captions::{HuddleId, ReaderState, StoppedHuddle};
+use lifefs_core::{CallAdmission, ClosedSet as _, SourceKind};
+use lifefs_huddle_captions::{HuddleId, ReaderState, Resume, StoppedHuddle};
 use reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
@@ -22,7 +22,8 @@ const LOAD_PAUSE: Duration = Duration::from_secs(2);
 
 /// Where the reader stands. `Closed` after a huddle ended, so the next start does not resume it
 /// and send its `ended` line twice. `Stopped` holds a tray Stop until the huddle ends, so a
-/// restart keeps it; content seen from `stopped_at` on is not sent.
+/// restart keeps it; content seen from `stopped_at` on is not sent. `Declined` holds a huddle
+/// that started while `slack-huddle` was paused, so a restart keeps it unrecorded.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "huddle", rename_all = "snake_case", deny_unknown_fields)]
 pub enum HuddleCursor {
@@ -33,6 +34,9 @@ pub enum HuddleCursor {
         reader: ReaderState,
         stopped_at: Timestamp,
     },
+    Declined {
+        reader: ReaderState,
+    },
     Closed,
 }
 
@@ -41,6 +45,8 @@ pub enum HuddleCursor {
 pub enum CursorEvent {
     /// The outbox took lines; the reader stands here now.
     Moved(ReaderState),
+    /// The reader declined the huddle `ReaderState` names.
+    Declined(ReaderState),
     /// The tray's Stop, for the call whose session id is the huddle id.
     StopRequested {
         session_id: String,
@@ -55,6 +61,15 @@ impl HuddleCursor {
     #[must_use]
     pub fn step(self, event: CursorEvent) -> Self {
         match (self, event) {
+            (_, CursorEvent::Declined(reader)) => Self::Declined { reader },
+            // A declined huddle sends no lines, so a move names another huddle.
+            (Self::Declined { reader }, CursorEvent::Moved(moved)) => {
+                if moved.huddle_id == reader.huddle_id {
+                    Self::Declined { reader }
+                } else {
+                    Self::Open { reader: moved }
+                }
+            }
             (Self::Stopped { reader, stopped_at }, CursorEvent::Moved(moved)) => {
                 if moved.huddle_id == reader.huddle_id {
                     Self::Stopped {
@@ -79,19 +94,30 @@ impl HuddleCursor {
                 }
             }
             // The first Stop's time holds; a Stop with no huddle open has nothing to stop.
-            (cursor @ (Self::Stopped { .. } | Self::Closed), CursorEvent::StopRequested { .. }) => {
-                cursor
-            }
-            (Self::Open { .. } | Self::Stopped { .. } | Self::Closed, CursorEvent::Ended) => {
-                Self::Closed
-            }
+            // A declined huddle has no call to stop.
+            (
+                cursor @ (Self::Stopped { .. } | Self::Declined { .. } | Self::Closed),
+                CursorEvent::StopRequested { .. },
+            ) => cursor,
+            (
+                Self::Open { .. } | Self::Stopped { .. } | Self::Declined { .. } | Self::Closed,
+                CursorEvent::Ended,
+            ) => Self::Closed,
         }
     }
 
+    /// The huddle to continue after a restart, with the admission it got at its start.
     #[must_use]
-    pub fn resume(self) -> Option<ReaderState> {
+    pub fn resume(self) -> Option<Resume> {
         match self {
-            Self::Open { reader } | Self::Stopped { reader, .. } => Some(reader),
+            Self::Open { reader } | Self::Stopped { reader, .. } => Some(Resume {
+                reader,
+                admission: CallAdmission::Record,
+            }),
+            Self::Declined { reader } => Some(Resume {
+                reader,
+                admission: CallAdmission::Decline,
+            }),
             Self::Closed => None,
         }
     }
@@ -103,7 +129,7 @@ impl HuddleCursor {
             Self::Stopped { reader, .. } => StoppedHuddle::Stopped {
                 huddle_id: reader.huddle_id.clone(),
             },
-            Self::Open { .. } | Self::Closed => StoppedHuddle::NoStop,
+            Self::Open { .. } | Self::Declined { .. } | Self::Closed => StoppedHuddle::NoStop,
         }
     }
 
@@ -114,7 +140,7 @@ impl HuddleCursor {
             Self::Stopped { reader, stopped_at } => {
                 reader.huddle_id.as_str() == huddle_id && seen_at >= *stopped_at
             }
-            Self::Open { .. } | Self::Closed => false,
+            Self::Open { .. } | Self::Declined { .. } | Self::Closed => false,
         }
     }
 
@@ -152,9 +178,9 @@ async fn load(server: &ServerClient) -> Result<HuddleCursor, ServerError> {
 /// Restart evidence (E6): whether the reader resumes a huddle, and from which seq.
 fn log_cursor_read(stored: &HuddleCursor) {
     let last_seq = match stored {
-        HuddleCursor::Open { reader } | HuddleCursor::Stopped { reader, .. } => {
-            Some(reader.last_seq)
-        }
+        HuddleCursor::Open { reader }
+        | HuddleCursor::Stopped { reader, .. }
+        | HuddleCursor::Declined { reader } => Some(reader.last_seq),
         HuddleCursor::Closed => None,
     };
     tracing::info!(

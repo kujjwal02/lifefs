@@ -1,98 +1,67 @@
-//! The tray's pause item: "Pause all sources" pauses every source the user can switch on this
-//! Mac first, so the gates stop at once, and its label says when a switch went only part way.
+//! The tray's pause item and the settings pane's pause switch for Meet and Slack huddles. A pause
+//! stops new calls from starting; a call already recording goes on to its end (decision 72).
 
 use std::sync::{Arc, PoisonError};
 
 use lifefs_core::SourceKind;
-use tauri::{AppHandle, Manager as _};
+use tauri::{AppHandle, Manager as _, State};
 
-use crate::DesktopState;
 use crate::commands::CommandError;
-use crate::source_switches::{SourceSwitches, SwitchReport, switchable};
+use crate::device_pauses::{DevicePauses, DeviceSource};
 use crate::tray::TrayMenu;
 
-/// What the pause item says. It follows the switch log on this Mac, which the gates read, and
-/// shows a pause or resume that went only part of the way.
+/// What the pause item says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PauseLabel {
-    PauseAll,
-    /// A pause or resume could not write the outbox, so nothing changed here.
+    PauseNewCalls,
+    /// The last pause or resume could not write the outbox, so nothing changed on this Mac.
     PauseFailed,
-    ResumeAll,
-    /// Capture is paused here; the server has not heard yet and is told when it answers.
-    ResumeAllServerOwed,
-    /// The server did not resume, so capture stays paused.
+    ResumeNewCalls,
     ResumeFailed,
 }
 
 impl PauseLabel {
     const fn text(self) -> &'static str {
         match self {
-            Self::PauseAll => "Pause all sources",
-            Self::PauseFailed => "Pause all sources (the last switch failed on this Mac)",
-            Self::ResumeAll => "Resume all sources",
-            Self::ResumeAllServerOwed => "Resume all sources (paused here; server not told yet)",
-            Self::ResumeFailed => "Resume all sources (resume failed: server unreachable)",
+            Self::PauseNewCalls => "Pause new calls",
+            Self::PauseFailed => "Pause new calls (the last switch failed on this Mac)",
+            Self::ResumeNewCalls => "Resume new calls",
+            Self::ResumeFailed => "Resume new calls (the last switch failed on this Mac)",
         }
     }
 
     const fn is_resume(self) -> bool {
         match self {
-            Self::PauseAll | Self::PauseFailed => false,
-            Self::ResumeAll | Self::ResumeAllServerOwed | Self::ResumeFailed => true,
+            Self::PauseNewCalls | Self::PauseFailed => false,
+            Self::ResumeNewCalls | Self::ResumeFailed => true,
         }
     }
 
-    /// The label for the switch log now, after `report` when a switch just ran.
+    /// The label for the pauses now. `is_failed` says the last switch did not write.
     #[must_use]
-    pub fn of(switches: &SourceSwitches, report: Option<SwitchReport>) -> Self {
-        if !switches.is_all_paused() {
-            return match report {
-                Some(SwitchReport::LocalWriteFailed) => Self::PauseFailed,
-                Some(
-                    SwitchReport::Done
-                    | SwitchReport::PausedServerOwed
-                    | SwitchReport::ResumeRefused,
-                )
-                | None => Self::PauseAll,
-            };
-        }
-        match report {
-            Some(SwitchReport::ResumeRefused | SwitchReport::LocalWriteFailed) => {
-                Self::ResumeFailed
-            }
-            Some(SwitchReport::Done | SwitchReport::PausedServerOwed) | None => {
-                if switches.is_server_owed() {
-                    Self::ResumeAllServerOwed
-                } else {
-                    Self::ResumeAll
-                }
-            }
+    pub fn of(pauses: &DevicePauses, is_failed: bool) -> Self {
+        match (pauses.is_all_paused(), is_failed) {
+            (false, false) => Self::PauseNewCalls,
+            (false, true) => Self::PauseFailed,
+            (true, false) => Self::ResumeNewCalls,
+            (true, true) => Self::ResumeFailed,
         }
     }
 }
 
 pub async fn toggle_pause(app: &AppHandle) {
-    let Some(menu) = app.try_state::<TrayMenu>() else {
+    let (Some(menu), Some(pauses)) = (
+        app.try_state::<TrayMenu>(),
+        app.try_state::<Arc<DevicePauses>>(),
+    ) else {
         return;
     };
     let label = *menu
         .pause_label
         .lock()
         .unwrap_or_else(PoisonError::into_inner);
-    let Some(switches) = app.try_state::<Arc<SourceSwitches>>() else {
-        return;
-    };
-    let server = app.state::<DesktopState>().server();
-    // Every source the user can pause, not the server's list: a source with no connection row
-    // yet must pause too, and a pause must apply with the server down.
-    let sources: Vec<_> = switchable().collect();
-    let report = if label.is_resume() {
-        switches.resume(&sources, &server).await
-    } else {
-        switches.pause(&sources, &server).await
-    };
-    show_pause_label(app, PauseLabel::of(&switches, Some(report)));
+    let set = pauses.set(&DeviceSource::ALL, !label.is_resume()).await;
+    show_pause_label(app, PauseLabel::of(&pauses, set.is_err()));
 }
 
 /// Sets the pause item.
@@ -112,72 +81,47 @@ pub fn show_pause_label(app: &AppHandle, label: PauseLabel) {
     }
 }
 
-/// Sets the pause item from the switch log, keeping a failed resume shown while capture is
-/// still paused.
-pub fn refresh_pause_label(app: &AppHandle) {
-    let (Some(menu), Some(switches)) = (
-        app.try_state::<TrayMenu>(),
-        app.try_state::<Arc<SourceSwitches>>(),
-    ) else {
-        return;
-    };
-    let shown = *menu
-        .pause_label
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner);
-    let now = PauseLabel::of(&switches, None);
-    let kept = match (shown, now) {
-        (PauseLabel::ResumeFailed, PauseLabel::ResumeAll | PauseLabel::ResumeAllServerOwed) => {
-            PauseLabel::ResumeFailed
-        }
-        (
-            PauseLabel::PauseAll
-            | PauseLabel::PauseFailed
-            | PauseLabel::ResumeAll
-            | PauseLabel::ResumeAllServerOwed
-            | PauseLabel::ResumeFailed,
-            _,
-        ) => now,
-    };
-    show_pause_label(app, kept);
-}
-
-/// The settings pane's switch for one source. It goes through the same switch log as the tray,
-/// so a pause stops the native host and the huddle reader before any server I/O.
+/// The settings pane's pause switch for one device source. A cloud source pauses on the server.
 ///
 /// # Errors
 ///
-/// A `CommandError` that says which part of the switch did not happen.
+/// A `CommandError` for a source this Mac does not pause, or a pause the outbox did not store.
 #[tauri::command]
 #[specta::specta]
-pub async fn set_source_switch(
+pub async fn set_device_pause(
     app: AppHandle,
     source: String,
     is_paused: bool,
 ) -> Result<(), CommandError> {
-    let source: SourceKind = source
+    let kind: SourceKind = source
         .parse()
         .map_err(|error: lifefs_core::UnknownVariant| CommandError::new(error.to_string()))?;
-    let Some(switches) = app.try_state::<Arc<SourceSwitches>>() else {
+    let Some(device) = DeviceSource::of(kind) else {
+        return Err(CommandError::new(format!(
+            "source: {source} is not paused on this Mac; valid options are meet, slack-huddle"
+        )));
+    };
+    let Some(pauses) = app.try_state::<Arc<DevicePauses>>() else {
         return Err(CommandError::new("The pause switches did not start."));
     };
-    let server = app.state::<DesktopState>().server();
-    let report = if is_paused {
-        switches.pause(&[source], &server).await
-    } else {
-        switches.resume(&[source], &server).await
-    };
-    refresh_pause_label(&app);
-    match report {
-        SwitchReport::Done => Ok(()),
-        SwitchReport::PausedServerOwed => Err(CommandError::new(
-            "Paused on this Mac. The server could not be reached; the app tells it when it can.",
-        )),
-        SwitchReport::ResumeRefused => Err(CommandError::new(
-            "The server could not be reached, so the source stays paused. Try again.",
-        )),
-        SwitchReport::LocalWriteFailed => Err(CommandError::new(
-            "The app could not write the switch to its outbox, so nothing changed on this Mac.",
-        )),
-    }
+    let set = pauses.set(&[device], is_paused).await;
+    show_pause_label(&app, PauseLabel::of(&pauses, set.is_err()));
+    set.map_err(|_| {
+        CommandError::new(
+            "The app could not write the pause to its outbox, so nothing changed on this Mac.",
+        )
+    })
+}
+
+/// The device sources paused on this Mac, for the Settings and tray source rows. Tauri refuses
+/// the call when the outbox did not open, since the pauses then never started.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri hands commands their `State` by value.
+pub fn paused_device_sources(pauses: State<'_, Arc<DevicePauses>>) -> Vec<String> {
+    DeviceSource::ALL
+        .into_iter()
+        .filter(|source| pauses.is_paused(*source))
+        .map(|source| source.kind().to_string())
+        .collect()
 }

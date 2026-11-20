@@ -1,12 +1,11 @@
-// What the stop, pause, resume and title acks do to a session's recording state. Pure, like
-// session-rules.ts, whose `decide` calls these.
+// What the user's Stop and Resume and the host's decline do to a session's recording state. Pure,
+// like session-rules.ts, whose `decide` calls these.
 import { RESUME_WINDOW_MS } from "../shared/names";
 import {
   endSession,
   type Outcome,
   type Recording,
   sessionOfTab,
-  type TitleDelivery,
   withSession,
 } from "./session-book";
 
@@ -26,93 +25,35 @@ export function desktopStop(outcome: Outcome, sessionId: string, requestId: numb
   stopSession(outcome, sessionId, nowMs);
 }
 
-// A session whose page is away (a reload) keeps the stop, and its tab hears it on resume.
+// A session whose page is away (a reload) keeps the stop, and its tab hears it on resume. Only a
+// capturing session stops: a declined one records nothing to stop.
 function stopSession(outcome: Outcome, sessionId: string, nowMs: number) {
   const session = outcome.book.sessions[sessionId];
   if (session === undefined || session.phase === "ended") return;
-  if (session.recording.kind === "stopped") return;
+  if (session.recording.kind !== "capturing") return;
   const recording: Recording = { kind: "stopped", stoppedAtMs: nowMs };
   outcome.book = withSession(outcome.book, sessionId, { ...session, recording });
   if (session.phase === "attached") {
     const tabId = session.tabId;
-    const title = session.title;
-    outcome.effects.push({
-      kind: "recording_changed",
-      tabId,
-      sessionId,
-      capture: "stopped",
-      title,
-    });
+    outcome.effects.push({ kind: "recording_changed", tabId, sessionId, capture: "stopped" });
   }
 }
 
-// The desktop's Pause holds a capturing session until its Resume. A stopped session stays
-// stopped: its own Resume window still runs. A session whose page is away keeps the pause, and
-// its tab hears it on resume.
-export function desktopPaused(outcome: Outcome, sessionId: string) {
+// The host declines a call that started while Meet was paused, and answers each of its events
+// so. The first answer marks the session for its whole life, whatever it was doing: a Stop the
+// user pressed before the answer came changes nothing the host stores. A session whose page is
+// away keeps the mark, and its tab hears it on resume.
+export function onDeclined(outcome: Outcome, sessionId: string) {
   const session = outcome.book.sessions[sessionId];
   if (session === undefined || session.phase === "ended") return;
-  if (session.recording.kind !== "capturing") return;
+  if (session.recording.kind === "declined") return;
   outcome.book = withSession(outcome.book, sessionId, {
     ...session,
-    recording: { kind: "paused" },
+    recording: { kind: "declined" },
   });
   if (session.phase === "attached") {
     const tabId = session.tabId;
-    const title = session.title;
-    outcome.effects.push({ kind: "recording_changed", tabId, sessionId, capture: "paused", title });
-  }
-}
-
-// A capturing session whose `titled` the paused host refused hears "capturing" again, so its tab
-// resends the title. The worker may never see the pause itself: a call that starts paused and
-// resumes before the host's first relay gets `recording` as the host's first word. The resend
-// answers the refusal, so the title is owed again until the host answers the new `titled`; an
-// away tab keeps "refused" and resends when it returns to capturing.
-export function desktopResumed(outcome: Outcome, sessionId: string) {
-  const session = outcome.book.sessions[sessionId];
-  if (session === undefined || session.phase === "ended") return;
-  const isTitleRefused = session.recording.kind === "capturing" && session.title === "refused";
-  if (session.recording.kind !== "paused" && !isTitleRefused) return;
-  const recording: Recording = { kind: "capturing" };
-  if (session.phase === "attached") {
-    const tabId = session.tabId;
-    const title = session.title;
-    const owed: TitleDelivery = title === "refused" ? "owed" : title;
-    outcome.book = withSession(outcome.book, sessionId, { ...session, recording, title: owed });
-    outcome.effects.push({
-      kind: "recording_changed",
-      tabId,
-      sessionId,
-      capture: "capturing",
-      title,
-    });
-    return;
-  }
-  outcome.book = withSession(outcome.book, sessionId, { ...session, recording });
-}
-
-// The host's answer to a `titled` event settles the title, not a pause edge the worker may miss.
-// An ack means the host stored it. A pause refusal is the host's word that Meet is paused, so the
-// next `recording` from the host prompts a resend. A title once delivered stays delivered.
-export function onTitleDelivered(
-  outcome: Outcome,
-  sessionId: string,
-  verdict: "acked" | "refused",
-) {
-  const session = outcome.book.sessions[sessionId];
-  if (session === undefined || session.phase === "ended" || session.title === "delivered") return;
-  const title = titleAfter(verdict);
-  if (session.title === title) return;
-  outcome.book = withSession(outcome.book, sessionId, { ...session, title });
-}
-
-function titleAfter(verdict: "acked" | "refused"): TitleDelivery {
-  switch (verdict) {
-    case "acked":
-      return "delivered";
-    case "refused":
-      return "refused";
+    outcome.effects.push({ kind: "recording_changed", tabId, sessionId, capture: "declined" });
   }
 }
 
@@ -133,12 +74,5 @@ export function onResumeRecording(outcome: Outcome, tabId: number, nowMs: number
     ...session,
     recording: { kind: "capturing" },
   });
-  const title = session.title;
-  outcome.effects.push({
-    kind: "recording_changed",
-    tabId,
-    sessionId,
-    capture: "capturing",
-    title,
-  });
+  outcome.effects.push({ kind: "recording_changed", tabId, sessionId, capture: "capturing" });
 }

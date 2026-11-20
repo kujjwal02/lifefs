@@ -20,14 +20,7 @@ import {
   withSession,
 } from "./session-book";
 import { onPendingDue, onTabClosed, onTabGone, onTabsMissing, onUnloading } from "./session-page";
-import {
-  desktopPaused,
-  desktopResumed,
-  desktopStop,
-  onResumeRecording,
-  onStop,
-  onTitleDelivered,
-} from "./session-recording";
+import { desktopStop, onDeclined, onResumeRecording, onStop } from "./session-recording";
 
 export type SessionInput =
   | { readonly kind: "tab_message"; readonly tabId: number; readonly message: TabToWorker }
@@ -38,14 +31,9 @@ export type SessionInput =
   | { readonly kind: "tabs_missing"; readonly tabIds: readonly number[] }
   | { readonly kind: "stop"; readonly tabId: number }
   | { readonly kind: "stop_session"; readonly sessionId: string; readonly requestId: number }
-  | { readonly kind: "desktop_paused"; readonly sessionId: string }
-  | { readonly kind: "desktop_resumed"; readonly sessionId: string }
   | { readonly kind: "resume_recording"; readonly tabId: number }
-  | {
-      readonly kind: "title_delivered";
-      readonly sessionId: string;
-      readonly verdict: "acked" | "refused";
-    };
+  /** The host answered an event of the session `rejected` with reason `declined`. */
+  | { readonly kind: "declined"; readonly sessionId: string };
 
 export interface Decision {
   /** The input book itself when nothing changed, so the caller skips the write. */
@@ -85,8 +73,12 @@ function onEvent(
     outcome.effects.push(stored);
     return;
   }
+  // The host refuses every event of a declined session, so the worker keeps them from it. Only the
+  // end goes: the host's answer to it lets the idle worker close the native port. The tab drops
+  // what it held when it heard of the decline, so a gap in its numbers is no fault.
+  const isDeclined = known?.recording.kind === "declined";
   const expectedSeq = (known?.lastSeq ?? 0) + 1;
-  if (message.n > expectedSeq) {
+  if (message.n > expectedSeq && !isDeclined) {
     outcome.effects.push({ kind: "fault", fault: "seq_gap", sessionId, seq: expectedSeq });
   }
   let event = message.event;
@@ -112,7 +104,7 @@ function onEvent(
       });
     }
   }
-  queueEvent(outcome, sessionId, message.n, event);
+  if (!isDeclined || event.kind === "call_ended") queueEvent(outcome, sessionId, message.n, event);
   schedulePendingEnds(outcome, nowMs);
   outcome.effects.push(stored);
 }
@@ -129,8 +121,7 @@ function onResume(outcome: Outcome, tabId: number, sessionId: string, nowMs: num
   const attached = outcome.book.sessions[sessionId];
   if (attached?.phase === "attached") {
     const capture = attached.recording.kind;
-    const title = attached.title;
-    outcome.effects.push({ kind: "recording_state", tabId, sessionId, capture, title });
+    outcome.effects.push({ kind: "recording_state", tabId, sessionId, capture });
   }
 }
 
@@ -161,17 +152,11 @@ function apply(outcome: Outcome, input: SessionInput, nowMs: number): void {
     case "stop_session":
       desktopStop(outcome, input.sessionId, input.requestId, nowMs);
       return;
-    case "desktop_paused":
-      desktopPaused(outcome, input.sessionId);
-      return;
-    case "desktop_resumed":
-      desktopResumed(outcome, input.sessionId);
-      return;
     case "resume_recording":
       onResumeRecording(outcome, input.tabId, nowMs);
       return;
-    case "title_delivered":
-      onTitleDelivered(outcome, input.sessionId, input.verdict);
+    case "declined":
+      onDeclined(outcome, input.sessionId);
       return;
   }
 }

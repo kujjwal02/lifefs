@@ -13,7 +13,7 @@ import type { RosterParticipant } from "./RosterParticipant";
  * `VARIANTS` lists the wire kinds `read_lines` knows; strum and serde both name them in snake
  * case. `unknown` is among them, and a body that claims that kind is unreadable.
  */
-export type CallEvent = { "kind": "call_started", at: string, platform: CallPlatform, meeting_code: string, title?: string | null, } | { "kind": "titled", at: string, title: string, } | { "kind": "caption", at: string, device_id: string, utterance_id: string, version: number, 
+export type CallEvent = { "kind": "call_started", at: string, platform: CallPlatform, meeting_code: string, title?: string | null, } | { "kind": "caption", at: string, device_id: string, utterance_id: string, version: number, 
 /**
  * Empty when the device had no name yet. The parser then takes the roster's name.
  */

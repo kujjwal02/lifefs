@@ -12,7 +12,6 @@ use std::path::{Path, PathBuf};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use jiff::Timestamp;
-use lifefs_core::SourceKind;
 use lifefs_outbox::{Outbox, OutboxError};
 use serde::Deserialize;
 use ts_rs::TS;
@@ -158,9 +157,10 @@ impl TabVideos {
         self.call_starts.insert(session_id.to_owned(), at);
     }
 
-    /// Writes one fragment unless Meet is paused or the session got a stop. The extension stops
-    /// its capture in both cases; the host refuses here so a late or wrong fragment of a paused
-    /// call never reaches disk. A refusal also ends the session's open segment.
+    /// Writes one fragment unless the session was declined at its start (decision 72) or got a
+    /// stop. The extension stops its capture in both cases; the host refuses here so a late or
+    /// wrong fragment of such a session never reaches disk. A refusal also ends the session's open
+    /// segment.
     ///
     /// # Errors
     ///
@@ -170,7 +170,7 @@ impl TabVideos {
         outbox: &Outbox,
         frame: &VideoFragmentFrame,
     ) -> Result<(), OutboxError> {
-        let is_recorded = !outbox.switch_log()?.is_paused(SourceKind::Meet)
+        let is_recorded = !outbox.is_session_declined(&frame.session_id)?
             && outbox.stop_requested_at(&frame.session_id)?.is_none();
         if is_recorded {
             self.take_fragment(frame);

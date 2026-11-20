@@ -9,12 +9,13 @@ use jiff::Timestamp;
 
 use crate::durable_write;
 use crate::error::ProjectorError;
-use crate::model::{NoteModel, TitleSource};
-use crate::note_path::{self, NotePlace};
+use crate::model::NoteModel;
+use crate::note_path;
 use crate::ownership::{EditPolicy, NoteOwnership, OwnershipUpdate, WriteScope};
 use crate::render::render_note;
 use crate::splice::{self, SectionsToReplace};
 use crate::text::sha256_hex;
+use crate::views::note_title;
 
 /// What a write did, or will do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,9 +31,7 @@ pub enum WriteOutcome {
 /// A rendered note ready to write.
 #[derive(Debug)]
 pub struct NotePlan {
-    place: NotePlace,
-    /// The title the note's path is named from.
-    title_source: TitleSource,
+    path: PathBuf,
     contents: String,
     outcome: WriteOutcome,
     update: OwnershipUpdate,
@@ -44,8 +43,6 @@ pub struct NotePlan {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Projection {
     pub note_path: PathBuf,
-    /// The title `note_path` is named from, for the store to keep.
-    pub note_path_title_source: TitleSource,
     pub outcome: WriteOutcome,
     pub ownership_update: OwnershipUpdate,
 }
@@ -53,7 +50,7 @@ pub struct Projection {
 impl NotePlan {
     #[must_use]
     pub fn note_path(&self) -> &Path {
-        self.place.path()
+        &self.path
     }
 
     #[must_use]
@@ -84,22 +81,14 @@ impl NotePlan {
     /// Returns `NoteEdited` when the file changed after the plan was made, and `WriteNote` or
     /// `ReadNote` for a failed read or write.
     pub fn commit(self) -> Result<Projection, ProjectorError> {
-        match &self.place {
-            NotePlace::At(_) => {}
-            NotePlace::Moved { from, to } => {
-                check_note_unchanged(from, &self.expected_sha256s)?;
-                durable_write::move_note(from, to)?;
-            }
-        }
         if self.outcome != WriteOutcome::Unchanged {
-            let path = self.place.path();
+            let path = &self.path;
             durable_write::write(path, &self.contents, || {
                 check_note_unchanged(path, &self.expected_sha256s)
             })?;
         }
         Ok(Projection {
-            note_path: self.place.path().to_path_buf(),
-            note_path_title_source: self.title_source,
+            note_path: self.path,
             outcome: self.outcome,
             ownership_update: self.update,
         })
@@ -122,9 +111,26 @@ pub fn project_note(
     plan_note(notes_folder, note, ownership, scope, edit_policy, now)?.commit()
 }
 
+fn path_for(
+    notes_folder: &Path,
+    note: &NoteModel,
+    ownership: &NoteOwnership,
+) -> Result<PathBuf, ProjectorError> {
+    if let Some(path) = &ownership.note_path {
+        return Ok(path.clone());
+    }
+    let started_at = note.transcript.started_at.to_zoned(note.time_zone.clone());
+    note_path::choose(
+        notes_folder,
+        note.meeting_id,
+        &started_at,
+        note_title(note),
+        &ownership.paths_held_by_other_notes,
+    )
+}
+
 /// Renders the note and fits it to the file on disk. A new note gets a path under `notes_folder`
-/// named from its start time and title. An existing one keeps the path in `ownership`, or moves
-/// to the captured title's name when lifefs named it from a withheld one. Text the
+/// named from its start time and title. An existing one keeps the path in `ownership`. Text the
 /// user added outside the markers survives. An edit inside a marked section is refused under
 /// `EditPolicy::Keep`.
 ///
@@ -141,10 +147,14 @@ pub fn plan_note(
     now: Timestamp,
 ) -> Result<NotePlan, ProjectorError> {
     let rendered = render_note(note, now)?;
-    let (place, title_source) = note_path::place(notes_folder, note, ownership)?;
-    let on_disk = read_note(place.current_path())?;
+    let path = path_for(notes_folder, note, ownership)?;
+    let on_disk = match std::fs::read_to_string(&path) {
+        Ok(on_disk) => Some(on_disk),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(source) => return Err(ProjectorError::ReadNote { path, source }),
+    };
     let fitted = fit(
-        place.path(),
+        &path,
         ownership,
         &rendered,
         on_disk.as_deref(),
@@ -156,8 +166,7 @@ pub fn plan_note(
 
     let Some(on_disk) = on_disk else {
         return Ok(NotePlan {
-            place,
-            title_source,
+            path,
             contents: fitted.contents,
             outcome: WriteOutcome::Created,
             update: fitted.update,
@@ -177,8 +186,7 @@ pub fn plan_note(
             one_section @ OwnershipUpdate::OneSection { .. } => one_section,
         };
         return Ok(NotePlan {
-            place,
-            title_source,
+            path,
             contents: on_disk,
             outcome: WriteOutcome::Unchanged,
             update,
@@ -186,25 +194,12 @@ pub fn plan_note(
         });
     }
     Ok(NotePlan {
-        place,
-        title_source,
+        path,
         contents: fitted.contents,
         outcome: WriteOutcome::Updated,
         update: fitted.update,
         expected_sha256s,
     })
-}
-
-/// The note on disk, or `None` when no file is there.
-fn read_note(path: &Path) -> Result<Option<String>, ProjectorError> {
-    match std::fs::read_to_string(path) {
-        Ok(on_disk) => Ok(Some(on_disk)),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(source) => Err(ProjectorError::ReadNote {
-            path: path.to_path_buf(),
-            source,
-        }),
-    }
 }
 
 struct Fitted {

@@ -11,8 +11,6 @@
 //!     any time, since the server guessed it while lines waited elsewhere; a `page_unload` end only
 //!     when said after it.
 //!   - A `Signal` line (pause, unknown) joins the call's record only, after any end reason.
-//!   - A `Titled` line joins the ended call's input and retitles it, after any end reason: it
-//!     names what was recorded and adds no content.
 //!   - After a deliberate end (decision 55), a session that ended (its own end, or the tray's
 //!     Stop) opens a new call only with a resume; its speech joins the ended call's record, since
 //!     the tab had not yet heard about the end. A session with no end opens a new call.
@@ -87,7 +85,6 @@ async fn step_line(
     mut current: Call,
 ) -> Result<()> {
     add_line(connection, arrival, call_row, UseInNote::Yes).await?;
-    retitle(connection, arrival, call_row).await?;
     for event in events_for(connection, arrival, call_row, &current).await? {
         let moved = row::apply(
             connection,
@@ -107,19 +104,6 @@ async fn step_line(
     Ok(())
 }
 
-/// A `Titled` line replaces the call's title unless a title said later is stored: two tabs or a
-/// backlog can deliver them out of order, and the note takes the last one said too.
-async fn retitle(
-    connection: &mut PgConnection,
-    arrival: &Arrival<'_>,
-    call_row: &CallRow,
-) -> Result<()> {
-    let CallLine::Titled { title } = &arrival.intake.line else {
-        return Ok(());
-    };
-    row::set_title(connection, call_row, title, arrival.intake.at).await
-}
-
 async fn late_line(
     connection: &mut PgConnection,
     arrival: &Arrival<'_>,
@@ -130,12 +114,8 @@ async fn late_line(
     let intake = arrival.intake;
     let class = intake.line.class();
     // Said before the tab left or the user stopped, uploaded after: the call's note needs it.
-    // An idle end has no such edge, since a backlog upload carries old times by nature. A title
-    // names what was recorded and adds no content, so it joins whatever the end and its time:
-    // a title withheld during a pause can only be said after the user resumes, which can be
-    // after a Stop the tab had not heard of yet.
-    let is_title = matches!(intake.line, CallLine::Titled { .. });
-    let use_in_note = if is_title || (intake.at <= ended_at && reason != CallEndReason::Idle) {
+    // An idle end has no such edge, since a backlog upload carries old times by nature.
+    let use_in_note = if intake.at <= ended_at && reason != CallEndReason::Idle {
         UseInNote::Yes
     } else {
         UseInNote::No
@@ -234,7 +214,6 @@ async fn said_before_end(
     ended: &CallRow,
 ) -> Result<()> {
     add_line(connection, arrival, ended, UseInNote::Yes).await?;
-    retitle(connection, arrival, ended).await?;
     match arrival.intake.line.class() {
         LineClass::Speech => end::queue_first_job(connection, ended, arrival.version).await,
         // No content: a new revision would only rerun the transcript step on the same text.
@@ -308,12 +287,6 @@ async fn events_for(
         },
         CallLine::Heard(signal) => CallEvent::Heard {
             signal: *signal,
-            at,
-        },
-        // The title is written with the line; to the lifecycle it shows the call is live, like a
-        // roster line.
-        CallLine::Titled { .. } => CallEvent::Heard {
-            signal: CallSignal::Roster,
             at,
         },
         CallLine::PauseRequested => CallEvent::PauseRequested { at },

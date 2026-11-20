@@ -1,11 +1,11 @@
 //! Migrations, tracked in `PRAGMA user_version`. One step per entry. `rusqlite_migration` is not a
-//! workspace dependency and three tables do not justify adding it.
+//! workspace dependency and four tables do not justify adding it.
 
 use rusqlite::Connection;
 
 use crate::OutboxError;
 
-const MIGRATIONS: [&str; 6] = [
+const MIGRATIONS: [&str; 7] = [
     "
 CREATE TABLE outbox (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -66,6 +66,42 @@ DROP TABLE paused_sources;
     "
 CREATE INDEX outbox_by_stream ON outbox (source, stream_key, id);
 CREATE INDEX outbox_by_state_age ON outbox (state, enqueued_at);
+",
+    // A pause stops new calls only (decision 72), so one state per device source replaces the
+    // switch log. A resume keeps the pause before it, so a call start that arrives late is still
+    // judged by the pause it fell in. A declined Meet session stays declined for its life.
+    "
+CREATE TABLE source_pauses (
+    source        TEXT PRIMARY KEY,
+    state         TEXT NOT NULL CHECK (state IN ('paused', 'resumed')),
+    paused_at_ms  INTEGER NOT NULL,
+    resumed_at_ms INTEGER,
+    CHECK ((state = 'resumed') = (resumed_at_ms IS NOT NULL))
+);
+INSERT INTO source_pauses (source, state, paused_at_ms, resumed_at_ms)
+SELECT source, state, paused_at_ms, resumed_at_ms FROM (
+    SELECT newest.source,
+        CASE newest.switched_to WHEN 'paused' THEN 'paused' ELSE 'resumed' END AS state,
+        CASE newest.switched_to WHEN 'paused' THEN newest.at_ms ELSE (
+            SELECT MAX(pause.at_ms) FROM source_switches AS pause
+            WHERE pause.source = newest.source AND pause.switched_to = 'paused'
+              AND pause.at_ms <= newest.at_ms
+        ) END AS paused_at_ms,
+        CASE newest.switched_to WHEN 'paused' THEN NULL ELSE newest.at_ms END AS resumed_at_ms
+    FROM source_switches AS newest
+    WHERE newest.source IN ('meet', 'slack-huddle')
+      AND NOT EXISTS (
+          SELECT 1 FROM source_switches AS later
+          WHERE later.source = newest.source
+            AND (later.at_ms, later.id) > (newest.at_ms, newest.id)
+      )
+) WHERE paused_at_ms IS NOT NULL;
+DROP TABLE source_switches;
+CREATE TABLE declined_sessions (
+    session_id     TEXT PRIMARY KEY,
+    started_at_ms  INTEGER NOT NULL,
+    declined_at_ms INTEGER NOT NULL
+);
 ",
 ];
 

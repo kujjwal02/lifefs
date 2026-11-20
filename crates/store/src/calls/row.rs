@@ -144,27 +144,6 @@ pub(crate) async fn insert(
     .await?)
 }
 
-/// Replaces the call's title. A call's title is not lifecycle state, so this is no transition.
-/// Sets the title said at `said_at`, unless a title said later is already stored.
-pub(crate) async fn set_title(
-    connection: &mut PgConnection,
-    row: &CallRow,
-    title: &str,
-    said_at: Timestamp,
-) -> Result<()> {
-    let said_at = clock::to_db(said_at, "title_at")?;
-    sqlx::query!(
-        "UPDATE calls SET title = $2, title_at = $3, updated_at = now()
-         WHERE id = $1 AND (title_at IS NULL OR title_at <= $3)",
-        row.id,
-        title,
-        said_at,
-    )
-    .execute(connection)
-    .await?;
-    Ok(())
-}
-
 pub(crate) async fn link_session(
     connection: &mut PgConnection,
     source: SourceKind,

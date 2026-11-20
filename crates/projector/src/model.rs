@@ -21,17 +21,6 @@ pub struct NoteModel {
     /// `None` when the meeting has no recording to link, which is every meeting in phase 2.
     pub recording: Option<RecordingLinks>,
     pub transcription: TranscriptionSource,
-    pub title_source: TitleSource,
-}
-
-/// Whether the call's own title is known, or the source withheld it because the call started
-/// paused (decision 54) and shows a neutral one. A file named from a withheld title moves to the
-/// captured title's name once; any other name stays, since other notes link to it by name.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum TitleSource {
-    Withheld,
-    #[default]
-    Captured,
 }
 
 /// The event behind the call, when one matched.

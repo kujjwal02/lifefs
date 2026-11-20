@@ -207,8 +207,8 @@ pub(crate) async fn on_outbox<T: Send + 'static>(
         .and_then(Result::ok)
 }
 
-/// Every due row uploads, a paused source's too: the host and the huddle reader write no content
-/// while a source is paused, so what the outbox holds may reach the server (decision 54).
+/// Every due row uploads, a paused source's too: a pause only keeps new calls out of the outbox,
+/// so a call that started before it uploads to its end (decision 72).
 async fn drain_batch(outbox: &Arc<Outbox>, server: &ServerClient) -> BatchEnd {
     let Some(claimed) = on_outbox(outbox, move |outbox| outbox.claim_batch(BATCH_SIZE)).await
     else {

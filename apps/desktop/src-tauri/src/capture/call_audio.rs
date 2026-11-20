@@ -8,7 +8,7 @@ use jiff::{SignedDuration, Timestamp};
 pub enum CaptureWish {
     /// The call is live and nothing pauses it.
     Record,
-    /// The call is live, and the user stopped it or paused its source. No sample may be written.
+    /// The call is live, and the user stopped it. No sample may be written.
     Hold,
     /// The call ended, or the source no longer reports it.
     Ended,

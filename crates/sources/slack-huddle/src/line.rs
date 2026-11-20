@@ -8,13 +8,12 @@ use serde::Deserialize;
 /// The line format version, written on the `started` line.
 pub const SCHEMA: u32 = 1;
 
-/// The channel of a huddle. `Withheld` when the huddle started while capture was stopped or
-/// paused, which the reader writes as `null`. An empty string, which an earlier build wrote, reads
-/// as `Withheld` too.
+/// The channel of a huddle. A stored `started` line may name none, as `null` or an empty
+/// string; such a huddle is titled [`UNNAMED_HUDDLE_TITLE`](crate::UNNAMED_HUDDLE_TITLE).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(from = "Option<String>")]
 pub enum Channel {
-    Withheld,
+    Unnamed,
     Named(String),
 }
 
@@ -23,7 +22,7 @@ impl Channel {
     pub fn into_name(self) -> Option<String> {
         match self {
             Self::Named(name) => Some(name),
-            Self::Withheld => None,
+            Self::Unnamed => None,
         }
     }
 }
@@ -32,7 +31,7 @@ impl From<Option<String>> for Channel {
     fn from(name: Option<String>) -> Self {
         match name {
             Some(name) if !name.is_empty() => Self::Named(name),
-            Some(_) | None => Self::Withheld,
+            Some(_) | None => Self::Unnamed,
         }
     }
 }
@@ -42,8 +41,7 @@ impl From<Option<String>> for Channel {
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum HuddleLine {
-    /// The first line. `channel`, `window_title` and `workspace` are withheld when the huddle
-    /// started while capture was stopped or paused; a `titled` line then gives them.
+    /// The first line.
     Started {
         schema: u32,
         seen_at: Timestamp,
@@ -57,15 +55,6 @@ pub enum HuddleLine {
         seen_at: Timestamp,
         state: HuddleHealth,
         reason: String,
-    },
-    /// The huddle's real title, sent at the first recording after a `started` line with none.
-    Titled {
-        seen_at: Timestamp,
-        window_title: String,
-        channel: String,
-        /// Absent on a line an earlier build wrote.
-        #[serde(default)]
-        workspace: Option<String>,
     },
     /// A participant tile appeared.
     Tile {
@@ -154,7 +143,6 @@ impl HuddleLine {
         match self {
             HuddleLine::Started { seen_at, .. }
             | HuddleLine::Health { seen_at, .. }
-            | HuddleLine::Titled { seen_at, .. }
             | HuddleLine::Tile { seen_at, .. }
             | HuddleLine::TileGone { seen_at, .. }
             | HuddleLine::Language { seen_at, .. }

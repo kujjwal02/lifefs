@@ -10,7 +10,7 @@ export const appearanceSchema = z.enum(["system", "light", "dark"]) satisfies z.
 
 export type { RejectionReason };
 const rejectionReasonSchema = z.enum([
-  "paused",
+  "declined",
   "stopped",
   "invalid",
 ]) satisfies z.ZodType<RejectionReason>;
@@ -47,12 +47,6 @@ export const appMessageSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("snapshot_request"), session_ids: z.array(z.string()) }),
   z.object({ type: z.literal("app_unavailable") }),
   z.object({ type: z.literal("appearance"), appearance: appearanceSchema }),
-  // The user paused or resumed the Meet source in the desktop app.
-  z.object({
-    type: z.literal("call_status"),
-    session_id: z.string(),
-    state: z.enum(["paused", "recording"]),
-  }),
   // The user pressed Stop on the call in the desktop app. A new host sends a request again until
   // the worker confirms its id, so the worker applies each id once.
   z.object({ type: z.literal("stop_session"), session_id: z.string(), request_id: z.number() }),

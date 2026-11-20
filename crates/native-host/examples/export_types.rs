@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 
 use lifefs_native_host::message::{
-    Appearance, CallStatusState, ExtensionMessage, HostMessage, PROTOCOL_VERSION, RejectionReason,
+    Appearance, ExtensionMessage, HostMessage, PROTOCOL_VERSION, RejectionReason,
 };
 use ts_rs::{Config, TS as _};
 
@@ -21,7 +21,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     ExtensionMessage::export_all(&config)?;
     HostMessage::export_all(&config)?;
     Appearance::export_all(&config)?;
-    CallStatusState::export_all(&config)?;
     RejectionReason::export_all(&config)?;
     std::fs::write(
         folder.join(PROTOCOL_FILE),
