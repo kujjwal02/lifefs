@@ -71,7 +71,7 @@ pub struct VoiceForgotten {
 }
 
 #[derive(Debug, Clone, Copy, Serialize, ToSchema)]
-pub struct PersonDeleted {
+pub struct DeletedPersonView {
     pub voice: VoiceForgotten,
     /// Speakers the owner had confirmed as the person. They are unassigned now.
     pub released_speakers: u64,
@@ -148,6 +148,7 @@ pub(super) async fn rerun_transcript(app: &AppState, call_id: Uuid) -> Result<()
     .await
     .map(|_rerun| ())
     .map_err(|_| {
+        tracing::warn!(error.kind = "store_failed", "transcript rerun not queued");
         ApiError::new(
             ErrorCode::Unavailable,
             "The change is saved, but a transcript could not be queued. Send the request again.",
@@ -294,7 +295,7 @@ pub async fn patch_person(
     security(("bearer" = [])),
     params(PersonPath),
     responses(
-        (status = 200, description = "What the delete removed", body = PersonDeleted),
+        (status = 200, description = "What the delete removed", body = DeletedPersonView),
         (status = 401, description = "No token, or an unknown one", body = ApiError),
         (status = 403, description = "The token has no main window scope", body = ApiError),
         (status = 404, description = "No person has this id", body = ApiError),
@@ -305,22 +306,28 @@ pub async fn patch_person(
 pub async fn delete_person_route(
     State(app): State<AppState>,
     path: Result<Path<PersonPath>, PathRejection>,
-) -> Result<Json<PersonDeleted>, ApiError> {
+) -> Result<Json<DeletedPersonView>, ApiError> {
     let person = bad_path(path, "id must be a UUID.")?;
     let deleted = delete_person(app.speaker_store.pool(), PersonId(person.id))
         .await
         .map_err(|error| speakers_failure(&error))?;
+    // A repeat of the delete finds no person, so every call is tried before a failure is told.
+    let mut unqueued = 0_usize;
     for call_id in &deleted.calls_named {
-        // A repeat of the delete finds no person, so this failure cannot say "send it again".
-        rerun_transcript(&app, *call_id).await.map_err(|_| {
-            ApiError::new(
-                ErrorCode::Unavailable,
-                "The person is deleted, but a transcript that printed the name could not be \
-                 queued. It shows the name until the meeting is transcribed again.",
-            )
-        })?;
+        if rerun_transcript(&app, *call_id).await.is_err() {
+            unqueued += 1;
+        }
     }
-    Ok(Json(PersonDeleted {
+    if unqueued > 0 {
+        return Err(ApiError::new(
+            ErrorCode::Unavailable,
+            format!(
+                "The person is deleted, but {unqueued} transcripts that printed the name could \
+                 not be queued. They show the name until their meetings are transcribed again."
+            ),
+        ));
+    }
+    Ok(Json(DeletedPersonView {
         voice: VoiceForgotten {
             deleted_samples: deleted.voice.deleted_voices,
             erased_call_vectors: deleted.voice.erased_vectors,

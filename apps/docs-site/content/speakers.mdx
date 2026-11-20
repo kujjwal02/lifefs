@@ -112,8 +112,8 @@ deletes a call yet.
 
 A diarization line is checked before it is stored: at most 64 voices and 100,000 turns, each turn
 ends after it starts, one voice per speaker, and 512 finite numbers with a direction per vector.
-A bad line gets a 422 that names the field. A line whose call does not exist yet gets its speaker
-rows from `catch_up_call` when the call opens.
+A bad line gets a 422 that names the field. A line whose call does not exist yet gets no speaker
+rows until a later diarization line of the call arrives.
 
 The separation can split one voice into two speakers. A merge joins them inside one call and
 keeps an alias from the old number to the kept one. Aliases are flat: no alias points at another
@@ -136,7 +136,8 @@ No vector, name or transcript text reaches a log.
   hold them, and nothing deletes those dumps.
 - The redaction is an `UPDATE`, so Postgres keeps the old row versions as dead tuples until
   autovacuum clears them. The WAL holds the old values until its segments are recycled.
-- A forget leaves the Mac's outbox row with the vectors.
+- A forget leaves the Mac's outbox row with the vectors. `desktop_voice_erases` lists every
+  redacted line for the desktop, but no route serves the list yet.
 - A diarization line of a later capture of the call, stored after a forget, keeps its vectors.
 - A speaker confirmed without a saved voice is found by its number in the newest line. A newer
   line that numbers speakers apart makes a later forget miss that person.

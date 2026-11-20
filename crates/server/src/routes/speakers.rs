@@ -128,7 +128,10 @@ async fn call_of(app: &AppState, meeting_id: Uuid) -> Result<Uuid, ApiError> {
         MeetingId::from_uuid(meeting_id),
     )
     .await
-    .map_err(|_| ApiError::new(ErrorCode::Unavailable, "The database call failed."))?
+    .map_err(|_| {
+        tracing::warn!(error.kind = "store_failed", "meeting call not read");
+        ApiError::new(ErrorCode::Unavailable, "The database call failed.")
+    })?
     .ok_or_else(|| ApiError::new(ErrorCode::NotFound, "No meeting with a call has this id."))?;
     Ok(call.as_uuid())
 }

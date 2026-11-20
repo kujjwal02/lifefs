@@ -1,8 +1,13 @@
 //! Forgetting a person's voice (decision 58), and deleting a person, which forgets the voice
 //! first. In one transaction, the person's vectors leave the stored diarization lines, every
-//! voice match to the person is withdrawn, and the stored voices are deleted. The stored voices are the references that find the person in each line, so they
-//! go in the same commit as the erase: a retry after a failure finds them again, and a forget
-//! that committed leaves none to match another person by.
+//! voice match to the person is withdrawn, and the stored voices are deleted. The stored voices
+//! are the references that find the person in each line, so they go in the same commit as the
+//! erase: a retry after a failure finds them again, and a forget that committed leaves none to
+//! match another person by.
+//!
+//! Both lock the person's row first. An assign or a voice match that ties a speaker to the
+//! person takes a key share lock on that row through the foreign key, so it waits for the
+//! forget or the delete and never adds a speaker the erase did not see.
 
 use lifefs_core::CallId;
 use lifefs_core::speaker::VoiceEmbedding;
@@ -12,7 +17,7 @@ use sqlx::{PgPool, Postgres, Row as _, Transaction};
 use uuid::Uuid;
 
 use crate::SpeakersError;
-use crate::people::{PersonId, calls_named, person_exists};
+use crate::people::{PersonId, calls_named};
 use crate::speakers::{self, SpeakerAssignment};
 use crate::voiceprint::same_voice_in;
 
@@ -36,12 +41,8 @@ pub async fn forget_voice(
     pool: &PgPool,
     person_id: PersonId,
 ) -> Result<ForgottenVoice, SpeakersError> {
-    if !person_exists(pool, person_id).await? {
-        return Err(SpeakersError::UnknownPerson {
-            person_id: person_id.0,
-        });
-    }
     let mut transaction = pool.begin().await?;
+    lock_person(&mut transaction, person_id).await?;
     let forgotten = forget_voice_in(&mut transaction, person_id).await?;
     transaction.commit().await?;
     Ok(forgotten)
@@ -69,12 +70,8 @@ pub async fn delete_person(
     pool: &PgPool,
     person_id: PersonId,
 ) -> Result<DeletedPerson, SpeakersError> {
-    if !person_exists(pool, person_id).await? {
-        return Err(SpeakersError::UnknownPerson {
-            person_id: person_id.0,
-        });
-    }
     let mut transaction = pool.begin().await?;
+    lock_person(&mut transaction, person_id).await?;
     let voice = forget_voice_in(&mut transaction, person_id).await?;
     let calls_named = calls_named(&mut *transaction, person_id).await?;
     let released_speakers = speakers::release_person_in(&mut transaction, person_id).await?;
@@ -87,6 +84,20 @@ pub async fn delete_person(
         voice,
         released_speakers,
         calls_named,
+    })
+}
+
+/// Locks the person's row for the rest of the transaction.
+async fn lock_person(
+    transaction: &mut Transaction<'_, Postgres>,
+    person_id: PersonId,
+) -> Result<(), SpeakersError> {
+    let locked: Option<Uuid> = sqlx::query_scalar("SELECT id FROM people WHERE id = $1 FOR UPDATE")
+        .bind(person_id.0)
+        .fetch_optional(&mut **transaction)
+        .await?;
+    locked.map(|_| ()).ok_or(SpeakersError::UnknownPerson {
+        person_id: person_id.0,
     })
 }
 

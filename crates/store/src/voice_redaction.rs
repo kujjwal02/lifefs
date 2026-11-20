@@ -19,7 +19,8 @@
 //! A diarization line stored after the forget, under another id, is stripped at intake by
 //! [`strip_redacted_in`].
 //!
-//! The desktop's copies of the line are erased by the desktop from the list in [`desktop`].
+//! The desktop's copies of the line keep their vectors. [`desktop`] lists the redacted lines
+//! for the desktop erase of decision 87.
 
 mod desktop;
 mod strip;

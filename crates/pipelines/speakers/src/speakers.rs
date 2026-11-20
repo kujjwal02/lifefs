@@ -187,7 +187,15 @@ async fn step_in(
         Ok(next) => next,
         // The owner's decision is kept; the machine write is dropped, not failed.
         Err(SpeakerIdentityError::OwnerDecided { .. }) => return Ok(()),
+        Err(refused @ SpeakerIdentityError::NoPerson { .. }) => {
+            return Err(SpeakersError::Stored(refused.to_string()));
+        }
     };
+    if next != assignment.identity() {
+        return Err(SpeakersError::Stored(
+            "speaker step landed apart from the written assignment".into(),
+        ));
+    }
     let identity: &'static str = next.into();
     sqlx::query(
         "update speakers set identity = $3, person_id = $4, suggested_name = $5, \

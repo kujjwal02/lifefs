@@ -37,7 +37,7 @@ enum NamedBy {
 
 impl SpeakerAssignment {
     #[must_use]
-    pub const fn identity(&self) -> SpeakerIdentity {
+    pub(crate) const fn identity(&self) -> SpeakerIdentity {
         match self {
             Self::Unassigned => SpeakerIdentity::Unassigned,
             Self::SuggestedPerson { .. } | Self::SuggestedName { .. } => SpeakerIdentity::Suggested,

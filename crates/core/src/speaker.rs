@@ -143,6 +143,9 @@ pub enum SpeakerIdentityError {
     /// The owner answered for this speaker, and lifefs never replaces the owner's answer.
     #[error("the owner decided this speaker ({current}); a machine event cannot change it")]
     OwnerDecided { current: SpeakerIdentity },
+    /// A person delete reached a speaker that names no person.
+    #[error("speaker {current} names no person, so a person delete cannot release it")]
+    NoPerson { current: SpeakerIdentity },
 }
 
 /// The one rule for every change of a speaker's identity.
@@ -153,7 +156,8 @@ pub enum SpeakerIdentityError {
 /// the owner has not answered for; every other merge keeps the identity.
 ///
 /// # Errors
-/// [`SpeakerIdentityError::OwnerDecided`] for a machine event on a speaker the owner decided.
+/// [`SpeakerIdentityError::OwnerDecided`] for a machine event on a speaker the owner decided,
+/// [`SpeakerIdentityError::NoPerson`] for a person delete on a speaker with no person.
 pub const fn speaker_identity_step(
     current: SpeakerIdentity,
     event: SpeakerIdentityEvent,
@@ -165,7 +169,16 @@ pub const fn speaker_identity_step(
     let machine_target = match event {
         SpeakerIdentityEvent::OwnerConfirmed => return Ok(SpeakerIdentity::Confirmed),
         SpeakerIdentityEvent::OwnerMarkedUnknown => return Ok(SpeakerIdentity::MarkedUnknown),
-        SpeakerIdentityEvent::PersonDeleted => return Ok(SpeakerIdentity::Unassigned),
+        SpeakerIdentityEvent::PersonDeleted => {
+            return match current {
+                SpeakerIdentity::Suggested | SpeakerIdentity::Confirmed => {
+                    Ok(SpeakerIdentity::Unassigned)
+                }
+                SpeakerIdentity::Unassigned | SpeakerIdentity::MarkedUnknown => {
+                    Err(SpeakerIdentityError::NoPerson { current })
+                }
+            };
+        }
         SpeakerIdentityEvent::Merged { merged } => {
             return match merged {
                 SpeakerIdentity::Confirmed if !owner_decided => Ok(SpeakerIdentity::Confirmed),

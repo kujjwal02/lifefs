@@ -1,9 +1,9 @@
 //! The desktop's copies of redacted lines (decision 87). The desktop keeps the `call-audio` row
 //! it sent in its outbox and the call folder's `diarization.json`, both with every vector. The
-//! server lists each redacted line in the erase list of the purge-due poll, and the desktop
-//! removes the listed speakers' vectors from both copies. The erase is idempotent, so the list
-//! holds every redaction and needs no acknowledgement: a copy that holds no listed vector is
-//! left as it is.
+//! list names each redacted line and the speakers erased from it, for the erase list of the
+//! purge-due poll. A desktop erase is idempotent, so the list holds every redaction and needs no
+//! acknowledgement: a copy that holds no listed vector is left as it is. The list grows by one
+//! entry per redacted line and is never pruned.
 
 use lifefs_core::CallKey;
 use sqlx::Row;

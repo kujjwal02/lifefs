@@ -50,8 +50,20 @@ pub async fn merge_speakers(
     into: u8,
 ) -> Result<(), SpeakersError> {
     let mut transaction = pool.begin().await?;
-    let from_assignment = locked_assignment(&mut transaction, call_id, from).await?;
-    let into_assignment = locked_assignment(&mut transaction, call_id, into).await?;
+    // Rows are locked in speaker-number order, as a person delete locks them.
+    let (from_assignment, into_assignment) = if from < into {
+        let from_assignment = locked_assignment(&mut transaction, call_id, from).await?;
+        (
+            from_assignment,
+            locked_assignment(&mut transaction, call_id, into).await?,
+        )
+    } else {
+        let into_assignment = locked_assignment(&mut transaction, call_id, into).await?;
+        (
+            locked_assignment(&mut transaction, call_id, from).await?,
+            into_assignment,
+        )
+    };
     refuse_lost_decision(&from_assignment, &into_assignment)?;
     let rows = sqlx::query(
         "select alias_speaker, canonical_speaker from speaker_aliases where call_id = $1 for update",
@@ -215,6 +227,9 @@ async fn carry_identity(
                     set_assignment_in(transaction, call_id, into, merged).await?;
                 }
                 Ok(_) | Err(SpeakerIdentityError::OwnerDecided { .. }) => {}
+                Err(refused @ SpeakerIdentityError::NoPerson { .. }) => {
+                    return Err(SpeakersError::Stored(refused.to_string()));
+                }
             }
         }
         (
