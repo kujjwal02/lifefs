@@ -41,9 +41,9 @@ impl RunCommand for NoteExport {
             Some(row) => Settings::parse(row.document)?,
             None => Settings::default(),
         };
-        let folder = notes_folder(&settings)
-            .context("no home folder is known; set notes.folder in the settings")?
-            .join("exports");
+        let notes = notes_folder(&settings)
+            .context("no home folder is known; set notes.folder in the settings")?;
+        let folder = settings.notes.export_folder_or_default(&notes);
         let file_name = export_file_name(
             detail.summary.title.as_deref(),
             detail.summary.started_at,
