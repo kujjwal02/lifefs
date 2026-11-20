@@ -62,6 +62,9 @@ pub struct CallBookWrite {
     pub observation: ObservationWrite,
     /// The line settled no end: `step` refused it.
     pub refused_settle: Option<RefusedSettle>,
+    /// The call the line's session joined or opened with this line. Call audio lines stored
+    /// before the call opened belong to it now, so its speakers may need writing.
+    pub joined_call: Option<CallId>,
 }
 
 /// A source line and its time, from the body.
@@ -116,7 +119,7 @@ impl Store {
         let mut transaction = self.pool.begin().await?;
         lock(&mut transaction).await?;
         let written = put_in(&mut transaction, new).await?;
-        let refused_settle = match written {
+        let (refused_settle, joined_call) = match written {
             ObservationWrite::Inserted(observation) => {
                 let arrival = book::Arrival {
                     new,
@@ -125,14 +128,25 @@ impl Store {
                     version,
                     limits: self.call_limits,
                 };
-                book::route(&mut transaction, &arrival).await?
+                let session = (new.source_kind, new.stream_key.as_str());
+                let linked_before = row::linked_call(&mut transaction, session).await?;
+                let refused = book::route(&mut transaction, &arrival).await?;
+                let linked_after = row::linked_call(&mut transaction, session).await?;
+                if let (CallLine::Titled { title }, Some(call)) = (&intake.line, linked_after) {
+                    end::title_untitled(&mut transaction, call, title).await?;
+                }
+                (
+                    refused,
+                    linked_after.filter(|_| linked_after != linked_before),
+                )
             }
-            ObservationWrite::Unchanged(_) | ObservationWrite::Conflict(_) => None,
+            ObservationWrite::Unchanged(_) | ObservationWrite::Conflict(_) => (None, None),
         };
         transaction.commit().await?;
         Ok(CallBookWrite {
             observation: written,
             refused_settle,
+            joined_call,
         })
     }
 

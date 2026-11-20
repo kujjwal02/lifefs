@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE calls SET title = $2\n         WHERE id = $1 AND title IS NULL\n           AND NOT EXISTS (\n             SELECT 1 FROM meetings m JOIN meeting_deletions d ON d.meeting_id = m.id\n             WHERE m.source_id = calls.source_kind AND m.stream_key = calls.id::text)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1ecfdbb730a61ebab6790ad53fc16129dfe3d037a4298fcce04d0dd566edec7c"
+}

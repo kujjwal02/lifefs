@@ -163,9 +163,9 @@ fn has_both_tracks(lines: &[EchoLine]) -> bool {
     has_track(Track::Mic) && has_track(Track::System)
 }
 
-/// The merged transcript without the mic lines a stored judgement of the same merge muted. The
-/// transcribe step calls this and never the model: with no valid stored judgement, or with the
-/// echo pass off, the transcript stays as the merge made it.
+/// The merge without the mic lines a stored judgement of the same merge muted, each kept line
+/// with its origin. The transcribe step calls this and never the model: with no valid stored
+/// judgement, or with the echo pass off, the merge stays as it is.
 ///
 /// # Errors
 /// A store fault.
@@ -174,7 +174,7 @@ pub(crate) async fn applied(
     meeting: MeetingId,
     merged: Merged,
     settings: &Settings,
-) -> Result<Transcript, StepFault> {
+) -> Result<Merged, StepFault> {
     let outcome = if is_on(settings) {
         match judgeable(meeting, &merged) {
             Err(_fault) => EchoOutcome::Failed(EchoFailure::OriginMismatch),
@@ -190,16 +190,28 @@ pub(crate) async fn applied(
         EchoOutcome::Off
     };
     log_outcome(&outcome);
-    let mut transcript = merged.transcript;
-    if let EchoOutcome::Reused { muted_seqs } = &outcome {
-        let mut seq = 0_u32;
-        transcript.segments.retain(|_| {
-            let is_kept = !muted_seqs.contains(&seq);
-            seq = seq.saturating_add(1);
-            is_kept
-        });
-    }
-    Ok(transcript)
+    let EchoOutcome::Reused { muted_seqs } = &outcome else {
+        return Ok(merged);
+    };
+    let Merged {
+        mut transcript,
+        counts,
+        origins,
+    } = merged;
+    let (segments, origins) = transcript
+        .segments
+        .into_iter()
+        .zip(origins)
+        .enumerate()
+        .filter(|(index, _)| u32::try_from(*index).is_ok_and(|seq| !muted_seqs.contains(&seq)))
+        .map(|(_, line)| line)
+        .unzip();
+    transcript.segments = segments;
+    Ok(Merged {
+        transcript,
+        counts,
+        origins,
+    })
 }
 
 fn muted_seqs(decisions: &[DuplicateMicSpan]) -> BTreeSet<u32> {
@@ -219,7 +231,7 @@ fn echo_lines(transcript: &Transcript, origins: &[LineOrigin]) -> Vec<EchoLine> 
             let track = match origin {
                 LineOrigin::Caption => return None,
                 LineOrigin::MicSpeech => Track::Mic,
-                LineOrigin::RemoteSpeech => Track::System,
+                LineOrigin::RemoteSpeech(_) => Track::System,
             };
             let start_ms = whole_ms(segment.start_s);
             Some(EchoLine {

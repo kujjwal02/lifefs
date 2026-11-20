@@ -48,9 +48,12 @@ fn meet_intake(observation: &NewObservation) -> CallIntake {
         MeetEvent::RecordingStopped { .. } => CallLine::PauseRequested,
         MeetEvent::RecordingResumed { .. } => CallLine::ResumeRequested,
         MeetEvent::CallEnded { reason, .. } => meet_end(reason),
-        // A stored line from a build before decision 72. The parser gives the note its title;
-        // the call row keeps the title it had.
-        MeetEvent::Titled { .. } | MeetEvent::Unknown => CallLine::Unrecognised,
+        // A stored line from a build before decision 72. It names a call that has no title
+        // yet, and a title that is only the meeting code names nothing.
+        MeetEvent::Titled { title, .. } => {
+            clean_title(&title).map_or(CallLine::Unrecognised, |title| CallLine::Titled { title })
+        }
+        MeetEvent::Unknown => CallLine::Unrecognised,
     };
     CallIntake {
         line: call_line,
@@ -97,7 +100,16 @@ fn huddle_intake(observation: &NewObservation) -> CallIntake {
         HuddleLine::RecordingResumed { .. } => CallLine::ResumeRequested,
         HuddleLine::Heartbeat { .. } => CallLine::Heard(CallSignal::Heartbeat),
         // A stored line from a build before decision 72; see the Meet arm.
-        HuddleLine::Titled { .. } => CallLine::Unrecognised,
+        HuddleLine::Titled { channel, .. } => {
+            let channel = channel.trim();
+            if channel.is_empty() {
+                CallLine::Unrecognised
+            } else {
+                CallLine::Titled {
+                    title: channel.to_owned(),
+                }
+            }
+        }
         // Decision 55: only a closed window is the person leaving; a lost huddle is a drop.
         HuddleLine::Ended { cause, .. } => CallLine::SourceEnded(match cause {
             HuddleEndCause::WindowClosed => SourceEndReason::WindowClosed,

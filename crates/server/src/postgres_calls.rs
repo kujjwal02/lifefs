@@ -58,6 +58,18 @@ impl CallStore for PostgresStore {
         if let Some(refused) = &written.refused_settle {
             log_refused_settle(refused.call, &refused.error);
         }
+        // A diarization line stored before the call opened found no call, so its speakers wait
+        // for this. The line is stored either way; a failure leaves the rows to the call's
+        // transcribe step.
+        if let Some(call) = written.joined_call
+            && let Err(error) = lifefs_speakers::intake::catch_up_call(self.0.pool(), call).await
+        {
+            tracing::warn!(
+                call.id = %call,
+                error.kind = error.code(),
+                "speakers of a call that opened after its diarization not written"
+            );
+        }
         Ok(written.observation)
     }
 

@@ -19,6 +19,11 @@ pub enum CallLine {
     /// The user pressed the extension's Stop and did not resume within 5 min: the same end as
     /// the tray's Stop.
     UserStopped,
+    /// The call's title, from a line a build before decision 72 sent after its session's first
+    /// line. It names a call that has none and moves nothing.
+    Titled {
+        title: String,
+    },
     /// A line that says nothing about the call, such as a kind from a newer extension.
     Unrecognised,
 }
@@ -41,8 +46,8 @@ pub enum LineClass {
     Alive,
     /// A source end or a Stop: it ends the call, or settles a drop end to its own reason.
     End,
-    /// A pause line, or a kind this build does not know. It says what the source did, never that
-    /// the meeting goes on.
+    /// A pause line, a title, or a kind this build does not know. It says what the source did,
+    /// never that the meeting goes on.
     Signal,
 }
 
@@ -58,6 +63,7 @@ impl CallLine {
             | CallLine::Heard(_)
             | CallLine::PauseRequested
             | CallLine::ResumeRequested
+            | CallLine::Titled { .. }
             | CallLine::Unrecognised => None,
         }
     }
@@ -72,7 +78,9 @@ impl CallLine {
             CallLine::ResumeRequested => LineClass::Resume,
             CallLine::Heard(CallSignal::Health | CallSignal::Heartbeat) => LineClass::Alive,
             CallLine::SourceEnded(_) | CallLine::UserStopped => LineClass::End,
-            CallLine::PauseRequested | CallLine::Unrecognised => LineClass::Signal,
+            CallLine::PauseRequested | CallLine::Titled { .. } | CallLine::Unrecognised => {
+                LineClass::Signal
+            }
         }
     }
 }

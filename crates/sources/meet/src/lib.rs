@@ -13,9 +13,7 @@ pub use event::{
     CallEvent, CallPlatform, EndReason, HealthSource, MeetEnd, MeetLine, ReadSource,
     RosterParticipant,
 };
-pub use summary::{
-    CallStart, CallSummary, CaptionRefusal, caption_refusal, clean_title, summarize,
-};
+pub use summary::{CallStart, CallSummary, caption_refusal, clean_title, summarize};
 
 /// A body that is not a Meet line, or a call with nothing to date it by.
 #[derive(Debug, thiserror::Error)]
@@ -92,8 +90,6 @@ pub struct ParsedCall {
     /// Bodies skipped as unreadable. The host stores a body it could not parse as raw, so one
     /// bad body must not stop the readable captions from becoming a transcript.
     pub unreadable_bodies: usize,
-    /// How long Meet reported captions unavailable, from the health lines.
-    pub caption_refusal: CaptionRefusal,
 }
 
 /// Parses the bodies of one call into a transcript. An unreadable body is skipped and counted.
@@ -137,9 +133,9 @@ pub fn parse<B: AsRef<[u8]>>(bodies: &[B]) -> Result<ParsedCall, ParseError> {
         segments: collect::segments(collected.captions, started_at),
         chat_messages: collected.chat_messages,
         slack_huddle: None,
+        caption_refusal: caption_refusal(&lines),
     };
     Ok(ParsedCall {
-        caption_refusal: caption_refusal(&lines),
         transcript,
         unreadable_bodies,
     })

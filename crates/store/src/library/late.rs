@@ -4,7 +4,7 @@
 //! content is erased, each is erased on arrival, so the purge's promise holds for lines that
 //! come later.
 
-use lifefs_core::{ClosedSet as _, MeetingId, SourceKind};
+use lifefs_core::{CallId, ClosedSet as _, MeetingId, SourceKind};
 use sqlx::{PgConnection, Row as _};
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -46,6 +46,32 @@ impl Store {
             transaction.commit().await?;
         }
         Ok(u64::try_from(meetings.len()).unwrap_or(u64::MAX))
+    }
+}
+
+/// Covers the call audio of `call` when its meeting is deleted, in the caller's transaction
+/// under the call book lock. A call book write or a capture edge moved stored lines into the
+/// call, and their received time is older than the last check, so the late sweep would miss
+/// them.
+///
+/// # Errors
+/// As [`Store::cover_late_call_audio`].
+pub(crate) async fn cover_moved_call_audio(
+    connection: &mut PgConnection,
+    call: CallId,
+) -> Result<()> {
+    let meeting = sqlx::query_scalar!(
+        "SELECT d.meeting_id FROM meeting_deletions d
+         JOIN meetings m ON m.id = d.meeting_id
+         JOIN calls c ON c.source_kind = m.source_id AND c.id::text = m.stream_key
+         WHERE c.id = $1",
+        call.as_uuid(),
+    )
+    .fetch_optional(&mut *connection)
+    .await?;
+    match meeting {
+        Some(meeting) => cover_call_audio(connection, MeetingId::from_uuid(meeting)).await,
+        None => Ok(()),
     }
 }
 

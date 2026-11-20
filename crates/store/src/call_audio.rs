@@ -39,14 +39,17 @@
 //! form one group of their own.
 //!
 //! A capture edge line takes the lock too. Its second edge closes the capture, and the rule
-//! then reads the capture, so a line near a call's edge can change call or capture. The write
-//! asks the rule for every stored capture start, window, complete and diarization line of the
-//! key before and after the edge, and queues the transcribe step of each call on either side of
-//! a change, in its own transaction. A call whose diarization moved writes its speaker rows
-//! again in that step. A call that opens or ends changes the rule too and queues no rerun of the
-//! other calls of its key (a known limit).
+//! then reads the capture, so a line near a call's edge can change call or capture. A call that
+//! opens, ends, reopens or settles its end changes the rule too, in the call book's write.
+//! Both writes ask the rule for every stored capture start, window, complete and diarization
+//! line of the key before and after, in their own transaction (`moves`). A call that gained a
+//! diarization line strips its voice vectors again (decision 89), and each call on either side
+//! of a move queues its transcribe step again. A call whose diarization moved writes its speaker
+//! rows again in that step.
 
 mod lines;
+mod moves;
+mod naming;
 mod ownership;
 mod rerun;
 
@@ -67,7 +70,10 @@ pub(crate) use lines::OwnedLine;
 pub use lines::transcript_lines;
 use lines::{LineKind, lines_of_call};
 pub(crate) use lines::{read_body, said_at};
-pub(crate) use ownership::key_book;
+pub(crate) use moves::{CallSpanChange, OwnJob, SpanBefore, after_call_span_change};
+pub use naming::naming_line;
+pub(crate) use naming::naming_position;
+pub(crate) use ownership::{Span, key_book};
 pub use rerun::{TranscriptRerun, rerun_transcript_of_call, rerun_transcript_of_meeting};
 use rerun::{book_before_edge, rerun_after_put};
 
@@ -178,13 +184,22 @@ pub async fn put_line(
 /// [`Error::Database`].
 pub async fn capture_started_at(store: &Store, call: CallId) -> Result<Option<Timestamp>> {
     let mut connection = store.pool.acquire().await?;
-    Ok(
-        lines_of_call(&mut connection, call, &[LineKind::CaptureStarted])
-            .await?
-            .iter()
-            .map(|owned| said_at(&owned.line))
-            .min(),
-    )
+    capture_started_at_in(&mut connection, call).await
+}
+
+/// [`capture_started_at`] on `connection`.
+///
+/// # Errors
+/// As [`capture_started_at`].
+pub async fn capture_started_at_in(
+    connection: &mut PgConnection,
+    call: CallId,
+) -> Result<Option<Timestamp>> {
+    Ok(lines_of_call(connection, call, &[LineKind::CaptureStarted])
+        .await?
+        .iter()
+        .map(|owned| said_at(&owned.line))
+        .min())
 }
 
 /// The call a meeting was made from. `None` for a meeting with no call, such as an import.
@@ -203,24 +218,29 @@ pub async fn call_of_meeting(store: &Store, meeting: MeetingId) -> Result<Option
     Ok(id.map(CallId::from_uuid))
 }
 
-/// The call's `diarization` lines, the newest received first. Empty when the desktop sent none
-/// yet.
+/// The call's `diarization` lines, each with its observation and its capture, the newest
+/// received first. Empty when the desktop sent none yet. [`naming_line`] picks the one that
+/// numbers the call's speakers.
 ///
 /// # Errors
 /// As [`capture_started_at`].
 pub async fn diarization_lines(
     connection: &mut PgConnection,
     call: CallId,
-) -> Result<Vec<CallAudioLine>> {
+) -> Result<Vec<CallAudioInput>> {
     Ok(owned_diarization_lines(connection, call)
         .await?
         .into_iter()
-        .map(|owned| owned.line)
+        .map(|owned| CallAudioInput {
+            observation: ObservationId::from_uuid(owned.observation),
+            capture_started_at: owned.capture_started_at,
+            line: owned.line,
+        })
         .collect())
 }
 
-/// [`diarization_lines`] with each line's observation. The one order of "newest" for the
-/// speakers pipeline and the voice redaction.
+/// [`diarization_lines`] as the crate reads them. The one order of "newest" for the speakers
+/// pipeline and the voice redaction.
 pub(crate) async fn owned_diarization_lines(
     connection: &mut PgConnection,
     call: CallId,

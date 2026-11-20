@@ -59,6 +59,15 @@ impl LineKind {
         }
     }
 
+    fn from_tag(tag: &str) -> Result<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|kind| kind.tag() == tag)
+            .ok_or(Error::Corrupt {
+                field: "call-audio observation body type",
+            })
+    }
+
     /// The `type` tag `CallAudioLine` serializes.
     const fn tag(self) -> &'static str {
         match self {
@@ -156,16 +165,22 @@ pub(crate) async fn lines_of_call(
     Ok(lines)
 }
 
-/// The said time of every stored line of `kinds` under `key`, in no promised order. The bodies
-/// are not parsed: the ownership rule needs the time only.
+/// One stored line of a key, as the ownership rule places it.
+pub(crate) struct KeyLine {
+    pub(crate) said_at: Timestamp,
+    pub(crate) kind: LineKind,
+}
+
+/// The said time and kind of every stored line of `kinds` under `key`, in no promised order.
+/// The bodies are not parsed: the ownership rule needs the time only.
 pub(crate) async fn line_times_of_key(
     connection: &mut PgConnection,
     key: &str,
     kinds: &[LineKind],
-) -> Result<Vec<Timestamp>> {
+) -> Result<Vec<KeyLine>> {
     let tags: Vec<&str> = kinds.iter().map(|kind| kind.tag()).collect();
     let rows = sqlx::query(concat!(
-        "SELECT ",
+        "SELECT body ->> 'type' AS kind, ",
         said_at_sql!(),
         " AS said_at
          FROM observations
@@ -177,7 +192,12 @@ pub(crate) async fn line_times_of_key(
     .fetch_all(&mut *connection)
     .await?;
     rows.iter()
-        .map(|row| clock::from_db(row.try_get("said_at")?, "said_at"))
+        .map(|row| {
+            Ok(KeyLine {
+                said_at: clock::from_db(row.try_get("said_at")?, "said_at")?,
+                kind: LineKind::from_tag(row.try_get("kind")?)?,
+            })
+        })
         .collect()
 }
 

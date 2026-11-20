@@ -12,73 +12,13 @@ use crate::{
     CaptureEnd, ClosedSet, MediaManifest, PurgeKept, SpeakerTurn, UnknownVariant, VoiceEmbedding,
 };
 
+mod key;
+
+pub use key::{CallKey, CallKeyError};
+
 /// The length of one transcript window. Window `n` of a capture covers the samples from
 /// `n * TRANSCRIPT_WINDOW_MS` up to the next window.
 pub const TRANSCRIPT_WINDOW_MS: u32 = 300_000;
-
-const MAX_CALL_KEY_LEN: usize = 128;
-
-/// The name the audio and the caption source share for one call: the Meet code, such as
-/// `abc-defg-hij`, or the huddle id, such as `20261119T101500.123Z`. It is one path component and
-/// holds no `:`, so a call folder name and an `external_id` can carry it.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, JsonSchema)]
-#[serde(transparent)]
-pub struct CallKey(String);
-
-/// A call key text that breaks the format rule.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error(
-    "call_key {found:?} is not valid: use 1 to {MAX_CALL_KEY_LEN} characters from a-z, A-Z, \
-     0-9, '-', '_' and '.', and do not start with '.'"
-)]
-pub struct CallKeyError {
-    pub found: String,
-}
-
-impl CallKey {
-    /// # Errors
-    /// Returns [`CallKeyError`] for an empty or over-long text, one that starts with '.', or
-    /// one with a character outside a-z, A-Z, 0-9, '-', '_' and '.'.
-    pub fn parse(raw: &str) -> Result<Self, CallKeyError> {
-        let is_allowed = |byte: u8| byte.is_ascii_alphanumeric() || b"-_.".contains(&byte);
-        if raw.is_empty()
-            || raw.len() > MAX_CALL_KEY_LEN
-            || raw.starts_with('.')
-            || !raw.bytes().all(is_allowed)
-        {
-            return Err(CallKeyError {
-                found: raw.to_owned(),
-            });
-        }
-        Ok(Self(raw.to_owned()))
-    }
-
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-impl std::fmt::Display for CallKey {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(&self.0)
-    }
-}
-
-impl std::str::FromStr for CallKey {
-    type Err = CallKeyError;
-
-    fn from_str(raw: &str) -> Result<Self, Self::Err> {
-        Self::parse(raw)
-    }
-}
-
-impl<'de> Deserialize<'de> for CallKey {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let text = String::deserialize(deserializer)?;
-        Self::parse(&text).map_err(serde::de::Error::custom)
-    }
-}
 
 /// The name of a call's folder on the Mac, such as `abc-defg-hij-20261119T101500Z`: one path
 /// component, never a path. Media links and the player join it to the media folder.
@@ -246,9 +186,16 @@ pub enum CallAudioLine {
         at: CaptureEnd,
         call_folder: CallFolderName,
     },
-    /// Who spoke when, and one voice vector per speaker.
+    /// Who spoke when, and one voice vector per speaker, for one capture. `at` is the
+    /// capture's end.
     Diarization {
         call_key: CallKey,
+        /// The stem the speaker separation ran on. Only the remote stem holds other people, so
+        /// the server refuses `local`. A line stored before the field came from the remote stem.
+        /// Left out of the JSON when remote, so a line rebuilt from `diarization.json` keeps the
+        /// bytes and the id an older build sent.
+        #[serde(default = "remote_stem", skip_serializing_if = "is_remote_stem")]
+        stem: Stem,
         at: Timestamp,
         turns: Vec<SpeakerTurn>,
         voices: Vec<VoiceEmbedding>,
@@ -383,6 +330,22 @@ impl CallAudioLine {
             } => report_id(call_key, "media_erased", *at, *reported_at),
         }
     }
+}
+
+/// The stem of a diarization line stored before the line named one.
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's skip_serializing_if passes the field by reference"
+)]
+const fn is_remote_stem(stem: &Stem) -> bool {
+    match stem {
+        Stem::Remote => true,
+        Stem::Local => false,
+    }
+}
+
+const fn remote_stem() -> Stem {
+    Stem::Remote
 }
 
 fn media_id(call_key: &CallKey, kind: &str, at: CaptureEnd) -> String {

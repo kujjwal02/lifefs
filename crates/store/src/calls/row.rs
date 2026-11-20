@@ -12,6 +12,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::end;
+use crate::call_audio::{CallSpanChange, OwnJob, Span, SpanBefore, after_call_span_change};
 use crate::{Result, clock};
 
 #[derive(Debug)]
@@ -61,6 +62,21 @@ pub(crate) async fn linked(
     )
     .fetch_optional(connection)
     .await?)
+}
+
+/// The id of the call a session is linked to. `None` before its first line.
+pub(crate) async fn linked_call(
+    connection: &mut PgConnection,
+    (source, stream_key): (SourceKind, &str),
+) -> Result<Option<CallId>> {
+    let call = sqlx::query_scalar!(
+        "SELECT call_id FROM call_sessions WHERE source_kind = $1 AND stream_key = $2",
+        source.as_str(),
+        stream_key,
+    )
+    .fetch_optional(connection)
+    .await?;
+    Ok(call.map(CallId::from_uuid))
 }
 
 /// The newest call with this meeting key: the one a new session may join or rejoin.
@@ -118,6 +134,7 @@ pub(crate) async fn open(connection: &mut PgConnection) -> Result<Vec<OpenCall>>
 }
 
 /// A new call in `Detected`. Not a transition: no state came before it, as an imported job.
+/// Call audio lines of its key may belong to it now.
 pub(crate) async fn insert(
     connection: &mut PgConnection,
     source: SourceKind,
@@ -127,7 +144,7 @@ pub(crate) async fn insert(
 ) -> Result<CallRow> {
     let call = Call::detected(at);
     let started_at = clock::to_db(at, "started_at")?;
-    Ok(sqlx::query_as!(
+    let inserted = sqlx::query_as!(
         CallRow,
         "INSERT INTO calls (id, source_kind, meeting_key, title, state, call, started_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7)
@@ -140,8 +157,15 @@ pub(crate) async fn insert(
         serde_json::to_value(&call)?,
         started_at,
     )
-    .fetch_one(connection)
-    .await?)
+    .fetch_one(&mut *connection)
+    .await?;
+    let opened = CallSpanChange {
+        call: inserted.call_id(),
+        before: SpanBefore::Opened,
+        own_job: OwnJob::NotQueued,
+    };
+    after_call_span_change(connection, meeting_key, &opened).await?;
+    Ok(inserted)
 }
 
 pub(crate) async fn link_session(
@@ -195,7 +219,37 @@ pub(crate) async fn apply(
     if has_ended {
         end::queue_first_job(connection, row, version).await?;
     }
+    move_lines(connection, row, current, &next).await?;
     Ok(Ok(next))
+}
+
+/// Moves the call audio lines a change of the call's span moved to or from it.
+async fn move_lines(
+    connection: &mut PgConnection,
+    row: &CallRow,
+    current: &Call,
+    next: &Call,
+) -> Result<()> {
+    let started_at = clock::from_db(row.started_at, "started_at")?;
+    let (span_before, span_after) = (
+        Span::of_call(started_at, current),
+        Span::of_call(started_at, next),
+    );
+    if span_before == span_after {
+        return Ok(());
+    }
+    // An end queued the first job in `apply`; a reopened call queues one when it ends again.
+    let is_open_changed = span_before.ended_at.is_some() != span_after.ended_at.is_some();
+    let moved = CallSpanChange {
+        call: row.call_id(),
+        before: SpanBefore::Was(span_before),
+        own_job: if is_open_changed {
+            OwnJob::Queued
+        } else {
+            OwnJob::NotQueued
+        },
+    };
+    after_call_span_change(connection, &row.meeting_key, &moved).await
 }
 
 async fn record_transition(

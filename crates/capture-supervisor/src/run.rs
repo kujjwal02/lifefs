@@ -249,7 +249,7 @@ impl CallRun {
                 call_id: self.log_id.clone(),
                 folder: self.folder.clone(),
                 segment,
-                platform: crate::lines::platform_of(&self.call_key),
+                platform: self.call_key.platform(),
                 mic_moment,
             })
             .map_err(logged(Failure::StartFailed))?;

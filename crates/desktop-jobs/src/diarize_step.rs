@@ -2,7 +2,7 @@
 //! mic stem holds one person, the owner, so it is not diarised.
 
 use jiff::Timestamp;
-use lifefs_core::{CallAudioLine, CallKey, SpeakerTurn, VoiceEmbedding};
+use lifefs_core::{CallAudioLine, CallKey, SpeakerTurn, Stem, VoiceEmbedding};
 use lifefs_diarize::{Pyannote, StemSegment};
 use lifefs_outbox::Outbox;
 use serde::{Deserialize, Serialize};
@@ -37,8 +37,10 @@ pub fn erase_diarized_voices(
     let Some(mut record) = saved_record::<CallSpeakers>(folder, DIARIZATION_FILE_NAME)? else {
         return Ok(VoiceErase::OtherLine);
     };
+    // The same fields `diarize_call` sends, so the id matches the line it gave.
     let line = CallAudioLine::Diarization {
         call_key: call_key.clone(),
+        stem: Stem::Remote,
         at: capture_span(folder)?.ended_at,
         turns: Vec::new(),
         voices: Vec::new(),
@@ -98,6 +100,8 @@ pub(crate) fn diarize_call(
         };
     let line = CallAudioLine::Diarization {
         call_key: job.call_key.clone(),
+        // Only the remote stem is separated: the mic holds the owner alone.
+        stem: Stem::Remote,
         at: capture.ended_at,
         turns: speakers.turns,
         voices: speakers.voices,

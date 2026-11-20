@@ -1,6 +1,6 @@
-//! The call's lines in the outbox, and the platform a call key names.
+//! The call's lines in the outbox.
 
-use lifefs_core::{CallAudioLine, CallKey, Platform, SourceKind};
+use lifefs_core::{CallAudioLine, CallKey, SourceKind};
 use lifefs_outbox::{Outbox, PendingUpload};
 
 use crate::run::CallRun;
@@ -60,18 +60,4 @@ fn encoded(line: &CallAudioLine) -> Result<String, LineNotStored> {
         tracing::error!(exception.message = %error, "call audio line did not encode");
         LineNotStored
     })
-}
-
-/// A Meet code is three, four and three lowercase letters. Every other key is a huddle id.
-pub(crate) fn platform_of(call_key: &CallKey) -> Platform {
-    let parts: Vec<&str> = call_key.as_str().split('-').collect();
-    let is_meet_code = parts.iter().map(|part| part.len()).eq([3, 4, 3])
-        && parts
-            .iter()
-            .all(|part| part.bytes().all(|byte| byte.is_ascii_lowercase()));
-    if is_meet_code {
-        Platform::Meet
-    } else {
-        Platform::Slack
-    }
 }

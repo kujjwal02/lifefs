@@ -96,8 +96,8 @@ const fn line_cause(line: &CallAudioLine) -> Option<RerunCause> {
     }
 }
 
-/// A diarization line gives its call its speaker rows and voice matches, from the call's newest
-/// stored line, so a retried or conflicting upload never writes from its own voices. It runs on
+/// A diarization line gives its call its speaker rows and voice matches, from the call's naming
+/// line, so a retried or conflicting upload never writes from its own voices. It runs on
 /// a repeated upload too, so a failure here is healed by the desktop's retry of the same line;
 /// after a strip or a redaction that retry is a conflict, judged by the stored line's time.
 /// `None` for a line that is no diarization.
@@ -239,8 +239,13 @@ fn checked_drive_folder_id(line: &CallAudioLine) -> Result<(), ApiError> {
 /// A diarization line that can never be used is refused before the write, so the desktop gets
 /// a 422 and stops sending it.
 fn checked_diarization(line: &CallAudioLine) -> Result<(), ApiError> {
-    let (turns, voices) = match line {
-        CallAudioLine::Diarization { turns, voices, .. } => (turns, voices),
+    let (stem, turns, voices) = match line {
+        CallAudioLine::Diarization {
+            stem,
+            turns,
+            voices,
+            ..
+        } => (*stem, turns, voices),
         CallAudioLine::CaptureStarted { .. }
         | CallAudioLine::CaptureEnded { .. }
         | CallAudioLine::TranscriptWindow { .. }
@@ -253,7 +258,7 @@ fn checked_diarization(line: &CallAudioLine) -> Result<(), ApiError> {
         | CallAudioLine::MediaRestored { .. }
         | CallAudioLine::MediaErased { .. } => return Ok(()),
     };
-    lifefs_speakers::intake::checked_diarization(turns, voices).map_err(|refusal| {
+    lifefs_speakers::intake::checked_diarization(stem, turns, voices).map_err(|refusal| {
         ApiError::new(
             ErrorCode::InvalidParams,
             format!("body field `payload.{}` {}.", refusal.field, refusal.reason),

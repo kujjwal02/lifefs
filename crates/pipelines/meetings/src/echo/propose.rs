@@ -38,9 +38,8 @@ pub(super) fn judge_sha256() -> [u8; 32] {
 /// Mic lines judged in one call. The prompt states the same number.
 const MAX_TARGETS: usize = 32;
 const MAX_CONTEXT_LINES: usize = 1_024;
-/// 0.6 of a 200k-token context window at one byte per token, under mrec's 256 KiB cap.
-/// `AgentRunner` does not report the window, so the smallest window lifefs runs is assumed.
-const PROMPT_BUDGET_BYTES: usize = 120_000;
+/// mrec's cap on one prompt, whatever the window.
+const MAX_PROMPT_BYTES: usize = 256 * 1024;
 /// Room kept for the reply and the runner's schema text.
 const REPLY_ROOM_BYTES: usize = 2_048;
 const CHUNK_DEADLINE: Duration = Duration::from_mins(2);
@@ -75,6 +74,7 @@ pub(super) async fn proposed<R: AgentRunner>(
     deadline: Instant,
 ) -> Result<Vec<DuplicateMicSpan>, EchoFailure> {
     validate::index(lines)?;
+    let budget_bytes = prompt_budget_bytes(runner.context_window_tokens());
     let mut ordered: Vec<&EchoLine> = lines.iter().collect();
     ordered.sort_by_key(|line| (line.start_ms, line.seq));
     let microphones: Vec<&EchoLine> = ordered
@@ -87,7 +87,7 @@ pub(super) async fn proposed<R: AgentRunner>(
     while let Some(remaining) = microphones.get(judged_count..)
         && !remaining.is_empty()
     {
-        let chunk = fitting_chunk(&ordered, remaining)?;
+        let chunk = fitting_chunk(&ordered, remaining, budget_bytes)?;
         judged_count += chunk.target_seqs.len();
         chunks.push(chunk);
     }
@@ -103,9 +103,20 @@ pub(super) async fn proposed<R: AgentRunner>(
     Ok(decisions)
 }
 
-/// The largest chunk from the front of `remaining` that fits the prompt budget: 32 targets,
+/// The prompt budget for a window of `context_window_tokens`: 0.6 of it at one byte per token,
+/// as mrec sizes it, under [`MAX_PROMPT_BYTES`]. The rest of the window holds the reply.
+fn prompt_budget_bytes(context_window_tokens: u32) -> usize {
+    let budget = u64::from(context_window_tokens) * 3 / 5;
+    usize::try_from(budget).map_or(MAX_PROMPT_BYTES, |budget| budget.min(MAX_PROMPT_BYTES))
+}
+
+/// The largest chunk from the front of `remaining` that fits `budget_bytes`: 32 targets,
 /// halved until the context fits.
-fn fitting_chunk(ordered: &[&EchoLine], remaining: &[&EchoLine]) -> Result<Chunk, EchoFailure> {
+fn fitting_chunk(
+    ordered: &[&EchoLine],
+    remaining: &[&EchoLine],
+    budget_bytes: usize,
+) -> Result<Chunk, EchoFailure> {
     let mut target_count = remaining.len().min(MAX_TARGETS);
     loop {
         let targets = remaining.get(..target_count).unwrap_or_default();
@@ -129,7 +140,7 @@ fn fitting_chunk(ordered: &[&EchoLine], remaining: &[&EchoLine]) -> Result<Chunk
         };
         let prompt_bytes = SYSTEM.len() + envelope(&chunk, Attempt::First).to_string().len();
         if chunk.context.len() <= MAX_CONTEXT_LINES
-            && prompt_bytes + REPLY_ROOM_BYTES <= PROMPT_BUDGET_BYTES
+            && prompt_bytes + REPLY_ROOM_BYTES <= budget_bytes
         {
             return Ok(chunk);
         }

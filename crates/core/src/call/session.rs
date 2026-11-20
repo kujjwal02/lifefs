@@ -42,7 +42,9 @@ impl CallSession {
             | CallLine::Heard(_)
             | CallLine::PauseRequested
             | CallLine::ResumeRequested => self.heard(at),
-            CallLine::Unrecognised => self,
+            // A title says nothing of the session: an old build sent it whenever Meet named
+            // the call.
+            CallLine::Titled { .. } | CallLine::Unrecognised => self,
         }
     }
 

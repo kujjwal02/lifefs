@@ -11,13 +11,15 @@
 //!
 //! A call can hold several diarization lines, and two lines may number the speakers apart. Each
 //! speaker to erase has one reference voice: the voice stored from it, or else its vector in the
-//! call's newest line, which the speaker numbers name. A speaker with neither, such as one erased
-//! by an earlier forget, erases nothing; an older line's number may name someone else. With a
-//! reference from the newest line, that line loses the speaker's number. Each line loses the one
-//! vector the caller's `same_voice_in` picks as the reference's voice.
+//! call's naming line ([`crate::call_audio::naming_line`]), which the speaker numbers name. A
+//! speaker with neither, such as one erased by an earlier forget, erases nothing; another line's
+//! number may name someone else. With a reference from the naming line, that line loses the
+//! speaker's number. Each line loses the one vector the caller's `same_voice_in` picks as the
+//! reference's voice.
 //!
 //! A diarization line stored after the forget, under another id, is stripped at intake by
-//! [`strip_redacted_in`].
+//! [`strip_redacted_in`]. A line that moves into the call later is stripped by
+//! [`strip_call_in`], from the write that moved it.
 //!
 //! The desktop's copies of the line keep their vectors. [`desktop`] lists the redacted lines
 //! for the desktop erase of decision 87.
@@ -32,10 +34,10 @@ use sha2::{Digest, Sha256};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use crate::call_audio::{OwnedLine, owned_diarization_lines};
+use crate::call_audio::{OwnedLine, naming_position, owned_diarization_lines};
 use crate::{Result, calls};
 pub use desktop::{DesktopVoiceErase, desktop_voice_erases};
-pub(crate) use strip::strip_redacted_in;
+pub(crate) use strip::{strip_call_in, strip_redacted_in};
 
 /// What [`redact_voice_vectors`] erased.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -150,20 +152,25 @@ fn erased_numbers(
     same_voice_in: &impl Fn(&[f32], &[&[f32]]) -> Option<usize>,
 ) -> Vec<BTreeSet<u8>> {
     let mut erased = vec![BTreeSet::new(); stored.len()];
-    let Some(newest) = stored.first() else {
+    let Some((naming_index, naming)) = naming_position(
+        stored
+            .iter()
+            .map(|owned| (&owned.line, owned.capture_started_at)),
+    )
+    .and_then(|index| Some((index, stored.get(index)?))) else {
         return erased;
     };
     for voice in voices {
-        let in_newest = voices_of(&newest.line)
+        let in_naming = voices_of(&naming.line)
             .iter()
             .find(|held| held.speaker == voice.speaker);
-        let Some(reference) = voice.stored_voice.as_ref().or(in_newest) else {
+        let Some(reference) = voice.stored_voice.as_ref().or(in_naming) else {
             continue;
         };
         if voice.stored_voice.is_none()
-            && let Some(newest_numbers) = erased.first_mut()
+            && let Some(naming_numbers) = erased.get_mut(naming_index)
         {
-            newest_numbers.insert(voice.speaker);
+            naming_numbers.insert(voice.speaker);
         }
         for (numbers, owned) in erased.iter_mut().zip(stored) {
             numbers.extend(same_voice_of(
@@ -205,6 +212,7 @@ pub(super) fn without_voices(
     match line {
         CallAudioLine::Diarization {
             call_key,
+            stem,
             at,
             turns,
             mut voices,
@@ -220,6 +228,7 @@ pub(super) fn without_voices(
             voices.retain(|voice| !erased_speakers.contains(&voice.speaker));
             let redacted_line = CallAudioLine::Diarization {
                 call_key,
+                stem,
                 at,
                 turns,
                 voices,

@@ -203,11 +203,13 @@ pub(super) fn without_content(line: CallAudioLine) -> Option<CallAudioLine> {
         }),
         CallAudioLine::Diarization {
             call_key,
+            stem,
             at,
             turns,
             voices,
         } => (!voices.is_empty()).then(|| CallAudioLine::Diarization {
             call_key,
+            stem,
             at,
             turns,
             voices: Vec::new(),

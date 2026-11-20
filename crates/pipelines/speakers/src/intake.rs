@@ -7,7 +7,7 @@ use std::collections::{BTreeSet, HashSet};
 
 use jiff::Timestamp;
 use lifefs_core::speaker::{SpeakerTurn, VoiceEmbedding};
-use lifefs_core::{CallId, CallKey};
+use lifefs_core::{CallId, CallKey, Stem};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -40,14 +40,20 @@ pub struct LineRefusal {
 /// once instead of failing after the write. The refusal names the field and the rule only.
 ///
 /// # Errors
-/// A [`LineRefusal`] for more than [`MAX_VOICES`] voices or [`MAX_TURNS`] turns, a turn that
-/// does not end after it starts, two voices of one speaker, or a vector of the wrong length,
-/// not finite or with no direction.
+/// A [`LineRefusal`] for a line of the mic stem, more than [`MAX_VOICES`] voices or
+/// [`MAX_TURNS`] turns, a turn that does not end after it starts, two voices of one speaker, or
+/// a vector of the wrong length, not finite or with no direction.
 pub fn checked_diarization(
+    stem: Stem,
     turns: &[SpeakerTurn],
     voices: &[VoiceEmbedding],
 ) -> Result<(), LineRefusal> {
     let refuse = |field, reason| Err(LineRefusal { field, reason });
+    match stem {
+        // The mic holds the owner alone: a voice from it would enroll the owner as a stranger.
+        Stem::Local => return refuse("stem", "must be remote: only the remote stem is diarised"),
+        Stem::Remote => {}
+    }
     if voices.len() > MAX_VOICES {
         return refuse("voices", "must hold at most 64 voices");
     }
@@ -90,14 +96,12 @@ pub(crate) async fn on_diarization(
     identify::identify_call(pool, call_id, voices).await
 }
 
-/// Writes the speakers of the call that owns a diarization line said at `at`, from the call's
-/// newest stored line: the line the speaker numbers, the assign and the redaction all read. A
-/// retried or older line is the trigger only, so its own numbering never names a speaker. The
-/// server's intake calls this after the line is stored.
+/// Writes the speakers of the call that owns a diarization line said at `at`, as [`sync_call`]
+/// does. A retried or older line is the trigger only, so its own numbering never names a
+/// speaker. The server's intake calls this after the line is stored.
 ///
 /// # Errors
-/// As [`on_diarization`] and [`diarization::for_call`], and [`SpeakersError::Stored`] when the
-/// ownership read fails.
+/// As [`sync_call`], and [`SpeakersError::Stored`] when the ownership read fails.
 pub async fn on_diarization_line(
     pool: &PgPool,
     call_key: &CallKey,
@@ -109,20 +113,35 @@ pub async fn on_diarization_line(
     let Some(call) = owner else {
         return Ok(DiarizationIntake::NoCall);
     };
-    let call_id = call.as_uuid();
-    if let Some(newest) = diarization::for_call(pool, call_id).await? {
-        on_diarization(pool, call_id, &newest.turns, &newest.voices).await?;
-    }
-    Ok(DiarizationIntake::SpeakersWritten { call_id })
+    sync_call(pool, call).await?;
+    Ok(DiarizationIntake::SpeakersWritten {
+        call_id: call.as_uuid(),
+    })
 }
 
-/// Writes the speaker rows and voice matches of a call that has a diarization but no speaker
-/// rows: its line arrived before Meet or the huddle reader opened the call, so the intake found
-/// no call. The rows are derived from the stored line, so writing them later is the same write.
-/// A call with rows, or with no diarization, is left as it is.
+/// Writes the speaker rows and voice matches of `call` from its naming line: the line the
+/// speaker numbers, the labels and the redaction all read. The rows are derived from the stored
+/// line, so a call whose rows are current gets the same rows. A call that owns no diarization
+/// line keeps its rows: they hold the owner's confirmations and the voices stored from them,
+/// which a forget reads. The transcribe step calls this, so a call that a line moved into, or
+/// out of, writes its rows from the lines it owns now.
 ///
 /// # Errors
 /// As [`diarization::for_call`] and [`on_diarization`].
+pub async fn sync_call(pool: &PgPool, call: CallId) -> Result<(), SpeakersError> {
+    let Some(naming) = diarization::for_call(pool, call.as_uuid()).await? else {
+        return Ok(());
+    };
+    on_diarization(pool, call.as_uuid(), &naming.turns, &naming.voices).await
+}
+
+/// Writes the speaker rows of a call that has a diarization but no speaker rows: its line
+/// arrived before Meet or the huddle reader opened the call, so the intake found no call. The
+/// call book reports the call a session joined, and the server calls this then. A call with
+/// rows is left as it is, so a session's first line costs one read.
+///
+/// # Errors
+/// As [`sync_call`].
 pub async fn catch_up_call(pool: &PgPool, call_id: CallId) -> Result<(), SpeakersError> {
     let has_rows: bool =
         sqlx::query_scalar("select exists (select 1 from speakers where call_id = $1)")
@@ -132,14 +151,5 @@ pub async fn catch_up_call(pool: &PgPool, call_id: CallId) -> Result<(), Speaker
     if has_rows {
         return Ok(());
     }
-    let Some(diarization) = diarization::for_call(pool, call_id.as_uuid()).await? else {
-        return Ok(());
-    };
-    on_diarization(
-        pool,
-        call_id.as_uuid(),
-        &diarization.turns,
-        &diarization.voices,
-    )
-    .await
+    sync_call(pool, call_id).await
 }

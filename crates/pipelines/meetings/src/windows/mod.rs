@@ -9,16 +9,12 @@
 mod checks;
 mod plan;
 mod timeline;
-mod turns;
-
-pub(crate) use checks::CaptionReport;
-pub(crate) use timeline::UNNAMED_SPEAKER;
-pub(crate) use turns::{CallTurns, capture_ms};
 
 use std::collections::BTreeMap;
 
-use jiff::Timestamp;
+use jiff::{SignedDuration, Timestamp};
 use lifefs_core::{CallAudioLine, Stem, TimedWord, Transcript, WindowAudio};
+use lifefs_speakers::align::{CallSpeakers, RemoteSpeaker};
 use lifefs_store::call_audio::CallAudioInput;
 
 /// Why a window takes its lines from speech-to-text.
@@ -49,15 +45,15 @@ impl CallSpan {
     }
 }
 
-/// One speech word on the transcript's clock. A remote word carries the speaker number of the
-/// turn it falls in; a mic word, and a remote word of a call with no diarization or in no turn,
-/// has none.
+/// One speech word on the transcript's clock. A remote word carries the speaker whose turn in
+/// its own capture it falls in; a mic word, and a remote word of a capture with no diarization
+/// or in no turn, has none.
 #[derive(Debug, Clone)]
 struct SpokenWord {
     text: String,
     start_s: f64,
     end_s: f64,
-    speaker_number: Option<u8>,
+    speaker: Option<RemoteSpeaker>,
 }
 
 /// The speech words of one window of the capture, per stem.
@@ -121,7 +117,17 @@ pub(crate) enum LineOrigin {
     /// Speech-to-text of the user's mic stem.
     MicSpeech,
     /// Speech-to-text of the remote stem.
-    RemoteSpeech,
+    RemoteSpeech(RemoteNaming),
+}
+
+/// Whether the captions named a remote speech line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RemoteNaming {
+    /// A caption speaker overlaps the line, or the call has one other attendee.
+    Captioned,
+    /// Nothing in the captions names the line. Its text label is a placeholder the speaker
+    /// labels step replaces from the line's speaker number.
+    Unnamed,
 }
 
 /// The merged transcript, with the origin of each of its segments in the same order.
@@ -134,16 +140,15 @@ pub(crate) struct Merged {
 
 /// The caption transcript with the windows that fail the caption checks replaced by the speech
 /// in `lines`. With no speech lines, or when every window keeps its captions, the reply is the
-/// captions from the capture's start (see [`from_capture_start`]). `report` is what the source
-/// said of its captions. `turns` splits the remote speech into one line per speaker.
+/// captions from the capture's start (see [`from_capture_start`]). `speakers` splits the remote
+/// speech into one line per speaker, each capture by its own turns.
 pub(crate) fn merged_transcript(
     captions: &Transcript,
-    report: &CaptionReport,
     lines: &[CallAudioInput],
-    turns: Option<&CallTurns>,
+    speakers: Option<&CallSpeakers>,
 ) -> Merged {
-    let windows = speech_windows(captions, lines, turns);
-    let call_flag = checks::first_failed(captions, report);
+    let windows = speech_windows(captions, lines, speakers);
+    let call_flag = checks::first_failed(captions);
     let plans = plan::plan(captions, &windows, call_flag);
     let mut speech_spans = Vec::new();
     let mut speech_lines = Vec::new();
@@ -225,9 +230,8 @@ fn from_capture_start(captions: &Transcript, lines: &[CallAudioInput]) -> Transc
 fn speech_windows(
     captions: &Transcript,
     lines: &[CallAudioInput],
-    turns: Option<&CallTurns>,
+    speakers: Option<&CallSpeakers>,
 ) -> Vec<SpeechWindow> {
-    let clock = turns.map(|turns| turns.on_clock(captions.started_at));
     // Each capture counts its windows from 0, so a rejoin's captures share window numbers. The
     // store places each window in its capture.
     let mut by_number: BTreeMap<(Option<Timestamp>, u32), SpeechWindow> = BTreeMap::new();
@@ -262,15 +266,16 @@ fn speech_windows(
                 entry.span.from_s = entry.span.from_s.min(from_s);
                 let measure = std::mem::replace(&mut entry.measure, AudioMeasure::Words);
                 entry.measure = measure.with(audio.as_ref(), from_s);
-                let spoken = words.iter().map(|word| on_call_clock(word, from_s));
                 match stem {
                     // The mic stem holds the owner alone and is not diarised.
-                    Stem::Local => entry.local.extend(spoken),
-                    Stem::Remote => entry.remote.extend(spoken.map(|mut word| {
-                        word.speaker_number = clock
-                            .as_ref()
-                            .and_then(|clock| clock.speaker(word.start_s, word.end_s));
-                        word
+                    Stem::Local => entry
+                        .local
+                        .extend(words.iter().map(|word| on_call_clock(word, from_s, None))),
+                    Stem::Remote => entry.remote.extend(words.iter().map(|word| {
+                        let speaker = speakers.and_then(|speakers| {
+                            speaker_of(speakers, input, *window_started_at, word)
+                        });
+                        on_call_clock(word, from_s, speaker)
                     })),
                 }
             }
@@ -323,11 +328,32 @@ fn end_spans(windows: &mut [SpeechWindow]) {
     }
 }
 
-fn on_call_clock(word: &TimedWord, window_from_s: f64) -> SpokenWord {
+/// The speaker of a remote word, from the turns of its own capture. The turns count from the
+/// capture's first sample, so the word's own moments are asked, never seconds on the
+/// transcript's clock.
+fn speaker_of(
+    speakers: &CallSpeakers,
+    input: &CallAudioInput,
+    window_started_at: Timestamp,
+    word: &TimedWord,
+) -> Option<RemoteSpeaker> {
+    let at = |ms: u32| {
+        window_started_at
+            .checked_add(SignedDuration::from_millis(i64::from(ms)))
+            .unwrap_or(window_started_at)
+    };
+    speakers.speaker(input.capture_started_at, at(word.start_ms), at(word.end_ms))
+}
+
+fn on_call_clock(
+    word: &TimedWord,
+    window_from_s: f64,
+    speaker: Option<RemoteSpeaker>,
+) -> SpokenWord {
     SpokenWord {
         text: word.text.clone(),
         start_s: window_from_s + f64::from(word.start_ms) / 1000.0,
         end_s: window_from_s + f64::from(word.end_ms) / 1000.0,
-        speaker_number: None,
+        speaker,
     }
 }
