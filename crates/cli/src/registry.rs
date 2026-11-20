@@ -7,9 +7,9 @@ use anyhow::Context as _;
 use lifefs_store::Store;
 
 use crate::commands::{
-    agents_check, check_quotes, debug_journey, debug_timeline, import_mc, jobs, mcp, meetings,
-    note_export, observations_stats, reprocess, retry, search, secrets_init_key, secrets_set,
-    sources, tokens_issue, tokens_list, tokens_revoke,
+    agents_check, check_quotes, debug_journey, debug_timeline, import_mc, jobs, mcp, media_replay,
+    meetings, note_export, observations_stats, reprocess, retry, search, secrets_init_key,
+    secrets_set, sources, tokens_issue, tokens_list, tokens_revoke,
 };
 use crate::config::CliConfig;
 
@@ -103,6 +103,16 @@ command_registry! {
         /// Back up the database with `pg_dump`, and verify a backup by restoring it.
         #[command(subcommand)]
         Backup(BackupCommand),
+        /// Rebuild call media records from the stored media lines.
+        #[command(subcommand)]
+        Media(MediaCommand),
+    }
+}
+
+command_registry! {
+    pub(crate) enum MediaCommand {
+        /// Apply every stored finalize, archive and restore line its record has not taken.
+        Replay(media_replay::ReplayMediaLines),
     }
 }
 

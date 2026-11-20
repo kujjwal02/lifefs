@@ -8,6 +8,7 @@ pub(crate) mod debug_timeline;
 pub(crate) mod import_mc;
 pub(crate) mod jobs;
 pub(crate) mod mcp;
+pub(crate) mod media_replay;
 pub(crate) mod meetings;
 pub(crate) mod meetings_library;
 pub(crate) mod note_export;

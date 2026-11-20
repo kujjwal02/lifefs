@@ -78,12 +78,12 @@ impl RunCommand for Mcp {
             if request.is_empty() {
                 continue;
             }
-            let answer = match relay(&client, &target.endpoint, &authorization, request).await {
-                Ok(answer) => answer,
-                Err(failure) => failure_line(request, &failure),
+            let messages = match relay(&client, &target.endpoint, &authorization, request).await {
+                Ok(messages) => messages,
+                Err(failure) => failure_line(request, &failure).into_iter().collect(),
             };
-            if let Some(answer) = answer {
-                write_line(&answer)?;
+            for message in &messages {
+                write_line(message)?;
             }
         }
         Ok(ExitCode::SUCCESS)
@@ -127,23 +127,30 @@ fn is_exposed(_metadata: &std::fs::Metadata) -> bool {
     false
 }
 
-/// Sends one JSON-RPC line. `None` is a notification the server accepted with an empty body.
+/// Sends one JSON-RPC line and returns the messages the server sent back, in order. None is a
+/// notification the server accepted with an empty body.
 async fn relay(
     client: &reqwest::Client,
     endpoint: &Url,
     authorization: &HeaderValue,
     request: &str,
-) -> Result<Option<Value>, RelayFailure> {
+) -> Result<Vec<Value>, RelayFailure> {
     let response = client
         .post(endpoint.clone())
         .header(AUTHORIZATION, authorization.clone())
         .header(CONTENT_TYPE, "application/json")
-        .header(ACCEPT, "application/json")
+        // The streamable HTTP transport refuses a client that cannot take both with 406.
+        .header(ACCEPT, "application/json, text/event-stream")
         .body(request.to_owned())
         .send()
         .await
         .map_err(|error| transport_failure(&error))?;
     let status = response.status();
+    let is_event_stream = response
+        .headers()
+        .get(CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| value.starts_with("text/event-stream"));
     let body = response
         .bytes()
         .await
@@ -164,11 +171,41 @@ async fn relay(
         });
     }
     if body.is_empty() {
-        return Ok(None);
+        return Ok(Vec::new());
+    }
+    if is_event_stream {
+        return event_stream_messages(&body);
     }
     serde_json::from_slice::<Value>(&body)
-        .map(Some)
+        .map(|message| vec![message])
         .map_err(|_not_json| RelayFailure::NotJson)
+}
+
+/// The JSON-RPC messages in a `text/event-stream` body, one per event, in order. The server can
+/// send requests and notifications before the reply, and the stdio client takes each of them,
+/// so the relay passes them all on. An event with no data, such as the priming event that only
+/// sets an event id, holds no message. The relay sends one request and reads the whole body, so
+/// it needs only the `data:` field of the SSE format. The workspace has no SSE crate, and this
+/// batch adds no dependency.
+fn event_stream_messages(body: &[u8]) -> Result<Vec<Value>, RelayFailure> {
+    let text = std::str::from_utf8(body).map_err(|_not_utf8| RelayFailure::NotJson)?;
+    let normalized = text.replace("\r\n", "\n");
+    let mut messages = Vec::new();
+    for event in normalized.split("\n\n") {
+        let data: Vec<&str> = event
+            .lines()
+            .filter_map(|line| line.strip_prefix("data:"))
+            .map(|data| data.strip_prefix(' ').unwrap_or(data))
+            .collect();
+        let joined = data.join("\n");
+        if joined.trim().is_empty() {
+            continue;
+        }
+        let message =
+            serde_json::from_str::<Value>(&joined).map_err(|_not_json| RelayFailure::NotJson)?;
+        messages.push(message);
+    }
+    Ok(messages)
 }
 
 fn transport_failure(error: &reqwest::Error) -> RelayFailure {
