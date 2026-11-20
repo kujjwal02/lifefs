@@ -22,7 +22,7 @@ use crate::guard::guard;
 use crate::job_port::JobControl;
 use crate::reminder_port::ReminderStore;
 use crate::routes::drive_token;
-use crate::routes::people;
+use crate::routes::{people, speakers};
 use crate::routes::{
     calls, debug_bundle, health, jobs, journey, observations, reminders, search, settings,
     source_switch, sources, stt_proxy,
@@ -291,17 +291,17 @@ fn people_routes() -> OpenApiRouter<AppState> {
         )
         .merge(
             OpenApiRouter::new()
-                .routes(routes!(people::meeting_speakers))
+                .routes(routes!(speakers::meeting_speakers))
                 .route_layer(guarded(ApiRoute::MeetingSpeakers)),
         )
         .merge(
             OpenApiRouter::new()
-                .routes(routes!(people::assign_meeting_speaker))
+                .routes(routes!(speakers::assign_meeting_speaker))
                 .route_layer(guarded(ApiRoute::AssignSpeaker)),
         )
         .merge(
             OpenApiRouter::new()
-                .routes(routes!(people::merge_meeting_speakers))
+                .routes(routes!(speakers::merge_meeting_speakers))
                 .route_layer(guarded(ApiRoute::MergeSpeakers)),
         )
         .merge(
