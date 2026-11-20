@@ -1,6 +1,8 @@
 //! What the meeting tools and Ask need from the meeting library, and nothing more.
 //! [`crate::postgres_meetings`] implements it over `lifefs_store::library`.
 
+use std::collections::HashSet;
+
 use jiff::Timestamp;
 use serde::Serialize;
 use uuid::Uuid;
@@ -93,6 +95,10 @@ pub trait MeetingPort: Send + Sync + 'static {
 
     async fn edit_note(&self, id: Uuid, edit: &NoteEdit) -> Result<NoteView, MeetingPortError>;
 
-    /// Whether the meeting's transcript has a line with this seq. A missing meeting is `false`.
-    async fn has_transcript_line(&self, id: Uuid, seq: i64) -> Result<bool, MeetingPortError>;
+    /// Which of the cited `(meeting, seq)` transcript lines exist, checked in one query. A
+    /// missing or deleted meeting has none.
+    async fn stored_transcript_lines(
+        &self,
+        lines: &[(Uuid, i64)],
+    ) -> Result<HashSet<(Uuid, i64)>, MeetingPortError>;
 }

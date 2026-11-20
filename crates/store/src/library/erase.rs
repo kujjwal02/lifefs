@@ -45,7 +45,7 @@ impl Store {
     /// Erases the content of a deleted meeting whose undo window is over, in one transaction:
     /// its transcripts, extractions, calendar match, note revisions and corrections, note and
     /// export records, imported note records, search entries, titles, the call's speakers, job
-    /// voices, job error texts and the content of its observations. The files on disk are the caller's to
+    /// voices, job error texts, the chat steps that cite it and the content of its observations. The files on disk are the caller's to
     /// delete first.
     ///
     /// # Errors
@@ -265,6 +265,9 @@ async fn erase_derived(connection: &mut PgConnection, meeting: MeetingId) -> Res
         "DELETE FROM legacy_extractions WHERE meeting_id = $1",
         "DELETE FROM calendar_matches WHERE meeting_id = $1",
         "UPDATE jobs SET last_error = NULL WHERE meeting_id = $1",
+        // Chat steps that cite the meeting quote its content; their meeting links cascade.
+        "DELETE FROM chat_steps s USING chat_step_meetings m
+         WHERE m.chat_id = s.chat_id AND m.seq = s.seq AND m.meeting_id = $1",
     ] {
         sqlx::query(statement)
             .bind(meeting.as_uuid())

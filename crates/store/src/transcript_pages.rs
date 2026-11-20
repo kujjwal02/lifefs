@@ -2,8 +2,11 @@
 //! meeting has no page. Postgres pages the stored segments, so a page never loads the whole
 //! transcript into the server.
 
+use std::collections::HashSet;
+
 use lifefs_core::{MeetingId, Segment};
 use sqlx::Row;
+use uuid::Uuid;
 
 use crate::{Result, Store};
 
@@ -73,25 +76,37 @@ impl Store {
         }))
     }
 
-    /// Whether transcript line `seq` exists, for a citation check. Counts the stored segments
-    /// without reading them.
+    /// Which of the cited transcript lines exist, for a citation check, in one query. Counts
+    /// the stored segments without reading them. A deleted or missing meeting has no lines.
     ///
     /// # Errors
     /// [`crate::Error::Database`].
-    pub async fn transcript_line_exists(&self, meeting: MeetingId, seq: u32) -> Result<bool> {
-        let exists: Option<bool> = sqlx::query_scalar(
-            "SELECT coalesce(jsonb_array_length(t.transcript -> 'segments') > $2, false)
-             FROM meetings m
+    pub async fn stored_transcript_lines(
+        &self,
+        lines: &[(MeetingId, u32)],
+    ) -> Result<HashSet<(MeetingId, u32)>> {
+        let meetings: Vec<Uuid> = lines.iter().map(|(meeting, _)| meeting.as_uuid()).collect();
+        let seqs: Vec<i64> = lines.iter().map(|(_, seq)| i64::from(*seq)).collect();
+        let rows = sqlx::query(
+            "SELECT cited.meeting_id, cited.seq
+             FROM unnest($1::uuid[], $2::bigint[]) AS cited (meeting_id, seq)
+             JOIN meetings m ON m.id = cited.meeting_id
              JOIN meeting_transcripts t
                ON t.meeting_id = m.id AND t.input_revision = m.input_revision
-             WHERE m.id = $1
+             WHERE jsonb_array_length(t.transcript -> 'segments') > cited.seq
                AND NOT EXISTS (SELECT 1 FROM meeting_deletions d WHERE d.meeting_id = m.id)",
         )
-        .bind(meeting.as_uuid())
-        .bind(i64::from(seq))
-        .fetch_optional(&self.pool)
+        .bind(&meetings)
+        .bind(&seqs)
+        .fetch_all(&self.pool)
         .await?;
-        Ok(exists == Some(true))
+        rows.iter()
+            .map(|row| {
+                let seq: i64 = row.try_get("seq")?;
+                let seq = u32::try_from(seq).map_err(|_| crate::Error::Corrupt { field: "seq" })?;
+                Ok((MeetingId::from_uuid(row.try_get("meeting_id")?), seq))
+            })
+            .collect()
     }
 }
 
