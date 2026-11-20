@@ -12,9 +12,9 @@ mod huddle;
 mod job_watch;
 mod jobs;
 mod log;
+mod main_view_ids;
 // macOS alone hands the app a URL of a registered scheme (`RunEvent::Opened`).
 #[cfg(target_os = "macos")]
-mod main_view_ids;
 mod media_links;
 mod media_protocol;
 mod media_purge;
