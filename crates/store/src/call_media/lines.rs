@@ -1,23 +1,23 @@
 //! The media lines of the call-audio source and what each does to its call's record.
 
-use jiff::Timestamp;
 use lifefs_core::call_media::step;
 use lifefs_core::{
-    CallAudioLine, CallFolderName, CallId, CallKey, CallMedia, CallMediaEvent, MediaManifest,
+    CallAudioLine, CallFolderName, CallId, CallKey, CallMedia, CallMediaEvent, CaptureEnd,
+    DriveFileId, MediaManifest,
 };
 use sqlx::PgConnection;
 
-use super::{MediaLineChange, record_transition};
+use super::{MediaLineChange, local_files, record_transition};
 use crate::{ObservationWrite, Result, call_audio, clock};
 
 /// Applies a media line to its call's record, in the caller's transaction.
 ///
 /// A new finalize or archive line applies. A resend of one does not: its first send applied,
 /// or [`super::Store::replay_media_lines`] applies the stored line once its call or record
-/// exists. A `media_purged` line applies on every send, with any bytes. The replay never applies
-/// it, so the desktop's send after the purge mark is the only way the report lands. Its content
-/// is the call key and the time, both in the external id, so a body stored earlier with other
-/// bytes says the same; `confirm_purge_in` still refuses it before the mark.
+/// exists. A `media_purged`, `media_purge_kept` or `media_restored` line applies on every send of
+/// the stored body. A body that differs from the stored one under the same id applies nothing:
+/// the record must hold only facts that a stored observation holds. The store keeps only the
+/// newest keep and restore report, by its `reported_at`.
 pub(crate) async fn apply_line_in(
     connection: &mut PgConnection,
     observation: ObservationWrite,
@@ -25,20 +25,20 @@ pub(crate) async fn apply_line_in(
 ) -> Result<MediaLineChange> {
     match (observation, line) {
         (
-            ObservationWrite::Inserted(_)
-            | ObservationWrite::Unchanged(_)
-            | ObservationWrite::Conflict(_),
-            CallAudioLine::MediaPurged { call_key, at },
-        ) => confirm_purge_in(connection, call_key, *at).await,
-        (ObservationWrite::Inserted(_), _) => apply_media_line(connection, line).await,
+            ObservationWrite::Inserted(_) | ObservationWrite::Unchanged(_),
+            CallAudioLine::MediaPurged { .. }
+            | CallAudioLine::MediaPurgeKept { .. }
+            | CallAudioLine::MediaRestored { .. },
+        )
+        | (ObservationWrite::Inserted(_), _) => apply_media_line(connection, line).await,
         (ObservationWrite::Unchanged(_) | ObservationWrite::Conflict(_), _) => {
             Ok(MediaLineChange::NotDue)
         }
     }
 }
 
-/// What `line` does to its record now. Applying a line twice changes nothing the second time:
-/// `step` refuses a second finalize or archive, and a delete report keeps its first time.
+/// What `line` does to its record now. Applying a finalize or archive line twice changes
+/// nothing the second time: `step` refuses a second finalize or archive.
 pub(crate) async fn apply_media_line(
     connection: &mut PgConnection,
     line: &CallAudioLine,
@@ -49,15 +49,45 @@ pub(crate) async fn apply_media_line(
             at,
             manifest,
             call_folder,
-        } => finalize_in(connection, call_key, *at, manifest, call_folder.as_ref()).await,
+        } => {
+            let outcome = FinalizeOutcome::Written {
+                manifest,
+                call_folder: call_folder.as_ref(),
+            };
+            finalize_in(connection, call_key, *at, outcome).await
+        }
+        CallAudioLine::MediaFinalizeFailed {
+            call_key,
+            at,
+            call_folder,
+        } => {
+            finalize_in(
+                connection,
+                call_key,
+                *at,
+                FinalizeOutcome::Failed { call_folder },
+            )
+            .await
+        }
         CallAudioLine::MediaArchived {
             call_key,
             at,
             drive_folder_id,
         } => archive_in(connection, call_key, *at, drive_folder_id).await,
         CallAudioLine::MediaPurged { call_key, at } => {
-            confirm_purge_in(connection, call_key, *at).await
+            local_files::confirm_purge_in(connection, call_key, *at).await
         }
+        CallAudioLine::MediaPurgeKept {
+            call_key,
+            at,
+            reported_at,
+            reason,
+        } => local_files::keep_in(connection, call_key, *at, *reported_at, *reason).await,
+        CallAudioLine::MediaRestored {
+            call_key,
+            at,
+            reported_at,
+        } => local_files::restore_in(connection, call_key, *at, *reported_at).await,
         CallAudioLine::CaptureStarted { .. }
         | CallAudioLine::CaptureEnded { .. }
         | CallAudioLine::TranscriptWindow { .. }
@@ -66,16 +96,48 @@ pub(crate) async fn apply_media_line(
     }
 }
 
-/// `Stems -> Finalizing -> Finalized` for a call with no record. A call that has a record keeps
-/// it: `step` refuses `FinalizeStarted` from every state the server stores.
+/// How a finalize run ended, as its line says.
+#[derive(Clone, Copy)]
+enum FinalizeOutcome<'line> {
+    Written {
+        manifest: &'line MediaManifest,
+        call_folder: Option<&'line CallFolderName>,
+    },
+    Failed {
+        call_folder: &'line CallFolderName,
+    },
+}
+
+impl<'line> FinalizeOutcome<'line> {
+    /// The record's manifest and call folder columns.
+    fn columns(self) -> Result<(Option<serde_json::Value>, Option<&'line CallFolderName>)> {
+        Ok(match self {
+            Self::Written {
+                manifest,
+                call_folder,
+            } => (Some(serde_json::to_value(manifest)?), call_folder),
+            Self::Failed { call_folder } => (None, Some(call_folder)),
+        })
+    }
+
+    const fn event(self) -> CallMediaEvent {
+        match self {
+            Self::Written { .. } => CallMediaEvent::FinalizeSucceeded,
+            Self::Failed { .. } => CallMediaEvent::FinalizeFailed,
+        }
+    }
+}
+
+/// `Stems -> Finalizing -> Finalized` or `FinalizeFailed` for a call with no record, and
+/// `FinalizeFailed -> Finalizing -> Finalized` for a call whose earlier finalize failed. A call
+/// with a finalized record keeps it: `step` refuses `FinalizeStarted` from every later state.
 async fn finalize_in(
     connection: &mut PgConnection,
     key: &CallKey,
-    at: Timestamp,
-    manifest: &MediaManifest,
-    call_folder: Option<&CallFolderName>,
+    at: CaptureEnd,
+    outcome: FinalizeOutcome<'_>,
 ) -> Result<MediaLineChange> {
-    let Some(call) = call_audio::owning_call_in(connection, key, at).await? else {
+    let Some(call) = call_audio::owning_call_in(connection, key, at.timestamp()).await? else {
         return Ok(MediaLineChange::NoCall);
     };
     let current = sqlx::query_scalar!(
@@ -91,23 +153,37 @@ async fn finalize_in(
         Ok(finalizing) => finalizing,
         Err(refusal) => return Ok(MediaLineChange::Refused(refusal)),
     };
-    let finalized = match step(&finalizing, &CallMediaEvent::FinalizeSucceeded) {
-        Ok(finalized) => finalized,
+    let ended = match step(&finalizing, &outcome.event()) {
+        Ok(ended) => ended,
         Err(refusal) => return Ok(MediaLineChange::Refused(refusal)),
     };
-    sqlx::query!(
+    let (manifest, call_folder) = outcome.columns()?;
+    // A failed record has no manifest and no finalize time; the table's CHECK ties both to the
+    // state.
+    let written = sqlx::query!(
         "INSERT INTO call_media (call_id, call_key, media_at, state, manifest, finalized_at,
                                  call_folder)
-         VALUES ($1, $2, $3, $4, $5, now(), $6)",
+         VALUES ($1, $2, $3, $4, $5, CASE WHEN $5::jsonb IS NULL THEN NULL ELSE now() END, $6)
+         ON CONFLICT (call_id) DO UPDATE
+         SET call_key = EXCLUDED.call_key, media_at = EXCLUDED.media_at, state = EXCLUDED.state,
+             manifest = EXCLUDED.manifest, finalized_at = EXCLUDED.finalized_at,
+             call_folder = COALESCE(EXCLUDED.call_folder, call_media.call_folder)
+         WHERE call_media.state = $7",
         call.as_uuid(),
         key.as_str(),
-        clock::to_db(at, "at")?,
-        <&'static str>::from(finalized),
-        serde_json::to_value(manifest)?,
+        clock::to_db(at.timestamp(), "at")?,
+        <&'static str>::from(ended),
+        manifest,
         call_folder.map(CallFolderName::as_str),
+        <&'static str>::from(CallMedia::FinalizeFailed),
     )
     .execute(&mut *connection)
     .await?;
+    // `step` let a finalize run only on no record or a `FinalizeFailed` one, and the row lock
+    // holds that. The guard makes the SQL say the same, so it can never overwrite a later state.
+    if written.rows_affected() == 0 {
+        return Ok(MediaLineChange::NotDue);
+    }
     record_transition(
         connection,
         call,
@@ -116,15 +192,8 @@ async fn finalize_in(
         finalizing,
     )
     .await?;
-    record_transition(
-        connection,
-        call,
-        finalizing,
-        CallMediaEvent::FinalizeSucceeded,
-        finalized,
-    )
-    .await?;
-    Ok(MediaLineChange::Moved(finalized))
+    record_transition(connection, call, finalizing, outcome.event(), ended).await?;
+    Ok(MediaLineChange::Moved(ended))
 }
 
 /// A record is `Archived` only with the Drive folder its receipt names. An id that is no Drive
@@ -133,16 +202,12 @@ async fn finalize_in(
 async fn archive_in(
     connection: &mut PgConnection,
     key: &CallKey,
-    at: Timestamp,
+    at: CaptureEnd,
     drive_folder_id: &str,
 ) -> Result<MediaLineChange> {
-    let is_drive_id = !drive_folder_id.is_empty()
-        && drive_folder_id
-            .chars()
-            .all(|character| character.is_ascii_alphanumeric() || matches!(character, '-' | '_'));
-    if !is_drive_id {
+    let Ok(drive_folder_id) = DriveFileId::parse(drive_folder_id) else {
         return Ok(MediaLineChange::BadDriveFolderId);
-    }
+    };
     let Some((call, current)) = record_of_line(connection, key, at).await? else {
         return Ok(MediaLineChange::NoRecord);
     };
@@ -155,7 +220,7 @@ async fn archive_in(
          WHERE call_id = $1",
         call.as_uuid(),
         <&'static str>::from(next),
-        drive_folder_id,
+        drive_folder_id.as_str(),
     )
     .execute(&mut *connection)
     .await?;
@@ -170,53 +235,20 @@ async fn archive_in(
     Ok(MediaLineChange::Moved(next))
 }
 
-/// Records that the desktop deleted the files of a record the purge job marked. Only a
-/// `Purged` record takes the line: the mark is where `media.purge_enabled` and the retention are
-/// checked, so a line on any other record is refused and the record stays. A line that arrived
-/// before the mark stays refused: the desktop sends it again after the mark.
-async fn confirm_purge_in(
+/// The record a media line other than a finalize belongs to: the record of the same key and the
+/// same capture. Every media line carries the record's `media_at` as its [`CaptureEnd`], so the
+/// match is exact; a line with any other time finds no record and never changes another call of
+/// the same key.
+pub(super) async fn record_of_line(
     connection: &mut PgConnection,
     key: &CallKey,
-    at: Timestamp,
-) -> Result<MediaLineChange> {
-    let Some((call, current)) = record_of_line(connection, key, at).await? else {
-        return Ok(MediaLineChange::NoRecord);
-    };
-    match current {
-        CallMedia::Purged => {}
-        CallMedia::Stems
-        | CallMedia::Finalizing
-        | CallMedia::Finalized
-        | CallMedia::Archived
-        | CallMedia::FinalizeFailed => return Ok(MediaLineChange::DeleteNotDue(current)),
-    }
-    let reported = sqlx::query!(
-        "UPDATE call_media SET purged_at = now() WHERE call_id = $1 AND purged_at IS NULL",
-        call.as_uuid(),
-    )
-    .execute(connection)
-    .await?;
-    Ok(if reported.rows_affected() == 0 {
-        MediaLineChange::NotDue
-    } else {
-        MediaLineChange::DeleteReported
-    })
-}
-
-/// The record a `media_archived` or `media_purged` line belongs to: the record of the same key
-/// and the same capture. The writer sets these lines' `at` to the record's `media_at`, so the
-/// match is exact; a line with any other time finds no record and never changes another call
-/// of the same key.
-async fn record_of_line(
-    connection: &mut PgConnection,
-    key: &CallKey,
-    at: Timestamp,
+    at: CaptureEnd,
 ) -> Result<Option<(CallId, CallMedia)>> {
     let row = sqlx::query!(
         "SELECT call_id, state FROM call_media WHERE call_key = $1 AND media_at = $2
          FOR UPDATE",
         key.as_str(),
-        clock::to_db(at, "at")?,
+        clock::to_db(at.timestamp(), "at")?,
     )
     .fetch_optional(connection)
     .await?;

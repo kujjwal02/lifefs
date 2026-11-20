@@ -95,6 +95,9 @@ const fn call_book_for(line: &CallAudioLine) -> CallBook {
         | CallAudioLine::MediaFinalized { .. }
         | CallAudioLine::MediaArchived { .. }
         | CallAudioLine::MediaPurged { .. }
+        | CallAudioLine::MediaFinalizeFailed { .. }
+        | CallAudioLine::MediaPurgeKept { .. }
+        | CallAudioLine::MediaRestored { .. }
         | CallAudioLine::Diarization { .. } => CallBook::Locked,
         CallAudioLine::CaptureStarted { .. }
         | CallAudioLine::CaptureEnded { .. }
@@ -135,7 +138,10 @@ pub async fn put_line(
             | CallAudioLine::TranscriptsComplete { .. }
             | CallAudioLine::MediaFinalized { .. }
             | CallAudioLine::MediaArchived { .. }
-            | CallAudioLine::MediaPurged { .. },
+            | CallAudioLine::MediaPurged { .. }
+            | CallAudioLine::MediaFinalizeFailed { .. }
+            | CallAudioLine::MediaPurgeKept { .. }
+            | CallAudioLine::MediaRestored { .. },
         )
         | (ObservationWrite::Unchanged(_) | ObservationWrite::Conflict(_), _) => {}
     }
@@ -154,7 +160,10 @@ pub async fn put_line(
             | CallAudioLine::TranscriptWindow { .. }
             | CallAudioLine::MediaFinalized { .. }
             | CallAudioLine::MediaArchived { .. }
-            | CallAudioLine::MediaPurged { .. },
+            | CallAudioLine::MediaPurged { .. }
+            | CallAudioLine::MediaFinalizeFailed { .. }
+            | CallAudioLine::MediaPurgeKept { .. }
+            | CallAudioLine::MediaRestored { .. },
         )
         | (ObservationWrite::Unchanged(_) | ObservationWrite::Conflict(_), _) => {
             TranscriptRerun::NotDue

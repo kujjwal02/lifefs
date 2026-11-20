@@ -265,7 +265,10 @@ pub(super) fn without_content(line: CallAudioLine) -> Option<CallAudioLine> {
         | CallAudioLine::TranscriptsComplete { .. }
         | CallAudioLine::MediaFinalized { .. }
         | CallAudioLine::MediaArchived { .. }
-        | CallAudioLine::MediaPurged { .. } => None,
+        | CallAudioLine::MediaPurged { .. }
+        | CallAudioLine::MediaFinalizeFailed { .. }
+        | CallAudioLine::MediaPurgeKept { .. }
+        | CallAudioLine::MediaRestored { .. } => None,
     }
 }
 
