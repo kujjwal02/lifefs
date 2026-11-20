@@ -113,7 +113,7 @@ pub(crate) async fn suggest_speaker_names(
     let call = match call_of_meeting(store, meeting).await {
         Ok(Some(call)) => call,
         Ok(None) => return,
-        Err(_) => return log_suggestion_failed("store_failed"),
+        Err(_) => return log_suggestion_failed(meeting, "store_failed"),
     };
     let lines = sampled_lines(transcript);
     if lines.is_empty() {
@@ -139,7 +139,7 @@ pub(crate) async fn suggest_speaker_names(
     )
     .await
     {
-        log_suggestion_failed(error.code());
+        log_suggestion_failed(meeting, error.code());
     }
 }
 
@@ -172,8 +172,9 @@ fn sampled_lines(transcript: &Transcript) -> Vec<SpeakerLines> {
         .collect()
 }
 
-fn log_suggestion_failed(kind: &'static str) {
+fn log_suggestion_failed(meeting: MeetingId, kind: &'static str) {
     tracing::warn!(
+        meeting.id = %meeting,
         error.kind = kind,
         "speaker name suggestion failed; the note stands without it"
     );
