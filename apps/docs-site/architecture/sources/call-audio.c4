@@ -31,7 +31,8 @@ views {
       lifefs.server.stt-proxy,
       lifefs.meetings,
       lifefs.meetings.steps,
-      lifefs.meetings.window-merge
+      lifefs.meetings.window-merge,
+      lifefs.meetings.echo
     exclude * -> * where source.kind = tool
     autoLayout LeftRight
   }

@@ -255,6 +255,7 @@ pub(crate) fn segments(
             end_s: next_start_s.max(start_s),
             speaker: row.speaker,
             text: row.text,
+            speaker_number: None,
         })
         .collect()
 }

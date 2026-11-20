@@ -21,7 +21,7 @@ pub(super) async fn check_owner(
 ) -> anyhow::Result<()> {
     let call = parsed::<CallId>(&first_call.call)?;
     let meeting = parsed::<MeetingId>(&first_call.meeting)?;
-    let owned = live.store().call_audio_lines(meeting).await?.len();
+    let owned = live.store().call_audio_input(meeting).await?.len();
     let windows = call_audio::transcript_lines(live.store(), call)
         .await?
         .len();

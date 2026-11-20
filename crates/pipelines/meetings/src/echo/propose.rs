@@ -9,12 +9,31 @@ use lifefs_agents::AgentRunner;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::json;
+use sha2::{Digest as _, Sha256};
 use tokio::time::Instant;
 
 use super::validate::{self, NEARBY_MS};
 use super::{DuplicateMicSpan, EchoFailure, EchoLine, Track};
 
 const SYSTEM: &str = concat!(include_str!("system.txt"), include_str!("examples.json"));
+
+/// The SHA-256 of what judges a merge: the system prompt with its examples, and the source of
+/// the code that picks the lines, builds the request and validates the reply. A stored
+/// judgement counts only for the judge that made it. Hashing the source means no version number
+/// can be left behind when a rule changes; an edit that changes no rule costs one model call
+/// per merge.
+pub(super) fn judge_sha256() -> [u8; 32] {
+    let mut judge = Sha256::new();
+    for part in [
+        SYSTEM,
+        include_str!("mod.rs"),
+        include_str!("propose.rs"),
+        include_str!("validate.rs"),
+    ] {
+        judge.update(part.as_bytes());
+    }
+    judge.finalize().into()
+}
 
 /// Mic lines judged in one call. The prompt states the same number.
 const MAX_TARGETS: usize = 32;

@@ -113,6 +113,7 @@ pub(crate) fn transcribe_call(
                     window_started_at: window.window_started_at,
                     provider,
                     words,
+                    audio: None,
                 };
                 enqueue_line(outbox, &line, window.window_started_at)?;
             }

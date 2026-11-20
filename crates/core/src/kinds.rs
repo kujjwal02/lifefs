@@ -73,6 +73,9 @@ pub enum JobKind {
     Extract,
     /// Render the note and write it to the vault.
     RenderNote,
+    /// Judge which mic lines of the merge repeat remote speech (decision 90). It runs beside the
+    /// chain on the transcribe step's revision, so no step waits for it.
+    EchoPass,
 }
 
 impl ClosedSet for JobKind {

@@ -161,6 +161,12 @@ pub struct Segment {
     pub end_s: f64,
     pub speaker: String,
     pub text: String,
+    /// The speaker number the call's speaker separation gave a remote speech line, as in
+    /// [`crate::SpeakerTurn::speaker`]. `None` for a caption line, a mic line, and a remote line
+    /// no speaker turn covers. Left out of the JSON when `None`, so a transcript with no speech
+    /// lines keeps meeting-capture's shape.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speaker_number: Option<u8>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]

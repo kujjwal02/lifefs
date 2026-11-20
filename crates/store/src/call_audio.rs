@@ -30,44 +30,55 @@
 //! merged transcript reads the speaker names. An assign or a merge calls it too.
 //!
 //! A meeting's input revision lists Meet or huddle observations only. Audio lines are read by
-//! call at transcribe time, so the parsers of the call sources never see them. The transcript
-//! windows count only once the call has its `transcripts_complete` line: a desktop job that
-//! hangs midway leaves the captions as they are, and a later rerun merges no partial windows.
+//! call at transcribe time, so the parsers of the call sources never see them. The transcribe
+//! step records the audio observations it merged in `meeting_transcript_audio`, per revision.
+//! A transcript window belongs to the closed capture that holds its time, and counts only once a
+//! `transcripts_complete` line of that capture is stored: a desktop job that hangs midway leaves
+//! the captions as they are, and a later rerun merges no partial windows, even when an earlier
+//! capture of the same call is complete. Windows and complete lines that no closed capture holds
+//! form one group of their own.
+//!
+//! A capture edge line takes the lock too. Its second edge closes the capture, and the rule
+//! then reads the capture, so a line near a call's edge can change call or capture. The write
+//! asks the rule for every stored capture start, window, complete and diarization line of the
+//! key before and after the edge, and queues the transcribe step of each call on either side of
+//! a change, in its own transaction. A call whose diarization moved writes its speaker rows
+//! again in that step. A call that opens or ends changes the rule too and queues no rerun of the
+//! other calls of its key (a known limit).
 
 mod lines;
 mod ownership;
+mod rerun;
+
+use std::collections::BTreeSet;
 
 use jiff::Timestamp;
 use lifefs_core::{
-    CallAudioLine, CallId, CallKey, ClosedSet, MeetingId, ObservationId, SourceKind,
+    CallAudioLine, CallId, CallKey, ClosedSet, InputRevision, MeetingId, ObservationId, SourceKind,
 };
-use sqlx::{PgConnection, Row};
+use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::call_media::{MediaLineChange, apply_line_in};
-use crate::meeting_pipeline::{Resubmit, Submission, submit_input_in};
 use crate::observations::put_in;
 use crate::voice_redaction::strip_redacted_in;
-use crate::{Error, NewObservation, ObservationWrite, Result, Store, calls};
+use crate::{NewObservation, ObservationWrite, Result, Store, calls};
 pub(crate) use lines::OwnedLine;
 pub use lines::transcript_lines;
 use lines::{LineKind, lines_of_call};
 pub(crate) use lines::{read_body, said_at};
 pub(crate) use ownership::key_book;
+pub use rerun::{TranscriptRerun, rerun_transcript_of_call, rerun_transcript_of_meeting};
+use rerun::{book_before_edge, rerun_after_put};
 
-/// What storing a line did to its call's transcript step.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TranscriptRerun {
-    /// The line asks for none: it is not a new `transcripts_complete` or `diarization` line.
-    NotDue,
-    /// No call of the key owns the capture yet. The lines join when the call opens.
-    NoCall,
-    /// The call has not ended, so it has no meeting. Its first transcribe job reads the lines.
-    CallOpen,
-    /// `transcribe` is queued on a new revision of the meeting's input.
-    Queued,
-    /// A person cancelled the meeting's chain. The revision is stored; their retry runs it.
-    Held,
+/// One call audio line a transcript reads, with its observation and its capture.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CallAudioInput {
+    pub observation: ObservationId,
+    pub line: CallAudioLine,
+    /// When the closed capture that holds the line started: the one rule that places a window
+    /// in its capture. `None` when no closed capture of the key holds it.
+    pub capture_started_at: Option<Timestamp>,
 }
 
 /// What [`put_line`] did.
@@ -82,8 +93,9 @@ pub struct AudioLineWrite {
 /// Whether a write must hold the call book lock while it reads the ownership rule.
 enum CallBook {
     /// The write reads the rule to change derived state: the transcript queue, the media
-    /// record, or a diarization line's erased voices. A call that opens or ends at the same
-    /// moment, or a voice forget, must not change the answer.
+    /// record, or a diarization line's erased voices. A capture edge changes the rule's answer
+    /// itself. A call that opens or ends at the same moment, or a voice forget, must not change
+    /// the answer.
     Locked,
     /// The write stores the line only. Readers ask the rule later.
     Unlocked,
@@ -95,18 +107,19 @@ const fn call_book_for(line: &CallAudioLine) -> CallBook {
         | CallAudioLine::MediaFinalized { .. }
         | CallAudioLine::MediaArchived { .. }
         | CallAudioLine::MediaPurged { .. }
-        | CallAudioLine::Diarization { .. } => CallBook::Locked,
-        CallAudioLine::CaptureStarted { .. }
-        | CallAudioLine::CaptureEnded { .. }
-        | CallAudioLine::TranscriptWindow { .. } => CallBook::Unlocked,
+        | CallAudioLine::Diarization { .. }
+        | CallAudioLine::CaptureStarted { .. }
+        | CallAudioLine::CaptureEnded { .. } => CallBook::Locked,
+        CallAudioLine::TranscriptWindow { .. } => CallBook::Unlocked,
     }
 }
 
 /// Stores a `call-audio` observation whose body is `line`. A new `transcripts_complete` line
 /// queues the owning meeting's transcribe step again, in the same transaction and under the call
 /// book lock, so a call that ends at the same moment either has its meeting here or queues its
-/// first job after this line is stored. The media and diarization lines take the lock too;
-/// the other lines do not. A new diarization line loses the vectors of the speakers whose voice
+/// first job after this line is stored. A new capture edge queues the step of every call it
+/// moved a merged line to or from. The media and diarization lines take the lock too; the
+/// transcript windows do not. A new diarization line loses the vectors of the speakers whose voice
 /// was forgotten in its call.
 ///
 /// # Errors
@@ -121,6 +134,7 @@ pub async fn put_line(
         CallBook::Locked => calls::lock(&mut transaction).await?,
         CallBook::Unlocked => {}
     }
+    let book_before = book_before_edge(&mut transaction, line).await?;
     let observation = put_in(&mut transaction, new).await?;
     let media = apply_line_in(&mut transaction, observation, line).await?;
     match (observation, line) {
@@ -139,27 +153,7 @@ pub async fn put_line(
         )
         | (ObservationWrite::Unchanged(_) | ObservationWrite::Conflict(_), _) => {}
     }
-    let rerun = match (observation, line) {
-        (ObservationWrite::Inserted(_), CallAudioLine::TranscriptsComplete { call_key, .. }) => {
-            rerun_transcript(&mut transaction, call_key, said_at(line)).await?
-        }
-        // A diarization line queues nothing here: the rerun must read the speaker rows, which
-        // the intake writes after this commit. The intake then calls
-        // [`rerun_transcript_of_call`].
-        (
-            ObservationWrite::Inserted(_),
-            CallAudioLine::Diarization { .. }
-            | CallAudioLine::CaptureStarted { .. }
-            | CallAudioLine::CaptureEnded { .. }
-            | CallAudioLine::TranscriptWindow { .. }
-            | CallAudioLine::MediaFinalized { .. }
-            | CallAudioLine::MediaArchived { .. }
-            | CallAudioLine::MediaPurged { .. },
-        )
-        | (ObservationWrite::Unchanged(_) | ObservationWrite::Conflict(_), _) => {
-            TranscriptRerun::NotDue
-        }
-    };
+    let rerun = rerun_after_put(&mut transaction, observation, line, book_before).await?;
     transaction.commit().await?;
     Ok(AudioLineWrite {
         observation,
@@ -247,90 +241,76 @@ pub async fn stored_line(
 }
 
 impl Store {
-    /// The audio lines of the call that produced `meeting`, ordered by the line's time. The
-    /// transcript windows are left out until the call has its `transcripts_complete` line.
-    /// Empty when the meeting has no call or the desktop sent no line.
+    /// The audio lines of the call that produced `meeting`, each with its observation, ordered by
+    /// the line's time. A capture's transcript windows are left out until its own
+    /// `transcripts_complete` line is stored. Empty when the meeting has no call or the desktop
+    /// sent no line.
     ///
     /// # Errors
     /// [`Error::Corrupt`] for a stored body that is no call audio line, or [`Error::Database`].
-    pub async fn call_audio_lines(&self, meeting: MeetingId) -> Result<Vec<CallAudioLine>> {
+    pub async fn call_audio_input(&self, meeting: MeetingId) -> Result<Vec<CallAudioInput>> {
         let Some(call) = call_of_meeting(self, meeting).await? else {
             return Ok(Vec::new());
         };
         let mut connection = self.pool.acquire().await?;
-        let mut lines: Vec<CallAudioLine> = lines_of_call(&mut connection, call, &LineKind::ALL)
+        let mut lines: Vec<CallAudioInput> = lines_of_call(&mut connection, call, &LineKind::ALL)
             .await?
             .into_iter()
-            .map(|owned| owned.line)
+            .map(|owned| CallAudioInput {
+                observation: ObservationId::from_uuid(owned.observation),
+                capture_started_at: owned.capture_started_at,
+                line: owned.line,
+            })
             .collect();
-        let is_complete = lines
-            .iter()
-            .any(|line| LineKind::of(line) == LineKind::TranscriptsComplete);
-        if !is_complete {
-            lines.retain(|line| LineKind::of(line) != LineKind::TranscriptWindow);
-        }
-        lines.sort_by_key(said_at);
-        Ok(lines)
+        lines.sort_by_key(|input| said_at(&input.line));
+        Ok(finished_windows_only(lines))
+    }
+
+    /// Records the audio observations the transcript of `revision` merged.
+    ///
+    /// # Errors
+    /// [`Error::Database`], also when the revision has no input.
+    pub async fn put_transcript_audio(
+        &self,
+        meeting: MeetingId,
+        revision: InputRevision,
+        observations: &[ObservationId],
+    ) -> Result<()> {
+        let mut ids: Vec<Uuid> = observations.iter().map(|id| id.as_uuid()).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        sqlx::query(
+            "INSERT INTO meeting_transcript_audio (meeting_id, input_revision, observation_ids)
+             VALUES ($1, $2, $3)
+             ON CONFLICT (meeting_id, input_revision)
+             DO UPDATE SET observation_ids = EXCLUDED.observation_ids, recorded_at = now()",
+        )
+        .bind(meeting.as_uuid())
+        .bind(revision.as_i64())
+        .bind(ids)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
     }
 }
 
-/// Queues `transcribe` again for the meeting of the call that owns a new `transcripts_complete`
-/// line said at `capture_ended_at`.
-async fn rerun_transcript(
-    connection: &mut PgConnection,
-    key: &CallKey,
-    capture_ended_at: Timestamp,
-) -> Result<TranscriptRerun> {
-    let Some(call) = owning_call_in(connection, key, capture_ended_at).await? else {
-        return Ok(TranscriptRerun::NoCall);
-    };
-    rerun_transcript_in(connection, call).await
-}
-
-/// Queues `transcribe` again for the meeting of `call`, after its speaker rows changed: a
-/// diarization line was matched, or the owner assigned or merged a speaker. The merged
-/// transcript prints speaker names, so it must be merged again to carry the change.
-///
-/// # Errors
-/// [`Error::Corrupt`] when the new revision queued no job, or [`Error::Database`].
-pub async fn rerun_transcript_of_call(store: &Store, call: CallId) -> Result<TranscriptRerun> {
-    let mut transaction = store.pool.begin().await?;
-    calls::lock(&mut transaction).await?;
-    let rerun = rerun_transcript_in(&mut transaction, call).await?;
-    transaction.commit().await?;
-    Ok(rerun)
-}
-
-async fn rerun_transcript_in(
-    connection: &mut PgConnection,
-    call: CallId,
-) -> Result<TranscriptRerun> {
-    let input = sqlx::query(
-        "SELECT m.id, i.observation_ids FROM calls c
-         JOIN meetings m ON m.source_id = c.source_kind AND m.stream_key = c.id::text
-         JOIN meeting_inputs i ON i.meeting_id = m.id
-         WHERE c.id = $1 ORDER BY i.input_revision DESC LIMIT 1",
-    )
-    .bind(call.as_uuid())
-    .fetch_optional(&mut *connection)
-    .await?;
-    let Some(input) = input else {
-        return Ok(TranscriptRerun::CallOpen);
-    };
-    let meeting = MeetingId::from_uuid(input.try_get("id")?);
-    let observations: Vec<Uuid> = input.try_get("observation_ids")?;
-    // The same set on a new revision: the audio lines are not in the set, so only `Always`
-    // runs the step again.
-    let submission = submit_input_in(connection, meeting, observations, Resubmit::Always).await?;
-    match submission {
-        Submission::Revised(_) => Ok(TranscriptRerun::Queued),
-        Submission::Held(_) => Ok(TranscriptRerun::Held),
-        // `Resubmit::Always` opens a revision every time, so no job was queued and the rerun
-        // is lost if this arm is reached.
-        Submission::Unchanged(_) => Err(Error::Corrupt {
-            field: "meeting input revision for a transcript rerun",
-        }),
-    }
+/// `lines` without the transcript windows of a capture that has no `transcripts_complete` line.
+/// A desktop job closes each capture folder with its own line, said at the end of the capture's
+/// last sample, so the line falls in its own capture. A rejoin's second capture then waits for
+/// its own job.
+fn finished_windows_only(lines: Vec<CallAudioInput>) -> Vec<CallAudioInput> {
+    let finished: BTreeSet<Option<Timestamp>> = lines
+        .iter()
+        .filter(|input| LineKind::of(&input.line) == LineKind::TranscriptsComplete)
+        .map(|input| input.capture_started_at)
+        .collect();
+    lines
+        .into_iter()
+        .filter(|input| {
+            LineKind::of(&input.line) != LineKind::TranscriptWindow
+                || finished.contains(&input.capture_started_at)
+        })
+        .collect()
 }
 
 /// The call the ownership rule gives a line of `key` said at `at`. `None` when no call can own
