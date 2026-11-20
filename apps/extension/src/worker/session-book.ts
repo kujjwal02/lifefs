@@ -34,7 +34,9 @@ export type AwayTab =
  */
 export type TabPage =
   | { readonly kind: "shown" }
-  | { readonly kind: "unloading" }
+  /** `callSeenAtMs` is when the page last showed the call: when its call controls vanished, or
+   * the unload itself when they still showed. A session that ends from here ends then. */
+  | { readonly kind: "unloading"; readonly callSeenAtMs: number }
   | { readonly kind: "removed"; readonly removedAtMs: number };
 
 /** Why an away session's page went: it unloaded (reload, navigation, close) or was lost (crash). */
@@ -46,6 +48,8 @@ export type Session =
       readonly phase: "attached";
       readonly tabId: number;
       readonly page: TabPage;
+      /** When the tab last sent an event or resumed: a page lost with no word ended about then. */
+      readonly lastHeardAtMs: number;
       readonly lastSeq: number;
       readonly recording: Recording;
       readonly stopRequestId: number;
@@ -216,6 +220,7 @@ export function attachTab(outcome: Outcome, tabId: number, sessionId: string, no
     phase: "attached",
     tabId,
     page: { kind: "shown" },
+    lastHeardAtMs: nowMs,
     lastSeq,
     recording: isKnownOpen ? known.recording : { kind: "capturing" },
     stopRequestId: isKnownOpen ? known.stopRequestId : 0,
@@ -224,18 +229,30 @@ export function attachTab(outcome: Outcome, tabId: number, sessionId: string, no
   outcome.effects.push({ kind: "set_discardable", tabId, isDiscardable: false });
 }
 
-/** When an open session's wait ends: an away page's resume window, or a removed tab whose port
+/** When an open session's wait ends: an away page's resume window, or a page going whose port
  * never disconnected (the worker restarted between the two). */
 export function pendingEndDueMs(session: Session): number | undefined {
   switch (session.phase) {
     case "away":
       return session.awayAtMs + RESUME_WINDOW_MS;
-    case "attached":
-      return session.page.kind === "removed"
-        ? session.page.removedAtMs + RESUME_WINDOW_MS
-        : undefined;
+    case "attached": {
+      const goneAtMs = pageGoneAtMs(session.page);
+      return goneAtMs === undefined ? undefined : goneAtMs + RESUME_WINDOW_MS;
+    }
     case "ended":
       return undefined;
+  }
+}
+
+/** When a going page last showed the call; undefined while it shows. */
+export function pageGoneAtMs(page: TabPage): number | undefined {
+  switch (page.kind) {
+    case "shown":
+      return undefined;
+    case "unloading":
+      return page.callSeenAtMs;
+    case "removed":
+      return page.removedAtMs;
   }
 }
 

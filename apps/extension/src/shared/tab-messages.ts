@@ -79,7 +79,9 @@ export const tabToWorkerSchema = z.discriminatedUnion("type", [
   eventMessageSchema,
   z.object({ type: z.literal("ping") }),
   // Posted on `pagehide`: the page unloads (reload, navigation, close). A crash posts nothing.
-  z.object({ type: z.literal("unloading"), session_id: sessionId }),
+  // `call_seen_at_ms` is when the page last showed the call: when its call controls vanished, or
+  // the unload when they still showed.
+  z.object({ type: z.literal("unloading"), session_id: sessionId, call_seen_at_ms: z.number() }),
   z.object({
     type: z.literal("telemetry"),
     session_id: sessionId,

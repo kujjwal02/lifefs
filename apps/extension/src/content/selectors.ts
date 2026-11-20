@@ -65,9 +65,20 @@ export function findIconButton(iconText: string): HTMLElement | null {
  */
 export function clickTarget(target: EventTarget | null): ClickTarget {
   if (isLeaveCallPress(target)) return "leave";
-  const isInDialog =
-    target instanceof Element && target.closest("[role='dialog'], [role='alertdialog']") !== null;
+  const isInDialog = target instanceof Element && target.closest(DIALOG) !== null;
   return isInDialog ? "dialog" : "other";
+}
+
+const DIALOG = "[role='dialog'], [role='alertdialog']";
+
+/**
+ * Whether the page shows a dialog, such as the host's "End call for everyone" choice. A dialog
+ * node Meet keeps mounted but hidden renders no box, so it does not count.
+ */
+export function isDialogShown(): boolean {
+  return [...document.querySelectorAll(DIALOG)].some(
+    (dialog) => dialog.getClientRects().length > 0,
+  );
 }
 
 /**

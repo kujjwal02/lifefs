@@ -26,7 +26,7 @@ import { type CallExit, type ClickTarget, type ExitFact, inCall, stepExit } from
 import { CaptionsControlReader, healthReading } from "./captions-control";
 import { CaptionsPresser, type HeldTelemetry } from "./captions-press";
 import { DomCaptions, readDomRoster } from "./dom-readers";
-import { captionsTextCode, findIconButton, selectors } from "./selectors";
+import { captionsTextCode, findIconButton, isDialogShown, selectors } from "./selectors";
 import { meetingTitle, TabSession } from "./tab-session";
 import type { WorkerPort } from "./worker-port";
 
@@ -125,7 +125,11 @@ export class CallTracker {
         this.#end(decision.reason, decision.atMs);
         return;
       case "unloading":
-        this.#port.post({ type: "unloading", session_id: session.sessionId });
+        this.#port.post({
+          type: "unloading",
+          session_id: session.sessionId,
+          call_seen_at_ms: decision.callSeenAtMs,
+        });
         return;
     }
   }
@@ -229,7 +233,7 @@ export class CallTracker {
 
   #followLeaveButton(isInCall: boolean, nowMs: number): void {
     if (isInCall && this.call.kind === "idle") this.#begin(nowMs);
-    else if (isInCall) this.#followExit({ kind: "controls_seen" });
+    else if (isInCall) this.#followExit({ kind: "controls_seen", isDialogShown: isDialogShown() });
     else this.#followExit({ kind: "controls_missing", nowMs });
   }
 
