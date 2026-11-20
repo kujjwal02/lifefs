@@ -15,16 +15,17 @@ A frame of a known type whose fields do not decode is skipped; an `event` that s
 
 ## Protocol version
 
-`PROTOCOL_VERSION` is 6. The host and the extension must match. The export example writes it
-into the extension's generated `ProtocolVersion.ts`, so the two ends share one number. Version 6
-judges a session once, at its `call_started` (decision 72), and `rejected` names its reason from a
-closed set: `declined`, `stopped` or `invalid`. Version 5 adds the tab video frames. Each drops a
-frame type it does not know: stop is a `stop_session` and `stop_applied` pair with a request id,
-which version 1 has not. A host that gets another version in `hello` answers `protocol_mismatch`
-with its own, stores nothing and ends.
-An extension that gets a `welcome` or `protocol_mismatch` with another version closes the port and
-the popup shows "Update needed". A version 1 extension cannot read `protocol_mismatch`; its port
-closes and it shows the app as not reachable.
+`PROTOCOL_VERSION` is 7. The host and the extension must match. The export example writes it into
+the extension's generated `ProtocolVersion.ts`, so the two ends share one number. Version 7 adds the
+`unjudged` reason, so the popup no longer says Meet was paused for a call whose start the host never
+saw. Version 6 judges a session once, at its `call_started` (decision 72), and `rejected` names its
+reason from a closed set: `declined`, `unjudged`, `stopped` or `invalid`. Version 5 adds the tab
+video frames. Each drops a frame type it does not know: stop is a `stop_session` and `stop_applied`
+pair with a request id, which version 1 has not. A host that gets another version in `hello` answers
+`protocol_mismatch` with its own, stores nothing and ends. An extension that gets a `welcome` or
+`protocol_mismatch` with another version closes the port and the popup shows "Update needed". A
+version 1 extension cannot read `protocol_mismatch`; its port closes and it shows the app as not
+reachable.
 
 Within one version, a heartbeat the host cannot decode cannot happen: the host refuses a peer on
 another version, and every extension of this version sends the heartbeat shape the host's parser
@@ -54,18 +55,22 @@ repeat without acting, so a repeat never stops a session the user resumed in the
 also reads the Meet pause the desktop wrote. A pause stops new calls only (decision 72). `gate.rs`
 judges a session once, when its `call_started` arrives, by the call's start time, not the arrival:
 the line can wait in a tab or worker queue across a host outage. A call that started while `meet`
-was paused is declined, unless it rejoins a call this Mac records. `continuation.rs` reads every
-line of the other recorded sessions of the same meeting code that started no later, and the one with
-the newest line decides. It continues the call when it dropped (`page_unload`) or has not ended, the
-user did not stop it, and its newest line is within the rejoin window (10 min) of this start. A stop
-holds over a later end, so a stopped tab that unloads leaves nothing to rejoin. The host stores each
-judgement, record or decline, in the outbox (`session_judgements`, kept 7 days) and answers a
-declined event `rejected` with reason `declined`. Every later event of that session gets the same
-answer, even after a resume. An event of a session with no judgement, whose `call_started` the tab
-dropped from a full queue, gets the same answer, since its start is unknown. A call that started
-before the pause is stored to its end, and no pause reaches inside it. A video fragment of a session
-not judged yet waits with the fragments that wait for a call folder. A content line captured at or
-after an open desktop Stop of its session is `rejected` with reason `stopped`.
+was paused is declined, unless it rejoins a call this Mac records. `continuation.rs` judges the
+other recorded sessions of the same meeting code that started no later, each by its lines and its
+desktop Stop at or before this start, and the one with the newest line decides. A sibling that ends
+or stops after this start does not decline it. The outbox hands back only each sibling's ends,
+stops, resumes and newest line up to that time (`meet_session_marks_until`). It continues the call
+when it dropped (`page_unload`) or has not ended, the user did not stop it, and its newest line is
+within the rejoin window (10 min) of this start. A stop holds over a later end, so a stopped tab
+that unloads leaves nothing to rejoin. The host stores each judgement, record or decline, in the
+outbox (`session_judgements`, kept 7 days) and answers a declined event `rejected` with reason
+`declined`. Every later event of that session gets the same answer, even after a resume. An event of
+a session with no judgement, whose `call_started` the tab dropped from a full queue, is `rejected`
+with reason `unjudged`, since its start is unknown. So is an event whose start or judgement is older
+than 7 days. The host logs `native_host.session_unjudged` once per session on its port. A call that
+started before the pause is stored to its end, and no pause reaches inside it. A video fragment of a
+session not judged yet waits with the fragments that wait for a call folder. A content line captured
+at or after an open desktop Stop of its session is `rejected` with reason `stopped`.
 
 An event becomes one observation of source `meet`, with `external_id` `<session_id>:<seq>` and
 `stream_key` `<session_id>`. Its body is `{seq, received_at, event}`. The host decodes the body with

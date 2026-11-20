@@ -3,6 +3,7 @@ import { IconUserPlus } from "@tabler/icons-react";
 import { type ReactNode, useId, useState } from "react";
 import { failureMessage } from "../../server/api";
 import { useCreatePerson } from "../client/queries";
+import { DialogHold } from "../shell-holds";
 
 type Prompt = "closed" | "naming";
 
@@ -118,13 +119,15 @@ export function NewPersonForSpeaker({
         New person
       </Button>
       {prompt === "naming" ? (
-        <NameDialog
-          speakerTitle={speakerTitle}
-          onClose={() => {
-            setPrompt("closed");
-          }}
-          onCreated={onCreated}
-        />
+        <DialogHold>
+          <NameDialog
+            speakerTitle={speakerTitle}
+            onClose={() => {
+              setPrompt("closed");
+            }}
+            onCreated={onCreated}
+          />
+        </DialogHold>
       ) : null}
     </>
   );

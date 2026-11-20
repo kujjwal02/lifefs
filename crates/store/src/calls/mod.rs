@@ -17,8 +17,8 @@ mod split;
 
 use jiff::Timestamp;
 use lifefs_core::{
-    Call, CallEndReason, CallEvent, CallEventKind, CallId, CallLine, CallState,
-    CallTransitionError, LineIntake, ObservationId, PipelineVersion, SourceKind,
+    Call, CallEvent, CallEventKind, CallId, CallLine, CallState, CallTransitionError, LineIntake,
+    ObservationId, PipelineVersion, SourceKind,
 };
 use sqlx::PgConnection;
 
@@ -137,8 +137,8 @@ impl Store {
     }
 
     /// The tray's Stop: ends an open call with `user_stopped` and queues its first job. Each
-    /// attached session takes the stop as its end, so its lines before it hears of the stop open
-    /// no new call (decision 55).
+    /// session with no deliberate end of its own takes the stop as its end, so its lines before
+    /// it hears of the stop open no new call (decision 55).
     ///
     /// # Errors
     /// [`Error::CallNotFound`], or [`Error::CallTransition`] when the call has already ended.
@@ -167,7 +167,8 @@ impl Store {
             self.call_limits,
         )
         .await??;
-        sessions::end_attached(&mut transaction, id, CallEndReason::UserStopped, at).await?;
+        let source = row.source_kind.parse::<SourceKind>()?;
+        sessions::stop_sessions(&mut transaction, id, source, at).await?;
         let record = read::record(&mut transaction, id).await?;
         transaction.commit().await?;
         Ok(record)

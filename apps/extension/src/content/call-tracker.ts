@@ -1,7 +1,7 @@
 // The tab's call: finds call start and end, runs the caption source policy and the DOM reader it
 // picks, forwards readings as events, and sends health and roster changes. While the call is
 // stopped it sends no content (caption, chat, roster) but keeps its heartbeat, so the server keeps
-// the call open. A declined call sends nothing but its end, which the worker needs to close it.
+// the call open. A refused call sends nothing but its end, which the worker needs to close it.
 import {
   type CallEvent,
   captionLine,
@@ -14,27 +14,32 @@ import {
 } from "../shared/call-events";
 import type { Reading } from "../shared/page-messages";
 import { postToPage } from "../shared/page-messages";
-import type { Capture } from "../shared/tab-messages";
+import { type Capture, isRefused } from "../shared/tab-messages";
 import {
   type CaptionFact,
   type CaptionSourceState,
   decide,
   initialCaptionSource,
 } from "./caption-source";
-import { type CallExit, type ClickTarget, type ExitFact, inCall, stepExit } from "./call-exit";
+import { type CallExit, type Click, type ExitFact, inCall, stepExit } from "./call-exit";
+import { SESSION_HEARTBEAT_MS } from "../gen/SessionHeartbeat";
 import { CaptionsControlReader, healthReading } from "./captions-control";
 import { CaptionsPresser, type HeldTelemetry } from "./captions-press";
 import { DomCaptions, readDomRoster } from "./dom-readers";
-import { captionsTextCode, findIconButton, isDialogShown, selectors } from "./selectors";
+import {
+  captionsTextCode,
+  clickTarget,
+  findIconButton,
+  isLeaveDialogShown,
+  selectors,
+  shownDialogs,
+} from "./selectors";
 import { TabSession } from "./tab-session";
 import type { WorkerPort } from "./worker-port";
 
 const ROSTER_WAIT_MS = 30_000;
 const DOM_ROSTER_EVERY_MS = 10_000;
 const STORE_SESSION_EVERY_MS = 5000;
-// The server ends a call that got no line for 5 min. A heartbeat each minute keeps a silent or
-// stopped meeting open while the tab is in it.
-const HEARTBEAT_EVERY_MS = 60_000;
 
 type TabCall =
   | { readonly kind: "idle" }
@@ -99,8 +104,11 @@ export class CallTracker {
     this.#followExit({ kind: "self_removed" });
   }
 
-  noteClick(target: ClickTarget): void {
-    this.#followExit({ kind: "click", target });
+  noteClick(target: EventTarget | null): void {
+    const landed = clickTarget(target, this.#exit.dialogsAtLeave);
+    const click: Click =
+      landed === "leave" ? { target: landed, dialogsShown: shownDialogs() } : { target: landed };
+    this.#followExit({ kind: "click", click });
   }
 
   /** The page is unloading: a reload, a navigation or a close. */
@@ -146,6 +154,7 @@ export class CallTracker {
         return;
       // The host refuses every event of the session, so what waits for the worker can go.
       case "declined":
+      case "unjudged":
         if (this.session) this.#port.dropSession(this.session.sessionId);
         return;
     }
@@ -193,8 +202,8 @@ export class CallTracker {
     const session = this.session;
     if (!session || !isInCall) return;
     if (nowMs - session.session.last_seen_ms >= STORE_SESSION_EVERY_MS) session.store(nowMs);
-    // A declined call needs no captions turned on, no health and no heartbeat.
-    if (this.recording === "declined") return;
+    // A refused call needs no captions turned on, no health and no heartbeat.
+    if (isRefused(this.recording)) return;
     const control = this.controlReader.read();
     const decision = this.follow({
       kind: "tick",
@@ -217,7 +226,7 @@ export class CallTracker {
       this.#sendRoster(readDomRoster());
     }
     this.reportHealth();
-    if (nowMs - this.#lastHeartbeatMs >= HEARTBEAT_EVERY_MS) {
+    if (nowMs - this.#lastHeartbeatMs >= SESSION_HEARTBEAT_MS) {
       this.#lastHeartbeatMs = nowMs;
       session.send(heartbeat(nowMs));
     }
@@ -225,7 +234,7 @@ export class CallTracker {
 
   reportHealth(): void {
     const session = this.session;
-    if (!session || this.recording === "declined") return;
+    if (!session || isRefused(this.recording)) return;
     const reading = healthReading(this.captionSource, this.controlReader.read());
     const key = JSON.stringify(reading);
     if (key === this.#lastHealthKey) return;
@@ -235,12 +244,16 @@ export class CallTracker {
 
   #followLeaveButton(isInCall: boolean, nowMs: number): void {
     if (isInCall && this.call.kind === "idle") this.#begin(nowMs);
-    else if (isInCall) this.#followExit({ kind: "controls_seen", isDialogShown: isDialogShown() });
+    else if (isInCall)
+      this.#followExit({
+        kind: "controls_seen",
+        isDialogShown: isLeaveDialogShown(this.#exit.dialogsAtLeave),
+      });
     else this.#followExit({ kind: "controls_missing", nowMs });
   }
 
   #begin(nowMs: number): void {
-    // The worker tells a resumed stopped or declined session again; a new session records.
+    // The worker tells a resumed stopped or refused session again; a new session records.
     this.recording = "capturing";
     const session = TabSession.begin(this.#port, nowMs);
     this.call = { kind: "in_call", session };
@@ -270,7 +283,7 @@ export class CallTracker {
 
   #sendRoster(participants: readonly RosterParticipant[]): void {
     const session = this.session;
-    // Roster names are content, which a stopped or declined call must not send.
+    // Roster names are content, which a stopped or refused call must not send.
     if (!session || participants.length === 0 || this.recording !== "capturing") return;
     const key = JSON.stringify(participants);
     if (key === this.#lastRosterKey) return;

@@ -1,5 +1,5 @@
-//! What each report of the capture supervisor does: a stopped call's folder gets its job, and a
-//! failed call gives up.
+//! What each report of the capture supervisor does: a stopped call's folder gets its job, a
+//! failed call gives up, and a problem the user can act on becomes a notification.
 
 use std::path::PathBuf;
 use std::sync::{Arc, PoisonError};
@@ -9,6 +9,7 @@ use lifefs_core::CallKey;
 use tokio::sync::broadcast::error::RecvError;
 
 use super::call_audio::CallAudio;
+use super::notices::{self, CaptureNotice};
 use super::{CaptureDriver, Driven};
 
 pub(super) async fn follow_reports(
@@ -59,14 +60,33 @@ impl CaptureDriver {
             }
             CaptureReport::StoppedEmpty { .. } => log_capture_ended_empty(),
             CaptureReport::Failed { call_key } => self.refuse_failed_call(&call_key),
-            CaptureReport::BothStemsSilent { .. } => crate::log::warn(
-                "capture.both_stems_silent",
-                "both stems of a call are silent",
-            ),
+            CaptureReport::BothStemsSilent { call_key } => {
+                self.notify(&call_key, CaptureNotice::BothStemsSilent);
+            }
+            CaptureReport::SystemAudioSilent { call_key } => {
+                self.notify(&call_key, CaptureNotice::SystemAudioSilent);
+            }
+            CaptureReport::PermissionMissing { call_key, service } => {
+                self.notify(&call_key, CaptureNotice::PermissionMissing(service));
+            }
+            CaptureReport::MicUnavailable { call_key } => {
+                self.notify(&call_key, CaptureNotice::MicUnavailable);
+            }
+            CaptureReport::VideoFailed { call_key } => {
+                self.notify(&call_key, CaptureNotice::VideoFailed);
+            }
         }
     }
 
     /// Queues the folder's job when the stop ended the call.
+    fn notify(&self, call_key: &CallKey, notice: CaptureNotice) {
+        notices::notify(
+            &self.app,
+            notice,
+            &self.call_log_key.log_id(call_key.as_str()),
+        );
+    }
+
     fn enqueue_ended_call(&self, call_key: CallKey, folder: PathBuf) {
         // The reconcile holds this lock for a whole pass and forgets a call it stops,
         // so a call that still holds a capture here was paused, not ended: its folder is
@@ -98,7 +118,7 @@ impl CaptureDriver {
                     .calls
                     .insert(call_key.clone(), CallAudio::GaveUp)
                     .unwrap_or(CallAudio::Absent);
-                driving.folders.remove(call_key);
+                driving.release(call_key);
                 if current != CallAudio::GaveUp {
                     super::log_transition(current, CallAudio::GaveUp);
                 }

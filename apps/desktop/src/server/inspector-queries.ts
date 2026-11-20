@@ -5,7 +5,7 @@ import type { InspectorCall, JobState, JobView } from "./inspector-schema";
 import { useServerApi } from "./queries";
 
 /** How often the inspector rereads the server. The live stream is this fresh. */
-export const INSPECTOR_REFRESH_MS = 2_000;
+const INSPECTOR_REFRESH_MS = 2_000;
 /** A transition list for an old `updated_at` is dropped after this long. */
 const STALE_LIST_MS = 60_000;
 
@@ -57,10 +57,4 @@ export function useJobTransitionLists(jobs: readonly JobView[]) {
       placeholderData: keepPreviousData,
     })),
   });
-}
-
-/** The journey for a call, read on demand by Copy journey and Dump bundle. */
-export function useJourneyReader() {
-  const api = useServerApi();
-  return (subject: string) => api.journey({ subject });
 }

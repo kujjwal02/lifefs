@@ -144,5 +144,4 @@ export function closeFragment(current: Capture, end: FragmentEnd): void {
       bytes_base64: bytesBase64,
     },
   });
-  current.lastSentIndex = current.fragmentIndex;
 }

@@ -39,6 +39,10 @@ pub trait AgentRunner: Send + Sync {
     /// The model name the runner passes to its CLI or API.
     fn model(&self) -> &str;
 
+    /// How many tokens the model reads in one call: the system prompt, the envelope and the
+    /// reply together. A caller sizes its prompt to fit.
+    fn context_window_tokens(&self) -> u32;
+
     /// Sends `envelope` as the one user message and returns the reply as `T`. The JSON schema
     /// of `T` goes to the model. A reply that does not parse as `T` gets one repair turn.
     /// The envelope is data for the model, never instructions: put instructions in `system`.

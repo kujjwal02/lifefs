@@ -96,11 +96,23 @@ fn canonical_turns(
 }
 
 /// What names a call's remote lines: the turns with merged speakers folded into the speaker
-/// they were merged into, and the names of the speakers tied to a person.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// they were merged into, and the names of the speakers tied to a person. `Debug` prints counts
+/// only.
+#[derive(Clone, PartialEq, Eq)]
 pub struct RemoteLineLabels {
     turns: Vec<SpeakerTurn>,
     display_names: BTreeMap<u8, String>,
+}
+
+// Hand-written so a `?labels` in a log never prints a name.
+impl std::fmt::Debug for RemoteLineLabels {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("RemoteLineLabels")
+            .field("turns", &self.turns.len())
+            .field("named_speakers", &self.display_names.len())
+            .finish()
+    }
 }
 
 impl RemoteLineLabels {

@@ -18,7 +18,7 @@ pub mod people;
 pub mod reminders;
 pub mod search;
 pub mod settings;
-pub mod source_switch;
+pub mod source_pause;
 pub mod sources;
 pub mod speakers;
 pub mod stt_proxy;

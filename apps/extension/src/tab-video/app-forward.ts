@@ -1,6 +1,7 @@
 // Sends tab video messages to the native host, and holds a few while its port is not welcomed.
 // They are not kept in storage: a lost fragment costs two seconds of video.
 import type { ExtensionMessage } from "../gen/ExtensionMessage";
+import type { CapturingSession } from "./wanted-tab";
 
 const MAX_BUFFERED_FRAGMENTS = 30;
 
@@ -11,6 +12,8 @@ export interface TabVideoHost {
   readonly sendToApp: (message: VideoMessage) => boolean;
   /** Opens the native port when it is closed. */
   readonly ensureApp: () => void;
+  /** The sessions that capture now, from the worker's stored book. */
+  readonly capturingSessions: () => Promise<readonly CapturingSession[]>;
 }
 
 export interface AppForwarder {

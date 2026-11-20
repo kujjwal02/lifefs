@@ -4,6 +4,9 @@
 //! writes, so repair, finalize and the purge read both alike.
 
 mod clock;
+mod folder_audio;
+
+pub use folder_audio::FolderAudio;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -65,13 +68,12 @@ impl TabFragment {
     }
 }
 
-/// The audio a fragment pairs with, as the audio process reported it.
+/// The audio a fragment pairs with. The audio opens a new segment at each start, resume and
+/// wake, so the segment alone tells one stretch of audio from the next.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AudioPairing {
     pub segment: u32,
-    /// Sleeps the audio process reported so far.
-    pub sleep_count: u64,
-    /// When the audio last started, at the call start or a wake.
+    /// When the segment's audio started.
     pub awake_since: Timestamp,
 }
 

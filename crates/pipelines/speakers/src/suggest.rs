@@ -38,10 +38,23 @@ names array is valid. The transcript is sampled; missing evidence is uncertainty
 to invent it."#;
 
 /// One transcript line of a remote speaker. `seq` is the line's number in the merged transcript.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// `Debug` prints the text's length only.
+#[derive(Clone, PartialEq, Eq)]
 pub struct SampledLine {
     pub seq: u32,
     pub text: String,
+}
+
+// Hand-written so a `?line` in a log never prints spoken words, as `VoiceEmbedding` does for a
+// vector.
+impl std::fmt::Debug for SampledLine {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("SampledLine")
+            .field("seq", &self.seq)
+            .field("text_chars", &self.text.chars().count())
+            .finish()
+    }
 }
 
 /// The lines one speaker said. The caller samples them from the merged transcript.
@@ -51,13 +64,27 @@ pub struct SpeakerLines {
     pub lines: Vec<SampledLine>,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize, JsonSchema)]
+/// One name the model proposes. `Debug` prints the name's length only.
+#[derive(Clone, PartialEq, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct NameProposal {
     pub speaker: u8,
     pub name: String,
     pub confidence: f32,
     pub seqs: Vec<u32>,
+}
+
+// Hand-written so a `?proposal` in a log never prints a person's name.
+impl std::fmt::Debug for NameProposal {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("NameProposal")
+            .field("speaker", &self.speaker)
+            .field("name_chars", &self.name.chars().count())
+            .field("confidence", &self.confidence)
+            .field("seqs", &self.seqs)
+            .finish()
+    }
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]

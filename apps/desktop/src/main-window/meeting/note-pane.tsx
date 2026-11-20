@@ -4,6 +4,7 @@ import { failureMessage } from "../../server/api";
 import { asyncState } from "../../server/queries";
 import { useEditNote, useNote } from "../client/queries";
 import type { Note } from "../client/schema";
+import { useDraftHold } from "../shell-holds";
 import { NoteMarkdown } from "./note-markdown";
 
 /** Reading, or editing a draft that started from one revision of the note and its text. */
@@ -61,6 +62,7 @@ function NoteEditor({
   readonly onDone: () => void;
 }) {
   const edit = useEditNote(meetingId);
+  useDraftHold(draft.draft === draft.fromText ? "none" : "unsaved");
   const isCurrent = note.revision === draft.fromRevision;
   const save = () => {
     edit.mutate(

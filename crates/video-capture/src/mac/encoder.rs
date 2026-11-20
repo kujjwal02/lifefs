@@ -90,6 +90,7 @@ pub struct EncoderReadback {
     pub encoder_id: Option<String>,
 }
 
+// The log calls live apart because each `tracing` macro counts toward `new`'s complexity limit.
 fn log_hevc_unsuitable(readback: &EncoderReadback) {
     tracing::warn!(
         video.is_hardware = readback.is_hardware,

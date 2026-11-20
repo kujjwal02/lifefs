@@ -34,8 +34,8 @@ pub enum DumpReason {
     Panic,
     /// A job attempt failed.
     JobFailed,
-    /// The user saved a debug report.
-    DebugReport,
+    /// The app asked a helper process for its lines: a capture fault, or the user's debug report.
+    AppRequest,
 }
 
 impl DumpReason {
@@ -44,7 +44,7 @@ impl DumpReason {
         match self {
             Self::Panic => "panic",
             Self::JobFailed => "job_failed",
-            Self::DebugReport => "debug_report",
+            Self::AppRequest => "app_request",
         }
     }
 }

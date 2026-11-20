@@ -79,7 +79,7 @@ pub use observations::{NewObservation, ObservationWrite};
 pub use projection_files::{NewProjectionFile, ProjectionFile};
 pub use reader_state::ObservationStats;
 pub use reminder_deliveries::{OpenCall, OpenCallPause, ReminderClaim, ReminderOutcome};
-pub use search::{SearchHit, SearchQuery, SearchTarget};
+pub use search::{NoteHit, SearchHit, SearchQuery, SearchTarget};
 pub use sources::StoredObservation;
 pub use token::{MintError, MintedToken, SecretHash, TOKEN_PREFIX};
 pub use transcript_pages::{TranscriptLine, TranscriptPage};

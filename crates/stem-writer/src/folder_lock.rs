@@ -45,7 +45,12 @@ impl FolderLock {
             .and_then(|()| writeln!(file, "{}", std::process::id()));
         if let Err(error) = pid_written {
             // The pid is for people; the lock alone decides.
-            tracing::warn!(file.path = %path.display(), exception.message = %error, "lock.pid_not_written");
+            // The lock's name alone: the call folder's name holds the call key.
+            tracing::warn!(
+                file.path = %path.file_name().unwrap_or_default().display(),
+                exception.message = %error,
+                "lock.pid_not_written"
+            );
         }
         Ok(Some(Self { _file: file }))
     }

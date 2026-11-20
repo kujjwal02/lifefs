@@ -1,8 +1,13 @@
-//! Forgetting a person's voice (decision 58): in one transaction, the person's vectors leave the
-//! stored diarization lines, every voice match to the person is withdrawn, and the stored voices
-//! are deleted. The stored voices are the references that find the person in each line, so they
-//! go in the same commit as the erase: a retry after a failure finds them again, and a forget
-//! that committed leaves none to match another person by.
+//! Forgetting a person's voice (decision 58), and deleting a person, which forgets the voice
+//! first. In one transaction, the person's vectors leave the stored diarization lines, every
+//! voice match to the person is withdrawn, and the stored voices are deleted. The stored voices
+//! are the references that find the person in each line, so they go in the same commit as the
+//! erase: a retry after a failure finds them again, and a forget that committed leaves none to
+//! match another person by.
+//!
+//! Both lock the person's row first. An assign or a voice match that ties a speaker to the
+//! person takes a key share lock on that row through the foreign key, so it waits for the
+//! forget or the delete and never adds a speaker the erase did not see.
 
 use lifefs_core::CallId;
 use lifefs_core::speaker::VoiceEmbedding;
@@ -12,7 +17,7 @@ use sqlx::{PgPool, Postgres, Row as _, Transaction};
 use uuid::Uuid;
 
 use crate::SpeakersError;
-use crate::people::{PersonId, person_exists};
+use crate::people::{PersonId, calls_named};
 use crate::speakers::{self, SpeakerAssignment};
 use crate::voiceprint::same_voice_in;
 
@@ -36,28 +41,85 @@ pub async fn forget_voice(
     pool: &PgPool,
     person_id: PersonId,
 ) -> Result<ForgottenVoice, SpeakersError> {
-    if !person_exists(pool, person_id).await? {
-        return Err(SpeakersError::UnknownPerson {
-            person_id: person_id.0,
-        });
-    }
     let mut transaction = pool.begin().await?;
-    // The erase takes the call book lock first, as the diarization intake does, so the two
-    // take their locks in one order.
-    let voices = voices_to_erase(&mut transaction, person_id).await?;
-    let redaction = redact_voice_vectors_in(&mut transaction, &voices, same_voice_in).await?;
-    withdraw_matches(&mut transaction, person_id).await?;
-    let deleted = sqlx::query("DELETE FROM voiceprints WHERE person_id = $1")
+    lock_person(&mut transaction, person_id).await?;
+    let forgotten = forget_voice_in(&mut transaction, person_id).await?;
+    transaction.commit().await?;
+    Ok(forgotten)
+}
+
+/// What [`delete_person`] removed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeletedPerson {
+    pub voice: ForgottenVoice,
+    /// Speakers the owner had confirmed as the person, now unassigned. The forget already
+    /// withdrew the voice matches.
+    pub released_speakers: u64,
+    /// The calls that had a speaker confirmed as the person. Their transcripts print the name
+    /// until their transcribe step runs again.
+    pub calls_named: Vec<Uuid>,
+}
+
+/// Deletes a person: forgets their voice as [`forget_voice`] does, leaves every speaker tied to
+/// them unassigned, the ones the owner confirmed included, and deletes the person, in one
+/// transaction.
+///
+/// # Errors
+/// As [`forget_voice`]. On any error nothing is changed.
+pub async fn delete_person(
+    pool: &PgPool,
+    person_id: PersonId,
+) -> Result<DeletedPerson, SpeakersError> {
+    let mut transaction = pool.begin().await?;
+    lock_person(&mut transaction, person_id).await?;
+    let voice = forget_voice_in(&mut transaction, person_id).await?;
+    let calls_named = calls_named(&mut *transaction, person_id).await?;
+    let released_speakers = speakers::release_person_in(&mut transaction, person_id).await?;
+    sqlx::query("DELETE FROM people WHERE id = $1")
         .bind(person_id.0)
         .execute(&mut *transaction)
+        .await?;
+    transaction.commit().await?;
+    Ok(DeletedPerson {
+        voice,
+        released_speakers,
+        calls_named,
+    })
+}
+
+/// Locks the person's row for the rest of the transaction.
+async fn lock_person(
+    transaction: &mut Transaction<'_, Postgres>,
+    person_id: PersonId,
+) -> Result<(), SpeakersError> {
+    let locked: Option<Uuid> = sqlx::query_scalar("SELECT id FROM people WHERE id = $1 FOR UPDATE")
+        .bind(person_id.0)
+        .fetch_optional(&mut **transaction)
+        .await?;
+    locked.map(|_| ()).ok_or(SpeakersError::UnknownPerson {
+        person_id: person_id.0,
+    })
+}
+
+async fn forget_voice_in(
+    transaction: &mut Transaction<'_, Postgres>,
+    person_id: PersonId,
+) -> Result<ForgottenVoice, SpeakersError> {
+    // The erase takes the call book lock first, as the diarization intake does, so the two
+    // take their locks in one order.
+    let voices = voices_to_erase(transaction, person_id).await?;
+    let redaction = redact_voice_vectors_in(transaction, &voices, same_voice_in).await?;
+    withdraw_matches(transaction, person_id).await?;
+    let deleted = sqlx::query("DELETE FROM voiceprints WHERE person_id = $1")
+        .bind(person_id.0)
+        .execute(&mut **transaction)
         .await?;
     // Every enrolment belongs to a voiceprint and went with it; this catches none in a sound
     // store, and keeps the forget whole if one is left.
     sqlx::query("DELETE FROM voice_enrollments WHERE person_id = $1")
         .bind(person_id.0)
-        .execute(&mut *transaction)
+        .execute(&mut **transaction)
         .await?;
-    transaction.commit().await?;
     Ok(ForgottenVoice {
         deleted_voices: deleted.rows_affected(),
         erased_vectors: redaction.erased_vectors,

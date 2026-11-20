@@ -5,6 +5,7 @@
 
 pub mod align;
 pub mod assign;
+mod assignment;
 mod diarization;
 pub mod error;
 pub mod forget;

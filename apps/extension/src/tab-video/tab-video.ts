@@ -3,11 +3,11 @@
 // native host, which writes them into the call folder. It owns one capture at a time.
 //
 // Chrome hands out a tab's stream id only after an invocation of the extension on that tab (the
-// popup or the context menu entry). Until then the capture sits in `needs_click`.
+// popup, the context menu entry or the shortcut). Until then the capture sits in `needs_click`,
+// and a notification asks for the click.
 //
 // chrome.storage.session key `video_capture` holds the lifecycle (capture-rules.ts `TabCapture`).
 import { MEET_ORIGIN, MEET_TABS } from "../shared/names";
-import { BOOK_KEY, readBook } from "../worker/worker-storage";
 import { createAppForwarder, type TabVideoHost } from "./app-forward";
 import { type CaptureDriver, createCaptureDriver, dispatch, reconcileNow } from "./capture-driver";
 import {
@@ -16,6 +16,7 @@ import {
   type OffscreenToWorker,
   offscreenToWorkerSchema,
 } from "./offscreen-messages";
+import { RECORD_TAB_COMMAND } from "./click-notice";
 import { capturingSignature } from "./wanted-tab";
 
 const MENU_ID = "lifefs-meet-record-tab";
@@ -27,6 +28,8 @@ export interface TabVideo {
   /** The popup opened, which is an invocation on the active tab. */
   readonly onPopupOpened: () => void;
   readonly onAppWelcomed: () => void;
+  /** The worker stored its session book, so the capturing sessions may have changed. */
+  readonly onBookChanged: () => void;
 }
 
 // At once, off the capture chain: the state that ends this capture runs on the chain, so the
@@ -84,7 +87,7 @@ function takeOffscreenMessage(
   }
 }
 
-function addRecordMenu(onInvoked: (tabId: number) => void): void {
+function addRecordInvocations(onInvoked: (tabId: number) => void): void {
   chrome.runtime.onInstalled.addListener(() => {
     chrome.contextMenus.removeAll(() => {
       chrome.contextMenus.create(
@@ -107,6 +110,9 @@ function addRecordMenu(onInvoked: (tabId: number) => void): void {
   chrome.contextMenus.onClicked.addListener((clicked, tab) => {
     if (clicked.menuItemId === MENU_ID && tab?.id !== undefined) onInvoked(tab.id);
   });
+  chrome.commands.onCommand.addListener((command, tab) => {
+    if (command === RECORD_TAB_COMMAND && tab?.id !== undefined) onInvoked(tab.id);
+  });
 }
 
 function watchTabs(driver: CaptureDriver): void {
@@ -121,25 +127,12 @@ function watchTabs(driver: CaptureDriver): void {
   });
 }
 
-// Every change of a session's recording state lands in the stored book.
-function watchSessionBook(driver: CaptureDriver): void {
+export function createTabVideo(host: TabVideoHost): TabVideo {
+  const { forwardToApp, flushBuffered } = createAppForwarder(host);
+  const driver = createCaptureDriver(forwardToApp, host.capturingSessions);
   // The capturing sessions at the last reconcile. The book changes with every caption, and only
   // a change of this needs the offscreen document asked.
   let lastSignature = "unread";
-  chrome.storage.onChanged.addListener((changes, area) => {
-    if (area !== "local" || !(BOOK_KEY in changes)) return;
-    driver.serially(async () => {
-      const signature = capturingSignature(await readBook());
-      if (signature === lastSignature) return;
-      lastSignature = signature;
-      await reconcileNow(driver);
-    });
-  });
-}
-
-export function createTabVideo(host: TabVideoHost): TabVideo {
-  const { forwardToApp, flushBuffered } = createAppForwarder(host);
-  const driver = createCaptureDriver(forwardToApp);
 
   function reconcile(): void {
     driver.serially(() => reconcileNow(driver));
@@ -162,13 +155,21 @@ export function createTabVideo(host: TabVideoHost): TabVideo {
     takeOffscreenMessage(driver, raw, sender);
     return undefined;
   });
-  addRecordMenu(onInvoked);
+  addRecordInvocations(onInvoked);
   watchTabs(driver);
-  watchSessionBook(driver);
 
   function onAppWelcomed(): void {
     flushBuffered();
   }
 
-  return { reconcile, onInvoked, onPopupOpened, onAppWelcomed };
+  function onBookChanged(): void {
+    driver.serially(async () => {
+      const signature = capturingSignature(await driver.capturingSessions());
+      if (signature === lastSignature) return;
+      lastSignature = signature;
+      await reconcileNow(driver);
+    });
+  }
+
+  return { reconcile, onInvoked, onPopupOpened, onAppWelcomed, onBookChanged };
 }

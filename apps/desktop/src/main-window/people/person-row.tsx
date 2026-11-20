@@ -3,6 +3,7 @@ import { type ReactNode, useState } from "react";
 import { failureMessage } from "../../server/api";
 import { useForgetVoice } from "../client/queries";
 import type { Person } from "../client/schema";
+import { DialogHold } from "../shell-holds";
 
 type ForgetPrompt = "closed" | "asking";
 
@@ -31,20 +32,24 @@ function ForgetVoice({ person }: { readonly person: Person }): ReactNode {
       >
         Forget voice
       </Button>
-      <Confirm
-        open={prompt === "asking"}
-        onOpenChange={(open) => {
-          setPrompt(open ? "asking" : "closed");
-        }}
-        title={`Forget the voice of ${person.name}?`}
-        description="lifefs deletes the stored voice and stops naming this person in new meetings. Names in past meetings stay. To enrol the voice again, assign a speaker with Remember voice."
-        action="Forget voice"
-        tone="danger"
-        onConfirm={() => {
-          setPrompt("closed");
-          forgetVoice.mutate(person.id);
-        }}
-      />
+      {prompt === "asking" ? (
+        <DialogHold>
+          <Confirm
+            open
+            onOpenChange={(open) => {
+              setPrompt(open ? "asking" : "closed");
+            }}
+            title={`Forget the voice of ${person.name}?`}
+            description="lifefs deletes the stored voice and stops naming this person in new meetings. Names in past meetings stay. To enrol the voice again, assign a speaker with Remember voice."
+            action="Forget voice"
+            tone="danger"
+            onConfirm={() => {
+              setPrompt("closed");
+              forgetVoice.mutate(person.id);
+            }}
+          />
+        </DialogHold>
+      ) : null}
     </>
   );
 }

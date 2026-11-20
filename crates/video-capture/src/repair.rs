@@ -15,9 +15,9 @@ use std::path::Path;
 use jiff::Timestamp;
 use lifefs_core::Platform;
 use serde::Serialize;
+use stem_writer::FolderLock;
 
 use self::segment::repair_segment;
-use crate::folder_lock::FolderLock;
 use crate::manifest::{
     FrameCounts, VideoCodec, VideoManifest, VideoSegmentRecord, VideoSegmentState, VideoSource,
 };
@@ -55,7 +55,7 @@ pub fn repair_folder(folder: &Path) -> Result<VideoFolderRepair, VideoWriterErro
             source,
         })?;
     let Some(_lock) = lock else {
-        tracing::info!(file.directory = %folder.display(), "video.repair_folder_busy");
+        tracing::info!("video.repair_folder_busy");
         return Ok(VideoFolderRepair::Busy);
     };
     repair_locked(folder)
@@ -106,7 +106,7 @@ pub(crate) fn repair_locked(folder: &Path) -> Result<VideoFolderRepair, VideoWri
         .into_iter()
         .filter(|segment| repaired_numbers.contains(&segment.number))
         .collect();
-    log_recovered(folder, &segments);
+    log_recovered(&segments);
     Ok(VideoFolderRepair::Repaired { segments })
 }
 
@@ -146,13 +146,11 @@ fn repair_unlisted(
     Ok(added)
 }
 
-fn log_recovered(folder: &Path, segments: &[VideoSegmentRecord]) {
+fn log_recovered(segments: &[VideoSegmentRecord]) {
     for segment in segments {
         let repair = segment.repair;
         tracing::info!(
-            file.directory = %folder.display(),
             segment.number = segment.number,
-            call.id = segment.call_id.as_deref(),
             video.fragment_count = segment.fragments.len(),
             repair.partial_fragments_dropped = repair.map(|r| r.partial_fragments_dropped),
             repair.fragments_added = repair.map(|r| r.fragments_added),
