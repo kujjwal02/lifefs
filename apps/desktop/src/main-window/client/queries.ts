@@ -10,8 +10,8 @@ import {
 } from "@tanstack/react-query";
 import { createContext, useContext, useEffect, useMemo } from "react";
 import { failureMessage, ServerFailure } from "../../server/api";
-import type { LibraryClient, LibraryOperations } from "./api";
-import type { DeletedMeeting, TranscriptLine } from "./schema";
+import type { LibraryClient, LibraryOperations, VoiceMemory } from "./api";
+import type { DeletedMeeting, MeetingSpeaker, TranscriptLine } from "./schema";
 
 /** A record the server does not have reads as `null`, so its screen shows the empty state. */
 async function absentWhenNotFound<Found>(reading: Promise<Found>): Promise<Found | null> {
@@ -209,12 +209,15 @@ export function useRestoreMeeting() {
   });
 }
 
-/** Speaker names show in the transcript, so a change rereads both. */
+/**
+ * Speaker names show in the transcript, so a change rereads both. A refused change rereads too:
+ * a 409 on an assign means the speaker numbers changed, and the list must show the new ones.
+ */
 function useSpeakerChange<Change>(meetingId: string, change: (input: Change) => Promise<null>) {
   const client = useQueryClient();
   return useMutation({
     mutationFn: change,
-    onSuccess: () =>
+    onSettled: () =>
       Promise.all([
         client.invalidateQueries({ queryKey: libraryKeys.speakers(meetingId) }),
         client.invalidateQueries({ queryKey: libraryKeys.transcript(meetingId) }),
@@ -223,12 +226,18 @@ function useSpeakerChange<Change>(meetingId: string, change: (input: Change) => 
   });
 }
 
+/** Sends the naming line of the speaker's list, so the server refuses a renumbered call. */
 export function useAssignSpeaker(meetingId: string) {
   const { api } = useLibraryClient();
   return useSpeakerChange(
     meetingId,
-    (assignment: Omit<LibraryOperations["assignSpeaker"]["params"], "meetingId">) =>
-      api.assignSpeaker({ meetingId, ...assignment }),
+    ({ speaker, ...choice }: { speaker: MeetingSpeaker; personId: string; voice: VoiceMemory }) =>
+      api.assignSpeaker({
+        meetingId,
+        speaker: speaker.speaker,
+        namingLine: speaker.naming_line,
+        ...choice,
+      }),
   );
 }
 

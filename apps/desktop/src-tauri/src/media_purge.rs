@@ -45,6 +45,9 @@ mod old_call_log;
 mod plan;
 mod report;
 pub mod restore;
+mod stray_stems;
+
+pub(crate) use old_call_log::{NotOldAppFolder, OLD_APP_JOB_STORE, old_app_folder};
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -65,6 +68,7 @@ use erase::{EraseOrder, erase_meetings, erase_voices};
 use old_call_log::erase_old_call_logs;
 use plan::{Kept, PurgeDueRecord, PurgePlan, plan};
 use report::{report_kept, report_purged};
+use stray_stems::erase_stray_stems;
 
 /// The retention is counted in days, so a check every six hours is soon enough.
 const PURGE_CHECK_INTERVAL: Duration = Duration::from_hours(6);
@@ -348,6 +352,7 @@ async fn check_once(
     // The erase goes first: it is the owner's delete, and the retention can wait.
     erase_meetings(calls_dir, outbox, &gate, &erase).await;
     erase_old_call_logs(settings.meeting_capture_folder.as_ref(), server, &erase).await;
+    erase_stray_stems(calls_dir, &gate, &erase).await;
     let (calls_dir, outbox) = (calls_dir.to_path_buf(), Arc::clone(outbox));
     // Hashing a call's video blocks for seconds.
     let purged = tokio::task::spawn_blocking(move || {

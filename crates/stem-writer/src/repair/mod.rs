@@ -19,7 +19,7 @@ use stem_timing::{Stem, StemLosses};
 
 use crate::folder_lock::FolderLock;
 use crate::manifest::{AudioManifest, SegmentRecord, SegmentRepair, SegmentState, StemRecord};
-use crate::{LOCK_FILE_NAME, OUTPUT_RATE_HZ, StemWriterError, segment_number_of, stem_file_name};
+use crate::{LOCK_FILE_NAME, OUTPUT_RATE_HZ, StemWriterError, stem_file_name};
 
 mod stem_file;
 
@@ -229,7 +229,7 @@ fn stem_files(folder: &Path) -> Result<BTreeMap<u32, Vec<(Stem, String)>>, StemW
         let Some(name) = name.to_str() else {
             continue;
         };
-        let Some(number) = segment_number_of(name) else {
+        let Some(number) = lifefs_core::stem_segment_of(name) else {
             continue;
         };
         for stem in Stem::ALL {

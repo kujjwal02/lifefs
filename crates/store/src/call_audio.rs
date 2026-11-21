@@ -71,9 +71,11 @@ pub use lines::transcript_lines;
 use lines::{LineKind, lines_of_call};
 pub(crate) use lines::{read_body, said_at};
 pub(crate) use moves::{CallSpanChange, OwnJob, SpanBefore, after_call_span_change};
-pub use naming::naming_line;
-pub(crate) use naming::naming_position;
-pub(crate) use ownership::{Span, key_book};
+pub use naming::{
+    DiarizationLines, Naming, NamingCheck, UnreadablePinLine, diarization_lines, pin_naming_line_in,
+};
+pub(crate) use naming::{NamingPin, naming_pin_in, naming_position, pin_confirmed_calls};
+pub(crate) use ownership::{CALL_SOURCES, Span, key_book};
 pub use rerun::{TranscriptRerun, rerun_transcript_of_call, rerun_transcript_of_meeting};
 use rerun::{book_before_edge, rerun_after_put};
 
@@ -202,6 +204,23 @@ pub async fn capture_started_at_in(
         .min())
 }
 
+/// The times of every `capture_started` line the call owns, oldest first.
+///
+/// # Errors
+/// As [`capture_started_at`].
+pub(crate) async fn capture_starts_in(
+    connection: &mut PgConnection,
+    call: CallId,
+) -> Result<Vec<Timestamp>> {
+    let mut starts: Vec<Timestamp> = lines_of_call(connection, call, &[LineKind::CaptureStarted])
+        .await?
+        .iter()
+        .map(|owned| said_at(&owned.line))
+        .collect();
+    starts.sort_unstable();
+    Ok(starts)
+}
+
 /// The call a meeting was made from. `None` for a meeting with no call, such as an import.
 ///
 /// # Errors
@@ -216,27 +235,6 @@ pub async fn call_of_meeting(store: &Store, meeting: MeetingId) -> Result<Option
     .fetch_optional(&store.pool)
     .await?;
     Ok(id.map(CallId::from_uuid))
-}
-
-/// The call's `diarization` lines, each with its observation and its capture, the newest
-/// received first. Empty when the desktop sent none yet. [`naming_line`] picks the one that
-/// numbers the call's speakers.
-///
-/// # Errors
-/// As [`capture_started_at`].
-pub async fn diarization_lines(
-    connection: &mut PgConnection,
-    call: CallId,
-) -> Result<Vec<CallAudioInput>> {
-    Ok(owned_diarization_lines(connection, call)
-        .await?
-        .into_iter()
-        .map(|owned| CallAudioInput {
-            observation: ObservationId::from_uuid(owned.observation),
-            capture_started_at: owned.capture_started_at,
-            line: owned.line,
-        })
-        .collect())
 }
 
 /// [`diarization_lines`] as the crate reads them. The one order of "newest" for the speakers

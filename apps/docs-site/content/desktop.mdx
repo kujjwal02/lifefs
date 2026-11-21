@@ -65,7 +65,7 @@ Reads never overlap, so an older read never replaces a newer one.
 | Sources | Keep recordings on this Mac: 7, 14, 30, 60, 90, 180 or 365 days | `settings.json`, `media_retention_days` |
 | Sources | Google Drive: the server's Drive connection and its account, read only | The server, `GET /google/drive/connection` |
 | Sources | Kept on this Mac: the calls the last purge kept, each with its reason, and Try again | The server, `GET /media/purge-kept` |
-| None yet | The old meeting-capture app's data folder, for the meeting purge's erase of its call logs (decision 96) | `settings.json`, `meeting_capture_folder`, an absolute path |
+| Sources | Old meeting-capture folder: the old app's data folder, for the meeting purge's erase of its call logs (decision 96). It must hold the job store. No default; Clear unsets it | `settings.json`, `meeting_capture_folder`, an absolute path |
 | Permissions | Microphone, system audio, screen recording, accessibility, input monitoring, calendar, notifications | macOS. The pane only reads and requests. macOS reads system audio as unknown, so a refusal the capture helper met shows as denied |
 | Speech model | The local Parakeet model set: install and its progress | The models folder in the data folder |
 
@@ -228,7 +228,7 @@ and it closes the palette.
 | Screen | Shows |
 |---|---|
 | Today | The live call, today's meetings and the six days before, in IST. It reads pages until one holds an older meeting, and its day labels change at IST midnight. |
-| Meetings | Every meeting by IST day, title search, and delete. Delete keeps the recording files and the stored observations. |
+| Meetings | Every meeting by IST day, title search, and delete. Delete hides the meeting; the purge 30 days later erases its transcript, note and recording (decision 65). |
 | A meeting | The player, then the transcript, the note as formatted markdown, and the speakers. The transcript reads every page and follows the player until the owner scrolls. |
 | People | Add a person, search by name. The speakers panel can also add a person and assign the speaker in one step. |
 
@@ -240,6 +240,19 @@ Sources. A purged record with a Drive copy offers Restore from Drive (decision 9
 removes the folder's purge record and queues a `media_restored` line. While it runs, a line under
 the notice says the download can take minutes; a refusal names its cause, and the button reads
 Try again. When the files are back, the player reads the record again and plays them.
+
+Each media state shows as itself. A meeting row's badge reads Archived, Leaving this Mac
+(`purge_due`), Kept on this Mac (`purge_kept`) or Media purged. Only a purged meeting's media is
+erased (decision 93), and the library hides a deleted meeting, so the app reads `erase_due` or
+`erased` in a meeting or call media reply as a broken reply.
+
+The Old meeting-capture folder row in Sources picks the old app's data folder with
+`choose_meeting_capture_folder` (decision 96). The command stores only an absolute path that
+holds the old app's job store, the rule the purge checks at the start of
+each pass. A refusal names the
+field and says why, and the setting keeps its old value. Clear calls
+`clear_meeting_capture_folder` and unsets it. Until a folder is set, a deleted meeting's old call
+log waits, and the log says so.
 
 A crash in a screen shows a fallback in that screen only, and the main window reports it as
 `screen_crashed`. Focus stays in the Ask composer across a turn. Load more keeps focus on its

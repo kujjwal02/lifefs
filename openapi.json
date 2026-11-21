@@ -2550,7 +2550,7 @@
             }
           },
           "409": {
-            "description": "The meeting holds no voice for the speaker",
+            "description": "The meeting holds no voice for the speaker, or its speaker numbers come from another line than `naming_line`: read the speakers again",
             "content": {
               "application/json": {
                 "schema": {
@@ -5426,7 +5426,7 @@
               },
               "manifest": {
                 "type": ["object", "null"],
-                "description": "core's `MediaManifest`: `files` (role, `relative_path`, bytes, sha256), `duration_ms`,\n`video`. Absent in state `finalize_failed`, where no file was written."
+                "description": "core's `MediaManifest` plus `segment` per stem file: `files` (role, `relative_path`, bytes,\nsha256, `segment`), `duration_ms`, `video`. Absent in state `finalize_failed`, where no file was\nwritten."
               },
               "media_at": {
                 "type": "string",
@@ -6219,6 +6219,28 @@
                 "format": "uuid"
               }
             }
+          },
+          {
+            "type": "object",
+            "description": "The stems of a purged meeting's call that never finalized (decision 97). The desktop\nerases every call folder of `call_key` whose name gives a start from `capture_from` to\n`capture_to`, both included. Listed on every poll; no report comes back.",
+            "required": ["call_key", "capture_from", "capture_to", "kind"],
+            "properties": {
+              "call_key": {
+                "type": "string"
+              },
+              "capture_from": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "capture_to": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "kind": {
+                "type": "string",
+                "enum": ["stray_stems"]
+              }
+            }
           }
         ],
         "description": "One copy the desktop must erase (decision 87)."
@@ -6993,7 +7015,7 @@
             "items": {
               "$ref": "#/components/schemas/EraseOrder"
             },
-            "description": "The copies the desktop must erase: purged meetings' media first, then old call logs,\nthen voice vectors.\nSent whatever `media.purge_enabled` says: it is the owner's delete, not the retention."
+            "description": "The copies the desktop must erase: purged meetings' media first, then old call logs,\nthen stray stems, then voice vectors.\nSent whatever `media.purge_enabled` says: it is the owner's delete, not the retention."
           },
           "records": {
             "type": "array",
@@ -7294,8 +7316,13 @@
       },
       "SpeakerAssign": {
         "type": "object",
-        "required": ["person_id", "remember_voice"],
+        "required": ["person_id", "remember_voice", "naming_line"],
         "properties": {
+          "naming_line": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "The `naming_line` of the speaker list the owner chose from, `null` when the list had\nnone. Required, so a client that does not send it is told so instead of refused with 409."
+          },
           "person_id": {
             "type": "string",
             "format": "uuid"
@@ -7335,6 +7362,11 @@
           "display_name": {
             "type": ["string", "null"],
             "description": "The tied person's name, when the assignment carries a person."
+          },
+          "naming_line": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "The diarization line the speaker numbers come from, the same for every speaker of the\nmeeting. An assign sends it back, and the server refuses with 409 when the meeting's\nnumbers come from another line by then. `null` when no line numbers the meeting."
           },
           "speaker": {
             "type": "integer",

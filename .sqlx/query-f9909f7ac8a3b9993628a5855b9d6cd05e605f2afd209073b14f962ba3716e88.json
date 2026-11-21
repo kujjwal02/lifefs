@@ -1,0 +1,50 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT call_key, capture_from, capture_to FROM stray_stems_erases\n             ORDER BY listed_at, meeting_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "call_key",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "stray_stems_erases",
+            "name": "call_key"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "capture_from",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "stray_stems_erases",
+            "name": "capture_from"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "capture_to",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "stray_stems_erases",
+            "name": "capture_to"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "f9909f7ac8a3b9993628a5855b9d6cd05e605f2afd209073b14f962ba3716e88"
+}

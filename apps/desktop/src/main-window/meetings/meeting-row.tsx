@@ -20,6 +20,10 @@ function MediaBadge({ media }: { readonly media: MediaState }): ReactNode {
       return <Badge tone="success">Recording</Badge>;
     case "archived":
       return <Badge tone="info">Archived</Badge>;
+    case "purge_due":
+      return <Badge tone="info">Leaving this Mac</Badge>;
+    case "purge_kept":
+      return <Badge tone="warning">Kept on this Mac</Badge>;
     case "purged":
       return <Badge tone="neutral">Media purged</Badge>;
     case "finalize_failed":

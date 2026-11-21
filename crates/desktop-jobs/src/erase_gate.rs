@@ -6,7 +6,7 @@ use std::path::Path;
 
 use lifefs_core::{CallFolderName, DriveFileId};
 use lifefs_media_archive::{
-    ArchiveError, ArchivedCopy, EraseTarget, ErasedMedia, erase_call_media,
+    ArchiveError, ArchiveReceipt, ArchivedCopy, EraseTarget, ErasedMedia, erase_call_media,
 };
 use rusqlite::{TransactionBehavior, params};
 
@@ -14,6 +14,7 @@ use crate::error::DesktopJobError;
 use crate::job::DesktopJob;
 use crate::purge_gate::{ArchiveCheck, PurgeRefusal, stored_job};
 use crate::queue::{DesktopJobQueue, parse_state};
+use crate::step_record::{RECEIPT_FILE_NAME, saved_record};
 
 /// Why the erase of a call's media waits. The next purge pass tries again.
 #[derive(Debug, thiserror::Error)]
@@ -79,6 +80,25 @@ impl ArchiveCheck {
             archived,
         })
         .await?)
+    }
+
+    /// [`Self::erase`] for a call folder no media record names, such as a second capture of a
+    /// call (decision 97). The Drive folder comes from the archive receipt in the folder, so an
+    /// archived copy goes too; a folder with no receipt was never archived.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::erase`], and `Job` for a receipt that does not read.
+    pub async fn erase_unrecorded(
+        &self,
+        calls_dir: &Path,
+        call_folder: &CallFolderName,
+    ) -> Result<ErasedMedia, EraseRefusal> {
+        let receipt: Option<ArchiveReceipt> =
+            saved_record(&calls_dir.join(call_folder.as_str()), RECEIPT_FILE_NAME)?;
+        let drive_folder_id = receipt.map(|receipt| receipt.drive_folder_id);
+        self.erase(calls_dir, call_folder, drive_folder_id.as_ref())
+            .await
     }
 }
 

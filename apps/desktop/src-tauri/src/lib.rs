@@ -119,6 +119,8 @@ fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             commands::open_settings,
             commands::take_pending_main_view,
             commands::choose_notes_folder,
+            commands::choose_meeting_capture_folder,
+            commands::clear_meeting_capture_folder,
             bundle::write_debug_bundle,
             pause_menu::set_device_pause,
             pause_menu::paused_device_sources,

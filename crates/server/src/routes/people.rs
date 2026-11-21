@@ -122,6 +122,11 @@ pub(super) fn speakers_failure(error: &SpeakersError) -> ApiError {
                  forgotten voice in this meeting's call removed it."
             ),
         ),
+        SpeakersError::NamingLineChanged { .. } => ApiError::new(
+            ErrorCode::Conflict,
+            "The meeting's speaker numbers changed since the list was read. Check the speaker \
+             and confirm again.",
+        ),
         SpeakersError::Invalid { field, reason } => {
             ApiError::new(ErrorCode::InvalidParams, format!("{field}: {reason}"))
         }

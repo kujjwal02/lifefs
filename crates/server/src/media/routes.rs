@@ -9,8 +9,8 @@ use axum::extract::rejection::{JsonRejection, PathRejection};
 use axum::extract::{Path, State};
 use jiff::Timestamp;
 use lifefs_core::{
-    CallFolderName, CallMedia, CallMediaEvent, CaptureEnd, ClosedSet, DriveFileId, MediaManifest,
-    PurgeKept, VariantArray,
+    CallFolderName, CallMedia, CallMediaEvent, CaptureEnd, ClosedSet, DriveFileId, PurgeKept,
+    VariantArray,
 };
 use lifefs_settings::MediaRetention;
 use serde::{Deserialize, Serialize};
@@ -19,6 +19,7 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::erase_list::{EraseOrder, PurgeDueReply};
+use super::manifest_view::MediaManifestView;
 use super::{CallMediaCause, CallMediaRecord, CallMediaTransition, FinalizedFiles, LocalFiles};
 use crate::api_error::{ApiError, ErrorCode, body_refused};
 use crate::app::AppState;
@@ -117,11 +118,12 @@ pub struct CallMediaView {
     pub media_at: CaptureEnd,
     #[schema(schema_with = call_media_schema)]
     pub state: CallMedia,
-    /// core's `MediaManifest`: `files` (role, `relative_path`, bytes, sha256), `duration_ms`,
-    /// `video`. Absent in state `finalize_failed`, where no file was written.
+    /// core's `MediaManifest` plus `segment` per stem file: `files` (role, `relative_path`, bytes,
+    /// sha256, `segment`), `duration_ms`, `video`. Absent in state `finalize_failed`, where no file was
+    /// written.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<Object>)]
-    pub manifest: Option<MediaManifest>,
+    pub manifest: Option<MediaManifestView>,
     /// Absent until Drive holds a verified copy.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<String>)]
@@ -151,7 +153,7 @@ impl From<CallMediaRecord> for CallMediaView {
             FinalizedFiles::Written {
                 manifest,
                 finalized_at,
-            } => (Some(manifest), Some(finalized_at)),
+            } => (Some(manifest.into()), Some(finalized_at)),
         };
         Self {
             call_id: record.call_id.as_uuid(),
@@ -321,6 +323,7 @@ pub async fn media_purge_due(
         .old_call_log_erases()
         .await
         .map_err(call_failure)?;
+    let stray_stems = app.media.stray_stems_erases().await.map_err(call_failure)?;
     // A voice list that cannot be read must not hold up the purge or a meeting's erase.
     let voice_erases = app
         .media
@@ -336,6 +339,7 @@ pub async fn media_purge_due(
             .into_iter()
             .map(EraseOrder::from)
             .chain(old_call_logs.into_iter().map(EraseOrder::from))
+            .chain(stray_stems.into_iter().map(EraseOrder::from))
             .chain(voice_erases.into_iter().map(EraseOrder::from))
             .collect(),
     }))

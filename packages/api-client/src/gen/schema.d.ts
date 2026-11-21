@@ -1184,8 +1184,9 @@ export interface components {
              */
             finalized_at?: string | null;
             /**
-             * @description core's `MediaManifest`: `files` (role, `relative_path`, bytes, sha256), `duration_ms`,
-             *     `video`. Absent in state `finalize_failed`, where no file was written.
+             * @description core's `MediaManifest` plus `segment` per stem file: `files` (role, `relative_path`, bytes,
+             *     sha256, `segment`), `duration_ms`, `video`. Absent in state `finalize_failed`, where no file was
+             *     written.
              */
             manifest?: Record<string, never> | null;
             /**
@@ -1499,6 +1500,14 @@ export interface components {
             kind: "old_call_log";
             /** Format: uuid */
             meeting_id: string;
+        } | {
+            call_key: string;
+            /** Format: date-time */
+            capture_from: string;
+            /** Format: date-time */
+            capture_to: string;
+            /** @enum {string} */
+            kind: "stray_stems";
         };
         /**
          * @description Failure kinds. Clients decide wording and retry behaviour from these.
@@ -1826,7 +1835,7 @@ export interface components {
         PurgeDueReply: {
             /**
              * @description The copies the desktop must erase: purged meetings' media first, then old call logs,
-             *     then voice vectors.
+             *     then stray stems, then voice vectors.
              *     Sent whatever `media.purge_enabled` says: it is the owner's delete, not the retention.
              */
             erase: components["schemas"]["EraseOrder"][];
@@ -1959,6 +1968,12 @@ export interface components {
             source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy" | "call-audio";
         };
         SpeakerAssign: {
+            /**
+             * Format: uuid
+             * @description The `naming_line` of the speaker list the owner chose from, `null` when the list had
+             *     none. Required, so a client that does not send it is told so instead of refused with 409.
+             */
+            naming_line: string | null;
             /** Format: uuid */
             person_id: string;
             remember_voice: components["schemas"]["RememberVoiceChoice"];
@@ -1979,6 +1994,13 @@ export interface components {
             assignment: components["schemas"]["AssignmentView"];
             /** @description The tied person's name, when the assignment carries a person. */
             display_name?: string | null;
+            /**
+             * Format: uuid
+             * @description The diarization line the speaker numbers come from, the same for every speaker of the
+             *     meeting. An assign sends it back, and the server refuses with 409 when the meeting's
+             *     numbers come from another line by then. `null` when no line numbers the meeting.
+             */
+            naming_line?: string | null;
             /**
              * Format: int32
              * @description The separation's number for the speaker within the call.
@@ -4120,7 +4142,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description The meeting holds no voice for the speaker */
+            /** @description The meeting holds no voice for the speaker, or its speaker numbers come from another line than `naming_line`: read the speakers again */
             409: {
                 headers: {
                     [name: string]: unknown;

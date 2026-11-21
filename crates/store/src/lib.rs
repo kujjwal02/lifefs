@@ -63,7 +63,7 @@ pub use library::{
     ContentErasure, DueMeetingPurge, ImportedNote, MediaGone, MeetingDeletion, MeetingDetail,
     MeetingListPage, MeetingListQuery, MeetingMedia, MeetingPurge, MeetingPurgeStep,
     MeetingRestoreOutcome, MeetingSummary, MeetingTitleSource, OldCallLogErase, OldCallLogReport,
-    StepWait,
+    StepWait, StrayStemsErase,
 };
 pub use meeting_pipeline::{
     Advance, CalendarMatchRecord, ChainLink, ChainScope, InputObservation, MeetingHold,
@@ -130,13 +130,17 @@ impl Store {
         self
     }
 
-    /// Applies every migration in `crates/store/migrations` that the database lacks.
+    /// Applies every migration in `crates/store/migrations` that the database lacks, then pins
+    /// the naming line of each call confirmed before pins existed (decision 98). The server
+    /// runs this before any intake, so no new line can take a confirmed call's numbers. Returns
+    /// the calls left open because a stored line does not parse, for the caller to log.
     ///
     /// # Errors
-    /// Returns [`Error::Migrate`] when a migration fails or an applied one changed.
-    pub async fn migrate(&self) -> Result<()> {
+    /// Returns [`Error::Migrate`] when a migration fails or an applied one changed, and
+    /// [`Error::Database`] when a pin fails.
+    pub async fn migrate(&self) -> Result<Vec<call_audio::UnreadablePinLine>> {
         sqlx::migrate!().run(&self.pool).await?;
-        Ok(())
+        call_audio::pin_confirmed_calls(&self.pool).await
     }
 
     /// The connection pool, for the pipeline crates that take a `PgPool` (speakers).

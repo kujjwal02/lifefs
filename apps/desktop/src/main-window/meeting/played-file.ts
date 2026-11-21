@@ -28,18 +28,10 @@ export function sideWords(side: StemSide): string {
   }
 }
 
-/**
- * The stem file of one segment and side. The stem writer names it `NNN-mic.wav` or
- * `NNN-remote.wav` (`stem_file_name`); the manifest gives the role, so only the number is read
- * from the name. Segments count from 1, as in Rust's `stem_of`; a link to segment 0 fails
- * when the view is parsed. A manifest file that names its segment would make this match go.
- */
+/** The stem file of one segment and side, by the segment core gives each stem file. */
 function stemFile(manifest: MediaManifest, segment: number, side: StemSide): MediaFile | undefined {
   const role = side === "local" ? "local_stem" : "remote_stem";
-  const prefix = `${String(segment).padStart(3, "0")}-`;
-  return manifest.files.find(
-    (file) => file.role === role && file.relative_path.split("/").at(-1)?.startsWith(prefix),
-  );
+  return manifest.files.find((file) => file.role === role && file.segment === segment);
 }
 
 const callClock: PlayedClock = { kind: "call" };

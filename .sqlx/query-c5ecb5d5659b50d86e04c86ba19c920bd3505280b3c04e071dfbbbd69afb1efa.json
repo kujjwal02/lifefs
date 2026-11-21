@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT s.call_id FROM speakers s\n         WHERE s.identity = 'confirmed'\n           AND NOT EXISTS (SELECT 1 FROM call_naming_pins p WHERE p.call_id = s.call_id)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "call_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "speakers",
+            "name": "call_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "c5ecb5d5659b50d86e04c86ba19c920bd3505280b3c04e071dfbbbd69afb1efa"
+}

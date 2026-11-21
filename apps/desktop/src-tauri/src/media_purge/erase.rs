@@ -1,7 +1,8 @@
 //! The erase list of `POST /media/purge-due` (decision 87): every copy of a purged meeting's
-//! media (decision 93), and the voice vectors the server erased from a redacted line (decision
-//! 58), and an imported meeting's old call log (decision 96, in `old_call_log`). A meeting's
-//! erase removes the whole call folder and the Drive folder through
+//! media (decision 93), the voice vectors the server erased from a redacted line (decision 58),
+//! an imported meeting's old call log (decision 96, in `old_call_log`), and the stems of a call
+//! that never finalized (decision 97, in `stray_stems`). A meeting's erase removes the whole
+//! call folder and the Drive folder through
 //! `lifefs_media_archive::erase_call_media`, then writes a `media_erased` line. A voice erase
 //! needs no line: the server lists every redaction on every poll, and the erase repeats as a
 //! no-op.
@@ -47,6 +48,14 @@ pub(super) enum EraseOrder {
         meeting_id: MeetingId,
         input_file: String,
     },
+    StrayStems {
+        call_key: CallKey,
+        capture_from: Timestamp,
+        capture_to: Timestamp,
+    },
+    /// A kind a newer server lists. Skipped, so the rest of the reply still runs.
+    #[serde(other)]
+    Unknown,
 }
 
 /// Carries out every voice erase, on the blocking thread: the record reads and writes are
@@ -59,7 +68,10 @@ pub(super) fn erase_voices(calls_dir: &Path, orders: &[EraseOrder]) {
                 external_id,
                 speakers,
             } => erase_voice(calls_dir, call_key, external_id, speakers),
-            EraseOrder::MeetingMedia { .. } | EraseOrder::OldCallLog { .. } => {}
+            EraseOrder::MeetingMedia { .. }
+            | EraseOrder::OldCallLog { .. }
+            | EraseOrder::StrayStems { .. }
+            | EraseOrder::Unknown => {}
         }
     }
 }
@@ -123,7 +135,10 @@ pub(super) async fn erase_meetings(
                     );
                 }
             }
-            EraseOrder::Voice { .. } | EraseOrder::OldCallLog { .. } => {}
+            EraseOrder::Voice { .. }
+            | EraseOrder::OldCallLog { .. }
+            | EraseOrder::StrayStems { .. }
+            | EraseOrder::Unknown => {}
         }
     }
 }

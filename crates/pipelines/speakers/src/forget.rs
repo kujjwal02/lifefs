@@ -106,8 +106,8 @@ async fn forget_voice_in(
     transaction: &mut Transaction<'_, Postgres>,
     person_id: PersonId,
 ) -> Result<ForgottenVoice, SpeakersError> {
-    // The erase takes the call book lock first, as the diarization intake does, so the two
-    // take their locks in one order.
+    // The caller holds the person row; the erase takes the call book lock next, as an assign
+    // does, so the two take their locks in one order.
     let voices = voices_to_erase(transaction, person_id).await?;
     let redaction = redact_voice_vectors_in(transaction, &voices, same_voice_in).await?;
     withdraw_matches(transaction, person_id).await?;

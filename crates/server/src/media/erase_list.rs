@@ -1,13 +1,14 @@
 //! The erase list of `POST /media/purge-due` (decision 87): the copies the desktop must erase,
 //! beside the records it may delete files for.
 
+use jiff::Timestamp;
 use lifefs_core::{CallFolderName, CaptureEnd, DriveFileId};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
 use super::routes::CallMediaView;
-use super::{CallMediaRecord, DesktopVoiceErase, OldCallLogErase};
+use super::{CallMediaRecord, DesktopVoiceErase, OldCallLogErase, StrayStemsErase};
 
 /// One copy the desktop must erase (decision 87).
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -45,6 +46,26 @@ pub enum EraseOrder {
         meeting_id: Uuid,
         input_file: String,
     },
+    /// The stems of a purged meeting's call that never finalized (decision 97). The desktop
+    /// erases every call folder of `call_key` whose name gives a start from `capture_from` to
+    /// `capture_to`, both included. Listed on every poll; no report comes back.
+    StrayStems {
+        call_key: String,
+        #[schema(value_type = String, format = DateTime)]
+        capture_from: Timestamp,
+        #[schema(value_type = String, format = DateTime)]
+        capture_to: Timestamp,
+    },
+}
+
+impl From<StrayStemsErase> for EraseOrder {
+    fn from(erase: StrayStemsErase) -> Self {
+        Self::StrayStems {
+            call_key: erase.call_key.as_str().to_owned(),
+            capture_from: erase.capture_from,
+            capture_to: erase.capture_to,
+        }
+    }
 }
 
 impl From<OldCallLogErase> for EraseOrder {
@@ -84,7 +105,7 @@ pub struct PurgeDueReply {
     /// `purge_kept`, each with a verified Drive copy. Empty while `media.purge_enabled` is off.
     pub records: Vec<CallMediaView>,
     /// The copies the desktop must erase: purged meetings' media first, then old call logs,
-    /// then voice vectors.
+    /// then stray stems, then voice vectors.
     /// Sent whatever `media.purge_enabled` says: it is the owner's delete, not the retention.
     pub erase: Vec<EraseOrder>,
 }

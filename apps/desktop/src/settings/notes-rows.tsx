@@ -1,17 +1,12 @@
 import { Badge, type BadgeTone, Button, Skeleton } from "@lifefs/ui";
 import { IconRefresh } from "@tabler/icons-react";
 import { useMutation } from "@tanstack/react-query";
-import { istClock } from "../format";
+import { istClock, shortPath } from "../format";
 import { commands } from "../gen/bindings";
 import { failureMessage } from "../server/api";
 import { useAgentHealth, useNotesSettings, useSetNotesFolder } from "../server/queries";
 import type { AgentHealth } from "../server/schema";
 import { SettingError, SettingList, SettingRow } from "./rows";
-
-/** Shows a path from the home folder as `~`, the way Finder people read it. */
-function shortPath(path: string): string {
-  return path.replace(/^\/Users\/[^/]+/, "~");
-}
 
 function agentBadge(status: AgentHealth["status"]): {
   readonly tone: BadgeTone;

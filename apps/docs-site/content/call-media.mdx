@@ -94,6 +94,9 @@ it out from empty columns. A call keeps its own four states, and media never mov
 The server holds one media record per call: the state, the manifest and the call folder name. The
 record moves only through `step`, and each change is written to `call_media_transitions` with its
 event. `GET /calls/{call_id}/media` returns the record with `transitions`, every move oldest first.
+In this reply, and in the records of `POST /media/purge-due` and `GET /media/purge-kept`, each stem
+file of the manifest also carries its `segment`, which the server derives from the file name.
+The stored manifest keeps the four facts its line carried.
 The desktop's media lines move it at intake. Every media line carries the capture's end as a
 `CaptureEnd`, so the store finds the record by the call key and that time. A `media_finalized` line
 makes a `finalized` record. A `media_finalize_failed` line makes a `finalize_failed` record with no
@@ -305,14 +308,28 @@ record, so the erase order names that copy too.
   app (decision 96), listed once the purge erased the meeting's content: the meeting id and
   `browser-calls/<file>.jsonl` or `huddles/<file>.jsonl`. The desktop setting
   `meeting_capture_folder`, an absolute path with no default, names that app's data folder. The
-  desktop deletes the log only when the path is one of those two subfolders and one `.jsonl`
-  name, the subfolder exists and its real path stays inside the real data folder, and the log is
-  a regular file, not a symlink. It writes an empty `<file>.erased` marker, deletes the log, sends
-  `POST /media/old-call-logs/erased` with the meeting id, then removes the marker. A missing log
-  with a marker is reported again; a missing log with no marker is never reported, since the
-  setting may name a copy of the folder or another Mac's. The server records the report as an
-  `old_call_log_erased` transition of the meeting's erasure, which stays `content_erased`. The
-  meeting purge marks the meeting `purged` only after that report.
+  desktop first checks that the folder holds the old app's job store, `jobs.sqlite`, as a regular
+  file; a folder without it is not the app's, and every log waits with the warning
+  `media_erase.not_old_app_folder`. Settings refuses such a folder at the pick by the same
+  rule. The desktop deletes the log only when the path is one of those two subfolders and one
+  `.jsonl` name, the subfolder's real path stays inside the real data folder,
+  and the log is a regular file, not a symlink. A log that is gone counts as erased, whether the
+  owner deleted it or an earlier report was lost, and so does a log whose whole subfolder is gone.
+  It then sends `POST /media/old-call-logs/erased`
+  with the meeting id. The server records the report as an `old_call_log_erased` transition of
+  the meeting's erasure, which stays `content_erased`. The meeting purge marks the meeting
+  `purged` only after that report.
+- `stray_stems`: a purged meeting's call folders that no media record names (decision 97): the
+  stems of a call that never finalized, and a second capture of a call. The meeting purge
+  records the call's key and capture window when it marks the meeting `purged`, without waiting
+  for a Mac: from 2 minutes before the first `capture_started` line to the last one, since the
+  folder is named at the start command and the line comes at the first sample. The window starts
+  after the newest `capture_started` of any earlier call of the key and ends 2 minutes before the
+  oldest of any later call; the limits below say where that rule can fail. When nothing is left
+  between them, no row is written and the server warns `meeting_purge.stray_window_empty`. The
+  desktop erases each call folder of that key whose name gives a start inside the window, while the
+  folder's job does not run, with the Drive folder its archive receipt names. It sends no line;
+  the order is listed on every poll.
 - `voice`: a redacted speaker's vectors (decision 58), by the `diarization` line's external id.
   The desktop removes them from the diarisation record of the call folder that gave that line.
   It sends no line: the server lists every redaction on every poll, and a repeat changes nothing.
@@ -321,21 +338,30 @@ The erase runs before the purge of the same pass.
 
 ## Known limits
 
-- No screen sets `meeting_capture_folder`; the owner writes it into the desktop's
-  `settings.json`. Until then a purged imported meeting waits, and the purge pass warns
-  `media_erase.meeting_capture_folder_unset`.
-- A log the owner deleted by hand has no marker, so its meeting's purge waits for good. The pass
-  warns `media_erase.old_call_log_missing`, and the daily stuck-purge warning names the meeting.
-- A report the server recorded but whose reply was lost leaves an empty `<file>.erased` marker in
-  the old app's folder. No later pass lists the meeting, so the marker stays. It holds no data.
+- Until the owner picks `meeting_capture_folder` in Settings > Sources, a purged imported meeting
+  waits, and the purge pass warns `media_erase.meeting_capture_folder_unset`.
+- A full copy of the old app's data folder holds `jobs.sqlite` too. When the setting names a copy,
+  a log missing from it counts as erased while the real log stays.
+- A purge pass reads the settings once, at its start. A pass already running when the owner
+  clears or changes `meeting_capture_folder` still erases from the folder it read.
+- A capture whose first sample came more than 2 minutes after its start command, such as after
+  helper restarts, starts before the `stray_stems` window, and its folder stays.
+- The `stray_stems` list is never pruned: every purged meeting with a capture stays in it, and
+  a folder that keeps refusing (a job that runs, Drive out of reach) warns on every pass.
+- One window holds the `capture_started` times of every Mac in the call, each by its own clock,
+  and no line names its Mac. A Mac whose clock is off by more than the gap to the next call can
+  fall short of its own folders, or near the edge take in the next call's.
+- The window is fixed when the meeting is purged: a `capture_started` line that reaches the server
+  later, from a Mac offline for the whole undo window, is not in it. A capture that never got a
+  sample writes no line, and its folder, which holds no stems, stays when it falls outside.
+- Meetings purged before `stray_stems_erases` existed have no row.
+- A desktop built before `stray_stems` fails to read the whole erase list. Later desktops skip an
+  erase kind they do not know and run the rest.
 - Only the CLI signs in for Drive: `lifefs sources sign-in google-drive --secrets-key <file>` asks
   for `drive.file` only, stores the Drive grant and sets `drive.account`. No screen does it yet.
 - An erase order whose record has no call folder name is skipped and logged on every pass; the
   meeting purge then waits for it. An erase also waits while the archive is off or Drive needs
   consent. Neither wait shows in the app yet.
-- A second capture of one call has no record, so its folder is never in the erase list.
-- Stems of a call whose finalize never ran have no record, so a meeting purge leaves them on the
-  Mac.
 - `GET /media/purge-kept` lists the kept records of every Mac: no media line or record carries
   the device that sent it.
 - The voice erase does not reach the outbox's copy of the sent `diarization` line, which keeps

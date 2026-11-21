@@ -155,6 +155,17 @@ impl<'de> Deserialize<'de> for MediaPath {
     }
 }
 
+/// The segment number in a stem file name `NNN-<side>.wav`: three or more digits, then a dash.
+/// The stem writer names its files by this rule, and a media link names a segment by it.
+/// Segments count from 1, so `000` names none.
+#[must_use]
+pub fn stem_segment_of(file_name: &str) -> Option<u32> {
+    let (prefix, _) = file_name.split_once('-')?;
+    let is_number = prefix.len() >= 3 && prefix.bytes().all(|byte| byte.is_ascii_digit());
+    let segment: u32 = is_number.then(|| prefix.parse().ok()).flatten()?;
+    (segment > 0).then_some(segment)
+}
+
 /// One finalized file.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct MediaFile {
@@ -162,6 +173,25 @@ pub struct MediaFile {
     pub relative_path: MediaPath,
     pub bytes: u64,
     pub sha256: Sha256Hex,
+}
+
+impl MediaFile {
+    /// A stem file's segment, counted from 1; `None` for every other role. Derived, never
+    /// stored: the manifest stays the four facts its observation carried.
+    #[must_use]
+    pub fn segment(&self) -> Option<u32> {
+        match self.role {
+            MediaRole::LocalStem | MediaRole::RemoteStem => {
+                stem_segment_of(self.relative_path.parts().1)
+            }
+            MediaRole::CallVideo
+            | MediaRole::MixedAudio
+            | MediaRole::FinalizeRecord
+            | MediaRole::VideoFragment
+            | MediaRole::AudioManifest
+            | MediaRole::VideoManifest => None,
+        }
+    }
 }
 
 /// The source of a call's video.

@@ -245,7 +245,9 @@ impl SharedPostgres {
             .bind(name)
             .execute(&self.admin)
             .await?;
-        Ok(migrated?)
+        // A fresh template holds no confirmed call, so no call is left unpinned.
+        migrated?;
+        Ok(())
     }
 
     async fn drop_named(&self, name: &str) -> anyhow::Result<()> {

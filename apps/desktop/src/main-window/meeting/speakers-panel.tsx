@@ -126,7 +126,7 @@ function SpeakerRow({
         people={people}
         isPending={assign.isPending}
         onAssign={(personId, voice, onDone) => {
-          assign.mutate({ speaker: speaker.speaker, personId, voice }, { onSuccess: onDone });
+          assign.mutate({ speaker, personId, voice }, { onSuccess: onDone });
         }}
       />
       <SpeakerChanges
