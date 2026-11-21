@@ -11,6 +11,7 @@ use tauri::{AppHandle, Manager as _, State};
 use tauri_plugin_autostart::ManagerExt as _;
 use tauri_plugin_dialog::DialogExt as _;
 
+use crate::media_purge::{NotOldAppFolder, OLD_APP_JOB_STORE, old_app_folder};
 use crate::server::TokenFile;
 use crate::state::{DesktopState, apply_appearance};
 use crate::windows::{self, MainTarget, SettingsPane};
@@ -265,7 +266,8 @@ pub async fn choose_notes_folder(app: AppHandle, current: Option<String>) -> Opt
 ///
 /// # Errors
 ///
-/// A path that is not absolute, named with the field, or a failed settings write.
+/// A path that is not absolute, a folder the purge would refuse (no old app job store, or not
+/// readable), each named with the field, or a failed settings write.
 #[tauri::command]
 #[specta::specta]
 pub async fn choose_meeting_capture_folder(app: AppHandle) -> Result<Option<String>, CommandError> {
@@ -293,9 +295,49 @@ pub async fn choose_meeting_capture_folder(app: AppHandle) -> Result<Option<Stri
             "The folder was not saved: meeting_capture_folder {reason}."
         ))
     })?;
+    // The purge's own rule, so a folder saved here is one the purge erases from.
+    let checked = folder.as_path().to_path_buf();
+    tauri::async_runtime::spawn_blocking(move || old_app_folder(&checked))
+        .await
+        .map_err(|_| {
+            CommandError::new(
+                "The folder was not saved: meeting_capture_folder could not be checked. Try again.",
+            )
+        })?
+        .map_err(|refusal| CommandError::new(refusal_message(refusal)))?;
     let shown = folder.as_path().display().to_string();
     state
         .change_settings(|settings| settings.meeting_capture_folder = Some(folder))
         .map_err(|error| CommandError::new(error.to_string()))?;
     Ok(Some(shown))
+}
+
+/// Why the picked folder was not saved, in words the Settings row shows.
+fn refusal_message(refusal: NotOldAppFolder) -> String {
+    match refusal {
+        NotOldAppFolder::Unreadable => {
+            "The folder was not saved: meeting_capture_folder cannot be read. Pick a folder \
+             this Mac can open."
+                .to_owned()
+        }
+        NotOldAppFolder::NoJobStore => format!(
+            "The folder was not saved: meeting_capture_folder has no {OLD_APP_JOB_STORE} it can \
+             read, so it is not meeting-capture's data folder. Pick the folder that holds it."
+        ),
+    }
+}
+
+/// Unsets the old meeting-capture app's data folder. A deleted imported meeting's old call log
+/// then waits, and the purge warns, until a folder is chosen again.
+///
+/// # Errors
+///
+/// A failed settings write.
+#[tauri::command]
+#[specta::specta]
+pub fn clear_meeting_capture_folder(state: State<'_, DesktopState>) -> Result<(), CommandError> {
+    state
+        .change_settings(|settings| settings.meeting_capture_folder = None)
+        .map(|_| ())
+        .map_err(|error| CommandError::new(error.to_string()))
 }

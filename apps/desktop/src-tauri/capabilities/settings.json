@@ -17,6 +17,7 @@
     "allow-set-open-at-login",
     "allow-choose-notes-folder",
     "allow-choose-meeting-capture-folder",
+    "allow-clear-meeting-capture-folder",
     "allow-paused-device-sources",
     "allow-set-device-pause",
     "allow-permission-rows",

@@ -29,7 +29,7 @@ const LOG_FOLDERS: [&str; 2] = ["browser-calls", "huddles"];
 /// The old app's job store. The app creates it at its first launch and keeps it for its whole
 /// life, and nothing else writes that name next to `browser-calls` and `huddles`, so a folder
 /// that holds it is the app's data folder or a full copy of it.
-const OLD_APP_JOB_STORE: &str = "jobs.sqlite";
+pub(crate) const OLD_APP_JOB_STORE: &str = "jobs.sqlite";
 
 /// Carries out every old call log erase in `orders`.
 pub(super) async fn erase_old_call_logs(
@@ -52,9 +52,9 @@ pub(super) async fn erase_old_call_logs(
     let checked = tokio::task::spawn_blocking(move || old_app_folder(&root)).await;
     let real_root = match checked {
         Ok(Ok(real_root)) => real_root,
-        Ok(Err(kind)) => {
+        Ok(Err(refusal)) => {
             crate::log::warn(
-                kind,
+                refusal.kind(),
                 "a purged meeting's old call log waits: the setting names no old app folder",
             );
             return;
@@ -103,13 +103,31 @@ fn listed_logs(orders: &[EraseOrder]) -> Vec<(MeetingId, &str)> {
         .collect()
 }
 
+/// Why a folder is not the old app's data folder. The purge logs it; Settings refuses the pick.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum NotOldAppFolder {
+    /// The folder is gone or cannot be read.
+    Unreadable,
+    /// The folder holds no job store as a regular file it can read.
+    NoJobStore,
+}
+
+impl NotOldAppFolder {
+    /// The `error.kind` of the purge's warning.
+    const fn kind(self) -> &'static str {
+        match self {
+            Self::Unreadable => "media_erase.meeting_capture_folder_missing",
+            Self::NoJobStore => "media_erase.not_old_app_folder",
+        }
+    }
+}
+
 /// The real path of the data folder, once it holds the old app's job store as a regular file.
-fn old_app_folder(data_folder: &Path) -> Result<PathBuf, &'static str> {
-    let real_root = std::fs::canonicalize(data_folder)
-        .map_err(|_| "media_erase.meeting_capture_folder_missing")?;
+pub(crate) fn old_app_folder(data_folder: &Path) -> Result<PathBuf, NotOldAppFolder> {
+    let real_root = std::fs::canonicalize(data_folder).map_err(|_| NotOldAppFolder::Unreadable)?;
     match std::fs::symlink_metadata(real_root.join(OLD_APP_JOB_STORE)) {
         Ok(metadata) if metadata.file_type().is_file() => Ok(real_root),
-        Ok(_) | Err(_) => Err("media_erase.not_old_app_folder"),
+        Ok(_) | Err(_) => Err(NotOldAppFolder::NoJobStore),
     }
 }
 

@@ -310,8 +310,9 @@ record, so the erase order names that copy too.
   `meeting_capture_folder`, an absolute path with no default, names that app's data folder. The
   desktop first checks that the folder holds the old app's job store, `jobs.sqlite`, as a regular
   file; a folder without it is not the app's, and every log waits with the warning
-  `media_erase.not_old_app_folder`. It deletes the log only when the path is one of those two
-  subfolders and one `.jsonl` name, the subfolder's real path stays inside the real data folder,
+  `media_erase.not_old_app_folder`. Settings refuses such a folder at the pick by the same
+  rule. The desktop deletes the log only when the path is one of those two subfolders and one
+  `.jsonl` name, the subfolder's real path stays inside the real data folder,
   and the log is a regular file, not a symlink. A log that is gone counts as erased, whether the
   owner deleted it or an earlier report was lost, and so does a log whose whole subfolder is gone.
   It then sends `POST /media/old-call-logs/erased`
@@ -341,6 +342,8 @@ The erase runs before the purge of the same pass.
   waits, and the purge pass warns `media_erase.meeting_capture_folder_unset`.
 - A full copy of the old app's data folder holds `jobs.sqlite` too. When the setting names a copy,
   a log missing from it counts as erased while the real log stays.
+- A purge pass reads the settings once, at its start. A pass already running when the owner
+  clears or changes `meeting_capture_folder` still erases from the folder it read.
 - A capture whose first sample came more than 2 minutes after its start command, such as after
   helper restarts, starts before the `stray_stems` window, and its folder stays.
 - The `stray_stems` list is never pruned: every purged meeting with a capture stays in it, and

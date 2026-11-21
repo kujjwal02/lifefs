@@ -67,18 +67,32 @@ export function useChangePreference() {
   });
 }
 
+/** What the owner did to the old meeting-capture folder setting. */
+export type MeetingCaptureAction = "choose" | "clear";
+
 /**
- * Asks for the old meeting-capture data folder; the app checks and stores it. A cancel leaves
- * the setting as it was.
+ * Picks or clears the old meeting-capture data folder; the app checks a pick before it stores it.
+ * One mutation for both, so the row has one pending action and one failure.
  */
-export function useChooseMeetingCaptureFolder() {
+export function useMeetingCaptureFolder() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: () => commands.chooseMeetingCaptureFolder(),
-    onSuccess: (folder) => {
-      if (folder === null) return;
+    mutationFn: async (action: MeetingCaptureAction): Promise<{ folder: string | null } | null> => {
+      switch (action) {
+        case "choose": {
+          const folder = await commands.chooseMeetingCaptureFolder();
+          // A cancel leaves the setting as it was.
+          return folder === null ? null : { folder };
+        }
+        case "clear":
+          await commands.clearMeetingCaptureFolder();
+          return { folder: null };
+      }
+    },
+    onSuccess: (saved) => {
+      if (saved === null) return;
       client.setQueryData<DesktopPreferences>(key, (held) =>
-        held === undefined ? held : { ...held, meeting_capture_folder: folder },
+        held === undefined ? held : { ...held, meeting_capture_folder: saved.folder },
       );
     },
   });

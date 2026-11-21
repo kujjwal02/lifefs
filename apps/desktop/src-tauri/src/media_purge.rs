@@ -47,6 +47,8 @@ mod report;
 pub mod restore;
 mod stray_stems;
 
+pub(crate) use old_call_log::{NotOldAppFolder, OLD_APP_JOB_STORE, old_app_folder};
+
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;

@@ -48,9 +48,19 @@ export const commands = {
 	 * 
 	 *  # Errors
 	 * 
-	 *  A path that is not absolute, named with the field, or a failed settings write.
+	 *  A path that is not absolute, a folder the purge would refuse (no old app job store, or not
+	 *  readable), each named with the field, or a failed settings write.
 	 */
 	chooseMeetingCaptureFolder: (options?: InvokeOptions) => __TAURI_INVOKE<string | null>("choose_meeting_capture_folder", undefined, options),
+	/**
+	 *  Unsets the old meeting-capture app's data folder. A deleted imported meeting's old call log
+	 *  then waits, and the purge warns, until a folder is chosen again.
+	 * 
+	 *  # Errors
+	 * 
+	 *  A failed settings write.
+	 */
+	clearMeetingCaptureFolder: (options?: InvokeOptions) => __TAURI_INVOKE<null>("clear_meeting_capture_folder", undefined, options),
 	/**
 	 *  Writes `state.json` and `desktop.log` into a new folder under `bundles/` in the data folder,
 	 *  opens it in Finder and returns its path. `state_json` is the inspector's own snapshot.
