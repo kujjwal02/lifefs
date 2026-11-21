@@ -1,0 +1,33 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT\n             (SELECT id FROM calls WHERE source_kind = $1 AND meeting_key = $2\n                AND (started_at, id) < ($3, $4) ORDER BY started_at DESC, id DESC LIMIT 1)\n               AS previous,\n             (SELECT id FROM calls WHERE source_kind = $1 AND meeting_key = $2\n                AND (started_at, id) > ($3, $4) ORDER BY started_at, id LIMIT 1) AS next",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "previous",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "next",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Timestamptz",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "d7f8c75fabc080b3ca670136e14e8952f0f9f4f62f699dcc8707f91ca9a49df5"
+}

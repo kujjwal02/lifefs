@@ -318,7 +318,9 @@ record, so the erase order names that copy too.
   stems of a call that never finalized, and a second capture of a call. The meeting purge
   records the call's key and capture window when it marks the meeting `purged`, without waiting
   for a Mac: from 2 minutes before the first `capture_started` line to the last one, since the
-  folder is named at the start command and the line comes at the first sample. The desktop
+  folder is named at the start command and the line comes at the first sample. The window starts
+  after the last `capture_started` of the key's previous call and ends 2 minutes before the next
+  call's first one, so it never takes in another call's folder. The desktop
   erases each call folder of that key whose name gives a start inside the window, while the
   folder's job does not run, with the Drive folder its archive receipt names. It sends no line;
   the order is listed on every poll.
@@ -337,7 +339,16 @@ The erase runs before the purge of the same pass.
   a log missing from it counts as erased while the real log stays.
 - A capture whose first sample came more than 2 minutes after its start command, such as after
   helper restarts, starts before the `stray_stems` window, and its folder stays.
-- The `stray_stems` list is never pruned: every purged meeting with a capture stays in it.
+- The `stray_stems` list is never pruned: every purged meeting with a capture stays in it, and
+  a folder that keeps refusing (a job that runs, Drive out of reach) warns on every pass.
+- One window holds the `capture_started` times of every Mac in the call, each by its own clock,
+  and no line names its Mac. A Mac whose clock is off by more than the gap to the next call can
+  fall short of its own folders, or near the edge take in the next call's.
+- The window is fixed when the meeting is purged: a `capture_started` line that reaches the server
+  later, from a Mac offline for the whole undo window, is not in it. A capture that never got a
+  sample writes no line, and its folder, which holds no stems, stays when it falls outside.
+- Meetings purged before `stray_stems_erases` existed have no row.
+- An older desktop skips an erase kind it does not know and runs the rest of the list.
 - Only the CLI signs in for Drive: `lifefs sources sign-in google-drive --secrets-key <file>` asks
   for `drive.file` only, stores the Drive grant and sets `drive.account`. No screen does it yet.
 - An erase order whose record has no call folder name is skipped and logged on every pass; the

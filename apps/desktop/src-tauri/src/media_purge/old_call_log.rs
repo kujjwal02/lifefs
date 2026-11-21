@@ -37,18 +37,7 @@ pub(super) async fn erase_old_call_logs(
     server: &ServerClient,
     orders: &[EraseOrder],
 ) {
-    let logs: Vec<(MeetingId, &str)> = orders
-        .iter()
-        .filter_map(|order| match order {
-            EraseOrder::OldCallLog {
-                meeting_id,
-                input_file,
-            } => Some((*meeting_id, input_file.as_str())),
-            EraseOrder::MeetingMedia { .. }
-            | EraseOrder::Voice { .. }
-            | EraseOrder::StrayStems { .. } => None,
-        })
-        .collect();
+    let logs = listed_logs(orders);
     if logs.is_empty() {
         return;
     }
@@ -95,6 +84,23 @@ pub(super) async fn erase_old_call_logs(
             );
         }
     }
+}
+
+/// The old call logs `orders` lists.
+fn listed_logs(orders: &[EraseOrder]) -> Vec<(MeetingId, &str)> {
+    orders
+        .iter()
+        .filter_map(|order| match order {
+            EraseOrder::OldCallLog {
+                meeting_id,
+                input_file,
+            } => Some((*meeting_id, input_file.as_str())),
+            EraseOrder::MeetingMedia { .. }
+            | EraseOrder::Voice { .. }
+            | EraseOrder::StrayStems { .. }
+            | EraseOrder::Unknown => None,
+        })
+        .collect()
 }
 
 /// The real path of the data folder, once it holds the old app's job store as a regular file.

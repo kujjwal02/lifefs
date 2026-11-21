@@ -12,48 +12,56 @@
 use std::path::Path;
 
 use jiff::Timestamp;
-use lifefs_capture_supervisor::call_start_of_folder;
+use lifefs_capture_supervisor::{call_key_of_folder, call_start_of_folder};
 use lifefs_core::{CallFolderName, CallKey};
 
 use super::PurgeGate;
 use super::erase::EraseOrder;
-use super::folder_match::folders_of_key;
 
-/// Carries out every stray stems erase in `orders`, one folder after another.
+/// Carries out every stray stems erase in `orders`, one folder after another. The calls folder
+/// is read once per pass, whatever the number of orders.
 pub(super) async fn erase_stray_stems(calls_dir: &Path, gate: &PurgeGate, orders: &[EraseOrder]) {
-    for order in orders {
-        match order {
+    let windows: Vec<(&CallKey, Timestamp, Timestamp)> = orders
+        .iter()
+        .filter_map(|order| match order {
             EraseOrder::StrayStems {
                 call_key,
                 capture_from,
                 capture_to,
-            } => {
-                for call_folder in
-                    folders_in_window(calls_dir, call_key, *capture_from, *capture_to)
-                {
-                    erase_folder(calls_dir, gate, &call_folder).await;
-                }
-            }
+            } => Some((call_key, *capture_from, *capture_to)),
             EraseOrder::MeetingMedia { .. }
             | EraseOrder::Voice { .. }
-            | EraseOrder::OldCallLog { .. } => {}
+            | EraseOrder::OldCallLog { .. }
+            | EraseOrder::Unknown => None,
+        })
+        .collect();
+    if windows.is_empty() {
+        return;
+    }
+    for call_folder in call_folders(calls_dir) {
+        let name = call_folder.as_str();
+        let (Some(key), Some(start)) = (call_key_of_folder(name), call_start_of_folder(name))
+        else {
+            continue;
+        };
+        let is_listed = windows
+            .iter()
+            .any(|(call_key, from, to)| **call_key == key && *from <= start && start <= *to);
+        if is_listed {
+            erase_folder(calls_dir, gate, &call_folder).await;
         }
     }
 }
 
-/// The call folders of `call_key` on this Mac whose start is from `from` to `to`.
-fn folders_in_window(
-    calls_dir: &Path,
-    call_key: &CallKey,
-    from: Timestamp,
-    to: Timestamp,
-) -> Vec<CallFolderName> {
-    folders_of_key(calls_dir, call_key)
-        .into_iter()
-        .filter_map(|name| CallFolderName::parse(name.to_str()?).ok())
-        .filter(|name| {
-            call_start_of_folder(name.as_str()).is_some_and(|start| from <= start && start <= to)
-        })
+/// The names of the folders in `calls_dir`. Empty when it cannot be read.
+fn call_folders(calls_dir: &Path) -> Vec<CallFolderName> {
+    let Ok(entries) = std::fs::read_dir(calls_dir) else {
+        return Vec::new();
+    };
+    entries
+        .filter_map(Result::ok)
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+        .filter_map(|entry| CallFolderName::parse(entry.file_name().to_str()?).ok())
         .collect()
 }
 

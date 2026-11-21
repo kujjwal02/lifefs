@@ -53,6 +53,9 @@ pub(super) enum EraseOrder {
         capture_from: Timestamp,
         capture_to: Timestamp,
     },
+    /// A kind a newer server lists. Skipped, so the rest of the reply still runs.
+    #[serde(other)]
+    Unknown,
 }
 
 /// Carries out every voice erase, on the blocking thread: the record reads and writes are
@@ -67,7 +70,8 @@ pub(super) fn erase_voices(calls_dir: &Path, orders: &[EraseOrder]) {
             } => erase_voice(calls_dir, call_key, external_id, speakers),
             EraseOrder::MeetingMedia { .. }
             | EraseOrder::OldCallLog { .. }
-            | EraseOrder::StrayStems { .. } => {}
+            | EraseOrder::StrayStems { .. }
+            | EraseOrder::Unknown => {}
         }
     }
 }
@@ -133,7 +137,8 @@ pub(super) async fn erase_meetings(
             }
             EraseOrder::Voice { .. }
             | EraseOrder::OldCallLog { .. }
-            | EraseOrder::StrayStems { .. } => {}
+            | EraseOrder::StrayStems { .. }
+            | EraseOrder::Unknown => {}
         }
     }
 }

@@ -14,7 +14,8 @@ use crate::{Error, Result, Store, clock};
 /// How long before a capture's `capture_started` line its call folder may be named. The capture
 /// supervisor names the folder at the start command and writes the line at the first sample, up
 /// to its 30 s spawn limit later; a helper restart adds its backoff. A folder named earlier than
-/// this is left on the Mac, never another call's folder erased.
+/// this is left on the Mac. The window never reaches back past the previous call of the key or
+/// forward to this margin before the next one, so another call's folder stays.
 const FOLDER_BEFORE_START_LINE: SignedDuration = SignedDuration::from_mins(2);
 
 /// The call folders a desktop must erase: those of `call_key` that started from `capture_from`
@@ -59,8 +60,9 @@ pub(super) async fn record_stray_stems(
     connection: &mut PgConnection,
     meeting: MeetingId,
 ) -> Result<()> {
-    let Some(call) = sqlx::query!(
-        "SELECT c.id, c.meeting_key FROM meetings m
+    let Some(call) = sqlx::query_as!(
+        CallRow,
+        "SELECT c.id, c.source_kind, c.meeting_key, c.started_at FROM meetings m
          JOIN calls c ON c.source_kind = m.source_id AND c.id::text = m.stream_key
          WHERE m.id = $1",
         meeting.as_uuid(),
@@ -74,8 +76,21 @@ pub(super) async fn record_stray_stems(
     let (Some(first), Some(last)) = (starts.first(), starts.last()) else {
         return Ok(());
     };
-    let capture_from = clock::to_db(*first - FOLDER_BEFORE_START_LINE, "capture_from")?;
-    let capture_to = clock::to_db(*last, "capture_to")?;
+    let (previous_last, next_first) = neighbour_starts(connection, &call).await?;
+    let mut from = *first - FOLDER_BEFORE_START_LINE;
+    let mut to = *last;
+    // A folder is named no later than its own line, and its name keeps whole seconds.
+    if let Some(previous_last) = previous_last {
+        from = from.max(next_whole_second(previous_last)?);
+    }
+    if let Some(next_first) = next_first {
+        to = to.min(next_first - FOLDER_BEFORE_START_LINE - SignedDuration::from_secs(1));
+    }
+    if from > to {
+        return Ok(());
+    }
+    let capture_from = clock::to_db(from, "capture_from")?;
+    let capture_to = clock::to_db(to, "capture_to")?;
     sqlx::query!(
         "INSERT INTO stray_stems_erases (meeting_id, call_key, capture_from, capture_to)
          VALUES ($1, $2, $3, $4) ON CONFLICT (meeting_id) DO NOTHING",
@@ -87,4 +102,55 @@ pub(super) async fn record_stray_stems(
     .execute(connection)
     .await?;
     Ok(())
+}
+
+/// The last `capture_started` of the key's previous call and the first of its next call.
+async fn neighbour_starts(
+    connection: &mut PgConnection,
+    call: &CallRow,
+) -> Result<(Option<Timestamp>, Option<Timestamp>)> {
+    let neighbours = sqlx::query!(
+        r#"SELECT
+             (SELECT id FROM calls WHERE source_kind = $1 AND meeting_key = $2
+                AND (started_at, id) < ($3, $4) ORDER BY started_at DESC, id DESC LIMIT 1)
+               AS previous,
+             (SELECT id FROM calls WHERE source_kind = $1 AND meeting_key = $2
+                AND (started_at, id) > ($3, $4) ORDER BY started_at, id LIMIT 1) AS next"#,
+        call.source_kind,
+        call.meeting_key,
+        call.started_at,
+        call.id,
+    )
+    .fetch_one(&mut *connection)
+    .await?;
+    let previous_last = match neighbours.previous {
+        Some(previous) => capture_starts_in(connection, CallId::from_uuid(previous))
+            .await?
+            .last()
+            .copied(),
+        None => None,
+    };
+    let next_first = match neighbours.next {
+        Some(next) => capture_starts_in(connection, CallId::from_uuid(next))
+            .await?
+            .first()
+            .copied(),
+        None => None,
+    };
+    Ok((previous_last, next_first))
+}
+
+/// The meeting's call, as `record_stray_stems` reads it.
+struct CallRow {
+    id: uuid::Uuid,
+    source_kind: String,
+    meeting_key: String,
+    started_at: time::OffsetDateTime,
+}
+
+/// The first whole second after `at`.
+fn next_whole_second(at: Timestamp) -> Result<Timestamp> {
+    Timestamp::from_second(at.as_second() + 1).map_err(|_| Error::TimeRange {
+        field: "capture_from",
+    })
 }
