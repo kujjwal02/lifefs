@@ -14,6 +14,7 @@ use crate::{Error, Result, Store, clock};
 mod delete;
 mod due;
 mod erase;
+mod erase_derived;
 mod erasure;
 mod late;
 mod old_call_log;
