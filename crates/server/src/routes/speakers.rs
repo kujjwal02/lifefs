@@ -9,10 +9,11 @@ use axum::Json;
 use axum::body::Bytes;
 use axum::extract::rejection::PathRejection;
 use axum::extract::{Path, State};
-use lifefs_core::MeetingId;
+use lifefs_core::{MeetingId, ObservationId};
 use lifefs_speakers::align::spoken_ms_by_speaker;
 use lifefs_speakers::assign::{RememberVoice, assign_speaker, mark_speaker_unknown};
 use lifefs_speakers::merge::merge_speakers;
+use lifefs_speakers::naming_line_of;
 use lifefs_speakers::people::PersonId;
 use lifefs_speakers::speakers::{MeetingSpeaker, SpeakerAssignment, list_speakers};
 use serde::{Deserialize, Serialize};
@@ -68,15 +69,24 @@ pub struct SpeakerView {
     /// How long the speaker spoke in the meeting, merged speakers included. 0 when the meeting
     /// has no speaker separation.
     pub spoken_ms: u32,
+    /// The diarization line the speaker numbers come from, the same for every speaker of the
+    /// meeting. An assign sends it back, and the server refuses with 409 when the meeting's
+    /// numbers come from another line by then. `null` when no line numbers the meeting.
+    pub naming_line: Option<Uuid>,
 }
 
 impl SpeakerView {
-    fn of(speaker: &MeetingSpeaker, spoken_ms: &BTreeMap<u8, u32>) -> Self {
+    fn of(
+        speaker: &MeetingSpeaker,
+        spoken_ms: &BTreeMap<u8, u32>,
+        naming_line: Option<ObservationId>,
+    ) -> Self {
         Self {
             speaker: speaker.speaker,
             assignment: AssignmentView::from(&speaker.assignment),
             display_name: speaker.display_name.clone(),
             spoken_ms: spoken_ms.get(&speaker.speaker).copied().unwrap_or(0),
+            naming_line: naming_line.map(ObservationId::as_uuid),
         }
     }
 }
@@ -94,6 +104,11 @@ pub enum RememberVoiceChoice {
 pub struct SpeakerAssign {
     pub person_id: Uuid,
     pub remember_voice: RememberVoiceChoice,
+    /// The `naming_line` of the speaker list the owner chose from, `null` when the list had
+    /// none. Required, so a client that does not send it is told so instead of refused with 409.
+    #[serde(deserialize_with = "Option::deserialize")]
+    #[schema(required = true)]
+    pub naming_line: Option<Uuid>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -138,6 +153,11 @@ async fn call_of(app: &AppState, meeting_id: Uuid) -> Result<Uuid, ApiError> {
 
 async fn speaker_views(app: &AppState, call_id: Uuid) -> Result<Vec<SpeakerView>, ApiError> {
     let pool = app.speaker_store.pool();
+    // The line first: a line that becomes the pick during the reads below leaves the list with
+    // the older id, so an assign from it is refused rather than landing on numbers not shown.
+    let naming_line = naming_line_of(pool, call_id)
+        .await
+        .map_err(|error| speakers_failure(&error))?;
     let speakers = list_speakers(pool, call_id)
         .await
         .map_err(|error| speakers_failure(&error))?;
@@ -146,7 +166,7 @@ async fn speaker_views(app: &AppState, call_id: Uuid) -> Result<Vec<SpeakerView>
         .map_err(|error| speakers_failure(&error))?;
     Ok(speakers
         .iter()
-        .map(|speaker| SpeakerView::of(speaker, &spoken_ms))
+        .map(|speaker| SpeakerView::of(speaker, &spoken_ms, naming_line))
         .collect())
 }
 
@@ -188,7 +208,7 @@ pub async fn meeting_speakers(
         (status = 401, description = "No token, or an unknown one", body = ApiError),
         (status = 403, description = "The token has no admin scope", body = ApiError),
         (status = 404, description = "No such speaker or person", body = ApiError),
-        (status = 409, description = "The meeting holds no voice for the speaker", body = ApiError),
+        (status = 409, description = "The meeting holds no voice for the speaker, or its speaker numbers come from another line than `naming_line`: read the speakers again", body = ApiError),
         (status = 422, description = "The path or body does not parse, or another speaker of the meeting is confirmed as the person", body = ApiError),
         (status = 503, description = "The database cannot be reached", body = ApiError),
     )
@@ -214,6 +234,7 @@ pub async fn assign_meeting_speaker(
         target.speaker,
         PersonId(assign.person_id),
         remember,
+        assign.naming_line.map(ObservationId::from_uuid),
     )
     .await
     .map_err(|error| speakers_failure(&error))?;

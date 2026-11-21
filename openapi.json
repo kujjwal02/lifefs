@@ -2550,7 +2550,7 @@
             }
           },
           "409": {
-            "description": "The meeting holds no voice for the speaker",
+            "description": "The meeting holds no voice for the speaker, or its speaker numbers come from another line than `naming_line`: read the speakers again",
             "content": {
               "application/json": {
                 "schema": {
@@ -7316,8 +7316,13 @@
       },
       "SpeakerAssign": {
         "type": "object",
-        "required": ["person_id", "remember_voice"],
+        "required": ["person_id", "remember_voice", "naming_line"],
         "properties": {
+          "naming_line": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "The `naming_line` of the speaker list the owner chose from, `null` when the list had\nnone. Required, so a client that does not send it is told so instead of refused with 409."
+          },
           "person_id": {
             "type": "string",
             "format": "uuid"
@@ -7357,6 +7362,11 @@
           "display_name": {
             "type": ["string", "null"],
             "description": "The tied person's name, when the assignment carries a person."
+          },
+          "naming_line": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "The diarization line the speaker numbers come from, the same for every speaker of the\nmeeting. An assign sends it back, and the server refuses with 409 when the meeting's\nnumbers come from another line by then. `null` when no line numbers the meeting."
           },
           "speaker": {
             "type": "integer",

@@ -175,11 +175,15 @@ function peopleRoutes(): Omit<
       const sent = client.GET("/meetings/{id}/speakers", { params, signal: signal ?? null });
       return (await replyOf(sent)).map(speakerOf);
     },
-    assignSpeaker: async ({ meetingId, speaker, personId, voice }, signal) => {
+    assignSpeaker: async ({ meetingId, speaker, personId, voice, namingLine }, signal) => {
       const client = await lifefsClient();
       const params = { path: { id: meetingId, speaker } };
       const remember = voice === "remember" ? "remember" : "do_not_remember";
-      const body = { person_id: personId, remember_voice: remember } as const;
+      const body = {
+        person_id: personId,
+        remember_voice: remember,
+        naming_line: namingLine,
+      } as const;
       const path = "/meetings/{id}/speakers/{speaker}/assign";
       await replyOf(client.POST(path, { params, body, signal: signal ?? null }));
       return null;

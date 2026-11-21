@@ -17,4 +17,5 @@ pub mod speakers;
 pub mod suggest;
 pub mod voiceprint;
 
+pub use diarization::naming_line_of;
 pub use error::SpeakersError;

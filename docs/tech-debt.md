@@ -29,8 +29,6 @@ are not published.
 | Desktop UI | Notify on `BothStemsSilent` | `capture/reports.rs:62` logs a warning only. The download progress bar is built | Phase 3 desktop handoff; debt b09 |
 | Meet calls | End a call from the server's view | A tab that dies with no `call_ended` records for up to 180 s more | Phase 3 desktop handoff |
 | Meeting input | Record audio observation ids on the revision | A revision lists Meet or huddle ids only | Phase 3 intake handoff |
-| Call audio | Take the call book lock for `capture_ended`; gate a call's windows per capture | A late `capture_ended` can move lines between calls with no recompute. A rejoin's partial windows count once the first capture completes | Debt b04 risks |
-| Speakers | Call `catch_up_call` where a call opens and drop it from the GET route; remove `AutoLabelled` from core and `speakers.rs:124`; move `platform_of` into core `CallKey` | `routes/speakers.rs:136` writes from a GET; `SpeakerIdentity::AutoLabelled` has no writer | Debt b04 requests |
 | Server | Answer a bad body or path with a fixed text plus the field path in every route | `sources.rs`, `jobs.rs`, `settings.rs`, `search.rs`, `journey.rs`, `calls.rs`, `observations.rs` and `reminders.rs` return `rejection.body_text()`, which can quote a body value | Debt b04 requests |
 | stt | Add a reply cache store | `ReplyCacheKey` only; the job host owns the files | Phase 3 stt handoff |
 | stt | Keep the Deepgram proxy limits in `AppState` with a rate-limit error code; move the `lifefs-upstream` header name into core; pick speech for the Deepgram route without Parakeet | The limits are statics reset at start and the 429 says `unavailable`. The header is written in server and stt. The route needs Parakeet's VAD | Debt b06 open items |

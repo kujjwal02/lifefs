@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use jiff::Timestamp;
-use lifefs_core::{LEASE_RENEW_INTERVAL, PipelineVersion, SWEEP_INTERVAL};
+use lifefs_core::{LEASE_RENEW_INTERVAL, ObservationId, PipelineVersion, SWEEP_INTERVAL};
 use lifefs_meetings::MeetingPipeline;
 use lifefs_settings::{SecretKey, SettingsService};
 use lifefs_store::Store;
@@ -66,8 +66,29 @@ pub async fn open_store(config: &ServerConfig) -> Result<Store, ServeError> {
     let store = Store::connect(config.database_url.as_str())
         .await?
         .with_call_limits(config.calls.limits());
-    store.migrate().await?;
+    for unreadable in store.migrate().await? {
+        log_unpinned_call(&unreadable);
+    }
     Ok(store)
+}
+
+/// A confirmed call the naming pin backfill left open (decision 98): one of its stored lines
+/// does not parse. The server starts anyway; the ids find the line, and no content is logged.
+fn log_unpinned_call(unreadable: &lifefs_store::call_audio::UnreadablePinLine) {
+    // A bad value that is no line body names no line, so the call's line is logged alone.
+    let lines: Vec<Option<ObservationId>> = if unreadable.observations.is_empty() {
+        vec![None]
+    } else {
+        unreadable.observations.iter().copied().map(Some).collect()
+    };
+    for line in lines {
+        tracing::error!(
+            error.kind = "naming_pin_line_unreadable",
+            call.id = %unreadable.call,
+            observation.id = line.map(tracing::field::display),
+            "a confirmed call's naming line is not pinned: a stored value does not parse"
+        );
+    }
 }
 
 /// Runs the deploy check, then serves until SIGINT or SIGTERM with the

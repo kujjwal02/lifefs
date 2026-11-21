@@ -82,6 +82,9 @@ export function mockPeople(): Person[] {
   ];
 }
 
+/** The one diarization line that numbers the mock meeting's speakers. */
+const MOCK_NAMING_LINE = "00000000-0000-4000-8000-0000000000d1";
+
 export function mockSpeakers(): MeetingSpeaker[] {
   return [
     {
@@ -90,6 +93,7 @@ export function mockSpeakers(): MeetingSpeaker[] {
       person_id: "person-priya",
       name: "Priya",
       spoken_ms: 1_134_000,
+      naming_line: MOCK_NAMING_LINE,
     },
     {
       speaker: 1,
@@ -97,8 +101,16 @@ export function mockSpeakers(): MeetingSpeaker[] {
       person_id: "person-arjun",
       name: "Arjun",
       spoken_ms: 642_000,
+      naming_line: MOCK_NAMING_LINE,
     },
-    { speaker: 2, identity: "unassigned", person_id: null, name: null, spoken_ms: 48_000 },
+    {
+      speaker: 2,
+      identity: "unassigned",
+      person_id: null,
+      name: null,
+      spoken_ms: 48_000,
+      naming_line: MOCK_NAMING_LINE,
+    },
   ];
 }
 

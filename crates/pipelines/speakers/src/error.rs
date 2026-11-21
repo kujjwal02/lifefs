@@ -25,6 +25,10 @@ pub enum SpeakersError {
     Stored(String),
     #[error("agent run failed")]
     AgentFailed,
+    /// The naming line the owner's panel showed is no longer the call's (decision 98): the
+    /// panel must read the speakers again before a confirmation.
+    #[error("call {call_id} numbers its speakers by another line now")]
+    NamingLineChanged { call_id: Uuid },
 }
 
 impl SpeakersError {
@@ -35,6 +39,7 @@ impl SpeakersError {
             Self::Database(_) => "store_failed",
             Self::AgentFailed => "agent_failed",
             Self::Invalid { .. } => "invalid_reply",
+            Self::NamingLineChanged { .. } => "naming_line_changed",
             Self::NoDiarization { .. }
             | Self::UnknownSpeaker { .. }
             | Self::UnknownPerson { .. }

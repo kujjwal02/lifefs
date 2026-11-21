@@ -71,6 +71,7 @@ export interface LibraryOperations {
       readonly speaker: number;
       readonly personId: string;
       readonly voice: VoiceMemory;
+      readonly namingLine: string | null;
     };
     readonly output: null;
   };
