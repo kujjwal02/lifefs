@@ -13,6 +13,9 @@ dev server_on="local":
     set -euo pipefail
     case "{{ server_on }}" in
       local)
+        for tool in process-compose jq docker; do
+          command -v "$tool" >/dev/null || { echo "just dev needs $tool: brew install f1bonacc1/tap/process-compose jq, and Docker Desktop" >&2; exit 1; }
+        done
         mkdir -p "$(dirname "{{ pc_socket }}")"
         exec process-compose up --config process-compose.yaml --use-uds --unix-socket "{{ pc_socket }}"
         ;;

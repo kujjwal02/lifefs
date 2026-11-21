@@ -6,7 +6,7 @@
 # mtimes of the sources of whichever checkout builds next. A build then links another tree's
 # rmeta, or skips a build script whose output belongs to another tree.
 
-# Add a worktree at ../lifefs-wt/<name> on a new branch, with its target dir at ../lifefs-wt-target/<name>.
+# Add a worktree at ../lifefs-wt/<name> on the branch (made from base when new), with its target dir at ../lifefs-wt-target/<name>.
 worktree name branch base="HEAD":
     #!/usr/bin/env bash
     set -euo pipefail
@@ -15,7 +15,12 @@ worktree name branch base="HEAD":
     main="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"
     parent="$(dirname "$main")"
     dir="$parent/lifefs-wt/{{ name }}"
-    git worktree add -b "{{ branch }}" "$dir" "{{ base }}"
+    git check-ref-format --branch "{{ branch }}" >/dev/null
+    if git rev-parse --verify --quiet "refs/heads/{{ branch }}" >/dev/null; then
+      git worktree add "$dir" "{{ branch }}"
+    else
+      git worktree add -b "{{ branch }}" "$dir" "{{ base }}"
+    fi
     mkdir -p "$dir/.cargo"
     # The target dir goes in the config file, not CARGO_TARGET_DIR: sccache hashes every CARGO_*
     # variable, and a per-worktree value would stop dependencies hitting the shared cache.

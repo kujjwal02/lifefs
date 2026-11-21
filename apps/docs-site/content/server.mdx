@@ -62,8 +62,9 @@ Every error body is `{ code, message }`. `code` is one of `invalid_params` (422)
 `unauthenticated` (401), `forbidden` (403), `not_found` (404), `conflict` (409), `unavailable`
 (503), `timeout` (504), `cancelled` (503), `busy` (429) and `internal` (500). A path, query or
 body that does not parse gets `invalid_params` with a fixed message. The message names the path
-parameter or the field path, never the value sent. A path with a key that is not a snake_case
-name, such as an unknown or map key, is left out (`crates/server/src/api_error.rs`).
+parameter or the field path, never the value sent. An unknown or map key is text the client
+chose, so a path with a key that is not a snake_case name is left out
+(`crates/server/src/api_error.rs`).
 
 ## Calls
 

@@ -160,7 +160,7 @@ pub(crate) fn field_refused(part: InputPart, field: Option<&str>) -> ApiError {
     let part = part.noun();
     let message = field.map_or_else(
         || format!("The {part} is missing a field, has an unknown one, or is not of the documented shape."),
-        |field| format!("The {part} field `{field}` is missing, unknown or of the wrong type."),
+        |field| format!("The {part} field `{field}`, or a field inside it, is missing, unknown or of the wrong type."),
     );
     ApiError::new(ErrorCode::InvalidParams, message)
 }
