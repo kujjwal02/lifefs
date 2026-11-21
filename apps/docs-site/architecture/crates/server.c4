@@ -34,7 +34,7 @@ model {
       }
       audio-intake = module 'Audio intake' {
         technology 'Rust'
-        description 'Checks a call-audio observation: the body must be a CallAudioLine whose call key and id match the stream key and external id of the upload. The store keeps the line and picks its call by key and time. Audio opens no call and moves none. A transcripts_complete line for an ended call opens a new input revision, which queues transcribe again.'
+        description 'Checks a call-audio observation: the body must be a CallAudioLine whose call key and id match the stream key and external id of the upload. The store keeps the line and picks its call by key and time. Audio opens no call and moves none. A transcripts_complete line for an ended call opens a new input revision, which queues transcribe again. A capture edge that moves stored lines into another call or capture runs the call book\'s move rule: strip, cover a deleted meeting, transcribe again.'
         summary 'call-audio lines to their call'
       }
       stt-proxy = module 'Deepgram proxy' {
@@ -44,12 +44,12 @@ model {
       }
       media = module 'Call media' {
         technology 'Rust, tokio'
-        description 'One media record per call: its CallMedia state and its manifest. The media files stay on the Mac. The record moves only through core::call_media::step: the desktop media lines (finalized, finalize failed, archived, purged, purge kept, restored) move it at intake. GET /calls/{call_id}/media returns the record. POST /media/purge-due takes the desktop retention days, marks each Archived record whose retention passed while media.purge_enabled is on, and lists the marked records. GET /media/purge-kept lists the records whose files the desktop kept. The replay job applies stored lines every hour. It also holds the Google Drive connection state that the Drive token route steps. The server deletes no file.'
+        description 'One media record per call: its CallMedia state and its manifest. The media files stay on the Mac. The record moves only through core::call_media::step: the desktop media lines (finalized, finalize failed, archived, purged, purge kept, restored, erased) move it at intake. GET /calls/{call_id}/media returns the record with its history of transitions. POST /media/purge-due takes the desktop retention days, marks each Archived record whose retention passed while media.purge_enabled is on, and replies with the marked records and the erase list: the media of purged meetings in EraseDue (decision 93), the voice vectors erased from redacted lines (decision 58) and the raw call logs of purged imported meetings (decision 96). POST /media/old-call-logs/erased records a log the desktop deleted; the meeting purge waits for it. GET /media/purge-kept lists the records whose files the desktop kept. The replay job applies stored lines every hour. It also holds the Google Drive connection state that the Drive token route steps. The server deletes no file.'
         summary 'Media record, manifest, purge mark, Drive connection'
       }
       people = module 'People routes' {
         technology 'axum, utoipa'
-        description 'GET and POST /people, PATCH and DELETE /people/{id}, GET /meetings/{id}/speakers, POST /meetings/{id}/speakers/{speaker}/assign with a person and remember_voice, POST /meetings/{id}/speakers/{speaker}/mark-unknown, POST /meetings/{id}/speakers/merge and DELETE /people/{id}/voice. The two GET routes accept the device and main window scopes; every other route needs the main window scope. A forget, and a person delete, erase the person\'s vectors from the stored Diarization lines first (decision 58).'
+        description 'GET and POST /people, PATCH and DELETE /people/{id}, GET /meetings/{id}/speakers, POST /meetings/{id}/speakers/{speaker}/assign with a person and remember_voice, POST /meetings/{id}/speakers/{speaker}/mark-unknown, POST /meetings/{id}/speakers/merge and DELETE /people/{id}/voice. Every route needs the main window scope. A forget, and a person delete, erase the person\'s vectors from the stored Diarization lines first (decision 58).'
         summary 'People, speakers, assign, mark unknown, merge'
       }
       reminders = module 'Reminder routes' {
@@ -69,7 +69,7 @@ model {
       }
       ask = module 'Ask' {
         technology 'tokio, axum SSE'
-        description 'POST and GET /chats, GET and DELETE /chats/{id}, POST /chats/{id}/turns (SSE) and DELETE /chats/{id}/turns/current, for device, main_window and admin tokens. The token that creates a chat owns it; another token gets 404. Each turn runs in its own task with at most two at once (429 after). The task steps ChatTurn through the store, runs read tools only, caps each tool result at 24 KiB and the history at 256 KiB, checks citations, and records a failure step. A closed stream stops the turn. At start the server ends turns a restart left open.'
+        description 'POST and GET /chats, GET and DELETE /chats/{id}, POST /chats/{id}/turns (SSE) and DELETE /chats/{id}/turns/current, for main_window and admin tokens: a turn spends the owner\'s model budget, so never a device or agent token. The token that creates a chat owns it; another token gets 404. Each turn runs in its own task with at most two at once (429 after). The task steps ChatTurn through the store, runs read tools only, caps each tool result at 24 KiB and the history at 256 KiB, checks citations, and records a failure step. A closed stream stops the turn. At start the server ends turns a restart left open.'
         summary 'Chats, turns, citations'
       }
       call-sweeper = module 'Idle call sweeper' {
@@ -110,7 +110,7 @@ model {
   lifefs.server -> lifefs.speakers 'people, speakers of a meeting, assign, merge, forget voice'
   lifefs.server -> lifefs.projector 'POST /meetings/{meeting_id}/export writes the export file'
   lifefs.server -> lifefs.backup 'POST and GET /backups, POST /backups/{backup_id}/verify, GET /backups/{backup_id}'
-  lifefs.server.routes -> lifefs.server.media 'GET /calls/{call_id}/media, POST /media/purge-due, GET /media/purge-kept, GET /google/drive/connection' { #runtime }
+  lifefs.server.routes -> lifefs.server.media 'GET /calls/{call_id}/media, POST /media/purge-due, GET /media/purge-kept, POST /media/old-call-logs/erased, GET /google/drive/connection' { #runtime }
   lifefs.server.audio-intake -> lifefs.server.media 'media lines' { #runtime }
   lifefs.server.media -> lifefs.server.call-port 'steps the call media record' { #runtime }
   lifefs.server.routes -> lifefs.server.people 'people and speakers routes' { #runtime }

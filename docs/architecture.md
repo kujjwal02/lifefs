@@ -117,7 +117,9 @@ column with its transitions in `job_transitions`. Lifecycles known now:
 | Lifecycle | States |
 |---|---|
 | Job | `Queued`, `Leased`, `WaitingRetry`, `Succeeded`, `Failed`, `Cancelled` |
-| Call | `Detected`, `Recording`, `Paused`, `Ended`, `Finalizing`, `Finalized`, `Archived`, `Purged` |
+| Call | `Detected`, `Recording`, `Paused`, `Ended` |
+| Call session (one Meet tab or huddle window of a call) | `Attached`, `Ended` |
+| Call media (the files of one call, decision 93) | `Stems`, `Finalizing`, `Finalized`, `FinalizeFailed`, `Archived`, `PurgeDue`, `PurgeKept`, `Purged`, `EraseDue`, `Erased` |
 | Outbox entry | `Pending`, `Sending`, `Sent`, `Rejected` |
 | Source connection | `NeedsAuth`, `Healthy`, `Degraded`, `Paused` |
 | Source pause (Meet, Slack huddles, on the Mac) | `Recording`, `Paused`, each with its kept earlier spans |

@@ -9,6 +9,6 @@ model {
     }
   }
 
-  lifefs.check -> lifefs.api-client 'regenerates, tsc' { #runtime }
+  lifefs.check -> lifefs.api-client 'regenerates, tsc, knip' { #runtime }
   lifefs.api-client -> lifefs.server.guard 'HTTP with a bearer token' { #runtime }
 }

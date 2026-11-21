@@ -41,3 +41,37 @@ How the media of a call becomes one file, speaker turns and a Drive copy, and wh
 keeps and serves.
 
 <ArchitectureView viewId="call-media-library" />
+
+## Flows
+
+Each flow view shows one run in the order its steps happen.
+
+### Desktop job
+
+One call job, from the queue to the archive, with the hold for a live call.
+
+<ArchitectureView viewId="desktop-job-flow" />
+
+### Meeting purge and media erase
+
+A deleted meeting after its 30-day undo window, from the server sweep to every copy gone.
+
+<ArchitectureView viewId="meeting-purge-erase" />
+
+### Restore from Drive
+
+The owner brings a purged call's files back to this Mac.
+
+<ArchitectureView viewId="desktop-media-restore" />
+
+### Calendar reminder
+
+One reminder stage for an event that starts with no recording, from the due list to the outcome.
+
+<ArchitectureView viewId="calendar-reminders" />
+
+### Ask turn
+
+One question in the main window's Ask panel, from the question to the answer with its citations.
+
+<ArchitectureView viewId="ask-turn" />
