@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-choose-meeting-capture-folder"
+description = "Enables the choose_meeting_capture_folder command without any pre-configured scope."
+commands.allow = ["choose_meeting_capture_folder"]
+
+[[permission]]
+identifier = "deny-choose-meeting-capture-folder"
+description = "Denies the choose_meeting_capture_folder command without any pre-configured scope."
+commands.deny = ["choose_meeting_capture_folder"]

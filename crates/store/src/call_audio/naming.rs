@@ -3,11 +3,11 @@
 //! reference all read it, so its numbers are the call's.
 
 use jiff::Timestamp;
-use lifefs_core::{CallAudioLine, CallId, ObservationId};
+use lifefs_core::{CallAudioLine, CallId, ClosedSet as _, ObservationId, SourceKind};
 use sqlx::{PgConnection, PgPool};
 
-use super::{CallAudioInput, owned_diarization_lines};
-use crate::{Result, calls};
+use super::{CallAudioInput, owned_diarization_lines, read_body};
+use crate::{Error, Result, calls};
 
 /// The call's diarization lines, newest received first, and the one that numbers its speakers.
 #[derive(Debug)]
@@ -50,7 +50,9 @@ impl DiarizationLines {
         }
     }
 
-    fn naming_observation(&self) -> Option<ObservationId> {
+    /// The naming line's observation; `None` with no line or a pinned line that moved away.
+    #[must_use]
+    pub fn naming_observation(&self) -> Option<ObservationId> {
         match self.naming() {
             Naming::Line(input) => Some(input.observation),
             Naming::PinnedLineGone(_) | Naming::NoLine => None,
@@ -154,7 +156,27 @@ pub(crate) async fn naming_pin_in(
     }))
 }
 
-/// Pins the call's naming line when the owner confirms a speaker, in the caller's transaction.
+/// Whether the naming line a confirmation was made on is still the call's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NamingCheck {
+    /// The shown line is the call's naming line, now pinned.
+    Holds,
+    /// The call's naming line is another line, or none: the owner saw other numbers. Nothing
+    /// was pinned.
+    Changed,
+}
+
+/// Which naming line a pin must find.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Expected {
+    /// The line the owner's panel showed; `None` when it showed none.
+    Shown(Option<ObservationId>),
+    /// The backfill pins whatever line the rule picks.
+    RulesPick,
+}
+
+/// Pins the call's naming line when the owner confirms a speaker, in the caller's transaction,
+/// when `shown`, the naming line the owner's panel listed, is still the call's naming line.
 /// An open call takes the call book lock, so no move changes its lines between the read and the
 /// pin; the caller takes this before any speaker row. A pinned call keeps its line and takes no
 /// lock. A call with no diarization line stays open.
@@ -162,20 +184,40 @@ pub(crate) async fn naming_pin_in(
 /// # Errors
 /// [`crate::Error::Corrupt`] for a stored line that does not parse, or
 /// [`crate::Error::Database`].
-pub async fn pin_naming_line_in(connection: &mut PgConnection, call: CallId) -> Result<()> {
-    pin_in(connection, call, PinCause::OwnerConfirmed).await
+pub async fn pin_naming_line_in(
+    connection: &mut PgConnection,
+    call: CallId,
+    shown: Option<ObservationId>,
+) -> Result<NamingCheck> {
+    pin_in(
+        connection,
+        call,
+        PinCause::OwnerConfirmed,
+        Expected::Shown(shown),
+    )
+    .await
 }
 
-async fn pin_in(connection: &mut PgConnection, call: CallId, cause: PinCause) -> Result<()> {
-    match naming_pin_in(connection, call).await? {
-        NamingPin::Pinned(_) => return Ok(()),
-        NamingPin::Open => {}
-    }
-    calls::lock(connection).await?;
-    let before = naming_pin_in(connection, call).await?;
+async fn pin_in(
+    connection: &mut PgConnection,
+    call: CallId,
+    cause: PinCause,
+    expected: Expected,
+) -> Result<NamingCheck> {
+    let before = match naming_pin_in(connection, call).await? {
+        pinned @ NamingPin::Pinned(_) => pinned,
+        NamingPin::Open => {
+            calls::lock(connection).await?;
+            naming_pin_in(connection, call).await?
+        }
+    };
     let naming = lines_under(connection, call, before)
         .await?
         .naming_observation();
+    match expected {
+        Expected::Shown(shown) if shown != naming => return Ok(NamingCheck::Changed),
+        Expected::Shown(_) | Expected::RulesPick => {}
+    }
     match (before, before.step(naming)) {
         (NamingPin::Open, NamingPin::Pinned(line)) => {
             // Under the lock with the pin read again, a row here is a broken invariant.
@@ -191,17 +233,28 @@ async fn pin_in(connection: &mut PgConnection, call: CallId, cause: PinCause) ->
         (NamingPin::Open | NamingPin::Pinned(_), NamingPin::Open)
         | (NamingPin::Pinned(_), NamingPin::Pinned(_)) => {}
     }
-    Ok(())
+    Ok(NamingCheck::Holds)
+}
+
+/// A call the backfill left open because one of its stored lines does not parse.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnreadablePinLine {
+    pub call: CallId,
+    /// The call audio lines of the call's key that do not parse. Empty when the bad value is
+    /// not a line body, such as a stored time.
+    pub observations: Vec<ObservationId>,
 }
 
 /// Pins every call with a confirmed speaker and no pin, each in its own transaction. The store
 /// runs it after its migrations, before any intake. It pins the rule's pick at that moment: the
 /// line the confirmations were made on, unless a line arrived after them. A confirmed call with
-/// no diarization line stays open and is tried again at the next start.
+/// no diarization line stays open and is tried again at the next start. A call with a stored
+/// line that does not parse stays open and is returned, so one bad line never stops the server
+/// start; its reads keep failing until the line is fixed.
 ///
 /// # Errors
-/// As [`pin_naming_line_in`]. One call's unreadable line stops the server start.
-pub(crate) async fn pin_confirmed_calls(pool: &PgPool) -> Result<()> {
+/// [`crate::Error::Database`].
+pub(crate) async fn pin_confirmed_calls(pool: &PgPool) -> Result<Vec<UnreadablePinLine>> {
     let unpinned = sqlx::query_scalar!(
         "SELECT DISTINCT s.call_id FROM speakers s
          WHERE s.identity = 'confirmed'
@@ -209,17 +262,46 @@ pub(crate) async fn pin_confirmed_calls(pool: &PgPool) -> Result<()> {
     )
     .fetch_all(pool)
     .await?;
-    for call in unpinned {
+    let mut unreadable = Vec::new();
+    for call in unpinned.into_iter().map(CallId::from_uuid) {
         let mut transaction = pool.begin().await?;
-        pin_in(
+        match pin_in(
             &mut transaction,
-            CallId::from_uuid(call),
+            call,
             PinCause::Backfill,
+            Expected::RulesPick,
         )
-        .await?;
-        transaction.commit().await?;
+        .await
+        {
+            Ok(NamingCheck::Holds | NamingCheck::Changed) => transaction.commit().await?,
+            Err(Error::Corrupt { .. }) => {
+                transaction.rollback().await?;
+                unreadable.push(UnreadablePinLine {
+                    call,
+                    observations: unreadable_lines(pool, call).await?,
+                });
+            }
+            Err(error) => return Err(error),
+        }
     }
-    Ok(())
+    Ok(unreadable)
+}
+
+/// The call audio observations of the call's key whose body does not parse.
+async fn unreadable_lines(pool: &PgPool, call: CallId) -> Result<Vec<ObservationId>> {
+    let rows = sqlx::query!(
+        "SELECT o.id, o.raw FROM observations o JOIN calls c ON o.stream_key = c.meeting_key
+         WHERE c.id = $1 AND o.source_id = $2",
+        call.as_uuid(),
+        SourceKind::CallAudio.as_str(),
+    )
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .filter(|row| read_body(&row.raw).is_err())
+        .map(|row| ObservationId::from_uuid(row.id))
+        .collect())
 }
 
 /// The position in `lines`, newest first, each with its observation and the start of the

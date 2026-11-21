@@ -125,6 +125,7 @@ export function speakerOf(view: Schemas["SpeakerView"]): MeetingSpeaker {
   return {
     speaker: view.speaker,
     spoken_ms: view.spoken_ms,
+    naming_line: view.naming_line ?? null,
     ...identityOf(view.assignment),
     name:
       view.display_name ??

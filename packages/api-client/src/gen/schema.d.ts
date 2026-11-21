@@ -1959,6 +1959,12 @@ export interface components {
             source: "meet" | "slack-huddle" | "google-calendar" | "mc-legacy" | "call-audio";
         };
         SpeakerAssign: {
+            /**
+             * Format: uuid
+             * @description The `naming_line` of the speaker list the owner chose from, `null` when the list had
+             *     none. Required, so a client that does not send it is told so instead of refused with 409.
+             */
+            naming_line: string | null;
             /** Format: uuid */
             person_id: string;
             remember_voice: components["schemas"]["RememberVoiceChoice"];
@@ -1979,6 +1985,13 @@ export interface components {
             assignment: components["schemas"]["AssignmentView"];
             /** @description The tied person's name, when the assignment carries a person. */
             display_name?: string | null;
+            /**
+             * Format: uuid
+             * @description The diarization line the speaker numbers come from, the same for every speaker of the
+             *     meeting. An assign sends it back, and the server refuses with 409 when the meeting's
+             *     numbers come from another line by then. `null` when no line numbers the meeting.
+             */
+            naming_line?: string | null;
             /**
              * Format: int32
              * @description The separation's number for the speaker within the call.
@@ -4120,7 +4133,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description The meeting holds no voice for the speaker */
+            /** @description The meeting holds no voice for the speaker, or its speaker numbers come from another line than `naming_line`: read the speakers again */
             409: {
                 headers: {
                     [name: string]: unknown;

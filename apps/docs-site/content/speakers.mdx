@@ -32,24 +32,28 @@ The job writes one `diarization` line with the turns and the vectors into the ou
 
 Each `diarization` line covers one capture and numbers its speakers on its own. Until the owner
 confirms a speaker, the call's naming line is, of the lines that still hold a voice vector, the
-newest line of the earliest capture; with none, it is the newest line. The first confirmation
-pins the line that is the naming line then (decision 98). The pin is a `call_naming_pins` row
-with its cause and time, written once and never changed; `NamingPin` reads `Open` with no row and
-`Pinned` with one. A confirmation on a call with no diarization line pins nothing. The assign
-locks the person, then pins an open call under the call book lock, then writes the speaker rows,
-and reads a remembered voice from the pinned line. A pinned call keeps its line whatever arrives
-later, a line of an earlier capture or one with no vectors left included, so the owner's
-confirmations stay on the voices they were made for. The other lines still feed the transcript
-by voice. A call book write that moves the pinned line to another call leaves the call with no
-naming line (`Naming::PinnedLineGone`): its remote lines stay unnumbered, the transcribe step
-logs a warning with the call and the line, and a forget finds the call's voices only by a saved
-voice. The store pins every call confirmed before pins existed when it migrates, before any
-intake, on the rule's pick at that moment. The speaker rows,
+newest line of the earliest capture; with none, it is the newest line. The first confirmation pins
+the line that is the naming line then (decision 98). The pin is a `call_naming_pins` row with its
+cause and time, written once and never changed; `NamingPin` reads `Open` with no row and `Pinned`
+with one. A confirmation on a call with no diarization line pins nothing. The speaker list carries
+the naming line's observation id as `naming_line`, and an assign sends back the id of the list the
+owner chose from. The assign locks the person, then reads the naming line, under the call book lock
+for an open call. When that line is not the one the owner saw, the server refuses the assign with a
+409 and changes nothing, and the panel reads the speakers again. Otherwise it pins an open call,
+writes the speaker rows, and reads a remembered voice from the pinned line. A pinned call keeps its
+line whatever arrives later, a line of an earlier capture or one with no vectors left included, so
+the owner's confirmations stay on the voices they were made for. The other lines still feed the
+transcript by voice. A call book write that moves the pinned line to another call leaves the call
+with no naming line (`Naming::PinnedLineGone`): its remote lines stay unnumbered, the transcribe
+step logs a warning with the call and the line, and a forget finds the call's voices only by a saved
+voice. The store pins every call confirmed before pins existed when it migrates, before any intake,
+on the rule's pick at that moment. A call with a stored line that does not parse stays open: the
+server logs `naming_pin_line_unreadable` with the call and line ids and starts. The speaker rows,
 the transcript labels and a forget's reference all read the naming line, so its numbers are the
 call's. A rejoin's other captures keep their own turns on their own clock: `CallSpeakers` gives a
 speaker of another capture the naming line's number whose voice matches it, with the voice match
-rule of a forget. A speaker that matches nobody, as in a stripped line, splits the lines but has
-no number. A merged-away number reads as the number it was merged into.
+rule of a forget. A speaker that matches nobody, as in a stripped line, splits the lines but has no
+number. A merged-away number reads as the number it was merged into.
 
 `speaker_for_span` picks the speaker of a stretch of remote speech, from the turns of its own
 capture. The speaker whose turns cover the most of the stretch wins. Two turns of one speaker that
@@ -184,8 +188,11 @@ No vector, name or transcript text reaches a log.
   voice matches theirs.
 - The pin holds for confirmations only. A speaker marked unknown on an open call can land on
   another voice when the rule picks a new line.
-- A confirmation reaches the line the rule picks when it lands. A line that arrived after the
-  panel was drawn can take the confirmation onto numbers the owner did not see.
+- The 409 compares the line the speaker list read, not the line the shown transcript labels or
+  speaker rows came from. Those follow a new line only after the transcribe step, so in between
+  a confirmation can land on numbers the owner did not see in the transcript.
+- A confirmed call left open by an unreadable stored line shows only in the server log, and a
+  move can renumber it until a later start pins it.
 - A confirmation on a call with no diarization line pins nothing until the next server start;
   a line that arrives in between can number the call first.
 - A speaker row or suggestion that `sync_call` wrote from the rule's pick just before a first

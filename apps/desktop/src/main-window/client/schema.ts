@@ -86,6 +86,8 @@ export interface MeetingSpeaker {
   readonly name: string | null;
   /** How long the speaker spoke, merged speakers included. 0 with no speaker separation. */
   readonly spoken_ms: number;
+  /** The line the numbers come from; an assign sends it back so a renumbered list is refused. */
+  readonly naming_line: string | null;
 }
 
 /** core's `MediaRole`. Tab video is kept as fragments with manifests beside the call video. */

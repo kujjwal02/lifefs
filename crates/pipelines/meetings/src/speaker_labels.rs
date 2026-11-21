@@ -218,6 +218,7 @@ fn speakers_fault(error: &SpeakersError) -> StepFault {
         | SpeakersError::NoVoiceForSpeaker { .. }
         | SpeakersError::WrongVectorLength { .. }
         | SpeakersError::Invalid { .. }
+        | SpeakersError::NamingLineChanged { .. }
         | SpeakersError::Stored(_)
         | SpeakersError::AgentFailed => {
             StepFault::needs_code_fix("speaker labels: stored speakers do not read".to_owned())

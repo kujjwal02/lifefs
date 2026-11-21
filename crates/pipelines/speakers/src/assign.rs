@@ -3,8 +3,8 @@
 //! This is the only caller of [`crate::voiceprint::enroll_in`]. A voice vector is stored only
 //! when the owner assigns a speaker with [`RememberVoice::Remember`].
 
-use lifefs_core::CallId;
-use lifefs_store::call_audio::pin_naming_line_in;
+use lifefs_core::{CallId, ObservationId};
+use lifefs_store::call_audio::{NamingCheck, pin_naming_line_in};
 use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
@@ -36,14 +36,16 @@ pub enum RememberVoice {
 /// # Errors
 /// [`SpeakersError::UnknownPerson`], [`SpeakersError::UnknownSpeaker`],
 /// [`SpeakersError::Invalid`] when the owner confirmed another speaker of the call as the
-/// person, [`SpeakersError::NoVoiceForSpeaker`] with `Remember`, or
-/// [`SpeakersError::Database`].
+/// person, [`SpeakersError::NoVoiceForSpeaker`] with `Remember`,
+/// [`SpeakersError::NamingLineChanged`] when `shown_naming_line` is no longer the call's naming
+/// line, or [`SpeakersError::Database`].
 pub async fn assign_speaker(
     pool: &PgPool,
     call_id: Uuid,
     speaker: u8,
     person_id: PersonId,
     remember: RememberVoice,
+    shown_naming_line: Option<ObservationId>,
 ) -> Result<(), SpeakersError> {
     let mut transaction = pool.begin().await?;
     // The person row first, as a forget or a person delete locks it before the call book.
@@ -52,8 +54,18 @@ pub async fn assign_speaker(
             person_id: person_id.0,
         });
     }
-    // Decision 98: the numbers the owner confirms stay the call's numbers.
-    pin_naming_line_in(&mut transaction, CallId::from_uuid(call_id)).await?;
+    // Decision 98: the numbers the owner confirms stay the call's numbers, and they are the
+    // numbers the owner saw.
+    match pin_naming_line_in(
+        &mut transaction,
+        CallId::from_uuid(call_id),
+        shown_naming_line,
+    )
+    .await?
+    {
+        NamingCheck::Holds => {}
+        NamingCheck::Changed => return Err(SpeakersError::NamingLineChanged { call_id }),
+    }
     let voice = match remember {
         RememberVoice::DoNotRemember => None,
         RememberVoice::Remember => {

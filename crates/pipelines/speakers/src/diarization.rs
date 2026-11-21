@@ -125,6 +125,23 @@ pub(crate) async fn for_call_in(
     })
 }
 
+/// The observation of the call's naming line, the one its speaker numbers come from. `None`
+/// when the call has no diarization line or its pinned line moved away.
+///
+/// # Errors
+/// As [`of_call`].
+pub async fn naming_line_of(
+    pool: &PgPool,
+    call_id: Uuid,
+) -> Result<Option<ObservationId>, SpeakersError> {
+    let mut connection = pool.acquire().await?;
+    Ok(
+        diarization_lines(&mut connection, CallId::from_uuid(call_id))
+            .await?
+            .naming_observation(),
+    )
+}
+
 /// The voice vector of one speaker of the call, from its naming line, on the caller's
 /// connection.
 ///
