@@ -126,7 +126,7 @@ export function chatLine(reading: ChatReading): ChatLine {
 }
 
 /** A participant as the page reader reads it. */
-interface ParticipantReading {
+export interface ParticipantReading {
   readonly deviceId: string;
   readonly name: string;
   readonly isSelf: boolean;

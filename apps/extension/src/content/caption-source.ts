@@ -20,7 +20,9 @@ import {
   isChannelsReopenDue,
   isPressAnswerPending,
   isPressingSpent,
-  pressCount,
+  noPresses,
+  type PressState,
+  stepPresses,
 } from "./caption-presses";
 
 /** The DOM reader starts when no caption arrives this long after the caption channels open. */
@@ -69,12 +71,6 @@ export type CaptionFact =
 type Channels =
   | { readonly kind: "closed" }
   | { readonly kind: "open"; readonly openedAtMs: number };
-/** Presses on the current caption channels. Once the page asks the user, pressing ends for the
- * call: a press of the policy could stop the stream the user's own press started. */
-export type Presses =
-  | { readonly kind: "none" }
-  | { readonly kind: "pressed"; readonly count: number; readonly lastAtMs: number }
-  | { readonly kind: "handed_over"; readonly count: number };
 type ChannelCaption =
   | { readonly kind: "never" }
   | { readonly kind: "seen"; readonly lastAtMs: number };
@@ -92,8 +88,7 @@ export interface CaptionSourceState {
   readonly channelCaption: ChannelCaption;
   /** Whether either reader read a caption line in this call. */
   readonly captionHeard: "never" | "heard";
-  readonly presses: Presses;
-  readonly channelReopens: number;
+  readonly press: PressState;
   readonly controlAnswer: ControlAnswer;
   readonly notice: CaptionNotice;
 }
@@ -114,8 +109,7 @@ export const initialCaptionSource: CaptionSourceState = {
   channels: { kind: "closed" },
   channelCaption: { kind: "never" },
   captionHeard: "never",
-  presses: { kind: "none" },
-  channelReopens: 0,
+  press: noPresses,
   controlAnswer: "none",
   notice: noNotice,
 };
@@ -233,18 +227,9 @@ function apply(state: CaptionSourceState, fact: CaptionFact): Step {
       return onCaptionRead(state, fact);
     case "parse_gap":
       return onParseGap(state, fact);
-    case "captions_requested": {
-      const count = pressCount(state) + 1;
-      return {
-        state: { ...state, presses: { kind: "pressed", count, lastAtMs: fact.atMs } },
-        reportsHealth: false,
-      };
-    }
+    case "captions_requested":
     case "channels_reopen_requested":
-      return {
-        state: { ...state, channelReopens: state.channelReopens + 1, presses: { kind: "none" } },
-        reportsHealth: false,
-      };
+      return { state: { ...state, press: stepPresses(state.press, fact) }, reportsHealth: false };
     case "tick":
       return onTick(state, fact);
     case "notice_dismissed":
@@ -271,8 +256,8 @@ export function decide(
   });
   // Only the turn-on notice asks the user to press; a refusal ends when Meet enables the control.
   const isAskingUser = notice.notice.kind === "shown" && notice.notice.reason === "turn_on";
-  const presses = isAskingUser ? handOver(step.state.presses) : step.state.presses;
-  const next = { ...step.state, notice: notice.notice, presses };
+  const press = isAskingUser ? handOver(step.state.press) : step.state.press;
+  const next = { ...step.state, notice: notice.notice, press };
   return {
     state: next,
     decision: {

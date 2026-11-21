@@ -44,7 +44,7 @@ export function tabStatus(tracker: CallTracker): TabStatus {
       frames: source.frames,
       channels: source.channels.kind,
       presses: pressCount(source),
-      channel_reopens: source.channelReopens,
+      channel_reopens: source.press.channelReopens,
       control_answer: source.controlAnswer,
       is_dom_reader_attached: tracker.domCaptions.isAttached(),
     },

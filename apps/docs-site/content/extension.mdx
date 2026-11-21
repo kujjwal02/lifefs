@@ -24,11 +24,13 @@ profile cannot block it.
 
 ## Caption source
 
-`caption-source.ts` is a pure step, `decide(state, fact)`. Meet streams captions on a data
-channel. The extension opens its own caption channels and decodes them. When no channel caption
-arrives within 20 s, or the frames fail to parse, the policy switches to the DOM reader. While it
-waits, it presses Meet's captions button, up to 3 times per set of caption channels, 45 s apart.
-On the "Captions and translation" control it then reopens the channels, up to twice.
+`caption-source.ts` is a pure step, `decide(state, fact)`. It holds two parts with their own steps:
+`caption-presses.ts` owns the press state and its rules, and `caption-notice.ts` owns the notice.
+Meet streams captions on a data channel. The extension opens its own caption channels and decodes
+them. When no channel caption arrives within 20 s, or the frames fail to parse, the policy switches
+to the DOM reader. While it waits, it presses Meet's captions button, up to 3 times per set of
+caption channels, 45 s apart. On the "Captions and translation" control it then reopens the
+channels, up to twice.
 
 ## Captions notice
 
