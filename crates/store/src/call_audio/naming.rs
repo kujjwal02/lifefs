@@ -1,30 +1,63 @@
-//! The rule that picks a call's naming line among its diarization lines, and the pin that
-//! holds it once the owner confirms a speaker of the call (decision 98).
+//! The line that numbers a call's speakers, and the pin that holds it once the owner confirms a
+//! speaker of the call (decision 98). The speaker rows, the transcript labels and a forget's
+//! reference all read it, so its numbers are the call's.
 
 use jiff::Timestamp;
 use lifefs_core::{CallAudioLine, CallId, ObservationId};
-use sqlx::PgConnection;
+use sqlx::{PgConnection, PgPool};
 
-use super::{CallAudioInput, diarization_lines};
+use super::{CallAudioInput, owned_diarization_lines};
 use crate::{Result, calls};
 
+/// The call's diarization lines, newest received first, and the one that numbers its speakers.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DiarizationLines {
+    pub lines: Vec<CallAudioInput>,
+    naming: Option<usize>,
+}
+
+impl DiarizationLines {
+    /// The line that numbers the call's speakers. `None` when the call has no line, or its
+    /// pinned line moved to another call.
+    #[must_use]
+    pub fn naming(&self) -> Option<&CallAudioInput> {
+        self.naming.and_then(|index| self.lines.get(index))
+    }
+}
+
 /// Whether a call's naming line is still the rule's pick or held by the owner's confirmation.
+/// The state is a `call_naming_pins` row: none is `Open`, and a row is never updated or
+/// deleted, so a pinned call never opens again.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum NamingPin {
-    /// No speaker of the call is confirmed yet, or the call was confirmed before pins existed
-    /// and has not been read since: the rule picks the line.
+pub(crate) enum NamingPin {
+    /// No speaker of the call is confirmed yet, or a confirmation found no diarization line.
     Open,
-    /// The line that numbered the call's speakers when the owner first confirmed one. A later
-    /// or earlier line still feeds the transcript, and its speakers map onto these numbers by
-    /// voice.
+    /// The line that numbered the call's speakers when the owner first confirmed one.
     Pinned(ObservationId),
 }
 
+/// Why a call's naming line was pinned. Stored as `call_naming_pins.cause`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PinCause {
+    /// The owner confirmed a speaker of the call.
+    OwnerConfirmed,
+    /// The owner confirmed a speaker before pins existed; the store pinned the call at start.
+    Backfill,
+}
+
+impl PinCause {
+    const fn as_str(self) -> &'static str {
+        match self {
+            Self::OwnerConfirmed => "owner_confirmed",
+            Self::Backfill => "backfill",
+        }
+    }
+}
+
 impl NamingPin {
-    /// The pin after the owner confirms a speaker, with `naming` the line the rule picks now.
-    /// A pinned call keeps its line. A call with no diarization line stays open.
-    #[must_use]
-    pub const fn on_confirmation(self, naming: Option<ObservationId>) -> Self {
+    /// The pin after a confirmation, with `naming` the line the rule picks now. A pinned call
+    /// keeps its line. A call with no diarization line stays open.
+    const fn step(self, naming: Option<ObservationId>) -> Self {
         match (self, naming) {
             (Self::Pinned(line), _) | (Self::Open, Some(line)) => Self::Pinned(line),
             (Self::Open, None) => Self::Open,
@@ -32,11 +65,38 @@ impl NamingPin {
     }
 }
 
-/// The call's naming pin.
+/// The call's diarization lines and its naming line, under its pin.
 ///
 /// # Errors
+/// [`crate::Error::Corrupt`] for a stored body that is no call audio line, or
 /// [`crate::Error::Database`].
-pub async fn naming_pin_in(connection: &mut PgConnection, call: CallId) -> Result<NamingPin> {
+pub async fn diarization_lines(
+    connection: &mut PgConnection,
+    call: CallId,
+) -> Result<DiarizationLines> {
+    let pin = naming_pin_in(connection, call).await?;
+    let lines: Vec<CallAudioInput> = owned_diarization_lines(connection, call)
+        .await?
+        .into_iter()
+        .map(|owned| CallAudioInput {
+            observation: ObservationId::from_uuid(owned.observation),
+            capture_started_at: owned.capture_started_at,
+            line: owned.line,
+        })
+        .collect();
+    let naming = naming_position(
+        lines
+            .iter()
+            .map(|input| (input.observation, &input.line, input.capture_started_at)),
+        pin,
+    );
+    Ok(DiarizationLines { lines, naming })
+}
+
+pub(crate) async fn naming_pin_in(
+    connection: &mut PgConnection,
+    call: CallId,
+) -> Result<NamingPin> {
     let pinned = sqlx::query_scalar!(
         "SELECT observation_id FROM call_naming_pins WHERE call_id = $1",
         call.as_uuid(),
@@ -48,26 +108,37 @@ pub async fn naming_pin_in(connection: &mut PgConnection, call: CallId) -> Resul
     }))
 }
 
-/// Pins the call's naming line, in the caller's transaction, when the owner confirms a speaker.
-/// It takes the call book lock, so no move changes the call's lines between the read and the
-/// pin. A call pinned before keeps its line.
+/// Pins the call's naming line when the owner confirms a speaker, in the caller's transaction.
+/// Call it before any other write of the confirmation: it takes the call book lock, which every
+/// path takes before it touches speakers or voices, and no move changes the call's lines between
+/// the read and the pin. A pinned call keeps its line and takes no lock.
 ///
 /// # Errors
 /// [`crate::Error::Corrupt`] for a stored line that does not parse, or
 /// [`crate::Error::Database`].
-pub async fn pin_naming_line_in(connection: &mut PgConnection, call: CallId) -> Result<NamingPin> {
+pub async fn pin_naming_line_in(connection: &mut PgConnection, call: CallId) -> Result<()> {
+    pin_in(connection, call, PinCause::OwnerConfirmed).await
+}
+
+async fn pin_in(connection: &mut PgConnection, call: CallId, cause: PinCause) -> Result<()> {
+    match naming_pin_in(connection, call).await? {
+        NamingPin::Pinned(_) => return Ok(()),
+        NamingPin::Open => {}
+    }
     calls::lock(connection).await?;
     let before = naming_pin_in(connection, call).await?;
-    let lines = diarization_lines(connection, call).await?;
-    let naming = naming_line(&lines, before).map(|input| input.observation);
-    let after = before.on_confirmation(naming);
-    match (before, after) {
+    let naming = diarization_lines(connection, call)
+        .await?
+        .naming()
+        .map(|input| input.observation);
+    match (before, before.step(naming)) {
         (NamingPin::Open, NamingPin::Pinned(line)) => {
             sqlx::query!(
-                "INSERT INTO call_naming_pins (call_id, observation_id) VALUES ($1, $2)
+                "INSERT INTO call_naming_pins (call_id, observation_id, cause) VALUES ($1, $2, $3)
                  ON CONFLICT (call_id) DO NOTHING",
                 call.as_uuid(),
                 line.as_uuid(),
+                cause.as_str(),
             )
             .execute(&mut *connection)
             .await?;
@@ -75,29 +146,46 @@ pub async fn pin_naming_line_in(connection: &mut PgConnection, call: CallId) -> 
         (NamingPin::Open | NamingPin::Pinned(_), NamingPin::Open)
         | (NamingPin::Pinned(_), NamingPin::Pinned(_)) => {}
     }
-    Ok(after)
+    Ok(())
 }
 
-/// The line that numbers a call's speakers, of `lines` newest first. A pinned call's line is
-/// its pinned line while the call owns it. Otherwise, of the lines that still hold a voice
-/// vector, the newest of the earliest capture; else the newest line. The owner's
-/// confirmations sit on its numbers, so a rejoin's later capture never takes it over: its
-/// speakers map onto these numbers by voice. A forget, or the strip of decision 89, can leave a
-/// line with no vector; its numbers name nobody the owner confirmed, and no forget could find a
-/// voice by them. The speaker rows, the labels and the forget's reference all read this line.
-#[must_use]
-pub fn naming_line(lines: &[CallAudioInput], pin: NamingPin) -> Option<&CallAudioInput> {
-    naming_position(
-        lines
-            .iter()
-            .map(|input| (input.observation, &input.line, input.capture_started_at)),
-        pin,
+/// Pins every call with a confirmed speaker and no pin, each in its own transaction. The store
+/// runs it after its migrations, before any intake, so a call confirmed before pins existed is
+/// pinned on the line its confirmations were made on. Returns how many calls it pinned.
+///
+/// # Errors
+/// As [`pin_naming_line_in`].
+pub(crate) async fn pin_confirmed_calls(pool: &PgPool) -> Result<u64> {
+    let unpinned = sqlx::query_scalar!(
+        "SELECT DISTINCT s.call_id FROM speakers s
+         WHERE s.identity = 'confirmed'
+           AND NOT EXISTS (SELECT 1 FROM call_naming_pins p WHERE p.call_id = s.call_id)",
     )
-    .and_then(|index| lines.get(index))
+    .fetch_all(pool)
+    .await?;
+    let mut pinned = 0_u64;
+    for call in unpinned {
+        let mut transaction = pool.begin().await?;
+        pin_in(
+            &mut transaction,
+            CallId::from_uuid(call),
+            PinCause::Backfill,
+        )
+        .await?;
+        transaction.commit().await?;
+        pinned += 1;
+    }
+    Ok(pinned)
 }
 
 /// The position in `lines`, newest first, each with its observation and the start of the
-/// capture that holds it, of the line [`naming_line`] picks.
+/// capture that holds it, of the line that numbers the call's speakers. A pinned call's line is
+/// its pinned line. A pinned line the call no longer owns, moved by a call book write, leaves
+/// the call with no naming line: the rule's pick would renumber the confirmed speakers.
+/// Otherwise, of the lines that still hold a voice vector, the newest of the earliest capture;
+/// else the newest line. A forget, or the strip of decision 89, can leave a line with no
+/// vector; its numbers name nobody the owner confirmed, and no forget could find a voice by
+/// them.
 pub(crate) fn naming_position<'line>(
     lines: impl IntoIterator<Item = (ObservationId, &'line CallAudioLine, Option<Timestamp>)>,
     pin: NamingPin,
@@ -120,12 +208,14 @@ pub(crate) fn naming_position<'line>(
     let capture_order = |started_at: Option<Timestamp>| (started_at.is_none(), started_at);
     let mut line_count = 0;
     let mut best: Option<(usize, Option<Timestamp>)> = None;
-    for (index, (observation, line, capture_started_at)) in lines.into_iter().enumerate() {
+    let lines = lines.into_iter();
+    if let NamingPin::Pinned(pinned) = pin {
+        return lines
+            .enumerate()
+            .find_map(|(index, (observation, _, _))| (observation == pinned).then_some(index));
+    }
+    for (index, (_, line, capture_started_at)) in lines.enumerate() {
         line_count = index + 1;
-        match pin {
-            NamingPin::Pinned(pinned) if pinned == observation => return Some(index),
-            NamingPin::Pinned(_) | NamingPin::Open => {}
-        }
         if !holds_vector(line) {
             continue;
         }

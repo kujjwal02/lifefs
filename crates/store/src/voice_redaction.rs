@@ -11,8 +11,9 @@
 //!
 //! A call can hold several diarization lines, and two lines may number the speakers apart. Each
 //! speaker to erase has one reference voice: the voice stored from it, or else its vector in the
-//! call's naming line ([`crate::call_audio::naming_line`]), which the speaker numbers name. A
-//! speaker with neither, such as one erased by an earlier forget, erases nothing; another line's
+//! call's naming line ([`crate::call_audio::DiarizationLines::naming`]), which the speaker
+//! numbers name. A speaker with neither, such as one erased by an earlier forget, or a call whose
+//! pinned line moved away, erases nothing; another line's
 //! number may name someone else. With a reference from the naming line, that line loses the
 //! speaker's number. Each line loses the one vector the caller's `same_voice_in` picks as the
 //! reference's voice.
@@ -156,7 +157,9 @@ fn erased_numbers(
     same_voice_in: &impl Fn(&[f32], &[&[f32]]) -> Option<usize>,
 ) -> Vec<BTreeSet<u8>> {
     let mut erased = vec![BTreeSet::new(); stored.len()];
-    let Some((naming_index, naming)) = naming_position(
+    // A pinned call whose pinned line moved away has no naming line; a saved voice still finds
+    // its vectors.
+    let naming_index = naming_position(
         stored.iter().map(|owned| {
             (
                 ObservationId::from_uuid(owned.observation),
@@ -165,19 +168,19 @@ fn erased_numbers(
             )
         }),
         pin,
-    )
-    .and_then(|index| Some((index, stored.get(index)?))) else {
-        return erased;
-    };
+    );
+    let naming = naming_index.and_then(|index| stored.get(index));
     for voice in voices {
-        let in_naming = voices_of(&naming.line)
-            .iter()
-            .find(|held| held.speaker == voice.speaker);
+        let in_naming = naming.and_then(|naming| {
+            voices_of(&naming.line)
+                .iter()
+                .find(|held| held.speaker == voice.speaker)
+        });
         let Some(reference) = voice.stored_voice.as_ref().or(in_naming) else {
             continue;
         };
         if voice.stored_voice.is_none()
-            && let Some(naming_numbers) = erased.get_mut(naming_index)
+            && let Some(naming_numbers) = naming_index.and_then(|index| erased.get_mut(index))
         {
             naming_numbers.insert(voice.speaker);
         }
