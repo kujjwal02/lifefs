@@ -26,6 +26,22 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
+        Launch::WriteNativeManifest { profile } => {
+            match lifefs_desktop::write_native_manifest(&profile) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(error) => {
+                    eprintln!(
+                        "could not write the native host manifest into {}: {error}",
+                        profile.display()
+                    );
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        Launch::MissingPath { usage } => {
+            eprintln!("usage: {usage}");
+            ExitCode::from(2)
+        }
         Launch::App => {
             if let Ok(executable) = std::env::current_exe() {
                 lifefs_permissions::read_records_with(executable);
