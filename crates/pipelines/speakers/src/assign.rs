@@ -26,8 +26,8 @@ pub enum RememberVoice {
 /// [`RememberVoice::Remember`] the speaker's voice vector from the call's diarization is stored
 /// for the person in the same transaction, so a failure leaves neither.
 ///
-/// The vector is read before any write, so a call with no voice for the speaker fails with
-/// nothing changed. A voice stored from this speaker for another person is deleted: the owner
+/// The vector is read from the pinned line before any other write, and a call with no voice for
+/// the speaker rolls the whole transaction back, the pin included. A voice stored from this speaker for another person is deleted: the owner
 /// corrected who the speaker is. Another speaker of the call that a voice match gave the same
 /// person loses the match.
 ///
@@ -48,23 +48,26 @@ pub async fn assign_speaker(
             person_id: person_id.0,
         });
     }
+    let mut transaction = pool.begin().await?;
+    // Decision 98: the numbers the owner confirms stay the call's numbers. The pin takes the
+    // call book lock first, as every path that touches speakers or voices does, and the voice
+    // below is read from the pinned line.
+    pin_naming_line_in(&mut transaction, CallId::from_uuid(call_id)).await?;
     let voice = match remember {
         RememberVoice::DoNotRemember => None,
         RememberVoice::Remember => {
             let (voice, diarization) =
-                crate::diarization::voice_for_speaker(pool, call_id, speaker).await?;
+                crate::diarization::voice_for_speaker_in(&mut transaction, call_id, speaker)
+                    .await?;
             let spoken_ms = spoken_ms(&diarization.turns, speaker);
             Some((voice, spoken_ms))
         }
     };
-    let mut transaction = pool.begin().await?;
     speakers::locked_assignment(&mut transaction, call_id, speaker).await?;
     release_person_in_call(&mut transaction, call_id, speaker, person_id).await?;
     voiceprint::forget_other_people_in(&mut transaction, call_id, speaker, Some(person_id)).await?;
     let confirmed = SpeakerAssignment::Confirmed { person_id };
     set_assignment_in(&mut transaction, call_id, speaker, &confirmed).await?;
-    // Decision 98: the numbers the owner just confirmed stay the call's numbers.
-    pin_naming_line_in(&mut transaction, CallId::from_uuid(call_id)).await?;
     if let Some((voice, spoken_ms)) = voice {
         voiceprint::enroll_in(&mut transaction, person_id, call_id, &voice, spoken_ms).await?;
     }

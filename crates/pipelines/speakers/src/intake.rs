@@ -8,7 +8,6 @@ use std::collections::{BTreeSet, HashSet};
 use jiff::Timestamp;
 use lifefs_core::speaker::{SpeakerTurn, VoiceEmbedding};
 use lifefs_core::{CallId, CallKey, Stem};
-use lifefs_store::call_audio::pin_naming_line_in;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -127,33 +126,13 @@ pub async fn on_diarization_line(
 /// which a forget reads. The transcribe step calls this, so a call that a line moved into, or
 /// out of, writes its rows from the lines it owns now.
 ///
-/// A call the owner confirmed a speaker of before pins existed pins its naming line here first,
-/// so later lines never renumber it (decision 98).
-///
 /// # Errors
 /// As [`diarization::for_call`] and [`on_diarization`].
 pub async fn sync_call(pool: &PgPool, call: CallId) -> Result<(), SpeakersError> {
-    pin_if_confirmed(pool, call).await?;
     let Some(naming) = diarization::for_call(pool, call.as_uuid()).await? else {
         return Ok(());
     };
     on_diarization(pool, call.as_uuid(), &naming.turns, &naming.voices).await
-}
-
-async fn pin_if_confirmed(pool: &PgPool, call: CallId) -> Result<(), SpeakersError> {
-    let mut transaction = pool.begin().await?;
-    let needs_pin: bool = sqlx::query_scalar(
-        "select exists (select 1 from speakers where call_id = $1 and identity = 'confirmed') \
-         and not exists (select 1 from call_naming_pins where call_id = $1)",
-    )
-    .bind(call.as_uuid())
-    .fetch_one(&mut *transaction)
-    .await?;
-    if needs_pin {
-        pin_naming_line_in(&mut transaction, call).await?;
-    }
-    transaction.commit().await?;
-    Ok(())
 }
 
 /// Writes the speaker rows of a call that has a diarization but no speaker rows: its line

@@ -9,8 +9,8 @@
 use jiff::Timestamp;
 use lifefs_core::speaker::{SpeakerTurn, VoiceEmbedding};
 use lifefs_core::{CallAudioLine, CallId};
-use lifefs_store::call_audio::{CallAudioInput, capture_started_at_in, naming_line, naming_pin_in};
-use sqlx::PgPool;
+use lifefs_store::call_audio::{CallAudioInput, capture_started_at_in, diarization_lines};
+use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::SpeakersError;
@@ -35,7 +35,7 @@ pub(crate) struct CaptureDiarization {
 }
 
 /// Every diarization line of a call, one per capture, with the naming line first. Empty for a
-/// call with no line, or no `capture_started` line to set a clock.
+/// call with no naming line, or no `capture_started` line to set a clock.
 pub(crate) struct CallDiarizations {
     pub captures: Vec<CaptureDiarization>,
 }
@@ -57,17 +57,20 @@ pub(crate) async fn of_call(
     call: CallId,
 ) -> Result<CallDiarizations, SpeakersError> {
     let mut connection = pool.acquire().await?;
-    let pin = naming_pin_in(&mut connection, call).await?;
-    let lines = lifefs_store::call_audio::diarization_lines(&mut connection, call).await?;
-    let Some(first_capture_at) = capture_started_at_in(&mut connection, call).await? else {
+    let lines = diarization_lines(&mut connection, call).await?;
+    let first_capture_at = capture_started_at_in(&mut connection, call).await?;
+    // A pinned call whose pinned line moved away has lines but no naming line: no numbering.
+    let (Some(first_capture_at), Some(naming)) = (
+        first_capture_at,
+        lines.naming().map(|input| input.observation),
+    ) else {
         return Ok(CallDiarizations {
             captures: Vec::new(),
         });
     };
-    let naming = naming_line(&lines, pin).map(|input| input.observation);
-    let mut ordered: Vec<&CallAudioInput> = lines.iter().collect();
+    let mut ordered: Vec<&CallAudioInput> = lines.lines.iter().collect();
     // Stable: the rest stay newest first behind the naming line.
-    ordered.sort_by_key(|input| Some(input.observation) != naming);
+    ordered.sort_by_key(|input| input.observation != naming);
     let mut captures: Vec<CaptureDiarization> = Vec::new();
     for input in ordered {
         let Some(diarization) = diarization_of(input.line.clone()) else {
@@ -88,7 +91,8 @@ pub(crate) async fn of_call(
     Ok(CallDiarizations { captures })
 }
 
-/// The call's naming line. `None` when the desktop sent none yet.
+/// The call's naming line. `None` when the desktop sent none yet, or the call's pinned line
+/// moved to another call.
 ///
 /// # Errors
 /// As [`of_call`].
@@ -96,24 +100,36 @@ pub(crate) async fn for_call(
     pool: &PgPool,
     call_id: Uuid,
 ) -> Result<Option<Diarization>, SpeakersError> {
-    let call = CallId::from_uuid(call_id);
     let mut connection = pool.acquire().await?;
-    let pin = naming_pin_in(&mut connection, call).await?;
-    let lines = lifefs_store::call_audio::diarization_lines(&mut connection, call).await?;
-    Ok(naming_line(&lines, pin).and_then(|input| diarization_of(input.line.clone())))
+    for_call_in(&mut connection, call_id).await
 }
 
-/// The voice vector of one speaker of the call, from its naming line.
+/// [`for_call`] on the caller's connection, such as a transaction that pinned the line.
 ///
 /// # Errors
-/// [`SpeakersError::NoVoiceForSpeaker`] when the call has no diarization or the diarization has
-/// no vector for the speaker, and as [`for_call`].
-pub(crate) async fn voice_for_speaker(
-    pool: &PgPool,
+/// As [`of_call`].
+pub(crate) async fn for_call_in(
+    connection: &mut PgConnection,
+    call_id: Uuid,
+) -> Result<Option<Diarization>, SpeakersError> {
+    let lines = diarization_lines(connection, CallId::from_uuid(call_id)).await?;
+    Ok(lines
+        .naming()
+        .and_then(|input| diarization_of(input.line.clone())))
+}
+
+/// The voice vector of one speaker of the call, from its naming line, on the caller's
+/// connection.
+///
+/// # Errors
+/// [`SpeakersError::NoVoiceForSpeaker`] when the call has no naming line or the line has no
+/// vector for the speaker, and as [`for_call`].
+pub(crate) async fn voice_for_speaker_in(
+    connection: &mut PgConnection,
     call_id: Uuid,
     speaker: u8,
 ) -> Result<(VoiceEmbedding, Diarization), SpeakersError> {
-    let diarization = for_call(pool, call_id)
+    let diarization = for_call_in(connection, call_id)
         .await?
         .ok_or(SpeakersError::NoVoiceForSpeaker { call_id, speaker })?;
     let voice = diarization
