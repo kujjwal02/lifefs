@@ -20,7 +20,7 @@ use uuid::Uuid;
 
 use super::erase_list::{EraseOrder, PurgeDueReply};
 use super::{CallMediaCause, CallMediaRecord, CallMediaTransition, FinalizedFiles, LocalFiles};
-use crate::api_error::{ApiError, ErrorCode};
+use crate::api_error::{ApiError, ErrorCode, body_refused};
 use crate::app::AppState;
 use crate::call_port::{CallId, CallStoreError, call_failure};
 use crate::routes::closed_set_schema;
@@ -298,7 +298,7 @@ pub async fn media_purge_due(
                  from {} to {}. {}",
                 MediaRetention::MIN_DAYS,
                 MediaRetention::MAX_DAYS,
-                rejection.body_text()
+                body_refused(&rejection).message
             ),
         )
     })?;

@@ -13,7 +13,7 @@ use serde_json::value::RawValue;
 use utoipa::{IntoParams, ToSchema};
 
 use super::{checked_key, parse_source, source_kind_schema};
-use crate::api_error::{ApiError, ErrorCode};
+use crate::api_error::{ApiError, ErrorCode, InputPart, field_refused, named_field, path_refused};
 use crate::app::AppState;
 use crate::audio_intake::put_call_audio;
 use crate::call_intake::call_intake;
@@ -86,23 +86,13 @@ pub async fn put_observation(
     path: Result<Path<ObservationKey>, PathRejection>,
     raw: Bytes,
 ) -> Result<(StatusCode, Json<ObservationReceipt>), ApiError> {
-    let Path(key) =
-        path.map_err(|rejection| ApiError::new(ErrorCode::InvalidParams, rejection.body_text()))?;
+    let Path(key) = path.map_err(|rejection| path_refused(&rejection))?;
     let source = parse_source(&key.source)?;
     checked_key("external_id", &key.external_id, MAX_KEY_CHARS)?;
     let upload: ObservationUpload = serde_path_to_error::deserialize(
         &mut serde_json::Deserializer::from_slice(&raw),
     )
-    .map_err(|error| {
-        ApiError::new(
-            ErrorCode::InvalidParams,
-            format!(
-                "body field `{}` is invalid: {}",
-                error.path(),
-                error.inner()
-            ),
-        )
-    })?;
+    .map_err(|error| field_refused(InputPart::Body, named_field(error.path()).as_deref()))?;
     checked_key("stream_key", &upload.stream_key, MAX_KEY_CHARS)?;
     if !upload.payload.get().starts_with('{') {
         return Err(ApiError::new(

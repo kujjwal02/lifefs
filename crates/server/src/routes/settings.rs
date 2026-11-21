@@ -13,7 +13,7 @@ use lifefs_settings::{NoteFileName, Settings, SettingsCommand, SettingsError};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
-use crate::api_error::{ApiError, ErrorCode};
+use crate::api_error::{ApiError, ErrorCode, body_refused};
 use crate::app::AppState;
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -110,8 +110,7 @@ pub async fn put_notes(
     State(app): State<AppState>,
     body: Result<Json<NotesFolderChange>, JsonRejection>,
 ) -> Result<Json<NotesSettingsView>, ApiError> {
-    let Json(change) =
-        body.map_err(|rejection| ApiError::new(ErrorCode::InvalidParams, rejection.body_text()))?;
+    let Json(change) = body.map_err(|rejection| body_refused(&rejection))?;
     let mut settings = app
         .settings
         .settings()

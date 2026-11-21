@@ -11,7 +11,7 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use super::OldCallLogReport;
-use crate::api_error::{ApiError, ErrorCode};
+use crate::api_error::{ApiError, ErrorCode, body_refused};
 use crate::app::AppState;
 use crate::call_port::call_failure;
 
@@ -64,7 +64,7 @@ pub async fn old_call_log_erased(
             ErrorCode::InvalidParams,
             format!(
                 "The body needs a JSON object whose `meeting_id` is a UUID. {}",
-                rejection.body_text()
+                body_refused(&rejection).message
             ),
         )
     })?;

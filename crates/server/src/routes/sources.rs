@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
 use super::{parse_source, source_kind_schema};
-use crate::api_error::{ApiError, ErrorCode};
+use crate::api_error::{ApiError, ErrorCode, body_refused, path_refused};
 use crate::app::AppState;
 use crate::call_port::{ConnectionKey, StoredConnection, call_failure};
 
@@ -202,8 +202,7 @@ pub struct SourcePath {
 pub(super) fn source_of(
     path: Result<Path<SourcePath>, PathRejection>,
 ) -> Result<SourceKind, ApiError> {
-    let Path(path) =
-        path.map_err(|rejection| ApiError::new(ErrorCode::InvalidParams, rejection.body_text()))?;
+    let Path(path) = path.map_err(|rejection| path_refused(&rejection))?;
     parse_source(&path.source)
 }
 
@@ -270,8 +269,7 @@ pub async fn put_reader_state(
     body: Result<Json<serde_json::Value>, JsonRejection>,
 ) -> Result<StatusCode, ApiError> {
     let source = reader_source(path)?;
-    let Json(reader_state) =
-        body.map_err(|rejection| ApiError::new(ErrorCode::InvalidParams, rejection.body_text()))?;
+    let Json(reader_state) = body.map_err(|rejection| body_refused(&rejection))?;
     if !reader_state.is_object() {
         return Err(ApiError::new(
             ErrorCode::InvalidParams,

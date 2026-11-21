@@ -190,7 +190,9 @@ pub async fn meeting_by_call_folder(
     path: Result<Path<CallFolderKey>, PathRejection>,
 ) -> Result<Json<MeetingDetailView>, ApiError> {
     let Path(key) = path.map_err(|_rejection| invalid("folder must be one folder name."))?;
-    let folder = CallFolderName::parse(&key.folder).map_err(|error| invalid(error.to_string()))?;
+    // A fixed text: the parse error quotes the folder name, which can hold a call title.
+    let folder = CallFolderName::parse(&key.folder)
+        .map_err(|_error| invalid("folder is not a call folder name."))?;
     let meeting = app
         .library
         .meeting_of_call_folder(&folder)
