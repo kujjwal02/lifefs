@@ -2,16 +2,7 @@
 // picks, forwards readings as events, and sends health and roster changes. While the call is
 // stopped it sends no content (caption, chat, roster) but keeps its heartbeat, so the server keeps
 // the call open. A refused call sends nothing but its end, which the worker needs to close it.
-import {
-  type CallEvent,
-  captionLine,
-  chatLine,
-  health,
-  heartbeat,
-  roster,
-  type RosterParticipant,
-  rosterParticipants,
-} from "../shared/call-events";
+import { captionLine, chatLine, health, heartbeat } from "../shared/call-events";
 import type { Reading } from "../shared/page-messages";
 import { postToPage } from "../shared/page-messages";
 import { type Capture, isRefused } from "../shared/tab-messages";
@@ -27,7 +18,8 @@ import { SESSION_HEARTBEAT_MS } from "../gen/SessionHeartbeat";
 import { CaptionsControlReader, healthReading } from "./captions-control";
 import { CaptionsNoticeView } from "./captions-notice-view";
 import { CaptionsPresser, type HeldTelemetry } from "./captions-press";
-import { DomCaptions, readDomRoster } from "./dom-readers";
+import { DomCaptions } from "./dom-readers";
+import { RosterRelay } from "./roster-relay";
 import {
   captionsTextCode,
   clickTarget,
@@ -39,8 +31,6 @@ import {
 import { TabSession } from "./tab-session";
 import type { WorkerPort } from "./worker-port";
 
-const ROSTER_WAIT_MS = 30_000;
-const DOM_ROSTER_EVERY_MS = 10_000;
 const STORE_SESSION_EVERY_MS = 5000;
 
 type TabCall =
@@ -48,7 +38,6 @@ type TabCall =
   | { readonly kind: "in_call"; readonly session: TabSession };
 
 export type Recording = Capture;
-type RosterSource = "dom" | "channel";
 
 export class CallTracker {
   readonly controlReader = new CaptionsControlReader();
@@ -64,12 +53,10 @@ export class CallTracker {
   #liveUtterances = new Set<string>();
   readonly #cutUtterances = new Set<string>();
   #exit: CallExit = inCall;
-  #selfName = "";
-  #rosterSource: RosterSource = "dom";
-  #channelRoster: readonly RosterParticipant[] = [];
-  #lastRosterKey = "";
+  readonly #roster = new RosterRelay(() =>
+    this.recording === "capturing" ? this.session : undefined,
+  );
   #lastHealthKey = "";
-  #lastDomRosterMs = 0;
   #lastHeartbeatMs = 0;
 
   constructor(port: WorkerPort, telemetry: HeldTelemetry) {
@@ -79,7 +66,7 @@ export class CallTracker {
       (reading) => {
         this.onReading("dom", reading);
       },
-      () => this.#selfName,
+      () => this.#roster.selfName,
     );
   }
 
@@ -151,8 +138,7 @@ export class CallTracker {
     switch (recording) {
       // The roster held back while not capturing goes out with the resume.
       case "capturing":
-        this.#lastRosterKey = "";
-        this.#sendRoster(this.#rosterSource === "channel" ? this.#channelRoster : readDomRoster());
+        this.#roster.resume();
         return;
       case "stopped":
         return;
@@ -174,11 +160,7 @@ export class CallTracker {
 
   onReading(origin: ReadSource, reading: Reading): void {
     if (reading.kind === "roster") {
-      const participants = rosterParticipants(reading.participants);
-      this.#rosterSource = "channel";
-      this.#selfName = participants.find((p) => p.is_self)?.name ?? this.#selfName;
-      this.#channelRoster = participants;
-      this.#sendRoster(participants);
+      this.#roster.takeHookRoster(reading.participants);
       return;
     }
     const session = this.session;
@@ -225,12 +207,7 @@ export class CallTracker {
     } else if (decision.isCaptionsRequestDue && this.presser.press(nowMs, control)) {
       this.follow({ kind: "captions_requested", atMs: nowMs });
     }
-    const isRosterLate = nowMs - session.pageStartedMs >= ROSTER_WAIT_MS;
-    const isDomRosterDue = nowMs - this.#lastDomRosterMs >= DOM_ROSTER_EVERY_MS;
-    if (this.#rosterSource === "dom" && isRosterLate && isDomRosterDue) {
-      this.#lastDomRosterMs = nowMs;
-      this.#sendRoster(readDomRoster());
-    }
+    this.#roster.readDomIfDue(nowMs, session.pageStartedMs);
     this.reportHealth();
     if (nowMs - this.#lastHeartbeatMs >= SESSION_HEARTBEAT_MS) {
       this.#lastHeartbeatMs = nowMs;
@@ -264,13 +241,12 @@ export class CallTracker {
     const session = TabSession.begin(this.#port, nowMs);
     this.call = { kind: "in_call", session };
     this.#exit = inCall;
-    this.#lastRosterKey = "";
     this.#lastHealthKey = "";
     this.#lastHeartbeatMs = nowMs;
     this.presser.reset();
     // The last call's "unavailable" text would read as this call's notice.
     this.controlReader.forget();
-    if (this.#channelRoster.length > 0) this.#sendRoster(this.#channelRoster);
+    this.#roster.beginCall();
     this.follow({ kind: "call_began", atMs: session.pageStartedMs });
     // The hook may have opened its channels before the page showed the call controls.
     postToPage({ t: "listen" });
@@ -283,18 +259,6 @@ export class CallTracker {
     this.call = { kind: "idle" };
     this.follow({ kind: "call_ended" });
     this.#exit = inCall;
-    // The hook's roster belongs to the call that ended; the next call's `#begin` must not send it.
-    this.#channelRoster = [];
-  }
-
-  #sendRoster(participants: readonly RosterParticipant[]): void {
-    const session = this.session;
-    // Roster names are content, which a stopped or refused call must not send.
-    if (!session || participants.length === 0 || this.recording !== "capturing") return;
-    const key = JSON.stringify(participants);
-    if (key === this.#lastRosterKey) return;
-    this.#lastRosterKey = key;
-    const event: CallEvent = roster(Date.now(), participants);
-    session.send(event);
+    this.#roster.endCall();
   }
 }
