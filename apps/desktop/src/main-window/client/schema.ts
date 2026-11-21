@@ -5,16 +5,12 @@ import type { components } from "@lifefs/api-client";
 type Schemas = components["schemas"];
 
 /**
- * The server's `CallMedia` state, and `none` for a meeting with no recording. The screens have no
- * view of the purge and erase steps yet: `wire.ts` shows a record marked for purge as `archived`
- * and one being erased as `purged`.
+ * The server's `CallMedia` state, and `none` for a meeting with no recording. A listed meeting is
+ * never erased: only a purged meeting's media is (decisions 65 and 93), and the library hides it.
  */
 export type MediaState =
   | "none"
-  | Exclude<
-      Schemas["MediaStateView"],
-      "untracked" | "purge_due" | "purge_kept" | "erase_due" | "erased"
-    >;
+  | Exclude<Schemas["MediaStateView"], "untracked" | "erase_due" | "erased">;
 
 export interface MeetingSummary {
   readonly id: string;
@@ -102,6 +98,8 @@ type MediaRole =
 export interface MediaFile {
   readonly role: MediaRole;
   readonly relative_path: string;
+  /** A stem file's segment, counted from 1, as core reads it from the name. Null for other files. */
+  readonly segment: number | null;
 }
 
 export interface MediaManifest {

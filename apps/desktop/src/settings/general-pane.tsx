@@ -1,10 +1,10 @@
 import type { ReactNode } from "react";
 import { AsyncView, Segmented, Skeleton, Switch } from "@lifefs/ui";
 import { IconDeviceDesktop, IconMoon, IconSun } from "@tabler/icons-react";
-import type { Appearance, DesktopPreferences } from "../gen/bindings";
+import type { Appearance } from "../gen/bindings";
 import { failureMessage } from "../server/api";
 import { asyncState } from "../server/queries";
-import { useChangePreference, usePreferences } from "./preferences";
+import { type DesktopPreferences, useChangePreference, usePreferences } from "./preferences";
 import { PaneHeading, SettingCell, SettingError, SettingList, SettingRow } from "./rows";
 
 const appearances = [

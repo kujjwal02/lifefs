@@ -72,3 +72,8 @@ const date = new Intl.DateTimeFormat("en-GB", {
 export function istDate(utc: string): string {
   return date.format(new Date(utc));
 }
+
+/** Shows a path under the home folder with `~`, the way a Finder user reads it. */
+export function shortPath(path: string): string {
+  return path.replace(/^\/Users\/[^/]+/, "~");
+}

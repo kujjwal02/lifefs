@@ -6,6 +6,7 @@ import { ServerFailure } from "../../server/api";
 import type {
   CallMedia,
   ChatEvent,
+  LocalFiles,
   ExportedNote,
   MediaManifest,
   MediaState,
@@ -20,26 +21,47 @@ import type {
 
 type Schemas = components["schemas"];
 
-function mediaStateOf(view: Schemas["MediaStateView"]): MediaState {
-  return view === "untracked" ? "none" : shownState(view);
-}
+const erasedMedia = "The server listed a deleted meeting's media.";
 
-/** The screens have no view of the purge and erase steps yet; see `MediaState`. */
-function shownState(state: Schemas["CallMediaView"]["state"]): CallMedia["state"] {
+function recordStateOf(state: Schemas["CallMediaView"]["state"]): CallMedia["state"] {
   switch (state) {
-    case "purge_due":
-    case "purge_kept":
-      return "archived";
     case "erase_due":
     case "erased":
-      return "purged";
+      throw new ServerFailure("bad_reply", erasedMedia);
     case "stems":
     case "finalizing":
     case "finalized":
     case "archived":
+    case "purge_due":
+    case "purge_kept":
     case "purged":
     case "finalize_failed":
       return state;
+  }
+}
+
+function mediaStateOf(view: Schemas["MediaStateView"]): MediaState {
+  return view === "untracked" ? "none" : recordStateOf(view);
+}
+
+function localFilesOf(view: Schemas["LocalFilesView"]): LocalFiles {
+  switch (view.local_files) {
+    case "erase_due":
+    case "erased":
+      throw new ServerFailure("bad_reply", erasedMedia);
+    case "on_disk":
+      return { local_files: "on_disk" };
+    case "delete_due":
+      return { local_files: "delete_due", marked_at: view.marked_at };
+    case "kept":
+      return {
+        local_files: "kept",
+        marked_at: view.marked_at,
+        reason: view.reason,
+        kept_at: view.kept_at,
+      };
+    case "deleted":
+      return { local_files: "deleted", deleted_at: view.deleted_at };
   }
 }
 
@@ -149,6 +171,12 @@ const manifest = z.object({
         "video_manifest",
       ]),
       relative_path: z.string().min(1),
+      // Core leaves the field out for a file that is no stem.
+      segment: z
+        .int()
+        .positive()
+        .optional()
+        .transform((segment) => segment ?? null),
     }),
   ),
 }) satisfies z.ZodType<MediaManifest>;
@@ -159,34 +187,11 @@ export function callMediaOf(view: Schemas["CallMediaView"]): CallMedia {
     throw new ServerFailure("bad_reply", "The call's media manifest is not one this app reads.");
   }
   return {
-    state: shownState(view.state),
+    state: recordStateOf(view.state),
     local_files: localFilesOf(view),
     manifest: parsed.data,
     media_at: view.media_at,
   };
-}
-
-function localFilesOf(view: Schemas["LocalFilesView"]): CallMedia["local_files"] {
-  switch (view.local_files) {
-    case "on_disk":
-      return { local_files: "on_disk" };
-    case "delete_due":
-      return { local_files: "delete_due", marked_at: view.marked_at };
-    case "kept":
-      return {
-        local_files: "kept",
-        marked_at: view.marked_at,
-        reason: view.reason,
-        kept_at: view.kept_at,
-      };
-    case "deleted":
-      return { local_files: "deleted", deleted_at: view.deleted_at };
-    // A purged meeting's media is still on this Mac until the desktop erases it.
-    case "erase_due":
-      return { local_files: "delete_due", marked_at: view.requested_at };
-    case "erased":
-      return { local_files: "deleted", deleted_at: view.erased_at };
-  }
 }
 
 const citation = z.object({ meeting_id: z.string(), seq: z.int().nonnegative() });

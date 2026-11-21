@@ -84,6 +84,9 @@ const LIBRARY_READER: &[TokenScope] = &[TokenScope::AgentRead, TokenScope::MainW
 /// The library writes every later reader sees: control agents and the main window.
 const LIBRARY_EDITOR: &[TokenScope] = &[TokenScope::AgentControl, TokenScope::MainWindow];
 
+/// The owner's own reads of media state: the device and the main window, never an agent.
+const DEVICE_OR_MAIN_WINDOW: &[TokenScope] = &[TokenScope::Device, TokenScope::MainWindow];
+
 /// Reads the device, agents and the main window all make.
 const EVERY_READER: &[TokenScope] = &[
     TokenScope::Device,
@@ -256,9 +259,6 @@ impl ApiRoute {
             // writes a server file, and the rest change people, speaker names and stored voices.
             // The main window and admin only.
             Self::CallMedia
-            // Settings shows the refused purges and the Drive sign-in state.
-            | Self::MediaPurgeKept
-            | Self::DriveConnection
             | Self::CreateChat
             | Self::ListChats
             | Self::ChatHistory
@@ -289,6 +289,9 @@ impl ApiRoute {
             // link with its device token before it opens the window. Today in the main window
             // lists the live calls.
             Self::MeetingByCallFolder | Self::LiveCalls => EVERY_READER,
+            // Settings reads with the device token and shows the refused purges and the Drive
+            // sign-in state; the main window shows them too. Never an agent.
+            Self::MediaPurgeKept | Self::DriveConnection => DEVICE_OR_MAIN_WINDOW,
             Self::ListJobs
             | Self::JobTransitions
             | Self::Journey

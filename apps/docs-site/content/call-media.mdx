@@ -94,6 +94,9 @@ it out from empty columns. A call keeps its own four states, and media never mov
 The server holds one media record per call: the state, the manifest and the call folder name. The
 record moves only through `step`, and each change is written to `call_media_transitions` with its
 event. `GET /calls/{call_id}/media` returns the record with `transitions`, every move oldest first.
+In this reply, and in the records of `POST /media/purge-due` and `GET /media/purge-kept`, each stem
+file of the manifest also carries its `segment`, which the server derives from the file name.
+The stored manifest keeps the four facts its line carried.
 The desktop's media lines move it at intake. Every media line carries the capture's end as a
 `CaptureEnd`, so the store finds the record by the call key and that time. A `media_finalized` line
 makes a `finalized` record. A `media_finalize_failed` line makes a `finalize_failed` record with no
@@ -334,9 +337,8 @@ The erase runs before the purge of the same pass.
 
 ## Known limits
 
-- No screen sets `meeting_capture_folder`; the owner writes it into the desktop's
-  `settings.json`. Until then a purged imported meeting waits, and the purge pass warns
-  `media_erase.meeting_capture_folder_unset`.
+- Until the owner picks `meeting_capture_folder` in Settings > Sources, a purged imported meeting
+  waits, and the purge pass warns `media_erase.meeting_capture_folder_unset`.
 - A full copy of the old app's data folder holds `jobs.sqlite` too. When the setting names a copy,
   a log missing from it counts as erased while the real log stays.
 - A capture whose first sample came more than 2 minutes after its start command, such as after

@@ -5,9 +5,9 @@
 #![allow(clippy::needless_pass_by_value)]
 
 use lifefs_device_token::{DeviceToken, DeviceTokenProblem};
-use lifefs_settings::{Appearance, CallLanguage, MediaRetention};
-use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, State};
+use lifefs_settings::{Appearance, CallLanguage, MediaRetention, MeetingCaptureFolder};
+use serde::Serialize;
+use tauri::{AppHandle, Manager as _, State};
 use tauri_plugin_autostart::ManagerExt as _;
 use tauri_plugin_dialog::DialogExt as _;
 
@@ -108,7 +108,7 @@ fn connection_of(server: &crate::server::ServerClient, file: TokenFile) -> Serve
 }
 
 /// The per-Mac settings and the login item's state.
-#[derive(Debug, Serialize, Deserialize, specta::Type)]
+#[derive(Debug, Serialize, specta::Type)]
 pub struct DesktopPreferences {
     pub appearance: Appearance,
     pub notify_note_ready: bool,
@@ -116,6 +116,8 @@ pub struct DesktopPreferences {
     pub call_language: CallLanguage,
     /// Days after a call before its media leaves this Mac, once Drive holds a copy (decision 84).
     pub media_retention_days: u16,
+    /// The old meeting-capture app's data folder (decision 96). `None` until the owner picks it.
+    pub meeting_capture_folder: Option<String>,
     pub open_at_login: bool,
 }
 
@@ -129,6 +131,10 @@ pub fn desktop_preferences(app: AppHandle, state: State<'_, DesktopState>) -> De
         remind_calendar_events: settings.remind_calendar_events,
         call_language: settings.call_language,
         media_retention_days: settings.media_retention_days.days(),
+        meeting_capture_folder: settings
+            .meeting_capture_folder
+            .as_ref()
+            .map(|folder| folder.as_path().display().to_string()),
         // An unreadable login item reads as off; turning it on rewrites it.
         open_at_login: app.autolaunch().is_enabled().unwrap_or(false),
     }
@@ -252,4 +258,44 @@ pub async fn choose_notes_folder(app: AppHandle, current: Option<String>) -> Opt
         .into_path()
         .ok()
         .map(|path| path.display().to_string())
+}
+
+/// Asks for the old meeting-capture app's data folder and stores it (decision 96). `None` when the
+/// user cancels.
+///
+/// # Errors
+///
+/// A path that is not absolute, named with the field, or a failed settings write.
+#[tauri::command]
+#[specta::specta]
+pub async fn choose_meeting_capture_folder(app: AppHandle) -> Result<Option<String>, CommandError> {
+    // Read through the handle: a borrowed `State` in an async command trips clippy on Tauri's
+    // generated wrapper.
+    let state = app.state::<DesktopState>();
+    let mut dialog = app
+        .dialog()
+        .file()
+        .set_title("Choose the meeting-capture data folder");
+    if let Some(current) = state.settings().meeting_capture_folder {
+        dialog = dialog.set_directory(current.as_path());
+    }
+    let picked = tauri::async_runtime::spawn_blocking(move || dialog.blocking_pick_folder())
+        .await
+        .map_err(|error| CommandError::new(format!("The folder dialog failed: {error}")))?;
+    let Some(picked) = picked else {
+        return Ok(None);
+    };
+    let path = picked.into_path().map_err(|error| {
+        CommandError::new(format!("The picked folder is not a local path: {error}"))
+    })?;
+    let folder = MeetingCaptureFolder::new(path).map_err(|reason| {
+        CommandError::new(format!(
+            "The folder was not saved: meeting_capture_folder {reason}."
+        ))
+    })?;
+    let shown = folder.as_path().display().to_string();
+    state
+        .change_settings(|settings| settings.meeting_capture_folder = Some(folder))
+        .map_err(|error| CommandError::new(error.to_string()))?;
+    Ok(Some(shown))
 }

@@ -1184,8 +1184,9 @@ export interface components {
              */
             finalized_at?: string | null;
             /**
-             * @description core's `MediaManifest`: `files` (role, `relative_path`, bytes, sha256), `duration_ms`,
-             *     `video`. Absent in state `finalize_failed`, where no file was written.
+             * @description core's `MediaManifest` plus `segment` per stem file: `files` (role, `relative_path`, bytes,
+             *     sha256, `segment`), `duration_ms`, `video`. Absent in state `finalize_failed`, where no file was
+             *     written.
              */
             manifest?: Record<string, never> | null;
             /**

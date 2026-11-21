@@ -5426,7 +5426,7 @@
               },
               "manifest": {
                 "type": ["object", "null"],
-                "description": "core's `MediaManifest`: `files` (role, `relative_path`, bytes, sha256), `duration_ms`,\n`video`. Absent in state `finalize_failed`, where no file was written."
+                "description": "core's `MediaManifest` plus `segment` per stem file: `files` (role, `relative_path`, bytes,\nsha256, `segment`), `duration_ms`, `video`. Absent in state `finalize_failed`, where no file was\nwritten."
               },
               "media_at": {
                 "type": "string",

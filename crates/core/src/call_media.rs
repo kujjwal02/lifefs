@@ -11,7 +11,7 @@ use strum::{Display, EnumString, IntoStaticStr, VariantArray};
 
 pub use crate::media_manifest::{
     MediaFile, MediaManifest, MediaPath, MediaPathError, MediaRole, Sha256Hex, Sha256HexError,
-    VideoPresence,
+    VideoPresence, stem_segment_of,
 };
 use crate::{ClosedSet, UnknownVariant};
 

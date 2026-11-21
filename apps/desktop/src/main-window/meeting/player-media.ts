@@ -76,33 +76,38 @@ function fromCallMedia(
     }
     case "on_disk":
     case "delete_due":
-    case "kept": {
-      const choice = playedFile(media.manifest, played);
-      if (meeting.call_folder === null) return { kind: "absent", reason: notListed };
-      switch (choice.kind) {
-        case "recording_empty":
-          return { kind: "absent", reason: "The recording has no file to play." };
-        case "link_missing":
-          return {
-            kind: "link_file_missing",
-            reason: choice.reason,
-            folderName: meeting.call_folder,
-          };
-        case "found":
-          break;
-      }
-      const source = mediaUrl(meeting.call_folder, choice.file.relative_path);
-      if (source === null) return { kind: "absent", reason: outsideApp };
-      return {
-        kind: "playable",
-        source,
-        folderName: meeting.call_folder,
-        file: choice.file,
-        clock: choice.clock,
-        localFiles: media.local_files,
-      };
-    }
+    case "kept":
+      return fromFilesOnMac(meeting, media.manifest, media.local_files, played);
   }
+}
+
+/** The files are still on this Mac: the player plays the one the page asked for. */
+function fromFilesOnMac(
+  meeting: MeetingDetail,
+  manifest: CallMedia["manifest"],
+  localFiles: PlayableLocalFiles,
+  played: PlayedMedia,
+): PlayerMedia {
+  const choice = playedFile(manifest, played);
+  if (meeting.call_folder === null) return { kind: "absent", reason: notListed };
+  switch (choice.kind) {
+    case "recording_empty":
+      return { kind: "absent", reason: "The recording has no file to play." };
+    case "link_missing":
+      return { kind: "link_file_missing", reason: choice.reason, folderName: meeting.call_folder };
+    case "found":
+      break;
+  }
+  const source = mediaUrl(meeting.call_folder, choice.file.relative_path);
+  if (source === null) return { kind: "absent", reason: outsideApp };
+  return {
+    kind: "playable",
+    source,
+    folderName: meeting.call_folder,
+    file: choice.file,
+    clock: choice.clock,
+    localFiles,
+  };
 }
 
 /** The one player state of a meeting, its media query and the file the page was asked to play. */
@@ -127,6 +132,8 @@ export function playerMediaOf(
       };
     case "finalized":
     case "archived":
+    case "purge_due":
+    case "purge_kept":
     case "purged":
       switch (media.status) {
         case "pending":

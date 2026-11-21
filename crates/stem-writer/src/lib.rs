@@ -176,7 +176,7 @@ fn highest_segment_number(folder: &Path, manifest: &AudioManifest) -> Result<u32
         };
         // Only stem files count. The video process starts the same number at the same moment, so
         // its `NNN-video` folder must not make the number look taken.
-        if let Some(number) = segment_number_of(name)
+        if let Some(number) = lifefs_core::stem_segment_of(name)
             && Stem::ALL
                 .into_iter()
                 .any(|stem| stem_file_name(number, stem) == name)
@@ -185,11 +185,4 @@ fn highest_segment_number(folder: &Path, manifest: &AudioManifest) -> Result<u32
         }
     }
     Ok(highest)
-}
-
-/// The segment number of a file named `NNN-...`: three or more digits, then a dash.
-pub(crate) fn segment_number_of(file_name: &str) -> Option<u32> {
-    let (prefix, _) = file_name.split_once('-')?;
-    let is_number = prefix.len() >= 3 && prefix.bytes().all(|byte| byte.is_ascii_digit());
-    is_number.then(|| prefix.parse().ok()).flatten()
 }
