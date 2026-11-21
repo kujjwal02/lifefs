@@ -4,8 +4,14 @@ import {
   type Appearance,
   type CallLanguage,
   commands,
-  type DesktopPreferences,
+  type DesktopPreferences_Serialize,
 } from "../gen/bindings";
+
+/**
+ * The settings as `desktop_preferences` returns them. tauri-specta splits any struct with an
+ * `Option` field into a read and a write shape; the write shape lets an unset folder be absent.
+ */
+export type DesktopPreferences = DesktopPreferences_Serialize;
 
 const key = ["desktop", "preferences"] as const;
 
@@ -56,6 +62,23 @@ export function useChangePreference() {
       // Merged into the cached value, not a copy from render, so two saves in flight both stay.
       client.setQueryData<DesktopPreferences>(key, (held) =>
         held === undefined ? held : { ...held, ...field },
+      );
+    },
+  });
+}
+
+/**
+ * Asks for the old meeting-capture data folder; the app checks and stores it. A cancel leaves
+ * the setting as it was.
+ */
+export function useChooseMeetingCaptureFolder() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () => commands.chooseMeetingCaptureFolder(),
+    onSuccess: (folder) => {
+      if (folder === null) return;
+      client.setQueryData<DesktopPreferences>(key, (held) =>
+        held === undefined ? held : { ...held, meeting_capture_folder: folder },
       );
     },
   });

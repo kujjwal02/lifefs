@@ -49,9 +49,9 @@ function permissionPurpose(permission: PermissionKind): string {
     case "system_audio":
       return "The other people in a call";
     case "screen_recording":
-      return "Not used yet";
+      return "Slack huddle video";
     case "accessibility":
-      return "Slack huddle captions";
+      return "Slack huddle captions, and the key press that starts Meet tab video";
     case "input_monitoring":
       return "Not used yet";
     case "calendar":

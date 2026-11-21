@@ -36,6 +36,7 @@ pub use call_audio::{
 pub use call_media::{
     CallMedia, CallMediaError, CallMediaEvent, CaptureEnd, MediaFile, MediaManifest, MediaPath,
     MediaPathError, MediaRole, PurgeKept, Sha256Hex, Sha256HexError, VideoPresence,
+    stem_segment_of,
 };
 pub use chat::{ChatTurn, ChatTurnError, ChatTurnEvent, chat_step};
 pub use closed_set::{ClosedSet, UnknownVariant, VariantArray};

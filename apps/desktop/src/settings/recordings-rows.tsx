@@ -5,12 +5,12 @@ import { Badge, type BadgeTone, Button, Select, type SelectOption, Skeleton } fr
 import { isTauri } from "@tauri-apps/api/core";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { istStamp } from "../format";
-import type { DesktopPreferences } from "../gen/bindings";
 import { keptReasonText } from "../media-kept";
 import { failureMessage } from "../server/api";
 import { useDriveConnection, useKeptRecordings, useRetryPurge } from "../server/queries";
 import type { AuthProblem, DriveConnection, KeptRecording } from "../server/schema";
-import { useChangePreference, usePreferences } from "./preferences";
+import { MeetingCaptureSlot } from "./meeting-capture-row";
+import { type DesktopPreferences, useChangePreference, usePreferences } from "./preferences";
 import { SettingError, SettingList, SettingRow } from "./rows";
 
 const presetDays = [7, 14, 30, 60, 90, 180, 365] as const;
@@ -254,6 +254,7 @@ export function RecordingsRows() {
     <div className="flex flex-col gap-3">
       <SettingList label="Call recordings">
         <RetentionRow />
+        <MeetingCaptureSlot />
         <DriveRow />
       </SettingList>
       {kept.data !== undefined && keptCount > 0 ? <KeptList kept={kept.data} /> : null}

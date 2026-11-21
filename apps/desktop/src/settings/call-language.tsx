@@ -2,15 +2,10 @@
 // and pins it for that call, so a change applies to the next call.
 import { AsyncView, Select, type SelectOption, Skeleton } from "@lifefs/ui";
 import { useQuery } from "@tanstack/react-query";
-import {
-  type CallLanguage,
-  type CallRoute,
-  commands,
-  type DesktopPreferences,
-} from "../gen/bindings";
+import { type CallLanguage, type CallRoute, commands } from "../gen/bindings";
 import { failureMessage } from "../server/api";
 import { asyncState } from "../server/queries";
-import { useChangePreference, usePreferences } from "./preferences";
+import { type DesktopPreferences, useChangePreference, usePreferences } from "./preferences";
 import { SettingError, SettingList, SettingRow } from "./rows";
 
 /** Returns `list`, and fails to compile when it misses a `CallLanguage`. */

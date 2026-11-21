@@ -11,6 +11,7 @@
 //! the desktop deletes only what `POST /media/purge-due` lists, in its records or its erase list.
 
 mod erase_list;
+mod manifest_view;
 mod meeting_erase;
 pub(crate) mod old_call_log;
 pub mod replay_job;

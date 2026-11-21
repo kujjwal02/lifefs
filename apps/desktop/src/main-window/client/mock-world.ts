@@ -59,7 +59,7 @@ export function mockMeetings(): MockMeeting[] {
   return [
     meeting(ids.weeklySync, "Weekly sync", 90, 42, [priya, arjun, meera], "finalized"),
     meeting(ids.vendorRenewal, "Vendor call · renewal", 200, 25, [arjun], "finalizing"),
-    meeting(ids.oneOnOne, "1:1 Priya", DAY_MINUTES + 60, 30, [priya], "archived"),
+    meeting(ids.oneOnOne, "1:1 Priya", DAY_MINUTES + 60, 30, [priya], "purge_kept"),
     meeting(ids.designReview, null, 2 * DAY_MINUTES + 120, 55, [meera, kabir], "finalized"),
     meeting(
       ids.hiringDebrief,
@@ -127,15 +127,18 @@ export function mockTranscript(): TranscriptLine[] {
   );
 }
 
-/** Where the files are for each state: the purge kept the archived record's files, one is gone. */
+/** Where the files are for each state, as the server reports it. */
 function mockLocalFiles(state: CallMedia["state"]): LocalFiles {
   switch (state) {
     case "stems":
     case "finalizing":
     case "finalized":
     case "finalize_failed":
-      return { local_files: "on_disk" };
     case "archived":
+      return { local_files: "on_disk" };
+    case "purge_due":
+      return { local_files: "delete_due", marked_at: minutesAgo(90) };
+    case "purge_kept":
       return {
         local_files: "kept",
         marked_at: minutesAgo(90),
@@ -154,8 +157,8 @@ export function mockCallMedia(state: CallMedia["state"]): CallMedia {
     media_at: minutesAgo(2 * DAY_MINUTES),
     manifest: {
       files: [
-        { role: "call_video", relative_path: "call.mp4" },
-        { role: "mixed_audio", relative_path: "call.m4a" },
+        { role: "call_video", relative_path: "call.mp4", segment: null },
+        { role: "mixed_audio", relative_path: "call.m4a", segment: null },
       ],
     },
   };
