@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use crate::SpeakersError;
 use crate::align::spoken_ms;
-use crate::people::{PersonId, person_exists};
+use crate::people::{PersonId, person_locked};
 use crate::speakers::{self, SpeakerAssignment, set_assignment_in};
 use crate::voiceprint;
 
@@ -22,13 +22,15 @@ pub enum RememberVoice {
 }
 
 /// Confirms `speaker` of the call as the person, in one transaction, and pins the call's naming
-/// line (decision 98). With
-/// [`RememberVoice::Remember`] the speaker's voice vector from the call's diarization is stored
-/// for the person in the same transaction, so a failure leaves neither.
+/// line (decision 98). With [`RememberVoice::Remember`] the speaker's voice vector from the
+/// call's diarization is stored for the person in the same transaction, so a failure leaves
+/// neither.
 ///
-/// The vector is read from the pinned line before any other write, and a call with no voice for
-/// the speaker rolls the whole transaction back, the pin included. A voice stored from this speaker for another person is deleted: the owner
-/// corrected who the speaker is. Another speaker of the call that a voice match gave the same
+/// The locks follow the forget's order: the person row, then the call book (an open call's pin),
+/// then the speaker rows, then the voiceprints. The vector is read from the pinned line, and a
+/// call with no voice for the speaker rolls the whole transaction back, the pin included. A
+/// voice stored from this speaker for another person is deleted: the owner corrected who the
+/// speaker is. Another speaker of the call that a voice match gave the same
 /// person loses the match.
 ///
 /// # Errors
@@ -43,15 +45,14 @@ pub async fn assign_speaker(
     person_id: PersonId,
     remember: RememberVoice,
 ) -> Result<(), SpeakersError> {
-    if !person_exists(pool, person_id).await? {
+    let mut transaction = pool.begin().await?;
+    // The person row first, as a forget or a person delete locks it before the call book.
+    if !person_locked(&mut transaction, person_id).await? {
         return Err(SpeakersError::UnknownPerson {
             person_id: person_id.0,
         });
     }
-    let mut transaction = pool.begin().await?;
-    // Decision 98: the numbers the owner confirms stay the call's numbers. The pin takes the
-    // call book lock first, as every path that touches speakers or voices does, and the voice
-    // below is read from the pinned line.
+    // Decision 98: the numbers the owner confirms stay the call's numbers.
     pin_naming_line_in(&mut transaction, CallId::from_uuid(call_id)).await?;
     let voice = match remember {
         RememberVoice::DoNotRemember => None,

@@ -1,15 +1,15 @@
 //! A call's speaker turns and voice vectors, read from its stored `Diarization` call audio
 //! lines. The lines are observations and the only place a call's own vectors live. Each line
-//! covers one capture; the naming line (`lifefs_store::call_audio::naming_line`) numbers the
-//! call's speakers.
+//! covers one capture; the naming line (`lifefs_store::call_audio::DiarizationLines::naming`)
+//! numbers the call's speakers.
 //!
 //! A call audio line is tied to its call by a rule, not a row. `lifefs_store::call_audio` holds
 //! that rule, and every read here goes through it.
 
 use jiff::Timestamp;
 use lifefs_core::speaker::{SpeakerTurn, VoiceEmbedding};
-use lifefs_core::{CallAudioLine, CallId};
-use lifefs_store::call_audio::{CallAudioInput, capture_started_at_in, diarization_lines};
+use lifefs_core::{CallAudioLine, CallId, ObservationId};
+use lifefs_store::call_audio::{CallAudioInput, Naming, capture_started_at_in, diarization_lines};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
@@ -34,16 +34,17 @@ pub(crate) struct CaptureDiarization {
     pub diarization: Diarization,
 }
 
-/// Every diarization line of a call, one per capture, with the naming line first. Empty for a
-/// call with no naming line, or no `capture_started` line to set a clock.
-pub(crate) struct CallDiarizations {
-    pub captures: Vec<CaptureDiarization>,
-}
-
-impl CallDiarizations {
-    pub(crate) fn naming(&self) -> Option<&CaptureDiarization> {
-        self.captures.first()
-    }
+/// A call's diarization lines, one per capture, as the call's speakers read them.
+pub(crate) enum CallDiarizations {
+    /// The naming line's capture, then each other capture's line.
+    Numbered {
+        naming: CaptureDiarization,
+        others: Vec<CaptureDiarization>,
+    },
+    /// The call is pinned and its pinned line moved to another call (decision 98).
+    PinnedLineGone(ObservationId),
+    /// No diarization line yet, or no `capture_started` line to set a clock.
+    NoNumbering,
 }
 
 /// The diarization of each capture of the call. Of two lines of one capture, the newest
@@ -58,17 +59,15 @@ pub(crate) async fn of_call(
 ) -> Result<CallDiarizations, SpeakersError> {
     let mut connection = pool.acquire().await?;
     let lines = diarization_lines(&mut connection, call).await?;
-    let first_capture_at = capture_started_at_in(&mut connection, call).await?;
-    // A pinned call whose pinned line moved away has lines but no naming line: no numbering.
-    let (Some(first_capture_at), Some(naming)) = (
-        first_capture_at,
-        lines.naming().map(|input| input.observation),
-    ) else {
-        return Ok(CallDiarizations {
-            captures: Vec::new(),
-        });
+    let naming = match lines.naming() {
+        Naming::Line(input) => input.observation,
+        Naming::PinnedLineGone(pinned) => return Ok(CallDiarizations::PinnedLineGone(pinned)),
+        Naming::NoLine => return Ok(CallDiarizations::NoNumbering),
     };
-    let mut ordered: Vec<&CallAudioInput> = lines.lines.iter().collect();
+    let Some(first_capture_at) = capture_started_at_in(&mut connection, call).await? else {
+        return Ok(CallDiarizations::NoNumbering);
+    };
+    let mut ordered: Vec<&CallAudioInput> = lines.lines().iter().collect();
     // Stable: the rest stay newest first behind the naming line.
     ordered.sort_by_key(|input| input.observation != naming);
     let mut captures: Vec<CaptureDiarization> = Vec::new();
@@ -88,7 +87,14 @@ pub(crate) async fn of_call(
             diarization,
         });
     }
-    Ok(CallDiarizations { captures })
+    let mut captures = captures.into_iter();
+    Ok(match captures.next() {
+        Some(naming) => CallDiarizations::Numbered {
+            naming,
+            others: captures.collect(),
+        },
+        None => CallDiarizations::NoNumbering,
+    })
 }
 
 /// The call's naming line. `None` when the desktop sent none yet, or the call's pinned line
@@ -113,9 +119,10 @@ pub(crate) async fn for_call_in(
     call_id: Uuid,
 ) -> Result<Option<Diarization>, SpeakersError> {
     let lines = diarization_lines(connection, CallId::from_uuid(call_id)).await?;
-    Ok(lines
-        .naming()
-        .and_then(|input| diarization_of(input.line.clone())))
+    Ok(match lines.naming() {
+        Naming::Line(input) => diarization_of(input.line.clone()),
+        Naming::PinnedLineGone(_) | Naming::NoLine => None,
+    })
 }
 
 /// The voice vector of one speaker of the call, from its naming line, on the caller's

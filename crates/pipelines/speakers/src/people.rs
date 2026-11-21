@@ -1,6 +1,6 @@
 //! The people the owner knows. A person exists before any voice is stored for them.
 
-use sqlx::{PgPool, Row};
+use sqlx::{PgPool, Postgres, Row, Transaction};
 use uuid::Uuid;
 
 use crate::SpeakersError;
@@ -195,17 +195,18 @@ async fn people_where(pool: &PgPool, only: Option<PersonId>) -> Result<Vec<Perso
         .collect()
 }
 
-/// Whether a person has this id.
+/// Whether the person exists, holding a key share lock on the row to the transaction's end so
+/// no delete removes it under the caller.
 ///
 /// # Errors
-/// [`SpeakersError::Database`] when the read fails.
-pub(crate) async fn person_exists(
-    pool: &PgPool,
+/// [`SpeakersError::Database`].
+pub(crate) async fn person_locked(
+    transaction: &mut Transaction<'_, Postgres>,
     person_id: PersonId,
 ) -> Result<bool, SpeakersError> {
-    let row = sqlx::query("select exists (select 1 from people where id = $1) as known")
+    let row: Option<Uuid> = sqlx::query_scalar("select id from people where id = $1 for key share")
         .bind(person_id.0)
-        .fetch_one(pool)
+        .fetch_optional(&mut **transaction)
         .await?;
-    Ok(row.try_get("known")?)
+    Ok(row.is_some())
 }

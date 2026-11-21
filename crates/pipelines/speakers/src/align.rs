@@ -8,12 +8,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use jiff::Timestamp;
-use lifefs_core::CallId;
 use lifefs_core::speaker::{SpeakerTurn, VoiceEmbedding};
+use lifefs_core::{CallId, ObservationId};
 use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::SpeakersError;
+use crate::diarization::CallDiarizations;
 use crate::voiceprint::same_voice_in;
 use crate::{diarization, merge, speakers};
 
@@ -67,8 +68,11 @@ pub async fn spoken_ms_by_speaker(
     pool: &PgPool,
     call_id: Uuid,
 ) -> Result<BTreeMap<u8, u32>, SpeakersError> {
-    let Some(speakers) = CallSpeakers::for_call(pool, CallId::from_uuid(call_id)).await? else {
-        return Ok(BTreeMap::new());
+    let speakers = match CallSpeakers::for_call(pool, CallId::from_uuid(call_id)).await? {
+        SpeakersOfCall::Numbered(speakers) => speakers,
+        SpeakersOfCall::PinnedLineGone(_) | SpeakersOfCall::NoNumbering => {
+            return Ok(BTreeMap::new());
+        }
     };
     let mut spoken: BTreeMap<u8, u32> = BTreeMap::new();
     for capture in &speakers.captures {
@@ -151,27 +155,39 @@ impl std::fmt::Debug for CallSpeakers {
     }
 }
 
+/// The speakers of a call, or why it has none. With no numbering the caller keeps its own labels.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SpeakersOfCall {
+    Numbered(CallSpeakers),
+    /// The call is pinned and a call book write moved its pinned line to another call
+    /// (decision 98). Its confirmed speakers have no numbers until a person decides.
+    PinnedLineGone(ObservationId),
+    /// No diarization line yet, or no `capture_started` line to set the turns' clock.
+    NoNumbering,
+}
+
 impl CallSpeakers {
-    /// The speakers of `call`. `None` when the call has no diarization, or no
-    /// `capture_started` line to set the turns' clock, so the caller keeps its own labels.
+    /// The speakers of `call`.
     ///
     /// # Errors
     /// As [`diarization::of_call`], [`merge::canonical_speakers`] and
     /// [`speakers::display_names`].
-    pub async fn for_call(pool: &PgPool, call: CallId) -> Result<Option<Self>, SpeakersError> {
-        let diarizations = diarization::of_call(pool, call).await?;
-        let Some(naming) = diarizations.naming() else {
-            return Ok(None);
+    pub async fn for_call(pool: &PgPool, call: CallId) -> Result<SpeakersOfCall, SpeakersError> {
+        let (naming, others) = match diarization::of_call(pool, call).await? {
+            CallDiarizations::Numbered { naming, others } => (naming, others),
+            CallDiarizations::PinnedLineGone(pinned) => {
+                return Ok(SpeakersOfCall::PinnedLineGone(pinned));
+            }
+            CallDiarizations::NoNumbering => return Ok(SpeakersOfCall::NoNumbering),
         };
         let canonical = merge::canonical_speakers(pool, call.as_uuid()).await?;
         let of_call =
             |number: u8| RemoteSpeaker::OfCall(canonical.get(&number).copied().unwrap_or(number));
-        // `diarization::of_call` puts the naming line's capture first.
-        let captures = diarizations
-            .captures
-            .iter()
+        let captures = std::iter::once(&naming)
+            .chain(&others)
             .enumerate()
             .map(|(position, capture)| {
+                // The first is the naming line's capture.
                 let is_naming = position == 0;
                 let numbers = if is_naming {
                     BTreeMap::new()
@@ -203,7 +219,7 @@ impl CallSpeakers {
             })
             .collect();
         let display_names = speakers::display_names(pool, call.as_uuid()).await?;
-        Ok(Some(Self {
+        Ok(SpeakersOfCall::Numbered(Self {
             captures,
             display_names,
         }))
