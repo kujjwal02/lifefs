@@ -100,11 +100,11 @@ diff-bindings:
 
 check-bindings: gen-bindings diff-bindings
 
-# Formatting, then types, then the rest at once. The committed client is what tsc and ESLint read.
+# Formatting, then types, then the rest at once. The committed client is what tsc, ESLint and knip read.
 check-web:
     bun x --bun biome format .
     bun run --filter '*' typecheck
-    scripts/run-parallel.sh check-tsc-root check-eslint check-arch
+    scripts/run-parallel.sh check-tsc-root check-eslint check-arch check-dead-code
 
 # Unused files, exports and dependencies in the TypeScript workspaces (knip.jsonc).
 check-dead-code:
