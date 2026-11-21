@@ -489,6 +489,12 @@
           "markdownDescription": "Enables the call_language_route command without any pre-configured scope."
         },
         {
+          "description": "Enables the choose_meeting_capture_folder command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-choose-meeting-capture-folder",
+          "markdownDescription": "Enables the choose_meeting_capture_folder command without any pre-configured scope."
+        },
+        {
           "description": "Enables the choose_notes_folder command without any pre-configured scope.",
           "type": "string",
           "const": "allow-choose-notes-folder",
@@ -637,6 +643,12 @@
           "type": "string",
           "const": "deny-call-language-route",
           "markdownDescription": "Denies the call_language_route command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the choose_meeting_capture_folder command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-choose-meeting-capture-folder",
+          "markdownDescription": "Denies the choose_meeting_capture_folder command without any pre-configured scope."
         },
         {
           "description": "Denies the choose_notes_folder command without any pre-configured scope.",

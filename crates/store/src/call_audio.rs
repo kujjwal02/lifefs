@@ -73,7 +73,7 @@ pub(crate) use lines::{read_body, said_at};
 pub(crate) use moves::{CallSpanChange, OwnJob, SpanBefore, after_call_span_change};
 pub use naming::naming_line;
 pub(crate) use naming::naming_position;
-pub(crate) use ownership::{Span, key_book};
+pub(crate) use ownership::{CALL_SOURCES, Span, key_book};
 pub use rerun::{TranscriptRerun, rerun_transcript_of_call, rerun_transcript_of_meeting};
 use rerun::{book_before_edge, rerun_after_put};
 
@@ -200,6 +200,23 @@ pub async fn capture_started_at_in(
         .iter()
         .map(|owned| said_at(&owned.line))
         .min())
+}
+
+/// The times of every `capture_started` line the call owns, oldest first.
+///
+/// # Errors
+/// As [`capture_started_at`].
+pub(crate) async fn capture_starts_in(
+    connection: &mut PgConnection,
+    call: CallId,
+) -> Result<Vec<Timestamp>> {
+    let mut starts: Vec<Timestamp> = lines_of_call(connection, call, &[LineKind::CaptureStarted])
+        .await?
+        .iter()
+        .map(|owned| said_at(&owned.line))
+        .collect();
+    starts.sort_unstable();
+    Ok(starts)
 }
 
 /// The call a meeting was made from. `None` for a meeting with no call, such as an import.

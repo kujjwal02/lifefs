@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO stray_stems_erases (meeting_id, call_key, capture_from, capture_to)\n         VALUES ($1, $2, $3, $4) ON CONFLICT (meeting_id) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d86d81e6d4b5a7bc60a98bc7f1469b1a65ed19c359d998845f719837fe88fe6c"
+}

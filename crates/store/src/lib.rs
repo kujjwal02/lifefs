@@ -63,7 +63,7 @@ pub use library::{
     ContentErasure, DueMeetingPurge, ImportedNote, MediaGone, MeetingDeletion, MeetingDetail,
     MeetingListPage, MeetingListQuery, MeetingMedia, MeetingPurge, MeetingPurgeStep,
     MeetingRestoreOutcome, MeetingSummary, MeetingTitleSource, OldCallLogErase, OldCallLogReport,
-    StepWait,
+    StepWait, StrayStemsErase,
 };
 pub use meeting_pipeline::{
     Advance, CalendarMatchRecord, ChainLink, ChainScope, InputObservation, MeetingHold,
