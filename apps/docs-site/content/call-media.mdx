@@ -310,7 +310,8 @@ record, so the erase order names that copy too.
   `media_erase.not_old_app_folder`. It deletes the log only when the path is one of those two
   subfolders and one `.jsonl` name, the subfolder's real path stays inside the real data folder,
   and the log is a regular file, not a symlink. A log that is gone counts as erased, whether the
-  owner deleted it or an earlier report was lost. It then sends `POST /media/old-call-logs/erased`
+  owner deleted it or an earlier report was lost, and so does a log whose whole subfolder is gone.
+  It then sends `POST /media/old-call-logs/erased`
   with the meeting id. The server records the report as an `old_call_log_erased` transition of
   the meeting's erasure, which stays `content_erased`. The meeting purge marks the meeting
   `purged` only after that report.
@@ -319,9 +320,10 @@ record, so the erase order names that copy too.
   records the call's key and capture window when it marks the meeting `purged`, without waiting
   for a Mac: from 2 minutes before the first `capture_started` line to the last one, since the
   folder is named at the start command and the line comes at the first sample. The window starts
-  after the last `capture_started` of the key's previous call and ends 2 minutes before the next
-  call's first one, so it never takes in another call's folder. The desktop
-  erases each call folder of that key whose name gives a start inside the window, while the
+  after the newest `capture_started` of any earlier call of the key and ends 2 minutes before the
+  oldest of any later call; the limits below say where that rule can fail. When nothing is left
+  between them, no row is written and the server warns `meeting_purge.stray_window_empty`. The
+  desktop erases each call folder of that key whose name gives a start inside the window, while the
   folder's job does not run, with the Drive folder its archive receipt names. It sends no line;
   the order is listed on every poll.
 - `voice`: a redacted speaker's vectors (decision 58), by the `diarization` line's external id.
@@ -348,7 +350,8 @@ The erase runs before the purge of the same pass.
   later, from a Mac offline for the whole undo window, is not in it. A capture that never got a
   sample writes no line, and its folder, which holds no stems, stays when it falls outside.
 - Meetings purged before `stray_stems_erases` existed have no row.
-- An older desktop skips an erase kind it does not know and runs the rest of the list.
+- A desktop built before `stray_stems` fails to read the whole erase list. Later desktops skip an
+  erase kind they do not know and run the rest.
 - Only the CLI signs in for Drive: `lifefs sources sign-in google-drive --secrets-key <file>` asks
   for `drive.file` only, stores the Drive grant and sets `drive.account`. No screen does it yet.
 - An erase order whose record has no call folder name is skipped and logged on every pass; the

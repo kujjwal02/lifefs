@@ -73,7 +73,7 @@ pub(crate) use lines::{read_body, said_at};
 pub(crate) use moves::{CallSpanChange, OwnJob, SpanBefore, after_call_span_change};
 pub use naming::naming_line;
 pub(crate) use naming::naming_position;
-pub(crate) use ownership::{Span, key_book};
+pub(crate) use ownership::{CALL_SOURCES, Span, key_book};
 pub use rerun::{TranscriptRerun, rerun_transcript_of_call, rerun_transcript_of_meeting};
 use rerun::{book_before_edge, rerun_after_put};
 

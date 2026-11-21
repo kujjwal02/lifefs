@@ -155,6 +155,15 @@ async fn erase_media(
     };
     match store.mark_meeting_purged(meeting, gone).await {
         Ok(MeetingPurge::Purged) => log_purged(meeting),
+        Ok(MeetingPurge::PurgedFoldersKept) => {
+            log_purged(meeting);
+            tracing::warn!(
+                meeting.id = %meeting,
+                error.kind = "meeting_purge.stray_window_empty",
+                "a purged meeting's capture window lies inside its neighbouring calls; its call \
+                 folders stay"
+            );
+        }
         // `warn_when_stuck` speaks for a wait that lasts.
         Ok(MeetingPurge::WaitsForOldCallLog) => {}
         Err(error) => log_failed(Some(meeting), CallStoreError::from(error).kind()),

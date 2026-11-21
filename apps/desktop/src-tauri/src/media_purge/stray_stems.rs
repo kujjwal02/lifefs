@@ -38,7 +38,12 @@ pub(super) async fn erase_stray_stems(calls_dir: &Path, gate: &PurgeGate, orders
     if windows.is_empty() {
         return;
     }
-    for call_folder in call_folders(calls_dir) {
+    let dir = calls_dir.to_path_buf();
+    let Ok(folders) = tokio::task::spawn_blocking(move || call_folders(&dir)).await else {
+        crate::log::error("media_purge.panicked", "the calls folder read panicked");
+        return;
+    };
+    for call_folder in folders {
         let name = call_folder.as_str();
         let (Some(key), Some(start)) = (call_key_of_folder(name), call_start_of_folder(name))
         else {
