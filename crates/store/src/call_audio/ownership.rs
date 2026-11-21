@@ -19,8 +19,7 @@ use std::cmp::Reverse;
 
 use jiff::{SignedDuration, Timestamp};
 use lifefs_core::{Call, CallAudioLine, CallId, ClosedSet, SourceKind};
-use sqlx::{PgConnection, Row};
-use time::OffsetDateTime;
+use sqlx::PgConnection;
 
 use super::lines::{read_body, said_at};
 use crate::{Result, clock};
@@ -200,21 +199,21 @@ pub(crate) async fn key_book(connection: &mut PgConnection, key: &str) -> Result
 async fn calls_of_key(connection: &mut PgConnection, key: &str) -> Result<Vec<KeyedCall>> {
     let call_sources: Vec<&str> = CALL_SOURCES.map(SourceKind::as_str).to_vec();
     // Naming the source kinds lets the `calls_by_key` index serve the query.
-    let rows = sqlx::query(
+    let rows = sqlx::query!(
         "SELECT id, started_at, call FROM calls
          WHERE source_kind = ANY($1) AND meeting_key = $2",
+        // The macro expects `&[String]` for a text array; `&[&str]` encodes the same array.
+        &call_sources as &[&str],
+        key,
     )
-    .bind(call_sources)
-    .bind(key)
     .fetch_all(connection)
     .await?;
-    rows.iter()
+    rows.into_iter()
         .map(|row| {
-            let started_at: OffsetDateTime = row.try_get("started_at")?;
-            let call: Call = serde_json::from_value(row.try_get("call")?)?;
+            let call: Call = serde_json::from_value(row.call)?;
             Ok(KeyedCall {
-                id: CallId::from_uuid(row.try_get("id")?),
-                span: Span::of_call(clock::from_db(started_at, "started_at")?, &call),
+                id: CallId::from_uuid(row.id),
+                span: Span::of_call(clock::from_db(row.started_at, "started_at")?, &call),
             })
         })
         .collect()
@@ -223,13 +222,13 @@ async fn calls_of_key(connection: &mut PgConnection, key: &str) -> Result<Vec<Ke
 /// The key's captures, each `capture_ended` paired with the latest unpaired `capture_started`
 /// at or before it. A start with no end is open and left out.
 async fn captures_of_key(connection: &mut PgConnection, key: &str) -> Result<Vec<Span>> {
-    let bodies: Vec<Vec<u8>> = sqlx::query_scalar(
+    let bodies = sqlx::query_scalar!(
         "SELECT raw FROM observations
          WHERE source_id = $1 AND stream_key = $2
            AND body ->> 'type' IN ('capture_started', 'capture_ended')",
+        SourceKind::CallAudio.as_str(),
+        key,
     )
-    .bind(SourceKind::CallAudio.as_str())
-    .bind(key)
     .fetch_all(connection)
     .await?;
     let mut edges = Vec::with_capacity(bodies.len());

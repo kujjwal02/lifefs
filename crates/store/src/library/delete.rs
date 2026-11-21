@@ -3,8 +3,7 @@
 //! Every state change goes through [`erasure::step`].
 
 use lifefs_core::{CallId, ClosedSet as _, MeetingId, SourceKind};
-use sqlx::{PgConnection, Row as _};
-use time::OffsetDateTime;
+use sqlx::PgConnection;
 use uuid::Uuid;
 
 use super::erasure::{self, ErasureRefusal, MeetingErasure, MeetingErasureEvent};
@@ -45,24 +44,24 @@ impl Store {
         // The call book lock keeps the ownership rule's answer fixed while the hidden lines
         // are listed; the row lock makes two deletes of one meeting run one after the other.
         calls::lock(&mut transaction).await?;
-        let Some(row) = sqlx::query(
+        let Some(stream_key) = sqlx::query_scalar!(
             "SELECT m.stream_key FROM meetings m
              WHERE m.id = $1
                AND NOT EXISTS (SELECT 1 FROM meeting_deletions d WHERE d.meeting_id = m.id)
              FOR UPDATE OF m",
+            id,
         )
-        .bind(id)
         .fetch_optional(&mut *transaction)
         .await?
         else {
             return Ok(None);
         };
-        let stream_key: String = row.try_get("stream_key")?;
         // A captured meeting's stream key is its call id (see `calls/end.rs`).
-        let is_live: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM calls c WHERE c.id::text = $1 AND c.state <> 'ended')",
+        let is_live = sqlx::query_scalar!(
+            r#"SELECT EXISTS (SELECT 1 FROM calls c WHERE c.id::text = $1 AND c.state <> 'ended')
+                 AS "is_live!""#,
+            stream_key,
         )
-        .bind(&stream_key)
         .fetch_one(&mut *transaction)
         .await?;
         if is_live {
@@ -89,12 +88,12 @@ impl Store {
         .await?;
         cancel_active_jobs(&mut transaction, meeting).await?;
         let observations = meeting_observations(&mut transaction, meeting, &stream_key).await?;
-        sqlx::query(
+        sqlx::query!(
             "INSERT INTO meeting_deletion_observations (meeting_id, observation_id)
              SELECT $1, unnest($2::uuid[]) ON CONFLICT DO NOTHING",
+            id,
+            &observations,
         )
-        .bind(id)
-        .bind(&observations)
         .execute(&mut *transaction)
         .await?;
         transaction.commit().await?;
@@ -127,10 +126,12 @@ impl Store {
             ) => return Err(refused(refusal)),
         };
         // The hidden-observation rows go with the row, by the foreign key's cascade.
-        sqlx::query("DELETE FROM meeting_deletions WHERE meeting_id = $1")
-            .bind(meeting.as_uuid())
-            .execute(&mut *transaction)
-            .await?;
+        sqlx::query!(
+            "DELETE FROM meeting_deletions WHERE meeting_id = $1",
+            meeting.as_uuid(),
+        )
+        .execute(&mut *transaction)
+        .await?;
         let restored = MeetingErasureEvent::Restored;
         record_transition(&mut transaction, meeting, (current, shown), restored).await?;
         transaction.commit().await?;
@@ -145,14 +146,14 @@ async fn insert_deletion(
     deleted_at: jiff::Timestamp,
     (purge_after, hidden): (jiff::Timestamp, MeetingErasure),
 ) -> Result<()> {
-    sqlx::query(
+    sqlx::query!(
         "INSERT INTO meeting_deletions (meeting_id, deleted_at, purge_after, state)
          VALUES ($1, $2, $3, $4)",
+        meeting.as_uuid(),
+        clock::to_db(deleted_at, "deleted_at")?,
+        clock::to_db(purge_after, "purge_after")?,
+        hidden.as_str(),
     )
-    .bind(meeting.as_uuid())
-    .bind(clock::to_db(deleted_at, "deleted_at")?)
-    .bind(clock::to_db(purge_after, "purge_after")?)
-    .bind(hidden.as_str())
     .execute(connection)
     .await?;
     Ok(())
@@ -163,18 +164,16 @@ pub(super) async fn locked_erasure(
     connection: &mut PgConnection,
     meeting: MeetingId,
 ) -> Result<Option<MeetingErasure>> {
-    let Some(row) = sqlx::query(
+    let Some(row) = sqlx::query!(
         "SELECT state, purge_after FROM meeting_deletions WHERE meeting_id = $1 FOR UPDATE",
+        meeting.as_uuid(),
     )
-    .bind(meeting.as_uuid())
     .fetch_optional(&mut *connection)
     .await?
     else {
         return Ok(None);
     };
-    let state: String = row.try_get("state")?;
-    let purge_after: OffsetDateTime = row.try_get("purge_after")?;
-    MeetingErasure::from_row(&state, clock::from_db(purge_after, "purge_after")?).map(Some)
+    MeetingErasure::from_row(&row.state, clock::from_db(row.purge_after, "purge_after")?).map(Some)
 }
 
 /// Appends one accepted step, `(from, to)`, and the event that caused it to the meeting's
@@ -185,14 +184,14 @@ pub(super) async fn record_transition(
     (from, to): (MeetingErasure, MeetingErasure),
     event: MeetingErasureEvent,
 ) -> Result<()> {
-    sqlx::query(
+    sqlx::query!(
         "INSERT INTO meeting_erasure_transitions (meeting_id, from_state, to_state, event)
          VALUES ($1, $2, $3, $4)",
+        meeting.as_uuid(),
+        from.as_str(),
+        to.as_str(),
+        event.as_str(),
     )
-    .bind(meeting.as_uuid())
-    .bind(from.as_str())
-    .bind(to.as_str())
-    .bind(event.as_str())
     .execute(connection)
     .await?;
     Ok(())
@@ -219,12 +218,12 @@ async fn meeting_observations(
     meeting: MeetingId,
     stream_key: &str,
 ) -> Result<Vec<Uuid>> {
-    let mut observations: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT DISTINCT input.id FROM meeting_inputs
+    let mut observations = sqlx::query_scalar!(
+        r#"SELECT DISTINCT input.id AS "id!" FROM meeting_inputs
          CROSS JOIN LATERAL unnest(meeting_inputs.observation_ids) AS input (id)
-         WHERE meeting_inputs.meeting_id = $1",
+         WHERE meeting_inputs.meeting_id = $1"#,
+        meeting.as_uuid(),
     )
-    .bind(meeting.as_uuid())
     .fetch_all(&mut *connection)
     .await?;
     for (observation, _raw) in owned_call_audio(connection, stream_key).await? {
@@ -241,29 +240,30 @@ pub(super) async fn owned_call_audio(
     connection: &mut PgConnection,
     stream_key: &str,
 ) -> Result<Vec<(Uuid, Vec<u8>)>> {
-    let Some(row) = sqlx::query("SELECT id, meeting_key FROM calls WHERE id::text = $1")
-        .bind(stream_key)
-        .fetch_optional(&mut *connection)
-        .await?
+    let Some(row) = sqlx::query!(
+        "SELECT id, meeting_key FROM calls WHERE id::text = $1",
+        stream_key,
+    )
+    .fetch_optional(&mut *connection)
+    .await?
     else {
         return Ok(Vec::new());
     };
-    let call = CallId::from_uuid(row.try_get("id")?);
-    let key: String = row.try_get("meeting_key")?;
+    let call = CallId::from_uuid(row.id);
+    let key = row.meeting_key;
     let book = key_book(connection, &key).await?;
-    let stored_lines = sqlx::query(
+    let stored_lines = sqlx::query!(
         "SELECT id, raw FROM observations WHERE source_id = $1 AND stream_key = $2
          ORDER BY id FOR UPDATE",
+        SourceKind::CallAudio.as_str(),
+        key,
     )
-    .bind(SourceKind::CallAudio.as_str())
-    .bind(&key)
     .fetch_all(&mut *connection)
     .await?;
     let mut owned = Vec::new();
     for stored_line in stored_lines {
-        let raw: Vec<u8> = stored_line.try_get("raw")?;
-        if book.owning_call(said_at(&read_body(&raw)?)) == Some(call) {
-            owned.push((stored_line.try_get("id")?, raw));
+        if book.owning_call(said_at(&read_body(&stored_line.raw)?)) == Some(call) {
+            owned.push((stored_line.id, stored_line.raw));
         }
     }
     Ok(owned)

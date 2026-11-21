@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT r.meeting_id FROM meeting_title_retries r\n             JOIN meetings m ON m.id = r.meeting_id\n             WHERE r.retry_after <= now() AND r.failed_attempts < $2 AND m.title IS NULL\n               AND NOT EXISTS (SELECT 1 FROM meeting_deletions d WHERE d.meeting_id = m.id)\n             ORDER BY r.retry_after, r.meeting_id\n             LIMIT $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "meeting_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "meeting_title_retries",
+            "name": "meeting_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "0d5d6e263419e62e66b4bf0f3a1a504a979fae17f7ef816df5521730aae851d9"
+}

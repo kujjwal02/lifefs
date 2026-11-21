@@ -4,8 +4,7 @@
 //! A title stored after the note was rendered queues the render again, so the note shows it.
 
 use lifefs_core::MeetingId;
-use sqlx::{PgConnection, Row as _};
-use uuid::Uuid;
+use sqlx::PgConnection;
 
 use crate::library::MeetingTitleSource;
 use crate::meeting_pipeline::rerender_note_in;
@@ -58,19 +57,18 @@ impl Store {
     /// # Errors
     /// [`crate::Error::Corrupt`] for a stored source outside the set, [`crate::Error::Database`].
     pub async fn meeting_title(&self, meeting: MeetingId) -> Result<Option<MeetingTitle>> {
-        let row = sqlx::query(
-            "SELECT title, title_source FROM meetings
+        let row = sqlx::query!(
+            r#"SELECT title AS "title!", title_source FROM meetings
              WHERE id = $1 AND title IS NOT NULL
-               AND NOT EXISTS (SELECT 1 FROM meeting_deletions WHERE meeting_id = $1)",
+               AND NOT EXISTS (SELECT 1 FROM meeting_deletions WHERE meeting_id = $1)"#,
+            meeting.as_uuid(),
         )
-        .bind(meeting.as_uuid())
         .fetch_optional(&self.pool)
         .await?;
         row.map(|row| {
-            let source: String = row.try_get("title_source")?;
             Ok(MeetingTitle {
-                text: row.try_get("title")?,
-                source: MeetingTitleSource::parse(&source)?,
+                text: row.title,
+                source: MeetingTitleSource::parse(&row.title_source)?,
             })
         })
         .transpose()
@@ -157,7 +155,7 @@ impl Store {
     /// [`crate::Error::Database`].
     pub async fn record_title_failure(&self, meeting: MeetingId) -> Result<TitleFailure> {
         // After n failures the wait is the first wait doubled n - 1 times, up to the cap.
-        let failed_attempts: i32 = sqlx::query_scalar(
+        let failed_attempts = sqlx::query_scalar!(
             "INSERT INTO meeting_title_retries AS r (meeting_id, failed_attempts, retry_after)
              VALUES ($1, 1, now() + make_interval(mins => $2))
              ON CONFLICT (meeting_id) DO UPDATE
@@ -165,10 +163,10 @@ impl Store {
                    retry_after = now() + make_interval(
                      mins => ($2 * power(2, least(r.failed_attempts, $3)))::integer)
              RETURNING failed_attempts",
+            meeting.as_uuid(),
+            FIRST_RETRY_WAIT_MINS,
+            MAX_WAIT_DOUBLINGS,
         )
-        .bind(meeting.as_uuid())
-        .bind(FIRST_RETRY_WAIT_MINS)
-        .bind(MAX_WAIT_DOUBLINGS)
         .fetch_one(&self.pool)
         .await?;
         Ok(if failed_attempts >= MAX_TITLE_ATTEMPTS {
@@ -192,16 +190,16 @@ impl Store {
     /// # Errors
     /// [`crate::Error::Database`].
     pub async fn titles_due_for_retry(&self, limit: u32) -> Result<Vec<MeetingId>> {
-        let meetings: Vec<Uuid> = sqlx::query_scalar(
+        let meetings = sqlx::query_scalar!(
             "SELECT r.meeting_id FROM meeting_title_retries r
              JOIN meetings m ON m.id = r.meeting_id
              WHERE r.retry_after <= now() AND r.failed_attempts < $2 AND m.title IS NULL
                AND NOT EXISTS (SELECT 1 FROM meeting_deletions d WHERE d.meeting_id = m.id)
              ORDER BY r.retry_after, r.meeting_id
              LIMIT $1",
+            i64::from(limit),
+            MAX_TITLE_ATTEMPTS,
         )
-        .bind(i64::from(limit))
-        .bind(MAX_TITLE_ATTEMPTS)
         .fetch_all(&self.pool)
         .await?;
         Ok(meetings.into_iter().map(MeetingId::from_uuid).collect())

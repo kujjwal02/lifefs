@@ -1,0 +1,76 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select s.speaker, s.identity, s.person_id, s.suggested_name,\n                  p.display_name as \"display_name?\"\n           from speakers s left join people p on p.id = s.person_id\n           where s.call_id = $1 order by s.speaker",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "speaker",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "speakers",
+            "name": "speaker"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "identity",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "speakers",
+            "name": "identity"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "person_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "speakers",
+            "name": "person_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "suggested_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "speakers",
+            "name": "suggested_name"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "display_name?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "people",
+            "name": "display_name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "cc38602b20a44a6a49929b6ec9da6587a2fa50b71244356a2b0369617f5002fe"
+}

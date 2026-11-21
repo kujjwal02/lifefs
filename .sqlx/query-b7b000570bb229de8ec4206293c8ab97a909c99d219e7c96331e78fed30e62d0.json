@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT raw FROM observations WHERE id = $1 AND source_id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "raw",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "observations",
+            "name": "raw"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "b7b000570bb229de8ec4206293c8ab97a909c99d219e7c96331e78fed30e62d0"
+}

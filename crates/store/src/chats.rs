@@ -7,9 +7,6 @@
 
 use jiff::Timestamp;
 use lifefs_core::{ChatId, ChatTurn, ChatTurnError, ChatTurnEvent, TokenId, chat_step};
-use sqlx::Row as _;
-use time::OffsetDateTime;
-use uuid::Uuid;
 
 use crate::{Result, Store, clock};
 
@@ -80,11 +77,13 @@ impl Store {
     /// [`Error::Database`].
     pub async fn create_chat(&self, owner: TokenId) -> Result<ChatId> {
         let id = ChatId::mint();
-        sqlx::query("INSERT INTO chats (id, owner_token_id) VALUES ($1, $2)")
-            .bind(id.as_uuid())
-            .bind(owner.as_uuid())
-            .execute(&self.pool)
-            .await?;
+        sqlx::query!(
+            "INSERT INTO chats (id, owner_token_id) VALUES ($1, $2)",
+            id.as_uuid(),
+            owner.as_uuid(),
+        )
+        .execute(&self.pool)
+        .await?;
         Ok(id)
     }
 
@@ -93,18 +92,17 @@ impl Store {
     /// # Errors
     /// [`Error::Database`].
     pub async fn chat_owner(&self, chat: ChatId) -> Result<Option<ChatOwner>> {
-        let row = sqlx::query("SELECT owner_token_id FROM chats WHERE id = $1")
-            .bind(chat.as_uuid())
-            .fetch_optional(&self.pool)
-            .await?;
-        row.map(|row| {
-            Ok(row
-                .try_get::<Option<Uuid>, _>("owner_token_id")?
-                .map_or(ChatOwner::Unowned, |owner| {
-                    ChatOwner::Token(TokenId::from_uuid(owner))
-                }))
-        })
-        .transpose()
+        let owner = sqlx::query_scalar!(
+            "SELECT owner_token_id FROM chats WHERE id = $1",
+            chat.as_uuid(),
+        )
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(owner.map(|owner| {
+            owner.map_or(ChatOwner::Unowned, |owner| {
+                ChatOwner::Token(TokenId::from_uuid(owner))
+            })
+        }))
     }
 
     /// The newest chats first, at most 200.
@@ -116,7 +114,7 @@ impl Store {
             ChatListScope::OwnedBy(token) => Some(token.as_uuid()),
             ChatListScope::Every => None,
         };
-        let rows = sqlx::query(
+        let rows = sqlx::query!(
             "SELECT c.id, c.turn, c.created_at, c.updated_at,
                     (SELECT q.body->>'text' FROM chat_steps q
                      WHERE q.chat_id = c.id AND q.kind = 'question'
@@ -125,27 +123,19 @@ impl Store {
              WHERE $1::uuid IS NULL OR c.owner_token_id = $1
              ORDER BY c.created_at DESC, c.id DESC
              LIMIT $2",
+            owner,
+            MAX_LISTED_CHATS,
         )
-        .bind(owner)
-        .bind(MAX_LISTED_CHATS)
         .fetch_all(&self.pool)
         .await?;
         rows.into_iter()
             .map(|row| {
                 Ok(ChatSummary {
-                    id: ChatId::from_uuid(row.try_get("id")?),
-                    turn: row.try_get::<String, _>("turn")?.parse()?,
-                    first_question: row
-                        .try_get::<Option<String>, _>("first_question")?
-                        .unwrap_or_default(),
-                    created_at: clock::from_db(
-                        row.try_get::<OffsetDateTime, _>("created_at")?,
-                        "created_at",
-                    )?,
-                    updated_at: clock::from_db(
-                        row.try_get::<OffsetDateTime, _>("updated_at")?,
-                        "updated_at",
-                    )?,
+                    id: ChatId::from_uuid(row.id),
+                    turn: row.turn.parse()?,
+                    first_question: row.first_question.unwrap_or_default(),
+                    created_at: clock::from_db(row.created_at, "created_at")?,
+                    updated_at: clock::from_db(row.updated_at, "updated_at")?,
                 })
             })
             .collect()
@@ -157,21 +147,22 @@ impl Store {
     /// [`Error::Database`], [`Error::StoredVariant`].
     pub async fn delete_chat(&self, chat: ChatId) -> Result<ChatDeletion> {
         let mut transaction = self.pool.begin().await?;
-        let row = sqlx::query("SELECT turn FROM chats WHERE id = $1 FOR UPDATE")
-            .bind(chat.as_uuid())
-            .fetch_optional(&mut *transaction)
-            .await?;
-        let Some(row) = row else {
+        let turn = sqlx::query_scalar!(
+            "SELECT turn FROM chats WHERE id = $1 FOR UPDATE",
+            chat.as_uuid(),
+        )
+        .fetch_optional(&mut *transaction)
+        .await?;
+        let Some(turn) = turn else {
             return Ok(ChatDeletion::NoChat);
         };
-        let turn: ChatTurn = row.try_get::<String, _>("turn")?.parse()?;
+        let turn: ChatTurn = turn.parse()?;
         match turn {
             ChatTurn::Running | ChatTurn::Cancelling => return Ok(ChatDeletion::TurnOpen(turn)),
             ChatTurn::Idle | ChatTurn::Failed => {}
         }
         // `chat_steps` and `chat_step_meetings` go with it by cascade.
-        sqlx::query("DELETE FROM chats WHERE id = $1")
-            .bind(chat.as_uuid())
+        sqlx::query!("DELETE FROM chats WHERE id = $1", chat.as_uuid())
             .execute(&mut *transaction)
             .await?;
         transaction.commit().await?;
@@ -188,23 +179,27 @@ impl Store {
         event: ChatTurnEvent,
     ) -> Result<ChatTurnChange> {
         let mut transaction = self.pool.begin().await?;
-        let row = sqlx::query("SELECT turn FROM chats WHERE id = $1 FOR UPDATE")
-            .bind(chat.as_uuid())
-            .fetch_optional(&mut *transaction)
-            .await?;
-        let Some(row) = row else {
+        let turn = sqlx::query_scalar!(
+            "SELECT turn FROM chats WHERE id = $1 FOR UPDATE",
+            chat.as_uuid(),
+        )
+        .fetch_optional(&mut *transaction)
+        .await?;
+        let Some(turn) = turn else {
             return Ok(ChatTurnChange::NoChat);
         };
-        let current: ChatTurn = row.try_get::<String, _>("turn")?.parse()?;
+        let current: ChatTurn = turn.parse()?;
         let next = match chat_step(&current, &event) {
             Ok(next) => next,
             Err(refusal) => return Ok(ChatTurnChange::Refused(refusal)),
         };
-        sqlx::query("UPDATE chats SET turn = $2, updated_at = now() WHERE id = $1")
-            .bind(chat.as_uuid())
-            .bind(next.to_string())
-            .execute(&mut *transaction)
-            .await?;
+        sqlx::query!(
+            "UPDATE chats SET turn = $2, updated_at = now() WHERE id = $1",
+            chat.as_uuid(),
+            next.to_string(),
+        )
+        .execute(&mut *transaction)
+        .await?;
         transaction.commit().await?;
         Ok(ChatTurnChange::Changed(next))
     }
@@ -214,12 +209,10 @@ impl Store {
     /// # Errors
     /// [`Error::Database`], [`Error::StoredVariant`].
     pub async fn chat_turn(&self, chat: ChatId) -> Result<Option<ChatTurn>> {
-        let row = sqlx::query("SELECT turn FROM chats WHERE id = $1")
-            .bind(chat.as_uuid())
+        let turn = sqlx::query_scalar!("SELECT turn FROM chats WHERE id = $1", chat.as_uuid())
             .fetch_optional(&self.pool)
             .await?;
-        row.map(|row| Ok(row.try_get::<String, _>("turn")?.parse()?))
-            .transpose()
+        turn.map(|turn| Ok(turn.parse()?)).transpose()
     }
 
     /// Ends the turns a server stop left open: no task runs them after a restart. `Running`
@@ -229,13 +222,13 @@ impl Store {
     /// [`Error::Database`], [`Error::StoredVariant`].
     pub async fn end_interrupted_chat_turns(&self) -> Result<Vec<EndedTurn>> {
         let rows =
-            sqlx::query("SELECT id, turn FROM chats WHERE turn IN ('running', 'cancelling')")
+            sqlx::query!("SELECT id, turn FROM chats WHERE turn IN ('running', 'cancelling')")
                 .fetch_all(&self.pool)
                 .await?;
         let mut ended = Vec::with_capacity(rows.len());
         for row in rows {
-            let chat = ChatId::from_uuid(row.try_get("id")?);
-            let was: ChatTurn = row.try_get::<String, _>("turn")?.parse()?;
+            let chat = ChatId::from_uuid(row.id);
+            let was: ChatTurn = row.turn.parse()?;
             let event = match was {
                 ChatTurn::Running => ChatTurnEvent::TurnFailed,
                 ChatTurn::Cancelling => ChatTurnEvent::CancelCompleted,

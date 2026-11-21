@@ -4,8 +4,7 @@
 
 use jiff::{SignedDuration, Timestamp};
 use lifefs_core::{CallId, MeetingId};
-use sqlx::postgres::PgRow;
-use sqlx::{PgConnection, Row as _};
+use sqlx::PgConnection;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -56,6 +55,17 @@ pub struct DueMeetingPurge {
     pub wait: StepWait,
 }
 
+/// One stamped `meeting_deletions` row, with the step's call.
+struct DueRow {
+    meeting_id: Uuid,
+    state: String,
+    purge_after: OffsetDateTime,
+    content_erased_at: Option<OffsetDateTime>,
+    last_tried_at: Option<OffsetDateTime>,
+    tried_at: OffsetDateTime,
+    call_id: Option<Uuid>,
+}
+
 impl Store {
     /// The deleted meetings whose purge has a step to run now, longest untried first: at most
     /// `limit` whose content is due for erasure, then at most `limit` waiting for their media.
@@ -70,21 +80,23 @@ impl Store {
         let mut rows = Vec::new();
         for due_state in [MeetingErasure::HIDDEN, MeetingErasure::CONTENT_ERASED] {
             rows.extend(
-                sqlx::query(
-                    "WITH due AS (
+                sqlx::query_as!(
+                    DueRow,
+                    r#"WITH due AS (
                        SELECT meeting_id, step_tried_at AS last_tried_at FROM meeting_deletions
                        WHERE state = $2 AND (state <> 'hidden' OR purge_after <= now())
                        ORDER BY step_tried_at NULLS FIRST, purge_after, meeting_id
                        LIMIT $1 FOR UPDATE SKIP LOCKED)
                      UPDATE meeting_deletions d SET step_tried_at = now() FROM due
                      WHERE d.meeting_id = due.meeting_id
-                     RETURNING d.meeting_id, d.state, d.purge_after, d.content_erased_at,
-                       due.last_tried_at, d.step_tried_at AS tried_at,
+                     RETURNING d.meeting_id AS "meeting_id!", d.state AS "state!",
+                       d.purge_after AS "purge_after!", d.content_erased_at AS "content_erased_at?",
+                       due.last_tried_at AS "last_tried_at?", d.step_tried_at AS "tried_at!",
                        (SELECT c.id FROM meetings m JOIN calls c ON c.id::text = m.stream_key
-                        WHERE m.id = d.meeting_id) AS call_id",
+                        WHERE m.id = d.meeting_id) AS "call_id?""#,
+                    i64::from(limit),
+                    due_state,
                 )
-                .bind(i64::from(limit))
-                .bind(due_state)
                 .fetch_all(&mut *connection)
                 .await?,
             );
@@ -103,12 +115,10 @@ impl Store {
     }
 }
 
-async fn due_purge(connection: &mut PgConnection, row: &PgRow) -> Result<Option<DueMeetingPurge>> {
-    let meeting = MeetingId::from_uuid(row.try_get("meeting_id")?);
-    let state: String = row.try_get("state")?;
-    let purge_after = clock::from_db(row.try_get("purge_after")?, "purge_after")?;
-    let content_erased_at: Option<OffsetDateTime> = row.try_get("content_erased_at")?;
-    let (step, due_since) = match MeetingErasure::from_row(&state, purge_after)? {
+async fn due_purge(connection: &mut PgConnection, row: &DueRow) -> Result<Option<DueMeetingPurge>> {
+    let meeting = MeetingId::from_uuid(row.meeting_id);
+    let purge_after = clock::from_db(row.purge_after, "purge_after")?;
+    let (step, due_since) = match MeetingErasure::from_row(&row.state, purge_after)? {
         MeetingErasure::Hidden { purge_after } => {
             let step = MeetingPurgeStep::EraseContent {
                 files: written_files(connection, meeting).await?,
@@ -117,12 +127,11 @@ async fn due_purge(connection: &mut PgConnection, row: &PgRow) -> Result<Option<
             (step, purge_after)
         }
         MeetingErasure::ContentErased => {
-            let call: Option<Uuid> = row.try_get("call_id")?;
             let step = MeetingPurgeStep::EraseMedia {
-                call: call.map(CallId::from_uuid),
+                call: row.call_id.map(CallId::from_uuid),
             };
             // The table's check sets it in every state but `hidden`.
-            let erased_at = content_erased_at.ok_or(Error::Corrupt {
+            let erased_at = row.content_erased_at.ok_or(Error::Corrupt {
                 field: "content_erased_at",
             })?;
             (step, clock::from_db(erased_at, "content_erased_at")?)
@@ -130,9 +139,9 @@ async fn due_purge(connection: &mut PgConnection, row: &PgRow) -> Result<Option<
         // The query selects neither.
         MeetingErasure::Shown | MeetingErasure::Purged => return Ok(None),
     };
-    let tried_at = clock::from_db(row.try_get("tried_at")?, "step_tried_at")?;
-    let last_tried_at: Option<OffsetDateTime> = row.try_get("last_tried_at")?;
-    let last_tried_at = last_tried_at
+    let tried_at = clock::from_db(row.tried_at, "step_tried_at")?;
+    let last_tried_at = row
+        .last_tried_at
         .map(|at| clock::from_db(at, "step_tried_at"))
         .transpose()?;
     let wait = StepWait {
@@ -148,11 +157,11 @@ async fn due_purge(connection: &mut PgConnection, row: &PgRow) -> Result<Option<
 
 /// The note file and the export files lifefs wrote for the meeting, as stored: absolute paths.
 async fn written_files(connection: &mut PgConnection, meeting: MeetingId) -> Result<Vec<String>> {
-    let files: Vec<String> = sqlx::query_scalar(
-        "SELECT note_path FROM note_projections WHERE meeting_id = $1
-         UNION SELECT file_path FROM projection_files WHERE meeting_id = $1",
+    let files = sqlx::query_scalar!(
+        r#"SELECT note_path AS "note_path!" FROM note_projections WHERE meeting_id = $1
+         UNION SELECT file_path FROM projection_files WHERE meeting_id = $1"#,
+        meeting.as_uuid(),
     )
-    .bind(meeting.as_uuid())
     .fetch_all(connection)
     .await?;
     Ok(files)
@@ -163,17 +172,18 @@ async fn imported_notes(
     connection: &mut PgConnection,
     meeting: MeetingId,
 ) -> Result<Vec<ImportedNote>> {
-    let rows = sqlx::query(
-        "SELECT note_path, array_prepend(note_sha256, pending_sha256s) AS known_sha256s
-         FROM projections WHERE meeting_id = $1",
+    let rows = sqlx::query!(
+        r#"SELECT note_path,
+                  array_prepend(note_sha256, pending_sha256s) AS "known_sha256s!"
+         FROM projections WHERE meeting_id = $1"#,
+        meeting.as_uuid(),
     )
-    .bind(meeting.as_uuid())
     .fetch_all(connection)
     .await?;
-    rows.iter()
+    rows.into_iter()
         .map(|row| {
-            let hashes: Vec<Vec<u8>> = row.try_get("known_sha256s")?;
-            let known_sha256s = hashes
+            let known_sha256s = row
+                .known_sha256s
                 .into_iter()
                 .map(|hash| {
                     <[u8; 32]>::try_from(hash).map_err(|_| Error::Corrupt {
@@ -182,7 +192,7 @@ async fn imported_notes(
                 })
                 .collect::<Result<_>>()?;
             Ok(ImportedNote {
-                path: row.try_get("note_path")?,
+                path: row.note_path,
                 known_sha256s,
             })
         })

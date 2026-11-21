@@ -1,0 +1,65 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT state, attempts, retry_at, stage_closes_at FROM reminder_deliveries\n         WHERE occurrence_key = $1 AND stage = $2 FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "state",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "reminder_deliveries",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "attempts",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "reminder_deliveries",
+            "name": "attempts"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "retry_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "reminder_deliveries",
+            "name": "retry_at"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "stage_closes_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "reminder_deliveries",
+            "name": "stage_closes_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "41f4533c4800766c9e65a951dff07f9ca56d1824209aaf6388ba755b4e602063"
+}

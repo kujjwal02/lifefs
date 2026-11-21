@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select alias_speaker, canonical_speaker from speaker_aliases where call_id = $1 for update",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "alias_speaker",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "speaker_aliases",
+            "name": "alias_speaker"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "canonical_speaker",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "speaker_aliases",
+            "name": "canonical_speaker"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "ef53f28251917806bb158822704bbc3a0f5330b305a242d0a301da0d9d77585c"
+}

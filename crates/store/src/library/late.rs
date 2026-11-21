@@ -5,8 +5,7 @@
 //! come later.
 
 use lifefs_core::{CallId, ClosedSet as _, MeetingId, SourceKind};
-use sqlx::{PgConnection, Row as _};
-use time::OffsetDateTime;
+use sqlx::PgConnection;
 use uuid::Uuid;
 
 use super::delete::{locked_erasure, owned_call_audio};
@@ -23,7 +22,7 @@ impl Store {
     /// [`crate::Error::Corrupt`] for a stored line that does not read,
     /// [`crate::Error::Database`].
     pub async fn cover_late_call_audio(&self, limit: u32) -> Result<u64> {
-        let meetings: Vec<Uuid> = sqlx::query_scalar(
+        let meetings = sqlx::query_scalar!(
             "SELECT d.meeting_id FROM meeting_deletions d
              JOIN meetings m ON m.id = d.meeting_id
              JOIN calls c ON c.id::text = m.stream_key
@@ -33,9 +32,9 @@ impl Store {
                  AND o.received_at > coalesce(d.late_lines_checked_at, '-infinity'))
              ORDER BY d.meeting_id
              LIMIT $1",
+            i64::from(limit),
+            SourceKind::CallAudio.as_str(),
         )
-        .bind(i64::from(limit))
-        .bind(SourceKind::CallAudio.as_str())
         .fetch_all(&self.pool)
         .await?;
         for meeting in &meetings {
@@ -79,19 +78,18 @@ async fn cover_call_audio(connection: &mut PgConnection, meeting: MeetingId) -> 
     let Some(state) = locked_erasure(connection, meeting).await? else {
         return Ok(());
     };
-    let row = sqlx::query(
-        "SELECT m.stream_key, (SELECT max(o.received_at) FROM observations o
+    let row = sqlx::query!(
+        r#"SELECT m.stream_key, (SELECT max(o.received_at) FROM observations o
                                 WHERE o.source_id = $2 AND o.stream_key = c.meeting_key)
-                               AS newest_received_at
-         FROM meetings m JOIN calls c ON c.id::text = m.stream_key WHERE m.id = $1",
+                               AS "newest_received_at?"
+         FROM meetings m JOIN calls c ON c.id::text = m.stream_key WHERE m.id = $1"#,
+        meeting.as_uuid(),
+        SourceKind::CallAudio.as_str(),
     )
-    .bind(meeting.as_uuid())
-    .bind(SourceKind::CallAudio.as_str())
     .fetch_one(&mut *connection)
     .await?;
-    let stream_key: String = row.try_get("stream_key")?;
-    let newest_received_at: Option<OffsetDateTime> = row.try_get("newest_received_at")?;
-    let owned = owned_call_audio(connection, &stream_key).await?;
+    let newest_received_at = row.newest_received_at;
+    let owned = owned_call_audio(connection, &row.stream_key).await?;
     match state {
         MeetingErasure::Hidden { .. } => {
             let ids: Vec<Uuid> = owned.iter().map(|(id, _raw)| *id).collect();
@@ -116,11 +114,13 @@ async fn cover_call_audio(connection: &mut PgConnection, meeting: MeetingId) -> 
         // A row in `meeting_deletions` is never shown.
         MeetingErasure::Shown => {}
     }
-    sqlx::query("UPDATE meeting_deletions SET late_lines_checked_at = $2 WHERE meeting_id = $1")
-        .bind(meeting.as_uuid())
-        .bind(newest_received_at)
-        .execute(&mut *connection)
-        .await?;
+    sqlx::query!(
+        "UPDATE meeting_deletions SET late_lines_checked_at = $2 WHERE meeting_id = $1",
+        meeting.as_uuid(),
+        newest_received_at,
+    )
+    .execute(&mut *connection)
+    .await?;
     Ok(())
 }
 
@@ -140,21 +140,23 @@ pub(crate) async fn cover_new_input(
         MeetingErasure::Hidden { .. } => hide(connection, meeting, ids).await,
         MeetingErasure::ContentErased | MeetingErasure::Purged => {
             // A call audio line keeps its shape; `cover_late_call_audio` erases it.
-            let caption_ids: Vec<Uuid> = sqlx::query_scalar(
+            let caption_ids = sqlx::query_scalar!(
                 "SELECT id FROM observations WHERE id = ANY($1) AND source_id <> $2",
+                ids,
+                SourceKind::CallAudio.as_str(),
             )
-            .bind(ids)
-            .bind(SourceKind::CallAudio.as_str())
             .fetch_all(&mut *connection)
             .await?;
             for observation in &caption_ids {
                 write_erased(connection, meeting, *observation, ERASED_BODY).await?;
             }
             drop_search_rows(connection, &caption_ids).await?;
-            sqlx::query("DELETE FROM search_documents WHERE meeting_id = $1")
-                .bind(meeting.as_uuid())
-                .execute(&mut *connection)
-                .await?;
+            sqlx::query!(
+                "DELETE FROM search_documents WHERE meeting_id = $1",
+                meeting.as_uuid(),
+            )
+            .execute(&mut *connection)
+            .await?;
             Ok(())
         }
         MeetingErasure::Shown => Ok(()),
@@ -162,21 +164,23 @@ pub(crate) async fn cover_new_input(
 }
 
 async fn hide(connection: &mut PgConnection, meeting: MeetingId, ids: &[Uuid]) -> Result<()> {
-    sqlx::query(
+    sqlx::query!(
         "INSERT INTO meeting_deletion_observations (meeting_id, observation_id)
          SELECT $1, unnest($2::uuid[]) ON CONFLICT DO NOTHING",
+        meeting.as_uuid(),
+        ids,
     )
-    .bind(meeting.as_uuid())
-    .bind(ids)
     .execute(connection)
     .await?;
     Ok(())
 }
 
-async fn drop_search_rows(connection: &mut PgConnection, ids: &[Uuid]) -> Result<()> {
-    sqlx::query("DELETE FROM search_documents WHERE observation_id = ANY($1)")
-        .bind(ids)
-        .execute(connection)
-        .await?;
+pub(super) async fn drop_search_rows(connection: &mut PgConnection, ids: &[Uuid]) -> Result<()> {
+    sqlx::query!(
+        "DELETE FROM search_documents WHERE observation_id = ANY($1)",
+        ids,
+    )
+    .execute(connection)
+    .await?;
     Ok(())
 }

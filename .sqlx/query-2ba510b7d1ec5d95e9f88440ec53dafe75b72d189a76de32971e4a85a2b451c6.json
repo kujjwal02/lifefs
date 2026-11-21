@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO meeting_title_retries AS r (meeting_id, failed_attempts, retry_after)\n             VALUES ($1, 1, now() + make_interval(mins => $2))\n             ON CONFLICT (meeting_id) DO UPDATE\n               SET failed_attempts = r.failed_attempts + 1,\n                   retry_after = now() + make_interval(\n                     mins => ($2 * power(2, least(r.failed_attempts, $3)))::integer)\n             RETURNING failed_attempts",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "failed_attempts",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "meeting_title_retries",
+            "name": "failed_attempts"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "2ba510b7d1ec5d95e9f88440ec53dafe75b72d189a76de32971e4a85a2b451c6"
+}

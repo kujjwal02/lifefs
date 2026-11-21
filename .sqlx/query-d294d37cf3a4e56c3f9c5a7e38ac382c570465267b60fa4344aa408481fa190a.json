@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO observation_erasures (observation_id, meeting_id) VALUES ($1, $2)\n         ON CONFLICT (observation_id) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d294d37cf3a4e56c3f9c5a7e38ac382c570465267b60fa4344aa408481fa190a"
+}

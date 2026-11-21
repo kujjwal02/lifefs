@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select speaker from speakers where call_id = $1 and person_id = $2 and speaker <> $3 order by speaker",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "speaker",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "speakers",
+            "name": "speaker"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Int2"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "7158ecdd81ac69dd45704279a30648d87ec1ee60bca9876032ff8493b0f2b6f0"
+}

@@ -3,9 +3,6 @@
 use jiff::Timestamp;
 use lifefs_core::MeetingId;
 
-use sqlx::Row;
-use time::OffsetDateTime;
-
 use crate::{Error, Result, Store, clock};
 
 #[derive(Debug, Clone)]
@@ -41,20 +38,19 @@ impl Store {
         let file_bytes = i64::try_from(file.file_bytes).map_err(|_| Error::Corrupt {
             field: "file_bytes",
         })?;
-        let row = sqlx::query(
+        let exported_at = sqlx::query_scalar!(
             "INSERT INTO projection_files
                (meeting_id, note_revision, file_path, file_sha256, file_bytes)
              VALUES ($1, $2, $3, $4, $5)
              RETURNING exported_at",
+            file.meeting.as_uuid(),
+            note_revision,
+            file.file_path,
+            file.file_sha256,
+            file_bytes,
         )
-        .bind(file.meeting.as_uuid())
-        .bind(note_revision)
-        .bind(&file.file_path)
-        .bind(&file.file_sha256)
-        .bind(file_bytes)
         .fetch_one(&self.pool)
         .await?;
-        let exported_at: OffsetDateTime = row.try_get("exported_at")?;
         Ok(ProjectionFile {
             meeting: file.meeting,
             note_revision: file.note_revision,

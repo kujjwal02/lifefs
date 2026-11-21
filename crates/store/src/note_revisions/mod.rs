@@ -4,8 +4,7 @@
 
 use jiff::Timestamp;
 use lifefs_core::MeetingId;
-use sqlx::{PgConnection, Row};
-use time::OffsetDateTime;
+use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::{Error, Result, Store, clock};
@@ -144,14 +143,14 @@ impl Store {
         // The note lock orders the seed with a render's revisions, which pick the next number.
         let mut transaction = self.pool.begin().await?;
         lock_note(&mut transaction, meeting).await?;
-        sqlx::query(
+        sqlx::query!(
             "INSERT INTO note_revisions (meeting_id, revision, origin, markdown)
              SELECT $1, 1, 'rendered', $2
              WHERE NOT EXISTS (SELECT 1 FROM meeting_deletions d WHERE d.meeting_id = $1)
              ON CONFLICT (meeting_id, revision) DO NOTHING",
+            meeting.as_uuid(),
+            rendered_markdown,
         )
-        .bind(meeting.as_uuid())
-        .bind(rendered_markdown)
         .execute(&mut *transaction)
         .await?;
         let seeded = newest(&mut transaction, meeting.as_uuid())
@@ -206,25 +205,25 @@ impl Store {
         }
         let next_revision = i32::try_from(current.revision + 1)
             .map_err(|_| Error::Corrupt { field: "revision" })?;
-        sqlx::query(
+        sqlx::query!(
             "INSERT INTO note_revisions (meeting_id, revision, origin, markdown)
              VALUES ($1, $2, $3, $4)",
+            id,
+            next_revision,
+            correction.origin.as_str(),
+            markdown,
         )
-        .bind(id)
-        .bind(next_revision)
-        .bind(correction.origin.as_str())
-        .bind(&markdown)
         .execute(&mut *transaction)
         .await?;
         // The texts let a later render replay the correction on the new note.
-        sqlx::query(
+        sqlx::query!(
             "INSERT INTO note_corrections (meeting_id, revision, old_text, new_text)
              VALUES ($1, $2, $3, $4)",
+            id,
+            next_revision,
+            correction.old_text,
+            correction.new_text,
         )
-        .bind(id)
-        .bind(next_revision)
-        .bind(&correction.old_text)
-        .bind(&correction.new_text)
         .execute(&mut *transaction)
         .await?;
         let saved = newest(&mut transaction, id).await?;
@@ -238,10 +237,12 @@ impl Store {
 /// Makes two writes of one note run one after the other: an edit and a render each read the
 /// newest revision, and that read holds until their insert commits.
 pub(super) async fn lock_note(connection: &mut PgConnection, meeting: MeetingId) -> Result<()> {
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))")
-        .bind(meeting.as_uuid())
-        .execute(connection)
-        .await?;
+    sqlx::query!(
+        "SELECT pg_advisory_xact_lock(hashtextextended($1::uuid::text, 0))",
+        meeting.as_uuid(),
+    )
+    .execute(connection)
+    .await?;
     Ok(())
 }
 
@@ -251,25 +252,23 @@ pub(super) async fn newest(
     connection: &mut PgConnection,
     meeting: Uuid,
 ) -> Result<Option<NoteRevision>> {
-    let row = sqlx::query(
+    let row = sqlx::query!(
         "SELECT revision, origin, markdown, made_at FROM note_revisions
          WHERE meeting_id = $1
            AND NOT EXISTS (SELECT 1 FROM meeting_deletions d WHERE d.meeting_id = $1)
          ORDER BY revision DESC LIMIT 1",
+        meeting,
     )
-    .bind(meeting)
     .fetch_optional(connection)
     .await?;
     row.map(|row| {
-        let revision: i32 = row.try_get("revision")?;
-        let origin: String = row.try_get("origin")?;
-        let made_at: OffsetDateTime = row.try_get("made_at")?;
         Ok(NoteRevision {
             meeting: MeetingId::from_uuid(meeting),
-            revision: u32::try_from(revision).map_err(|_| Error::Corrupt { field: "revision" })?,
-            origin: NoteRevisionOrigin::parse(&origin)?,
-            markdown: row.try_get("markdown")?,
-            made_at: clock::from_db(made_at, "made_at")?,
+            revision: u32::try_from(row.revision)
+                .map_err(|_| Error::Corrupt { field: "revision" })?,
+            origin: NoteRevisionOrigin::parse(&row.origin)?,
+            markdown: row.markdown,
+            made_at: clock::from_db(row.made_at, "made_at")?,
         })
     })
     .transpose()

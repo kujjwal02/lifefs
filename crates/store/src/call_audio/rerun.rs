@@ -5,7 +5,6 @@
 use jiff::Timestamp;
 use lifefs_core::{CallAudioLine, CallId, CallKey, MeetingId};
 use sqlx::PgConnection;
-use uuid::Uuid;
 
 use super::moves::after_capture_edge;
 use super::ownership::KeyBook;
@@ -128,12 +127,12 @@ pub(super) async fn rerun_transcript_in(
     connection: &mut PgConnection,
     call: CallId,
 ) -> Result<TranscriptRerun> {
-    let meeting: Option<Uuid> = sqlx::query_scalar(
+    let meeting = sqlx::query_scalar!(
         "SELECT m.id FROM calls c
          JOIN meetings m ON m.source_id = c.source_kind AND m.stream_key = c.id::text
          WHERE c.id = $1",
+        call.as_uuid(),
     )
-    .bind(call.as_uuid())
     .fetch_optional(&mut *connection)
     .await?;
     match meeting {
@@ -163,11 +162,11 @@ async fn resubmit_latest(
     connection: &mut PgConnection,
     meeting: MeetingId,
 ) -> Result<TranscriptRerun> {
-    let observations: Option<Vec<Uuid>> = sqlx::query_scalar(
+    let observations = sqlx::query_scalar!(
         "SELECT observation_ids FROM meeting_inputs WHERE meeting_id = $1
          ORDER BY input_revision DESC LIMIT 1",
+        meeting.as_uuid(),
     )
-    .bind(meeting.as_uuid())
     .fetch_optional(&mut *connection)
     .await?;
     let Some(observations) = observations else {

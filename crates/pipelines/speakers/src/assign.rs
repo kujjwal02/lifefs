@@ -101,13 +101,13 @@ async fn release_person_in_call(
     speaker: u8,
     person_id: PersonId,
 ) -> Result<(), SpeakersError> {
-    let others: Vec<i16> = sqlx::query_scalar(
+    let others = sqlx::query_scalar!(
         "select speaker from speakers \
          where call_id = $1 and person_id = $2 and speaker <> $3 order by speaker",
+        call_id,
+        person_id.0,
+        i16::from(speaker),
     )
-    .bind(call_id)
-    .bind(person_id.0)
-    .bind(i16::from(speaker))
     .fetch_all(&mut **transaction)
     .await?;
     for other in others {

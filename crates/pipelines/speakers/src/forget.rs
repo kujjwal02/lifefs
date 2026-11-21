@@ -13,7 +13,7 @@ use lifefs_core::CallId;
 use lifefs_core::speaker::VoiceEmbedding;
 use lifefs_store::voice_redaction::{VoiceToErase, redact_voice_vectors_in};
 use pgvector::Vector;
-use sqlx::{PgPool, Postgres, Row as _, Transaction};
+use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
 use crate::SpeakersError;
@@ -75,8 +75,7 @@ pub async fn delete_person(
     let voice = forget_voice_in(&mut transaction, person_id).await?;
     let calls_named = calls_named(&mut *transaction, person_id).await?;
     let released_speakers = speakers::release_person_in(&mut transaction, person_id).await?;
-    sqlx::query("DELETE FROM people WHERE id = $1")
-        .bind(person_id.0)
+    sqlx::query!("DELETE FROM people WHERE id = $1", person_id.0)
         .execute(&mut *transaction)
         .await?;
     transaction.commit().await?;
@@ -92,10 +91,12 @@ async fn lock_person(
     transaction: &mut Transaction<'_, Postgres>,
     person_id: PersonId,
 ) -> Result<(), SpeakersError> {
-    let locked: Option<Uuid> = sqlx::query_scalar("SELECT id FROM people WHERE id = $1 FOR UPDATE")
-        .bind(person_id.0)
-        .fetch_optional(&mut **transaction)
-        .await?;
+    let locked = sqlx::query_scalar!(
+        "SELECT id FROM people WHERE id = $1 FOR UPDATE",
+        person_id.0
+    )
+    .fetch_optional(&mut **transaction)
+    .await?;
     locked.map(|_| ()).ok_or(SpeakersError::UnknownPerson {
         person_id: person_id.0,
     })
@@ -110,16 +111,17 @@ async fn forget_voice_in(
     let voices = voices_to_erase(transaction, person_id).await?;
     let redaction = redact_voice_vectors_in(transaction, &voices, same_voice_in).await?;
     withdraw_matches(transaction, person_id).await?;
-    let deleted = sqlx::query("DELETE FROM voiceprints WHERE person_id = $1")
-        .bind(person_id.0)
+    let deleted = sqlx::query!("DELETE FROM voiceprints WHERE person_id = $1", person_id.0)
         .execute(&mut **transaction)
         .await?;
     // Every enrolment belongs to a voiceprint and went with it; this catches none in a sound
     // store, and keeps the forget whole if one is left.
-    sqlx::query("DELETE FROM voice_enrollments WHERE person_id = $1")
-        .bind(person_id.0)
-        .execute(&mut **transaction)
-        .await?;
+    sqlx::query!(
+        "DELETE FROM voice_enrollments WHERE person_id = $1",
+        person_id.0
+    )
+    .execute(&mut **transaction)
+    .await?;
     Ok(ForgottenVoice {
         deleted_voices: deleted.rows_affected(),
         erased_vectors: redaction.erased_vectors,
@@ -130,19 +132,19 @@ async fn withdraw_matches(
     transaction: &mut Transaction<'_, Postgres>,
     person_id: PersonId,
 ) -> Result<(), SpeakersError> {
-    let matched: Vec<(Uuid, i16)> = sqlx::query_as(
+    let matched = sqlx::query!(
         "SELECT call_id, speaker FROM speakers
          WHERE person_id = $1 AND identity = 'suggested'
          ORDER BY call_id, speaker FOR UPDATE",
+        person_id.0,
     )
-    .bind(person_id.0)
     .fetch_all(&mut **transaction)
     .await?;
-    for (call_id, speaker) in matched {
-        let speaker = speakers::speaker_number(speaker)?;
+    for row in matched {
+        let speaker = speakers::speaker_number(row.speaker)?;
         speakers::set_assignment_in(
             transaction,
-            call_id,
+            row.call_id,
             speaker,
             &SpeakerAssignment::Unassigned,
         )
@@ -159,8 +161,9 @@ async fn voices_to_erase(
     transaction: &mut Transaction<'_, Postgres>,
     person_id: PersonId,
 ) -> Result<Vec<VoiceToErase>, SpeakersError> {
-    let rows = sqlx::query(
-        "WITH of_person AS (
+    // `vector` comes from the pgvector extension, so the macro needs its Rust type named.
+    let rows = sqlx::query!(
+        r#"WITH of_person AS (
            SELECT call_id, speaker FROM voice_enrollments WHERE person_id = $1
            UNION
            SELECT call_id, speaker FROM speakers WHERE person_id = $1 AND identity = 'confirmed'
@@ -170,29 +173,30 @@ async fn voices_to_erase(
            SELECT a.call_id, a.alias_speaker FROM speaker_aliases a
            JOIN of_person p ON p.call_id = a.call_id AND p.speaker = a.canonical_speaker
          )
-         SELECT t.call_id, t.speaker, v.model, v.embedding FROM with_aliases t
+         SELECT t.call_id AS "call_id!", t.speaker AS "speaker!", v.model AS "model?",
+                v.embedding AS "embedding?: Vector"
+         FROM with_aliases t
          LEFT JOIN voice_enrollments e
            ON e.call_id = t.call_id AND e.speaker = t.speaker AND e.person_id = $1
          LEFT JOIN voiceprints v ON v.id = e.voiceprint_id
-         ORDER BY t.call_id, t.speaker",
+         ORDER BY t.call_id, t.speaker"#,
+        person_id.0,
     )
-    .bind(person_id.0)
     .fetch_all(&mut **transaction)
     .await?;
     let mut voices = Vec::with_capacity(rows.len());
-    for row in &rows {
-        let speaker = speakers::speaker_number(row.try_get("speaker")?)?;
-        let model: Option<String> = row.try_get("model")?;
-        let embedding: Option<Vector> = row.try_get("embedding")?;
-        let stored_voice = model
-            .zip(embedding)
+    for row in rows {
+        let speaker = speakers::speaker_number(row.speaker)?;
+        let stored_voice = row
+            .model
+            .zip(row.embedding)
             .map(|(model, embedding)| VoiceEmbedding {
                 speaker,
                 model,
                 vector: embedding.to_vec(),
             });
         voices.push(VoiceToErase {
-            call: CallId::from_uuid(row.try_get("call_id")?),
+            call: CallId::from_uuid(row.call_id),
             speaker,
             stored_voice,
         });

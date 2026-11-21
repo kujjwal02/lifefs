@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT m.input_revision,\n                    EXISTS (SELECT 1 FROM meeting_deletions d WHERE d.meeting_id = m.id)\n                      AS \"is_deleted!\"\n             FROM meetings m WHERE m.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "input_revision",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "meetings",
+            "name": "input_revision"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "is_deleted!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "e53bd50ee917790fca61932b0be87ec755773ee4c6c775673b8a45f9be6fb617"
+}

@@ -1,0 +1,56 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id AS \"id!\", received_at AS \"received_at!\", raw AS \"raw!\" FROM (\n             SELECT id, received_at, raw,\n                    CASE WHEN source_id = $1 AND body ->> 'type' = ANY($3)\n                      THEN COALESCE(body ->> 'window_started_at', body ->> 'at')::timestamptz\n                    END AS said_at\n             FROM observations\n             WHERE source_id = $1 AND stream_key = $2 AND body ->> 'type' = ANY($3)\n           ) lines\n           WHERE said_at >= $4 AND ($5::timestamptz IS NULL OR said_at <= $5)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "observations",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "received_at!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "observations",
+            "name": "received_at"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "raw!",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "observations",
+            "name": "raw"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "TextArray",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "86fedaf790642491b4af9d55bcd250c57454ada6ec4228dc066862b3df5d7af4"
+}

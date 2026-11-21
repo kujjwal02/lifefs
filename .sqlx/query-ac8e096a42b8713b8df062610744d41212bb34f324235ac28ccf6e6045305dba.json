@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO voice_enrollments (id, voiceprint_id, person_id, call_id, speaker, spoken_ms)\n         VALUES (gen_random_uuid(), $1, $2, $3, $4, $5)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Int2",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ac8e096a42b8713b8df062610744d41212bb34f324235ac28ccf6e6045305dba"
+}

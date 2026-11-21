@@ -149,22 +149,22 @@ impl Store {
     /// # Errors
     /// [`Error::MeetingNotFound`] or [`Error::Database`].
     pub async fn step_target(&self, meeting: MeetingId) -> Result<StepTarget> {
-        let row = sqlx::query(
-            "SELECT m.input_revision,
+        let row = sqlx::query!(
+            r#"SELECT m.input_revision,
                     EXISTS (SELECT 1 FROM meeting_deletions d WHERE d.meeting_id = m.id)
-                      AS is_deleted
-             FROM meetings m WHERE m.id = $1",
+                      AS "is_deleted!"
+             FROM meetings m WHERE m.id = $1"#,
+            meeting.as_uuid(),
         )
-        .bind(meeting.as_uuid())
         .fetch_optional(&self.pool)
         .await?
         .ok_or(Error::MeetingNotFound(meeting))?;
-        let is_deleted: bool = sqlx::Row::try_get(&row, "is_deleted")?;
-        if is_deleted {
+        if row.is_deleted {
             return Ok(StepTarget::Deleted);
         }
-        let revision: i64 = sqlx::Row::try_get(&row, "input_revision")?;
-        Ok(StepTarget::Current(InputRevision::from_i64(revision)))
+        Ok(StepTarget::Current(InputRevision::from_i64(
+            row.input_revision,
+        )))
     }
 
     /// The observations of one input revision, in the order the parsers read them: by

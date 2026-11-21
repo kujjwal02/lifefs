@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE meetings SET title = NULL, title_source = 'captured' WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7dd0d079bd929e25c49cadbfc3fadb249a8e0570c344bcf5cc949f9c146194f1"
+}

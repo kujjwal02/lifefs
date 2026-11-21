@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO projection_files\n               (meeting_id, note_revision, file_path, file_sha256, file_bytes)\n             VALUES ($1, $2, $3, $4, $5)\n             RETURNING exported_at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "exported_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "projection_files",
+            "name": "exported_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4",
+        "Text",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "dfa1679042806da34f9cbd617573215e8ff703f44fdd4450c91e2f4a35f336bc"
+}

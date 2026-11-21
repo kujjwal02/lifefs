@@ -15,7 +15,7 @@ use std::collections::BTreeMap;
 
 use lifefs_core::speaker::{VOICE_EMBEDDING_DIMS, VoiceEmbedding};
 use pgvector::Vector;
-use sqlx::{PgPool, Postgres, Row as _, Transaction};
+use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
 use crate::SpeakersError;
@@ -49,36 +49,37 @@ pub(crate) async fn enroll_in(
     spoken_ms: u32,
 ) -> Result<(), SpeakersError> {
     checked_vector(voice)?;
-    let enrolled_before: Option<Uuid> = sqlx::query_scalar(
+    let enrolled_before = sqlx::query_scalar!(
         "SELECT id FROM voice_enrollments WHERE person_id = $1 AND call_id = $2 AND speaker = $3",
+        person_id.0,
+        call_id,
+        i16::from(voice.speaker),
     )
-    .bind(person_id.0)
-    .bind(call_id)
-    .bind(i16::from(voice.speaker))
     .fetch_optional(&mut **transaction)
     .await?;
     if enrolled_before.is_some() {
         return Ok(());
     }
-    let voiceprint_id: Uuid = sqlx::query_scalar(
+    let voiceprint_id = sqlx::query_scalar!(
         "INSERT INTO voiceprints (id, person_id, model, embedding, call_id)
          VALUES (gen_random_uuid(), $1, $2, $3, $4) RETURNING id",
+        person_id.0,
+        voice.model,
+        // `vector` comes from the pgvector extension, so the macro needs its Rust type named.
+        Vector::from(voice.vector.clone()) as Vector,
+        call_id,
     )
-    .bind(person_id.0)
-    .bind(&voice.model)
-    .bind(Vector::from(voice.vector.clone()))
-    .bind(call_id)
     .fetch_one(&mut **transaction)
     .await?;
-    sqlx::query(
+    sqlx::query!(
         "INSERT INTO voice_enrollments (id, voiceprint_id, person_id, call_id, speaker, spoken_ms)
          VALUES (gen_random_uuid(), $1, $2, $3, $4, $5)",
+        voiceprint_id,
+        person_id.0,
+        call_id,
+        i16::from(voice.speaker),
+        i64::from(spoken_ms),
     )
-    .bind(voiceprint_id)
-    .bind(person_id.0)
-    .bind(call_id)
-    .bind(i16::from(voice.speaker))
-    .bind(i64::from(spoken_ms))
     .execute(&mut **transaction)
     .await?;
     Ok(())
@@ -97,14 +98,14 @@ pub(crate) async fn forget_other_people_in(
     kept: Option<PersonId>,
 ) -> Result<(), SpeakersError> {
     // The enrolment row goes with its voiceprint through the foreign key's cascade.
-    sqlx::query(
+    sqlx::query!(
         "DELETE FROM voiceprints WHERE id IN (
            SELECT voiceprint_id FROM voice_enrollments
            WHERE call_id = $1 AND speaker = $2 AND person_id IS DISTINCT FROM $3)",
+        call_id,
+        i16::from(speaker),
+        kept.map(|person| person.0),
     )
-    .bind(call_id)
-    .bind(i16::from(speaker))
-    .bind(kept.map(|person| person.0))
     .execute(&mut **transaction)
     .await?;
     Ok(())
@@ -122,22 +123,22 @@ pub(crate) async fn nearest(
     limit: u8,
 ) -> Result<Vec<VoiceMatch>, SpeakersError> {
     checked_vector(voice)?;
-    let rows = sqlx::query(
-        "SELECT v.person_id, v.embedding, e.spoken_ms FROM voiceprints v
-         JOIN voice_enrollments e ON e.voiceprint_id = v.id
-         WHERE v.model = $1",
+    // `vector` comes from the pgvector extension, so the macro needs its Rust type named.
+    let rows = sqlx::query!(
+        r#"SELECT v.person_id, v.embedding AS "embedding: Vector", e.spoken_ms
+           FROM voiceprints v
+           JOIN voice_enrollments e ON e.voiceprint_id = v.id
+           WHERE v.model = $1"#,
+        voice.model,
     )
-    .bind(&voice.model)
     .fetch_all(pool)
     .await?;
     let mut voices_by_person: BTreeMap<PersonId, Vec<(f32, Vec<f32>)>> = BTreeMap::new();
-    for row in &rows {
-        let spoken_ms: i64 = row.try_get("spoken_ms")?;
-        let embedding: Vector = row.try_get("embedding")?;
+    for row in rows {
         voices_by_person
-            .entry(PersonId(row.try_get("person_id")?))
+            .entry(PersonId(row.person_id))
             .or_default()
-            .push((meeting_weight(spoken_ms), embedding.to_vec()));
+            .push((meeting_weight(row.spoken_ms), row.embedding.to_vec()));
     }
     let mut matches: Vec<VoiceMatch> = voices_by_person
         .into_iter()

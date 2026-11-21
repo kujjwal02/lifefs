@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT cited.meeting_id AS \"meeting_id!\", cited.seq AS \"seq!\"\n             FROM unnest($1::uuid[], $2::bigint[]) AS cited (meeting_id, seq)\n             JOIN meetings m ON m.id = cited.meeting_id\n             JOIN meeting_transcripts t\n               ON t.meeting_id = m.id AND t.input_revision = m.input_revision\n             WHERE jsonb_array_length(t.transcript -> 'segments') > cited.seq\n               AND NOT EXISTS (SELECT 1 FROM meeting_deletions d WHERE d.meeting_id = m.id)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "meeting_id!",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "seq!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "3a991203285986d8c20f27bf5992302108b8b1bbad77e4685b228ac96e15a4be"
+}

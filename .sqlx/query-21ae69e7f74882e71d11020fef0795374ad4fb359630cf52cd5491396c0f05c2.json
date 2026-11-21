@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT input.id AS \"id!\" FROM meeting_inputs\n         CROSS JOIN LATERAL unnest(meeting_inputs.observation_ids) AS input (id)\n         WHERE meeting_inputs.meeting_id = $1\n         UNION SELECT observation_id FROM meeting_deletion_observations WHERE meeting_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "21ae69e7f74882e71d11020fef0795374ad4fb359630cf52cd5491396c0f05c2"
+}

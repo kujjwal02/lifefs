@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into speaker_aliases (call_id, alias_speaker, canonical_speaker) values ($1, $2, $3) on conflict (call_id, alias_speaker) do update set canonical_speaker = excluded.canonical_speaker",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int2",
+        "Int2"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3efc16da4616a1791bdf9c41e8ef7e95f04beb979718269fc9b51c6a3f532b30"
+}

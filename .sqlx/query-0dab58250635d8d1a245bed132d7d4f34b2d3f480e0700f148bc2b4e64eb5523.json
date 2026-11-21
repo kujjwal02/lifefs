@@ -1,0 +1,43 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT r.speaker, o.raw FROM observation_voice_redactions r\n         JOIN observations o ON o.id = r.observation_id\n         WHERE o.source_id = $1 AND o.stream_key = $2 AND o.id <> $3 AND r.cause = $4",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "speaker",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "observation_voice_redactions",
+            "name": "speaker"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "raw",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "observations",
+            "name": "raw"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "0dab58250635d8d1a245bed132d7d4f34b2d3f480e0700f148bc2b4e64eb5523"
+}

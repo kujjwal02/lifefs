@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 
 use lifefs_core::speaker::SpeakerTurn;
 use lifefs_core::{CallAudioLine, CallId, ClosedSet, SourceKind};
-use sqlx::{PgConnection, Row};
+use sqlx::PgConnection;
 use uuid::Uuid;
 
 use super::{RedactionCause, voices_of, without_voices, write_redacted};
@@ -34,21 +34,21 @@ pub(crate) async fn strip_redacted_in(
     let Some(call) = book.owning_call(said_at(line)) else {
         return Ok(());
     };
-    let rows = sqlx::query(
+    let rows = sqlx::query!(
         "SELECT r.speaker, o.raw FROM observation_voice_redactions r
          JOIN observations o ON o.id = r.observation_id
          WHERE o.source_id = $1 AND o.stream_key = $2 AND o.id <> $3 AND r.cause = $4",
+        SourceKind::CallAudio.as_str(),
+        line.call_key().as_str(),
+        observation,
+        RedactionCause::Forget.as_str(),
     )
-    .bind(SourceKind::CallAudio.as_str())
-    .bind(line.call_key().as_str())
-    .bind(observation)
-    .bind(RedactionCause::Forget.as_str())
     .fetch_all(&mut *connection)
     .await?;
     let new_turns = turns_of(line);
     let mut redacted = BTreeSet::new();
     for row in &rows {
-        let redacted_line = read_body(&row.try_get::<Vec<u8>, _>("raw")?)?;
+        let redacted_line = read_body(&row.raw)?;
         if book.owning_call(said_at(&redacted_line)) != Some(call) {
             continue;
         }
@@ -63,10 +63,9 @@ pub(crate) async fn strip_redacted_in(
             )
             .await;
         }
-        let speaker =
-            u8::try_from(row.try_get::<i16, _>("speaker")?).map_err(|_| Error::Corrupt {
-                field: "observation_voice_redactions.speaker",
-            })?;
+        let speaker = u8::try_from(row.speaker).map_err(|_| Error::Corrupt {
+            field: "observation_voice_redactions.speaker",
+        })?;
         let erased_turns = speaker_turns(turns_of(&redacted_line), speaker);
         redacted.extend(mostly_inside(new_turns, &erased_turns));
     }

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE calls SET title = NULL\n                 WHERE id::text = (SELECT stream_key FROM meetings WHERE id = $1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7bb908254e12c1ae0cb12bf625a2f770cdbc7412d58cb5561924304f6acb250f"
+}

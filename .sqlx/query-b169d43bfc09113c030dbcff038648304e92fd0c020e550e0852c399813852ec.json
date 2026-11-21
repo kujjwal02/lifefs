@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT note_path,\n                  array_prepend(note_sha256, pending_sha256s) AS \"known_sha256s!\"\n         FROM projections WHERE meeting_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "note_path",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "projections",
+            "name": "note_path"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "known_sha256s!",
+        "type_info": "ByteaArray",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "b169d43bfc09113c030dbcff038648304e92fd0c020e550e0852c399813852ec"
+}

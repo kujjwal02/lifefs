@@ -1,0 +1,53 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select identity, person_id, suggested_name from speakers where call_id = $1 and speaker = $2 for update",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "identity",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "speakers",
+            "name": "identity"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "person_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "speakers",
+            "name": "person_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "suggested_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "speakers",
+            "name": "suggested_name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int2"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "4823b7e791799c335179ffa74920c47d52149167d809f89636f49fc989712398"
+}

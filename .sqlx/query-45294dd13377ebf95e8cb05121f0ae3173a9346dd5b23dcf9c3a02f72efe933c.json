@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM voiceprints\n                 WHERE call_id::text = (SELECT stream_key FROM meetings WHERE id = $1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "45294dd13377ebf95e8cb05121f0ae3173a9346dd5b23dcf9c3a02f72efe933c"
+}

@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT body ->> 'type' AS \"kind!\",\n                  CASE WHEN source_id = $1 AND body ->> 'type' = ANY($3)\n                    THEN COALESCE(body ->> 'window_started_at', body ->> 'at')::timestamptz\n                  END AS \"said_at!\"\n           FROM observations\n           WHERE source_id = $1 AND stream_key = $2 AND body ->> 'type' = ANY($3)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "kind!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "said_at!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "a4d1af53340dcd764249a5bf65505bf1fc9790cd1a25f68c4644d0f01c789641"
+}

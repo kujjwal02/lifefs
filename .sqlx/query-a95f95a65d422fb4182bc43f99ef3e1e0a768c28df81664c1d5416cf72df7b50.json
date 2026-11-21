@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT note_path FROM note_projections WHERE meeting_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "note_path",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "note_projections",
+            "name": "note_path"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "a95f95a65d422fb4182bc43f99ef3e1e0a768c28df81664c1d5416cf72df7b50"
+}

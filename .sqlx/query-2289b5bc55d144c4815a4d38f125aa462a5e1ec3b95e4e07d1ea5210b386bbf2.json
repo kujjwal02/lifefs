@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO note_correction_replays\n               (meeting_id, rendered_revision, correction_revision, outcome, occurrence_count)\n             VALUES ($1, $2, $3, $4, $5)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4",
+        "Int4",
+        "Text",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2289b5bc55d144c4815a4d38f125aa462a5e1ec3b95e4e07d1ea5210b386bbf2"
+}
