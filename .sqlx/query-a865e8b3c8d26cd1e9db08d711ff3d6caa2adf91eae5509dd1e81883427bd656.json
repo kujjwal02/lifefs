@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO call_naming_pins (call_id, observation_id) VALUES ($1, $2)\n                 ON CONFLICT (call_id) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a865e8b3c8d26cd1e9db08d711ff3d6caa2adf91eae5509dd1e81883427bd656"
+}

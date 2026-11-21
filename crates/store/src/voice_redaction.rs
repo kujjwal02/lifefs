@@ -29,12 +29,14 @@ mod strip;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use lifefs_core::{CallAudioLine, CallId, VoiceEmbedding};
+use lifefs_core::{CallAudioLine, CallId, ObservationId, VoiceEmbedding};
 use sha2::{Digest, Sha256};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use crate::call_audio::{OwnedLine, naming_position, owned_diarization_lines};
+use crate::call_audio::{
+    NamingPin, OwnedLine, naming_pin_in, naming_position, owned_diarization_lines,
+};
 use crate::{Result, calls};
 pub use desktop::{DesktopVoiceErase, desktop_voice_erases};
 pub(crate) use strip::{strip_call_in, strip_redacted_in};
@@ -124,8 +126,9 @@ async fn redact_call(
     if !exists {
         return Ok(0);
     }
+    let pin = naming_pin_in(connection, call).await?;
     let stored = owned_diarization_lines(connection, call).await?;
-    let erased = erased_numbers(&stored, voices, same_voice_in);
+    let erased = erased_numbers(&stored, pin, voices, same_voice_in);
     let mut erased_vectors = 0_u64;
     for (diarization, numbers) in stored.into_iter().zip(erased) {
         let Some((redacted_line, erased_speakers)) = without_voices(diarization.line, &numbers)
@@ -148,14 +151,20 @@ async fn redact_call(
 /// For each stored line, newest first, the speaker numbers that lose their vector.
 fn erased_numbers(
     stored: &[OwnedLine],
+    pin: NamingPin,
     voices: &[&VoiceToErase],
     same_voice_in: &impl Fn(&[f32], &[&[f32]]) -> Option<usize>,
 ) -> Vec<BTreeSet<u8>> {
     let mut erased = vec![BTreeSet::new(); stored.len()];
     let Some((naming_index, naming)) = naming_position(
-        stored
-            .iter()
-            .map(|owned| (&owned.line, owned.capture_started_at)),
+        stored.iter().map(|owned| {
+            (
+                ObservationId::from_uuid(owned.observation),
+                &owned.line,
+                owned.capture_started_at,
+            )
+        }),
+        pin,
     )
     .and_then(|index| Some((index, stored.get(index)?))) else {
         return erased;

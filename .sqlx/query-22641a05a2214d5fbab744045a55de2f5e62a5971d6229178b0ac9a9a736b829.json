@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT observation_id FROM call_naming_pins WHERE call_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "observation_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "call_naming_pins",
+            "name": "observation_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "22641a05a2214d5fbab744045a55de2f5e62a5971d6229178b0ac9a9a736b829"
+}
