@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM chat_steps s USING chat_step_meetings m\n                 WHERE m.chat_id = s.chat_id AND m.seq = s.seq AND m.meeting_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "fee459b613d48dcc86eb5c8f68a406b342b821b3e2e8bb9e4a517e30132bd619"
+}

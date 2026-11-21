@@ -1,8 +1,6 @@
 //! Reminder deliveries (mrec spec 7.3): the claim a desktop stores before it submits a
 //! notification, and what became of the submission. Every state change goes through
 //! `lifefs_core::reminder::step`. Rows hold the occurrence key only, never a title.
-//!
-//! Queries bind at run time (`sqlx::query`), so the offline cache does not cover them.
 
 use jiff::Timestamp;
 use lifefs_core::reminder::{
@@ -10,7 +8,7 @@ use lifefs_core::reminder::{
     ReminderDeliveryState, ReminderStage, StoredDelivery, step,
 };
 use lifefs_core::{ClosedSet as _, SourceKind};
-use sqlx::{PgConnection, Row as _};
+use sqlx::PgConnection;
 use time::OffsetDateTime;
 
 use crate::{Error, Result, Store, StoredObservation, clock};
@@ -106,12 +104,12 @@ impl Store {
         occurrence_key: &OccurrenceKey,
         stage: ReminderStage,
     ) -> Result<bool> {
-        Ok(sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM reminder_deliveries
-                            WHERE occurrence_key = $1 AND stage = $2)",
+        Ok(sqlx::query_scalar!(
+            r#"SELECT EXISTS (SELECT 1 FROM reminder_deliveries
+                              WHERE occurrence_key = $1 AND stage = $2) AS "is_claimed!""#,
+            occurrence_key.as_str(),
+            stage.as_str(),
         )
-        .bind(occurrence_key.as_str())
-        .bind(stage.as_str())
         .fetch_one(&self.pool)
         .await?)
     }
@@ -166,23 +164,23 @@ impl Store {
     /// # Errors
     /// [`Error::Database`], or a stored-value error for a row outside its constraints.
     pub async fn open_reminder_deliveries(&self, now: Timestamp) -> Result<Vec<StoredDelivery>> {
-        let rows = sqlx::query(
+        let rows = sqlx::query!(
             "SELECT occurrence_key, stage, state, retry_at FROM reminder_deliveries
              WHERE stage_closes_at > $1",
+            clock::to_db(now, "now")?,
         )
-        .bind(clock::to_db(now, "now")?)
         .fetch_all(&self.pool)
         .await?;
-        rows.iter()
+        rows.into_iter()
             .map(|row| {
-                let key: String = row.try_get("occurrence_key")?;
-                let stage: String = row.try_get("stage")?;
                 Ok(StoredDelivery {
-                    occurrence_key: OccurrenceKey::parse(&key).map_err(|_| Error::Corrupt {
-                        field: "occurrence_key",
+                    occurrence_key: OccurrenceKey::parse(&row.occurrence_key).map_err(|_| {
+                        Error::Corrupt {
+                            field: "occurrence_key",
+                        }
                     })?,
-                    stage: stage.parse::<ReminderStage>()?,
-                    delivery: delivery_of(row)?,
+                    stage: row.stage.parse::<ReminderStage>()?,
+                    delivery: delivery_of(&row.state, row.retry_at)?,
                 })
             })
             .collect()
@@ -201,28 +199,27 @@ impl Store {
         observed_from: Timestamp,
         observed_to: Timestamp,
     ) -> Result<Vec<StoredObservation>> {
-        let rows = sqlx::query(
+        let rows = sqlx::query!(
             "SELECT DISTINCT ON (stream_key) id, external_id, stream_key, observed_at, body
              FROM observations
              WHERE source_id = $1 AND stream_key IN (
                  SELECT stream_key FROM observations
                  WHERE source_id = $1 AND observed_at BETWEEN $2 AND $3)
              ORDER BY stream_key, id DESC",
+            SourceKind::GoogleCalendar.as_str(),
+            clock::to_db(observed_from, "observed_from")?,
+            clock::to_db(observed_to, "observed_to")?,
         )
-        .bind(SourceKind::GoogleCalendar.as_str())
-        .bind(clock::to_db(observed_from, "observed_from")?)
-        .bind(clock::to_db(observed_to, "observed_to")?)
         .fetch_all(&self.pool)
         .await?;
-        rows.iter()
+        rows.into_iter()
             .map(|row| {
-                let observed_at: OffsetDateTime = row.try_get("observed_at")?;
                 Ok(StoredObservation {
-                    id: lifefs_core::ObservationId::from_uuid(row.try_get("id")?),
-                    external_id: row.try_get("external_id")?,
-                    stream_key: row.try_get("stream_key")?,
-                    observed_at: clock::from_db(observed_at, "observed_at")?,
-                    body: row.try_get("body")?,
+                    id: lifefs_core::ObservationId::from_uuid(row.id),
+                    external_id: row.external_id,
+                    stream_key: row.stream_key,
+                    observed_at: clock::from_db(row.observed_at, "observed_at")?,
+                    body: row.body,
                 })
             })
             .collect()
@@ -234,20 +231,18 @@ impl Store {
     /// # Errors
     /// [`Error::Database`].
     pub async fn open_calls(&self) -> Result<Vec<OpenCall>> {
-        let rows = sqlx::query(
-            "SELECT meeting_key, started_at, (state = 'paused') AS is_paused FROM calls
-             WHERE state IN ('recording', 'paused')",
+        let rows = sqlx::query!(
+            r#"SELECT meeting_key, started_at, (state = 'paused') AS "is_paused!" FROM calls
+               WHERE state IN ('recording', 'paused')"#,
         )
         .fetch_all(&self.pool)
         .await?;
-        rows.iter()
+        rows.into_iter()
             .map(|row| {
-                let is_paused: bool = row.try_get("is_paused")?;
-                let started_at: OffsetDateTime = row.try_get("started_at")?;
                 Ok(OpenCall {
-                    meeting_key: row.try_get("meeting_key")?,
-                    started_at: clock::from_db(started_at, "started_at")?,
-                    pause: if is_paused {
+                    meeting_key: row.meeting_key,
+                    started_at: clock::from_db(row.started_at, "started_at")?,
+                    pause: if row.is_paused {
                         OpenCallPause::Paused
                     } else {
                         OpenCallPause::Running
@@ -272,9 +267,7 @@ fn is_left_by(outcome: ReminderOutcome, delivery: ReminderDelivery) -> bool {
     }
 }
 
-fn delivery_of(row: &sqlx::postgres::PgRow) -> Result<ReminderDelivery> {
-    let state: String = row.try_get("state")?;
-    let retry_at: Option<OffsetDateTime> = row.try_get("retry_at")?;
+fn delivery_of(state: &str, retry_at: Option<OffsetDateTime>) -> Result<ReminderDelivery> {
     Ok(match state.parse::<ReminderDeliveryState>()? {
         ReminderDeliveryState::Claimed => ReminderDelivery::Claimed,
         ReminderDeliveryState::Delivered => ReminderDelivery::Delivered,
@@ -293,25 +286,24 @@ async fn locked(
     occurrence_key: &OccurrenceKey,
     stage: ReminderStage,
 ) -> Result<Option<DeliveryRow>> {
-    let row = sqlx::query(
+    let row = sqlx::query!(
         "SELECT state, attempts, retry_at, stage_closes_at FROM reminder_deliveries
          WHERE occurrence_key = $1 AND stage = $2 FOR UPDATE",
+        occurrence_key.as_str(),
+        stage.as_str(),
     )
-    .bind(occurrence_key.as_str())
-    .bind(stage.as_str())
     .fetch_optional(&mut *connection)
     .await?;
     let Some(row) = row else {
         return Ok(None);
     };
-    let attempts: i16 = row.try_get("attempts")?;
-    let stage_closes_at: OffsetDateTime = row.try_get("stage_closes_at")?;
     Ok(Some(DeliveryRow {
         progress: DeliveryProgress {
-            delivery: delivery_of(&row)?,
-            attempts: u8::try_from(attempts).map_err(|_| Error::Corrupt { field: "attempts" })?,
+            delivery: delivery_of(&row.state, row.retry_at)?,
+            attempts: u8::try_from(row.attempts)
+                .map_err(|_| Error::Corrupt { field: "attempts" })?,
         },
-        stage_closes_at: clock::from_db(stage_closes_at, "stage_closes_at")?,
+        stage_closes_at: clock::from_db(row.stage_closes_at, "stage_closes_at")?,
     }))
 }
 
@@ -319,10 +311,12 @@ async fn prune(connection: &mut PgConnection, now: Timestamp) -> Result<()> {
     let oldest_kept = now
         .checked_sub(DELIVERY_RETENTION)
         .map_err(|_| Error::TimeRange { field: "now" })?;
-    sqlx::query("DELETE FROM reminder_deliveries WHERE stage_closes_at < $1")
-        .bind(clock::to_db(oldest_kept, "oldest_kept")?)
-        .execute(&mut *connection)
-        .await?;
+    sqlx::query!(
+        "DELETE FROM reminder_deliveries WHERE stage_closes_at < $1",
+        clock::to_db(oldest_kept, "oldest_kept")?,
+    )
+    .execute(&mut *connection)
+    .await?;
     Ok(())
 }
 
@@ -334,16 +328,16 @@ async fn insert_first(
     stage_closes_at: Timestamp,
 ) -> Result<ReminderClaim> {
     let first = DeliveryProgress::FIRST_CLAIM;
-    let inserted = sqlx::query(
+    let inserted = sqlx::query!(
         "INSERT INTO reminder_deliveries (occurrence_key, stage, state, attempts, stage_closes_at)
          VALUES ($1, $2, $3, $4, $5)
          ON CONFLICT (occurrence_key, stage) DO NOTHING",
+        occurrence_key.as_str(),
+        stage.as_str(),
+        first.delivery.kind().as_str(),
+        i16::from(first.attempts),
+        clock::to_db(stage_closes_at, "stage_closes_at")?,
     )
-    .bind(occurrence_key.as_str())
-    .bind(stage.as_str())
-    .bind(first.delivery.kind().as_str())
-    .bind(i16::from(first.attempts))
-    .bind(clock::to_db(stage_closes_at, "stage_closes_at")?)
     .execute(&mut *connection)
     .await?;
     Ok(if inserted.rows_affected() == 1 {
@@ -365,16 +359,16 @@ async fn update(
         ReminderDelivery::RetryWaiting { retry_at } => Some(clock::to_db(retry_at, "retry_at")?),
         ReminderDelivery::Claimed | ReminderDelivery::Delivered | ReminderDelivery::GaveUp => None,
     };
-    sqlx::query(
+    sqlx::query!(
         "UPDATE reminder_deliveries
          SET state = $3, attempts = $4, retry_at = $5, updated_at = now()
          WHERE occurrence_key = $1 AND stage = $2",
+        occurrence_key.as_str(),
+        stage.as_str(),
+        next.delivery.kind().as_str(),
+        i16::from(next.attempts),
+        retry_at,
     )
-    .bind(occurrence_key.as_str())
-    .bind(stage.as_str())
-    .bind(next.delivery.kind().as_str())
-    .bind(i16::from(next.attempts))
-    .bind(retry_at)
     .execute(&mut *connection)
     .await?;
     Ok(())

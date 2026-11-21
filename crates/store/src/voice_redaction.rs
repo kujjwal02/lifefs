@@ -120,10 +120,12 @@ async fn redact_call(
     voices: &[&VoiceToErase],
     same_voice_in: &impl Fn(&[f32], &[&[f32]]) -> Option<usize>,
 ) -> Result<u64> {
-    let exists: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM calls WHERE id = $1)")
-        .bind(call.as_uuid())
-        .fetch_one(&mut *connection)
-        .await?;
+    let exists = sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM calls WHERE id = $1) AS "exists!""#,
+        call.as_uuid(),
+    )
+    .fetch_one(&mut *connection)
+    .await?;
     if !exists {
         return Ok(0);
     }
@@ -292,21 +294,23 @@ pub(super) async fn write_redacted(
     let raw = serde_json::to_vec(redacted_line)?;
     let body = serde_json::to_value(redacted_line)?;
     let sha256 = Sha256::digest(&raw).to_vec();
-    sqlx::query("UPDATE observations SET raw = $2, body = $3, content_sha256 = $4 WHERE id = $1")
-        .bind(observation)
-        .bind(&raw)
-        .bind(&body)
-        .bind(&sha256)
-        .execute(&mut *connection)
-        .await?;
+    sqlx::query!(
+        "UPDATE observations SET raw = $2, body = $3, content_sha256 = $4 WHERE id = $1",
+        observation,
+        raw,
+        body,
+        sha256,
+    )
+    .execute(&mut *connection)
+    .await?;
     for speaker in erased_speakers {
-        sqlx::query(
+        sqlx::query!(
             "INSERT INTO observation_voice_redactions (observation_id, speaker, cause)
              VALUES ($1, $2, $3) ON CONFLICT (observation_id, speaker) DO NOTHING",
+            observation,
+            i16::from(*speaker),
+            cause.as_str(),
         )
-        .bind(observation)
-        .bind(i16::from(*speaker))
-        .bind(cause.as_str())
         .execute(&mut *connection)
         .await?;
     }

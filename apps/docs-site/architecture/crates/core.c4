@@ -3,9 +3,15 @@ model {
     core = module 'core' {
       #crate
       technology 'Rust'
-      description 'Domain types with no IO: ids, closed enums, the common transcript format, the Job, Call and SourceConnection lifecycles, each with a pure step function and a transition table, the SourcePause of a device source with its pure step and one admission check per call start, retry schedules as data, and the meeting-capture row mapping for the importer and the oracle.'
-      summary 'Domain types and the Job, Call and SourceConnection lifecycles'
+      description 'Domain types with no IO: ids, closed enums, the common transcript format, the Job, Call, CallMedia and SourceConnection lifecycles, each with a pure step function and a transition table, the CallSession of each source stream of a call, the SourcePause of a device source with its pure step and one admission check per call start, retry schedules as data, and the meeting-capture row mapping for the importer and the oracle.'
+      summary 'Domain types and the Job, Call, CallMedia and SourceConnection lifecycles'
       metadata { cargo 'lifefs-core' }
+
+      call-session = module 'CallSession' {
+        technology 'Rust'
+        description 'One session of a call (a Meet tab session, a huddle window): Attached, or Ended with its time and reason. It has no transitions table; each move is a method, caused by one stored line or one call event, so replaying them rebuilds it. after_line ends it on an end line, unless it holds a deliberate end that knows more, and attaches it again on a line after a drop end. relinked gives it a new call when a later line opened one. after_sibling_rejoin ends an attached session that was silent through the drop another session rejoined. after_tray_stop takes the tray Stop as its end, so a late line opens no new call. idle_settle_end and the split read the sessions to place a call end and the start of the next meeting with the same key.'
+        summary 'Attached or Ended, moved by its lines'
+      }
     }
   }
 

@@ -90,6 +90,23 @@ pub fn install() -> io::Result<usize> {
     Ok(installed)
 }
 
+/// Writes the manifest, with this binary as the host, into one Chrome user data dir. Chrome
+/// started with `--user-data-dir` reads the manifests in that folder, not in the default one, so
+/// a dev build serves that Chrome only and the installed app keeps the default one.
+///
+/// # Errors
+///
+/// When this binary's path is unknown or the write fails.
+pub fn write_native_manifest(user_data_dir: &Path) -> io::Result<()> {
+    let manifest = manifest_json(&std::env::current_exe()?)?;
+    write_manifest(
+        &user_data_dir
+            .join("NativeMessagingHosts")
+            .join(MANIFEST_FILE_NAME),
+        &manifest,
+    )
+}
+
 // Through a temp file and a rename, so a browser starting now never reads half a manifest.
 fn write_manifest(path: &Path, manifest: &str) -> io::Result<()> {
     let hosts_dir = path.parent().map_or_else(PathBuf::new, Path::to_path_buf);

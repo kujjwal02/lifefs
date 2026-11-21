@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update speakers set identity = $3, person_id = $4, suggested_name = $5, updated_at = now() where call_id = $1 and speaker = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int2",
+        "Text",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "73a92486dd88b933da2f471d86ff08f7975ae60bad48551506f3675ba43053dd"
+}

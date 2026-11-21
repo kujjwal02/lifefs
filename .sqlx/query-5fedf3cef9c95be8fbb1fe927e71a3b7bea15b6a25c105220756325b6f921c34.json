@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM projection_sections\n                 WHERE projection_id IN (SELECT id FROM projections WHERE meeting_id = $1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5fedf3cef9c95be8fbb1fe927e71a3b7bea15b6a25c105220756325b6f921c34"
+}

@@ -226,12 +226,12 @@ pub(crate) async fn capture_starts_in(
 /// # Errors
 /// [`Error::Database`].
 pub async fn call_of_meeting(store: &Store, meeting: MeetingId) -> Result<Option<CallId>> {
-    let id: Option<Uuid> = sqlx::query_scalar(
+    let id = sqlx::query_scalar!(
         "SELECT c.id FROM meetings m
          JOIN calls c ON c.source_kind = m.source_id AND c.id::text = m.stream_key
          WHERE m.id = $1",
+        meeting.as_uuid(),
     )
-    .bind(meeting.as_uuid())
     .fetch_optional(&store.pool)
     .await?;
     Ok(id.map(CallId::from_uuid))
@@ -257,12 +257,13 @@ pub async fn stored_line(
     store: &Store,
     observation: ObservationId,
 ) -> Result<Option<CallAudioLine>> {
-    let raw: Option<Vec<u8>> =
-        sqlx::query_scalar("SELECT raw FROM observations WHERE id = $1 AND source_id = $2")
-            .bind(observation.as_uuid())
-            .bind(SourceKind::CallAudio.as_str())
-            .fetch_optional(&store.pool)
-            .await?;
+    let raw = sqlx::query_scalar!(
+        "SELECT raw FROM observations WHERE id = $1 AND source_id = $2",
+        observation.as_uuid(),
+        SourceKind::CallAudio.as_str(),
+    )
+    .fetch_optional(&store.pool)
+    .await?;
     raw.map(|raw| read_body(&raw)).transpose()
 }
 
@@ -305,15 +306,15 @@ impl Store {
         let mut ids: Vec<Uuid> = observations.iter().map(|id| id.as_uuid()).collect();
         ids.sort_unstable();
         ids.dedup();
-        sqlx::query(
+        sqlx::query!(
             "INSERT INTO meeting_transcript_audio (meeting_id, input_revision, observation_ids)
              VALUES ($1, $2, $3)
              ON CONFLICT (meeting_id, input_revision)
              DO UPDATE SET observation_ids = EXCLUDED.observation_ids, recorded_at = now()",
+            meeting.as_uuid(),
+            revision.as_i64(),
+            &ids,
         )
-        .bind(meeting.as_uuid())
-        .bind(revision.as_i64())
-        .bind(ids)
         .execute(&self.pool)
         .await?;
         Ok(())

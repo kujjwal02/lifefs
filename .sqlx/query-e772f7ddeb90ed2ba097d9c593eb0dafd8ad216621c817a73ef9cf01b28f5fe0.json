@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO note_revisions (meeting_id, revision, origin, markdown)\n         VALUES ($1, $2, $3, $4)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e772f7ddeb90ed2ba097d9c593eb0dafd8ad216621c817a73ef9cf01b28f5fe0"
+}

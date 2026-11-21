@@ -13,7 +13,7 @@ use utoipa::ToSchema;
 use utoipa::openapi::{RefOr, Schema};
 
 use super::closed_set_schema;
-use crate::api_error::{ApiError, ErrorCode};
+use crate::api_error::{ApiError, ErrorCode, body_refused};
 use crate::app::AppState;
 use crate::call_port::call_failure;
 use crate::reminder_port::ClaimAnswer;
@@ -103,7 +103,7 @@ fn parsed_key(text: &str) -> Result<OccurrenceKey, ApiError> {
 fn body_of<T>(request: Result<Json<T>, JsonRejection>) -> Result<T, ApiError> {
     request
         .map(|Json(body)| body)
-        .map_err(|rejection| ApiError::new(ErrorCode::InvalidParams, rejection.body_text()))
+        .map_err(|rejection| body_refused(&rejection))
 }
 
 /// The reminders due now: events that started in the last minute, or five to six minutes ago,

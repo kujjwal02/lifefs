@@ -34,7 +34,7 @@ model {
   lifefs.extension.worker -> lifefs.meet 'sends Meet lines over native messaging' { #runtime }
   owner -> lifefs.extension.popup 'stops, resumes, copies a debug report' { #runtime }
   owner -> lifefs.extension.content 'turns captions on or hides the captions notice' { #runtime }
-  lifefs.check -> lifefs.extension 'biome, eslint, tsc' { #runtime }
+  lifefs.check -> lifefs.extension 'biome, eslint, tsc, knip' { #runtime }
 }
 
 views {

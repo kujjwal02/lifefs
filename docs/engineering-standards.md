@@ -5,12 +5,22 @@ before each push. CI runs `just check` on macOS for each push.
 
 `just check` runs its groups at the same time through `scripts/run-parallel.sh`: Rust lints, the
 oracle lint, the two generators, file checks, and the web group (format, package typechecks, then
-the root typecheck, ESLint and the architecture check together). Each group keeps its steps in
+the root typecheck, ESLint, the architecture check and knip together). Each group keeps its steps in
 order. The script prints the output of every group and exits 1 when any group failed. Run one
 group alone, for example `just check-rust`, to see its output without the others. On the VM,
 `scripts/vm.sh` sets the cargo target dir through a VM-only `.cargo/config.toml` and never through
 `CARGO_TARGET_DIR`: sccache hashes every `CARGO_*` variable, so a per-worktree value keeps
 dependencies from hitting the shared cache.
+
+Every checkout has its own cargo target dir. Cargo names a workspace crate's artifacts and
+fingerprints by its path inside the workspace, so two checkouts that share a target dir write the
+same files. Cargo then judges them fresh by the source mtimes of whichever checkout builds next,
+and a build links another tree's `lifefs_core` or skips another tree's build script.
+`just worktree <name> <branch> [base]` adds a worktree at `../lifefs-wt/<name>` whose
+`.cargo/config.toml` sets the target dir `../lifefs-wt-target/<name>` and the sccache wrapper.
+sccache shares compiled dependencies, but each target dir holds its own copy: plan 4 to 9 GB per
+worktree. `just worktree-remove <name>` deletes both, and `just worktree-targets` lists target
+dirs whose worktree is gone.
 
 ## Strong types everywhere
 
@@ -36,9 +46,10 @@ tree you synced. It never rewrites tracked files. `just openapi`, `just extensio
 check hashes each macro's SQL and needs no database. `cargo sqlx prepare --workspace` against a
 database rewrites the folder.
 
-`just check-dead-code` runs knip over the TypeScript workspaces with `knip.jsonc`. It reports
-unused files, exports and dependencies. Generated folders are exempt from unused exports only.
-A knip ignore entry names the loader knip cannot see.
+`just check-dead-code` runs knip over the TypeScript workspaces with `knip.jsonc`, inside
+`just check-web`. It reports unused files, exports and dependencies, and it follows imports in CSS
+and MDX. Generated folders are exempt from unused exports only. A knip ignore entry names the
+loader knip cannot see.
 
 Rust rules:
 

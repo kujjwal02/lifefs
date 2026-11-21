@@ -192,6 +192,9 @@ error. The Settings and menu source rows show `paused` for a source paused on th
 
 The server address comes from `LIFEFS_SERVER_URL`. It must be `https`, or `http` to `127.0.0.1`,
 `::1` or `localhost`, because the device token goes in every request.
+Both token files live in `~/.config/lifefs`, or in the absolute folder `LIFEFS_TOKEN_DIR` names.
+`just dev` sets it to its own folder, so a dev run never reads the live server's tokens. A relative
+folder is refused: the app reads no token and logs `token_file.dir_relative`.
 
 ## Slack huddles
 
@@ -315,6 +318,8 @@ The app and host mode share one folder: `~/Library/Application Support/app.lifef
 | `--settings general`, `--settings sources`, `--settings permissions` or `--settings speech` | In a running app, opens Settings on that pane. Any other pane name opens General |
 | A `chrome-extension://` origin | The native messaging host (`lifefs-native-host`), in the app's data folder |
 | `write-bindings <path>` | Writes the TypeScript command bindings and exits |
+| `write-native-manifest <chrome user data dir>` | Writes the native host manifest for this binary into that Chrome profile and exits. `just dev` uses it |
+| `write-bindings` or `write-native-manifest` with no path | Prints the usage and exits with 2 |
 
 ## First run
 

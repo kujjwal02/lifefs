@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "delete from speakers where call_id = $1 and speaker = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int2"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c78e02778d2a13643bb2ed4b80cfa5cf1c7248fd6e9ced479e95e3b4a13d09fe"
+}

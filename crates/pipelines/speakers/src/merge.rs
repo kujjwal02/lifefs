@@ -7,7 +7,7 @@
 
 use std::collections::BTreeMap;
 
-use sqlx::{PgPool, Postgres, Row, Transaction};
+use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
 use lifefs_core::speaker::{SpeakerIdentityError, SpeakerIdentityEvent, speaker_identity_step};
@@ -24,13 +24,14 @@ pub(crate) async fn canonical_speakers(
     pool: &PgPool,
     call_id: Uuid,
 ) -> Result<BTreeMap<u8, u8>, SpeakersError> {
-    let rows = sqlx::query(
+    let rows = sqlx::query_as!(
+        StoredAlias,
         "select alias_speaker, canonical_speaker from speaker_aliases where call_id = $1",
+        call_id,
     )
-    .bind(call_id)
     .fetch_all(pool)
     .await?;
-    aliases_from_rows(&rows)
+    aliases_from_rows(rows)
 }
 
 /// Merges speaker `from` into `into`. The `from` row leaves `speakers`. When the owner had
@@ -65,26 +66,7 @@ pub async fn merge_speakers(
         )
     };
     refuse_lost_decision(&from_assignment, &into_assignment)?;
-    let rows = sqlx::query(
-        "select alias_speaker, canonical_speaker from speaker_aliases where call_id = $1 for update",
-    )
-    .bind(call_id)
-    .fetch_all(&mut *transaction)
-    .await?;
-    let merged = with_merge(aliases_from_rows(&rows)?, from, into)?;
-    for (alias, canonical) in &merged {
-        sqlx::query(
-            "insert into speaker_aliases (call_id, alias_speaker, canonical_speaker) \
-             values ($1, $2, $3) \
-             on conflict (call_id, alias_speaker) \
-             do update set canonical_speaker = excluded.canonical_speaker",
-        )
-        .bind(call_id)
-        .bind(i16::from(*alias))
-        .bind(i16::from(*canonical))
-        .execute(&mut *transaction)
-        .await?;
-    }
+    store_merged_aliases(&mut transaction, call_id, from, into).await?;
     carry_identity(
         &mut transaction,
         call_id,
@@ -93,12 +75,49 @@ pub async fn merge_speakers(
         into,
     )
     .await?;
-    sqlx::query("delete from speakers where call_id = $1 and speaker = $2")
-        .bind(call_id)
-        .bind(i16::from(from))
-        .execute(&mut *transaction)
-        .await?;
+    sqlx::query!(
+        "delete from speakers where call_id = $1 and speaker = $2",
+        call_id,
+        i16::from(from),
+    )
+    .execute(&mut *transaction)
+    .await?;
     transaction.commit().await?;
+    Ok(())
+}
+
+/// Locks the call's aliases and stores them as [`with_merge`] leaves them.
+///
+/// # Errors
+/// As [`with_merge`], [`SpeakersError::Stored`] for a stored speaker number outside 0 to 255, or
+/// [`SpeakersError::Database`].
+async fn store_merged_aliases(
+    transaction: &mut Transaction<'_, Postgres>,
+    call_id: Uuid,
+    from: u8,
+    into: u8,
+) -> Result<(), SpeakersError> {
+    let rows = sqlx::query_as!(
+        StoredAlias,
+        "select alias_speaker, canonical_speaker from speaker_aliases where call_id = $1 for update",
+        call_id,
+    )
+    .fetch_all(&mut **transaction)
+    .await?;
+    let merged = with_merge(aliases_from_rows(rows)?, from, into)?;
+    for (alias, canonical) in &merged {
+        sqlx::query!(
+            "insert into speaker_aliases (call_id, alias_speaker, canonical_speaker) \
+             values ($1, $2, $3) \
+             on conflict (call_id, alias_speaker) \
+             do update set canonical_speaker = excluded.canonical_speaker",
+            call_id,
+            i16::from(*alias),
+            i16::from(*canonical),
+        )
+        .execute(&mut **transaction)
+        .await?;
+    }
     Ok(())
 }
 
@@ -196,11 +215,17 @@ const fn invalid(field: &'static str, reason: &'static str) -> SpeakersError {
     SpeakersError::Invalid { field, reason }
 }
 
-fn aliases_from_rows(rows: &[sqlx::postgres::PgRow]) -> Result<BTreeMap<u8, u8>, SpeakersError> {
+/// A `speaker_aliases` row as Postgres returns it.
+struct StoredAlias {
+    alias_speaker: i16,
+    canonical_speaker: i16,
+}
+
+fn aliases_from_rows(rows: Vec<StoredAlias>) -> Result<BTreeMap<u8, u8>, SpeakersError> {
     let mut aliases = BTreeMap::new();
     for row in rows {
-        let alias = speaker_number(row.try_get("alias_speaker")?)?;
-        let canonical = speaker_number(row.try_get("canonical_speaker")?)?;
+        let alias = speaker_number(row.alias_speaker)?;
+        let canonical = speaker_number(row.canonical_speaker)?;
         aliases.insert(alias, canonical);
     }
     Ok(aliases)

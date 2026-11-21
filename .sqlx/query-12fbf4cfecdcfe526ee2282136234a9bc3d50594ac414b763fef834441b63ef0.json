@@ -1,0 +1,131 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT m.id, m.source_kind, m.title, m.title_source, m.started_at,\n                t.duration_ms AS \"duration_ms?\", t.segment_count AS \"segment_count?\",\n                (SELECT max(r.revision) FROM note_revisions r WHERE r.meeting_id = m.id)\n                  AS \"note_revision?\",\n                (SELECT c.id FROM calls c WHERE c.id::text = m.stream_key) AS \"call_id?\",\n                ARRAY(SELECT shown.name\n                      FROM jsonb_array_elements_text(t.attendee_names)\n                        WITH ORDINALITY AS shown (name, position)\n                      ORDER BY shown.position) AS \"shown_names!\",\n                ARRAY(SELECT invited.name\n                      FROM meeting_calendar_matches matched\n                      CROSS JOIN LATERAL jsonb_array_elements_text(matched.invited_names)\n                        WITH ORDINALITY AS invited (name, position)\n                      WHERE matched.meeting_id = m.id\n                        AND matched.input_revision = m.input_revision\n                        AND invited.name IS NOT NULL\n                      ORDER BY invited.position) AS \"invited_names!\"\n         FROM meetings m\n         LEFT JOIN meeting_transcripts t\n           ON t.meeting_id = m.id AND t.input_revision = m.input_revision\n         WHERE NOT EXISTS (SELECT 1 FROM meeting_deletions d WHERE d.meeting_id = m.id)\n           AND ($1::text IS NULL OR m.title ILIKE $1 ESCAPE '\\')\n           AND ($2::uuid IS NULL OR m.id = $2)\n         ORDER BY m.started_at DESC, m.id LIMIT $3 OFFSET $4",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "meetings",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "source_kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "meetings",
+            "name": "source_kind"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "title",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "meetings",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "title_source",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "meetings",
+            "name": "title_source"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "started_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "meetings",
+            "name": "started_at"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "duration_ms?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "meeting_transcripts",
+            "name": "duration_ms"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "segment_count?",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "meeting_transcripts",
+            "name": "segment_count"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "note_revision?",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "call_id?",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
+        "name": "shown_names!",
+        "type_info": "TextArray",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 10,
+        "name": "invited_names!",
+        "type_info": "TextArray",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Uuid",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "12fbf4cfecdcfe526ee2282136234a9bc3d50594ac414b763fef834441b63ef0"
+}

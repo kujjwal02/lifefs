@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into speakers (call_id, speaker, identity) select $1, number, $3 from unnest($2::smallint[]) as number where not exists (select 1 from speaker_aliases a where a.call_id = $1 and a.alias_speaker = number) on conflict (call_id, speaker) do nothing",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int2Array",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e3752a9f701f7e7cbe185efe519e4255af25fb623ca7ec22f51aa64a539e7a37"
+}

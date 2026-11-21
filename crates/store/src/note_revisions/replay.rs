@@ -4,7 +4,7 @@
 //! kept and reported, never dropped.
 
 use lifefs_core::MeetingId;
-use sqlx::{PgConnection, Row as _};
+use sqlx::PgConnection;
 
 use super::{KeepsNoteShape, NoteRevisionOrigin, Replacement, lock_note, newest, replaced_once};
 use crate::{Error, Result, Store};
@@ -160,7 +160,7 @@ impl Store {
     /// # Errors
     /// [`crate::Error::Corrupt`] for a stored value outside its set, [`crate::Error::Database`].
     pub async fn stale_note_corrections(&self, meeting: MeetingId) -> Result<Vec<StaleCorrection>> {
-        let rows = sqlx::query(
+        let rows = sqlx::query!(
             "SELECT c.revision, r.origin, c.old_text, c.new_text, p.outcome, p.occurrence_count
              FROM note_correction_replays p
              JOIN note_corrections c
@@ -172,15 +172,13 @@ impl Store {
                  WHERE meeting_id = $1 AND origin = 'rendered')
                AND NOT EXISTS (SELECT 1 FROM meeting_deletions d WHERE d.meeting_id = $1)
              ORDER BY c.revision",
+            meeting.as_uuid(),
         )
-        .bind(meeting.as_uuid())
         .fetch_all(&self.pool)
         .await?;
-        rows.iter()
+        rows.into_iter()
             .map(|row| {
-                let outcome: String = row.try_get("outcome")?;
-                let occurrence_count: Option<i32> = row.try_get("occurrence_count")?;
-                let reason = match (outcome.as_str(), occurrence_count) {
+                let reason = match (row.outcome.as_str(), row.occurrence_count) {
                     ("old_text_missing", None) => StaleReason::OldTextMissing,
                     ("old_text_repeated", Some(count)) => StaleReason::OldTextRepeated {
                         occurrence_count: revision_number(count, "occurrence_count")?,
@@ -189,7 +187,12 @@ impl Store {
                     _ => return Err(Error::Corrupt { field: "outcome" }),
                 };
                 Ok(StaleCorrection {
-                    correction: stored_correction(row)?,
+                    correction: stored_correction(CorrectionRow {
+                        revision: row.revision,
+                        origin: row.origin,
+                        old_text: row.old_text,
+                        new_text: row.new_text,
+                    })?,
                     reason,
                 })
             })
@@ -209,10 +212,11 @@ impl Store {
         let id = render.meeting.as_uuid();
         let mut transaction = self.pool.begin().await?;
         lock_note(&mut transaction, render.meeting).await?;
-        let is_deleted: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM meeting_deletions WHERE meeting_id = $1)",
+        let is_deleted = sqlx::query_scalar!(
+            r#"SELECT EXISTS (SELECT 1 FROM meeting_deletions WHERE meeting_id = $1)
+                 AS "is_deleted!""#,
+            id,
         )
-        .bind(id)
         .fetch_one(&mut *transaction)
         .await?;
         if is_deleted {
@@ -275,16 +279,16 @@ async fn append_replays(
             .await?;
         }
         let replay = step.replay;
-        sqlx::query(
+        sqlx::query!(
             "INSERT INTO note_correction_replays
                (meeting_id, rendered_revision, correction_revision, outcome, occurrence_count)
              VALUES ($1, $2, $3, $4, $5)",
+            render.meeting.as_uuid(),
+            db_revision(rendered_revision)?,
+            db_revision(correction.revision)?,
+            replay.as_str(),
+            replay.occurrence_count(),
         )
-        .bind(render.meeting.as_uuid())
-        .bind(db_revision(rendered_revision)?)
-        .bind(db_revision(correction.revision)?)
-        .bind(replay.as_str())
-        .bind(replay.occurrence_count())
         .execute(&mut *connection)
         .await?;
     }
@@ -295,28 +299,35 @@ async fn corrections(
     connection: &mut PgConnection,
     meeting: MeetingId,
 ) -> Result<Vec<StoredCorrection>> {
-    let rows = sqlx::query(
+    let rows = sqlx::query_as!(
+        CorrectionRow,
         "SELECT c.revision, r.origin, c.old_text, c.new_text
          FROM note_corrections c
          JOIN note_revisions r ON r.meeting_id = c.meeting_id AND r.revision = c.revision
          WHERE c.meeting_id = $1
            AND NOT EXISTS (SELECT 1 FROM meeting_deletions d WHERE d.meeting_id = $1)
          ORDER BY c.revision",
+        meeting.as_uuid(),
     )
-    .bind(meeting.as_uuid())
     .fetch_all(connection)
     .await?;
-    rows.iter().map(stored_correction).collect()
+    rows.into_iter().map(stored_correction).collect()
 }
 
-fn stored_correction(row: &sqlx::postgres::PgRow) -> Result<StoredCorrection> {
-    let revision: i32 = row.try_get("revision")?;
-    let origin: String = row.try_get("origin")?;
+/// One stored correction with the origin of the revision it made.
+struct CorrectionRow {
+    revision: i32,
+    origin: String,
+    old_text: String,
+    new_text: String,
+}
+
+fn stored_correction(row: CorrectionRow) -> Result<StoredCorrection> {
     Ok(StoredCorrection {
-        revision: revision_number(revision, "revision")?,
-        origin: NoteRevisionOrigin::parse(&origin)?,
-        old_text: row.try_get("old_text")?,
-        new_text: row.try_get("new_text")?,
+        revision: revision_number(row.revision, "revision")?,
+        origin: NoteRevisionOrigin::parse(&row.origin)?,
+        old_text: row.old_text,
+        new_text: row.new_text,
     })
 }
 
@@ -327,14 +338,14 @@ async fn append(
     origin: NoteRevisionOrigin,
     markdown: &str,
 ) -> Result<()> {
-    sqlx::query(
+    sqlx::query!(
         "INSERT INTO note_revisions (meeting_id, revision, origin, markdown)
          VALUES ($1, $2, $3, $4)",
+        meeting.as_uuid(),
+        db_revision(revision)?,
+        origin.as_str(),
+        markdown,
     )
-    .bind(meeting.as_uuid())
-    .bind(db_revision(revision)?)
-    .bind(origin.as_str())
-    .bind(markdown)
     .execute(connection)
     .await?;
     Ok(())

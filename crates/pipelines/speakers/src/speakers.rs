@@ -6,8 +6,7 @@ use std::collections::BTreeMap;
 use lifefs_core::speaker::{
     SpeakerIdentity, SpeakerIdentityError, SpeakerIdentityEvent, speaker_identity_step,
 };
-use sqlx::postgres::PgRow;
-use sqlx::{PgPool, Postgres, Row, Transaction};
+use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
 use crate::SpeakersError;
@@ -48,20 +47,6 @@ pub(crate) fn speaker_number(stored: i16) -> Result<u8, SpeakersError> {
         .map_err(|_out_of_range| SpeakersError::Stored("speaker number out of range".into()))
 }
 
-fn meeting_speaker(call_id: Uuid, row: &PgRow) -> Result<MeetingSpeaker, SpeakersError> {
-    let identity: String = row.try_get("identity")?;
-    Ok(MeetingSpeaker {
-        call_id,
-        speaker: speaker_number(row.try_get("speaker")?)?,
-        assignment: SpeakerAssignment::from_columns(
-            &identity,
-            row.try_get("person_id")?,
-            row.try_get("suggested_name")?,
-        )?,
-        display_name: row.try_get("display_name")?,
-    })
-}
-
 /// Inserts a row as `unassigned` for each speaker the call lacks. Existing rows stay as they are,
 /// and a number merged into another speaker gets no row again.
 ///
@@ -73,16 +58,16 @@ pub(crate) async fn ensure_speakers(
     speakers: &[u8],
 ) -> Result<(), SpeakersError> {
     let numbers: Vec<i16> = speakers.iter().copied().map(i16::from).collect();
-    sqlx::query(
+    sqlx::query!(
         "insert into speakers (call_id, speaker, identity) \
          select $1, number, $3 from unnest($2::smallint[]) as number \
          where not exists (select 1 from speaker_aliases a \
                            where a.call_id = $1 and a.alias_speaker = number) \
          on conflict (call_id, speaker) do nothing",
+        call_id,
+        &numbers,
+        <&'static str>::from(SpeakerIdentity::Unassigned),
     )
-    .bind(call_id)
-    .bind(numbers)
-    .bind(<&'static str>::from(SpeakerIdentity::Unassigned))
     .execute(pool)
     .await?;
     Ok(())
@@ -96,16 +81,28 @@ pub async fn list_speakers(
     pool: &PgPool,
     call_id: Uuid,
 ) -> Result<Vec<MeetingSpeaker>, SpeakersError> {
-    let rows = sqlx::query(
-        "select s.speaker, s.identity, s.person_id, s.suggested_name, p.display_name \
-         from speakers s left join people p on p.id = s.person_id \
-         where s.call_id = $1 order by s.speaker",
+    let rows = sqlx::query!(
+        r#"select s.speaker, s.identity, s.person_id, s.suggested_name,
+                  p.display_name as "display_name?"
+           from speakers s left join people p on p.id = s.person_id
+           where s.call_id = $1 order by s.speaker"#,
+        call_id,
     )
-    .bind(call_id)
     .fetch_all(pool)
     .await?;
-    rows.iter()
-        .map(|row| meeting_speaker(call_id, row))
+    rows.into_iter()
+        .map(|row| {
+            Ok(MeetingSpeaker {
+                call_id,
+                speaker: speaker_number(row.speaker)?,
+                assignment: SpeakerAssignment::from_columns(
+                    &row.identity,
+                    row.person_id,
+                    row.suggested_name,
+                )?,
+                display_name: row.display_name,
+            })
+        })
         .collect()
 }
 
@@ -153,18 +150,18 @@ pub(crate) async fn release_person_in(
     transaction: &mut Transaction<'_, Postgres>,
     person_id: PersonId,
 ) -> Result<u64, SpeakersError> {
-    let tied: Vec<(Uuid, i16)> = sqlx::query_as(
+    let tied = sqlx::query!(
         "select call_id, speaker from speakers where person_id = $1 \
          order by call_id, speaker for update",
+        person_id.0,
     )
-    .bind(person_id.0)
     .fetch_all(&mut **transaction)
     .await?;
-    for (call_id, speaker) in &tied {
+    for row in &tied {
         step_in(
             transaction,
-            *call_id,
-            speaker_number(*speaker)?,
+            row.call_id,
+            speaker_number(row.speaker)?,
             SpeakerIdentityEvent::PersonDeleted,
             &SpeakerAssignment::Unassigned,
         )
@@ -197,15 +194,15 @@ async fn step_in(
         ));
     }
     let identity: &'static str = next.into();
-    sqlx::query(
+    sqlx::query!(
         "update speakers set identity = $3, person_id = $4, suggested_name = $5, \
          updated_at = now() where call_id = $1 and speaker = $2",
+        call_id,
+        i16::from(speaker),
+        identity,
+        assignment.person_id(),
+        assignment.suggested_name(),
     )
-    .bind(call_id)
-    .bind(i16::from(speaker))
-    .bind(identity)
-    .bind(assignment.person_id())
-    .bind(assignment.suggested_name())
     .execute(&mut **transaction)
     .await?;
     Ok(())
@@ -251,21 +248,16 @@ pub(crate) async fn locked_assignment(
     call_id: Uuid,
     speaker: u8,
 ) -> Result<SpeakerAssignment, SpeakersError> {
-    let row = sqlx::query(
+    let row = sqlx::query!(
         "select identity, person_id, suggested_name from speakers \
          where call_id = $1 and speaker = $2 for update",
+        call_id,
+        i16::from(speaker),
     )
-    .bind(call_id)
-    .bind(i16::from(speaker))
     .fetch_optional(&mut **transaction)
     .await?
     .ok_or(SpeakersError::UnknownSpeaker { call_id, speaker })?;
-    let identity: String = row.try_get("identity")?;
-    SpeakerAssignment::from_columns(
-        &identity,
-        row.try_get("person_id")?,
-        row.try_get("suggested_name")?,
-    )
+    SpeakerAssignment::from_columns(&row.identity, row.person_id, row.suggested_name)
 }
 
 /// Locks the speaker's row and reads its identity, so a step and its write see one value.
@@ -278,11 +270,11 @@ pub(crate) async fn locked_identity(
     call_id: Uuid,
     speaker: u8,
 ) -> Result<SpeakerIdentity, SpeakersError> {
-    let stored: Option<String> = sqlx::query_scalar(
+    let stored = sqlx::query_scalar!(
         "select identity from speakers where call_id = $1 and speaker = $2 for update",
+        call_id,
+        i16::from(speaker),
     )
-    .bind(call_id)
-    .bind(i16::from(speaker))
     .fetch_optional(&mut **transaction)
     .await?;
     let stored = stored.ok_or(SpeakersError::UnknownSpeaker { call_id, speaker })?;
@@ -300,20 +292,17 @@ pub(crate) async fn display_names(
     pool: &PgPool,
     call_id: Uuid,
 ) -> Result<BTreeMap<u8, String>, SpeakersError> {
-    let rows = sqlx::query(
+    let rows = sqlx::query!(
         "select s.speaker, p.display_name from speakers s \
          join people p on p.id = s.person_id \
          where s.call_id = $1 and s.identity = 'confirmed'",
+        call_id,
     )
-    .bind(call_id)
     .fetch_all(pool)
     .await?;
     let mut names = BTreeMap::new();
-    for row in &rows {
-        names.insert(
-            speaker_number(row.try_get("speaker")?)?,
-            row.try_get::<String, _>("display_name")?,
-        );
+    for row in rows {
+        names.insert(speaker_number(row.speaker)?, row.display_name);
     }
     let aliases = crate::merge::canonical_speakers(pool, call_id).await?;
     for (alias, canonical) in aliases {

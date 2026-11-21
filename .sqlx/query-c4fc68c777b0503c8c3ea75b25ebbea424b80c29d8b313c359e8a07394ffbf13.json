@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE meeting_deletions SET state = $2, purged_at = now() WHERE meeting_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c4fc68c777b0503c8c3ea75b25ebbea424b80c29d8b313c359e8a07394ffbf13"
+}

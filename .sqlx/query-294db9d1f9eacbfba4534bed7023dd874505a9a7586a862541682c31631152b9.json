@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO note_revisions (meeting_id, revision, origin, markdown)\n             SELECT $1, 1, 'rendered', $2\n             WHERE NOT EXISTS (SELECT 1 FROM meeting_deletions d WHERE d.meeting_id = $1)\n             ON CONFLICT (meeting_id, revision) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "294db9d1f9eacbfba4534bed7023dd874505a9a7586a862541682c31631152b9"
+}

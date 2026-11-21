@@ -9,5 +9,5 @@ model {
     }
   }
 
-  lifefs.check -> lifefs.ui 'biome, eslint, tsc' { #runtime }
+  lifefs.check -> lifefs.ui 'biome, eslint, tsc, knip' { #runtime }
 }

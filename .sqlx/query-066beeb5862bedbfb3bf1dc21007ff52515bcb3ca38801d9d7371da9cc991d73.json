@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT muted_spans FROM echo_judgements\n             WHERE meeting_id = $1 AND echo_lines_sha256 = $2 AND judge_sha256 = $3",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "muted_spans",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "echo_judgements",
+            "name": "muted_spans"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bytea",
+        "Bytea"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "066beeb5862bedbfb3bf1dc21007ff52515bcb3ca38801d9d7371da9cc991d73"
+}

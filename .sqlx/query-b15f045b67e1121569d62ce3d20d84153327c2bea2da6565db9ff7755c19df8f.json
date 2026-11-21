@@ -1,0 +1,33 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO echo_judgements\n               (meeting_id, echo_lines_sha256, judge_sha256, runner, model, muted_spans)\n             VALUES ($1, $2, $3, $4, $5, $6)\n             ON CONFLICT (meeting_id, echo_lines_sha256, judge_sha256)\n             DO UPDATE SET meeting_id = echo_judgements.meeting_id\n             RETURNING muted_spans",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "muted_spans",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "echo_judgements",
+            "name": "muted_spans"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bytea",
+        "Bytea",
+        "Text",
+        "Text",
+        "Jsonb"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "b15f045b67e1121569d62ce3d20d84153327c2bea2da6565db9ff7755c19df8f"
+}

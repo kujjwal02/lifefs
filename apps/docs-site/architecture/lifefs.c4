@@ -55,7 +55,7 @@ model {
     // Checks that run on every change.
     check = tool 'just check' {
       technology 'just'
-      description 'The gate for every change: format, lints, types, file sizes and the architecture check.'
+      description 'The gate for every change: format, lints, types, file sizes, unused TypeScript code (knip) and the architecture check.'
       summary 'The gate for every change'
     }
 

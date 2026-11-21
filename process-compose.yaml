@@ -1,0 +1,74 @@
+# The dev stack `just dev` runs. Postgres in Docker, the server on 127.0.0.1:7421, the desktop app
+# with Vite hot reload, and the log tail. scripts/dev-stack.sh holds each step; its header says
+# where the dev state lives. The live server on 127.0.0.1:7420 and its files are never touched.
+version: "0.5"
+
+processes:
+  postgres:
+    command: docker compose up postgres
+    shutdown:
+      command: docker compose stop postgres
+    readiness_probe:
+      exec:
+        command: pg_isready --host 127.0.0.1 --port 54329 --username lifefs
+      period_seconds: 2
+      failure_threshold: 60
+
+  config:
+    command: scripts/dev-stack.sh config
+    depends_on:
+      postgres:
+        condition: process_healthy
+
+  server:
+    command: scripts/dev-stack.sh server
+    depends_on:
+      config:
+        condition: process_completed_successfully
+    readiness_probe:
+      # /health needs a token, so any HTTP answer counts: the server binds after it migrates.
+      # curl without --fail exits 0 on a 401.
+      exec:
+        command: curl --silent --output /dev/null http://127.0.0.1:7421/health
+      # A cold build of the server takes minutes before the first answer.
+      initial_delay_seconds: 2
+      period_seconds: 2
+      failure_threshold: 600
+    availability:
+      restart: on_failure
+      backoff_seconds: 5
+      max_restarts: 5
+
+  tokens:
+    command: scripts/dev-stack.sh tokens
+    depends_on:
+      server:
+        condition: process_healthy
+
+  desktop:
+    command: scripts/dev-stack.sh desktop
+    depends_on:
+      tokens:
+        condition: process_completed_successfully
+    readiness_probe:
+      http_get:
+        host: 127.0.0.1
+        port: 1430
+        path: /
+      initial_delay_seconds: 2
+      period_seconds: 2
+      failure_threshold: 600
+    availability:
+      restart: on_failure
+      backoff_seconds: 5
+      max_restarts: 5
+
+  logs:
+    # The tail exits when no log file exists yet, so it starts again until one does.
+    command: just logs
+    depends_on:
+      server:
+        condition: process_healthy
+    availability:
+      restart: always
+      backoff_seconds: 5

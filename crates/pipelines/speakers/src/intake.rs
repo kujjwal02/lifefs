@@ -143,11 +143,12 @@ pub async fn sync_call(pool: &PgPool, call: CallId) -> Result<(), SpeakersError>
 /// # Errors
 /// As [`sync_call`].
 pub async fn catch_up_call(pool: &PgPool, call_id: CallId) -> Result<(), SpeakersError> {
-    let has_rows: bool =
-        sqlx::query_scalar("select exists (select 1 from speakers where call_id = $1)")
-            .bind(call_id.as_uuid())
-            .fetch_one(pool)
-            .await?;
+    let has_rows = sqlx::query_scalar!(
+        r#"select exists (select 1 from speakers where call_id = $1) as "has_rows!""#,
+        call_id.as_uuid(),
+    )
+    .fetch_one(pool)
+    .await?;
     if has_rows {
         return Ok(());
     }

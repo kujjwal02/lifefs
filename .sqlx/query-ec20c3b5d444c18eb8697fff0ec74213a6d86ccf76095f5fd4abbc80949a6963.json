@@ -1,0 +1,59 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH of_person AS (\n           SELECT call_id, speaker FROM voice_enrollments WHERE person_id = $1\n           UNION\n           SELECT call_id, speaker FROM speakers WHERE person_id = $1 AND identity = 'confirmed'\n         ), with_aliases AS (\n           SELECT call_id, speaker FROM of_person\n           UNION\n           SELECT a.call_id, a.alias_speaker FROM speaker_aliases a\n           JOIN of_person p ON p.call_id = a.call_id AND p.speaker = a.canonical_speaker\n         )\n         SELECT t.call_id AS \"call_id!\", t.speaker AS \"speaker!\", v.model AS \"model?\",\n                v.embedding AS \"embedding?: Vector\"\n         FROM with_aliases t\n         LEFT JOIN voice_enrollments e\n           ON e.call_id = t.call_id AND e.speaker = t.speaker AND e.person_id = $1\n         LEFT JOIN voiceprints v ON v.id = e.voiceprint_id\n         ORDER BY t.call_id, t.speaker",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "call_id!",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "speaker!",
+        "type_info": "Int2",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "model?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "voiceprints",
+            "name": "model"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "embedding?: Vector",
+        "type_info": {
+          "Custom": {
+            "name": "vector",
+            "kind": "Simple"
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "voiceprints",
+            "name": "embedding"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      true,
+      true
+    ]
+  },
+  "hash": "ec20c3b5d444c18eb8697fff0ec74213a6d86ccf76095f5fd4abbc80949a6963"
+}

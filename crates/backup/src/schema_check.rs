@@ -44,13 +44,12 @@ impl SchemaFacts {
 }
 
 async fn schema_facts(connection: &mut PgConnection) -> Result<SchemaFacts, sqlx::Error> {
-    let migrations: Vec<i64> =
-        sqlx::query_scalar("SELECT version FROM _sqlx_migrations WHERE success")
-            .fetch_all(&mut *connection)
-            .await?;
-    let tables: Vec<String> = sqlx::query_scalar(
-        "SELECT table_name::text FROM information_schema.tables
-         WHERE table_schema = 'public' AND table_type = 'BASE TABLE'",
+    let migrations = sqlx::query_scalar!("SELECT version FROM _sqlx_migrations WHERE success")
+        .fetch_all(&mut *connection)
+        .await?;
+    let tables = sqlx::query_scalar!(
+        r#"SELECT table_name::text AS "table_name!" FROM information_schema.tables
+           WHERE table_schema = 'public' AND table_type = 'BASE TABLE'"#,
     )
     .fetch_all(&mut *connection)
     .await?;

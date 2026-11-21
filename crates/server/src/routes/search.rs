@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
 use super::source_kind_schema;
-use crate::api_error::{ApiError, ErrorCode};
+use crate::api_error::{ApiError, ErrorCode, query_refused};
 use crate::app::AppState;
 use crate::guard::store_failure;
 use crate::store_port::{SearchHit, SearchQuery, SearchTarget};
@@ -84,8 +84,7 @@ pub async fn search(
     State(app): State<AppState>,
     query: Result<Query<SearchParams>, QueryRejection>,
 ) -> Result<Json<SearchResults>, ApiError> {
-    let Query(params) = query
-        .map_err(|rejection| ApiError::new(ErrorCode::InvalidParams, rejection.body_text()))?;
+    let Query(params) = query.map_err(|rejection| query_refused(&rejection))?;
     let text = params.q.trim();
     let char_count = text.chars().count();
     if char_count == 0 || char_count > MAX_QUERY_CHARS {

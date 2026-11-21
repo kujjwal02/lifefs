@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT d.meeting_id FROM meeting_deletions d\n             JOIN meetings m ON m.id = d.meeting_id\n             JOIN calls c ON c.id::text = m.stream_key\n             WHERE EXISTS (\n               SELECT 1 FROM observations o\n               WHERE o.source_id = $2 AND o.stream_key = c.meeting_key\n                 AND o.received_at > coalesce(d.late_lines_checked_at, '-infinity'))\n             ORDER BY d.meeting_id\n             LIMIT $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "meeting_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "meeting_deletions",
+            "name": "meeting_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "ec7181dfeaf1a26cb7d5699ef00f92a53f2b0ffd698729ede73f6f09f0ee18a4"
+}

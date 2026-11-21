@@ -35,13 +35,13 @@ impl Store {
         &self,
         key: &EchoJudgementKey<'_>,
     ) -> Result<Option<serde_json::Value>> {
-        Ok(sqlx::query_scalar(
+        Ok(sqlx::query_scalar!(
             "SELECT muted_spans FROM echo_judgements
              WHERE meeting_id = $1 AND echo_lines_sha256 = $2 AND judge_sha256 = $3",
+            key.meeting.as_uuid(),
+            key.echo_lines_sha256.as_slice(),
+            key.judge_sha256.as_slice(),
         )
-        .bind(key.meeting.as_uuid())
-        .bind(key.echo_lines_sha256.as_slice())
-        .bind(key.judge_sha256.as_slice())
         .fetch_optional(&self.pool)
         .await?)
     }
@@ -57,20 +57,20 @@ impl Store {
         new: &NewEchoJudgement<'_>,
     ) -> Result<serde_json::Value> {
         // The no-op update makes `RETURNING` give the stored row on a conflict.
-        Ok(sqlx::query_scalar(
+        Ok(sqlx::query_scalar!(
             "INSERT INTO echo_judgements
                (meeting_id, echo_lines_sha256, judge_sha256, runner, model, muted_spans)
              VALUES ($1, $2, $3, $4, $5, $6)
              ON CONFLICT (meeting_id, echo_lines_sha256, judge_sha256)
              DO UPDATE SET meeting_id = echo_judgements.meeting_id
              RETURNING muted_spans",
+            new.key.meeting.as_uuid(),
+            new.key.echo_lines_sha256.as_slice(),
+            new.key.judge_sha256.as_slice(),
+            new.runner,
+            new.model,
+            &new.muted_spans,
         )
-        .bind(new.key.meeting.as_uuid())
-        .bind(new.key.echo_lines_sha256.as_slice())
-        .bind(new.key.judge_sha256.as_slice())
-        .bind(new.runner)
-        .bind(new.model)
-        .bind(&new.muted_spans)
         .fetch_one(&self.pool)
         .await?)
     }

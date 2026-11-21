@@ -1,7 +1,5 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
-  // Agent skills and the oracle's separate workspace hold no lifefs app code.
-  "ignore": [".claude/**", "tools/oracle/**"],
   "ignoreExportsUsedInFile": false,
   // Generators write every type of their source, used or not. Unused generated files still fail.
   "ignoreIssues": {
@@ -15,20 +13,20 @@
       "project": ["scripts/**/*.ts", "tools/e2e/src/**/*.ts"]
     },
     "apps/desktop": {
-      "entry": ["src/main.tsx"],
-      "project": ["src/**/*.{ts,tsx}"]
+      "project": ["src/**/*.{ts,tsx,css}"]
     },
     "apps/extension": {
       // The bundles scripts/build.ts makes, one per manifest.json entry.
       "entry": [
-        "scripts/build.ts",
         "src/worker/background.ts",
         "src/content/content-main.ts",
         "src/page/page-hook.ts",
         "src/popup/main.tsx",
-        "src/tab-video/offscreen.ts"
+        "src/tab-video/offscreen.ts",
+        // scripts/build.ts compiles it by path with Tailwind.
+        "src/popup/popup.css"
       ],
-      "project": ["src/**/*.{ts,tsx}", "scripts/**/*.ts"]
+      "project": ["src/**/*.{ts,tsx,css}", "scripts/**/*.ts"]
     },
     "apps/docs-site": {
       // The React Router plugin loads react-router.config.ts, and app/lib/site-pages.ts reads
@@ -37,8 +35,6 @@
       "react-router": false,
       "entry": [
         "react-router.config.ts",
-        "vite.config.ts",
-        "source.config.ts",
         "app/root.tsx",
         "app/routes.ts",
         "app/routes/*.{ts,tsx}",
@@ -46,12 +42,10 @@
         "app/architecture/render-diagrams.tsx",
         "scripts/*.ts"
       ],
-      "project": ["app/**/*.{ts,tsx}", "scripts/**/*.ts", "*.ts"],
+      "project": ["app/**/*.{ts,tsx,css,mdx}", "content/**/*.mdx", "scripts/**/*.ts", "*.ts"],
       "ignoreDependencies": [
         // React Router's default entry.server imports it; the plugin is off (above).
-        "isbot",
-        // Imported from app/app.css with @import; knip reads no CSS.
-        "@fontsource-variable/newsreader"
+        "isbot"
       ]
     },
     "packages/*": {

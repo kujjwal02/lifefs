@@ -15,28 +15,54 @@ pub enum TokenFile {
     MainWindow,
 }
 
+/// Overrides the folder of both token files. `just dev` points it at the dev server's tokens, so
+/// a dev run never reads or replaces the tokens of the live server.
+const TOKEN_DIR_VARIABLE: &str = "LIFEFS_TOKEN_DIR";
+
+/// The token folder relative to the home folder.
+const DEFAULT_TOKEN_DIR: &str = ".config/lifefs";
+
 impl TokenFile {
-    /// Relative to the home folder.
-    const fn relative_path(self) -> &'static str {
+    const fn file_name(self) -> &'static str {
         match self {
-            Self::Device => ".config/lifefs/device.token",
-            Self::MainWindow => ".config/lifefs/main-window.token",
+            Self::Device => "device.token",
+            Self::MainWindow => "main-window.token",
         }
     }
 
-    /// The file. `None` with no home folder.
+    /// The file. `None` with no home folder and no `LIFEFS_TOKEN_DIR`, or with a
+    /// `LIFEFS_TOKEN_DIR` that is not an absolute path.
     fn path(self) -> Option<PathBuf> {
-        Some(
-            directories::BaseDirs::new()?
+        let folder = match std::env::var_os(TOKEN_DIR_VARIABLE) {
+            Some(folder) if Path::new(&folder).is_absolute() => PathBuf::from(folder),
+            // A relative folder would follow the working directory; falling back to the default
+            // would read the live server's tokens. The app reads no token instead.
+            Some(_) => {
+                crate::log::warn(
+                    "token_file.dir_relative",
+                    "LIFEFS_TOKEN_DIR is not an absolute path; the app reads no token",
+                );
+                return None;
+            }
+            None => directories::BaseDirs::new()?
                 .home_dir()
-                .join(self.relative_path()),
-        )
+                .join(DEFAULT_TOKEN_DIR),
+        };
+        Some(folder.join(self.file_name()))
     }
 
     /// The file as the user writes it, for a message. `~` stands for the home folder.
     #[must_use]
     pub fn shown_path(self) -> String {
-        format!("~/{}", self.relative_path())
+        std::env::var_os(TOKEN_DIR_VARIABLE).map_or_else(
+            || format!("~/{DEFAULT_TOKEN_DIR}/{}", self.file_name()),
+            |folder| {
+                PathBuf::from(folder)
+                    .join(self.file_name())
+                    .display()
+                    .to_string()
+            },
+        )
     }
 
     const fn name(self) -> &'static str {
@@ -64,7 +90,8 @@ impl ReadToken {
     }
 }
 
-/// The device token file, for the job host that reads it itself. `None` with no home folder.
+/// The device token file, for the job host that reads it itself. `None` when [`TokenFile::path`]
+/// has none.
 #[must_use]
 pub fn device_token_path() -> Option<PathBuf> {
     TokenFile::Device.path()

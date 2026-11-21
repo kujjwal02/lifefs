@@ -17,12 +17,12 @@ model {
       }
       settings-window = module 'Settings window' {
         technology 'React'
-        description 'General: appearance, open at login, note notifications. Sources: pause per source, notes folder, file names, the summary runner. Permissions: reads the seven macOS permissions through the capture helper and requests one. Speech model: the local Parakeet set and its install, the call language, and the call jobs of this Mac: those that wait for the owner or failed, each with what to do and Try again, then those queued or running with their step.'
+        description 'General: appearance, open at login, note notifications, calendar reminders. Sources: pause per source, notes folder, file names, the summary runner, and call recordings: the days a recording stays on this Mac, the server\'s Google Drive connection, the old meeting-capture folder that the meeting purge erases old call logs from (decision 96), picked only when it holds the old app\'s job store, and cleared, and the calls the last media purge kept, each with its reason, and Try again. Permissions: reads the seven macOS permissions through the capture helper and requests one. Speech model: the local Parakeet set and its install, the call language, and the call jobs of this Mac: those that wait for the owner or failed, each with what to do and Try again, then those queued or running with their step.'
         summary 'General, Sources, Permissions, Speech model'
       }
       main-window = module 'Main window' {
         technology 'React, TanStack Query'
-        description 'The library: Today, Meetings and People, one meeting or one call at a time, and the Ask panel beside the screen. Opened from the menu bar menu (Open lifefs, Recent notes), a note notification and lifefs://call links. It loads only the app pages, because the media protocol trusts it by label. Its server calls use the main window token (decision 68). Closing it asks first while it holds an unsaved draft, then the shell stops its running Ask turns (decision 86). It reports page failures to Rust by closed kind for the log.'
+        description 'The library: Today, Meetings and People, one meeting or one call at a time, and the Ask panel beside the screen. Opened from the menu bar menu (Open lifefs, Recent notes), a note notification and lifefs://call links. It loads only the app pages, because the media protocol trusts it by label. Its server calls use the main window token (decision 68). Closing it asks first while it holds an unsaved draft, then the shell stops its running Ask turns (decision 86). It reports page failures to Rust by closed kind for the log; a crash in one screen shows a fallback there and reports screen_crashed. The player says why the purge kept a call\'s files and opens Settings on Sources.'
         summary 'Library, meeting, call and Ask'
       }
       media-protocol = module 'Media protocol' {
@@ -70,6 +70,11 @@ model {
         description 'The pause of Meet and Slack huddles on this Mac (decision 72). It steps core SourcePause in the outbox, one write at a time, and never tells the server. The native host and the huddle reader read it once per call start; a call that started before the pause records to its end. An unread outbox counts both sources as paused.'
         summary 'Pauses new calls on this Mac'
       }
+      live-calls = module 'Live calls read' {
+        technology 'Rust, tokio watch'
+        description 'One GET /calls/live every 10 s, apart from the menu\'s other reads. The menu\'s call rows and the capture driver both follow its newest read, so a slow notes read never delays the capture\'s view of a call the server ended. Stop and Reconnect read it at once.'
+        summary 'One read of the live calls'
+      }
       capture-driver = module 'Capture driver' {
         technology 'Rust, tokio'
         description 'Twice a second it reads what each live Meet call and huddle wants (record, hold, ended) and sends the capture supervisor the one order that gets there. It reads Meet calls from the lines the native host writes to the outbox, through the Meet parser. The popup Stop and the menu Stop end in Supervisor::pause; a source pause never reaches a call that records. When a call ends, it enqueues the call folder as a desktop job.'
@@ -82,8 +87,8 @@ model {
       }
       media-purge = module 'Media purge' {
         technology 'Rust, tokio'
-        description 'Every 6 h sends media_retention_days in POST /media/purge-due. For each record that old by this Mac too, with a verified archive, it finds the one call folder whose files match the manifest. Before the first delete it checks on Drive that the archive is whole, by the folder\'s archive receipt, closes the folder\'s desktop job, and writes the purge record. Then it deletes the media files, then the job\'s content records, then queues the media_purged line. Any failed check keeps every file, and a marked record it keeps gets a media_purge_kept line with the reason.'
-        summary 'Deletes archived call media'
+        description 'Every 6 h, or at once when Settings\' Try again wakes it, sends media_retention_days in POST /media/purge-due. For each record that old by this Mac too, with a verified archive, it finds the one call folder whose files match the manifest. Before the first delete it checks on Drive that the archive is whole, by the folder\'s archive receipt, closes the folder\'s desktop job, and writes the purge record. Then it deletes the media files, then the job\'s content records, then queues the media_purged line. Any failed check keeps every file, and a marked record it keeps gets a media_purge_kept line with the reason. The same reply\'s erase list names what goes for good: a purged meeting\'s call folder and Drive folder, erased together by the Mac that held the folder, then a media_erased line; a redacted speaker\'s voice vectors in the call folder\'s diarized lines; and an imported meeting\'s raw call log in the meeting-capture data folder, reported by POST /media/old-call-logs/erased. The meeting page\'s Restore from Drive brings a purged call\'s files back by the archive receipt, then queues a media_restored line.'
+        summary 'Deletes, erases and restores call media'
       }
     }
 
@@ -108,11 +113,16 @@ model {
   lifefs.desktop -> lifefs.device-token 'reads the device and main window token files'
   lifefs.desktop -> lifefs.media-archive 'takes the folder lock, writes the purge record before the media purge'
   lifefs.desktop.media-purge -> lifefs.server 'POST /media/purge-due with the retention' { #runtime }
+  lifefs.desktop.settings-window -> lifefs.desktop.media-purge 'Try again wakes a pass now' { #runtime }
+  lifefs.desktop.live-calls -> lifefs.server 'GET /calls/live every 10 s' { #runtime }
+  lifefs.desktop.tray -> lifefs.desktop.live-calls 'shows its live calls' { #runtime }
+  lifefs.desktop.capture-driver -> lifefs.desktop.live-calls 'ends Meet sessions the server ended' { #runtime }
   lifefs.desktop.media-purge -> lifefs.desktop-jobs 'verifies the archive on Drive, closes the job, deletes its records' { #runtime }
   lifefs.desktop.media-purge -> lifefs.call-folders 'deletes the media files' { #runtime }
   lifefs.desktop-jobs -> lifefs.server 'POST /google/drive/token for an archive or its check' { #runtime }
   lifefs.desktop.media-purge -> lifefs.media-archive 'holds archive.lock, writes the purge record' { #runtime }
-  lifefs.desktop.media-purge -> lifefs.outbox 'queues the media_purged and media_purge_kept lines' { #runtime }
+  lifefs.desktop.media-purge -> lifefs.outbox 'queues the media_purged, media_purge_kept, media_erased and media_restored lines' { #runtime }
+  lifefs.desktop.shell -> lifefs.desktop.media-purge 'checks a picked meeting-capture folder with the old app folder rule' { #runtime }
   lifefs.desktop.settings-window -> lifefs.desktop-jobs 'reads the route of the call language' { #runtime }
   lifefs.desktop.job-host -> lifefs.desktop-jobs 'reads the queue for jobs that wait for the owner' { #runtime }
   lifefs.desktop.settings-window -> lifefs.desktop-jobs 'lists call jobs, requeues one' { #runtime }
@@ -125,7 +135,7 @@ model {
   lifefs.desktop -> lifefs.telemetry 'logs and crash dumps'
   lifefs.desktop -> lifefs.ui 'tokens and components'
   lifefs.desktop -> lifefs.api-client 'error shape'
-  lifefs.check -> lifefs.desktop 'clippy, tsc, eslint' { #runtime }
+  lifefs.check -> lifefs.desktop 'clippy, tsc, eslint, knip' { #runtime }
   owner -> lifefs.desktop.tray 'clicks the menu bar icon' { #runtime }
   lifefs.desktop.tray -> lifefs.desktop.shell 'opens windows through' { #runtime }
   lifefs.desktop.tray -> lifefs.outbox 'writes Meet stop requests, requeues rejected rows' { #runtime }

@@ -12,7 +12,12 @@ excludes="$(cd "$wt" && cd "$(git rev-parse --git-common-dir)" && pwd)/info/excl
 ssh afk-agents "mkdir -p ~/lifefs-wt ~/lifefs-wt-target"
 # The VM target dir comes from a VM-only .cargo/config.toml, never from CARGO_TARGET_DIR: sccache hashes
 # every CARGO_* variable, so the variable made each worktree's cache keys differ and no dependency hit.
-[ ! -e "$wt/.cargo" ] || { echo "vm.sh: $wt/.cargo collides with the VM-only .cargo/config.toml; set the target dir another way here" >&2; exit 1; }
+# A Mac worktree from `just worktree` holds only its target dir and the sccache wrapper there, which
+# the VM sets itself. Any other local cargo setting would not reach the VM, so it is refused.
+if [ -e "$wt/.cargo" ]; then
+  extra=$(find "$wt/.cargo" -mindepth 1 ! -name config.toml; grep -vE '^(\[build\]|target-dir = ".*"|rustc-wrapper = "sccache")?$' "$wt/.cargo/config.toml" || true)
+  [ -z "$extra" ] || { echo "vm.sh: $wt/.cargo holds settings the VM would not get: $extra" >&2; exit 1; }
+fi
 rsync -az --delete --exclude-from="$excludes" --exclude target/ --exclude node_modules/ --exclude .git \
   --exclude .scratch/ --exclude /.cargo/ "$wt"/ "afk-agents:lifefs-wt/$name/"
 db="lifefs_$name"

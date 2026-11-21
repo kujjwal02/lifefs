@@ -146,7 +146,7 @@ members that use it. `just check-arch` writes this page from `cargo metadata` an
 | `react-markdown` | 10.1.0 | MIT | `@lifefs/desktop` |
 | `react-router` | 8.5.1 | MIT | `@lifefs/docs-site` |
 | `tailwind-merge` | 3.7.0 | MIT | `@lifefs/ui` |
-| `tailwindcss` | 4.3.5 | MIT | `@lifefs/desktop`, `@lifefs/docs-site`, `@lifefs/extension`, `@lifefs/ui` |
+| `tailwindcss` | 4.3.5 | MIT | `@lifefs/desktop`, `@lifefs/docs-site`, `@lifefs/extension` |
 | `typescript` | 5.9.3 | Apache-2.0 | `@lifefs/docs-site`, `@lifefs/extension`, `lifefs` |
 | `typescript-eslint` | 8.73.0 | MIT | `lifefs` |
 | `vite` | 8.3.8 | MIT | `@lifefs/desktop`, `@lifefs/docs-site` |

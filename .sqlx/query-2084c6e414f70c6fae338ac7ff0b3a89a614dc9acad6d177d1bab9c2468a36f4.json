@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select identity from speakers where call_id = $1 and speaker = $2 for update",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "identity",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "speakers",
+            "name": "identity"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int2"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "2084c6e414f70c6fae338ac7ff0b3a89a614dc9acad6d177d1bab9c2468a36f4"
+}

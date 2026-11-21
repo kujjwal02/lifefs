@@ -15,7 +15,7 @@ use utoipa::openapi::{RefOr, Schema};
 use utoipa::{IntoParams, ToSchema};
 
 use super::closed_set_schema;
-use crate::api_error::{ApiError, ErrorCode};
+use crate::api_error::{ApiError, ErrorCode, path_refused, query_refused};
 use crate::app::AppState;
 use crate::job_port::{JobChange, JobFilter, JobSummary, JobTransition, job_failure};
 
@@ -174,8 +174,7 @@ fn parse_filter(params: JobListParams) -> Result<JobFilter, ApiError> {
 }
 
 fn job_id(path: Result<Path<JobKey>, PathRejection>) -> Result<JobId, ApiError> {
-    let Path(key) =
-        path.map_err(|rejection| ApiError::new(ErrorCode::InvalidParams, rejection.body_text()))?;
+    let Path(key) = path.map_err(|rejection| path_refused(&rejection))?;
     Ok(JobId::from_i64(key.job_id))
 }
 
@@ -198,8 +197,7 @@ pub async fn list_jobs(
     State(app): State<AppState>,
     query: Result<Query<JobListParams>, QueryRejection>,
 ) -> Result<Json<Vec<JobView>>, ApiError> {
-    let Query(params) = query
-        .map_err(|rejection| ApiError::new(ErrorCode::InvalidParams, rejection.body_text()))?;
+    let Query(params) = query.map_err(|rejection| query_refused(&rejection))?;
     let jobs = app
         .jobs
         .list_jobs(parse_filter(params)?)

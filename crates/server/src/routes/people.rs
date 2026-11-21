@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
-use crate::api_error::{ApiError, ErrorCode};
+use crate::api_error::{ApiError, ErrorCode, InputPart, field_refused, named_field};
 use crate::app::AppState;
 
 /// Whether lifefs holds a voice for the person.
@@ -96,17 +96,8 @@ pub(super) fn bad_path<T>(
 /// The body as `T`. The error names the field path and the rule only, never a value: a body
 /// holds names.
 pub(super) fn parsed_body<T: serde::de::DeserializeOwned>(body: &Bytes) -> Result<T, ApiError> {
-    serde_path_to_error::deserialize(&mut serde_json::Deserializer::from_slice(body)).map_err(
-        |error| {
-            ApiError::new(
-                ErrorCode::InvalidParams,
-                format!(
-                    "body field `{}` is missing, unknown or of the wrong type.",
-                    error.path()
-                ),
-            )
-        },
-    )
+    serde_path_to_error::deserialize(&mut serde_json::Deserializer::from_slice(body))
+        .map_err(|error| field_refused(InputPart::Body, named_field(error.path()).as_deref()))
 }
 
 /// The reply for a speakers failure. Messages hold ids and counts, never a name or a vector.

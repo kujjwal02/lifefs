@@ -15,6 +15,7 @@ use uuid::Uuid;
 
 use super::tool::{MeetingTool, PermittedTool};
 use super::views::{self, PAGE_SIZE, page_offset};
+use crate::api_error::named_field;
 use crate::app::AppState;
 use crate::call_port::CallStoreError;
 use crate::library_port::{CurrentNote, LibraryError};
@@ -246,12 +247,10 @@ pub(super) fn parsed<Arguments: DeserializeOwned>(
     arguments: &Value,
 ) -> Result<Arguments, ToolFailure> {
     serde_path_to_error::deserialize(arguments).map_err(|error| {
-        let path = error.path().to_string();
-        let reason = if path == "." {
-            "a required field is missing, or a field is not in the input schema".to_owned()
-        } else {
-            format!("the field `{path}` has the wrong type or value")
-        };
+        let reason = named_field(error.path()).map_or_else(
+            || "a required field is missing, or a field is not in the input schema".to_owned(),
+            |path| format!("the field `{path}` has the wrong type or value"),
+        );
         ToolFailure::InvalidArguments(reason)
     })
 }

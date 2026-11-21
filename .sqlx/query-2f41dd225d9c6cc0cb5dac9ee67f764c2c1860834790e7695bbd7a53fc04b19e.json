@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT observation_ids FROM meeting_inputs WHERE meeting_id = $1\n         ORDER BY input_revision DESC LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "observation_ids",
+        "type_info": "UuidArray",
+        "origin": {
+          "Table": {
+            "table": "meeting_inputs",
+            "name": "observation_ids"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "2f41dd225d9c6cc0cb5dac9ee67f764c2c1860834790e7695bbd7a53fc04b19e"
+}

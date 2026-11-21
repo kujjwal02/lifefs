@@ -3,7 +3,7 @@
 
 use jiff::Timestamp;
 use lifefs_core::{CallAudioLine, CallId, ClosedSet, SourceKind};
-use sqlx::{PgConnection, Row};
+use sqlx::PgConnection;
 use uuid::Uuid;
 
 use super::ownership::key_book;
@@ -97,19 +97,6 @@ pub(crate) struct OwnedLine {
     pub(crate) capture_started_at: Option<Timestamp>,
 }
 
-/// A stored body's `said_at`: a transcript window's `window_started_at`, every other line's
-/// `at`. Postgres may test the conditions in any order, so the cast sits in a CASE that only
-/// reaches call audio rows of the kinds in `$3`, whose bodies are checked lines. `$1` is the
-/// call audio source.
-/// A macro, not a const, so `concat!` builds each query as one static string.
-macro_rules! said_at_sql {
-    () => {
-        "CASE WHEN source_id = $1 AND body ->> 'type' = ANY($3)
-           THEN COALESCE(body ->> 'window_started_at', body ->> 'at')::timestamptz
-         END"
-    };
-}
-
 /// The lines of `kinds` the ownership rule gives `call`, in no promised order. Only the lines
 /// whose time falls in [`super::KeyBook::line_times_of`] are read and parsed.
 pub(crate) async fn lines_of_call(
@@ -117,10 +104,12 @@ pub(crate) async fn lines_of_call(
     call: CallId,
     kinds: &[LineKind],
 ) -> Result<Vec<OwnedLine>> {
-    let key: Option<String> = sqlx::query_scalar("SELECT meeting_key FROM calls WHERE id = $1")
-        .bind(call.as_uuid())
-        .fetch_optional(&mut *connection)
-        .await?;
+    let key = sqlx::query_scalar!(
+        "SELECT meeting_key FROM calls WHERE id = $1",
+        call.as_uuid()
+    )
+    .fetch_optional(&mut *connection)
+    .await?;
     let key = key.ok_or(Error::CallNotFound(call))?;
     let book = key_book(connection, &key).await?;
     let Some(times) = book.line_times_of(call) else {
@@ -132,31 +121,37 @@ pub(crate) async fn lines_of_call(
         .ended_at
         .map(|ended_at| clock::to_db(ended_at, "ended_at"))
         .transpose()?;
-    let rows = sqlx::query(concat!(
-        "SELECT id, received_at, raw FROM (
-           SELECT id, received_at, raw, ",
-        said_at_sql!(),
-        " AS said_at
-           FROM observations
-           WHERE source_id = $1 AND stream_key = $2 AND body ->> 'type' = ANY($3)
-         ) lines
-         WHERE said_at >= $4 AND ($5::timestamptz IS NULL OR said_at <= $5)"
-    ))
-    .bind(SourceKind::CallAudio.as_str())
-    .bind(&key)
-    .bind(tags)
-    .bind(from)
-    .bind(until)
+    // A stored body's `said_at` is a transcript window's `window_started_at`, every other line's
+    // `at`. Postgres may test the conditions in any order, so the cast sits in a CASE that only
+    // reaches call audio rows of the kinds in `$3`, whose bodies are checked lines. `$1` is the
+    // call audio source.
+    let rows = sqlx::query!(
+        r#"SELECT id AS "id!", received_at AS "received_at!", raw AS "raw!" FROM (
+             SELECT id, received_at, raw,
+                    CASE WHEN source_id = $1 AND body ->> 'type' = ANY($3)
+                      THEN COALESCE(body ->> 'window_started_at', body ->> 'at')::timestamptz
+                    END AS said_at
+             FROM observations
+             WHERE source_id = $1 AND stream_key = $2 AND body ->> 'type' = ANY($3)
+           ) lines
+           WHERE said_at >= $4 AND ($5::timestamptz IS NULL OR said_at <= $5)"#,
+        SourceKind::CallAudio.as_str(),
+        key,
+        // The macro expects `&[String]` for a text array; `&[&str]` encodes the same array.
+        &tags as &[&str],
+        from,
+        until,
+    )
     .fetch_all(&mut *connection)
     .await?;
     let mut lines = Vec::new();
-    for row in &rows {
-        let line = read_body(&row.try_get::<Vec<u8>, _>("raw")?)?;
+    for row in rows {
+        let line = read_body(&row.raw)?;
         let line_said_at = said_at(&line);
         if book.owning_call(line_said_at) == Some(call) {
             lines.push(OwnedLine {
-                observation: row.try_get("id")?,
-                received_at: clock::from_db(row.try_get("received_at")?, "received_at")?,
+                observation: row.id,
+                received_at: clock::from_db(row.received_at, "received_at")?,
                 capture_started_at: book.capture_started_near(line_said_at),
                 line,
             });
@@ -179,23 +174,29 @@ pub(crate) async fn line_times_of_key(
     kinds: &[LineKind],
 ) -> Result<Vec<KeyLine>> {
     let tags: Vec<&str> = kinds.iter().map(|kind| kind.tag()).collect();
-    let rows = sqlx::query(concat!(
-        "SELECT body ->> 'type' AS kind, ",
-        said_at_sql!(),
-        " AS said_at
-         FROM observations
-         WHERE source_id = $1 AND stream_key = $2 AND body ->> 'type' = ANY($3)"
-    ))
-    .bind(SourceKind::CallAudio.as_str())
-    .bind(key)
-    .bind(tags)
+    // A stored body's `said_at` is a transcript window's `window_started_at`, every other line's
+    // `at`. Postgres may test the conditions in any order, so the cast sits in a CASE that only
+    // reaches call audio rows of the kinds in `$3`, whose bodies are checked lines. `$1` is the
+    // call audio source.
+    let rows = sqlx::query!(
+        r#"SELECT body ->> 'type' AS "kind!",
+                  CASE WHEN source_id = $1 AND body ->> 'type' = ANY($3)
+                    THEN COALESCE(body ->> 'window_started_at', body ->> 'at')::timestamptz
+                  END AS "said_at!"
+           FROM observations
+           WHERE source_id = $1 AND stream_key = $2 AND body ->> 'type' = ANY($3)"#,
+        SourceKind::CallAudio.as_str(),
+        key,
+        // The macro expects `&[String]` for a text array; `&[&str]` encodes the same array.
+        &tags as &[&str],
+    )
     .fetch_all(&mut *connection)
     .await?;
     rows.iter()
         .map(|row| {
             Ok(KeyLine {
-                said_at: clock::from_db(row.try_get("said_at")?, "said_at")?,
-                kind: LineKind::from_tag(row.try_get("kind")?)?,
+                said_at: clock::from_db(row.said_at, "said_at")?,
+                kind: LineKind::from_tag(&row.kind)?,
             })
         })
         .collect()

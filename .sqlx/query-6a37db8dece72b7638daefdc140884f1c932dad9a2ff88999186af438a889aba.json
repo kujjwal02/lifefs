@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO observation_voice_redactions (observation_id, speaker, cause)\n             VALUES ($1, $2, $3) ON CONFLICT (observation_id, speaker) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int2",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6a37db8dece72b7638daefdc140884f1c932dad9a2ff88999186af438a889aba"
+}

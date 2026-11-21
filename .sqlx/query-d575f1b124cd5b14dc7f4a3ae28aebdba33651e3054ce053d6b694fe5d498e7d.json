@@ -1,0 +1,45 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT o.stream_key, o.external_id,\n                  array_agg(r.speaker ORDER BY r.speaker) AS \"speakers!\"\n           FROM observation_voice_redactions r JOIN observations o ON o.id = r.observation_id\n           GROUP BY o.id, o.stream_key, o.external_id ORDER BY o.external_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "stream_key",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "observations",
+            "name": "stream_key"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "external_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "observations",
+            "name": "external_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "speakers!",
+        "type_info": "Int2Array",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "d575f1b124cd5b14dc7f4a3ae28aebdba33651e3054ce053d6b694fe5d498e7d"
+}

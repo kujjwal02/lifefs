@@ -1,0 +1,36 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT m.stream_key, (SELECT max(o.received_at) FROM observations o\n                                WHERE o.source_id = $2 AND o.stream_key = c.meeting_key)\n                               AS \"newest_received_at?\"\n         FROM meetings m JOIN calls c ON c.id::text = m.stream_key WHERE m.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "stream_key",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "meetings",
+            "name": "stream_key"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "newest_received_at?",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "fdd71555d64c6de1e152668166401b8ef0fd0069459bc5b18ae2ba0f2c088e5c"
+}

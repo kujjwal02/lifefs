@@ -14,7 +14,7 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::{closed_set_schema, source_kind_schema};
-use crate::api_error::{ApiError, ErrorCode};
+use crate::api_error::{ApiError, ErrorCode, query_refused};
 use crate::app::AppState;
 use crate::call_port::{
     CallId, CallRecord, CallTransitionRecord, NoteProgress, RecentCall, StoredNoteState,
@@ -250,8 +250,7 @@ pub async fn recent_calls(
     State(app): State<AppState>,
     params: Result<Query<RecentParams>, QueryRejection>,
 ) -> Result<Json<Vec<RecentCallView>>, ApiError> {
-    let Query(params) = params
-        .map_err(|rejection| ApiError::new(ErrorCode::InvalidParams, rejection.body_text()))?;
+    let Query(params) = params.map_err(|rejection| query_refused(&rejection))?;
     let limit = params.limit.unwrap_or(DEFAULT_RECENT_LIMIT);
     if !(1..=MAX_RECENT_LIMIT).contains(&limit) {
         return Err(ApiError::new(

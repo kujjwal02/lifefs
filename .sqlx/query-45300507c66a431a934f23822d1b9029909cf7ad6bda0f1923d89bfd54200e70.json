@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO reminder_deliveries (occurrence_key, stage, state, attempts, stage_closes_at)\n         VALUES ($1, $2, $3, $4, $5)\n         ON CONFLICT (occurrence_key, stage) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Int2",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "45300507c66a431a934f23822d1b9029909cf7ad6bda0f1923d89bfd54200e70"
+}

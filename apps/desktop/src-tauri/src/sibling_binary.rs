@@ -23,9 +23,7 @@ impl SiblingBinary {
 }
 
 #[derive(Debug, thiserror::Error)]
-#[error(
-    "{file_name} is not in {BINARY_DIR_VARIABLE}, next to the app or in the cargo target folder"
-)]
+#[error("{file_name} is not in {BINARY_DIR_VARIABLE} or next to the app")]
 pub struct BinaryMissing {
     file_name: &'static str,
 }
@@ -39,14 +37,9 @@ pub fn locate(binary: SiblingBinary) -> Result<PathBuf, BinaryMissing> {
     let next_to_app = std::env::current_exe()
         .ok()
         .and_then(|executable| executable.parent().map(PathBuf::from));
-    // A dev build run from another target folder still finds helpers built with plain `cargo build`.
-    let dev_target = cfg!(debug_assertions).then(|| {
-        PathBuf::from(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../../target/debug"
-        ))
-    });
-    [from_variable, next_to_app, dev_target]
+    // No guess at `<checkout>/target`: each worktree builds into its own target dir, so that
+    // folder holds only stale helpers. `just dev` builds the helpers next to the app.
+    [from_variable, next_to_app]
         .into_iter()
         .flatten()
         .map(|folder| folder.join(file_name))

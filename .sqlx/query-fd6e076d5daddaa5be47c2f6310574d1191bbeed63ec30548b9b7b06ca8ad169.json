@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM voiceprints WHERE id IN (\n           SELECT voiceprint_id FROM voice_enrollments\n           WHERE call_id = $1 AND speaker = $2 AND person_id IS DISTINCT FROM $3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int2",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "fd6e076d5daddaa5be47c2f6310574d1191bbeed63ec30548b9b7b06ca8ad169"
+}

@@ -5,7 +5,6 @@
 use std::collections::HashSet;
 
 use lifefs_core::{MeetingId, Segment};
-use sqlx::Row;
 use uuid::Uuid;
 
 use crate::{Result, Store};
@@ -43,29 +42,30 @@ impl Store {
         limit: u32,
     ) -> Result<Option<TranscriptPage>> {
         // Postgres cuts the page out of the stored JSON, so only the page's segments reach Rust.
-        let Some(row) = sqlx::query(
-            "SELECT coalesce(jsonb_array_length(t.transcript -> 'segments'), 0) AS total_lines,
+        let Some(row) = sqlx::query!(
+            r#"SELECT coalesce(jsonb_array_length(t.transcript -> 'segments'), 0)
+                      AS "total_lines!",
                     (SELECT coalesce(jsonb_agg(page.segment ORDER BY page.position), '[]')
                      FROM (SELECT segment, position
                            FROM jsonb_array_elements(t.transcript -> 'segments')
                              WITH ORDINALITY AS segments (segment, position)
-                           ORDER BY position OFFSET $2 LIMIT $3) AS page) AS segments
+                           ORDER BY position OFFSET $2 LIMIT $3) AS page) AS "segments!"
              FROM meetings m
              LEFT JOIN meeting_transcripts t
                ON t.meeting_id = m.id AND t.input_revision = m.input_revision
              WHERE m.id = $1
-               AND NOT EXISTS (SELECT 1 FROM meeting_deletions d WHERE d.meeting_id = m.id)",
+               AND NOT EXISTS (SELECT 1 FROM meeting_deletions d WHERE d.meeting_id = m.id)"#,
+            meeting.as_uuid(),
+            i64::from(offset),
+            i64::from(limit),
         )
-        .bind(meeting.as_uuid())
-        .bind(i64::from(offset))
-        .bind(i64::from(limit))
         .fetch_optional(&self.pool)
         .await?
         else {
             return Ok(None);
         };
-        let total_lines: i32 = row.try_get("total_lines")?;
-        let segments: Vec<Segment> = serde_json::from_value(row.try_get("segments")?)?;
+        let total_lines = row.total_lines;
+        let segments: Vec<Segment> = serde_json::from_value(row.segments)?;
         let lines = segments
             .into_iter()
             .zip(offset..)
@@ -90,24 +90,24 @@ impl Store {
     ) -> Result<HashSet<(MeetingId, u32)>> {
         let meetings: Vec<Uuid> = lines.iter().map(|(meeting, _)| meeting.as_uuid()).collect();
         let seqs: Vec<i64> = lines.iter().map(|(_, seq)| i64::from(*seq)).collect();
-        let rows = sqlx::query(
-            "SELECT cited.meeting_id, cited.seq
+        let rows = sqlx::query!(
+            r#"SELECT cited.meeting_id AS "meeting_id!", cited.seq AS "seq!"
              FROM unnest($1::uuid[], $2::bigint[]) AS cited (meeting_id, seq)
              JOIN meetings m ON m.id = cited.meeting_id
              JOIN meeting_transcripts t
                ON t.meeting_id = m.id AND t.input_revision = m.input_revision
              WHERE jsonb_array_length(t.transcript -> 'segments') > cited.seq
-               AND NOT EXISTS (SELECT 1 FROM meeting_deletions d WHERE d.meeting_id = m.id)",
+               AND NOT EXISTS (SELECT 1 FROM meeting_deletions d WHERE d.meeting_id = m.id)"#,
+            &meetings,
+            &seqs,
         )
-        .bind(&meetings)
-        .bind(&seqs)
         .fetch_all(&self.pool)
         .await?;
-        rows.iter()
+        rows.into_iter()
             .map(|row| {
-                let seq: i64 = row.try_get("seq")?;
-                let seq = u32::try_from(seq).map_err(|_| crate::Error::Corrupt { field: "seq" })?;
-                Ok((MeetingId::from_uuid(row.try_get("meeting_id")?), seq))
+                let seq =
+                    u32::try_from(row.seq).map_err(|_| crate::Error::Corrupt { field: "seq" })?;
+                Ok((MeetingId::from_uuid(row.meeting_id), seq))
             })
             .collect()
     }

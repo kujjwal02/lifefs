@@ -19,7 +19,9 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use super::delete::{locked_erasure, owned_call_audio, record_transition, refused};
+use super::erase_derived::erase_derived;
 use super::erasure::{self, ErasureRefusal, MeetingErasureEvent};
+use super::late::drop_search_rows;
 use super::old_call_log::{OldCallLog, old_call_log_of};
 use super::stray_stems::{StrayWindow, record_stray_stems};
 use crate::call_audio::read_body;
@@ -78,12 +80,12 @@ impl Store {
             erasure::step(current, MeetingErasureEvent::ContentErased, now).map_err(refused)?;
         let erased_observations = erase_observations(&mut transaction, meeting).await?;
         erase_derived(&mut transaction, meeting).await?;
-        sqlx::query(
+        sqlx::query!(
             "UPDATE meeting_deletions SET state = $2, content_erased_at = now()
              WHERE meeting_id = $1",
+            meeting.as_uuid(),
+            erased.as_str(),
         )
-        .bind(meeting.as_uuid())
-        .bind(erased.as_str())
         .execute(&mut *transaction)
         .await?;
         let event = MeetingErasureEvent::ContentErased;
@@ -125,11 +127,11 @@ impl Store {
         if purged == current {
             return Ok(MeetingPurge::Purged);
         }
-        sqlx::query(
+        sqlx::query!(
             "UPDATE meeting_deletions SET state = $2, purged_at = now() WHERE meeting_id = $1",
+            meeting.as_uuid(),
+            purged.as_str(),
         )
-        .bind(meeting.as_uuid())
-        .bind(purged.as_str())
         .execute(&mut *transaction)
         .await?;
         record_transition(&mut transaction, meeting, (current, purged), event).await?;
@@ -147,31 +149,26 @@ impl Store {
 /// Rewrites every observation of the meeting that still holds content, and drops their search
 /// entries. Returns how many it rewrote.
 async fn erase_observations(connection: &mut PgConnection, meeting: MeetingId) -> Result<u64> {
-    let stream_key: String = sqlx::query_scalar("SELECT stream_key FROM meetings WHERE id = $1")
-        .bind(meeting.as_uuid())
-        .fetch_one(&mut *connection)
-        .await?;
-    let mut erased_bodies: BTreeMap<Uuid, Vec<u8>> = BTreeMap::new();
-    let input_ids: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT DISTINCT input.id FROM meeting_inputs
-         CROSS JOIN LATERAL unnest(meeting_inputs.observation_ids) AS input (id)
-         WHERE meeting_inputs.meeting_id = $1
-         UNION SELECT observation_id FROM meeting_deletion_observations WHERE meeting_id = $1",
+    let stream_key = sqlx::query_scalar!(
+        "SELECT stream_key FROM meetings WHERE id = $1",
+        meeting.as_uuid(),
     )
-    .bind(meeting.as_uuid())
-    .fetch_all(&mut *connection)
+    .fetch_one(&mut *connection)
     .await?;
+    let mut erased_bodies: BTreeMap<Uuid, Vec<u8>> = BTreeMap::new();
+    let input_ids = input_and_hidden_ids(connection, meeting).await?;
     for (observation, raw) in owned_call_audio(connection, &stream_key).await? {
         if let Some(line) = without_content(read_body(&raw)?) {
             erased_bodies.insert(observation, serde_json::to_vec(&line)?);
         }
     }
-    let call_audio: Vec<Uuid> =
-        sqlx::query_scalar("SELECT id FROM observations WHERE id = ANY($1) AND source_id = $2")
-            .bind(&input_ids)
-            .bind(SourceKind::CallAudio.as_str())
-            .fetch_all(&mut *connection)
-            .await?;
+    let call_audio = sqlx::query_scalar!(
+        "SELECT id FROM observations WHERE id = ANY($1) AND source_id = $2",
+        &input_ids,
+        SourceKind::CallAudio.as_str(),
+    )
+    .fetch_all(&mut *connection)
+    .await?;
     for observation in input_ids {
         // A call audio line keeps its shape; the loop above decided its body.
         if !call_audio.contains(&observation) {
@@ -185,11 +182,24 @@ async fn erase_observations(connection: &mut PgConnection, meeting: MeetingId) -
         erased_count += write_erased(connection, meeting, *observation, raw).await?;
     }
     let ids: Vec<Uuid> = erased_bodies.keys().copied().collect();
-    sqlx::query("DELETE FROM search_documents WHERE observation_id = ANY($1)")
-        .bind(&ids)
-        .execute(&mut *connection)
-        .await?;
+    drop_search_rows(connection, &ids).await?;
     Ok(erased_count)
+}
+
+/// Every observation of any input revision of the meeting, and every one its delete hid.
+async fn input_and_hidden_ids(
+    connection: &mut PgConnection,
+    meeting: MeetingId,
+) -> Result<Vec<Uuid>> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT DISTINCT input.id AS "id!" FROM meeting_inputs
+         CROSS JOIN LATERAL unnest(meeting_inputs.observation_ids) AS input (id)
+         WHERE meeting_inputs.meeting_id = $1
+         UNION SELECT observation_id FROM meeting_deletion_observations WHERE meeting_id = $1"#,
+        meeting.as_uuid(),
+    )
+    .fetch_all(connection)
+    .await?)
 }
 
 /// The line without its words and voice vectors. `None` for a line that holds no content.
@@ -248,78 +258,26 @@ pub(super) async fn write_erased(
     observation: Uuid,
     raw: &[u8],
 ) -> Result<u64> {
-    let recorded = sqlx::query(
+    let recorded = sqlx::query!(
         "INSERT INTO observation_erasures (observation_id, meeting_id) VALUES ($1, $2)
          ON CONFLICT (observation_id) DO NOTHING",
+        observation,
+        meeting.as_uuid(),
     )
-    .bind(observation)
-    .bind(meeting.as_uuid())
     .execute(&mut *connection)
     .await?;
     if recorded.rows_affected() == 0 {
         return Ok(0);
     }
     let body: serde_json::Value = serde_json::from_slice(raw)?;
-    sqlx::query("UPDATE observations SET raw = $2, body = $3, content_sha256 = $4 WHERE id = $1")
-        .bind(observation)
-        .bind(raw)
-        .bind(&body)
-        .bind(Sha256::digest(raw).to_vec())
-        .execute(&mut *connection)
-        .await?;
+    sqlx::query!(
+        "UPDATE observations SET raw = $2, body = $3, content_sha256 = $4 WHERE id = $1",
+        observation,
+        raw,
+        &body,
+        Sha256::digest(raw).to_vec(),
+    )
+    .execute(&mut *connection)
+    .await?;
     Ok(1)
-}
-
-/// Deletes the meeting's derived rows that hold content, and blanks its titles and job errors.
-/// Derived data is rebuildable from observations, and these observations are now erased.
-async fn erase_derived(connection: &mut PgConnection, meeting: MeetingId) -> Result<()> {
-    for statement in [
-        "DELETE FROM search_documents WHERE meeting_id = $1",
-        "DELETE FROM meeting_transcripts WHERE meeting_id = $1",
-        // The echo pass's muted spans and the audio lines a transcript merged describe it.
-        "DELETE FROM echo_judgements WHERE meeting_id = $1",
-        "DELETE FROM meeting_transcript_audio WHERE meeting_id = $1",
-        "DELETE FROM meeting_calendar_matches WHERE meeting_id = $1",
-        "DELETE FROM extractions WHERE meeting_id = $1",
-        "DELETE FROM note_correction_replays WHERE meeting_id = $1",
-        "DELETE FROM note_corrections WHERE meeting_id = $1",
-        "DELETE FROM note_revisions WHERE meeting_id = $1",
-        "DELETE FROM projection_files WHERE meeting_id = $1",
-        "DELETE FROM note_projections WHERE meeting_id = $1",
-        // An mc-imported meeting's note records; the caller deleted the files.
-        "DELETE FROM projection_sections
-         WHERE projection_id IN (SELECT id FROM projections WHERE meeting_id = $1)",
-        "DELETE FROM projections WHERE meeting_id = $1",
-        // The call's speakers hold the names the owner and the name agent gave its voices.
-        "DELETE FROM speaker_aliases
-         WHERE call_id::text = (SELECT stream_key FROM meetings WHERE id = $1)",
-        "DELETE FROM speakers
-         WHERE call_id::text = (SELECT stream_key FROM meetings WHERE id = $1)",
-        // Decision 67: the voices taken from the call go with it; their enrolments cascade.
-        "DELETE FROM voiceprints
-         WHERE call_id::text = (SELECT stream_key FROM meetings WHERE id = $1)",
-        // A tombstone's note path carries the imported note's title.
-        "DELETE FROM projection_tombstones
-         WHERE legacy_mc_id = (SELECT legacy_mc_id FROM legacy_mc_meetings WHERE meeting_id = $1)",
-        "DELETE FROM meeting_title_edits WHERE meeting_id = $1",
-        // With its edits gone, the meeting no longer has an owner title.
-        "UPDATE meetings SET title = NULL, title_source = 'captured' WHERE id = $1",
-        // The call book keeps its own copy of the title; a captured meeting's key is its call.
-        "UPDATE calls SET title = NULL
-         WHERE id::text = (SELECT stream_key FROM meetings WHERE id = $1)",
-        // An mc-imported meeting's frozen extraction and calendar match.
-        "DELETE FROM legacy_extractions WHERE meeting_id = $1",
-        "DELETE FROM calendar_matches WHERE meeting_id = $1",
-        "UPDATE jobs SET last_error = NULL WHERE meeting_id = $1",
-        "DELETE FROM meeting_title_retries WHERE meeting_id = $1",
-        // Chat steps that cite the meeting quote its content; their meeting links cascade.
-        "DELETE FROM chat_steps s USING chat_step_meetings m
-         WHERE m.chat_id = s.chat_id AND m.seq = s.seq AND m.meeting_id = $1",
-    ] {
-        sqlx::query(statement)
-            .bind(meeting.as_uuid())
-            .execute(&mut *connection)
-            .await?;
-    }
-    Ok(())
 }

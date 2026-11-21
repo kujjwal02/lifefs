@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM projection_tombstones\n                 WHERE legacy_mc_id =\n                   (SELECT legacy_mc_id FROM legacy_mc_meetings WHERE meeting_id = $1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4bca8dd9c8c57322b1a985c887ce17426fa736341526e65d524b409c33805c33"
+}

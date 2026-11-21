@@ -1,6 +1,6 @@
 //! The people the owner knows. A person exists before any voice is stored for them.
 
-use sqlx::{PgPool, Postgres, Row, Transaction};
+use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
 use crate::SpeakersError;
@@ -84,11 +84,13 @@ fn enrollment(voiceprint_count: i64) -> Result<VoiceEnrollment, SpeakersError> {
 pub async fn create_person(pool: &PgPool, display_name: &str) -> Result<Person, SpeakersError> {
     let name = checked_name(display_name)?;
     let id = Uuid::now_v7();
-    sqlx::query("insert into people (id, display_name) values ($1, $2)")
-        .bind(id)
-        .bind(name)
-        .execute(pool)
-        .await?;
+    sqlx::query!(
+        "insert into people (id, display_name) values ($1, $2)",
+        id,
+        name,
+    )
+    .execute(pool)
+    .await?;
     Ok(Person {
         id: PersonId(id),
         display_name: name.to_owned(),
@@ -125,11 +127,13 @@ pub async fn rename_person(
     display_name: &str,
 ) -> Result<RenamedPerson, SpeakersError> {
     let name = checked_name(display_name)?;
-    let renamed = sqlx::query("update people set display_name = $2 where id = $1")
-        .bind(person_id.0)
-        .bind(name)
-        .execute(pool)
-        .await?;
+    let renamed = sqlx::query!(
+        "update people set display_name = $2 where id = $1",
+        person_id.0,
+        name,
+    )
+    .execute(pool)
+    .await?;
     if renamed.rows_affected() == 0 {
         return Err(SpeakersError::UnknownPerson {
             person_id: person_id.0,
@@ -158,38 +162,38 @@ pub(crate) async fn calls_named<'connection>(
     executor: impl sqlx::PgExecutor<'connection>,
     person_id: PersonId,
 ) -> Result<Vec<Uuid>, SpeakersError> {
-    Ok(sqlx::query_scalar(
+    Ok(sqlx::query_scalar!(
         "select distinct call_id from speakers \
          where person_id = $1 and identity = 'confirmed' order by call_id",
+        person_id.0,
     )
-    .bind(person_id.0)
     .fetch_all(executor)
     .await?)
 }
 
 /// The people with id `only`, or every person when `only` is `None`, by name.
 async fn people_where(pool: &PgPool, only: Option<PersonId>) -> Result<Vec<Person>, SpeakersError> {
-    let rows = sqlx::query(
-        "select p.id, p.display_name, count(v.id) as voiceprint_count, \
-         (select count(distinct s.call_id) from speakers s where s.person_id = p.id \
-          and s.identity = 'confirmed') as meeting_count \
-         from people p left join voiceprints v on v.person_id = p.id \
-         where $1::uuid is null or p.id = $1 \
-         group by p.id, p.display_name \
-         order by lower(p.display_name), p.id",
+    let rows = sqlx::query!(
+        r#"select p.id, p.display_name, count(v.id) as "voiceprint_count!",
+         (select count(distinct s.call_id) from speakers s where s.person_id = p.id
+          and s.identity = 'confirmed') as "meeting_count!"
+         from people p left join voiceprints v on v.person_id = p.id
+         where $1::uuid is null or p.id = $1
+         group by p.id, p.display_name
+         order by lower(p.display_name), p.id"#,
+        only.map(|person| person.0),
     )
-    .bind(only.map(|person| person.0))
     .fetch_all(pool)
     .await?;
-    rows.iter()
+    rows.into_iter()
         .map(|row| {
             Ok(Person {
-                id: PersonId(row.try_get("id")?),
-                display_name: row.try_get("display_name")?,
-                voice: enrollment(row.try_get("voiceprint_count")?)?,
-                meeting_count: u32::try_from(row.try_get::<i64, _>("meeting_count")?).map_err(
-                    |_out_of_range| SpeakersError::Stored("meeting count out of range".into()),
-                )?,
+                id: PersonId(row.id),
+                display_name: row.display_name,
+                voice: enrollment(row.voiceprint_count)?,
+                meeting_count: u32::try_from(row.meeting_count).map_err(|_out_of_range| {
+                    SpeakersError::Stored("meeting count out of range".into())
+                })?,
             })
         })
         .collect()
@@ -204,9 +208,11 @@ pub(crate) async fn person_locked(
     transaction: &mut Transaction<'_, Postgres>,
     person_id: PersonId,
 ) -> Result<bool, SpeakersError> {
-    let row: Option<Uuid> = sqlx::query_scalar("select id from people where id = $1 for key share")
-        .bind(person_id.0)
-        .fetch_optional(&mut **transaction)
-        .await?;
-    Ok(row.is_some())
+    Ok(sqlx::query_scalar!(
+        "select id from people where id = $1 for key share",
+        person_id.0,
+    )
+    .fetch_optional(&mut **transaction)
+    .await?
+    .is_some())
 }

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM speakers\n                 WHERE call_id::text = (SELECT stream_key FROM meetings WHERE id = $1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5b812fe98e81f9e3ea0059c0ed6edf5bb3a88faa0f36b132f38ad9816e1d36c1"
+}

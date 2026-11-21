@@ -61,6 +61,7 @@ use tauri_plugin_autostart::MacosLauncher;
 use tauri_specta::{collect_commands, collect_events};
 
 use crate::app_dirs::AppDirs;
+pub use crate::native_manifest::write_native_manifest;
 pub use crate::state::DesktopState;
 
 /// What this process was started to do.
@@ -72,6 +73,11 @@ pub enum Launch {
     NativeHost,
     /// `lifefs-desktop write-bindings <path>`: writes the TypeScript command bindings and exits.
     WriteBindings { path: PathBuf },
+    /// `lifefs-desktop write-native-manifest <chrome user data dir>`: writes the host manifest
+    /// for this binary into that one Chrome profile and exits. `just dev` uses it.
+    WriteNativeManifest { profile: PathBuf },
+    /// A tool command with its path missing. The app must not start in its place.
+    MissingPath { usage: &'static str },
 }
 
 impl Launch {
@@ -83,6 +89,15 @@ impl Launch {
         match (first, second) {
             (Some("write-bindings"), Some(path)) => Self::WriteBindings {
                 path: PathBuf::from(path),
+            },
+            (Some("write-native-manifest"), Some(profile)) => Self::WriteNativeManifest {
+                profile: PathBuf::from(profile),
+            },
+            (Some("write-bindings"), None) => Self::MissingPath {
+                usage: "lifefs-desktop write-bindings <path>",
+            },
+            (Some("write-native-manifest"), None) => Self::MissingPath {
+                usage: "lifefs-desktop write-native-manifest <chrome user data dir>",
             },
             // Any other argv, such as `--settings general`, is the app.
             _ => Self::App,

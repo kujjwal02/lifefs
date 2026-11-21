@@ -7,13 +7,36 @@ are the tools for both. Each lands in the phase named, before the features that 
 
 ### One command to run everything (phase 0)
 
-- `just dev` starts Postgres 17 with pgvector in Docker on `127.0.0.1:54329`. Each later phase
-  adds its processes to this recipe: the server with reload on save, the desktop app with Vite hot
-  reload, and the extension build in watch mode.
+- `just dev` runs the dev stack under process-compose (`process-compose.yaml`, decision 81), in
+  its terminal UI. Each process waits for the one before it to pass its readiness check:
+  1. `postgres`: Postgres 17 with pgvector in Docker on `127.0.0.1:54329`, ready at `pg_isready`.
+  2. `config`: writes the dev secrets key and `server.toml` into `~/.config/lifefs-devbuild` once.
+  3. `server`: `lifefs-server serve` on `127.0.0.1:7421`, ready when `/health` answers. It logs
+     to the dev log folder, so `just logs server` shows it.
+  4. `tokens`: issues a device and a main window token on the dev database once, into
+     `~/.config/lifefs-devbuild`. With the first device token it sets the notes folder to
+     `~/.config/lifefs-devbuild/notes`, away from the live `~/Documents/lifefs/Meetings`. After
+     `docker compose down -v` the old token files no longer match: delete them and the step
+     issues new ones.
+  5. `desktop`: builds the helpers, writes the dev native host manifest, then runs
+     `cargo tauri dev` with Vite on port 1430. `LIFEFS_SERVER_URL` and `LIFEFS_TOKEN_DIR` point
+     it at the dev server and its tokens.
+  6. `logs`: `just logs`.
+- The server and the desktop restart after a crash, 5 times at most. Neither reloads on save:
+  restart the process from the process-compose UI.
+- The dev stack never reads or writes `~/.config/lifefs`, which belongs to the live server on
+  `127.0.0.1:7420`. `LIFEFS_DEV_DIR` names another folder for the dev state.
+- The dev native host manifest goes into a Chrome profile of its own,
+  `~/.config/lifefs-devbuild/chrome-profile`, and names the debug desktop binary. Every other Chrome
+  profile keeps the installed app as its host. To capture a Meet call in dev, build the extension
+  (`bun run --filter @lifefs/extension build`), start Chrome with
+  `--user-data-dir="$HOME/.config/lifefs-devbuild/chrome-profile"`, and load `apps/extension/dist`
+  as an unpacked extension once.
 - `just dev afk-agents` copies the source to the VM, starts Postgres there and holds an SSH tunnel
-  to the same local port. `just dev-stop` stops the local stack and keeps its data.
-- Dev builds use their own bundle id, data folder, native host name and URL scheme, listed in
-  `config/app-ids.toml`. A dev build and an installed build run side by side without sharing data.
+  to the same local port. `just dev-stop` stops the stack and Postgres, and keeps the data.
+- Dev builds use their own bundle id, data folder and URL scheme, listed in `config/app-ids.toml`.
+  A dev build and an installed build run side by side without sharing data. Both use the native
+  host name `app.lifefs.host`; the dev Chrome profile keeps them apart.
   Dev ids never reuse the old prototype's `app.lifefs.*.dev` or `lifefs-dev`.
 - `just install-dev` builds the dev desktop app from the current checkout, installs it as
   `~/Applications/lifefs dev.app` and starts it. Run it after each merge to the integration branch.

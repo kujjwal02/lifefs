@@ -11,7 +11,7 @@ use utoipa::{IntoParams, ToSchema};
 
 use super::jobs::{JobTransitionView, JobView, job_view, transition_view};
 use super::source_kind_schema;
-use crate::api_error::{ApiError, ErrorCode};
+use crate::api_error::{ApiError, ErrorCode, path_refused};
 use crate::app::AppState;
 use crate::job_port::{Journey, JourneySubject, job_failure};
 
@@ -111,8 +111,7 @@ pub async fn journey(
     State(app): State<AppState>,
     path: Result<Path<JourneyKey>, PathRejection>,
 ) -> Result<Json<JourneyView>, ApiError> {
-    let Path(key) =
-        path.map_err(|rejection| ApiError::new(ErrorCode::InvalidParams, rejection.body_text()))?;
+    let Path(key) = path.map_err(|rejection| path_refused(&rejection))?;
     let subject = match key.subject.parse::<MeetingId>() {
         Ok(meeting) => JourneySubject::Meeting(meeting),
         Err(_) if key.subject.is_empty() || key.subject.chars().any(char::is_control) => {

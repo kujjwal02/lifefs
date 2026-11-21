@@ -4,13 +4,20 @@ remote_host := "afk-agents"
 remote_dir := "lifefs-sync"
 dev_log_dir := if os() == "macos" { env_var("HOME") / "Library/Application Support/app.lifefs.dev.desktop/logs" } else { env_var("HOME") / ".local/share/app.lifefs.dev.desktop/logs" }
 
-# Start the dev stack. `just dev afk-agents` runs Postgres on the VM behind an SSH tunnel.
+pc_socket := env_var_or_default("LIFEFS_DEV_DIR", env_var("HOME") / ".config/lifefs-devbuild") / "process-compose.sock"
+
+# Run the dev stack under process-compose: Postgres, the server, the desktop app and the log tail.
+# `just dev afk-agents` runs Postgres alone on the VM behind an SSH tunnel.
 dev server_on="local":
     #!/usr/bin/env bash
     set -euo pipefail
     case "{{ server_on }}" in
       local)
-        docker compose up -d --wait postgres
+        for tool in process-compose jq docker; do
+          command -v "$tool" >/dev/null || { echo "just dev needs $tool: brew install f1bonacc1/tap/process-compose jq, and Docker Desktop" >&2; exit 1; }
+        done
+        mkdir -p "$(dirname "{{ pc_socket }}")"
+        exec process-compose up --config process-compose.yaml --use-uds --unix-socket "{{ pc_socket }}"
         ;;
       {{ remote_host }})
         just sync-remote
@@ -23,10 +30,16 @@ dev server_on="local":
         exit 2
         ;;
     esac
-    echo "Postgres: postgres://lifefs@127.0.0.1:54329/lifefs"
 
 # Stop the local dev stack. Data stays in the compose volume.
 dev-stop:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [ -S "{{ pc_socket }}" ]; then
+      # A socket left by a stack that already exited refuses the call; Postgres still stops below.
+      process-compose down --use-uds --unix-socket "{{ pc_socket }}" \
+        || echo "process-compose answered no down request on {{ pc_socket }}; stopping Postgres" >&2
+    fi
     docker compose stop
 
 # Copy the source to the VM. Build outputs and local data stay behind.
@@ -76,7 +89,7 @@ install-dev:
       exit 1
     fi
     bun install --frozen-lockfile >/dev/null
-    target="${CARGO_TARGET_DIR:-$PWD/target}"
+    target="$(cargo metadata --format-version 1 --no-deps | jq -r .target_directory)"
     (cd apps/desktop && APPLE_SIGNING_IDENTITY="$identity" \
       cargo tauri build --debug --bundles app --config src-tauri/tauri.dev.conf.json)
     built="$target/debug/bundle/macos/lifefs dev.app"

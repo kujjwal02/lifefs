@@ -1,0 +1,146 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH inserted AS (\n                INSERT INTO backup_runs (id, state, file_path, bytes, sha256, started_at, created_at, verified_at, pruned_at, failure)\n                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)\n                RETURNING id, state, file_path, bytes, sha256, started_at, created_at, verified_at, pruned_at, failure\n             ), logged AS (\n                INSERT INTO backup_run_transitions (backup_run_id, to_state, cause)\n                SELECT id, state, $11 FROM inserted\n             )\n             SELECT id AS \"id!\", state AS \"state!\", file_path AS \"file_path?\", bytes AS \"bytes?\",\n                sha256 AS \"sha256?\", started_at AS \"started_at!\", created_at AS \"created_at?\",\n                verified_at AS \"verified_at?\", pruned_at AS \"pruned_at?\", failure AS \"failure?\"\n             FROM inserted",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "backup_runs",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "state!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "backup_runs",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "file_path?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "backup_runs",
+            "name": "file_path"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "bytes?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "backup_runs",
+            "name": "bytes"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "sha256?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "backup_runs",
+            "name": "sha256"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "started_at!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "backup_runs",
+            "name": "started_at"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "created_at?",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "backup_runs",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "verified_at?",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "backup_runs",
+            "name": "verified_at"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "pruned_at?",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "backup_runs",
+            "name": "pruned_at"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "failure?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "backup_runs",
+            "name": "failure"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Int8",
+        "Text",
+        "Timestamptz",
+        "Timestamptz",
+        "Timestamptz",
+        "Timestamptz",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      true,
+      false,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "994a28db00ee4765bb13d0c4e6ad4a604fce0d9fc4b20b24154b9abc6696575c"
+}
