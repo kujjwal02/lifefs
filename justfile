@@ -8,6 +8,7 @@ import 'just/e2e.just'
 import 'just/mc.just'
 import 'just/db.just'
 import 'just/vm.just'
+import 'just/worktree.just'
 
 default:
     @just --list

@@ -205,9 +205,8 @@ known difference does not hide new ones.
 Measured: one cold `cargo check` of the pipeline closure used 370% CPU for 24 s and 840 MB of
 `target/`. A Tauri desktop build will need several GB per worktree.
 
-- Mac (8 cores, 16 GB): 3 worktrees at once. Each gets its own `CARGO_TARGET_DIR` and shares
-  compiled deps through `RUSTC_WRAPPER=sccache` (installed). Use it for macOS FFI, Tauri and
-  Swift work.
+- Mac (8 cores, 16 GB): 3 worktrees at once, each made by `just worktree` with its own target
+  dir. sccache shares compiled deps. Use it for macOS FFI, Tauri and Swift work.
 - VM `afk-agents` (8 cores, 22 GB, docker, bun): 3 worktrees. Use it for `core`, `store` with
   Postgres in docker, `server`, parsers, `projector`, `pipelines`, the extension and the React
   UI. Rsync source in; never rsync `target/`.

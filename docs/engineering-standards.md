@@ -12,6 +12,16 @@ group alone, for example `just check-rust`, to see its output without the others
 `CARGO_TARGET_DIR`: sccache hashes every `CARGO_*` variable, so a per-worktree value keeps
 dependencies from hitting the shared cache.
 
+Every checkout has its own cargo target dir. Cargo names a workspace crate's artifacts and
+fingerprints by its path inside the workspace, so two checkouts that share a target dir write the
+same files. Cargo then judges them fresh by the source mtimes of whichever checkout builds next,
+and a build links another tree's `lifefs_core` or skips another tree's build script.
+`just worktree <name> <branch> [base]` adds a worktree at `../lifefs-wt/<name>` whose
+`.cargo/config.toml` sets the target dir `../lifefs-wt-target/<name>` and the sccache wrapper.
+sccache shares compiled dependencies, but each target dir holds its own copy: plan 4 to 9 GB per
+worktree. `just worktree-remove <name>` deletes both, and `just worktree-targets` lists target
+dirs whose worktree is gone.
+
 ## Strong types everywhere
 
 One source of truth per contract, and generated types on every other side.
