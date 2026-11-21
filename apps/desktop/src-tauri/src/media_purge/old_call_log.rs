@@ -3,17 +3,16 @@
 //! erase list names the log as `browser-calls/<file>.jsonl` or `huddles/<file>.jsonl`. A log is
 //! deleted only when all of these hold:
 //!
-//! - The setting names a folder, and the folder exists.
+//! - The setting names a folder, and the folder holds the old app's job store, `jobs.sqlite`.
 //! - The listed path is exactly one of those two subfolders and one `.jsonl` file name.
 //! - The subfolder exists, and its real path, after any symlink, is inside the real data folder.
 //! - The log is a regular file, not a symlink.
 //!
-//! Only the Mac that deleted the log reports it. Before the delete it writes an empty
-//! `<file>.erased` marker next to the log, and removes the marker once the report arrives. A
-//! missing log with no marker is never reported: the setting may name a copy of the folder, or
-//! this may be a Mac that never ran the old app, while the real log stays elsewhere. The report
-//! is `POST /media/old-call-logs/erased`; until it arrives the server lists the log again and the
-//! meeting purge waits.
+//! Once those hold, a log that is gone counts as erased, whether the owner deleted it or an
+//! earlier pass did and its report was lost. A folder without the job store is not the old
+//! app's, so a missing log there is never reported: every log of the pass waits and the pass
+//! warns. The report is `POST /media/old-call-logs/erased`; until it arrives the server lists
+//! the log again and the meeting purge waits.
 
 use std::path::{Path, PathBuf};
 
@@ -26,6 +25,11 @@ use crate::server::{ServerClient, ServerError};
 
 /// The data folder's subfolders that hold call logs.
 const LOG_FOLDERS: [&str; 2] = ["browser-calls", "huddles"];
+
+/// The old app's job store. The app creates it at its first launch and keeps it for its whole
+/// life, and nothing else writes that name next to `browser-calls` and `huddles`, so a folder
+/// that holds it is the app's data folder or a full copy of it.
+const OLD_APP_JOB_STORE: &str = "jobs.sqlite";
 
 /// Carries out every old call log erase in `orders`.
 pub(super) async fn erase_old_call_logs(
@@ -40,7 +44,9 @@ pub(super) async fn erase_old_call_logs(
                 meeting_id,
                 input_file,
             } => Some((*meeting_id, input_file.as_str())),
-            EraseOrder::MeetingMedia { .. } | EraseOrder::Voice { .. } => None,
+            EraseOrder::MeetingMedia { .. }
+            | EraseOrder::Voice { .. }
+            | EraseOrder::StrayStems { .. } => None,
         })
         .collect();
     if logs.is_empty() {
@@ -53,11 +59,26 @@ pub(super) async fn erase_old_call_logs(
         );
         return;
     };
+    let root = data_folder.as_path().to_path_buf();
+    let checked = tokio::task::spawn_blocking(move || old_app_folder(&root)).await;
+    let real_root = match checked {
+        Ok(Ok(real_root)) => real_root,
+        Ok(Err(kind)) => {
+            crate::log::warn(
+                kind,
+                "a purged meeting's old call log waits: the setting names no old app folder",
+            );
+            return;
+        }
+        Err(_) => {
+            crate::log::error("media_purge.panicked", "the old call log erase panicked");
+            return;
+        }
+    };
     for (meeting_id, input_file) in logs {
-        let (root, input_file) = (data_folder.as_path().to_path_buf(), input_file.to_owned());
-        let marker = match tokio::task::spawn_blocking(move || erase_log(&root, &input_file)).await
-        {
-            Ok(Ok(marker)) => marker,
+        let (root, input_file) = (real_root.clone(), input_file.to_owned());
+        match tokio::task::spawn_blocking(move || erase_log(&root, &input_file)).await {
+            Ok(Ok(())) => {}
             Ok(Err(kind)) => {
                 crate::log::warn(kind, "a purged meeting's old call log is not erased now");
                 continue;
@@ -66,32 +87,29 @@ pub(super) async fn erase_old_call_logs(
                 crate::log::error("media_purge.panicked", "the old call log erase panicked");
                 continue;
             }
-        };
-        match report_erased(server, meeting_id).await {
-            Ok(()) => clear_marker(marker).await,
-            Err(error) => crate::log::warn(
+        }
+        if let Err(error) = report_erased(server, meeting_id).await {
+            crate::log::warn(
                 error.kind(),
                 "the erase of an old call log was not reported; the next check reports it",
-            ),
+            );
         }
     }
 }
 
-/// Removes the marker of a reported erase. A marker left behind only repeats a report the
-/// server answers with `not_listed`.
-async fn clear_marker(marker: PathBuf) {
-    let removed = tokio::task::spawn_blocking(move || std::fs::remove_file(marker)).await;
-    if !matches!(removed, Ok(Ok(()))) {
-        crate::log::warn(
-            "media_erase.marker_left",
-            "the marker of a reported old call log erase was not removed",
-        );
+/// The real path of the data folder, once it holds the old app's job store as a regular file.
+fn old_app_folder(data_folder: &Path) -> Result<PathBuf, &'static str> {
+    let real_root = std::fs::canonicalize(data_folder)
+        .map_err(|_| "media_erase.meeting_capture_folder_missing")?;
+    match std::fs::symlink_metadata(real_root.join(OLD_APP_JOB_STORE)) {
+        Ok(metadata) if metadata.file_type().is_file() => Ok(real_root),
+        Ok(_) | Err(_) => Err("media_erase.not_old_app_folder"),
     }
 }
 
-/// Deletes the log, or finds the marker of an earlier delete on this Mac. Gives the marker to
-/// remove after the report, or the `error.kind` that keeps the log.
-fn erase_log(data_folder: &Path, input_file: &str) -> Result<PathBuf, &'static str> {
+/// Deletes the log, or finds it gone, under `real_root`, the checked data folder. Gives the
+/// `error.kind` that keeps the log.
+fn erase_log(real_root: &Path, input_file: &str) -> Result<(), &'static str> {
     let Some((log_folder, file_name)) = input_file.split_once('/') else {
         return Err("media_erase.log_path_invalid");
     };
@@ -104,50 +122,26 @@ fn erase_log(data_folder: &Path, input_file: &str) -> Result<PathBuf, &'static s
     if !LOG_FOLDERS.contains(&log_folder) || !is_log_name {
         return Err("media_erase.log_path_invalid");
     }
-    let real_root = std::fs::canonicalize(data_folder)
-        .map_err(|_| "media_erase.meeting_capture_folder_missing")?;
-    // A data folder without the log's subfolder is not the app's folder: never report a log gone
-    // because the setting names the wrong place.
-    let real_log_folder = std::fs::canonicalize(real_root.join(log_folder))
-        .map_err(|_| "media_erase.log_folder_missing")?;
-    if !real_log_folder.starts_with(&real_root) || !real_log_folder.is_dir() {
+    let real_log_folder = match std::fs::canonicalize(real_root.join(log_folder)) {
+        Ok(real_log_folder) => real_log_folder,
+        // The owner removed the whole subfolder, and the log with it.
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(_) => return Err("media_erase.log_unreadable"),
+    };
+    if !real_log_folder.starts_with(real_root) || !real_log_folder.is_dir() {
         return Err("media_erase.log_folder_outside");
     }
     let log = real_log_folder.join(file_name);
-    let marker = real_log_folder.join(format!("{file_name}.erased"));
-    match (regular_file(&log)?, regular_file(&marker)?) {
-        (FileState::Missing, FileState::Missing) => Err("media_erase.old_call_log_missing"),
-        (FileState::Missing, FileState::Present) => Ok(marker),
-        (FileState::Present, _) => {
-            // `create_new` never follows a symlink planted at the marker's name.
-            match std::fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&marker)
-            {
-                Err(error) if error.kind() != std::io::ErrorKind::AlreadyExists => {
-                    return Err("media_erase.marker_write_failed");
-                }
-                Ok(_) | Err(_) => {}
-            }
-            std::fs::remove_file(&log).map_err(|_| "media_erase.log_delete_failed")?;
-            Ok(marker)
-        }
-    }
-}
-
-/// Whether a path in the log folder holds a regular file.
-enum FileState {
-    Present,
-    Missing,
-}
-
-fn regular_file(path: &Path) -> Result<FileState, &'static str> {
-    match std::fs::symlink_metadata(path) {
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(FileState::Missing),
+    match std::fs::symlink_metadata(&log) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(_) => Err("media_erase.log_unreadable"),
-        Ok(metadata) if metadata.file_type().is_file() => Ok(FileState::Present),
-        Ok(_) => Err("media_erase.log_not_a_file"),
+        Ok(metadata) if !metadata.file_type().is_file() => Err("media_erase.log_not_a_file"),
+        Ok(_) => match std::fs::remove_file(&log) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                Err("media_erase.log_delete_failed")
+            }
+            Ok(()) | Err(_) => Ok(()),
+        },
     }
 }
 
