@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use lifefs_agents::AgentRunner;
 use lifefs_core::{FailureKind, MeetingId, SpeakerNaming, Transcript};
 use lifefs_speakers::SpeakersError;
-use lifefs_speakers::align::CallSpeakers;
+use lifefs_speakers::align::{CallSpeakers, SpeakersOfCall};
 use lifefs_speakers::intake::sync_call;
 use lifefs_speakers::suggest::{SampledLine, SpeakerLines, suggest_names};
 use lifefs_store::Store;
@@ -19,7 +19,8 @@ use crate::fault::StepFault;
 use crate::windows::{LineOrigin, Merged, RemoteNaming};
 
 /// The speakers of the meeting's call. `None` for a meeting with no call, a call with no
-/// `capture_started` line, or one the desktop sent no diarization for.
+/// `capture_started` line, one the desktop sent no diarization for, or a pinned call whose
+/// pinned line moved away.
 pub(crate) async fn call_speakers(
     store: &Store,
     meeting: MeetingId,
@@ -30,9 +31,23 @@ pub(crate) async fn call_speakers(
     else {
         return Ok(None);
     };
-    CallSpeakers::for_call(store.pool(), call)
+    match CallSpeakers::for_call(store.pool(), call)
         .await
-        .map_err(|error| speakers_fault(&error))
+        .map_err(|error| speakers_fault(&error))?
+    {
+        SpeakersOfCall::Numbered(speakers) => Ok(Some(speakers)),
+        SpeakersOfCall::PinnedLineGone(pinned) => {
+            // Decision 98 keeps the confirmed numbers off any other line, so the transcript
+            // goes unnumbered; this warning is the trace of why.
+            tracing::warn!(
+                call.id = %call,
+                observation.id = %pinned,
+                "the call's pinned naming line moved to another call; remote lines stay unnumbered"
+            );
+            Ok(None)
+        }
+        SpeakersOfCall::NoNumbering => Ok(None),
+    }
 }
 
 /// Writes the speaker rows of the meeting's call from the lines it owns now, before the merge
