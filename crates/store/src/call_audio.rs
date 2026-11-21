@@ -71,7 +71,7 @@ pub use lines::transcript_lines;
 use lines::{LineKind, lines_of_call};
 pub(crate) use lines::{read_body, said_at};
 pub(crate) use moves::{CallSpanChange, OwnJob, SpanBefore, after_call_span_change};
-pub use naming::{DiarizationLines, diarization_lines, pin_naming_line_in};
+pub use naming::{DiarizationLines, Naming, diarization_lines, pin_naming_line_in};
 pub(crate) use naming::{NamingPin, naming_pin_in, naming_position, pin_confirmed_calls};
 pub(crate) use ownership::{Span, key_book};
 pub use rerun::{TranscriptRerun, rerun_transcript_of_call, rerun_transcript_of_meeting};
