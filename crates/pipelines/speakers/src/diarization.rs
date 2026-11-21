@@ -9,7 +9,7 @@
 use jiff::Timestamp;
 use lifefs_core::speaker::{SpeakerTurn, VoiceEmbedding};
 use lifefs_core::{CallAudioLine, CallId};
-use lifefs_store::call_audio::{CallAudioInput, capture_started_at_in, naming_line};
+use lifefs_store::call_audio::{CallAudioInput, capture_started_at_in, naming_line, naming_pin_in};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -57,13 +57,14 @@ pub(crate) async fn of_call(
     call: CallId,
 ) -> Result<CallDiarizations, SpeakersError> {
     let mut connection = pool.acquire().await?;
+    let pin = naming_pin_in(&mut connection, call).await?;
     let lines = lifefs_store::call_audio::diarization_lines(&mut connection, call).await?;
     let Some(first_capture_at) = capture_started_at_in(&mut connection, call).await? else {
         return Ok(CallDiarizations {
             captures: Vec::new(),
         });
     };
-    let naming = naming_line(&lines).map(|input| input.observation);
+    let naming = naming_line(&lines, pin).map(|input| input.observation);
     let mut ordered: Vec<&CallAudioInput> = lines.iter().collect();
     // Stable: the rest stay newest first behind the naming line.
     ordered.sort_by_key(|input| Some(input.observation) != naming);
@@ -95,11 +96,11 @@ pub(crate) async fn for_call(
     pool: &PgPool,
     call_id: Uuid,
 ) -> Result<Option<Diarization>, SpeakersError> {
+    let call = CallId::from_uuid(call_id);
     let mut connection = pool.acquire().await?;
-    let lines =
-        lifefs_store::call_audio::diarization_lines(&mut connection, CallId::from_uuid(call_id))
-            .await?;
-    Ok(naming_line(&lines).and_then(|input| diarization_of(input.line.clone())))
+    let pin = naming_pin_in(&mut connection, call).await?;
+    let lines = lifefs_store::call_audio::diarization_lines(&mut connection, call).await?;
+    Ok(naming_line(&lines, pin).and_then(|input| diarization_of(input.line.clone())))
 }
 
 /// The voice vector of one speaker of the call, from its naming line.

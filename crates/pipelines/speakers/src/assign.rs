@@ -3,6 +3,8 @@
 //! This is the only caller of [`crate::voiceprint::enroll_in`]. A voice vector is stored only
 //! when the owner assigns a speaker with [`RememberVoice::Remember`].
 
+use lifefs_core::CallId;
+use lifefs_store::call_audio::pin_naming_line_in;
 use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
@@ -19,7 +21,8 @@ pub enum RememberVoice {
     DoNotRemember,
 }
 
-/// Confirms `speaker` of the call as the person, in one transaction. With
+/// Confirms `speaker` of the call as the person, in one transaction, and pins the call's naming
+/// line (decision 98). With
 /// [`RememberVoice::Remember`] the speaker's voice vector from the call's diarization is stored
 /// for the person in the same transaction, so a failure leaves neither.
 ///
@@ -60,6 +63,8 @@ pub async fn assign_speaker(
     voiceprint::forget_other_people_in(&mut transaction, call_id, speaker, Some(person_id)).await?;
     let confirmed = SpeakerAssignment::Confirmed { person_id };
     set_assignment_in(&mut transaction, call_id, speaker, &confirmed).await?;
+    // Decision 98: the numbers the owner just confirmed stay the call's numbers.
+    pin_naming_line_in(&mut transaction, CallId::from_uuid(call_id)).await?;
     if let Some((voice, spoken_ms)) = voice {
         voiceprint::enroll_in(&mut transaction, person_id, call_id, &voice, spoken_ms).await?;
     }
