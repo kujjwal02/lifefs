@@ -2,13 +2,10 @@
 // reads to erase a deleted meeting's old call log.
 import { Button, Skeleton } from "@lifefs/ui";
 import { isTauri } from "@tauri-apps/api/core";
+import { useRef } from "react";
 import { shortPath } from "../format";
 import { failureMessage } from "../server/api";
-import {
-  type DesktopPreferences,
-  useChooseMeetingCaptureFolder,
-  usePreferences,
-} from "./preferences";
+import { type DesktopPreferences, useMeetingCaptureFolder, usePreferences } from "./preferences";
 import { SettingError, SettingRow } from "./rows";
 
 const title = "Old meeting-capture folder";
@@ -18,37 +15,69 @@ const title = "Old meeting-capture folder";
  * erased from it too. No default is guessed: a Mac that never ran that app leaves it unset.
  */
 function MeetingCaptureRow({ preferences }: { readonly preferences: DesktopPreferences }) {
-  const choose = useChooseMeetingCaptureFolder();
+  const change = useMeetingCaptureFolder();
+  const chooseButton = useRef<HTMLButtonElement>(null);
   const folder = preferences.meeting_capture_folder;
+  const pending = change.isPending ? change.variables : null;
   return (
-    <SettingRow
-      title={title}
-      subtitle={
-        <span className="flex flex-col gap-0.5 whitespace-normal">
-          {folder === null ? (
-            <span>
-              Not set. If this Mac ran meeting-capture, pick its data folder, so a deleted meeting's
-              old call log goes too.
-            </span>
-          ) : (
-            <span className="font-mono break-all">{shortPath(folder)}</span>
-          )}
-          <SettingError message={choose.isError ? failureMessage(choose.error) : null} />
-        </span>
-      }
-      control={
-        <Button
-          size="sm"
-          isPending={choose.isPending}
-          onClick={() => {
-            choose.mutate();
-          }}
-        >
-          {folder === null ? "Choose…" : "Change…"}
-        </Button>
-      }
-    />
+    // One list item, so the list's divider does not cut the error from its row.
+    <div>
+      <SettingRow
+        title={title}
+        subtitle={<FolderShown folder={folder} />}
+        control={
+          <>
+            {folder === null ? null : (
+              <Button
+                size="sm"
+                variant="quiet"
+                aria-label="Clear the old meeting-capture folder"
+                isPending={pending === "clear"}
+                aria-disabled={pending === "choose"}
+                onClick={() => {
+                  if (change.isPending) return;
+                  // Clear leaves the row once it works, so focus moves to the button that remains.
+                  change.mutate("clear", { onSuccess: () => chooseButton.current?.focus() });
+                }}
+              >
+                Clear
+              </Button>
+            )}
+            <Button
+              ref={chooseButton}
+              size="sm"
+              isPending={pending === "choose"}
+              aria-disabled={pending === "clear"}
+              onClick={() => {
+                if (change.isPending) return;
+                change.mutate("choose");
+              }}
+            >
+              {folder === null ? "Choose…" : "Change…"}
+            </Button>
+          </>
+        }
+      />
+      {change.isError ? (
+        <div className="px-3 pb-2.5">
+          <SettingError message={failureMessage(change.error)} />
+        </div>
+      ) : null}
+    </div>
   );
+}
+
+/** The chosen folder, or what setting it is for. */
+function FolderShown({ folder }: { readonly folder: string | null }) {
+  if (folder === null) {
+    return (
+      <span className="whitespace-normal">
+        Not set. If this Mac ran meeting-capture, pick its data folder, so a deleted meeting's old
+        call log goes too.
+      </span>
+    );
+  }
+  return <span className="font-mono break-all whitespace-normal">{shortPath(folder)}</span>;
 }
 
 /** The folder is a setting of each Mac; a browser page has none to show or change. */
