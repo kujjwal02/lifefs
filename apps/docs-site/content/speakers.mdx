@@ -30,10 +30,14 @@ The job writes one `diarization` line with the turns and the vectors into the ou
 
 ## Lines and speakers
 
-Each `diarization` line covers one capture and numbers its speakers on its own. The call's naming
-line is, of the lines that still hold a voice vector, the newest line of the earliest capture;
-with none, it is the newest line. A rejoin's later capture never takes it over, so the owner's
-confirmations stay on the voices they were made for. The speaker rows,
+Each `diarization` line covers one capture and numbers its speakers on its own. Until the owner
+confirms a speaker, the call's naming line is, of the lines that still hold a voice vector, the
+newest line of the earliest capture; with none, it is the newest line. The first confirmation
+pins the line that is the naming line then (decision 98, `call_naming_pins`). A pinned call keeps
+that line whatever arrives later, a line of an earlier capture or one with no vectors left
+included, so the owner's confirmations stay on the voices they were made for. The other lines
+still feed the transcript. `NamingPin` is the state: `Open` until a confirmation, then
+`Pinned` with the line's observation, never back. The speaker rows,
 the transcript labels and a forget's reference all read the naming line, so its numbers are the
 call's. A rejoin's other captures keep their own turns on their own clock: `CallSpeakers` gives a
 speaker of another capture the naming line's number whose voice matches it, with the voice match
@@ -117,23 +121,21 @@ transaction. A voice saved from the same speaker for another person is deleted, 
 corrected who the speaker is. Another speaker of the call that a voice match gave the same person
 loses the match; one the owner confirmed as that person refuses the assign with a 422.
 
-Forgetting a voice is one transaction: it erases the person's vectors from the stored
-diarization lines (decision 58), withdraws every voice match to them, and deletes their
-voiceprints. The erased speakers are the ones the owner confirmed as the person or saved a voice
-from, and the speakers merged into them. A voice match alone erases nothing. A call can hold
-several diarization lines that number speakers apart. The saved voice finds the speaker in each
-line: the nearest vector goes when it scores 0.65 and leads the next by 0.08. Without a saved
-voice, the naming line's vector for the speaker is the reference. A diarization line of the same
-capture that arrives later loses the vector of each speaker who spoke mostly at the erased
-speaker's times. A line of any other capture of a call that holds a forget, earlier or later, is
-stored with no vectors (decision 89): speaker numbers and turn times do not compare across
-captures. The same strip runs again when a call book write or a capture edge moves a diarization
-line into a call. A stripped line never becomes the naming line while another line holds a
-vector; a call whose every line is stripped gets no voice match and no speaker of it can save a
-voice.
-`observation_voice_redactions.cause` tells these rows from a forget's, and only a forget's rows
-strip another capture. Deleting a call row deletes the voices
-taken from it (decision 67). No route deletes a call yet.
+Forgetting a voice is one transaction: it erases the person's vectors from the stored diarization
+lines (decision 58), withdraws every voice match to them, and deletes their voiceprints. The erased
+speakers are the ones the owner confirmed as the person or saved a voice from, and the speakers
+merged into them. A voice match alone erases nothing. A call can hold several diarization lines that
+number speakers apart. The saved voice finds the speaker in each line: the nearest vector goes when
+it scores 0.65 and leads the next by 0.08. Without a saved voice, the naming line's vector for the
+speaker is the reference. A diarization line of the same capture that arrives later loses the vector
+of each speaker who spoke mostly at the erased speaker's times. A line of any other capture of a
+call that holds a forget, earlier or later, is stored with no vectors (decision 89): speaker numbers
+and turn times do not compare across captures. The same strip runs again when a call book write or a
+capture edge moves a diarization line into a call. A stripped line never becomes the naming line of
+an open call while another line holds a vector; a call whose every line is stripped gets no voice
+match and no speaker of it can save a voice. `observation_voice_redactions.cause` tells these rows
+from a forget's, and only a forget's rows strip another capture. Deleting a call row deletes the
+voices taken from it (decision 67). No route deletes a call yet.
 
 A diarization line is checked before it is stored: the remote stem only, at most 64 voices and
 100,000 turns, each turn ends after it starts, one voice per speaker, and 512 finite numbers with
@@ -163,19 +165,17 @@ No vector, name or transcript text reaches a log.
   autovacuum clears them. The WAL holds the old values until its segments are recycled.
 - A forget leaves the Mac's outbox row with the vectors. `desktop_voice_erases` lists every
   redacted line for the desktop, but no route serves the list yet.
-- A speaker confirmed without a saved voice is found by its number in the naming line. A newer
-  line of the naming capture that numbers speakers apart makes a later forget miss that person.
-- An earlier capture's line that arrives after a later capture's line becomes the naming line, as
-  does a line whose capture closes after it arrived. Confirmations made on the old numbers then
-  name other voices, and a forget with no saved voice can erase the wrong person's vector.
 - A saved voice of another model than a line's vectors finds nothing in that line.
 - A call whose diarization moves to another call keeps its speaker rows: they hold the owner's
   confirmations and the voices saved from them. A later forget searches only the lines the call
   owns.
 - A speaker of another capture whose voice matches no speaker of the naming line has no number,
   so nobody can name its lines.
-- A call whose earliest capture loses every vector, through forgets, takes a later capture's line
-  as its naming line. The owner's confirmations then sit on numbers of another numbering.
+- A call book write that moves a pinned line to another call leaves the pin with no line in
+  the call. The rule then picks the call's naming line again, and confirmations can name other
+  voices.
+- A call confirmed before pins existed pins its naming line at its next transcribe step or
+  diarization intake. A line that arrived in between can become that pinned line.
 - The losing call of a moved diarization line keeps rows for speakers whose turns it no longer
   owns.
 - A call that a split opens, or a rejoin of the same call, gets its speaker rows from its
