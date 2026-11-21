@@ -21,7 +21,7 @@ pub use lifefs_store::call_media::{
     FinalizedFiles, LocalFiles, MediaErase, MediaLineChange, MediaReplay, PurgeSweep,
 };
 pub use lifefs_store::voice_redaction::DesktopVoiceErase;
-pub use lifefs_store::{OldCallLogErase, OldCallLogReport};
+pub use lifefs_store::{OldCallLogErase, OldCallLogReport, StrayStemsErase};
 
 use lifefs_core::call_media::{CallMedia, CallMediaError};
 use lifefs_core::{MeetingId, PurgeKept, SourceConnectionEvent};
@@ -63,6 +63,9 @@ pub trait MediaStore: Send + Sync + 'static {
         &self,
         meeting: MeetingId,
     ) -> Result<OldCallLogReport, CallStoreError>;
+
+    /// The capture windows of purged meetings' calls that never finalized (decision 97).
+    async fn stray_stems_erases(&self) -> Result<Vec<StrayStemsErase>, CallStoreError>;
 
     /// Every move of the call's media record, oldest first.
     async fn call_media_transitions(
@@ -135,6 +138,13 @@ impl MediaStore for PostgresStore {
     ) -> Result<OldCallLogReport, CallStoreError> {
         self.0
             .confirm_old_call_log_erased(meeting)
+            .await
+            .map_err(CallStoreError::from)
+    }
+
+    async fn stray_stems_erases(&self) -> Result<Vec<StrayStemsErase>, CallStoreError> {
+        self.0
+            .stray_stems_erases()
             .await
             .map_err(CallStoreError::from)
     }

@@ -21,6 +21,7 @@ use uuid::Uuid;
 use super::delete::{locked_erasure, owned_call_audio, record_transition, refused};
 use super::erasure::{self, ErasureRefusal, MeetingErasureEvent};
 use super::old_call_log::{OldCallLog, old_call_log_of};
+use super::stray_stems::record_stray_stems;
 use crate::call_audio::read_body;
 use crate::{Result, Store, calls, clock};
 
@@ -102,6 +103,9 @@ impl Store {
         gone: MediaGone,
     ) -> Result<MeetingPurge> {
         let mut transaction = self.pool.begin().await?;
+        // The stray stems window reads the call book, so its lock comes first, as in the
+        // content erase.
+        calls::lock(&mut transaction).await?;
         let current = locked_erasure(&mut transaction, meeting)
             .await?
             .ok_or_else(|| refused(ErasureRefusal::NotDeleted))?;
@@ -126,6 +130,9 @@ impl Store {
         .execute(&mut *transaction)
         .await?;
         record_transition(&mut transaction, meeting, (current, purged), event).await?;
+        // A call that never finalized has no record, and a second capture of a call is in no
+        // record, so their folders are erased by the call's capture window (decision 97).
+        record_stray_stems(&mut transaction, meeting).await?;
         transaction.commit().await?;
         Ok(MeetingPurge::Purged)
     }

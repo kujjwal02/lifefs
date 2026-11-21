@@ -1499,6 +1499,14 @@ export interface components {
             kind: "old_call_log";
             /** Format: uuid */
             meeting_id: string;
+        } | {
+            call_key: string;
+            /** Format: date-time */
+            capture_from: string;
+            /** Format: date-time */
+            capture_to: string;
+            /** @enum {string} */
+            kind: "stray_stems";
         };
         /**
          * @description Failure kinds. Clients decide wording and retry behaviour from these.
@@ -1826,7 +1834,7 @@ export interface components {
         PurgeDueReply: {
             /**
              * @description The copies the desktop must erase: purged meetings' media first, then old call logs,
-             *     then voice vectors.
+             *     then stray stems, then voice vectors.
              *     Sent whatever `media.purge_enabled` says: it is the owner's delete, not the retention.
              */
             erase: components["schemas"]["EraseOrder"][];

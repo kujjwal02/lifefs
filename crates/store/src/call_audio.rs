@@ -202,6 +202,23 @@ pub async fn capture_started_at_in(
         .min())
 }
 
+/// The times of every `capture_started` line the call owns, oldest first.
+///
+/// # Errors
+/// As [`capture_started_at`].
+pub(crate) async fn capture_starts_in(
+    connection: &mut PgConnection,
+    call: CallId,
+) -> Result<Vec<Timestamp>> {
+    let mut starts: Vec<Timestamp> = lines_of_call(connection, call, &[LineKind::CaptureStarted])
+        .await?
+        .iter()
+        .map(|owned| said_at(&owned.line))
+        .collect();
+    starts.sort_unstable();
+    Ok(starts)
+}
+
 /// The call a meeting was made from. `None` for a meeting with no call, such as an import.
 ///
 /// # Errors

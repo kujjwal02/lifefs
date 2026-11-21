@@ -1,10 +1,13 @@
 //! The purge of deleted meetings (decision 65): 30 days after a delete, the note file, the
 //! exports and the imported notes go from disk, the store erases the content, and the media
 //! module erases the call's media. An imported meeting also waits for the desktop to delete its
-//! raw call log from the old meeting-capture app's data folder (decision 96). The pipeline sweep runs [`purge_due`] on each pass. The store
-//! names the one step each meeting is at, so the order lives in its `MeetingErasure`; a sweep
-//! runs that step and the next sweep runs the next one. Each step can run again after a crash: a
-//! missing file is no error, and the store refuses a step the state does not take.
+//! raw call log from the old meeting-capture app's data folder (decision 96). Call folders that
+//! no media record names are listed for the desktop by the call's capture window when the
+//! meeting is purged, and the purge does not wait for them (decision 97). The pipeline sweep
+//! runs [`purge_due`] on each pass. The store names the one step each meeting is at, so the
+//! order lives in its `MeetingErasure`; a sweep runs that step and the next sweep runs the next
+//! one. Each step can run again after a crash: a missing file is no error, and the store
+//! refuses a step the state does not take.
 
 use std::path::{Component, Path, PathBuf};
 
