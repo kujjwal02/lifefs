@@ -125,9 +125,7 @@ pub fn run_host(options: &HostOptions) -> Result<(), DesktopJobError> {
             finished_event(&job, run_call_job(&job, &context, &mut speaker_models))
         };
         let event = match &local_model {
-            LocalModel::NotInstalled => DesktopJobEvent::RunFailedForGood {
-                failure: JobFailure::ModelNotInstalled,
-            },
+            LocalModel::NotInstalled => waits_for_speech_set(job.job_id),
             LocalModel::DetectorOnly(detector) => run_with(None, detector),
             LocalModel::Loaded { parakeet, detector } => run_with(Some(parakeet), detector),
         };
@@ -257,6 +255,19 @@ fn log_awaiting_owner(job_id: DesktopJobId, action: OwnerAction) {
         job.owner_action = action.as_str(),
         "call media job waits for the owner"
     );
+}
+
+/// A job with no voice detector on disk fails for good, and `requeue_for_installed_models`
+/// queues it again once the speech set is installed. The log line says why the call has no
+/// audio lines until then.
+fn waits_for_speech_set(job_id: DesktopJobId) -> DesktopJobEvent {
+    tracing::warn!(
+        job.id = job_id.as_i64(),
+        "call media job failed; the voice detector is not installed, so it waits for the speech set"
+    );
+    DesktopJobEvent::RunFailedForGood {
+        failure: JobFailure::ModelNotInstalled,
+    }
 }
 
 fn log_failed_run(job_id: DesktopJobId, error: &DesktopJobError) {
