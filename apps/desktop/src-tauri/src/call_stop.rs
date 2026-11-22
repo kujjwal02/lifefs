@@ -56,7 +56,8 @@ pub async fn stop(app: &AppHandle, target: &StopTarget) -> Stopped {
 }
 
 /// Tells each session of a call the server ended with a Stop to stop capturing: a stop request
-/// in the outbox for a Meet tab, or a stop of the huddle in the reader.
+/// in the outbox for a Meet tab, or a stop of the huddle in the reader. `repeat` decides only for
+/// Meet: the huddle reader keeps the first Stop's time by itself.
 async fn relay_stop(app: &AppHandle, source: SourceKind, session_ids: Vec<String>, repeat: Repeat) {
     match source {
         SourceKind::Meet => {
