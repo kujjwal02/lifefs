@@ -1,5 +1,6 @@
 use jiff::Timestamp;
-use lifefs_core::legacy::{ImportedJob, LegacyInputKind, LegacyMeetingId, LegacyTranscription};
+use lifefs_core::TranscriptionSource;
+use lifefs_core::legacy::{ImportedJob, LegacyInputKind, LegacyMeetingId};
 use lifefs_core::{ClosedSet, InputRevision, PipelineVersion, SourceKind, UnknownVariant};
 use serde::{Serialize, Serializer};
 use strum::{EnumString, IntoStaticStr, VariantArray};
@@ -124,7 +125,7 @@ pub struct TranscriptRecord {
 pub struct NoteTranscriptionRecord {
     #[serde(serialize_with = "legacy_id_number")]
     pub legacy_id: LegacyMeetingId,
-    pub transcription: LegacyTranscription,
+    pub transcription: TranscriptionSource,
 }
 
 /// The `%% mc:begin <name> %%` sections of a meeting note.

@@ -7,7 +7,7 @@ ALTER TABLE import_records ADD CONSTRAINT import_records_record_kind_check CHECK
 ));
 
 -- How mc transcribed a transcript `lifefs import mc` read from its note: the note's
--- `transcription*` front matter keys as a `lifefs_core::legacy::LegacyTranscription`. A render
+-- `transcription*` front matter keys as a `lifefs_core::TranscriptionSource`. A render
 -- of the imported meeting writes them back (decision 99).
 CREATE TABLE legacy_mc_transcriptions (
   meeting_id uuid PRIMARY KEY REFERENCES legacy_mc_meetings (meeting_id),

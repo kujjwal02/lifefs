@@ -1,11 +1,11 @@
 //! The note's YAML frontmatter and the keys and tags the app owns.
 
 use jiff::Timestamp;
-use lifefs_core::{ClosedSet as _, MeetingId, Transcript};
+use lifefs_core::{ClosedSet as _, MeetingId, Transcript, TranscriptionSource};
 use serde::Serialize;
 
 use crate::error::ProjectorError;
-use crate::model::{Extraction, FallbackReason, NoteModel, TranscriptionSource};
+use crate::model::{Extraction, NoteModel};
 use crate::views::{attendees, duration_min, invited, note_title};
 
 const NEEDS_EXTRACTION_TAG: &str = "status/needs-extraction";
@@ -215,7 +215,7 @@ fn transcription_keys(
         } => (
             Some("pending"),
             Some(provider_label),
-            reason.map(reason_name),
+            reason.map(<&str>::from),
         ),
         TranscriptionSource::CaptionsKept {
             provider_label,
@@ -224,7 +224,7 @@ fn transcription_keys(
         } => (
             Some("captions"),
             Some(provider_label),
-            reason.map(reason_name),
+            reason.map(<&str>::from),
         ),
         TranscriptionSource::Speech {
             provider_label,
@@ -239,20 +239,7 @@ fn transcription_keys(
                 provider.as_str()
             }),
             Some(provider_label),
-            Some(reason_name(*reason)),
+            Some(<&str>::from(*reason)),
         ),
-    }
-}
-
-pub(crate) fn reason_name(reason: FallbackReason) -> &'static str {
-    match reason {
-        FallbackReason::Empty => "empty",
-        FallbackReason::TooFew => "too-few",
-        FallbackReason::Failed => "failed",
-        FallbackReason::Sparse => "sparse",
-        FallbackReason::OtherLanguage => "other-language",
-        FallbackReason::NonEnglishSpeech => "non-english-speech",
-        FallbackReason::Garbled => "garbled",
-        FallbackReason::Forced => "forced",
     }
 }

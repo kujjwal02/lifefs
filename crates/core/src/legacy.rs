@@ -6,8 +6,6 @@
 //! that neither the live data nor a decision covers is refused with
 //! [`LegacyRowError::Unmapped`], so the importer reports it instead of guessing.
 
-mod transcription;
-
 use jiff::Timestamp;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -17,8 +15,6 @@ use crate::{
     ClosedSet, FailureKind, InputRevision, Job, JobKind, JobProgress, PipelineVersion, RetryCounts,
     SourceKind, UnknownVariant, VariantArray, WaitKind,
 };
-
-pub use transcription::{LegacySttReason, LegacyTranscription};
 
 /// The `SELECT` list that fills a [`LegacyMeetingRow`], in field order. Open the database with
 /// `file:<path>?mode=ro`.

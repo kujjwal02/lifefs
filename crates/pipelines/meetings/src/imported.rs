@@ -3,9 +3,7 @@
 //! did. No deploy reruns imported history: a step that lacks what only the importer stores waits
 //! for the owner.
 
-use lifefs_core::legacy::{LegacySttReason, LegacyTranscription};
-use lifefs_core::{InputRevision, MeetingId};
-use lifefs_projector::{FallbackReason, TranscriptionSource};
+use lifefs_core::{InputRevision, MeetingId, TranscriptionSource};
 use lifefs_store::{ImportedNoteSource, Store};
 
 use crate::fault::StepFault;
@@ -30,10 +28,7 @@ pub(crate) async fn note_source(
         Some(ImportedNoteSource {
             legacy_id,
             transcription: Some(transcription),
-        }) => Ok((
-            Some(legacy_id.as_i64()),
-            transcription_source(transcription),
-        )),
+        }) => Ok((Some(legacy_id.as_i64()), transcription)),
         Some(ImportedNoteSource {
             transcription: None,
             ..
@@ -53,53 +48,5 @@ pub(crate) async fn missing_input(store: &Store, meeting: MeetingId, what: Strin
         Ok(true) => StepFault::needs_user(format!("{what}: {IMPORT_HINT}")),
         Ok(false) => StepFault::needs_code_fix(what),
         Err(error) => StepFault::store(&error),
-    }
-}
-
-fn transcription_source(transcription: LegacyTranscription) -> TranscriptionSource {
-    match transcription {
-        LegacyTranscription::Captions => TranscriptionSource::Captions,
-        LegacyTranscription::Pending {
-            provider_label,
-            reason,
-        } => TranscriptionSource::Pending {
-            provider_label,
-            reason: reason.map(fallback_reason),
-        },
-        LegacyTranscription::CaptionsKept {
-            provider_label,
-            reason,
-            error,
-        } => TranscriptionSource::CaptionsKept {
-            provider_label,
-            reason: reason.map(fallback_reason),
-            error,
-        },
-        LegacyTranscription::Speech {
-            provider_label,
-            provider,
-            reason,
-            speech_min,
-            has_caption_lines,
-        } => TranscriptionSource::Speech {
-            provider_label,
-            provider,
-            reason: fallback_reason(reason),
-            speech_min,
-            has_caption_lines,
-        },
-    }
-}
-
-const fn fallback_reason(reason: LegacySttReason) -> FallbackReason {
-    match reason {
-        LegacySttReason::Empty => FallbackReason::Empty,
-        LegacySttReason::TooFew => FallbackReason::TooFew,
-        LegacySttReason::Failed => FallbackReason::Failed,
-        LegacySttReason::Sparse => FallbackReason::Sparse,
-        LegacySttReason::OtherLanguage => FallbackReason::OtherLanguage,
-        LegacySttReason::NonEnglishSpeech => FallbackReason::NonEnglishSpeech,
-        LegacySttReason::Garbled => FallbackReason::Garbled,
-        LegacySttReason::Forced => FallbackReason::Forced,
     }
 }

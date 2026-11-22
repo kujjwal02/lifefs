@@ -2,8 +2,10 @@
 //! mc transcribed the transcript its note held, and the calendar match mc froze. History is never
 //! matched again, so an imported meeting's match is mc's until a lifefs match replaces it.
 
-use lifefs_core::legacy::{LegacyMeetingId, LegacyTranscription};
-use lifefs_core::{ClosedSet as _, InputRevision, MeetingId, ObservationId, SourceKind};
+use lifefs_core::legacy::LegacyMeetingId;
+use lifefs_core::{
+    ClosedSet as _, InputRevision, MeetingId, ObservationId, SourceKind, TranscriptionSource,
+};
 use sqlx::PgPool;
 
 use super::{CalendarMatchRecord, NoMatchReason};
@@ -15,7 +17,7 @@ pub struct ImportedNoteSource {
     pub legacy_id: LegacyMeetingId,
     /// `None`: no import has stored the note's transcription keys, because the transcript was
     /// imported before lifefs read them, or the note has since become unreadable or gone.
-    pub transcription: Option<LegacyTranscription>,
+    pub transcription: Option<TranscriptionSource>,
 }
 
 impl Store {

@@ -2,8 +2,7 @@
 //! the next `---` line. Only the keys the transcript needs are read; mc writes many more. Problems
 //! name the key, never its value.
 
-use lifefs_core::TranscriptOrigin;
-use lifefs_core::legacy::{LegacySttReason, LegacyTranscription};
+use lifefs_core::{FallbackReason, TranscriptOrigin, TranscriptionSource};
 use serde::Deserialize;
 
 use crate::report::ProblemKind;
@@ -25,7 +24,7 @@ pub(crate) struct FrontMatter {
 pub(crate) struct NoteFront {
     pub origin: TranscriptOrigin,
     pub meeting_url: Option<String>,
-    pub transcription: LegacyTranscription,
+    pub transcription: TranscriptionSource,
 }
 
 const fn fault(field: &'static str, reason: &'static str) -> ProblemKind {
@@ -74,9 +73,9 @@ impl FrontMatter {
     }
 
     /// The `transcription*` keys, as lifefs's projector writes them.
-    fn transcription(&self) -> Result<LegacyTranscription, ProblemKind> {
+    fn transcription(&self) -> Result<TranscriptionSource, ProblemKind> {
         let Some(kind) = self.transcription.as_deref() else {
-            return Ok(LegacyTranscription::Captions);
+            return Ok(TranscriptionSource::Captions);
         };
         let provider_label = self.transcription_provider.clone().ok_or(fault(
             "transcription_provider",
@@ -85,15 +84,15 @@ impl FrontMatter {
         let reason = self
             .transcription_reason
             .as_deref()
-            .map(str::parse::<LegacySttReason>)
+            .map(str::parse::<FallbackReason>)
             .transpose()
             .map_err(|_| fault("transcription_reason", "is not a reason lifefs knows"))?;
         match kind {
-            "pending" => Ok(LegacyTranscription::Pending {
+            "pending" => Ok(TranscriptionSource::Pending {
                 provider_label,
                 reason,
             }),
-            "captions" => Ok(LegacyTranscription::CaptionsKept {
+            "captions" => Ok(TranscriptionSource::CaptionsKept {
                 provider_label,
                 reason,
                 error: self.transcription_error.clone().ok_or(fault(
@@ -116,7 +115,7 @@ impl FrontMatter {
                         "is not pending, captions, mixed or the provider's name",
                     ));
                 }
-                Ok(LegacyTranscription::Speech {
+                Ok(TranscriptionSource::Speech {
                     provider_label,
                     provider,
                     reason: reason.ok_or(fault(

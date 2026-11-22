@@ -22,6 +22,7 @@ pub mod reminder;
 pub mod speaker;
 mod stt_proxy;
 mod transcript;
+mod transcription_source;
 
 pub use call::{
     CALL_TRANSITIONS, Call, CallEndReason, CallEvent, CallEventKind, CallLimits, CallLine,
@@ -67,3 +68,4 @@ pub use transcript::{
     Attendee, CaptionRefusal, ChatMessage, HuddleHealth, Platform, Segment, SlackHuddle,
     SpeakerNaming, Transcript, TranscriptOrigin,
 };
+pub use transcription_source::{FallbackReason, TranscriptionSource};
