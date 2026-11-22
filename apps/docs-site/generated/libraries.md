@@ -67,6 +67,7 @@ members that use it. `just check-arch` writes this page from `cargo metadata` an
 | `sqlx` | 0.9.1 | MIT OR Apache-2.0 | `lifefs-backup`, `lifefs-live`, `lifefs-speakers`, `lifefs-store`, `lifefs-store-import-mc` |
 | `strum` | 0.28.0 | MIT | `lifefs-core`, `lifefs-import-mc`, `lifefs-native-host`, `lifefs-source-meet` |
 | `subtle` | 2.6.1 | BSD-3-Clause | `lifefs-source-google-calendar` |
+| `sysinfo` | 0.40.4 | MIT | `lifefs-desktop-macos` |
 | `tar` | 0.4.46 | MIT OR Apache-2.0 | `lifefs-stt-local` |
 | `tauri` | 2.12.7 | Apache-2.0 OR MIT | `lifefs-desktop` |
 | `tauri-build` | 2.7.6 | Apache-2.0 OR MIT | `lifefs-desktop` |

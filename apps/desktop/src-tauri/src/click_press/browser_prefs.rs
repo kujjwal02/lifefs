@@ -13,14 +13,14 @@ const PREFERENCES_FILE: &str = "Preferences";
 /// Chrome's platform prefix on a Mac binding.
 const MAC_BINDING_PREFIX: &str = "mac:";
 
-/// The browser's config folder, or `None` for an app that is no browser this presser knows. Only
-/// a known browser gets a key: the pid comes from the outbox, which any process of the user can
-/// write.
-pub(super) fn config_dir(bundle_id: &str) -> Option<PathBuf> {
+/// The browser's config folder: the `--user-data-dir` it was started with, else its default one.
+/// `None` for an app that is no browser this presser knows. Only a known browser gets a key: the
+/// pid comes from the outbox, which any process of the user can write.
+pub(super) fn config_dir(bundle_id: &str, user_data_dir: Option<PathBuf>) -> Option<PathBuf> {
     let browser = CHROMIUM_BROWSERS
         .iter()
         .find(|browser| browser.bundle_id == bundle_id)?;
-    BaseDirs::new().map(|dirs| dirs.data_dir().join(browser.config_dir))
+    user_data_dir.or_else(|| BaseDirs::new().map(|dirs| dirs.data_dir().join(browser.config_dir)))
 }
 
 /// The distinct keys the browser's profiles bind to `command` of `extension_id`, such as

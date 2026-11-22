@@ -201,7 +201,12 @@ impl Presser<'_> {
             return Err(Skip::AccessibilityMissing);
         }
         let config_dir = key_press::bundle_id_of(request.browser_pid)
-            .and_then(|bundle_id| browser_prefs::config_dir(&bundle_id))
+            .and_then(|bundle_id| {
+                browser_prefs::config_dir(
+                    &bundle_id,
+                    key_press::user_data_dir_of(request.browser_pid),
+                )
+            })
             .ok_or(Skip::BrowserNotChromium)?;
         let shortcut = bound_shortcut(&config_dir, self.extension_id)?;
         if !shortcut.is_text_free() {

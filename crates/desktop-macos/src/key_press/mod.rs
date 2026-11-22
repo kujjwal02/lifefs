@@ -6,6 +6,11 @@ mod shortcut;
 
 pub use self::shortcut::{Shortcut, ShortcutError};
 
+/// Chromium's switch for a data folder other than its default one.
+const USER_DATA_DIR_SWITCH: &str = "--user-data-dir=";
+
+use std::path::PathBuf;
+
 use objc2::rc::autoreleasepool;
 use objc2_app_kit::NSRunningApplication;
 use objc2_core_graphics::{CGEvent, CGEventFlags, CGKeyCode};
@@ -37,6 +42,26 @@ pub fn bundle_id_of(pid: u32) -> Option<String> {
     autoreleasepool(|_| {
         let app = NSRunningApplication::runningApplicationWithProcessIdentifier(pid)?;
         app.bundleIdentifier().map(|id| id.to_string())
+    })
+}
+
+/// The `--user-data-dir` the process `pid` was started with, or `None` when it has none or its
+/// arguments do not read. A Chromium browser started with one keeps its profiles there, not in
+/// its default config folder.
+#[must_use]
+pub fn user_data_dir_of(pid: u32) -> Option<PathBuf> {
+    let pid = sysinfo::Pid::from_u32(pid);
+    let mut system = sysinfo::System::new().ok()?;
+    system.refresh_processes_specifics(
+        sysinfo::ProcessesToUpdate::Some(&[pid]),
+        true,
+        sysinfo::ProcessRefreshKind::nothing().with_cmd(sysinfo::UpdateKind::Always),
+    );
+    system.process(pid)?.cmd().iter().find_map(|argument| {
+        argument
+            .to_str()?
+            .strip_prefix(USER_DATA_DIR_SWITCH)
+            .map(PathBuf::from)
     })
 }
 
