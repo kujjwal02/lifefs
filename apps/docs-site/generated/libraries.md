@@ -90,7 +90,7 @@ members that use it. `just check-arch` writes this page from `cargo metadata` an
 | `ts-rs` | 12.0.1 | MIT | `lifefs-native-host`, `lifefs-source-meet` |
 | `typify` | 0.10.1 | Apache-2.0 | `lifefs-desktop` |
 | `unicode-segmentation` | 1.13.3 | MIT OR Apache-2.0 | `lifefs-desktop` |
-| `url` | 2.5.8 | MIT OR Apache-2.0 | `lifefs-backup`, `lifefs-cli`, `lifefs-desktop`, `lifefs-desktop-jobs`, `lifefs-import-mc`, `lifefs-live`, `lifefs-server`, `lifefs-settings`, `lifefs-source-google-calendar`, `lifefs-stt` |
+| `url` | 2.5.9 | MIT OR Apache-2.0 | `lifefs-backup`, `lifefs-cli`, `lifefs-desktop`, `lifefs-desktop-jobs`, `lifefs-import-mc`, `lifefs-live`, `lifefs-server`, `lifefs-settings`, `lifefs-source-google-calendar`, `lifefs-stt` |
 | `utoipa` | 6.0.0 | MIT OR Apache-2.0 | `lifefs-server` |
 | `utoipa-axum` | 0.3.0 | MIT OR Apache-2.0 | `lifefs-server` |
 | `uuid` | 1.29.3 | Apache-2.0 OR MIT | `lifefs-backup`, `lifefs-cli`, `lifefs-core`, `lifefs-desktop-macos`, `lifefs-server`, `lifefs-speakers`, `lifefs-store`, `lifefs-store-import-mc` |
