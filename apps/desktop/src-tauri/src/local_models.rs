@@ -123,8 +123,10 @@ impl ModelSetInstallRuns {
     }
 }
 
+/// Rounds to the nearest megabyte, as the docs do, so a set of 36.6 MB reads 37 MB in both.
 fn megabytes(bytes: u64) -> u32 {
-    u32::try_from(bytes / BYTES_PER_MEGABYTE).unwrap_or(u32::MAX)
+    u32::try_from(bytes.saturating_add(BYTES_PER_MEGABYTE / 2) / BYTES_PER_MEGABYTE)
+        .unwrap_or(u32::MAX)
 }
 
 fn shown(on_disk: ModelInstall, run: InstallRun, total_megabytes: u32) -> ModelSetInstall {
