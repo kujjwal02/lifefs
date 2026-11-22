@@ -22,6 +22,17 @@ pub enum WriteOutcome {
     Unchanged,
 }
 
+/// What importing settings did. Stored settings always win over imported ones.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SettingsImport {
+    /// No settings were stored. The imported ones are stored now.
+    Written,
+    /// The stored settings equal the imported ones.
+    Unchanged,
+    /// Other settings are stored. They stay, and the imported ones are dropped.
+    KeptStored,
+}
+
 pub struct SettingsService<R> {
     repository: R,
     key: SecretKey,
@@ -117,24 +128,23 @@ impl<R: SettingsRepository> SettingsService<R> {
             .transpose()
     }
 
-    /// Writes imported settings as they are, with no command checks: the first write of a new
-    /// install. Writing the same settings again is a no-op.
+    /// Writes imported settings as they are, with no command checks, when none are stored yet.
+    /// Settings already stored stay as they are, equal or not: the user set them in lifefs.
     ///
     /// # Errors
     ///
-    /// `SettingsError::ImportConflict` when other settings are already stored,
-    /// `SettingsError::Invalid`, or `SettingsError::Repository`.
-    pub async fn import(&self, imported: &Settings) -> Result<WriteOutcome, SettingsError> {
+    /// `SettingsError::Invalid`, `SettingsError::StaleWrite` when another writer stored settings
+    /// first, or `SettingsError::Repository`.
+    pub async fn import(&self, imported: &Settings) -> Result<SettingsImport, SettingsError> {
         imported.validate()?;
         let (revision, current) = self.current().await?;
         if revision.is_none() {
             self.write(None, imported, &[]).await?;
-            return Ok(WriteOutcome::Written);
-        }
-        if current == *imported {
-            Ok(WriteOutcome::Unchanged)
+            Ok(SettingsImport::Written)
+        } else if current == *imported {
+            Ok(SettingsImport::Unchanged)
         } else {
-            Err(SettingsError::ImportConflict)
+            Ok(SettingsImport::KeptStored)
         }
     }
 

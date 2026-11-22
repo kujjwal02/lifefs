@@ -1,6 +1,6 @@
 //! mc's settings and secrets, mapped to `lifefs-settings` and written through its service, which
-//! validates the settings and seals each secret. An import never overwrites settings or a secret
-//! that differ from what it offers.
+//! validates the settings and seals each secret. Settings already stored stay, equal or not. A
+//! secret that differs from the stored one fails the import.
 
 use std::path::PathBuf;
 
@@ -10,7 +10,7 @@ use lifefs_import_mc::records::{
 };
 use lifefs_settings::{
     DriveSettings, Effort, GoogleSettings, LlmProvider, LlmSettings, NotesSettings, SecretSlot,
-    SecretValue, Settings, SettingsService, SlackSettings, TranscriptionProvider,
+    SecretValue, Settings, SettingsImport, SettingsService, SlackSettings, TranscriptionProvider,
     TranscriptionSettings,
 };
 
@@ -19,9 +19,8 @@ use lifefs_store::{Error, Result, Store};
 pub(super) async fn write_settings(
     service: &SettingsService<Store>,
     record: &SettingsRecord,
-) -> Result<()> {
-    service.import(&settings_document(record)?).await?;
-    Ok(())
+) -> Result<SettingsImport> {
+    Ok(service.import(&settings_document(record)?).await?)
 }
 
 pub(super) async fn write_secret(

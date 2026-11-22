@@ -1,6 +1,6 @@
 //! `lifefs import mc`: reads a meeting-capture backup read-only and hands every record to an
 //! [`ImportSink`]. A second run adds nothing: each record has a natural key and a content
-//! digest, and the sink reports inserted, unchanged or conflict.
+//! digest, and the sink reports inserted, unchanged, conflict or skipped.
 //!
 //! What it reads (cutover section 3): Meet and huddle logs as raw lines, the job store copy
 //! (meetings, jobs, calendar matches, extractions, note ownership), call folders (media index,
@@ -36,7 +36,7 @@ pub use report::{
     BaselineCheck, BaselineSource, ImportProblem, ImportReport, ProblemKind, Verdict, WriteCounts,
 };
 pub use selection::MeetingSelection;
-pub use sink::{ImportSink, WriteOutcome};
+pub use sink::{ImportSink, SkipReason, WriteOutcome};
 
 use crate::call_logs::CallLog;
 use crate::report::Baseline;

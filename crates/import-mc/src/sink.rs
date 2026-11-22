@@ -14,6 +14,17 @@ pub enum WriteOutcome {
     /// A record with this key exists with another digest. The stored record stays; the sink
     /// keeps the offered digest for review. Never an overwrite.
     Conflict,
+    /// The store kept what it holds and wrote nothing, by a rule of the store. Not a conflict:
+    /// the sink claims no key for the record, so the next run decides again.
+    Skipped(SkipReason),
+}
+
+/// Why the store skipped a record.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, thiserror::Error)]
+pub enum SkipReason {
+    /// Settings set in lifefs win over imported ones.
+    #[error("other settings are already stored; they stay as they are")]
+    OtherSettingsStored,
 }
 
 /// Where imported records go. The store implements it over Postgres; the live example over a
