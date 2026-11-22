@@ -9,17 +9,17 @@ model {
 
       import-reader = module 'Backup reader' {
         technology 'Rust, rusqlite'
-        description 'Walks mc/ and the job store copy, opened mode=ro. Meet and huddle lines become raw observations, one per line. Job rows become meetings with one job per step, frozen calendar matches, extractions, note projections or tombstones, and transcripts read from the notes. Call folders give the media index and the STT cache. settings.toml gives settings and secrets.'
+        description 'Walks mc/ and the job store copy, opened mode=ro. Meet and huddle lines become raw observations, one per line. Job rows become meetings with one job per step, frozen calendar matches, extractions, note projections or tombstones, and transcripts with their transcription keys read from the notes. Call folders give the media index and the STT cache. settings.toml gives settings and secrets.'
         summary 'Backup files to records'
       }
       import-sink = module 'ImportSink' {
         technology 'Rust trait'
-        description 'The one interface to storage: write a batch of keyed records, get inserted, unchanged, conflict or skipped per record. A conflict never overwrites.'
+        description 'The one interface to storage: write a batch of keyed records, get inserted, unchanged, conflict or skipped per record. A conflict never overwrites. Settings have no key: the sink merges them field by field and names the fields it filled and kept.'
         summary 'Inserted, unchanged or conflict'
       }
       import-report = module 'Import report' {
         technology 'Rust'
-        description 'Added, unchanged and conflict per record kind, found against expected counts, skipped items, and a pass or fail verdict. Counts and names only, never content.'
+        description 'Added, unchanged and conflict per record kind, found against expected counts, skipped items, the settings fields filled and kept, and a pass or fail verdict. Counts and names only, never content.'
         summary 'Counts and a verdict'
       }
     }

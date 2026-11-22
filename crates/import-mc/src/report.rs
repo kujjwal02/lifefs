@@ -2,7 +2,6 @@
 //! problems. It holds counts, schema names, file names and row ids only, so it is safe to print.
 
 use std::collections::BTreeMap;
-use std::fmt;
 
 use lifefs_core::legacy::LegacyRowError;
 use lifefs_core::{ClosedSet, VariantArray};
@@ -10,13 +9,18 @@ use strum::IntoStaticStr;
 
 use crate::backup::CountsByPath;
 use crate::records::RecordKind;
-use crate::sink::{SkipReason, WriteOutcome};
+use crate::sink::{SettingsMerge, SkipReason, WriteOutcome};
+
+mod display;
 
 pub struct ImportReport {
     /// Every kind, in [`RecordKind::VARIANTS`] order, zeros included.
     pub writes: BTreeMap<RecordKind, WriteCounts>,
     /// Why the sink skipped records, per kind and reason. The count is in `writes` too.
-    pub skips: BTreeMap<(RecordKind, SkipReason), u64>,
+    pub(crate) skips: BTreeMap<(RecordKind, SkipReason), u64>,
+    /// Which settings fields mc filled and which lifefs kept. Every import reads the settings
+    /// first.
+    pub(crate) settings: SettingsMerge,
     pub baseline_source: BaselineSource,
     /// [`BaselineSource::CountsFile`]: every path in `counts.json` or in the found counts.
     /// [`BaselineSource::Selection`]: one check per record kind, expected against stored.
@@ -25,7 +29,7 @@ pub struct ImportReport {
     pub found: BTreeMap<String, u64>,
     /// What each selected meeting's mc note gave its transcript, every outcome, zeros included.
     /// Outside `found`, because `counts.json` does not count notes.
-    pub note_transcripts: BTreeMap<NoteTranscriptOutcome, u64>,
+    pub(crate) note_transcripts: BTreeMap<NoteTranscriptOutcome, u64>,
     pub problems: Vec<ImportProblem>,
     pub verdict: Verdict,
 }
@@ -115,14 +119,18 @@ pub enum ProblemKind {
     TranscriptLine { line: usize },
     #[error("note transcript's last line starts past the latest time lifefs stores")]
     TranscriptEnd,
-    #[error("note could not be read as UTF-8 text")]
-    NoteUnreadable,
+    #[error("note transcript has more lines than lifefs stores")]
+    TranscriptTooLong,
+    #[error("note could not be read: {kind}")]
+    NoteRead { kind: std::io::ErrorKind },
+    #[error("note is not UTF-8 text")]
+    NoteNotUtf8,
 }
 
 /// What a selected meeting's mc note gave its transcript (decision 99).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, IntoStaticStr, VariantArray)]
 #[strum(serialize_all = "snake_case")]
-pub enum NoteTranscriptOutcome {
+pub(crate) enum NoteTranscriptOutcome {
     /// The transcript section was read into a transcript record.
     Read,
     /// mc wrote no note for the meeting.
@@ -148,6 +156,7 @@ impl ImportReport {
 pub(crate) struct ReportBuilder {
     writes: BTreeMap<RecordKind, WriteCounts>,
     skips: BTreeMap<(RecordKind, SkipReason), u64>,
+    settings: SettingsMerge,
     found: CountsByPath,
     note_transcripts: BTreeMap<NoteTranscriptOutcome, u64>,
     problems: Vec<ImportProblem>,
@@ -170,6 +179,10 @@ impl ReportBuilder {
     /// Adds `count` to a found path, creating it at 0 first so an empty tally still shows.
     pub(crate) fn count(&mut self, path: impl Into<String>, count: u64) {
         *self.found.entry(path.into()).or_default() += count;
+    }
+
+    pub(crate) fn settings(&mut self, merge: SettingsMerge) {
+        self.settings = merge;
     }
 
     pub(crate) fn note_transcript(&mut self, outcome: NoteTranscriptOutcome) {
@@ -203,6 +216,7 @@ impl ReportBuilder {
         ImportReport {
             writes: self.writes,
             skips: self.skips,
+            settings: self.settings,
             baseline_source,
             baseline: checks,
             found: self.found,
@@ -255,18 +269,18 @@ impl ReportBuilder {
             }
             RecordKind::LegacyMeeting => self.found_at("jobs.rows"),
             RecordKind::MediaIndex => self.found_at("calls.folders"),
-            RecordKind::Transcript => self
+            RecordKind::Transcript | RecordKind::NoteTranscription => self
                 .note_transcripts
                 .get(&NoteTranscriptOutcome::Read)
                 .copied()
-                .unwrap_or(0),
+                .unwrap_or(0)
+                .saturating_sub(counts.skipped),
             RecordKind::CalendarMatchObservation
             | RecordKind::CalendarMatch
             | RecordKind::Extraction
             | RecordKind::SttCacheEntry
             | RecordKind::Projection
             | RecordKind::Tombstone
-            | RecordKind::Settings
             | RecordKind::Secret => offered,
         }
     }
@@ -281,90 +295,5 @@ impl ReportBuilder {
             .filter(|(path, _)| path.starts_with(prefix))
             .map(|(_, count)| count)
             .sum()
-    }
-}
-
-fn count_text(count: Option<u64>) -> String {
-    count.map_or_else(|| "-".to_owned(), |count| count.to_string())
-}
-
-impl ImportReport {
-    /// Write outcomes per kind, then why the store skipped records.
-    fn fmt_writes(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        writeln!(
-            formatter,
-            "{:<28} {:>8} {:>10} {:>9} {:>8}",
-            "record kind", "added", "unchanged", "conflict", "skipped"
-        )?;
-        for (kind, counts) in &self.writes {
-            writeln!(
-                formatter,
-                "{:<28} {:>8} {:>10} {:>9} {:>8}",
-                kind.as_str(),
-                counts.added,
-                counts.unchanged,
-                counts.conflict,
-                counts.skipped
-            )?;
-        }
-        if !self.skips.is_empty() {
-            writeln!(formatter)?;
-            writeln!(formatter, "skipped by the store:")?;
-            for ((kind, reason), count) in &self.skips {
-                writeln!(formatter, "  {} {count}: {reason}", kind.as_str())?;
-            }
-        }
-        Ok(())
-    }
-}
-
-impl fmt::Display for ImportReport {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.fmt_writes(formatter)?;
-        writeln!(formatter)?;
-        if self.baseline_source == BaselineSource::Selection {
-            writeln!(
-                formatter,
-                "{:<44} {:>9}",
-                "selection counts.json path", "found"
-            )?;
-            for (path, count) in &self.found {
-                writeln!(formatter, "{path:<44} {count:>9}")?;
-            }
-            writeln!(formatter)?;
-        }
-        writeln!(formatter, "{:<44} {:>9}", "note transcript", "meetings")?;
-        for (outcome, count) in &self.note_transcripts {
-            let label: &'static str = outcome.into();
-            writeln!(formatter, "{label:<44} {count:>9}")?;
-        }
-        writeln!(formatter)?;
-        let (label, found) = match self.baseline_source {
-            BaselineSource::CountsFile => ("counts.json path", "found"),
-            BaselineSource::Selection => ("record kind", "stored"),
-        };
-        writeln!(formatter, "{label:<44} {:>9} {found:>9}", "expected")?;
-        for check in &self.baseline {
-            let mark = if check.is_match() { "" } else { "  MISMATCH" };
-            writeln!(
-                formatter,
-                "{:<44} {:>9} {:>9}{mark}",
-                check.path,
-                count_text(check.expected),
-                count_text(check.found)
-            )?;
-        }
-        if !self.problems.is_empty() {
-            writeln!(formatter)?;
-            writeln!(formatter, "problems: {}", self.problems.len())?;
-            for problem in &self.problems {
-                writeln!(formatter, "  {}: {}", problem.location, problem.kind)?;
-            }
-        }
-        let verdict = match self.verdict {
-            Verdict::Pass => "pass",
-            Verdict::Fail => "fail",
-        };
-        write!(formatter, "\nverdict: {verdict}")
     }
 }

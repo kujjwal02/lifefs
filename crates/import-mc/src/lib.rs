@@ -16,6 +16,7 @@ mod digest;
 mod drive;
 mod error;
 mod files;
+mod front_matter;
 mod jobs_db;
 mod meetings;
 mod note_transcript;
@@ -34,11 +35,10 @@ use std::path::Path;
 pub use digest::{InvalidDigest, Sha256Digest};
 pub use error::ImportError;
 pub use report::{
-    BaselineCheck, BaselineSource, ImportProblem, ImportReport, NoteTranscriptOutcome, ProblemKind,
-    Verdict, WriteCounts,
+    BaselineCheck, BaselineSource, ImportProblem, ImportReport, ProblemKind, Verdict, WriteCounts,
 };
 pub use selection::MeetingSelection;
-pub use sink::{ImportSink, SkipReason, WriteOutcome};
+pub use sink::{ImportSink, SettingsMerge, SkipReason, WriteOutcome};
 
 use crate::call_logs::CallLog;
 use crate::report::Baseline;

@@ -130,6 +130,29 @@ async fn claim_chunk(
         .collect()
 }
 
+/// Drops the keys `claim` took in this transaction for records the store then skipped, so the
+/// next run offers them again.
+pub(super) async fn release(
+    connection: &mut PgConnection,
+    entries: &[&LedgerEntry<'_>],
+) -> Result<()> {
+    if entries.is_empty() {
+        return Ok(());
+    }
+    let namespaces: Vec<&str> = entries.iter().map(|entry| entry.namespace).collect();
+    let record_ids: Vec<&str> = entries.iter().map(|entry| entry.record_id).collect();
+    sqlx::query!(
+        "DELETE FROM import_records r
+         USING UNNEST($1::text[], $2::text[]) AS o(namespace, record_id)
+         WHERE r.namespace = o.namespace AND r.record_id = o.record_id",
+        &namespaces as &[&str],
+        &record_ids as &[&str],
+    )
+    .execute(connection)
+    .await?;
+    Ok(())
+}
+
 /// Keeps each offered digest once per key.
 async fn record_conflicts(
     connection: &mut PgConnection,

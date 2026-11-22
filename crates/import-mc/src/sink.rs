@@ -2,7 +2,7 @@
 
 use std::future::Future;
 
-use crate::records::KeyedRecord;
+use crate::records::{KeyedRecord, SettingsRecord};
 
 /// What writing one record did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -20,11 +20,25 @@ pub enum WriteOutcome {
 }
 
 /// Why the store skipped a record.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, thiserror::Error)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, strum::Display)]
 pub enum SkipReason {
-    /// Settings set in lifefs win over imported ones.
-    #[error("other settings are already stored; they stay as they are")]
-    OtherSettingsStored,
+    /// The lifefs meeting the mc row joined already has a transcript at its input revision,
+    /// such as one the transcribe step made from a call lifefs captured too.
+    #[strum(to_string = "the meeting already has a transcript; it stays as it is")]
+    MeetingHasTranscript,
+    /// The owner deleted the meeting, so its content must not come back (decision 65).
+    #[strum(to_string = "the owner deleted the meeting")]
+    MeetingDeleted,
+}
+
+/// What a settings import did, field by field. Names only, never values: the field names come
+/// from the sink's settings, which may group fields that change together, such as `llm`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SettingsMerge {
+    /// Fields the store had not set; mc's value is stored now.
+    pub filled: Vec<&'static str>,
+    /// Fields the store had set to another value; they stay as they are.
+    pub kept: Vec<&'static str>,
 }
 
 /// Where imported records go. The store implements it over Postgres; the live example over a
@@ -39,4 +53,11 @@ pub trait ImportSink {
         &mut self,
         batch: &[KeyedRecord],
     ) -> impl Future<Output = Result<Vec<WriteOutcome>, Self::Error>> + Send;
+
+    /// Merges mc's settings into the stored ones. Settings have no ledger key: the stored
+    /// settings are the record, so a second run fills nothing.
+    fn write_settings(
+        &mut self,
+        settings: &SettingsRecord,
+    ) -> impl Future<Output = Result<SettingsMerge, Self::Error>> + Send;
 }
