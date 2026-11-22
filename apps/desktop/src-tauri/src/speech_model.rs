@@ -1,16 +1,56 @@
-//! The Settings Speech model pane: where the Parakeet speech set stands on disk, and the Install
-//! button. The installer writes its state next to the model, so the pane reads progress there.
+//! The Settings Speech model pane: where the Parakeet speech set and the optional speaker set
+//! stand on disk, and an Install button for each. The installer writes its state next to the
+//! model, so the pane reads progress there.
 
+use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use lifefs_stt_local::{ModelCatalogue, ModelId, ModelInstall, install, installed};
-use serde::Serialize;
+use lifefs_stt_local::{
+    ModelCatalogue, ModelId, ModelInstall, install, installed, speaker_models_installed,
+};
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager as _};
 
 use crate::DesktopState;
 use crate::commands::CommandError;
 
 const BYTES_PER_MEGABYTE: u64 = 1_000_000;
+
+/// The models one Settings row installs. A transcript needs `Speech`; `Speakers` is optional.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, specta::Type)]
+#[serde(rename_all = "snake_case")]
+pub enum ModelSet {
+    Speech,
+    Speakers,
+}
+
+impl ModelSet {
+    const fn ids(self) -> &'static [ModelId] {
+        match self {
+            Self::Speech => &ModelId::SPEECH_SET,
+            Self::Speakers => &ModelId::SPEAKER_SET,
+        }
+    }
+
+    fn name(self, catalogue: &ModelCatalogue) -> Result<String, CommandError> {
+        match self {
+            Self::Speech => catalogue
+                .model(ModelId::ParakeetTdtV3)
+                .map(|model| model.name.clone())
+                .ok_or_else(|| {
+                    CommandError::new("The speech model is not in this build's catalogue.")
+                }),
+            Self::Speakers => Ok("Speaker models".to_owned()),
+        }
+    }
+
+    fn on_disk(self, models_dir: &Path) -> ModelInstall {
+        match self {
+            Self::Speech => installed(models_dir),
+            Self::Speakers => speaker_models_installed(models_dir),
+        }
+    }
+}
 
 #[derive(Debug, Clone, Serialize, specta::Type)]
 #[serde(tag = "state", rename_all = "snake_case")]
@@ -44,28 +84,41 @@ enum InstallRun {
     },
 }
 
+/// One install run per model set: the two sets install side by side.
 pub struct SpeechInstall {
-    run: Mutex<InstallRun>,
+    speech: Mutex<InstallRun>,
+    speakers: Mutex<InstallRun>,
 }
 
 impl Default for SpeechInstall {
     fn default() -> Self {
         Self {
-            run: Mutex::new(InstallRun::NoneStarted),
+            speech: Mutex::new(InstallRun::NoneStarted),
+            speakers: Mutex::new(InstallRun::NoneStarted),
         }
     }
 }
 
 impl SpeechInstall {
-    fn run(&self) -> InstallRun {
-        self.run
+    const fn held(&self, set: ModelSet) -> &Mutex<InstallRun> {
+        match set {
+            ModelSet::Speech => &self.speech,
+            ModelSet::Speakers => &self.speakers,
+        }
+    }
+
+    fn run(&self, set: ModelSet) -> InstallRun {
+        self.held(set)
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
     }
 
-    fn set(&self, run: InstallRun) {
-        *self.run.lock().unwrap_or_else(PoisonError::into_inner) = run;
+    fn set(&self, set: ModelSet, run: InstallRun) {
+        *self
+            .held(set)
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = run;
     }
 }
 
@@ -113,32 +166,29 @@ fn shown(on_disk: ModelInstall, run: InstallRun, total_megabytes: u32) -> Speech
     }
 }
 
-/// The speech model row. Reads the catalogue and the models folder; no network.
+/// The row of one model set. Reads the catalogue and the models folder; no network.
 ///
 /// # Errors
 ///
 /// A `CommandError` when the pinned catalogue does not parse.
 #[tauri::command]
 #[specta::specta]
-pub async fn speech_model(app: AppHandle) -> Result<SpeechModel, CommandError> {
+pub async fn speech_model(app: AppHandle, set: ModelSet) -> Result<SpeechModel, CommandError> {
     let catalogue = ModelCatalogue::pinned()
         .map_err(|_| CommandError::new("The speech model catalogue in this build is invalid."))?;
-    let model = catalogue
-        .model(ModelId::ParakeetTdtV3)
-        .ok_or_else(|| CommandError::new("The speech model is not in this build's catalogue."))?;
-    let name = model.name.clone();
+    let name = set.name(&catalogue)?;
     let size_megabytes = megabytes(
-        ModelId::SPEECH_SET
+        set.ids()
             .iter()
             .filter_map(|id| catalogue.model(*id))
             .map(|part| part.size)
             .sum(),
     );
     let models_dir = app.state::<DesktopState>().dirs().speech_models();
-    let on_disk = tauri::async_runtime::spawn_blocking(move || installed(&models_dir))
+    let on_disk = tauri::async_runtime::spawn_blocking(move || set.on_disk(&models_dir))
         .await
         .map_err(|_| CommandError::new("The models folder could not be read."))?;
-    let run = app.state::<SpeechInstall>().run();
+    let run = app.state::<SpeechInstall>().run(set);
     Ok(SpeechModel {
         name,
         size_megabytes,
@@ -146,19 +196,23 @@ pub async fn speech_model(app: AppHandle) -> Result<SpeechModel, CommandError> {
     })
 }
 
-/// Starts the install and returns at once. `speech_model` reports its progress.
+/// Starts the install of one model set and returns at once. `speech_model` reports its
+/// progress.
 ///
 /// # Errors
 ///
-/// A `CommandError` when an install is already running.
+/// A `CommandError` when that set is already installing.
 #[tauri::command]
 #[specta::specta]
-pub async fn install_speech_model(app: AppHandle) -> Result<(), CommandError> {
+pub async fn install_speech_model(app: AppHandle, set: ModelSet) -> Result<(), CommandError> {
     {
         let held = app.state::<SpeechInstall>();
-        let mut run = held.run.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut run = held
+            .held(set)
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         if *run == InstallRun::Running {
-            return Err(CommandError::new("The speech model is already installing."));
+            return Err(CommandError::new("These models are already installing."));
         }
         *run = InstallRun::Running;
     }
@@ -166,17 +220,17 @@ pub async fn install_speech_model(app: AppHandle) -> Result<(), CommandError> {
     let installer = app.clone();
     tauri::async_runtime::spawn(async move {
         let mut outcome = InstallRun::NoneStarted;
-        for id in ModelId::SPEECH_SET {
+        for &id in set.ids() {
             // The installer writes each state to its state file, which `speech_model` reads.
             if let Err(error) = install(id, &models_dir, Arc::new(|_state| {})).await {
-                tracing::error!(exception.message = %error, "the speech model install failed");
+                tracing::error!(exception.message = %error, "the model install failed");
                 outcome = InstallRun::Failed {
                     message: error.to_string(),
                 };
                 break;
             }
         }
-        installer.state::<SpeechInstall>().set(outcome);
+        installer.state::<SpeechInstall>().set(set, outcome);
     });
     Ok(())
 }

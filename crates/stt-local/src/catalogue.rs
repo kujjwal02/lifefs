@@ -15,26 +15,37 @@ pub enum ModelId {
     /// Silero voice activity detection.
     #[serde(rename = "silero-vad")]
     SileroVad,
+    /// Pyannote segmentation 3.0: who speaks when, up to three speakers per window.
+    #[serde(rename = "pyannote-segmentation-3-0")]
+    PyannoteSegmentation,
+    /// 3D-Speaker CAM++ English: one voice vector per speaker turn.
+    #[serde(rename = "3dspeaker-campplus-en")]
+    CampplusEn,
 }
 
 /// A model id that is not in the catalogue.
 #[derive(Debug, thiserror::Error)]
 #[error(
-    "model id {given:?} is not in the catalogue; valid ids: parakeet-tdt-0.6b-v3, parakeet-tdt-110m-en, silero-vad"
+    "model id {given:?} is not in the catalogue; valid ids: parakeet-tdt-0.6b-v3, parakeet-tdt-110m-en, silero-vad, pyannote-segmentation-3-0, 3dspeaker-campplus-en"
 )]
 pub struct UnknownModelId {
     pub given: String,
 }
 
 impl ModelId {
-    pub const ALL: [Self; 3] = [
+    pub const ALL: [Self; 5] = [
         Self::ParakeetTdtV3,
         Self::ParakeetTdt110mEn,
         Self::SileroVad,
+        Self::PyannoteSegmentation,
+        Self::CampplusEn,
     ];
     /// What `Parakeet::load` needs when nothing is installed yet: the wide-coverage Parakeet and
     /// the VAD.
     pub const SPEECH_SET: [Self; 2] = [Self::ParakeetTdtV3, Self::SileroVad];
+    /// What `lifefs_diarize::Pyannote::load` needs. Optional: a call without them still gets
+    /// its transcript. The folder and file names match `lifefs_diarize`.
+    pub const SPEAKER_SET: [Self; 2] = [Self::PyannoteSegmentation, Self::CampplusEn];
 
     #[must_use]
     pub fn as_str(self) -> &'static str {
@@ -42,6 +53,8 @@ impl ModelId {
             Self::ParakeetTdtV3 => "parakeet-tdt-0.6b-v3",
             Self::ParakeetTdt110mEn => "parakeet-tdt-110m-en",
             Self::SileroVad => "silero-vad",
+            Self::PyannoteSegmentation => "pyannote-segmentation-3-0",
+            Self::CampplusEn => "3dspeaker-campplus-en",
         }
     }
 
@@ -64,6 +77,10 @@ impl ModelId {
 pub enum ModelKind {
     Transcription,
     Vad,
+    /// Splits audio into speaker turns.
+    SpeakerSegmentation,
+    /// Turns one speaker turn into a voice vector.
+    SpeakerEmbedding,
 }
 
 /// How a verified download becomes model files.

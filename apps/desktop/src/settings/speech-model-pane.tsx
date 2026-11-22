@@ -1,20 +1,28 @@
 import { AsyncView, Badge, type BadgeTone, Button, Skeleton } from "@lifefs/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { commands, type SpeechModel, type SpeechModelInstall } from "../gen/bindings";
+import {
+  commands,
+  type ModelSet,
+  type SpeechModel,
+  type SpeechModelInstall,
+} from "../gen/bindings";
 import { failureMessage } from "../server/api";
 import { asyncState } from "../server/queries";
 import { CallLanguageSetting } from "./call-language";
 import { PaneHeading, SettingError, SettingList, SettingRow } from "./rows";
 import { TranscriptionJobs } from "./transcription-jobs";
 
-const key = ["desktop", "speech-model"] as const;
 const installPollMs = 1000;
 
-function useSpeechModel() {
+function modelSetKey(set: ModelSet) {
+  return ["desktop", "speech-model", set] as const;
+}
+
+function useSpeechModel(set: ModelSet) {
   return useQuery({
-    queryKey: key,
-    queryFn: () => commands.speechModel(),
+    queryKey: modelSetKey(set),
+    queryFn: () => commands.speechModel(set),
     // The install reports progress only through this read, and only an install changes it.
     refetchInterval: (query) =>
       query.state.data?.install.state === "installing" ? installPollMs : false,
@@ -39,16 +47,18 @@ function installBadge(install: SpeechModelInstall): {
 
 /** The download as a bar and its megabytes. The bar's numbers reach assistive tech. */
 function InstallProgress({
+  name,
   downloadedMegabytes,
   totalMegabytes,
 }: {
+  readonly name: string;
   readonly downloadedMegabytes: number;
   readonly totalMegabytes: number;
 }) {
   return (
     <span className="flex items-center gap-2">
       <progress
-        aria-label="Speech model download"
+        aria-label={`${name} download`}
         value={downloadedMegabytes}
         max={totalMegabytes}
         className="h-1.5 w-40 accent-accent"
@@ -58,14 +68,16 @@ function InstallProgress({
   );
 }
 
-function installDetail(model: SpeechModel): ReactNode {
-  const size = `${String(model.size_megabytes)} MB`;
+/** The subtitle: what the set is for, then its size or its install progress. */
+function installDetail(model: SpeechModel, purpose: string): ReactNode {
+  const size = `${purpose} ${String(model.size_megabytes)} MB`;
   switch (model.install.state) {
     case "not_installed":
       return size;
     case "installing":
       return (
         <InstallProgress
+          name={model.name}
           downloadedMegabytes={model.install.downloaded_megabytes}
           totalMegabytes={model.install.total_megabytes}
         />
@@ -90,16 +102,26 @@ function canInstall(install: SpeechModelInstall): boolean {
   }
 }
 
-function SpeechModelRows({ model }: { readonly model: SpeechModel }) {
+function ModelSetRows({
+  set,
+  label,
+  purpose,
+  model,
+}: {
+  readonly set: ModelSet;
+  readonly label: string;
+  readonly purpose: string;
+  readonly model: SpeechModel;
+}) {
   const client = useQueryClient();
   const install = useMutation({
-    mutationFn: () => commands.installSpeechModel(),
-    onSuccess: () => client.invalidateQueries({ queryKey: key }),
+    mutationFn: () => commands.installSpeechModel(set),
+    onSuccess: () => client.invalidateQueries({ queryKey: modelSetKey(set) }),
   });
   const badge = installBadge(model.install);
   return (
     <div className="flex flex-col gap-2">
-      <SettingList label="Speech model">
+      <SettingList label={label}>
         <SettingRow
           title={
             <span className="flex items-center gap-2">
@@ -107,11 +129,16 @@ function SpeechModelRows({ model }: { readonly model: SpeechModel }) {
               <Badge tone={badge.tone}>{badge.word}</Badge>
             </span>
           }
-          subtitle={<span className="tabular-nums">{installDetail(model)}</span>}
+          subtitle={
+            <span className="tabular-nums">
+              {installDetail(model, purpose)}
+            </span>
+          }
           control={
             canInstall(model.install) ? (
               <Button
                 size="sm"
+                aria-label={`Install ${model.name}`}
                 isPending={install.isPending}
                 onClick={() => {
                   install.mutate();
@@ -123,24 +150,54 @@ function SpeechModelRows({ model }: { readonly model: SpeechModel }) {
           }
         />
       </SettingList>
-      <SettingError message={install.isError ? failureMessage(install.error) : null} />
+      <SettingError
+        message={install.isError ? failureMessage(install.error) : null}
+      />
     </div>
   );
 }
 
+/** One model set's row, from its first read to its install. */
+function ModelSetSetting({
+  set,
+  label,
+  purpose,
+}: {
+  readonly set: ModelSet;
+  readonly label: string;
+  readonly purpose: string;
+}) {
+  const model = useSpeechModel(set);
+  return (
+    <AsyncView
+      state={asyncState(model, () => false)}
+      loadingLabel={`Loading the ${label.toLowerCase()}`}
+      loading={<Skeleton className="h-12 w-full rounded-md" />}
+      empty={{ title: `No ${label.toLowerCase()}` }}
+    >
+      {(value) => (
+        <ModelSetRows set={set} label={label} purpose={purpose} model={value} />
+      )}
+    </AsyncView>
+  );
+}
+
 export function SpeechModelPane() {
-  const model = useSpeechModel();
   return (
     <div className="flex flex-col gap-4">
-      <PaneHeading title="Speech model">Turns call audio into text on this Mac.</PaneHeading>
-      <AsyncView
-        state={asyncState(model, () => false)}
-        loadingLabel="Loading the speech model"
-        loading={<Skeleton className="h-12 w-full rounded-md" />}
-        empty={{ title: "No speech model" }}
-      >
-        {(value) => <SpeechModelRows model={value} />}
-      </AsyncView>
+      <PaneHeading title="Speech model">
+        Turns call audio into text on this Mac.
+      </PaneHeading>
+      <ModelSetSetting
+        set="speech"
+        label="Speech model"
+        purpose="Writes the transcript."
+      />
+      <ModelSetSetting
+        set="speakers"
+        label="Speaker models"
+        purpose="Optional. Tells the speakers of a call apart."
+      />
       <CallLanguageSetting />
       <TranscriptionJobs />
     </div>

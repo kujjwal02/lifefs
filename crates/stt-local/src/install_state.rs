@@ -189,6 +189,17 @@ pub fn installed(dir: &Path) -> ModelInstall {
     }
 }
 
+/// Where the speaker set stands: `Installed` when every model of `ModelId::SPEAKER_SET` is
+/// complete on disk. Otherwise the state of the first one that is not.
+#[must_use]
+pub fn speaker_models_installed(dir: &Path) -> ModelInstall {
+    ModelId::SPEAKER_SET
+        .into_iter()
+        .map(|id| installed_model(dir, id))
+        .find(|state| *state != ModelInstall::Installed)
+        .unwrap_or(ModelInstall::Installed)
+}
+
 /// Where one model stands. The files on disk decide `Installed`; the state file tells the rest.
 #[must_use]
 pub fn installed_model(dir: &Path, id: ModelId) -> ModelInstall {

@@ -11,7 +11,8 @@ use crate::engine::Diarizer;
 use crate::types::Diarization;
 use crate::{DiarizeError, MAX_AUDIO_SAMPLES, SAMPLE_RATE};
 
-/// Folder and file of the segmentation model below the models folder.
+/// Folder and file of the segmentation model below the models folder. The pinned catalogue of
+/// `lifefs-stt-local` installs it, and its entry names the same folder and file.
 const SEGMENTATION_MODEL: (&str, &str) = ("pyannote-segmentation-3-0", "model.onnx");
 /// The embedding model's folder is also the name stored with each vector, so vectors of two
 /// models are never compared.

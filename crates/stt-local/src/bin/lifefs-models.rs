@@ -1,4 +1,4 @@
-//! Install speech models without the desktop app's Settings pane.
+//! Install the speech and speaker models without the desktop app's Settings pane.
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};
@@ -16,7 +16,7 @@ use tokio_util::sync::CancellationToken;
 #[derive(Parser)]
 #[command(
     name = "lifefs-models",
-    about = "Installs and removes the speech models of this Mac"
+    about = "Installs and removes the speech and speaker models of this Mac"
 )]
 struct Arguments {
     #[command(subcommand)]
@@ -32,7 +32,8 @@ enum Command {
     Install {
         #[arg(long)]
         models: PathBuf,
-        /// Repeat for several models. None installs Parakeet v3 and the VAD.
+        /// Repeat for several models. None installs Parakeet v3 and the VAD. The speaker models
+        /// are pyannote-segmentation-3-0 and 3dspeaker-campplus-en.
         #[arg(long = "model")]
         model_ids: Vec<String>,
         #[arg(long)]
