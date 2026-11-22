@@ -108,7 +108,30 @@ fn transcript_of(text: &str, meeting: &NoteMeeting<'_>) -> Result<NoteTranscript
         Ok(segments) => segments,
         Err(problem) => return Ok(NoteTranscript::Unreadable(problem)),
     };
-    record(meeting, origin, front.meeting_url, segments).map(NoteTranscript::Read)
+    let last_offset_s = segments.last().map_or(0, |segment| segment.start_s);
+    let Ok(ended_at) = meeting
+        .started_at
+        .checked_add(SignedDuration::from_secs(i64::from(last_offset_s)))
+    else {
+        return Ok(NoteTranscript::Unreadable(ProblemKind::TranscriptEnd));
+    };
+    let ends = TranscriptEnds {
+        ended_at,
+        last_offset_s,
+    };
+    Ok(NoteTranscript::Read(record(
+        meeting,
+        origin,
+        front.meeting_url,
+        segments,
+        &ends,
+    )?))
+}
+
+/// When the last line starts: the note keeps no line ends or call end.
+struct TranscriptEnds {
+    ended_at: Timestamp,
+    last_offset_s: u32,
 }
 
 fn record(
@@ -116,17 +139,12 @@ fn record(
     origin: TranscriptOrigin,
     meeting_url: Option<String>,
     segments: Vec<NoteLine<'_>>,
-) -> Result<TranscriptRecord, ImportError> {
-    let last_offset_s = segments.last().map_or(0, |segment| segment.start_s);
+    ends: &TranscriptEnds,
+) -> Result<TranscriptRecord, serde_json::Error> {
     let transcript = Transcript {
         source: origin,
         started_at: meeting.started_at,
-        ended_at: meeting
-            .started_at
-            .checked_add(SignedDuration::from_secs(i64::from(last_offset_s)))
-            .map_err(|_| ImportError::NoteTime {
-                legacy_id: meeting.legacy_id.as_i64(),
-            })?,
+        ended_at: ends.ended_at,
         platform: match meeting.input_kind {
             LegacyInputKind::BrowserCallLog => Platform::Meet,
             LegacyInputKind::SlackHuddleLog => Platform::Slack,
@@ -146,7 +164,7 @@ fn record(
         legacy_id: meeting.legacy_id,
         pipeline_version: PipelineVersion::mc_legacy(),
         segment_count: u32::try_from(transcript.segments.len()).unwrap_or(u32::MAX),
-        duration_ms: i64::from(last_offset_s) * 1000,
+        duration_ms: i64::from(ends.last_offset_s) * 1000,
         transcript_sha256: Sha256Digest::of(transcript_json.to_string().as_bytes()),
         transcript: transcript_json,
     })

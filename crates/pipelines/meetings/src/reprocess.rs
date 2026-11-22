@@ -33,11 +33,12 @@ pub enum ReprocessError {
     /// Nothing to extract or render. A captured meeting gets its transcript from its transcribe
     /// job; an mc-imported one from `lifefs import mc`, when its note has a transcript section.
     #[error(
-        "the meeting has no stored transcript at input revision {0}; a captured meeting gets one \
+        "the meeting has no stored transcript at input revision {}; a captured meeting gets one \
          when its transcribe job succeeds, an mc-imported meeting when `lifefs import mc` reads \
-         its note's `## Transcript` section"
+         its note's `## Transcript` section",
+        .0.as_i64()
     )]
-    NoTranscript(i64),
+    NoTranscript(InputRevision),
     /// The owner deleted the meeting: its content is hidden, then erased.
     #[error("the meeting is deleted")]
     Deleted,
@@ -116,7 +117,7 @@ impl MeetingPipeline {
             .await?
             .is_none()
         {
-            return Err(ReprocessError::NoTranscript(revision.as_i64()));
+            return Err(ReprocessError::NoTranscript(revision));
         }
         let extraction =
             extract::run(&self.store, meeting, revision, &step_settings.settings).await;

@@ -109,6 +109,8 @@ pub enum ProblemKind {
     /// A line of the `## Transcript` section that is not `**[m:ss] Speaker:** text`.
     #[error("note transcript line {line} is not `**[m:ss] Speaker:** text`")]
     TranscriptLine { line: usize },
+    #[error("note transcript's last line starts past the latest time lifefs stores")]
+    TranscriptEnd,
 }
 
 /// What a selected meeting's mc note gave its transcript (decision 99).
