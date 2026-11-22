@@ -120,8 +120,6 @@ pub struct Model {
     pub artifact: Artifact,
     /// Files required for a usable installation.
     pub files: Vec<String>,
-    /// Shown first in its picker.
-    pub recommended: bool,
 }
 
 /// The embedded, checksum-pinned catalogue.
