@@ -48,7 +48,8 @@ full import counts them for `counts.json`, under `skipped_legacy.payload_files` 
 ## Transcripts from mc's notes
 
 mc's note is the only copy of an old transcript (decision 99). For each selected row whose note
-still exists, the importer opens the note at the row's `note_path`. It reads no other note. The
+still exists, the importer opens the note at the path its note record gives, under mc's
+`vault_dir`. It reads no other note. The
 front matter `meeting_id` must equal the mc row id, and `source` gives the transcript source. mc
 wrote every note with LF line ends and no byte order mark, so a note that has either, or that does
 not start with a `---` line, is unreadable. The `transcription`, `transcription_provider`,
@@ -115,10 +116,11 @@ So a second run adds nothing, and a changed file shows up as a conflict, never a
 The report lists added, unchanged, conflict and skipped counts per record kind, then each reason
 the store skipped records for, as `transcript 1: the meeting already has a transcript; it stays as
 it is`. Two lines name the settings fields by name, never by value: `settings filled from mc:` and
-`settings kept in lifefs:`, each with `none` when empty. It counts what it read by the rules of `scripts/mc-counts.ts` and sets each count beside the
-one in `counts.json`. It also lists the problems the importer skipped, such as a line that is not
-JSON. The verdict is `pass` when every count matches, nothing conflicts and the importer skipped
-nothing. A record the store skipped does not fail it.
+`settings kept in lifefs:`, each with `none` when empty. It counts what it read by the rules of
+`scripts/mc-counts.ts` and sets each count beside the one in `counts.json`. It also lists the
+problems the importer skipped, such as a line that is not JSON. The verdict is `pass` when every
+count matches, nothing conflicts and the importer skipped nothing. A record the store skipped does
+not fail it: the expected count of a kind leaves out its skipped records.
 
 A `note transcript` table counts the selected meetings by what their note gave: `read`,
 `no_note`, `note_deleted`, `no_transcript_section`, `note_for_other_meeting` (the front matter
@@ -142,6 +144,11 @@ secret values never reach it, the terminal or the logs.
   transcript is not read. The cutover finds moved notes by frontmatter later.
 - An imported transcript has no chat, attendees or line end times, because the note keeps none.
   A note edited after an import is a conflict on the next run; the stored transcript stays.
+- A note whose `transcription*` keys do not parse is unreadable as a whole, so its transcript is
+  not imported either. The problem names the key.
+- The transcription keys are read from the note as it is now. For a transcript stored by an
+  earlier import, they come from the current note, which may be a later edit than the stored
+  transcript.
 - The calendar match observation takes the job row's creation time, because mc kept no match
   time.
 - The media index stores paths relative to each call folder. The data folder they live under is

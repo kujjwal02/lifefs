@@ -1,5 +1,5 @@
 use jiff::Timestamp;
-use lifefs_core::legacy::{ImportedJob, LegacyInputKind, LegacyMeetingId};
+use lifefs_core::legacy::{ImportedJob, LegacyInputKind, LegacyMeetingId, LegacyTranscription};
 use lifefs_core::{ClosedSet, InputRevision, PipelineVersion, SourceKind, UnknownVariant};
 use serde::{Serialize, Serializer};
 use strum::{EnumString, IntoStaticStr, VariantArray};
@@ -116,6 +116,15 @@ pub struct TranscriptRecord {
     pub transcript_sha256: Sha256Digest,
     /// A `lifefs_core::Transcript` as JSON.
     pub transcript: serde_json::Value,
+}
+
+/// How mc transcribed the meeting, from the same note's front matter. A record of its own, so a
+/// transcript imported before lifefs read these keys keeps its ledger digest.
+#[derive(Serialize)]
+pub struct NoteTranscriptionRecord {
+    #[serde(serialize_with = "legacy_id_number")]
+    pub legacy_id: LegacyMeetingId,
+    pub transcription: LegacyTranscription,
 }
 
 /// The `%% mc:begin <name> %%` sections of a meeting note.
