@@ -97,21 +97,22 @@ export const commands = {
 	 */
 	requestPermission: (permission: PermissionKind, options?: InvokeOptions) => __TAURI_INVOKE<PermissionRow[]>("request_permission", { permission }, options),
 	/**
-	 *  The speech model row. Reads the catalogue and the models folder; no network.
+	 *  The row of one model set. Reads the catalogue and the models folder; no network.
 	 * 
 	 *  # Errors
 	 * 
 	 *  A `CommandError` when the pinned catalogue does not parse.
 	 */
-	speechModel: (options?: InvokeOptions) => __TAURI_INVOKE<SpeechModel>("speech_model", undefined, options),
+	speechModel: (set: ModelSet, options?: InvokeOptions) => __TAURI_INVOKE<SpeechModel>("speech_model", { set }, options),
 	/**
-	 *  Starts the install and returns at once. `speech_model` reports its progress.
+	 *  Starts the install of one model set and returns at once. `speech_model` reports its
+	 *  progress.
 	 * 
 	 *  # Errors
 	 * 
-	 *  A `CommandError` when an install is already running.
+	 *  A `CommandError` when that set is already installing.
 	 */
-	installSpeechModel: (options?: InvokeOptions) => __TAURI_INVOKE<null>("install_speech_model", undefined, options),
+	installSpeechModel: (set: ModelSet, options?: InvokeOptions) => __TAURI_INVOKE<null>("install_speech_model", { set }, options),
 	/**  Every call job on this Mac, oldest first. */
 	listCallJobs: (options?: InvokeOptions) => __TAURI_INVOKE<CallJob[]>("list_call_jobs", undefined, options),
 	/**
@@ -310,6 +311,9 @@ export type MainTarget = { view: "today" } | { view: "meetings" } | { view: "peo
 
 /**  A meeting's id: a UUID in its hyphenated text form. */
 export type MeetingId = string;
+
+/**  The models one Settings row installs. A transcript needs `Speech`; `Speakers` is optional. */
+export type ModelSet = "speech" | "speakers";
 
 export type PermissionAnswer = "granted" | "denied" | "not_determined" | "unknown";
 

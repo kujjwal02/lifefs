@@ -133,6 +133,13 @@ Parakeet set and shows the download as a progress bar. The installer verifies ea
 before it publishes it. The `lifefs-models` command installs, lists and removes the same models
 without the app. It also installs from an archive file already on the Mac.
 
+The pane has a second row, Speaker models, with its own Install button. It installs pyannote
+segmentation 3.0 (7 MB) and the CAM++ English voice model (30 MB), 36 MB together. The speaker
+models are optional: a call without them still gets its transcript, its `call.mp4` and its
+archive, and its job skips the diarise step. The host looks for the files at each job, so a job
+that skipped the step runs again once they are installed, with no restart. With `lifefs-models`,
+install them as `--model pyannote-segmentation-3-0 --model 3dspeaker-campplus-en`.
+
 The Speech model pane lists the call jobs of this Mac. A job that waits for the owner shows what
 to do: pair the Mac, set the Deepgram key on the server, fix the settings file, or install the
 multilingual model. A failed job shows its reason. Both have Try again, which calls
