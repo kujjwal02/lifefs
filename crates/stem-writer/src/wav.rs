@@ -22,13 +22,30 @@ pub(crate) struct StemWav {
     level: OutputLevel,
 }
 
-/// The level of the samples written since the last take: what the file holds, inserted silence
-/// included. Summed in the write loop, so measuring costs no pass and no allocation.
+/// Where samples written to the file came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SampleOrigin {
+    /// A device delivered them.
+    Captured,
+    /// The writer filled a gap with silence.
+    Inserted,
+}
+
+/// The level of the samples written since the last take: what the file holds. Summed in the
+/// write loop, so measuring costs no pass and no allocation.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct OutputLevel {
     sum_of_squares: f64,
     sample_count: u64,
+    inserted_sample_count: u64,
     peak: f32,
+}
+
+/// The level of an interval whose every sample was captured.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MeasuredLevel {
+    pub rms_dbfs: f64,
+    pub peak_dbfs: f64,
 }
 
 /// The floor for digital silence, whose level in dBFS is minus infinity. A 16-bit file's own
@@ -36,21 +53,18 @@ pub struct OutputLevel {
 pub const SILENCE_DBFS: f64 = -120.0;
 
 impl OutputLevel {
-    /// The RMS level in dBFS. `None` when nothing was written.
+    /// The RMS and peak in dBFS. `None` when nothing was written, or when any written sample
+    /// was inserted silence: a gap's silence says nothing about what the device heard.
     #[must_use]
     #[expect(
         clippy::cast_precision_loss,
         reason = "a second of 16 kHz samples is far below 2^52"
     )]
-    pub fn rms_dbfs(&self) -> Option<f64> {
-        (self.sample_count > 0)
-            .then(|| dbfs((self.sum_of_squares / self.sample_count as f64).sqrt()))
-    }
-
-    /// The peak sample magnitude in dBFS. `None` when nothing was written.
-    #[must_use]
-    pub fn peak_dbfs(&self) -> Option<f64> {
-        (self.sample_count > 0).then(|| dbfs(f64::from(self.peak)))
+    pub fn measured(&self) -> Option<MeasuredLevel> {
+        (self.sample_count > 0 && self.inserted_sample_count == 0).then(|| MeasuredLevel {
+            rms_dbfs: dbfs((self.sum_of_squares / self.sample_count as f64).sqrt()),
+            peak_dbfs: dbfs(f64::from(self.peak)),
+        })
     }
 }
 
@@ -94,7 +108,11 @@ impl StemWav {
     }
 
     /// Appends samples. Fails with `WavFull` before the data would pass the u32 size fields.
-    pub(crate) fn write(&mut self, samples: &[f32]) -> Result<(), StemWriterError> {
+    pub(crate) fn write(
+        &mut self,
+        samples: &[f32],
+        origin: SampleOrigin,
+    ) -> Result<(), StemWriterError> {
         let total = self.samples_written + samples.len() as u64;
         if data_bytes(total).is_none() {
             return Err(StemWriterError::WavFull);
@@ -110,6 +128,10 @@ impl StemWav {
         }
         self.samples_written += samples.len() as u64;
         self.level.sample_count += samples.len() as u64;
+        match origin {
+            SampleOrigin::Captured => {}
+            SampleOrigin::Inserted => self.level.inserted_sample_count += samples.len() as u64,
+        }
         Ok(())
     }
 

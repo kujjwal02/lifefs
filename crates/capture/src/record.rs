@@ -105,13 +105,19 @@ impl LiveSegment<'_> {
             .map(|progress| record_stem.status_line(progress))
     }
 
-    /// The stem file's level since the last call. `None` while the stem has no file.
-    pub fn level(&mut self, stem: Stem) -> Option<capture_protocol::StemLevel> {
-        let level = self.segment.take_level(stem)?;
-        Some(capture_protocol::StemLevel {
-            rms_dbfs: level.rms_dbfs()?,
-            peak_dbfs: level.peak_dbfs()?,
-        })
+    /// The stem file's level since the last call.
+    pub fn level(&mut self, stem: Stem) -> capture_protocol::StemLevel {
+        let Some(level) = self.segment.take_level(stem) else {
+            return capture_protocol::StemLevel::NoFile;
+        };
+        level
+            .measured()
+            .map_or(capture_protocol::StemLevel::Unmeasured, |measured| {
+                capture_protocol::StemLevel::Measured {
+                    rms_dbfs: measured.rms_dbfs,
+                    peak_dbfs: measured.peak_dbfs,
+                }
+            })
     }
 
     /// The stem's counters. Resets its recent peak.

@@ -211,7 +211,6 @@ impl Supervisor {
             silence: silence::Silence::new(),
             notices: notices::Notices::new(),
             deadline: now,
-            thread_started_at: now,
             started_line: StartedLine::Owed,
             video: video::VideoRun::new(),
         };

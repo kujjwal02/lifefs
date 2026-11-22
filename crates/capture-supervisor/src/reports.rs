@@ -52,11 +52,12 @@ impl CallRun {
             }
             AudioReport::Heartbeat {
                 segment,
+                index,
                 mic,
                 remote,
                 mic_level,
                 remote_level,
-            } => self.note_heartbeat(segment, [mic, remote], mic_level, remote_level),
+            } => self.note_heartbeat(segment, index, [mic, remote], mic_level, remote_level),
             AudioReport::Rotated {
                 from_segment,
                 to_segment,
@@ -146,9 +147,10 @@ impl CallRun {
     fn note_heartbeat(
         &mut self,
         segment: u32,
+        index: u32,
         counters: [Option<StreamCounters>; 2],
-        mic_level: Option<StemLevel>,
-        remote_level: Option<StemLevel>,
+        mic_level: StemLevel,
+        remote_level: StemLevel,
     ) {
         let counter_total = counters
             .into_iter()
@@ -156,8 +158,7 @@ impl CallRun {
             .map(|counters| counters.samples_in.saturating_add(counters.samples_written))
             .fold(0_u64, u64::saturating_add);
         self.liveness.note_progress(segment, counter_total);
-        let at_ms = u64::try_from(self.thread_started_at.elapsed().as_millis()).unwrap_or(u64::MAX);
-        let warnings = self.silence.observe(at_ms, mic_level, remote_level);
+        let warnings = self.silence.observe(index, mic_level, remote_level);
         self.note_silence(warnings);
     }
 

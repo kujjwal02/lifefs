@@ -25,7 +25,7 @@ pub use manifest::{
 pub use repair::{FolderRepair, repair_folder, repair_under_lock};
 pub use segment::{ClockReader, Segment, SegmentEvent, SegmentReport};
 pub use track::StemProgress;
-pub use wav::{OutputLevel, SILENCE_DBFS, STEM_WAV_HEADER_BYTES, stem_wav_header};
+pub use wav::{MeasuredLevel, OutputLevel, SILENCE_DBFS, STEM_WAV_HEADER_BYTES, stem_wav_header};
 
 /// The rate of every stem file.
 pub const OUTPUT_RATE_HZ: u32 = 16_000;

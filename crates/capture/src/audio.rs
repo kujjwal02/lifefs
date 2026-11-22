@@ -15,9 +15,7 @@ use std::sync::mpsc::{self, Receiver};
 
 use anyhow::Context as _;
 use capture::PowerEvent;
-use capture_protocol::{
-    AUDIO_HEARTBEAT_INTERVAL, AudioCommand, AudioErrorKind, AudioReport, MicMoment, Platform,
-};
+use capture_protocol::{AudioCommand, AudioErrorKind, AudioReport, MicMoment, Platform};
 
 use self::reports::{ReportWriter, ReportedPermissions};
 use self::segment_observer::AudioObserver;
@@ -127,7 +125,7 @@ impl Serving {
             writer: &self.writer,
             inputs: &self.inputs,
             permissions: &mut self.permissions,
-            next_heartbeat: AUDIO_HEARTBEAT_INTERVAL,
+            heartbeats_sent: 0,
             is_stdin_closed: false,
         };
         let _span = segment_span(&start.call_id, start.segment);
