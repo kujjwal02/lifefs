@@ -31,8 +31,8 @@ pub struct Line<M> {
 }
 
 /// The helper sends one audio `Heartbeat` per this interval while a segment is open. Each one
-/// carries the stem levels over that interval, so the app's 1 s metric rows need no second
-/// message kind. The app's silence watchdog times a quiet stretch as heartbeats times this.
+/// carries the stem levels over that interval. The app's silence watchdog times a quiet stretch
+/// as heartbeats times this.
 pub const AUDIO_HEARTBEAT_INTERVAL: Duration = Duration::from_secs(1);
 
 /// App to helper.
@@ -89,8 +89,8 @@ pub enum AudioReport {
         cause: GapCause,
     },
     /// Every `AUDIO_HEARTBEAT_INTERVAL` while a segment is open. The app restarts a helper whose
-    /// counters stall while its stem files stop growing, and writes the levels into the call's
-    /// metrics.
+    /// counters stall while its stem files stop growing, and feeds the levels to its silence
+    /// watchdog.
     Heartbeat {
         segment: u32,
         /// This heartbeat's place in the recording that one `start` opened: 1 for the first,
