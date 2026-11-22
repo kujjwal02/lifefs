@@ -129,11 +129,7 @@ function ModelSetRows({
               <Badge tone={badge.tone}>{badge.word}</Badge>
             </span>
           }
-          subtitle={
-            <span className="tabular-nums">
-              {installDetail(model, purpose)}
-            </span>
-          }
+          subtitle={<span className="tabular-nums">{installDetail(model, purpose)}</span>}
           control={
             canInstall(model.install) ? (
               <Button
@@ -150,9 +146,7 @@ function ModelSetRows({
           }
         />
       </SettingList>
-      <SettingError
-        message={install.isError ? failureMessage(install.error) : null}
-      />
+      <SettingError message={install.isError ? failureMessage(install.error) : null} />
     </div>
   );
 }
@@ -175,9 +169,7 @@ function ModelSetSetting({
       loading={<Skeleton className="h-12 w-full rounded-md" />}
       empty={{ title: `No ${label.toLowerCase()}` }}
     >
-      {(value) => (
-        <ModelSetRows set={set} label={label} purpose={purpose} model={value} />
-      )}
+      {(value) => <ModelSetRows set={set} label={label} purpose={purpose} model={value} />}
     </AsyncView>
   );
 }
@@ -185,14 +177,8 @@ function ModelSetSetting({
 export function SpeechModelPane() {
   return (
     <div className="flex flex-col gap-4">
-      <PaneHeading title="Speech model">
-        Turns call audio into text on this Mac.
-      </PaneHeading>
-      <ModelSetSetting
-        set="speech"
-        label="Speech model"
-        purpose="Writes the transcript."
-      />
+      <PaneHeading title="Speech model">Turns call audio into text on this Mac.</PaneHeading>
+      <ModelSetSetting set="speech" label="Speech model" purpose="Writes the transcript." />
       <ModelSetSetting
         set="speakers"
         label="Speaker models"
