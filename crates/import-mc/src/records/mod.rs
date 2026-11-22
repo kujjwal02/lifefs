@@ -14,6 +14,7 @@ pub use call::{
 pub use meeting::{
     CalendarMatchOutcome, CalendarMatchRecord, ExtractionProvider, ExtractionRecord,
     LegacyMeetingRecord, NoteSection, ProjectionRecord, SectionDigest, TombstoneRecord,
+    TranscriptRecord,
 };
 pub use observation::{ImportedSource, ObservationRecord};
 pub use settings::{
@@ -73,6 +74,7 @@ pub enum ImportRecord {
     LegacyMeeting(LegacyMeetingRecord),
     CalendarMatch(CalendarMatchRecord),
     Extraction(ExtractionRecord),
+    Transcript(TranscriptRecord),
     SttCacheEntry(SttCacheRecord),
     MediaIndex(MediaIndexRecord),
     Projection(ProjectionRecord),
@@ -92,6 +94,7 @@ pub enum RecordKind {
     LegacyMeeting,
     CalendarMatch,
     Extraction,
+    Transcript,
     SttCacheEntry,
     MediaIndex,
     Projection,
@@ -121,6 +124,7 @@ impl ImportRecord {
             Self::LegacyMeeting(_) => RecordKind::LegacyMeeting,
             Self::CalendarMatch(_) => RecordKind::CalendarMatch,
             Self::Extraction(_) => RecordKind::Extraction,
+            Self::Transcript(_) => RecordKind::Transcript,
             Self::SttCacheEntry(_) => RecordKind::SttCacheEntry,
             Self::MediaIndex(_) => RecordKind::MediaIndex,
             Self::Projection(_) => RecordKind::Projection,
@@ -143,6 +147,7 @@ impl ImportRecord {
             Self::LegacyMeeting(meeting) => derived(meeting.legacy_id.as_i64().to_string()),
             Self::CalendarMatch(found) => derived(found.legacy_id.as_i64().to_string()),
             Self::Extraction(extraction) => derived(extraction.legacy_id.as_i64().to_string()),
+            Self::Transcript(transcript) => derived(transcript.legacy_id.as_i64().to_string()),
             Self::SttCacheEntry(entry) => {
                 derived(format!("{}/{}", entry.call_folder, entry.file_name))
             }
@@ -167,6 +172,7 @@ impl ImportRecord {
             Self::LegacyMeeting(meeting) => json_digest(meeting),
             Self::CalendarMatch(found) => json_digest(found),
             Self::Extraction(extraction) => json_digest(extraction),
+            Self::Transcript(transcript) => json_digest(transcript),
             Self::MediaIndex(index) => json_digest(index),
             Self::Projection(projection) => json_digest(projection),
             Self::Tombstone(tombstone) => json_digest(tombstone),

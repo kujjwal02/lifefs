@@ -10,9 +10,10 @@ use lifefs_core::legacy::{LegacyInputKind, LegacyMeetingId, job_from_legacy};
 use crate::calendar::calendar_records;
 use crate::error::ImportError;
 use crate::jobs_db::{McRow, read_rows};
+use crate::note_transcript::{self, NoteMeeting, NoteTranscript};
 use crate::notes::{NoteOwnership, note_records};
 use crate::records::{ExtractionRecord, ImportRecord, LegacyMeetingRecord};
-use crate::report::ProblemKind;
+use crate::report::{NoteTranscriptOutcome, ProblemKind, ReportBuilder};
 use crate::selection::{StreamFilter, imported_stream};
 use crate::sink::ImportSink;
 use crate::writer::Writer;
@@ -24,6 +25,7 @@ pub(crate) struct RowBatches {
     pub calendar_observations: Vec<ImportRecord>,
     pub calendar_matches: Vec<ImportRecord>,
     pub extractions: Vec<ImportRecord>,
+    pub transcripts: Vec<ImportRecord>,
     pub projections: Vec<ImportRecord>,
     pub tombstones: Vec<ImportRecord>,
 }
@@ -52,13 +54,7 @@ pub(crate) async fn import_meetings<S: ImportSink>(
         if !is_selected {
             continue;
         }
-        writer.report.count("jobs.rows", 1);
-        writer
-            .report
-            .count(format!("jobs.by_state.{}", row.state_label()), 1);
-        writer
-            .report
-            .count(format!("jobs.by_input_kind.{}", row.legacy.input_kind), 1);
+        count_row(&mut writer.report, row);
         // mc's reader refuses any input kind outside its three, so a row that does not parse here
         // holds the one lifefs skips (decision 41). It counts toward `counts.json` and imports
         // nothing.
@@ -67,7 +63,12 @@ pub(crate) async fn import_meetings<S: ImportSink>(
         };
         let location = format!("jobs row {}", row.legacy.id);
         match row_records(row, input_kind, vault_dir, &mut batches).await {
-            Ok(()) => {}
+            Ok((outcome, problem)) => {
+                writer.report.note_transcript(outcome);
+                if let Some(problem) = problem {
+                    writer.report.problem(location, problem);
+                }
+            }
             Err(RowFault::Column(fault)) => writer.report.problem(
                 location,
                 ProblemKind::InvalidColumn {
@@ -84,6 +85,7 @@ pub(crate) async fn import_meetings<S: ImportSink>(
         calendar_observations,
         calendar_matches,
         extractions,
+        transcripts,
         projections,
         tombstones,
     } = batches;
@@ -92,12 +94,20 @@ pub(crate) async fn import_meetings<S: ImportSink>(
         calendar_observations,
         calendar_matches,
         extractions,
+        transcripts,
         projections,
         tombstones,
     ] {
         writer.write(batch).await?;
     }
     Ok(())
+}
+
+/// The `counts.json` tallies of one selected row.
+fn count_row(report: &mut ReportBuilder, row: &McRow) {
+    report.count("jobs.rows", 1);
+    report.count(format!("jobs.by_state.{}", row.state_label()), 1);
+    report.count(format!("jobs.by_input_kind.{}", row.legacy.input_kind), 1);
 }
 
 pub(crate) enum RowFault {
@@ -112,13 +122,14 @@ impl From<ColumnFault> for RowFault {
     }
 }
 
-/// Every record of one row, or none: a row with a bad column adds nothing.
+/// Every record of one row, or none: a row with a bad column adds nothing. Returns what the
+/// row's note gave its transcript, with the problem when the note could not be read.
 async fn row_records(
     row: &McRow,
     input_kind: LegacyInputKind,
     vault_dir: &Path,
     batches: &mut RowBatches,
-) -> Result<(), RowFault> {
+) -> Result<(NoteTranscriptOutcome, Option<ProblemKind>), RowFault> {
     let jobs =
         job_from_legacy(&row.legacy).map_err(|error| RowFault::Problem(ProblemKind::Row(error)))?;
     let (input_file, stream_key) = input_file(input_kind, &row.input_path)?;
@@ -139,6 +150,16 @@ async fn row_records(
     let calendar = calendar_records(row, jobs.legacy_id, &stream_key, created_at)?;
     let extraction = extraction_record(row, jobs.legacy_id)?;
     let note = note_records(row, jobs.legacy_id, vault_dir).await?;
+    let note_meeting = NoteMeeting {
+        legacy_id: jobs.legacy_id,
+        input_kind,
+        started_at: meeting.started_at,
+        title: row.title.as_deref(),
+    };
+    let transcript =
+        note_transcript::for_row(note.as_ref(), row.note_path.as_deref(), &note_meeting)
+            .await
+            .map_err(RowFault::Fatal)?;
     batches.meetings.push(ImportRecord::LegacyMeeting(meeting));
     if let Some((observation, found)) = calendar {
         batches.calendar_observations.push(observation);
@@ -156,7 +177,16 @@ async fn row_records(
         }
         None => {}
     }
-    Ok(())
+    let outcome = transcript.outcome();
+    match transcript {
+        NoteTranscript::Read(record) => batches.transcripts.push(ImportRecord::Transcript(record)),
+        NoteTranscript::Unreadable(problem) => return Ok((outcome, Some(problem))),
+        NoteTranscript::NoNote
+        | NoteTranscript::NoteDeleted
+        | NoteTranscript::NoSection
+        | NoteTranscript::ForOtherMeeting => {}
+    }
+    Ok((outcome, None))
 }
 
 pub(crate) const fn column(field: &'static str, reason: &'static str) -> ColumnFault {

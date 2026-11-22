@@ -16,8 +16,10 @@ The importer reads a backup made by `just mc-backup`, never mc's live folder. Th
 - `mc-jobs-<date>.sqlite`: a copy of mc's job store in rollback-journal mode.
 - `counts.json`: the counts that `scripts/mc-counts.ts` took of the two.
 
-The job store copy opens with `mode=ro`. The importer writes nothing under the backup. It reads
-one thing outside it: whether each note mc wrote still exists in the vault.
+The job store copy opens with `mode=ro`. The importer writes nothing under the backup. Outside
+it, it reads the vault folder from mc's `vault_dir` setting (`~/knowledge` when unset), and only
+the notes of the selected meetings: whether each still exists, and its transcript section. It
+never writes the vault.
 
 ## What it imports
 
@@ -29,6 +31,7 @@ one thing outside it: whether each note mc wrote still exists in the vault.
 | `calendar_match_json` | An observation `<row id>/calendar-match` from source `mc-legacy`, and a match record |
 | `extraction_json` | An extraction record, provider `claude-code/sonnet`, pipeline version `mc-0.14.0` |
 | `note_path` and its hashes | A projection record with the note and section hashes from the job store, or a tombstone when the note was deleted |
+| The note's `## Transcript` section | A transcript record: the meeting's stored transcript, origin `mc_note` (see below) |
 | `calls/<id>/stt/*.json` | An STT cache entry; a reply keeps its request options and sample SHA-256 |
 | `calls/<id>/` | A media index entry: each media file, local, on Drive, or both |
 | `settings.toml` | A settings record, and one secret record per secret |
@@ -40,6 +43,30 @@ out.
 mc's `payloads/` folder and the job rows of its third input kind are skipped legacy input. A
 full import counts them for `counts.json`, under `skipped_legacy.payload_files` and
 `jobs.by_input_kind`, and writes no record for them.
+
+## Transcripts from mc's notes
+
+mc's note is the only copy of an old transcript (decision 99). For each selected row whose note
+still exists, the importer opens the note at the row's `note_path`. It reads no other note. The
+front matter `meeting_id` must equal the mc row id, and `source` gives the transcript source.
+
+The section starts at the `## Transcript` heading and ends at the next level 2 heading, such as
+`## Chat`, or at mc's `%% mc:end transcript %%` marker. Each line has this shape:
+
+```text
+**[4:05] Ada Example:** Shall we start with the budget?
+**[1:02:10] Grace Example:** One last point before we stop.
+```
+
+The time is minutes and seconds from the call start, or hours, minutes and seconds past the first
+hour. Italic lines, such as mc's note that part of the transcript came from call audio, are
+skipped. Each line becomes a segment with the speaker's name and no speaker number. A segment
+ends where the next one starts, and the last one ends where it starts. The transcript starts at
+the row's start time, its platform comes from the input kind, and it has no attendees or chat.
+
+The sink stores it as the meeting's `meeting_transcripts` row at the meeting's input revision,
+with origin `mc_note`, verdict `kept` and pipeline version `mc-0.14.0`. The transcript route then
+returns its lines, and `lifefs reprocess <meeting>` runs extraction and render on it.
 
 ## Selecting meetings
 
@@ -68,6 +95,11 @@ the rules of `scripts/mc-counts.ts` and sets each count beside the one in `count
 lists skipped items, such as a line that is not JSON. The verdict is `pass` when every count
 matches, nothing conflicts and nothing was skipped.
 
+A `note transcript` table counts the selected meetings by what their note gave: `read`,
+`no_note`, `note_deleted`, `no_transcript_section`, `note_for_other_meeting` (the front matter
+names another row, or none) and `unreadable`. Only `unreadable` fails the verdict, and its problem
+names the row and the line number or front matter key.
+
 A selection has no `counts.json` of its own. The report lists the counts it found for the
 selected meetings, then sets the records stored per kind (added or unchanged) beside what those
 counts give: Meet and huddle lines from the line counts, legacy meetings from `jobs.rows`, media
@@ -81,8 +113,10 @@ secret values never reach it, the terminal or the logs.
 
 - The importer reads a backup only. To import mc's current state, make a fresh backup first. A
   read-only reader of the live job store would still write into its `-shm` file.
-- A note moved inside the vault after mc wrote it counts as deleted and gets a tombstone. The
-  cutover finds moved notes by frontmatter later.
+- A note moved inside the vault after mc wrote it counts as deleted and gets a tombstone, and its
+  transcript is not read. The cutover finds moved notes by frontmatter later.
+- An imported transcript has no chat, attendees or line end times, because the note keeps none.
+  A note edited after an import is a conflict on the next run; the stored transcript stays.
 - The calendar match observation takes the job row's creation time, because mc kept no match
   time.
 - The media index stores paths relative to each call folder. The data folder they live under is

@@ -1,5 +1,6 @@
 //! Layer 2 records the meeting pipeline derives per input revision: the parsed transcript and
-//! the calendar match. Each is rebuilt from observations by running its step again.
+//! the calendar match. Each is rebuilt from observations by running its step again, except a
+//! transcript `lifefs import mc` read from an mc note (decision 99).
 
 use lifefs_core::{InputRevision, MeetingId, ObservationId, PipelineVersion};
 
@@ -144,7 +145,8 @@ impl Store {
         Ok(resubmitted)
     }
 
-    /// Records the transcript of one input revision. A rerun on the same revision replaces it.
+    /// Records the transcript the transcribe step parsed from one input revision. A rerun on the
+    /// same revision replaces it, an imported one included (decision 99).
     ///
     /// # Errors
     /// [`Error::Database`], for one when the revision has no input.
@@ -152,9 +154,10 @@ impl Store {
         sqlx::query!(
             "INSERT INTO meeting_transcripts (meeting_id, input_revision, pipeline_version,
                                               verdict, segment_count, unreadable_bodies,
-                                              duration_ms, transcript_sha256, transcript)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+                                              duration_ms, transcript_sha256, transcript, origin)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'transcribe_step')
              ON CONFLICT (meeting_id, input_revision) DO UPDATE SET
+               origin = EXCLUDED.origin,
                pipeline_version = EXCLUDED.pipeline_version, probed_pipeline_version = NULL,
                verdict = EXCLUDED.verdict,
                segment_count = EXCLUDED.segment_count,

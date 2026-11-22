@@ -32,6 +32,10 @@ pub enum ImportError {
     ReadTask(#[from] tokio::task::JoinError),
     #[error("a record could not be encoded for its digest: {0}")]
     Digest(#[from] serde_json::Error),
+    #[error(
+        "the last transcript line of mc row {legacy_id}'s note ends past the latest time lifefs stores"
+    )]
+    NoteTime { legacy_id: i64 },
     #[error("import sink failed: {0}")]
     Sink(Box<dyn std::error::Error + Send + Sync>),
     #[error("import sink returned {found} outcomes for a batch of {expected}")]

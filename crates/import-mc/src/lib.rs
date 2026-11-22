@@ -18,6 +18,7 @@ mod error;
 mod files;
 mod jobs_db;
 mod meetings;
+mod note_transcript;
 mod notes;
 mod payloads;
 pub mod records;
@@ -33,7 +34,8 @@ use std::path::Path;
 pub use digest::{InvalidDigest, Sha256Digest};
 pub use error::ImportError;
 pub use report::{
-    BaselineCheck, BaselineSource, ImportProblem, ImportReport, ProblemKind, Verdict, WriteCounts,
+    BaselineCheck, BaselineSource, ImportProblem, ImportReport, NoteTranscriptOutcome, ProblemKind,
+    Verdict, WriteCounts,
 };
 pub use selection::MeetingSelection;
 pub use sink::{ImportSink, WriteOutcome};

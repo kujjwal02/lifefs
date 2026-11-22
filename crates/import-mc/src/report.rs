@@ -6,6 +6,7 @@ use std::fmt;
 
 use lifefs_core::legacy::LegacyRowError;
 use lifefs_core::{ClosedSet, VariantArray};
+use strum::IntoStaticStr;
 
 use crate::backup::CountsByPath;
 use crate::records::RecordKind;
@@ -20,6 +21,9 @@ pub struct ImportReport {
     pub baseline: Vec<BaselineCheck>,
     /// Every count the import found, by dotted `counts.json` path.
     pub found: BTreeMap<String, u64>,
+    /// What each selected meeting's mc note gave its transcript, every outcome, zeros included.
+    /// Outside `found`, because `counts.json` does not count notes.
+    pub note_transcripts: BTreeMap<NoteTranscriptOutcome, u64>,
     pub problems: Vec<ImportProblem>,
     pub verdict: Verdict,
 }
@@ -97,6 +101,32 @@ pub enum ProblemKind {
     NoteOutsideVault,
     #[error("file name matches no known call folder file")]
     UnknownCallFile,
+    #[error("note front matter {field} {reason}")]
+    NoteFrontMatter {
+        field: &'static str,
+        reason: &'static str,
+    },
+    /// A line of the `## Transcript` section that is not `**[m:ss] Speaker:** text`.
+    #[error("note transcript line {line} is not `**[m:ss] Speaker:** text`")]
+    TranscriptLine { line: usize },
+}
+
+/// What a selected meeting's mc note gave its transcript (decision 99).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, IntoStaticStr, VariantArray)]
+#[strum(serialize_all = "snake_case")]
+pub enum NoteTranscriptOutcome {
+    /// The transcript section was read into a transcript record.
+    Read,
+    /// mc wrote no note for the meeting.
+    NoNote,
+    /// The note is gone from the vault; a tombstone stands for it.
+    NoteDeleted,
+    /// The note has no `## Transcript` section.
+    NoTranscriptSection,
+    /// The note's front matter `meeting_id` names another mc row, or none.
+    NoteForOtherMeeting,
+    /// The note could not be read; a problem names the line or field.
+    Unreadable,
 }
 
 impl ImportReport {
@@ -110,6 +140,7 @@ impl ImportReport {
 pub(crate) struct ReportBuilder {
     writes: BTreeMap<RecordKind, WriteCounts>,
     found: CountsByPath,
+    note_transcripts: BTreeMap<NoteTranscriptOutcome, u64>,
     problems: Vec<ImportProblem>,
 }
 
@@ -128,6 +159,10 @@ impl ReportBuilder {
         *self.found.entry(path.into()).or_default() += count;
     }
 
+    pub(crate) fn note_transcript(&mut self, outcome: NoteTranscriptOutcome) {
+        *self.note_transcripts.entry(outcome).or_default() += 1;
+    }
+
     pub(crate) fn problem(&mut self, location: impl Into<String>, kind: ProblemKind) {
         self.problems.push(ImportProblem {
             location: location.into(),
@@ -138,6 +173,9 @@ impl ReportBuilder {
     pub(crate) fn finish(mut self, baseline: Baseline) -> ImportReport {
         for kind in RecordKind::VARIANTS {
             self.writes.entry(*kind).or_default();
+        }
+        for outcome in NoteTranscriptOutcome::VARIANTS {
+            self.note_transcripts.entry(*outcome).or_default();
         }
         let (baseline_source, checks) = match baseline {
             Baseline::CountsFile(expected) => (
@@ -154,6 +192,7 @@ impl ReportBuilder {
             baseline_source,
             baseline: checks,
             found: self.found,
+            note_transcripts: self.note_transcripts,
             problems: self.problems,
             verdict: if is_pass {
                 Verdict::Pass
@@ -204,6 +243,7 @@ impl ReportBuilder {
             RecordKind::CalendarMatchObservation
             | RecordKind::CalendarMatch
             | RecordKind::Extraction
+            | RecordKind::Transcript
             | RecordKind::SttCacheEntry
             | RecordKind::Projection
             | RecordKind::Tombstone
@@ -258,6 +298,12 @@ impl fmt::Display for ImportReport {
             }
             writeln!(formatter)?;
         }
+        writeln!(formatter, "{:<44} {:>9}", "note transcript", "meetings")?;
+        for (outcome, count) in &self.note_transcripts {
+            let label: &'static str = outcome.into();
+            writeln!(formatter, "{label:<44} {count:>9}")?;
+        }
+        writeln!(formatter)?;
         let (label, found) = match self.baseline_source {
             BaselineSource::CountsFile => ("counts.json path", "found"),
             BaselineSource::Selection => ("record kind", "stored"),

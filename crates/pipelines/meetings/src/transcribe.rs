@@ -284,9 +284,12 @@ pub(crate) async fn kept(
         .await
         .map_err(|error| StepFault::store(&error))?
     else {
-        return Err(StepFault::needs_code_fix(
-            "the step ran before its transcript was stored".to_owned(),
-        ));
+        // A chain queues later steps only after transcribe stored one. An mc-imported job, such
+        // as a failed extraction, can still run on a meeting whose note gave no transcript.
+        return Err(StepFault::needs_code_fix(format!(
+            "no transcript is stored for input revision {}",
+            revision.as_i64()
+        )));
     };
     match stored.verdict {
         TranscriptVerdict::Kept => {}
