@@ -2,6 +2,7 @@
 // needs no CORS. The base URL and device token come from the Rust side, asked once per request,
 // so a token reread from the token file by Reconnect applies at once.
 import { type ApiError, createLifefsClient, type LifefsClient } from "@lifefs/api-client";
+import { isTauri } from "@tauri-apps/api/core";
 import { fetch as tauriFetch } from "@tauri-apps/plugin-http";
 import { z } from "zod";
 import { commands } from "../gen/bindings";
@@ -13,6 +14,13 @@ interface Connection {
 }
 
 async function connection(): Promise<Connection> {
+  // A dev page opened in a plain browser has no Rust side to ask; `?scenario=` gives it the mock.
+  if (!isTauri()) {
+    throw new ServerFailure(
+      "outside_app",
+      "This window reaches the server only inside the lifefs app. Open it from the lifefs menu.",
+    );
+  }
   const known = await commands.serverConnection();
   switch (known.status) {
     case "no_token":

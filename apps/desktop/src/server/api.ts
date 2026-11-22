@@ -72,6 +72,7 @@ export type ServerApi = {
 
 /** Why a call failed, in words the user can act on. */
 export type FailureKind =
+  | "outside_app"
   | "no_token"
   | "token_file_exposed"
   | "unreachable"
