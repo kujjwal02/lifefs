@@ -138,6 +138,7 @@ function ModelSetRows({
             canInstall(model.install) ? (
               <Button
                 size="sm"
+                aria-label={`Install ${model.name}`}
                 isPending={install.isPending}
                 onClick={() => {
                   install.mutate();
