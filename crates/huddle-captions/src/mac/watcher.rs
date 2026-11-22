@@ -9,7 +9,7 @@ use jiff::Timestamp;
 use crate::line::HuddleEndCause;
 
 use super::ax::{self, Element, SlackProcess};
-use super::huddle::Huddle;
+use super::huddle::{Huddle, WindowFoundNotice};
 use super::tree;
 use super::waiting::WaitingHuddle;
 use crate::emitter::Emitter;
@@ -237,22 +237,37 @@ impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
         })
     }
 
-    /// Tells the app the huddle's window once its content shows.
+    /// Tells the app the huddle's window once its content shows and macOS gives its id.
     fn note_window_content(&mut self, slack: &SlackProcess, window: &Element, has_profile: bool) {
         let Some(huddle) = &mut self.huddle else {
             return;
         };
-        if has_profile && huddle.is_recorded() && !huddle.is_window_hinted {
-            huddle.is_window_hinted = true;
-            (self.notify)(Notice::HuddleWindowFound {
-                huddle_id: huddle.tracker.huddle_id().clone(),
-                window: HuddleWindow {
-                    pid: slack.pid,
-                    title: huddle.window_title.clone(),
-                    window_id: window.window_id(),
-                },
-            });
+        if !has_profile || !huddle.is_recorded() {
+            return;
         }
+        match huddle.window_found {
+            WindowFoundNotice::Sent => return,
+            WindowFoundNotice::Unsent | WindowFoundNotice::IdUnread => {}
+        }
+        let Some(window_id) = window.window_id() else {
+            if huddle.window_found == WindowFoundNotice::Unsent {
+                tracing::warn!(
+                    error.kind = "huddle.window_id_unread",
+                    "macOS gave no id for the huddle window, so video waits for it"
+                );
+            }
+            huddle.window_found = WindowFoundNotice::IdUnread;
+            return;
+        };
+        huddle.window_found = WindowFoundNotice::Sent;
+        (self.notify)(Notice::HuddleWindowFound {
+            huddle_id: huddle.tracker.huddle_id().clone(),
+            window: HuddleWindow {
+                pid: slack.pid,
+                title: huddle.window_title.clone(),
+                window_id,
+            },
+        });
     }
 
     /// Gives a window to the huddle whose window was closed while it went on, else starts a new
@@ -286,7 +301,6 @@ impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
         } else {
             HuddleStart::New
         };
-        let window_title_text = window_title.title.clone();
         let huddle = Huddle::start(
             resumed,
             slack,
@@ -297,7 +311,7 @@ impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
             &self.channel_keys,
         );
         if huddle.is_recorded() {
-            self.announce_start(&huddle, start, slack, window, window_title_text);
+            self.announce_start(&huddle, start, slack);
         } else {
             self.announce_decline(&huddle, start);
         }
@@ -314,14 +328,7 @@ impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
         });
     }
 
-    fn announce_start(
-        &mut self,
-        huddle: &Huddle,
-        start: HuddleStart,
-        slack: &SlackProcess,
-        window: &Element,
-        window_title_text: String,
-    ) {
+    fn announce_start(&mut self, huddle: &Huddle, start: HuddleStart, slack: &SlackProcess) {
         tracing::info!(
             slack.version = slack.version,
             slack.layout_profile = huddle.tracker.layout_profile_id(),
@@ -332,14 +339,6 @@ impl<O: LineOutbox, N: FnMut(Notice)> Watcher<O, N> {
             huddle_id: huddle.tracker.huddle_id().clone(),
             channel: huddle.channel.clone(),
             start,
-            window: HuddleWindow {
-                pid: slack.pid,
-                title: window_title_text,
-                window_id: huddle
-                    .is_window_hinted
-                    .then(|| window.window_id())
-                    .flatten(),
-            },
         });
     }
 
