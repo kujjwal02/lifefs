@@ -30,6 +30,15 @@ pub enum ReprocessError {
     /// A call ended while the model ran, so the notes belong to an older input revision.
     #[error("the meeting's input changed during reprocess; run reprocess again")]
     InputChanged,
+    /// Nothing to extract or render. A captured meeting gets its transcript from its transcribe
+    /// job; an mc-imported one from `lifefs import mc`, when its note has a transcript section.
+    #[error(
+        "the meeting has no stored transcript at input revision {}; a captured meeting gets one \
+         when its transcribe job succeeds, an mc-imported meeting when `lifefs import mc` reads \
+         its note's `## Transcript` section",
+        .0.as_i64()
+    )]
+    NoTranscript(InputRevision),
     /// The owner deleted the meeting: its content is hidden, then erased.
     #[error("the meeting is deleted")]
     Deleted,
@@ -88,9 +97,10 @@ impl MeetingPipeline {
     /// partial note, as the job would (decision 18).
     ///
     /// # Errors
+    /// [`ReprocessError::NoTranscript`] when the current revision has no stored transcript,
     /// [`ReprocessError::JobsPending`] while a job of the meeting may run,
     /// [`ReprocessError::InputChanged`] when a call ended during the model run, and
-    /// [`ReprocessError::Step`] when the transcript is missing or the render fails.
+    /// [`ReprocessError::Step`] when the render fails.
     pub async fn reprocess(
         &self,
         meeting: MeetingId,
@@ -101,6 +111,14 @@ impl MeetingPipeline {
             return Err(ReprocessError::JobsPending(pending_count));
         }
         let revision = current_target(&self.store, meeting).await?;
+        if self
+            .store
+            .transcript_sha256(meeting, revision)
+            .await?
+            .is_none()
+        {
+            return Err(ReprocessError::NoTranscript(revision));
+        }
         let extraction =
             extract::run(&self.store, meeting, revision, &step_settings.settings).await;
         let hold = take_hold(&self.store, meeting, revision).await?;

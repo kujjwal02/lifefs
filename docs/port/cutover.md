@@ -7,11 +7,11 @@ docs. Everything was read only. `MC` below means
 
 lifefs never connects to meeting-capture, and the two apps never run at the same time. Phase 2
 builds no tool that reads mc's data, logs or settings. lifefs runs alone for a proof week on real
-calls, with mc used only for Zoom and Teams while lifefs is quit. Old transcripts and notes are
-copied by hand later. The cutover follows the proof. Phase 3 records audio for Meet calls and
-huddles only, so mc stays in use for Zoom and Teams until lifefs detects those calls. Stages S2
-(shadow render), S3 (shadow run on live logs) and S4 (side-by-side capture) do not exist. The stage
-numbers S0, S1, S5 and S6 stay.
+calls, with mc used only for Zoom and Teams while lifefs is quit. Old notes are copied by hand
+later; `lifefs import mc` reads old transcripts from them (decision 99). The cutover follows the
+proof. Phase 3 records audio for Meet calls and huddles only, so mc stays in use for Zoom and Teams
+until lifefs detects those calls. Stages S2 (shadow render), S3 (shadow run on live logs) and S4
+(side-by-side capture) do not exist. The stage numbers S0, S1, S5 and S6 stay.
 
 ## 1. Live state inventory
 
@@ -121,10 +121,11 @@ Rule that follows: one app runs at a time. Quit mc before starting lifefs, and t
 
 ## 3. Import
 
-This table is the format reference for the phase 1 sample importer and for the hand copy of old
-transcripts and notes. The sample importer, `lifefs import mc --data-dir <backup>`, reads an S0
-backup, opens SQLite with `mode=ro` and never writes under `MC`. Re-import is a no-op by
-`(source_id, external_id)` and hash. Phase 2 does not run it against live mc data.
+This table is the format reference for the importer and for the hand copy of old notes. The
+importer, `lifefs import mc --data-dir <backup>`, reads an S0 backup and, for transcripts, the
+notes of the meetings it imports. It opens SQLite with `mode=ro` and never writes under `MC` or
+the vault. Re-import is a no-op by `(source_id, external_id)` and hash. Phase 2 does not run it
+against live mc data.
 
 | Item | Format | lifefs mapping | Reprocess safe? |
 |---|---|---|---|
@@ -135,7 +136,7 @@ backup, opens SQLite with `mode=ro` and never writes under `MC`. Re-import is a 
 | Job rows | SQLite | Derived `Meeting` with `legacy_mc_id`, `input_revision`, one job row per step: `Succeeded`, or `Failed { kind: Transient }` for a failed extraction, pipeline version `mc-0.14.0` | Row import yes; recompute no |
 | `calendar_match_json` | JSON | Observation `mc-legacy/<id>/calendar-match` (event snapshot at match time) plus derived match record. Never re-match history: edited or deleted events would change titles and paths | No |
 | `extraction_json` | JSON, 6 lists with line citations | Derived extraction record, provider `claude-code/sonnet`, version `mc-0.14.0` | No for 130 rows (non-deterministic, rewrites text). Yes for the 11 `needs-extraction` rows, after the switch |
-| Transcript | Rendered from log plus `stt/` | Recomputed by the ported parser and timeline; must equal the note's `transcript` section byte for byte | Yes once parity holds |
+| Transcript | The note's `## Transcript` section, `**[m:ss] Speaker:** text ^s<n>` per line, rendered by mc from log plus `stt/` | Read from the note at the row's `note_path` when its front matter `meeting_id` is the row id. Stored as the meeting's `meeting_transcripts` row with provenance `mc_note`, verdict `kept`, version `mc-0.14.0` (decision 99). The report counts notes with no transcript section, a deleted note, or another `meeting_id` | No: the note is the only copy, and re-STT bills again |
 | `stt/*.json` | Deepgram replies keyed by request options and sample SHA-256 | Import as an STT reply cache with the same key | Re-STT no: 54 calls have media only on Drive, and it bills again |
 | Call folders | WAV, MP4, HLS, `audio.json`, `video.json`, `finalize.json`, `drive.json` | Media index: folder name to local path or Drive file ids. `Call` state: `Finalized` or `Archived` from `drive.json` | Files stay in place until stage 6 |
 | Note ownership | `note_path`, `note_sha256`, `note_section_sha256s` | Projection record per note: path, known note hashes, section hashes from the DB, never recomputed from disk | n/a |
@@ -217,7 +218,7 @@ window keep no video, or local media grows by about 230 MB per hour.
 | 3 | Turn off "Start at login" in the mc tray | plist gone or disabled | Turn it on |
 | 4 | Disable (not remove) mc-meet in every browser that has it | `chrome://extensions` shows it off | Enable it |
 | 5 | Quit mc from the tray | `pgrep -f "Meeting Capture.app"` prints nothing, 2 min later still nothing | Open the app |
-| 6 | Copy old transcripts and notes by hand. Point the lifefs notes folder at the vault | Copied notes open; the next lifefs note lands at the expected path | Point the notes folder back |
+| 6 | Run `lifefs import mc` on a fresh backup, which stores old transcripts from mc's notes (decision 99). Point the lifefs notes folder at the vault | Copied notes open; the next lifefs note lands at the expected path | Point the notes folder back |
 | 7 | Point `meetingcapture:` at lifefs (`lsregister -f` on lifefs.app) | `open meetingcapture://call/<folder>/folder` opens the folder | `lsregister -f` on mc's app |
 | 8 | Enable the lifefs extension, huddle reader (auto press on), capture, projector to the vault | lifefs tray shows ready | Disable all four |
 | 9 | Solo Meet test call and solo huddle | One note each, at the expected path | See below |

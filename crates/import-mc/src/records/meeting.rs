@@ -103,6 +103,21 @@ pub struct TombstoneRecord {
     pub note_path: String,
 }
 
+/// The transcript mc rendered into its note, as a `lifefs_core::Transcript` (decision 99). The
+/// note is its only copy: no observation backs it, so it is frozen like the other mc rows.
+#[derive(Serialize)]
+pub struct TranscriptRecord {
+    #[serde(serialize_with = "legacy_id_number")]
+    pub legacy_id: LegacyMeetingId,
+    pub pipeline_version: PipelineVersion,
+    pub segment_count: u32,
+    pub duration_ms: i64,
+    /// SHA-256 of the transcript JSON text, as the transcribe step hashes it.
+    pub transcript_sha256: Sha256Digest,
+    /// A `lifefs_core::Transcript` as JSON.
+    pub transcript: serde_json::Value,
+}
+
 /// The `%% mc:begin <name> %%` sections of a meeting note.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, EnumString, IntoStaticStr, VariantArray)]
 #[serde(rename_all = "kebab-case")]

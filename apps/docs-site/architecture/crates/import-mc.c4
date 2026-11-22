@@ -9,7 +9,7 @@ model {
 
       import-reader = module 'Backup reader' {
         technology 'Rust, rusqlite'
-        description 'Walks mc/ and the job store copy, opened mode=ro. Meet and huddle lines become raw observations, one per line. Job rows become meetings with one job per step, frozen calendar matches, extractions, and note projections or tombstones. Call folders give the media index and the STT cache. settings.toml gives settings and secrets.'
+        description 'Walks mc/ and the job store copy, opened mode=ro. Meet and huddle lines become raw observations, one per line. Job rows become meetings with one job per step, frozen calendar matches, extractions, note projections or tombstones, and transcripts read from the notes. Call folders give the media index and the STT cache. settings.toml gives settings and secrets.'
         summary 'Backup files to records'
       }
       import-sink = module 'ImportSink' {
@@ -29,11 +29,18 @@ model {
       description 'Stage 0 of the cutover: an APFS clone of the meeting-capture data folder, a rollback-journal copy of its job store, and counts.json from scripts/mc-counts.ts. Read only.'
       summary 'Frozen mc data and its counts'
     }
+
+    mc-notes = tool 'meeting-capture notes' {
+      technology 'Markdown in the vault'
+      description 'The notes meeting-capture wrote in the vault, under its vault_dir setting. The importer opens only the note of each selected meeting, at the job row note_path, and reads its transcript section. Read only.'
+      summary 'Old notes with their transcripts'
+    }
   }
 
   lifefs.import-mc -> lifefs.core 'maps job rows with job_from_legacy'
   lifefs.check -> lifefs.import-mc 'clippy, cargo deny' { #runtime }
   lifefs.import-mc.import-reader -> lifefs.mc-backup 'reads, mode=ro' { #runtime }
+  lifefs.import-mc.import-reader -> lifefs.mc-notes 'reads transcript sections of selected meetings' { #runtime }
   lifefs.import-mc.import-reader -> lifefs.import-mc.import-sink 'writes keyed batches to' { #runtime }
   lifefs.import-mc.import-sink -> lifefs.import-mc.import-report 'outcomes tallied in' { #runtime }
   lifefs.import-mc.import-reader -> lifefs.meet 'stores old Meet lines as' { #runtime }
@@ -45,7 +52,7 @@ views {
   view import-mc of lifefs.import-mc {
     title 'Import from meeting-capture'
     description 'How a meeting-capture backup becomes keyed records, and how the report checks them against the backup counts.'
-    include *, lifefs.mc-backup, element.tag = #source
+    include *, lifefs.mc-backup, lifefs.mc-notes, element.tag = #source
     autoLayout LeftRight
   }
 }

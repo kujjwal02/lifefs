@@ -13,12 +13,13 @@ mod mc_rows;
 mod meetings;
 mod observations;
 mod settings;
+mod transcripts;
 
 use lifefs_core::ClosedSet;
 use lifefs_import_mc::records::{
     CalendarMatchRecord, ExtractionRecord, ImportRecord, KeyedRecord, LegacyMeetingRecord,
     MediaIndexRecord, ObservationRecord, ProjectionRecord, SecretRecord, SttCacheRecord,
-    TombstoneRecord,
+    TombstoneRecord, TranscriptRecord,
 };
 use lifefs_import_mc::{ImportSink, SkipReason, WriteOutcome};
 use lifefs_settings::{SettingsImport, SettingsService};
@@ -105,12 +106,7 @@ impl<'a> McImportSink<'a> {
                 *slot = outcome;
             }
         }
-        mc_rows::write_calendar_matches(&mut *transaction, &new.calendar_matches).await?;
-        mc_rows::write_extractions(&mut *transaction, &new.extractions).await?;
-        mc_rows::write_projections(&mut *transaction, &new.projections).await?;
-        mc_rows::write_tombstones(&mut *transaction, &new.tombstones).await?;
-        calls::write_stt_replies(&mut *transaction, &new.stt_replies).await?;
-        calls::write_media_indexes(&mut *transaction, &new.media_indexes).await?;
+        write_meeting_rows(&mut *transaction, new).await?;
         // Through the settings service on its own connection. A no-op when the same value is
         // stored, so a batch that rolls back is safe to re-run.
         for record in &new.secrets {
@@ -130,6 +126,7 @@ impl<'a> McImportSink<'a> {
             | ImportRecord::LegacyMeeting(_)
             | ImportRecord::CalendarMatch(_)
             | ImportRecord::Extraction(_)
+            | ImportRecord::Transcript(_)
             | ImportRecord::SttCacheEntry(_)
             | ImportRecord::MediaIndex(_)
             | ImportRecord::Projection(_)
@@ -153,6 +150,21 @@ impl ImportSink for McImportSink<'_> {
     }
 }
 
+/// The rows that hang off an mc meeting or its call folder, one statement per kind.
+async fn write_meeting_rows(
+    transaction: &mut PgConnection,
+    new: &NewRecords<'_>,
+) -> ImportResult<()> {
+    mc_rows::write_calendar_matches(&mut *transaction, &new.calendar_matches).await?;
+    mc_rows::write_extractions(&mut *transaction, &new.extractions).await?;
+    transcripts::write_transcripts(&mut *transaction, &new.transcripts).await?;
+    mc_rows::write_projections(&mut *transaction, &new.projections).await?;
+    mc_rows::write_tombstones(&mut *transaction, &new.tombstones).await?;
+    calls::write_stt_replies(&mut *transaction, &new.stt_replies).await?;
+    calls::write_media_indexes(transaction, &new.media_indexes).await?;
+    Ok(())
+}
+
 /// The records of one batch that are new to the ledger, by kind. Observations keep their batch
 /// position, because the observations table can still turn one into a conflict.
 #[derive(Default)]
@@ -161,6 +173,7 @@ struct NewRecords<'a> {
     meetings: Vec<&'a LegacyMeetingRecord>,
     calendar_matches: Vec<&'a CalendarMatchRecord>,
     extractions: Vec<&'a ExtractionRecord>,
+    transcripts: Vec<&'a TranscriptRecord>,
     projections: Vec<&'a ProjectionRecord>,
     tombstones: Vec<&'a TombstoneRecord>,
     stt_replies: Vec<&'a SttCacheRecord>,
@@ -177,6 +190,7 @@ impl<'a> NewRecords<'a> {
             ImportRecord::LegacyMeeting(meeting) => self.meetings.push(meeting),
             ImportRecord::CalendarMatch(found) => self.calendar_matches.push(found),
             ImportRecord::Extraction(extraction) => self.extractions.push(extraction),
+            ImportRecord::Transcript(transcript) => self.transcripts.push(transcript),
             ImportRecord::Projection(projection) => self.projections.push(projection),
             ImportRecord::Tombstone(tombstone) => self.tombstones.push(tombstone),
             ImportRecord::SttCacheEntry(entry) => self.stt_replies.push(entry),

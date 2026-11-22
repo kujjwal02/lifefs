@@ -234,7 +234,7 @@ pub(super) async fn write_tombstones(
 
 /// A row whose mc meeting was not imported inserts nothing. When rows went missing, names the
 /// first such meeting.
-async fn check_all_found(
+pub(super) async fn check_all_found(
     connection: &mut PgConnection,
     legacy_ids: &[i64],
     rows_written: u64,
