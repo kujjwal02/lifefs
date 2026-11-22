@@ -105,7 +105,8 @@ model {
   lifefs.desktop -> lifefs.stt-local 'speech model state and Install in Settings'
   lifefs.desktop -> lifefs.meet.meet-parser 'reads the Meet lines in the outbox to find live calls'
   lifefs.desktop.capture-driver -> lifefs.capture-supervisor 'start, pause, resume, end' { #runtime }
-  lifefs.desktop.capture-driver -> lifefs.outbox 'tails Meet lines and stop requests' { #runtime }
+  lifefs.desktop.capture-driver -> lifefs.server 'GET /calls/{call_id}/transitions for a Meet session the server ended' { #runtime }
+  lifefs.desktop.capture-driver -> lifefs.outbox 'tails Meet lines and stop requests, writes one after a Stop from another client' { #runtime }
   lifefs.desktop.capture-driver -> lifefs.desktop.huddle-reader 'reads the live huddle from' { #runtime }
   lifefs.desktop.capture-driver -> lifefs.desktop-jobs 'enqueues the call folder at the end' { #runtime }
   lifefs.desktop.job-host -> lifefs.desktop-jobs 'spawns lifefs-jobs' { #runtime }

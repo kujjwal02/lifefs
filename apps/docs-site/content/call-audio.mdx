@@ -40,7 +40,10 @@ the last 4 h from its first line, so a call that began any time before a restart
 The capture also reads the server's live calls every 10 s. A session that a live call listed, and
 that a later read no longer lists, ends its capture as a `call_ended` line would: the server ended
 its call (a sibling's end, a split, a Stop from another client). The session stays known, so a
-read that lists it again brings it back. A session that no read has listed yet
+read that lists it again brings it back. When the tab of such a session has not said it stopped,
+the app reads the call's transitions, and a `user_stopped` end writes a stop request for the tab,
+as the menu's Stop does. A stop request that already waits for the session is not written again.
+Any other end leaves the tab alone. A session that no read has listed yet
 is left alone, since its lines may not have reached the server. A failed read changes nothing.
 
 `CallAudio` is one enum with a pure `step`: `Absent`, `Recording`, `Held`, `StartDue`,

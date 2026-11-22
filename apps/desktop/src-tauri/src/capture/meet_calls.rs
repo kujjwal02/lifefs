@@ -3,8 +3,10 @@
 //! that the user stopped or resumed it in the popup, and that it ended. The server's list of
 //! live calls also ends a session: a call the server listed and then ended (a sibling's end, a
 //! split, a Stop from another client) stops recording at the next read, not 180 s later.
+//! A session whose tab still captures at that end is handed back, so the caller can ask the
+//! tab to stop when the end was a Stop.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 use jiff::Timestamp;
@@ -36,17 +38,25 @@ enum TabRecording {
 }
 
 /// What the server's live call list said about a session.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum ServerView {
     /// No read since the session started listed it. Its lines may not have reached the server
     /// yet, so an absence says nothing.
     Unlisted,
-    /// A live call of the server holds the session.
-    Listed,
+    /// The live call `call_id` of the server holds the session.
+    Listed { call_id: String },
     /// A read omitted the session after one listed it: the server ended its call. The session
     /// gives no wish, so its capture ends. It stays known, since the server attaches a session
     /// again at its next line; a read that lists it again brings it back.
     Ended,
+}
+
+/// A session whose call the server ended while its tab did not say it stopped.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct ServerEnd {
+    pub(super) session_id: String,
+    /// The call the last read listed the session under.
+    pub(super) call_id: String,
 }
 
 #[derive(Debug, Clone)]
@@ -133,27 +143,47 @@ impl MeetCalls {
         }
     }
 
-    /// Takes one read of the server's live Meet calls, made at `read_at`, as the session ids
-    /// they hold. A session the server listed before and now omits moves to `Ended`, which ends
-    /// its capture as a `call_ended` line would. A session that started after the read began is
-    /// left alone.
-    pub(super) fn take_server_read(&mut self, listed: &BTreeSet<String>, read_at: Timestamp) {
+    /// Takes one read of the server's live Meet calls, made at `read_at`, as the call id of
+    /// each session they hold. A session the server listed before and now omits moves to
+    /// `Ended`, which ends its capture as a `call_ended` line would. A session that started after
+    /// the read began is left alone. Returns the sessions that moved to `Ended` while their tab
+    /// had not said it stopped: their tab still captures video and captions.
+    pub(super) fn take_server_read(
+        &mut self,
+        listed: &BTreeMap<String, String>,
+        read_at: Timestamp,
+    ) -> Vec<ServerEnd> {
+        let mut ends = Vec::new();
         for (session_id, session) in &mut self.sessions {
             if session.started_at >= read_at {
                 continue;
             }
-            let next = match (session.server, listed.contains(session_id)) {
-                (ServerView::Unlisted | ServerView::Listed | ServerView::Ended, true) => {
-                    ServerView::Listed
+            let next = match (&session.server, listed.get(session_id)) {
+                (
+                    ServerView::Unlisted | ServerView::Listed { .. } | ServerView::Ended,
+                    Some(call_id),
+                ) => ServerView::Listed {
+                    call_id: call_id.clone(),
+                },
+                (ServerView::Unlisted, None) => ServerView::Unlisted,
+                (ServerView::Ended, None) => ServerView::Ended,
+                (ServerView::Listed { call_id }, None) => {
+                    match session.tab {
+                        TabRecording::Recording | TabRecording::Unread => ends.push(ServerEnd {
+                            session_id: session_id.clone(),
+                            call_id: call_id.clone(),
+                        }),
+                        TabRecording::StoppedByUser => {}
+                    }
+                    ServerView::Ended
                 }
-                (ServerView::Unlisted, false) => ServerView::Unlisted,
-                (ServerView::Listed | ServerView::Ended, false) => ServerView::Ended,
             };
-            if next != session.server {
-                log_server_view(session.server, next);
-                session.server = next;
+            if std::mem::discriminant(&next) != std::mem::discriminant(&session.server) {
+                log_server_view(&session.server, &next);
             }
+            session.server = next;
         }
+        ends
     }
 
     /// Reads the new Meet lines and returns one wish per live Meet call. Two sessions of one
@@ -304,16 +334,16 @@ impl MeetCalls {
 }
 
 impl ServerView {
-    const fn name(self) -> &'static str {
+    const fn name(&self) -> &'static str {
         match self {
             Self::Unlisted => "unlisted",
-            Self::Listed => "listed",
+            Self::Listed { .. } => "listed",
             Self::Ended => "ended",
         }
     }
 }
 
-fn log_server_view(from: ServerView, to: ServerView) {
+fn log_server_view(from: &ServerView, to: &ServerView) {
     tracing::info!(
         lifecycle.name = "meet_session_server_view",
         lifecycle.from = from.name(),
