@@ -122,7 +122,6 @@ pub(crate) struct CallRun {
     pub(crate) notices: Notices,
     /// When `Spawning` fails or `Restarting` ends. No other state reads it.
     pub(crate) deadline: Instant,
-    pub(crate) thread_started_at: Instant,
     pub(crate) started_line: StartedLine,
     pub(crate) video: VideoRun,
 }

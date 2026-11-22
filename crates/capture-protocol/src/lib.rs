@@ -32,7 +32,7 @@ pub struct Line<M> {
 
 /// The helper sends one audio `Heartbeat` per this interval while a segment is open. Each one
 /// carries the stem levels over that interval, so the app's 1 s metric rows need no second
-/// message kind, and the app's silence watchdog sizes its freshness gap from it.
+/// message kind. The app's silence watchdog times a quiet stretch as heartbeats times this.
 pub const AUDIO_HEARTBEAT_INTERVAL: Duration = Duration::from_secs(1);
 
 /// App to helper.
@@ -93,6 +93,10 @@ pub enum AudioReport {
     /// metrics.
     Heartbeat {
         segment: u32,
+        /// This heartbeat's place in the recording that one `start` opened: 1 for the first,
+        /// one more for each next. A rotation does not restart it. The helper never skips a
+        /// number, so a jump in it means lost heartbeats.
+        index: u32,
         mic: Option<StreamCounters>,
         remote: Option<StreamCounters>,
         /// The mic file's level over the second. `None` while the stem has no file.

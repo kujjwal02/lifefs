@@ -60,7 +60,9 @@ macOS once. With it denied, no huddle video starts and the app posts one notific
 
 The supervisor spawns `lifefs-capture record` for a call. The app and the helper exchange JSON
 lines: commands on the helper's stdin, reports on its stdout. Both sides build the lines from
-`lifefs-capture-protocol`, and each line kind is a closed enum.
+`lifefs-capture-protocol`, and each line kind is a closed enum. The app bundle carries the helper
+as a sidecar binary, so both sides always run the same protocol. A protocol change needs no
+compatibility path for an older helper.
 
 The helper opens two stems. The mic stem is the microphone. The remote stem is the audio the
 system plays. Each audio callback pushes channel 0, with the host time of the buffer, into a
@@ -86,10 +88,12 @@ for the next segment, unless the helper still holds one from before the sleep.
 
 The supervisor tells the app when a capture needs the user, and the app posts one notification each
 time a condition starts: both stems silent for 5 min, the call audio stem silent for 60 s, a
-permission read as denied or restricted, no safe mic, or video that failed. Silent call audio and
-failed video post once per call. A click opens the menu bar menu. A lost stream, a helper error, a
-missing mic and both stems silent also ask the helper to dump its flight recorder. Capture lines
-name the call by its log id, a keyed hash of the call key.
+permission read as denied or restricted, no safe mic, or video that failed. The silence times run on
+the helper's clock. Each heartbeat carries its index since the `start` command, which a rotation
+keeps counting, and a stretch lasts one second per heartbeat in it. A missing index ends the stretch. Silent call audio and failed video
+post once per call. A click opens the menu bar menu. A lost stream, a helper error, a missing mic
+and both stems silent also ask the helper to dump its flight recorder. Capture lines name the call
+by its log id, a keyed hash of the call key.
 
 The supervisor writes a `capture_started` line and a `capture_ended` line for the call into the
 outbox. If no sample arrived, it writes neither. A `capture_ended` the outbox refused stays owed in

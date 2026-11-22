@@ -2,7 +2,6 @@
 //! that arrive while it records.
 
 use std::sync::mpsc::{Receiver, TryRecvError};
-use std::time::Duration;
 
 use capture::{CaptureError, PermissionService, PermissionState, PowerEvent, Stem};
 use capture_protocol::{
@@ -19,7 +18,7 @@ pub(super) struct AudioObserver<'a> {
     pub(super) writer: &'a ReportWriter,
     pub(super) inputs: &'a Receiver<HelperInput>,
     pub(super) permissions: &'a mut ReportedPermissions,
-    pub(super) next_heartbeat: Duration,
+    pub(super) heartbeats_sent: u32,
     pub(super) is_stdin_closed: bool,
 }
 
@@ -132,12 +131,15 @@ impl SegmentObserver for AudioObserver<'_> {
 }
 
 impl AudioObserver<'_> {
-    /// Sends the heartbeat once its second has passed.
+    /// Sends the heartbeat once its second has passed. After a stall the late heartbeats go
+    /// one per drain, so none is skipped.
     fn send_due_heartbeat(&mut self, live: &mut LiveSegment<'_>) -> anyhow::Result<()> {
-        if live.elapsed() >= self.next_heartbeat {
-            self.next_heartbeat += AUDIO_HEARTBEAT_INTERVAL;
+        let index = self.heartbeats_sent.saturating_add(1);
+        if live.elapsed() >= AUDIO_HEARTBEAT_INTERVAL.saturating_mul(index) {
+            self.heartbeats_sent = index;
             self.writer.send(&AudioReport::Heartbeat {
                 segment: live.number(),
+                index,
                 mic: live.counters(Stem::Mic),
                 remote: live.counters(Stem::Remote),
                 mic_level: live.level(Stem::Mic),
