@@ -1,28 +1,13 @@
 import { AsyncView, Badge, type BadgeTone, Button, Skeleton } from "@lifefs/ui";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { commands, type LocalModelSet, type ModelSet, type ModelSetInstall } from "../gen/bindings";
 import { failureMessage } from "../server/api";
 import { asyncState } from "../server/queries";
 import { CallLanguageSetting } from "./call-language";
+import { modelSetKey, useLocalModelSet } from "./local-models-query";
 import { PaneHeading, SettingError, SettingList, SettingRow } from "./rows";
 import { TranscriptionJobs } from "./transcription-jobs";
-
-const installPollMs = 1000;
-
-function modelSetKey(set: ModelSet) {
-  return ["desktop", "local-models", set] as const;
-}
-
-function useLocalModelSet(set: ModelSet) {
-  return useQuery({
-    queryKey: modelSetKey(set),
-    queryFn: () => commands.localModels(set),
-    // The install reports progress only through this read, and only an install changes it.
-    refetchInterval: (query) =>
-      query.state.data?.install.state === "installing" ? installPollMs : false,
-  });
-}
 
 function installBadge(install: ModelSetInstall): {
   readonly tone: BadgeTone;
