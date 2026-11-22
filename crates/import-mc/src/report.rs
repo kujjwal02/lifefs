@@ -9,11 +9,13 @@ use lifefs_core::{ClosedSet, VariantArray};
 
 use crate::backup::CountsByPath;
 use crate::records::RecordKind;
-use crate::sink::WriteOutcome;
+use crate::sink::{SkipReason, WriteOutcome};
 
 pub struct ImportReport {
     /// Every kind, in [`RecordKind::VARIANTS`] order, zeros included.
     pub writes: BTreeMap<RecordKind, WriteCounts>,
+    /// Why the sink skipped records, per kind and reason. The count is in `writes` too.
+    pub skips: BTreeMap<(RecordKind, SkipReason), u64>,
     pub baseline_source: BaselineSource,
     /// [`BaselineSource::CountsFile`]: every path in `counts.json` or in the found counts.
     /// [`BaselineSource::Selection`]: one check per record kind, expected against stored.
@@ -29,6 +31,7 @@ pub struct WriteCounts {
     pub added: u64,
     pub unchanged: u64,
     pub conflict: u64,
+    pub skipped: u64,
 }
 
 /// What the baseline checks compare.
@@ -64,7 +67,8 @@ impl BaselineCheck {
     }
 }
 
-/// `Pass` when every baseline count matches, no write conflicted and nothing was skipped.
+/// `Pass` when every baseline count matches, no write conflicted and the importer skipped
+/// nothing. A record the sink skipped by a store rule does not fail it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Verdict {
     Pass,
@@ -109,6 +113,7 @@ impl ImportReport {
 #[derive(Default)]
 pub(crate) struct ReportBuilder {
     writes: BTreeMap<RecordKind, WriteCounts>,
+    skips: BTreeMap<(RecordKind, SkipReason), u64>,
     found: CountsByPath,
     problems: Vec<ImportProblem>,
 }
@@ -120,6 +125,10 @@ impl ReportBuilder {
             WriteOutcome::Inserted => counts.added += 1,
             WriteOutcome::Unchanged => counts.unchanged += 1,
             WriteOutcome::Conflict => counts.conflict += 1,
+            WriteOutcome::Skipped(reason) => {
+                counts.skipped += 1;
+                *self.skips.entry((kind, reason)).or_default() += 1;
+            }
         }
     }
 
@@ -151,6 +160,7 @@ impl ReportBuilder {
             && self.problems.is_empty();
         ImportReport {
             writes: self.writes,
+            skips: self.skips,
             baseline_source,
             baseline: checks,
             found: self.found,
@@ -188,7 +198,8 @@ impl ReportBuilder {
             .collect()
     }
 
-    /// The `counts.json` rule for a kind, applied to the found counts of the selection.
+    /// The `counts.json` rule for a kind, applied to the found counts of the selection. A record
+    /// the sink skipped is not expected to be stored; the skipped list accounts for it.
     fn selection_expected(&self, kind: RecordKind, counts: &WriteCounts) -> u64 {
         let offered = counts.added + counts.unchanged + counts.conflict;
         match kind {
@@ -229,23 +240,39 @@ fn count_text(count: Option<u64>) -> String {
     count.map_or_else(|| "-".to_owned(), |count| count.to_string())
 }
 
-impl fmt::Display for ImportReport {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl ImportReport {
+    /// Write outcomes per kind, then why the store skipped records.
+    fn fmt_writes(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         writeln!(
             formatter,
-            "{:<28} {:>8} {:>10} {:>9}",
-            "record kind", "added", "unchanged", "conflict"
+            "{:<28} {:>8} {:>10} {:>9} {:>8}",
+            "record kind", "added", "unchanged", "conflict", "skipped"
         )?;
         for (kind, counts) in &self.writes {
             writeln!(
                 formatter,
-                "{:<28} {:>8} {:>10} {:>9}",
+                "{:<28} {:>8} {:>10} {:>9} {:>8}",
                 kind.as_str(),
                 counts.added,
                 counts.unchanged,
-                counts.conflict
+                counts.conflict,
+                counts.skipped
             )?;
         }
+        if !self.skips.is_empty() {
+            writeln!(formatter)?;
+            writeln!(formatter, "skipped by the store:")?;
+            for ((kind, reason), count) in &self.skips {
+                writeln!(formatter, "  {} {count}: {reason}", kind.as_str())?;
+            }
+        }
+        Ok(())
+    }
+}
+
+impl fmt::Display for ImportReport {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.fmt_writes(formatter)?;
         writeln!(formatter)?;
         if self.baseline_source == BaselineSource::Selection {
             writeln!(

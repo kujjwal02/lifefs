@@ -108,8 +108,11 @@ batch: meetings with their title documents, legacy rows and jobs; observations w
 documents; calendar matches, extractions, projections with their sections, tombstones, STT replies,
 call archives and media files. Rows that hang off an mc meeting find it by mc row id in
 `legacy_mc_meetings`. Settings and secrets go through `SettingsService` on its own connection; both
-writes are no-ops when the same value is stored, so a rolled-back batch re-runs safely. An import
-never overwrites settings or a secret that differ from what it offers: it stops with an error.
+writes are no-ops when the same value is stored, so a rolled-back batch re-runs safely. Settings
+claim no ledger key: the settings service gives their outcome. With no settings stored they are
+`Inserted`; equal settings are `Unchanged`; other stored settings stay, the record is `Skipped`,
+and the rest of the import goes on. A secret that differs from the stored one stops the import
+with an error.
 
 The other tables hold:
 

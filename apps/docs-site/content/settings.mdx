@@ -61,7 +61,8 @@ settings document, the secrets by slot, and three desktop switches (Slack captio
 pressing the Captions tab, hiding Meet captions) that the desktop app takes in phase 2. A key
 lifefs does not map fails the read. A parse error gives the line and column, never the line's
 text, which can hold a secret. `SettingsService::import` writes the settings only when none are
-stored yet, and importing the same settings again changes nothing.
+stored yet. Settings already stored stay, and the import returns `KeptStored` when they differ
+from the imported ones or `Unchanged` when they are equal.
 
 ## Known limits
 
@@ -69,8 +70,7 @@ stored yet, and importing the same settings again changes nothing.
   key file is not the one that sealed it. Signing in or entering a key again replaces the row.
 - Changing the Google client deletes the old tokens without revoking them at Google. They stop
   working when Google expires them.
-- The import refuses to overwrite settings that differ from the mc file. Delete the settings row to
-  import again.
+- The import keeps settings that differ from the mc file. Delete the settings row to import them.
 - `ChangeLlmEndpoint` does not clear `llm.effort`. Moving from `claude-code` to `anthropic` with an
   effort set fails validation until a save removes it.
 - Missing secrets show up when a feature uses them, not when settings are saved: a `deepgram`

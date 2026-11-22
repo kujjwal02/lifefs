@@ -52,27 +52,31 @@ selection takes those and everything that hangs off the row. Settings come along
 
 Every record has a natural key: the source and external id for an observation, or the mc row id,
 call folder or note path for the rest. It also has a SHA-256 of its content. The sink answers
-each record with one of three outcomes:
+each record with one of four outcomes:
 
 - `Inserted`: the key was new.
 - `Unchanged`: the key exists with the same digest.
 - `Conflict`: the key exists with another digest. The stored record stays, and the report counts
   the conflict.
+- `Skipped`: a store rule kept what the store holds, with a `SkipReason`. Today the one rule is
+  settings: settings already stored in lifefs stay when they differ from mc's.
 
 So a second run adds nothing, and a changed file shows up as a conflict, never as an overwrite.
 
 ## The report
 
-The report lists added, unchanged and conflict counts per record kind. It counts what it read by
-the rules of `scripts/mc-counts.ts` and sets each count beside the one in `counts.json`. It also
-lists skipped items, such as a line that is not JSON. The verdict is `pass` when every count
-matches, nothing conflicts and nothing was skipped.
+The report lists added, unchanged, conflict and skipped counts per record kind, then each reason
+the store skipped records for, as `settings 1: other settings are already stored; they stay as they
+are`. It counts what it read by the rules of `scripts/mc-counts.ts` and sets each count beside the
+one in `counts.json`. It also lists the problems the importer skipped, such as a line that is not
+JSON. The verdict is `pass` when every count matches, nothing conflicts and the importer skipped
+nothing. A record the store skipped does not fail it.
 
 A selection has no `counts.json` of its own. The report lists the counts it found for the
 selected meetings, then sets the records stored per kind (added or unchanged) beside what those
 counts give: Meet and huddle lines from the line counts, legacy meetings from `jobs.rows`, media
 index entries from `calls.folders`. A kind with no `counts.json` rule expects every record the
-reader offered. So a second run of a selection passes too.
+reader offered that the store did not skip. So a second run of a selection passes too.
 
 The report holds counts, schema names, file names and row ids. Captions, titles, notes and
 secret values never reach it, the terminal or the logs.

@@ -3,7 +3,8 @@
 //! ledger reach their own tables, so a second run writes nothing.
 //!
 //! Settings and secrets go through `lifefs-settings`, which seals each secret value. The ledger
-//! holds a keyed digest of a secret, never a plain hash of its value.
+//! holds a keyed digest of a secret, never a plain hash of its value. Settings claim no ledger
+//! key: the stored settings row is the record, and the settings service decides its outcome.
 
 mod calls;
 mod error;
@@ -16,11 +17,11 @@ mod settings;
 use lifefs_core::ClosedSet;
 use lifefs_import_mc::records::{
     CalendarMatchRecord, ExtractionRecord, ImportRecord, KeyedRecord, LegacyMeetingRecord,
-    MediaIndexRecord, ObservationRecord, ProjectionRecord, SecretRecord, SettingsRecord,
-    SttCacheRecord, TombstoneRecord,
+    MediaIndexRecord, ObservationRecord, ProjectionRecord, SecretRecord, SttCacheRecord,
+    TombstoneRecord,
 };
-use lifefs_import_mc::{ImportSink, WriteOutcome};
-use lifefs_settings::SettingsService;
+use lifefs_import_mc::{ImportSink, SkipReason, WriteOutcome};
+use lifefs_settings::{SettingsImport, SettingsService};
 use sqlx::PgConnection;
 
 pub use error::{ImportError, ImportResult};
@@ -41,16 +42,40 @@ impl<'a> McImportSink<'a> {
     }
 
     async fn write(&self, batch: &[KeyedRecord]) -> ImportResult<Vec<WriteOutcome>> {
-        let entries = batch
+        let mut outcomes = vec![WriteOutcome::Unchanged; batch.len()];
+        let mut claimed = Vec::with_capacity(batch.len());
+        for (position, record) in batch.iter().enumerate() {
+            let ImportRecord::Settings(settings) = record.record() else {
+                claimed.push(position);
+                continue;
+            };
+            // Through the settings service on its own connection. A no-op when the same settings
+            // are stored, so a batch that rolls back is safe to re-run.
+            let outcome = match settings::write_settings(self.settings, settings).await? {
+                SettingsImport::Written => WriteOutcome::Inserted,
+                SettingsImport::Unchanged => WriteOutcome::Unchanged,
+                SettingsImport::KeptStored => {
+                    WriteOutcome::Skipped(SkipReason::OtherSettingsStored)
+                }
+            };
+            if let Some(slot) = outcomes.get_mut(position) {
+                *slot = outcome;
+            }
+        }
+        let entries = claimed
             .iter()
+            .filter_map(|position| batch.get(*position))
             .map(|record| self.ledger_entry(record))
             .collect::<Result<Vec<_>>>()?;
         let mut transaction = self.store.begin_import().await?;
-        let mut outcomes = ledger::claim(&mut transaction, &entries).await?;
+        let claims = ledger::claim(&mut transaction, &entries).await?;
         let mut new = NewRecords::default();
-        for (position, record) in batch.iter().enumerate() {
-            if outcomes.get(position) == Some(&WriteOutcome::Inserted) {
-                new.add(position, record.record());
+        for (position, outcome) in claimed.into_iter().zip(claims) {
+            if let (Some(slot), Some(record)) = (outcomes.get_mut(position), batch.get(position)) {
+                *slot = outcome;
+                if outcome == WriteOutcome::Inserted {
+                    new.add(position, record.record());
+                }
             }
         }
         self.write_new(&mut transaction, &new, &mut outcomes)
@@ -86,11 +111,8 @@ impl<'a> McImportSink<'a> {
         mc_rows::write_tombstones(&mut *transaction, &new.tombstones).await?;
         calls::write_stt_replies(&mut *transaction, &new.stt_replies).await?;
         calls::write_media_indexes(&mut *transaction, &new.media_indexes).await?;
-        // Through the settings service on its own connection. Both writes are no-ops when the
-        // same value is stored, so a batch that rolls back is safe to re-run.
-        for record in &new.settings {
-            settings::write_settings(self.settings, record).await?;
-        }
+        // Through the settings service on its own connection. A no-op when the same value is
+        // stored, so a batch that rolls back is safe to re-run.
         for record in &new.secrets {
             settings::write_secret(self.settings, record).await?;
         }
@@ -143,7 +165,6 @@ struct NewRecords<'a> {
     tombstones: Vec<&'a TombstoneRecord>,
     stt_replies: Vec<&'a SttCacheRecord>,
     media_indexes: Vec<&'a MediaIndexRecord>,
-    settings: Vec<&'a SettingsRecord>,
     secrets: Vec<&'a SecretRecord>,
 }
 
@@ -160,7 +181,8 @@ impl<'a> NewRecords<'a> {
             ImportRecord::Tombstone(tombstone) => self.tombstones.push(tombstone),
             ImportRecord::SttCacheEntry(entry) => self.stt_replies.push(entry),
             ImportRecord::MediaIndex(index) => self.media_indexes.push(index),
-            ImportRecord::Settings(settings) => self.settings.push(settings),
+            // Written in `write`, outside the ledger.
+            ImportRecord::Settings(_) => {}
             ImportRecord::Secret(secret) => self.secrets.push(secret),
         }
     }

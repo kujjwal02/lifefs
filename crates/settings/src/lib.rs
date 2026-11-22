@@ -38,7 +38,7 @@ pub use media::{MediaRetention, MediaRetentionError, MediaSettings};
 pub use notes::{DEFAULT_NOTES_FOLDER, NoteFileName, NotesSettings};
 pub use repository::{SettingsRepository, SettingsRevision, SettingsRow, SettingsWrite};
 pub use secret::{SealedSecret, SecretKind, SecretSlot, SecretValue};
-pub use service::{FollowUp, SettingsService, WriteOutcome};
+pub use service::{FollowUp, SettingsImport, SettingsService, WriteOutcome};
 
 /// Every error names its input: a settings field, a key file path, or a secret kind. None carries
 /// a secret value or an account email.
@@ -61,8 +61,6 @@ pub enum SettingsError {
     Open { kind: SecretKind },
     #[error("the settings changed since they were read; read them again and retry")]
     StaleWrite,
-    #[error("other settings are already stored; the import does not overwrite them")]
-    ImportConflict,
     #[error("desktop settings file {}: {reason}", .path.display())]
     DesktopFile { path: PathBuf, reason: String },
     #[error("meeting-capture settings file {}: {reason}", .path.display())]

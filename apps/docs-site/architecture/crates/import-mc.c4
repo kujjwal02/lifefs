@@ -14,7 +14,7 @@ model {
       }
       import-sink = module 'ImportSink' {
         technology 'Rust trait'
-        description 'The one interface to storage: write a batch of keyed records, get inserted, unchanged or conflict per record. A conflict never overwrites.'
+        description 'The one interface to storage: write a batch of keyed records, get inserted, unchanged, conflict or skipped per record. A conflict never overwrites.'
         summary 'Inserted, unchanged or conflict'
       }
       import-report = module 'Import report' {

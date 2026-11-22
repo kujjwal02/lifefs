@@ -57,7 +57,6 @@ fn settings_failure(error: &SettingsError) -> ApiError {
         | SettingsError::KeyFileMode { .. }
         | SettingsError::Seal { .. }
         | SettingsError::Open { .. }
-        | SettingsError::ImportConflict
         | SettingsError::DesktopFile { .. }
         | SettingsError::McFile { .. }
         | SettingsError::Repository(_) => {
