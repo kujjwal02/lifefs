@@ -106,7 +106,7 @@ Each batch is one transaction. The ledger claims up to 5000 keys per statement w
 and only records new to it reach their tables. Every table then takes one statement per kind and
 batch: meetings with their title documents, legacy rows and jobs; observations with their search
 documents; calendar matches, extractions, transcripts from mc's notes into `meeting_transcripts`
-with origin `mc_note`, projections with their sections, tombstones, STT replies,
+with provenance `mc_note`, projections with their sections, tombstones, STT replies,
 call archives and media files. Rows that hang off an mc meeting find it by mc row id in
 `legacy_mc_meetings`. Settings and secrets go through `SettingsService` on its own connection; both
 writes are no-ops when the same value is stored, so a rolled-back batch re-runs safely. An import

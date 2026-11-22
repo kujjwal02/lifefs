@@ -100,7 +100,7 @@ impl MeetingPipeline {
     /// [`ReprocessError::NoTranscript`] when the current revision has no stored transcript,
     /// [`ReprocessError::JobsPending`] while a job of the meeting may run,
     /// [`ReprocessError::InputChanged`] when a call ended during the model run, and
-    /// [`ReprocessError::Step`] when the transcript is missing or the render fails.
+    /// [`ReprocessError::Step`] when the render fails.
     pub async fn reprocess(
         &self,
         meeting: MeetingId,

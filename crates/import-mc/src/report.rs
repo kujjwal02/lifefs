@@ -111,6 +111,8 @@ pub enum ProblemKind {
     TranscriptLine { line: usize },
     #[error("note transcript's last line starts past the latest time lifefs stores")]
     TranscriptEnd,
+    #[error("note could not be read as UTF-8 text")]
+    NoteUnreadable,
 }
 
 /// What a selected meeting's mc note gave its transcript (decision 99).
@@ -242,10 +244,14 @@ impl ReportBuilder {
             }
             RecordKind::LegacyMeeting => self.found_at("jobs.rows"),
             RecordKind::MediaIndex => self.found_at("calls.folders"),
+            RecordKind::Transcript => self
+                .note_transcripts
+                .get(&NoteTranscriptOutcome::Read)
+                .copied()
+                .unwrap_or(0),
             RecordKind::CalendarMatchObservation
             | RecordKind::CalendarMatch
             | RecordKind::Extraction
-            | RecordKind::Transcript
             | RecordKind::SttCacheEntry
             | RecordKind::Projection
             | RecordKind::Tombstone

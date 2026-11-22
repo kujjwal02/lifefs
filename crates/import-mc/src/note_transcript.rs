@@ -1,9 +1,9 @@
 //! The transcript of an mc meeting, read from the note mc wrote (decision 99). Only a selected
 //! row's note is read, at the row's `note_path`, and the vault is never written. The section
 //! runs from its `## Transcript` heading to the next `## ` heading or `%%` marker. Each line is
-//! `**[m:ss] Speaker:** text`, or `[h:mm:ss]` past the first hour; italic lines are mc's notes
-//! on the transcription and are skipped. Problems name a line number or a front matter key,
-//! never note text.
+//! `**[m:ss] Speaker:** text ^s<n>`, or `[h:mm:ss]` past the first hour; italic lines are mc's
+//! notes on the transcription and are skipped. Problems name a line number or a front matter
+//! key, never note text.
 
 use std::path::Path;
 
@@ -70,8 +70,12 @@ pub(crate) async fn for_row(
 ) -> Result<NoteTranscript, ImportError> {
     match (note, note_path) {
         (Some(NoteOwnership::Owned(_)), Some(note_path)) => {
-            let text = files::read_text(Path::new(note_path)).await?;
-            transcript_of(&text, meeting)
+            // The note existed a moment ago; a note gone since or not UTF-8 is this row's
+            // problem, not the import's.
+            match files::read_text(Path::new(note_path)).await {
+                Ok(text) => transcript_of(&text, meeting),
+                Err(_) => Ok(NoteTranscript::Unreadable(ProblemKind::NoteUnreadable)),
+            }
         }
         (Some(NoteOwnership::Deleted(_)), _) => Ok(NoteTranscript::NoteDeleted),
         (Some(NoteOwnership::Owned(_)) | None, _) => Ok(NoteTranscript::NoNote),
@@ -85,7 +89,7 @@ fn transcript_of(text: &str, meeting: &NoteMeeting<'_>) -> Result<NoteTranscript
     let Ok(front) = serde_saphyr::from_str::<FrontMatter>(front_matter) else {
         return Ok(NoteTranscript::Unreadable(front_matter_fault(
             "block",
-            "is not YAML with an integer meeting_id",
+            "is not YAML whose meeting_id is an integer",
         )));
     };
     if front.meeting_id != Some(meeting.legacy_id.as_i64()) {
@@ -108,7 +112,7 @@ fn transcript_of(text: &str, meeting: &NoteMeeting<'_>) -> Result<NoteTranscript
         Ok(segments) => segments,
         Err(problem) => return Ok(NoteTranscript::Unreadable(problem)),
     };
-    let last_offset_s = segments.last().map_or(0, |segment| segment.start_s);
+    let last_offset_s = segments.iter().map(|line| line.start_s).max().unwrap_or(0);
     let Ok(ended_at) = meeting
         .started_at
         .checked_add(SignedDuration::from_secs(i64::from(last_offset_s)))
@@ -128,7 +132,7 @@ fn transcript_of(text: &str, meeting: &NoteMeeting<'_>) -> Result<NoteTranscript
     )?))
 }
 
-/// When the last line starts: the note keeps no line ends or call end.
+/// When the latest line starts: the note keeps no line ends or call end.
 struct TranscriptEnds {
     ended_at: Timestamp,
     last_offset_s: u32,
@@ -138,7 +142,7 @@ fn record(
     meeting: &NoteMeeting<'_>,
     origin: TranscriptOrigin,
     meeting_url: Option<String>,
-    segments: Vec<NoteLine<'_>>,
+    segments: Vec<NoteLine>,
     ends: &TranscriptEnds,
 ) -> Result<TranscriptRecord, serde_json::Error> {
     let transcript = Transcript {
@@ -181,15 +185,15 @@ fn front_matter(text: &str) -> Option<&str> {
     rest.get(..end)
 }
 
-/// One transcript line before its end time is known.
-struct NoteLine<'a> {
+/// One transcript line before its end time is known, without mc's escapes and block id.
+struct NoteLine {
     start_s: u32,
-    speaker: &'a str,
-    text: &'a str,
+    speaker: String,
+    text: String,
 }
 
 /// The lines of the section that starts after line index `heading`.
-fn segments(text: &str, heading: usize) -> Result<Vec<NoteLine<'_>>, ProblemKind> {
+fn segments(text: &str, heading: usize) -> Result<Vec<NoteLine>, ProblemKind> {
     let mut lines = Vec::new();
     for (index, line) in text.lines().enumerate().skip(heading + 1) {
         if line.starts_with("## ") || line.starts_with("%%") {
@@ -205,15 +209,45 @@ fn segments(text: &str, heading: usize) -> Result<Vec<NoteLine<'_>>, ProblemKind
     Ok(lines)
 }
 
-fn note_line(line: &str) -> Option<NoteLine<'_>> {
+/// `**[m:ss] Speaker:** text ^s12`. mc escaped `*`, `[` and the like inside speaker and text,
+/// so the first unescaped `:**` ends the speaker, and an unescaped trailing ` ^s<n>` is the
+/// block id its citations point at.
+fn note_line(line: &str) -> Option<NoteLine> {
     let rest = line.strip_prefix("**[")?;
     let (stamp, rest) = rest.split_once("] ")?;
     let (speaker, text) = rest.split_once(":**")?;
+    let text = text.strip_prefix(' ').unwrap_or(text);
     Some(NoteLine {
         start_s: offset_s(stamp)?,
-        speaker,
-        text: text.strip_prefix(' ').unwrap_or(text),
+        speaker: unescaped(speaker),
+        text: unescaped(without_block_id(text)),
     })
+}
+
+fn without_block_id(text: &str) -> &str {
+    match text.rsplit_once(" ^s") {
+        Some((said, id)) if !id.is_empty() && id.bytes().all(|byte| byte.is_ascii_digit()) => said,
+        Some(_) | None => text,
+    }
+}
+
+/// The characters mc's `inline_markdown` put a backslash before (`crates/projector/src/text.rs`
+/// keeps the same set). Hand-written: it inverts that one function, and no library knows it.
+const ESCAPED: &str = "\\`*_[]<>#%$|~=!^";
+
+fn unescaped(text: &str) -> String {
+    let mut plain = String::with_capacity(text.len());
+    let mut characters = text.chars().peekable();
+    while let Some(character) = characters.next() {
+        match characters.peek() {
+            Some(next) if character == '\\' && ESCAPED.contains(*next) => {
+                plain.push(*next);
+                characters.next();
+            }
+            Some(_) | None => plain.push(character),
+        }
+    }
+    plain
 }
 
 /// `m:ss` or `h:mm:ss` from the start of the call, in seconds.
@@ -232,9 +266,9 @@ fn offset_s(stamp: &str) -> Option<u32> {
     }
 }
 
-/// A line ends where the next one starts. The note gives no end for the last line, so it
-/// ends where it starts.
-fn timed(lines: Vec<NoteLine<'_>>) -> Vec<Segment> {
+/// A line ends where the next one starts, or where it starts when the next one is earlier. The
+/// note gives no end for the last line, so it ends where it starts.
+fn timed(lines: Vec<NoteLine>) -> Vec<Segment> {
     let next_starts: Vec<u32> = lines
         .iter()
         .skip(1)
@@ -246,9 +280,9 @@ fn timed(lines: Vec<NoteLine<'_>>) -> Vec<Segment> {
         .zip(next_starts)
         .map(|(line, end_s)| Segment {
             start_s: f64::from(line.start_s),
-            end_s: f64::from(end_s),
-            speaker: line.speaker.to_owned(),
-            text: line.text.to_owned(),
+            end_s: f64::from(end_s.max(line.start_s)),
+            speaker: line.speaker,
+            text: line.text,
             speaker_number: None,
         })
         .collect()

@@ -1,17 +1,18 @@
--- Where a stored transcript came from (decision 99). `transcribe_step`: the transcribe step
--- parsed it from the revision's observations, so a rerun rebuilds it. `mc_note`: `lifefs import
--- mc` read it from the `## Transcript` section of the note meeting-capture wrote. No observation
--- backs it, so it is frozen like the other imported mc rows (decision 42).
+-- Where a stored transcript came from (decision 99); the transcript JSON's `source` names the
+-- capture app instead. `transcribe_step`: the transcribe step parsed it from the revision's
+-- observations, so a rerun rebuilds it. `mc_note`: `lifefs import mc` read it from the
+-- `## Transcript` section of the note meeting-capture wrote. No observation backs it, so it is
+-- frozen like the other imported mc rows (decision 42).
 ALTER TABLE meeting_transcripts
-  ADD COLUMN origin text NOT NULL DEFAULT 'transcribe_step'
-    CHECK (origin IN ('transcribe_step', 'mc_note'));
+  ADD COLUMN provenance text NOT NULL DEFAULT 'transcribe_step'
+    CHECK (provenance IN ('transcribe_step', 'mc_note'));
 
 -- An imported meeting has no `meeting_inputs` row, because no observation set backs its
 -- transcript. The input check stays for every transcript the transcribe step made: this column
 -- is the revision for those rows and NULL for imported ones, and a foreign key skips a NULL.
 ALTER TABLE meeting_transcripts
   ADD COLUMN transcribed_revision bigint
-    GENERATED ALWAYS AS (CASE WHEN origin = 'transcribe_step' THEN input_revision END) STORED;
+    GENERATED ALWAYS AS (CASE WHEN provenance = 'transcribe_step' THEN input_revision END) STORED;
 
 ALTER TABLE meeting_transcripts
   DROP CONSTRAINT meeting_transcripts_meeting_id_input_revision_fkey;

@@ -31,7 +31,7 @@ never writes the vault.
 | `calendar_match_json` | An observation `<row id>/calendar-match` from source `mc-legacy`, and a match record |
 | `extraction_json` | An extraction record, provider `claude-code/sonnet`, pipeline version `mc-0.14.0` |
 | `note_path` and its hashes | A projection record with the note and section hashes from the job store, or a tombstone when the note was deleted |
-| The note's `## Transcript` section | A transcript record: the meeting's stored transcript, origin `mc_note` (see below) |
+| The note's `## Transcript` section | A transcript record: the meeting's stored transcript, provenance `mc_note` (see below) |
 | `calls/<id>/stt/*.json` | An STT cache entry; a reply keeps its request options and sample SHA-256 |
 | `calls/<id>/` | A media index entry: each media file, local, on Drive, or both |
 | `settings.toml` | A settings record, and one secret record per secret |
@@ -54,19 +54,23 @@ The section starts at the `## Transcript` heading and ends at the next level 2 h
 `## Chat`, or at mc's `%% mc:end transcript %%` marker. Each line has this shape:
 
 ```text
-**[4:05] Ada Example:** Shall we start with the budget?
-**[1:02:10] Grace Example:** One last point before we stop.
+**[4:05] Ada Example:** Shall we start with the budget? ^s12
+**[1:02:10] Grace Example:** One last point on the 5\* rating. ^s240
 ```
 
 The time is minutes and seconds from the call start, or hours, minutes and seconds past the first
 hour. Italic lines, such as mc's note that part of the transcript came from call audio, are
-skipped. Each line becomes a segment with the speaker's name and no speaker number. A segment
+skipped. The trailing `^s<n>` is the block id mc's citations point at; the importer drops it
+and the backslashes mc put before Markdown characters. Each line becomes a segment with the
+speaker's name and no speaker number. A segment
 ends where the next one starts, and the last one ends where it starts. The transcript starts at
 the row's start time, its platform comes from the input kind, and it has no attendees or chat.
 
 The sink stores it as the meeting's `meeting_transcripts` row at the meeting's input revision,
-with origin `mc_note`, verdict `kept` and pipeline version `mc-0.14.0`. The transcript route then
-returns its lines, and `lifefs reprocess <meeting>` runs extraction and render on it.
+with provenance `mc_note`, verdict `kept` and pipeline version `mc-0.14.0`. A meeting the owner
+deleted gets no transcript. The transcript route then returns its lines, and
+`lifefs reprocess <meeting>` runs extraction and render on it. Render writes a new lifefs note
+in `notes.folder`; it does not splice mc's note.
 
 ## Selecting meetings
 

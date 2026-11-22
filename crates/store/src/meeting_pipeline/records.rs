@@ -154,10 +154,10 @@ impl Store {
         sqlx::query!(
             "INSERT INTO meeting_transcripts (meeting_id, input_revision, pipeline_version,
                                               verdict, segment_count, unreadable_bodies,
-                                              duration_ms, transcript_sha256, transcript, origin)
+                                              duration_ms, transcript_sha256, transcript, provenance)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'transcribe_step')
              ON CONFLICT (meeting_id, input_revision) DO UPDATE SET
-               origin = EXCLUDED.origin,
+               provenance = EXCLUDED.provenance,
                pipeline_version = EXCLUDED.pipeline_version, probed_pipeline_version = NULL,
                verdict = EXCLUDED.verdict,
                segment_count = EXCLUDED.segment_count,
