@@ -19,8 +19,9 @@ names. The owner confirms a name. Only the owner can save a voice.
 
 ## Separation on the Mac
 
-The diarise step of the call job runs after finalize. `Pyannote::load` reads the model folder,
-the one Parakeet uses. `Pyannote::separate` turns one stem into speaker turns and one CAM++ voice
+The diarise step of the call job runs after finalize. The job host looks up the two model files
+in the pinned model catalogue, below the folder Parakeet uses, and passes them to
+`Pyannote::load`. `Pyannote::separate` turns one stem into speaker turns and one CAM++ voice
 vector of 512 numbers per speaker. The step runs in process through sherpa-onnx. It downloads
 nothing and reads no transcript text.
 

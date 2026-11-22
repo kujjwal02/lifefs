@@ -5,8 +5,8 @@ both through the `sherpa-onnx` crate. Lifted from mrec's `diarize` crate.
 
 ## API
 
-- `Pyannote::load(models)` loads both models from an absolute local folder. It makes no network
-  call.
+- `Pyannote::load(models)` loads the two model files that `PyannoteModels` names, with the
+  embedding model name stored on each vector. It makes no network call.
 - `Pyannote::separate(stem)` reads a 16 kHz mono 16-bit PCM WAV of at most two hours. It returns
   the speaker turns and one 512-number unit vector for each speaker.
 - Turn times are milliseconds from the start of the stem. Speaker numbers follow first appearance.
@@ -19,13 +19,17 @@ both through the `sherpa-onnx` crate. Lifted from mrec's `diarize` crate.
 
 ## Model files
 
+The caller names the files. The desktop job host takes them from the pinned catalogue of
+`lifefs-stt-local`, which installs them here:
+
 | Path below the models folder | SHA256 |
 |---|---|
 | `pyannote-segmentation-3-0/model.onnx` | `220ad67ca923bef2fa91f2390c786097bf305bceb5e261d4af67b38e938e1079` |
 | `3dspeaker-campplus-en/3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx` | `357a834f702b80161e5b981182c038e18553c1f2ca752ed6cec2052365d4129b` |
 
 Sources: the `speaker-segmentation-models` and `speaker-recongition-models` releases of
-`k2-fsa/sherpa-onnx`. Each `VoiceEmbedding` carries the model name `3dspeaker-campplus-en`.
+`k2-fsa/sherpa-onnx`. The job host names the embedding model `3dspeaker-campplus-en`, its
+catalogue id.
 
 ## Clustering threshold
 

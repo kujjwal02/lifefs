@@ -30,7 +30,7 @@ pub enum CallRoute {
 #[specta::specta]
 #[allow(clippy::needless_pass_by_value)] // Tauri hands commands their arguments by value.
 pub fn call_language_route(state: State<'_, DesktopState>, language: CallLanguage) -> CallRoute {
-    match next_call_route(language, &state.dirs().speech_models()) {
+    match next_call_route(language, &state.dirs().models()) {
         NextCallRoute::Route(SpeechRoute::OnMac) => CallRoute::OnMac,
         NextCallRoute::Route(SpeechRoute::OnMacOnly) => CallRoute::OnMacOnly,
         NextCallRoute::Route(SpeechRoute::Deepgram) => CallRoute::Deepgram,

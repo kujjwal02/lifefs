@@ -88,7 +88,7 @@ fn host_arguments(app: &AppHandle) -> Option<HostArguments> {
         binary,
         queue: dirs.desktop_jobs(),
         outbox: dirs.outbox(),
-        models: dirs.speech_models(),
+        models: dirs.models(),
         server: state.server().base_url().to_string(),
         device_token_file,
         desktop_settings: dirs.desktop_settings(),

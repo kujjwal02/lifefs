@@ -200,6 +200,16 @@ pub fn speaker_models_installed(dir: &Path) -> ModelInstall {
         .unwrap_or(ModelInstall::Installed)
 }
 
+/// The absolute paths of model `id`'s files, in catalogue order, when all of them are complete
+/// on disk below the models directory `dir`. `None` when they are not, or a path is unsafe.
+#[must_use]
+pub fn installed_files(dir: &Path, id: ModelId) -> Option<Vec<PathBuf>> {
+    let catalogue = ModelCatalogue::pinned().ok()?;
+    let model = catalogue.model(id)?;
+    let folder = installed_folder(dir, model).ok()??;
+    Some(model.files.iter().map(|file| folder.join(file)).collect())
+}
+
 /// Where one model stands. The files on disk decide `Installed`; the state file tells the rest.
 #[must_use]
 pub fn installed_model(dir: &Path, id: ModelId) -> ModelInstall {

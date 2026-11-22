@@ -10,7 +10,7 @@ mod pyannote;
 mod types;
 
 pub use join::StemSegment;
-pub use pyannote::{Pyannote, models_installed};
+pub use pyannote::{Pyannote, PyannoteModels};
 pub use types::DiarizeError;
 
 /// Input sample rate the models need (mono, finite f32 in [-1, 1]).

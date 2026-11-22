@@ -24,6 +24,7 @@ mod live_calls;
 mod log;
 mod main_view_ids;
 // macOS alone hands the app a URL of a registered scheme (`RunEvent::Opened`).
+mod local_models;
 #[cfg(target_os = "macos")]
 mod media_links;
 mod media_protocol;
@@ -40,7 +41,6 @@ mod server;
 mod server_replies;
 mod server_watch;
 mod sibling_binary;
-mod speech_model;
 mod state;
 mod tray;
 mod updater;
@@ -126,8 +126,8 @@ fn bindings() -> tauri_specta::Builder<tauri::Wry> {
             pause_menu::paused_device_sources,
             permission_rows::permission_rows,
             permission_rows::request_permission,
-            speech_model::speech_model,
-            speech_model::install_speech_model,
+            local_models::local_models,
+            local_models::install_local_models,
             call_jobs::list_call_jobs,
             call_jobs::requeue_call_job,
             purge_retry::retry_media_purge,
@@ -231,7 +231,7 @@ pub fn run() -> anyhow::Result<()> {
         .manage(live_calls::LiveCalls::default())
         .manage(permission_rows::HelperAudioAnswer::default())
         .manage(updater::Updates::default())
-        .manage(speech_model::SpeechInstall::default())
+        .manage(local_models::ModelSetInstallRuns::default())
         .invoke_handler(bindings.invoke_handler())
         .on_window_event(windows::on_window_event)
         .setup(move |app| {

@@ -1,9 +1,10 @@
 //! The diarise models as the host holds them. They are an optional install: a Mac that has only
 //! the speech model still gets its transcript, its `call.mp4` and its archive.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-use lifefs_diarize::{Pyannote, models_installed};
+use lifefs_diarize::{Pyannote, PyannoteModels};
+use lifefs_stt_local::{ModelId, installed_files};
 use serde::{Deserialize, Serialize};
 
 use crate::error::DesktopJobError;
@@ -62,9 +63,9 @@ impl SpeakerModels {
     /// Returns `Diarize` when the model files are on disk and do not load.
     pub(crate) fn installed(&mut self) -> Result<&SpeakerModelInstall, DesktopJobError> {
         if let SpeakerModelInstall::NotInstalled = self.install
-            && models_installed(&self.folder)
+            && let Some(models) = pyannote_models(&self.folder)
         {
-            self.install = SpeakerModelInstall::Loaded(Pyannote::load(&self.folder)?);
+            self.install = SpeakerModelInstall::Loaded(Pyannote::load(models)?);
         }
         Ok(&self.install)
     }
@@ -74,7 +75,21 @@ impl SpeakerModels {
     pub(crate) fn are_on_disk(&self) -> bool {
         match self.install {
             SpeakerModelInstall::Loaded(_) => true,
-            SpeakerModelInstall::NotInstalled => models_installed(&self.folder),
+            SpeakerModelInstall::NotInstalled => pyannote_models(&self.folder).is_some(),
         }
     }
+}
+
+/// The installed speaker model files below the models folder `folder`, as `Pyannote::load`
+/// takes them. The pinned catalogue names each file, so the installer and the loader cannot
+/// disagree. `None` while a model is not complete on disk.
+fn pyannote_models(folder: &Path) -> Option<PyannoteModels> {
+    let single_file = |id| <[PathBuf; 1]>::try_from(installed_files(folder, id)?).ok();
+    let [segmentation] = single_file(ModelId::PyannoteSegmentation)?;
+    let [embedding] = single_file(ModelId::CampplusEn)?;
+    Some(PyannoteModels {
+        segmentation,
+        embedding,
+        embedding_model: ModelId::CampplusEn.as_str().to_owned(),
+    })
 }

@@ -15,7 +15,7 @@ model {
   lifefs.desktop-jobs -> lifefs.stem-timing 'which stem a window belongs to'
   lifefs.desktop-jobs -> lifefs.stem-writer 'reads audio.json, repairs the folder'
   lifefs.desktop-jobs -> lifefs.stt 'SpeechToText, the Deepgram provider, the silence cut, saved replies'
-  lifefs.desktop-jobs -> lifefs.stt-local 'loads Parakeet for the first job'
+  lifefs.desktop-jobs -> lifefs.stt-local 'loads Parakeet for the first job, and looks up the speaker model files in the catalogue'
   lifefs.desktop-jobs -> lifefs.telemetry 'logs and crash dumps'
   lifefs.desktop-jobs -> lifefs.call-finalize 'finalize_folder after speech-to-text'
   lifefs.desktop-jobs -> lifefs.diarize 'separates the remote stem segments into joined speaker turns'

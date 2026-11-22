@@ -67,13 +67,13 @@ Reads never overlap, so an older read never replaces a newer one.
 | Sources | Kept on this Mac: the calls the last purge kept, each with its reason, and Try again | The server, `GET /media/purge-kept` |
 | Sources | Old meeting-capture folder: the old app's data folder, for the meeting purge's erase of its call logs (decision 96). It must hold the job store. No default; Clear unsets it | `settings.json`, `meeting_capture_folder`, an absolute path |
 | Permissions | Microphone, system audio, screen recording, accessibility, input monitoring, calendar, notifications | macOS. The pane only reads and requests. macOS reads system audio as unknown, so a refusal the capture helper met shows as denied |
-| Speech model | The local Parakeet model set: install and its progress | The models folder in the data folder |
+| Speech model | The local Parakeet speech set and the optional speaker set: install and its progress | The models folder in the data folder |
 
 Cmd+1 to Cmd+4 pick a pane. The Permissions pane reads each permission through the capture
 helper with `permission_rows`, which never prompts, and reads again when the window regains
 focus. Request calls `request_permission`. The first ask may show the macOS prompt. A later ask
 opens System Settings. The Speech model pane reads the pinned catalogue and the models folder
-with `speech_model`, with no network. Install calls `install_speech_model`, which returns at
+with `local_models`, with no network. Install calls `install_local_models`, which returns at
 once. The pane then polls every second until the set is installed or failed.
 
 The Call recordings group in Sources reads the server. The retention days go in each media purge

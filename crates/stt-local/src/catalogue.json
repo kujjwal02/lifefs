@@ -38,8 +38,7 @@
       "format": "tar_bz2",
       "root": "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8"
     },
-    "files": ["encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt"],
-    "recommended": true
+    "files": ["encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt"]
   },
   {
     "id": "parakeet-tdt-110m-en",
@@ -54,8 +53,7 @@
       "format": "tar_bz2",
       "root": "sherpa-onnx-nemo-parakeet_tdt_transducer_110m-en-36000-int8"
     },
-    "files": ["encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt"],
-    "recommended": true
+    "files": ["encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt"]
   },
   {
     "id": "silero-vad",
@@ -70,8 +68,7 @@
       "format": "file",
       "name": "silero_vad.onnx"
     },
-    "files": ["silero_vad.onnx"],
-    "recommended": true
+    "files": ["silero_vad.onnx"]
   },
   {
     "id": "pyannote-segmentation-3-0",
@@ -86,8 +83,7 @@
       "format": "tar_bz2",
       "root": "sherpa-onnx-pyannote-segmentation-3-0"
     },
-    "files": ["model.onnx"],
-    "recommended": true
+    "files": ["model.onnx"]
   },
   {
     "id": "3dspeaker-campplus-en",
@@ -102,7 +98,6 @@
       "format": "file",
       "name": "3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx"
     },
-    "files": ["3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx"],
-    "recommended": true
+    "files": ["3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx"]
   }
 ]

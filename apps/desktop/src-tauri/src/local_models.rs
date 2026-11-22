@@ -32,16 +32,17 @@ impl ModelSet {
         }
     }
 
+    /// The catalogue names of the set's models, so the row names what it downloads.
     fn name(self, catalogue: &ModelCatalogue) -> Result<String, CommandError> {
-        match self {
-            Self::Speech => catalogue
-                .model(ModelId::ParakeetTdtV3)
-                .map(|model| model.name.clone())
-                .ok_or_else(|| {
-                    CommandError::new("The speech model is not in this build's catalogue.")
-                }),
-            Self::Speakers => Ok("Speaker models".to_owned()),
-        }
+        let names = self
+            .ids()
+            .iter()
+            .map(|id| catalogue.model(*id).map(|model| model.name.as_str()))
+            .collect::<Option<Vec<_>>>()
+            .ok_or_else(|| {
+                CommandError::new("A model of this set is not in this build's catalogue.")
+            })?;
+        Ok(names.join(" and "))
     }
 
     fn on_disk(self, models_dir: &Path) -> ModelInstall {
@@ -54,7 +55,7 @@ impl ModelSet {
 
 #[derive(Debug, Clone, Serialize, specta::Type)]
 #[serde(tag = "state", rename_all = "snake_case")]
-pub enum SpeechModelInstall {
+pub enum ModelSetInstall {
     NotInstalled,
     Installing {
         downloaded_megabytes: u32,
@@ -67,10 +68,10 @@ pub enum SpeechModelInstall {
 }
 
 #[derive(Debug, Clone, Serialize, specta::Type)]
-pub struct SpeechModel {
+pub struct LocalModelSet {
     pub name: String,
     pub size_megabytes: u32,
-    pub install: SpeechModelInstall,
+    pub install: ModelSetInstall,
 }
 
 /// The install this app run started, which the disk cannot tell yet or any more.
@@ -85,12 +86,12 @@ enum InstallRun {
 }
 
 /// One install run per model set: the two sets install side by side.
-pub struct SpeechInstall {
+pub struct ModelSetInstallRuns {
     speech: Mutex<InstallRun>,
     speakers: Mutex<InstallRun>,
 }
 
-impl Default for SpeechInstall {
+impl Default for ModelSetInstallRuns {
     fn default() -> Self {
         Self {
             speech: Mutex::new(InstallRun::NoneStarted),
@@ -99,7 +100,7 @@ impl Default for SpeechInstall {
     }
 }
 
-impl SpeechInstall {
+impl ModelSetInstallRuns {
     const fn held(&self, set: ModelSet) -> &Mutex<InstallRun> {
         match set {
             ModelSet::Speech => &self.speech,
@@ -122,28 +123,30 @@ impl SpeechInstall {
     }
 }
 
+/// Rounds to the nearest megabyte, as the docs do, so a set of 36.6 MB reads 37 MB in both.
 fn megabytes(bytes: u64) -> u32 {
-    u32::try_from(bytes / BYTES_PER_MEGABYTE).unwrap_or(u32::MAX)
+    u32::try_from(bytes.saturating_add(BYTES_PER_MEGABYTE / 2) / BYTES_PER_MEGABYTE)
+        .unwrap_or(u32::MAX)
 }
 
-fn shown(on_disk: ModelInstall, run: InstallRun, total_megabytes: u32) -> SpeechModelInstall {
-    let starting = SpeechModelInstall::Installing {
+fn shown(on_disk: ModelInstall, run: InstallRun, total_megabytes: u32) -> ModelSetInstall {
+    let starting = ModelSetInstall::Installing {
         downloaded_megabytes: 0,
         total_megabytes,
     };
     match (on_disk, run) {
-        (ModelInstall::Installed, _) => SpeechModelInstall::Installed,
+        (ModelInstall::Installed, _) => ModelSetInstall::Installed,
         (
             ModelInstall::Downloading {
                 received_bytes,
                 total_bytes,
             },
             InstallRun::Running,
-        ) => SpeechModelInstall::Installing {
+        ) => ModelSetInstall::Installing {
             downloaded_megabytes: megabytes(received_bytes),
             total_megabytes: megabytes(total_bytes),
         },
-        (ModelInstall::Verifying, InstallRun::Running) => SpeechModelInstall::Installing {
+        (ModelInstall::Verifying, InstallRun::Running) => ModelSetInstall::Installing {
             downloaded_megabytes: total_megabytes,
             total_megabytes,
         },
@@ -151,8 +154,8 @@ fn shown(on_disk: ModelInstall, run: InstallRun, total_megabytes: u32) -> Speech
             ModelInstall::NotInstalled | ModelInstall::Failed { .. } | ModelInstall::Cancelled,
             InstallRun::Running,
         ) => starting,
-        (_, InstallRun::Failed { message }) => SpeechModelInstall::Failed { message },
-        (ModelInstall::Failed { .. }, InstallRun::NoneStarted) => SpeechModelInstall::Failed {
+        (_, InstallRun::Failed { message }) => ModelSetInstall::Failed { message },
+        (ModelInstall::Failed { .. }, InstallRun::NoneStarted) => ModelSetInstall::Failed {
             message: "The last install failed. Install again.".to_owned(),
         },
         // A download state with no run here is one an earlier app run left; Install resumes it.
@@ -162,7 +165,7 @@ fn shown(on_disk: ModelInstall, run: InstallRun, total_megabytes: u32) -> Speech
             | ModelInstall::Verifying
             | ModelInstall::Cancelled,
             InstallRun::NoneStarted,
-        ) => SpeechModelInstall::NotInstalled,
+        ) => ModelSetInstall::NotInstalled,
     }
 }
 
@@ -173,9 +176,9 @@ fn shown(on_disk: ModelInstall, run: InstallRun, total_megabytes: u32) -> Speech
 /// A `CommandError` when the pinned catalogue does not parse.
 #[tauri::command]
 #[specta::specta]
-pub async fn speech_model(app: AppHandle, set: ModelSet) -> Result<SpeechModel, CommandError> {
+pub async fn local_models(app: AppHandle, set: ModelSet) -> Result<LocalModelSet, CommandError> {
     let catalogue = ModelCatalogue::pinned()
-        .map_err(|_| CommandError::new("The speech model catalogue in this build is invalid."))?;
+        .map_err(|_| CommandError::new("The model catalogue in this build is invalid."))?;
     let name = set.name(&catalogue)?;
     let size_megabytes = megabytes(
         set.ids()
@@ -184,19 +187,19 @@ pub async fn speech_model(app: AppHandle, set: ModelSet) -> Result<SpeechModel, 
             .map(|part| part.size)
             .sum(),
     );
-    let models_dir = app.state::<DesktopState>().dirs().speech_models();
+    let models_dir = app.state::<DesktopState>().dirs().models();
     let on_disk = tauri::async_runtime::spawn_blocking(move || set.on_disk(&models_dir))
         .await
         .map_err(|_| CommandError::new("The models folder could not be read."))?;
-    let run = app.state::<SpeechInstall>().run(set);
-    Ok(SpeechModel {
+    let run = app.state::<ModelSetInstallRuns>().run(set);
+    Ok(LocalModelSet {
         name,
         size_megabytes,
         install: shown(on_disk, run, size_megabytes),
     })
 }
 
-/// Starts the install of one model set and returns at once. `speech_model` reports its
+/// Starts the install of one model set and returns at once. `local_models` reports its
 /// progress.
 ///
 /// # Errors
@@ -204,9 +207,9 @@ pub async fn speech_model(app: AppHandle, set: ModelSet) -> Result<SpeechModel, 
 /// A `CommandError` when that set is already installing.
 #[tauri::command]
 #[specta::specta]
-pub async fn install_speech_model(app: AppHandle, set: ModelSet) -> Result<(), CommandError> {
+pub async fn install_local_models(app: AppHandle, set: ModelSet) -> Result<(), CommandError> {
     {
-        let held = app.state::<SpeechInstall>();
+        let held = app.state::<ModelSetInstallRuns>();
         let mut run = held
             .held(set)
             .lock()
@@ -216,12 +219,12 @@ pub async fn install_speech_model(app: AppHandle, set: ModelSet) -> Result<(), C
         }
         *run = InstallRun::Running;
     }
-    let models_dir = app.state::<DesktopState>().dirs().speech_models();
+    let models_dir = app.state::<DesktopState>().dirs().models();
     let installer = app.clone();
     tauri::async_runtime::spawn(async move {
         let mut outcome = InstallRun::NoneStarted;
         for &id in set.ids() {
-            // The installer writes each state to its state file, which `speech_model` reads.
+            // The installer writes each state to its state file, which `local_models` reads.
             if let Err(error) = install(id, &models_dir, Arc::new(|_state| {})).await {
                 tracing::error!(exception.message = %error, "the model install failed");
                 outcome = InstallRun::Failed {
@@ -230,7 +233,7 @@ pub async fn install_speech_model(app: AppHandle, set: ModelSet) -> Result<(), C
                 break;
             }
         }
-        installer.state::<SpeechInstall>().set(set, outcome);
+        installer.state::<ModelSetInstallRuns>().set(set, outcome);
     });
     Ok(())
 }

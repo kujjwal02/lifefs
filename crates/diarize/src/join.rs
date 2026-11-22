@@ -11,7 +11,6 @@ use std::path::Path;
 use lifefs_core::speaker::{SpeakerTurn, VoiceEmbedding};
 
 use crate::bounds::normalize;
-use crate::pyannote::embedding_model;
 use crate::{CLUSTER_THRESHOLD, DiarizeError, Pyannote};
 
 /// One remote stem file of a capture, and where it starts in the call.
@@ -59,7 +58,7 @@ impl Pyannote {
                 });
             }
         }
-        Ok((call_turns, call_voices(speakers)?))
+        Ok((call_turns, call_voices(speakers, self.embedding_model())?))
     }
 }
 
@@ -138,7 +137,10 @@ fn add_vector(sum: &mut [f32], vector: &[f32]) {
 }
 
 /// One unit vector per call speaker that has a voice.
-fn call_voices(speakers: Vec<CallSpeaker>) -> Result<Vec<VoiceEmbedding>, DiarizeError> {
+fn call_voices(
+    speakers: Vec<CallSpeaker>,
+    embedding_model: &str,
+) -> Result<Vec<VoiceEmbedding>, DiarizeError> {
     speakers
         .into_iter()
         .filter(|speaker| !speaker.vector_sum.is_empty())
@@ -146,7 +148,7 @@ fn call_voices(speakers: Vec<CallSpeaker>) -> Result<Vec<VoiceEmbedding>, Diariz
             normalize(&mut speaker.vector_sum)?;
             Ok(VoiceEmbedding {
                 speaker: speaker.number,
-                model: embedding_model().to_owned(),
+                model: embedding_model.to_owned(),
                 vector: speaker.vector_sum,
             })
         })

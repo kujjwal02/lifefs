@@ -77,10 +77,12 @@ export class DomCaptions {
       if (mutation.type !== "characterData") continue;
       const textElement = mutation.target.parentElement;
       const block = textElement?.parentElement;
-      const blocks = [...(block?.parentElement?.children ?? [])];
-      // The last two children are not captions. Earlier blocks get small late corrections that
-      // would repeat lines, so only the block third from the end counts.
-      if (!textElement || !block || blocks.at(-3) !== block || !isCaptionBlock(block)) continue;
+      // Meet puts controls such as Gemini's "Summarise captions" button among the blocks, so a
+      // position counts caption-shaped blocks only. The last two of those hold no caption.
+      // Earlier ones get small late corrections that would repeat lines, so only the third from
+      // the end counts.
+      const blocks = [...(block?.parentElement?.children ?? [])].filter(isCaptionBlock);
+      if (!textElement || !block || blocks.at(-3) !== block) continue;
       const label = textElement.previousSibling?.textContent;
       const text = textElement.textContent;
       if (!label || !text) {
