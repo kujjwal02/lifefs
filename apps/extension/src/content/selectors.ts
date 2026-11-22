@@ -17,7 +17,12 @@ export const selectors = {
   tooltip: '[role="tooltip"]',
   /** Elements that hold icon ligatures. */
   icon: "i.google-symbols, i.material-icons-extended, i.material-symbols-outlined, i[aria-hidden='true']",
-  /** The caption region. Its children are speaker blocks: a name node, then a text node. */
+  /** Elements a person presses. */
+  control: "button, [role='button']",
+  /**
+   * The caption region. Its children are speaker blocks: a name node, then a text node. Meet also
+   * puts controls in it, such as Gemini's "Summarise captions" button.
+   */
   captionRegion: 'div[role="region"][tabindex="0"], div[role="region"][aria-label="Captions"]',
   /** The caption panel. Meet sizes the video area by this element's height. */
   captionPanel:
@@ -53,7 +58,7 @@ export function captionsTextCode(text: string | null | undefined): string {
 export function findIconButton(iconText: string): HTMLElement | null {
   for (const icon of document.querySelectorAll(selectors.icon)) {
     if (icon.textContent.trim() !== iconText) continue;
-    const button = icon.closest<HTMLElement>("button, [role='button']");
+    const button = icon.closest<HTMLElement>(selectors.control);
     if (button) return button;
   }
   return null;
@@ -101,7 +106,7 @@ export function isLeaveDialogShown(atLeave: ReadonlySet<Element>): boolean {
  */
 function isLeaveCallPress(target: EventTarget | null): boolean {
   if (!(target instanceof Element)) return false;
-  const button = target.closest("button, [role='button']");
+  const button = target.closest(selectors.control);
   if (!button) return false;
   return [...button.querySelectorAll(selectors.icon)].some(
     (icon) => icon.textContent.trim() === selectors.leaveCallIcon,
