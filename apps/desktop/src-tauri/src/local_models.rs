@@ -32,16 +32,17 @@ impl ModelSet {
         }
     }
 
+    /// The catalogue names of the set's models, so the row names what it downloads.
     fn name(self, catalogue: &ModelCatalogue) -> Result<String, CommandError> {
-        match self {
-            Self::Speech => catalogue
-                .model(ModelId::ParakeetTdtV3)
-                .map(|model| model.name.clone())
-                .ok_or_else(|| {
-                    CommandError::new("The speech model is not in this build's catalogue.")
-                }),
-            Self::Speakers => Ok("Speaker models".to_owned()),
-        }
+        let names = self
+            .ids()
+            .iter()
+            .map(|id| catalogue.model(*id).map(|model| model.name.as_str()))
+            .collect::<Option<Vec<_>>>()
+            .ok_or_else(|| {
+                CommandError::new("A model of this set is not in this build's catalogue.")
+            })?;
+        Ok(names.join(" and "))
     }
 
     fn on_disk(self, models_dir: &Path) -> ModelInstall {
