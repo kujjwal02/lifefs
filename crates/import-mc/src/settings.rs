@@ -1,5 +1,6 @@
 //! mc's `settings.toml` (mc `pipeline::settings::file::SettingsFile`): one settings record
-//! without secret values, and one secret record per secret. Values never reach an error.
+//! without secret values, merged field by field into the stored settings, and one secret record
+//! per secret. Values never reach an error.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -116,9 +117,10 @@ pub(crate) async fn import_settings<S: ImportSink>(
     };
     let secrets = secrets(&file);
     let settings = settings_record(file, &secrets);
-    let mut records = vec![ImportRecord::Settings(settings)];
-    records.extend(secrets.into_iter().map(ImportRecord::Secret));
-    writer.write(records).await?;
+    writer.write_settings(&settings).await?;
+    writer
+        .write(secrets.into_iter().map(ImportRecord::Secret).collect())
+        .await?;
     Ok(vault_dir)
 }
 

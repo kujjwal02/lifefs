@@ -1,7 +1,7 @@
 //! Hands batches to the sink and tallies what came back.
 
 use crate::error::ImportError;
-use crate::records::{ImportRecord, KeyedRecord};
+use crate::records::{ImportRecord, KeyedRecord, SettingsRecord};
 use crate::report::ReportBuilder;
 use crate::sink::ImportSink;
 
@@ -40,6 +40,19 @@ impl<'a, S: ImportSink> Writer<'a, S> {
         for (record, outcome) in batch.iter().zip(outcomes) {
             self.report.record_write(record.kind(), outcome);
         }
+        Ok(())
+    }
+
+    pub(crate) async fn write_settings(
+        &mut self,
+        settings: &SettingsRecord,
+    ) -> Result<(), ImportError> {
+        let merge = self
+            .sink
+            .write_settings(settings)
+            .await
+            .map_err(|error| ImportError::Sink(Box::new(error)))?;
+        self.report.settings(merge);
         Ok(())
     }
 }

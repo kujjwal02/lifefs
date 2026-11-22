@@ -9,7 +9,7 @@ model {
 
       mc-import-sink = module 'mc import sink' {
         technology 'Rust, SQL'
-        description 'The ImportSink of lifefs import mc. One transaction per batch. The ledger decides each outcome first with one UNNEST statement per 5000 keys; only new records reach their tables, observations in bulk with their search documents. Settings and secrets go through lifefs-settings; a secret enters the ledger as an HMAC under a subkey of the secrets key, never a plain hash.'
+        description 'The ImportSink of lifefs import mc. One transaction per batch. The ledger decides each outcome first with one UNNEST statement per 5000 keys; only new records reach their tables, observations in bulk with their search documents. Settings go through lifefs-settings, which merges them field by field. Secrets go through lifefs-settings too; a secret enters the ledger as an HMAC under a subkey of the secrets key, never a plain hash.'
         summary 'Ledger first, bulk writes'
       }
     }

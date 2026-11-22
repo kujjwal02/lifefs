@@ -4,6 +4,7 @@
 use crate::SettingsError;
 use crate::command::{SettingsCommand, SettingsEffect};
 use crate::document::Settings;
+use crate::import_merge::{self, SettingsImport};
 use crate::key_file::SecretKey;
 use crate::repository::{SettingsRepository, SettingsRevision, SettingsWrite};
 use crate::secret::{SecretKind, SecretSlot, SecretValue};
@@ -20,17 +21,6 @@ pub enum FollowUp {
 pub enum WriteOutcome {
     Written,
     Unchanged,
-}
-
-/// What importing settings did. Stored settings always win over imported ones.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SettingsImport {
-    /// No settings were stored. The imported ones are stored now.
-    Written,
-    /// The stored settings equal the imported ones.
-    Unchanged,
-    /// Other settings are stored. They stay, and the imported ones are dropped.
-    KeptStored,
 }
 
 pub struct SettingsService<R> {
@@ -128,24 +118,24 @@ impl<R: SettingsRepository> SettingsService<R> {
             .transpose()
     }
 
-    /// Writes imported settings as they are, with no command checks, when none are stored yet.
-    /// Settings already stored stay as they are, equal or not: the user set them in lifefs.
+    /// Merges imported settings into the stored ones, field by field, with no command checks
+    /// (decision 100): an imported value fills each field lifefs has not set, and every field
+    /// lifefs has set stays. Writes only when a field was filled. Only the merged settings must
+    /// validate, so an invalid mc value in a field lifefs keeps does not stop the import.
     ///
     /// # Errors
     ///
-    /// `SettingsError::Invalid`, `SettingsError::StaleWrite` when another writer stored settings
-    /// first, or `SettingsError::Repository`.
+    /// `SettingsError::Invalid` when the merged settings do not validate,
+    /// `SettingsError::StaleWrite` when another writer stored settings first, or
+    /// `SettingsError::Repository`.
     pub async fn import(&self, imported: &Settings) -> Result<SettingsImport, SettingsError> {
-        imported.validate()?;
         let (revision, current) = self.current().await?;
-        if revision.is_none() {
-            self.write(None, imported, &[]).await?;
-            Ok(SettingsImport::Written)
-        } else if current == *imported {
-            Ok(SettingsImport::Unchanged)
-        } else {
-            Ok(SettingsImport::KeptStored)
+        let (merged, outcome) = import_merge::merge(&current, imported);
+        if outcome.has_filled() {
+            merged.validate()?;
+            self.write(revision, &merged, &[]).await?;
         }
+        Ok(outcome)
     }
 
     async fn current(&self) -> Result<(Option<SettingsRevision>, Settings), SettingsError> {
