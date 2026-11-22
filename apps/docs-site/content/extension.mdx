@@ -32,6 +32,11 @@ to the DOM reader. While it waits, it presses Meet's captions button, up to 3 ti
 caption channels, 45 s apart. On the "Captions and translation" control it then reopens the
 channels, up to twice.
 
+The DOM reader reads the block third from the end of Meet's caption region. Meet also puts controls
+in the region, such as Gemini's "Summarise captions" button. A block with an icon or a button is a
+control, and the reader skips it. Known limit: while a control holds that third place, the reader
+reads no caption.
+
 ## Captions notice
 
 When the policy has spent every press and reopen and the captions control still does not read on, or
