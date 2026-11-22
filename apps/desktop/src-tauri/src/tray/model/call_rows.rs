@@ -63,26 +63,29 @@ impl CallNow {
     }
 }
 
-/// The disabled first row: the live call with its start time in IST, or why there is none.
-pub(super) fn status_line(call: &Feed<CallNow>) -> String {
-    match call {
-        Feed::Loading => text::CHECKING_FOR_CALL.to_owned(),
-        Feed::Failed(failure) => text::read_failure(*failure).to_owned(),
-        Feed::Read(CallNow::Idle) => text::NO_CALL.to_owned(),
+/// The disabled first rows: the live call and its start time in IST, or why there is none.
+pub(super) fn status_entries(call: &Feed<CallNow>) -> Vec<MenuEntry> {
+    let rows = match call {
+        Feed::Loading => vec![text::CHECKING_FOR_CALL.to_owned()],
+        Feed::Failed(failure) => vec![text::read_failure(*failure).to_owned()],
+        Feed::Read(CallNow::Idle) => vec![text::NO_CALL.to_owned()],
         Feed::Read(CallNow::Live { first, others }) => {
             let since = first
                 .started_at
                 .to_zoned(telemetry::timeline::ist())
                 .strftime("%H:%M")
                 .to_string();
-            text::live_status(
-                first.phase,
-                &shorten(title_of(first), STATUS_TITLE_CHARS),
-                &since,
-                others.len(),
-            )
+            vec![
+                text::live_status(
+                    first.phase,
+                    &shorten(title_of(first), STATUS_TITLE_CHARS),
+                    others.len(),
+                ),
+                text::live_since(&since),
+            ]
         }
-    }
+    };
+    rows.into_iter().map(MenuEntry::Status).collect()
 }
 
 /// Stop under each live call. Reconnect when a server read failed, or when the drainer waits
