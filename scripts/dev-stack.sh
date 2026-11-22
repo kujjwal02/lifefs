@@ -83,8 +83,10 @@ dev_notes_folder() {
 
 # The helpers the app spawns, the dev native host manifest, then the app with Vite hot reload.
 desktop() {
-  cargo build --quiet --locked -p lifefs-capture-helper --bin lifefs-capture \
-    -p lifefs-desktop-jobs --bin lifefs-jobs -p lifefs-desktop --bin lifefs-desktop
+  # `cargo tauri dev` refuses to build while the helpers its `externalBin` names are missing, and
+  # its `beforeDevCommand` cannot stage them: it gives up on the Vite URL after 180 s.
+  TAURI_ENV_DEBUG=true apps/desktop/src-tauri/stage-helpers.sh
+  cargo build --quiet --locked -p lifefs-desktop --bin lifefs-desktop
   # The manifest goes in a Chrome user data dir of its own, so the installed app keeps the
   # default one. A debug build in host mode writes the dev app's outbox.
   local profile="$dev_dir/chrome-profile"
