@@ -44,7 +44,7 @@ impl ModelId {
     /// the VAD.
     pub const SPEECH_SET: [Self; 2] = [Self::ParakeetTdtV3, Self::SileroVad];
     /// What `lifefs_diarize::Pyannote::load` needs. Optional: a call without them still gets
-    /// its transcript. The folder and file names match `lifefs_diarize`.
+    /// its transcript. The job host passes their installed files to it.
     pub const SPEAKER_SET: [Self; 2] = [Self::PyannoteSegmentation, Self::CampplusEn];
 
     #[must_use]
