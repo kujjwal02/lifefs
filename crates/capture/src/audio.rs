@@ -12,11 +12,12 @@ use std::io::BufRead as _;
 use std::ops::ControlFlow;
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver};
-use std::time::Duration;
 
 use anyhow::Context as _;
 use capture::PowerEvent;
-use capture_protocol::{AudioCommand, AudioErrorKind, AudioReport, MicMoment, Platform};
+use capture_protocol::{
+    AUDIO_HEARTBEAT_INTERVAL, AudioCommand, AudioErrorKind, AudioReport, MicMoment, Platform,
+};
 
 use self::reports::{ReportWriter, ReportedPermissions};
 use self::segment_observer::AudioObserver;
@@ -25,10 +26,6 @@ use crate::app_requests::{follow_debug_mode, join_recorder_dumps, spawn_recorder
 use crate::record::{
     FinishedSegment, SegmentEnd, SegmentError, SegmentObserver as _, SegmentRequest,
 };
-
-/// Each heartbeat carries one second of stem levels, so the app's 1 s metric rows need no
-/// second message kind.
-const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(1);
 
 /// What reaches the serving loop: commands from stdin, its close, and power events.
 enum HelperInput {
@@ -130,7 +127,7 @@ impl Serving {
             writer: &self.writer,
             inputs: &self.inputs,
             permissions: &mut self.permissions,
-            next_heartbeat: HEARTBEAT_INTERVAL,
+            next_heartbeat: AUDIO_HEARTBEAT_INTERVAL,
             is_stdin_closed: false,
         };
         let _span = segment_span(&start.call_id, start.segment);

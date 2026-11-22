@@ -5,6 +5,7 @@
 
 use std::fmt;
 use std::path::PathBuf;
+use std::time::Duration;
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -28,6 +29,11 @@ pub struct Line<M> {
     #[serde(flatten)]
     pub message: M,
 }
+
+/// The helper sends one audio `Heartbeat` per this interval while a segment is open. Each one
+/// carries the stem levels over that interval, so the app's 1 s metric rows need no second
+/// message kind, and the app's silence watchdog sizes its freshness gap from it.
+pub const AUDIO_HEARTBEAT_INTERVAL: Duration = Duration::from_secs(1);
 
 /// App to helper.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -82,8 +88,9 @@ pub enum AudioReport {
         length_ms: f64,
         cause: GapCause,
     },
-    /// Every 1 s while a segment is open. The app restarts a helper whose counters stall while
-    /// its stem files stop growing, and writes the levels into the call's metrics.
+    /// Every `AUDIO_HEARTBEAT_INTERVAL` while a segment is open. The app restarts a helper whose
+    /// counters stall while its stem files stop growing, and writes the levels into the call's
+    /// metrics.
     Heartbeat {
         segment: u32,
         mic: Option<StreamCounters>,

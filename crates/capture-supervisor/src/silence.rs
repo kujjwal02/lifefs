@@ -1,8 +1,12 @@
 //! The silence watchdog, on fresh observed levels only, never on missing data or paused time.
 //! Both stems quiet for five minutes is one warning; the call audio stem quiet for one minute is
 //! another, since a call that plays nothing usually means the wrong output device.
+//! A pause, a resume, a sleep and a helper restart `reset` the watchdog. A segment rotation does
+//! not: the heartbeats go on across it, and a stem quiet on both sides of it stays quiet.
 
-use capture_protocol::StemLevel;
+use std::time::Duration;
+
+use capture_protocol::{AUDIO_HEARTBEAT_INTERVAL, StemLevel};
 
 /// A stem at or below this linear peak is silent.
 const SILENT_PEAK: f64 = 0.01;
@@ -10,8 +14,12 @@ const SILENT_PEAK: f64 = 0.01;
 const BOTH_STEMS_LIMIT_MS: u64 = 300_000;
 /// The remote stem silent for this long raises `SystemAudio`.
 const SYSTEM_AUDIO_LIMIT_MS: u64 = 60_000;
+/// Heartbeats in a row that may go missing inside one stretch. The supervisor stamps each
+/// heartbeat when it reads it, so the gap between two jitters around the interval; this
+/// headroom keeps a late heartbeat from ending the stretch.
+const MISSED_HEARTBEATS_ALLOWED: u32 = 2;
 /// Two observations further apart than this are not one stretch.
-const FRESH_GAP_MS: u64 = 1_000;
+const FRESH_GAP: Duration = AUDIO_HEARTBEAT_INTERVAL.saturating_mul(MISSED_HEARTBEATS_ALLOWED + 1);
 
 /// A warning the watchdog raises once per quiet stretch.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -98,7 +106,10 @@ impl Silence {
         mic: Option<StemLevel>,
         remote: Option<StemLevel>,
     ) -> Vec<SilenceWarning> {
-        if at_ms < self.last_observed_ms || at_ms - self.last_observed_ms > FRESH_GAP_MS {
+        let is_fresh = at_ms
+            .checked_sub(self.last_observed_ms)
+            .is_some_and(|gap_ms| Duration::from_millis(gap_ms) <= FRESH_GAP);
+        if !is_fresh {
             self.both_stems.stretch = Stretch::Loud;
             self.system_audio.stretch = Stretch::Loud;
         }

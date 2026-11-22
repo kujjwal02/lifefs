@@ -5,11 +5,13 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::Duration;
 
 use capture::{CaptureError, PermissionService, PermissionState, PowerEvent, Stem};
-use capture_protocol::{AudioCommand, AudioErrorKind, AudioReport, DeviceChangeCause};
+use capture_protocol::{
+    AUDIO_HEARTBEAT_INTERVAL, AudioCommand, AudioErrorKind, AudioReport, DeviceChangeCause,
+};
 use stem_writer::SegmentEvent;
 
+use super::HelperInput;
 use super::reports::{ReportWriter, ReportedPermissions};
-use super::{HEARTBEAT_INTERVAL, HelperInput};
 use crate::app_requests::{follow_debug_mode, spawn_recorder_dump};
 use crate::record::{DeviceChange, LiveSegment, LoopControl, SegmentObserver, StemStart};
 
@@ -133,7 +135,7 @@ impl AudioObserver<'_> {
     /// Sends the heartbeat once its second has passed.
     fn send_due_heartbeat(&mut self, live: &mut LiveSegment<'_>) -> anyhow::Result<()> {
         if live.elapsed() >= self.next_heartbeat {
-            self.next_heartbeat += HEARTBEAT_INTERVAL;
+            self.next_heartbeat += AUDIO_HEARTBEAT_INTERVAL;
             self.writer.send(&AudioReport::Heartbeat {
                 segment: live.number(),
                 mic: live.counters(Stem::Mic),
