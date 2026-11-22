@@ -7,6 +7,7 @@ use super::time_units::{
     signed_ns, whole_ns,
 };
 use crate::manifest::{GapCause, GapRecord};
+use crate::wav::SampleOrigin;
 use crate::{OUTPUT_RATE_HZ, SEGMENT_SAMPLE_LIMIT, StemWriterError};
 
 /// Silence at least this long skips the resampler: zeros at 16 kHz cost nothing to write, and
@@ -94,7 +95,10 @@ impl StemTrack {
         while silence_left > 0 {
             let count =
                 usize::try_from(silence_left).map_or(silence.len(), |left| left.min(silence.len()));
-            self.wav.write(silence.get(..count).unwrap_or(&silence))?;
+            self.wav.write(
+                silence.get(..count).unwrap_or(&silence),
+                SampleOrigin::Inserted,
+            )?;
             silence_left -= count as u64;
         }
         Ok(())

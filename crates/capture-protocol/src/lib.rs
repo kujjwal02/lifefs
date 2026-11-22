@@ -99,12 +99,9 @@ pub enum AudioReport {
         index: u32,
         mic: Option<StreamCounters>,
         remote: Option<StreamCounters>,
-        /// The mic file's level over the second. `None` while the stem has no file, and when
-        /// the stem wrote no sample in the second.
-        #[serde(default)]
-        mic_level: Option<StemLevel>,
-        #[serde(default)]
-        remote_level: Option<StemLevel>,
+        /// The mic file's level over the interval.
+        mic_level: StemLevel,
+        remote_level: StemLevel,
     },
     /// A stem reached the 24-hour limit, so both stems moved to the next segment.
     Rotated { from_segment: u32, to_segment: u32 },
@@ -166,12 +163,18 @@ pub struct StreamCounters {
     pub samples_written: u64,
 }
 
-/// One stem file's level over a heartbeat's second, on the 16 kHz samples the file holds.
-/// Digital silence reads `stem_writer::SILENCE_DBFS`, so both values are always finite.
+/// One stem file's level over a heartbeat's interval, on the 16 kHz samples the file holds.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub struct StemLevel {
-    pub rms_dbfs: f64,
-    pub peak_dbfs: f64,
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum StemLevel {
+    /// The stem has no file: its stream never opened in this segment.
+    NoFile,
+    /// The interval has no level: the file took no captured sample in it, or took silence the
+    /// writer inserted for a gap.
+    Unmeasured,
+    /// Every sample of the interval was captured. Digital silence reads
+    /// `stem_writer::SILENCE_DBFS`, so both values are always finite.
+    Measured { rms_dbfs: f64, peak_dbfs: f64 },
 }
 
 /// The mic rule's choice and the default input it chose against.

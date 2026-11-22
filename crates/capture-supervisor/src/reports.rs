@@ -149,8 +149,8 @@ impl CallRun {
         segment: u32,
         index: u32,
         counters: [Option<StreamCounters>; 2],
-        mic_level: Option<StemLevel>,
-        remote_level: Option<StemLevel>,
+        mic_level: StemLevel,
+        remote_level: StemLevel,
     ) {
         let counter_total = counters
             .into_iter()

@@ -9,6 +9,7 @@ use rubato::{
 use super::StemTrack;
 use super::steering::STEERING_LIMIT;
 use crate::manifest::RateRecord;
+use crate::wav::SampleOrigin;
 use crate::{OUTPUT_RATE_HZ, StemWriterError};
 
 /// Input frames per resampler call: 21 ms at 48 kHz.
@@ -193,7 +194,7 @@ impl StemTrack {
             .output_scratch
             .get(skip..skip + keep)
             .unwrap_or(&self.output_scratch);
-        self.wav.write(kept)
+        self.wav.write(kept, SampleOrigin::Captured)
     }
 }
 

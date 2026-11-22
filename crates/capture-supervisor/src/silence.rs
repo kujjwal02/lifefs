@@ -4,6 +4,8 @@
 //! It runs on the helper's clock: a stretch lasts as many `AUDIO_HEARTBEAT_INTERVAL`s as it has
 //! heartbeats, so a late read in the supervisor neither ends nor stretches it. A heartbeat whose
 //! index does not follow the last one ends the stretch, since the ones between are missing.
+//! A stem level of `Unmeasured` ends it too: the stem wrote nothing in that interval, or wrote
+//! silence for a gap. A stem with `NoFile` counts as silent.
 //! A pause, a resume, a sleep and a helper restart `reset` the watchdog; each `start` also
 //! numbers its heartbeats from 1 again. A segment rotation does not: the heartbeats and their
 //! index go on across it, and a stem quiet on both sides of it stays quiet.
@@ -110,8 +112,8 @@ impl Silence {
     pub(crate) fn observe(
         &mut self,
         index: u32,
-        mic: Option<StemLevel>,
-        remote: Option<StemLevel>,
+        mic: StemLevel,
+        remote: StemLevel,
     ) -> Vec<SilenceWarning> {
         let is_remote_quiet = is_silent(remote);
         let mut warnings = Vec::new();
@@ -128,13 +130,15 @@ impl Silence {
     }
 }
 
-/// A stem with no file writes nothing, so it counts as silent. A level that is not a number
-/// counts as sound, so bad data never raises a warning.
-fn is_silent(level: Option<StemLevel>) -> bool {
+/// A stem with no file plays nothing, so it counts as silent. An unmeasured interval is
+/// missing data, so it ends the stretch. A level that is not a number counts as sound, so bad
+/// data never raises a warning.
+fn is_silent(level: StemLevel) -> bool {
     match level {
-        None => true,
-        Some(level) => {
-            let peak = 10_f64.powf(level.peak_dbfs / 20.0);
+        StemLevel::NoFile => true,
+        StemLevel::Unmeasured => false,
+        StemLevel::Measured { peak_dbfs, .. } => {
+            let peak = 10_f64.powf(peak_dbfs / 20.0);
             peak.is_finite() && peak <= SILENT_PEAK
         }
     }
