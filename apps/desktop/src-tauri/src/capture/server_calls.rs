@@ -1,7 +1,8 @@
 //! Follows the server's live calls for the Meet sessions it still holds. The read itself is
-//! `live_calls`, which the menu follows too; this side only takes each new read to the driver.
+//! `live_calls`, which the menu follows too; this side takes each new read to the driver, and
+//! hands each session the server ended under a capturing tab to `call_stop`.
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::ops::ControlFlow;
 use std::sync::{Arc, PoisonError};
 
@@ -9,6 +10,7 @@ use jiff::Timestamp;
 use lifefs_core::SourceKind;
 use tauri::{AppHandle, Manager as _};
 
+use super::meet_calls::ServerEnd;
 use super::{CaptureDriver, Driven};
 use crate::live_calls::{LiveCalls, LiveCallsRead};
 
@@ -32,10 +34,14 @@ pub(super) async fn follow_server_calls(app: AppHandle, driver: Arc<CaptureDrive
                 at,
                 calls: Ok(calls),
             } => {
-                let listed: BTreeSet<String> = calls
+                let listed: BTreeMap<String, String> = calls
                     .iter()
                     .filter(|call| call.source == SourceKind::Meet)
-                    .flat_map(|call| call.session_ids.iter().cloned())
+                    .flat_map(|call| {
+                        call.session_ids
+                            .iter()
+                            .map(|session_id| (session_id.clone(), call.id.clone()))
+                    })
                     .collect();
                 (*at, listed)
             }
@@ -47,7 +53,15 @@ pub(super) async fn follow_server_calls(app: AppHandle, driver: Arc<CaptureDrive
             tauri::async_runtime::spawn_blocking(move || driver.take_server_read(&listed, read_at))
                 .await;
         match flow {
-            Ok(ControlFlow::Continue(())) => {}
+            Ok(ControlFlow::Continue(ends)) => {
+                for end in ends {
+                    let app = app.clone();
+                    tauri::async_runtime::spawn(async move {
+                        crate::call_stop::follow_server_end(&app, &end.call_id, end.session_id)
+                            .await;
+                    });
+                }
+            }
             Ok(ControlFlow::Break(())) => return,
             Err(_) => crate::log::error(
                 "capture.server_read_panicked",
@@ -59,12 +73,15 @@ pub(super) async fn follow_server_calls(app: AppHandle, driver: Arc<CaptureDrive
 
 impl CaptureDriver {
     /// Breaks once the app is quitting: no capture is driven after that.
-    fn take_server_read(&self, listed: &BTreeSet<String>, read_at: Timestamp) -> ControlFlow<()> {
+    fn take_server_read(
+        &self,
+        listed: &BTreeMap<String, String>,
+        read_at: Timestamp,
+    ) -> ControlFlow<(), Vec<ServerEnd>> {
         let mut driven = self.driven.lock().unwrap_or_else(PoisonError::into_inner);
         match &mut *driven {
             Driven::Driving(driving) => {
-                driving.meet.take_server_read(listed, read_at);
-                ControlFlow::Continue(())
+                ControlFlow::Continue(driving.meet.take_server_read(listed, read_at))
             }
             Driven::Closing | Driven::Closed => ControlFlow::Break(()),
         }

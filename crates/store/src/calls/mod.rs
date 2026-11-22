@@ -152,7 +152,8 @@ impl Store {
 
     /// The tray's Stop: ends an open call with `user_stopped` and queues its first job. Each
     /// session with no deliberate end of its own takes the stop as its end, so its lines before
-    /// it hears of the stop open no new call (decision 55).
+    /// it hears of the stop open no new call (decision 55). The record is the ended call with
+    /// the sessions attached at the stop, so the caller can tell each of them to stop.
     ///
     /// # Errors
     /// [`Error::CallNotFound`], or [`Error::CallTransition`] when the call has already ended.
@@ -181,9 +182,11 @@ impl Store {
             self.call_limits,
         )
         .await??;
+        // Read before the sessions take the stop: their move ends their attachment, and the
+        // caller relays the Stop to the sessions the call held.
+        let record = read::record(&mut transaction, id).await?;
         let source = row.source_kind.parse::<SourceKind>()?;
         sessions::stop_sessions(&mut transaction, id, source, at).await?;
-        let record = read::record(&mut transaction, id).await?;
         transaction.commit().await?;
         Ok(record)
     }
