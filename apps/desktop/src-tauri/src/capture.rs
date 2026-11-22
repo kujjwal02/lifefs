@@ -7,6 +7,7 @@
 //! a recording call: a call declined at its start has no lines, so it never asks to record.
 
 mod call_audio;
+mod huddle_video;
 mod meet_calls;
 mod notices;
 mod orders;
@@ -30,7 +31,7 @@ use tauri::{AppHandle, Manager as _};
 use telemetry::CallLogKey;
 
 use crate::app_dirs::AppDirs;
-use crate::huddle::{HuddleControl, HuddleWindowSeen};
+use crate::huddle::HuddleControl;
 use crate::sibling_binary::{self, SiblingBinary};
 use call_audio::CallAudio;
 pub use call_audio::CaptureWish;
@@ -51,6 +52,8 @@ struct DrivenCalls {
     calls: BTreeMap<CallKey, CallAudio>,
     folders: BTreeMap<CallKey, PathBuf>,
     windows: BTreeMap<CallKey, WindowHint>,
+    /// The huddle call whose video last did not start, and why. A reason is logged once.
+    video_skip: Option<(CallKey, huddle_video::VideoSkip)>,
 }
 
 impl DrivenCalls {
@@ -153,6 +156,7 @@ fn driver(
             calls: BTreeMap::new(),
             folders: BTreeMap::new(),
             windows: BTreeMap::new(),
+            video_skip: None,
         })),
         call_log_key,
         video_permission: Arc::new(Mutex::new(VideoPermission::Unread)),
@@ -252,55 +256,6 @@ impl CaptureDriver {
             return None;
         };
         Some((call_key, wish))
-    }
-
-    /// Names the huddle's window to the supervisor, which starts window video beside an open
-    /// audio segment. A hint goes out only when it differs from the one the capture holds. The
-    /// first huddle that records asks for Screen Recording; with it denied, no hint is sent.
-    fn start_huddle_video(&self, driving: &mut DrivenCalls, call_key: &CallKey, state: CallAudio) {
-        match state {
-            CallAudio::Recording => {}
-            CallAudio::Absent
-            | CallAudio::Held
-            | CallAudio::StartDue { .. }
-            | CallAudio::ResumeDue { .. }
-            | CallAudio::GaveUp => return,
-        }
-        let log_id = || self.call_log_key.log_id(call_key.as_str());
-        if !video_permission::allows_video(&self.app, &self.video_permission, log_id) {
-            return;
-        }
-        let HuddleWindowSeen::Seen { huddle_id, window } = self.huddle.window_seen() else {
-            return;
-        };
-        // A window of an earlier huddle shows another conversation.
-        if huddle_id.as_str() != call_key.as_str() {
-            return;
-        }
-        // Without the id a title could pick a conversation window, which shows private messages.
-        let Some(window_id) = window.window_id else {
-            return;
-        };
-        let window_hint = WindowHint {
-            bundle_id: SLACK_BUNDLE_ID.to_owned(),
-            title: Some(window.title),
-            pid: Some(window.pid),
-            window_id,
-        };
-        if driving.windows.get(call_key) == Some(&window_hint) {
-            return;
-        }
-        match self
-            .supervisor
-            .set_video_window(call_key, window_hint.clone())
-        {
-            Ok(()) => {
-                driving.windows.insert(call_key.clone(), window_hint);
-            }
-            Err(error) => {
-                tracing::warn!(exception.message = %error, "the huddle window did not reach video");
-            }
-        }
     }
 }
 

@@ -45,8 +45,12 @@ A video process that exits, hangs or reports a stream, encoder or disk error res
 the audio uses, beside the same audio segment. A process with no first frame after 30 s, or whose
 heartbeat counts stand still for 15 s, has hung. A Screen Recording refusal or a stop by the user is
 not restarted: video stays off until the next audio segment. The first time video moves to failed in
-a call, from a refusal or a spent restart count, the app posts one notification. The desktop sends
-the huddle window hint only when it differs from the one the capture holds.
+a call, from a refusal or a spent restart count, the app posts one notification. The huddle reader
+names the huddle window to the app once the huddle content shows in it and macOS gives its window
+id. The desktop sends the huddle window hint only when it differs from the one the capture holds.
+When the video does not start, the desktop logs `the huddle video did not start` once per reason,
+with `video.skip_reason`: `audio_not_recording`, `screen_recording_not_granted`, `window_unseen` or
+`window_of_other_huddle`. A window id macOS does not give is logged as `huddle.window_id_unread`.
 
 ## Finalize
 

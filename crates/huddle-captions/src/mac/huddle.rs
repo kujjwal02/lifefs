@@ -25,10 +25,10 @@ pub(super) struct Huddle {
     pub(super) window: Option<Element>,
     /// The current window's whole title, for the app's window hint.
     pub(super) window_title: String,
-    /// The app has the current window's id. It gets the id only once the huddle content class
-    /// shows in the window: a conversation popped out of the main window is a titled child
-    /// window too, and video must never record it.
-    pub(super) is_window_hinted: bool,
+    /// Whether the app has the current window's id. The app gets the id only once the huddle
+    /// content class shows in the window: a conversation popped out of the main window is a
+    /// titled child window too, and video must never record it.
+    pub(super) window_found: WindowFoundNotice,
     pub(super) tracker: HuddleTracker,
     pub(super) emitter: Emitter,
     pub(super) last_seen_at: Timestamp,
@@ -38,6 +38,17 @@ pub(super) struct Huddle {
     /// Reads of the cached list in a row that Slack did not answer in time.
     busy_reads: u32,
     overlay: Option<Element>,
+}
+
+/// How far `Notice::HuddleWindowFound` is for the current huddle window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum WindowFoundNotice {
+    /// The huddle content has not shown in the window yet.
+    Unsent,
+    /// The content showed but macOS gave no window id. Each discovery reads it again.
+    IdUnread,
+    /// The app has the window and its id.
+    Sent,
 }
 
 impl Huddle {
@@ -55,7 +66,6 @@ impl Huddle {
         let moment = Moment::now();
         let channel = window_title.channel.clone();
         let title = window_title.title.clone();
-        let is_window_hinted = profile.is_some();
         let is_resumed = resumed.is_some();
         let emitter = resumed.unwrap_or_else(|| {
             let huddle_id = HuddleId::at(moment.seen_at);
@@ -79,7 +89,7 @@ impl Huddle {
             phase: HuddlePhase::WindowShown,
             window: Some(window.clone()),
             window_title: title,
-            is_window_hinted,
+            window_found: WindowFoundNotice::Unsent,
             tracker,
             emitter,
             last_seen_at: moment.seen_at,
@@ -225,7 +235,7 @@ impl Huddle {
         self.window = Some(window.clone());
         self.window_title = window_title.title;
         // Without huddle content seen, the watcher sends the window once it shows.
-        self.is_window_hinted = false;
+        self.window_found = WindowFoundNotice::Unsent;
         true
     }
 

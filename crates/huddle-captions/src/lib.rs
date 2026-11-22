@@ -104,9 +104,9 @@ pub struct HuddleWindow {
     pub pid: i32,
     /// The whole title, "<channel> - <workspace> - Slack".
     pub title: String,
-    /// `None` until the huddle content shows in the window, since a conversation popped out of
-    /// the main window looks the same before it. `None` too when the private lookup fails.
-    pub window_id: Option<u32>,
+    /// The Core Graphics window id. Video records by this id only, since a conversation popped
+    /// out of the main window carries the same title shape.
+    pub window_id: u32,
 }
 
 /// Whether a started huddle is new or the one a stored `ReaderState` named.
@@ -128,8 +128,6 @@ pub enum Notice {
         /// A channel name, or the other people's names in a DM.
         channel: String,
         start: HuddleStart,
-        /// The huddle window, so video records that window and no other.
-        window: HuddleWindow,
     },
     /// A huddle started while `slack-huddle` was paused, or a declined one continues after a
     /// restart. The reader sends none of its lines and no other notice but its end. Store
@@ -138,7 +136,8 @@ pub enum Notice {
         reader: ReaderState,
     },
     /// The huddle content showed in the huddle's window, after the start or after the user
-    /// reopened a closed window. Video records this window; it never looks for one by title.
+    /// reopened a closed window. It is the only notice that names the window. Video records
+    /// this window; it never looks for one by title.
     HuddleWindowFound {
         huddle_id: HuddleId,
         window: HuddleWindow,

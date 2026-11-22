@@ -255,6 +255,7 @@ static FIELDS: &[FieldSpec] = &[
     field("video.quiet_ms", FieldClass::DurationMs, "Time since the stream last delivered a frame"),
     field("video.rebuild_cause", FieldClass::Code, "Why the video stream was rebuilt"),
     field("video.rebuilds", FieldClass::Count, "Stream rebuilds in a segment"),
+    field("video.skip_reason", FieldClass::Code, "Why the huddle video did not start, such as window_unseen"),
     field("video.source", FieldClass::Code, "Where the video of a segment comes from"),
     field("video.status", FieldClass::Code, "OS status code of a failed video call"),
     field("video.stream_rebuilds", FieldClass::Count, "Stream rebuilds in a segment, in a report"),
