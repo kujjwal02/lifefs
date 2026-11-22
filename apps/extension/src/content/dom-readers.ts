@@ -76,10 +76,11 @@ export class DomCaptions {
     for (const mutation of mutations) {
       if (mutation.type !== "characterData") continue;
       const textElement = mutation.target.parentElement;
-      const blocks = [...(textElement?.parentElement?.parentElement?.children ?? [])];
+      const block = textElement?.parentElement;
+      const blocks = [...(block?.parentElement?.children ?? [])];
       // The last two children are not captions. Earlier blocks get small late corrections that
       // would repeat lines, so only the block third from the end counts.
-      if (!textElement || blocks.at(-3) !== textElement.parentElement) continue;
+      if (!textElement || !block || blocks.at(-3) !== block || !isCaptionBlock(block)) continue;
       const label = textElement.previousSibling?.textContent;
       const text = textElement.textContent;
       if (!label || !text) {
@@ -127,6 +128,18 @@ export class DomCaptions {
       source: "dom",
     });
   }
+}
+
+/**
+ * Whether a block is a person's caption and not one of Meet's controls. A control has the same
+ * shape: Gemini's "Summarise captions" button is an icon, whose ligature text would read as the
+ * speaker, then a label. A caption block holds a name and words, never an icon or a control.
+ */
+function isCaptionBlock(block: Element): boolean {
+  return (
+    block.closest(selectors.control) === null &&
+    block.querySelector(`${selectors.icon}, ${selectors.control}`) === null
+  );
 }
 
 /**
