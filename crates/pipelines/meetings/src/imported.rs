@@ -4,7 +4,7 @@
 //! for the owner.
 
 use lifefs_core::{InputRevision, MeetingId, TranscriptionSource};
-use lifefs_store::{ImportedNoteSource, Store};
+use lifefs_store::{ImportedNoteSource, InputOrigin, Store};
 
 use crate::fault::StepFault;
 
@@ -42,11 +42,12 @@ pub(crate) async fn note_source(
 }
 
 /// A step that needs the meeting's transcript or input found none. An imported meeting waits for
-/// the owner, since no deploy can make one; any other meeting hit a bug upstream.
+/// the owner when only the importer could store it, since no deploy can make one; a meeting
+/// lifefs captured hit a bug upstream.
 pub(crate) async fn missing_input(store: &Store, meeting: MeetingId, what: String) -> StepFault {
-    match store.is_mc_imported(meeting).await {
-        Ok(true) => StepFault::needs_user(format!("{what}: {IMPORT_HINT}")),
-        Ok(false) => StepFault::needs_code_fix(what),
+    match store.input_origin(meeting).await {
+        Ok(InputOrigin::McHistory) => StepFault::needs_user(format!("{what}: {IMPORT_HINT}")),
+        Ok(InputOrigin::Captured) => StepFault::needs_code_fix(what),
         Err(error) => StepFault::store(&error),
     }
 }

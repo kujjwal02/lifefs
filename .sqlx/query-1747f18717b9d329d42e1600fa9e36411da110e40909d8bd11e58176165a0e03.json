@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (SELECT 1 FROM legacy_mc_meetings WHERE meeting_id = $1)\n                 AND NOT EXISTS (SELECT 1 FROM meeting_inputs WHERE meeting_id = $1)\n                 AS \"is_history!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "is_history!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "1747f18717b9d329d42e1600fa9e36411da110e40909d8bd11e58176165a0e03"
+}

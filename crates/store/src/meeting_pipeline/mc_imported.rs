@@ -20,6 +20,16 @@ pub struct ImportedNoteSource {
     pub transcription: Option<TranscriptionSource>,
 }
 
+/// Where a meeting's inputs come from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InputOrigin {
+    /// lifefs captured the call, and its steps read lifefs inputs.
+    Captured,
+    /// `lifefs import mc` brought the meeting in with no lifefs input: only the importer stores
+    /// its transcript.
+    McHistory,
+}
+
 impl Store {
     /// The mc facts behind the meeting's transcript at `revision`, when `lifefs import mc` read
     /// that transcript from an mc note. `None` for any other transcript, or none.
@@ -58,18 +68,25 @@ impl Store {
         }))
     }
 
-    /// Whether `lifefs import mc` brought the meeting in.
+    /// Where the meeting's inputs come from. A captured call an mc row joined has lifefs inputs,
+    /// so it is `Captured`.
     ///
     /// # Errors
     /// [`Error::Database`].
-    pub async fn is_mc_imported(&self, meeting: MeetingId) -> Result<bool> {
-        Ok(sqlx::query_scalar!(
+    pub async fn input_origin(&self, meeting: MeetingId) -> Result<InputOrigin> {
+        let is_history = sqlx::query_scalar!(
             r#"SELECT EXISTS (SELECT 1 FROM legacy_mc_meetings WHERE meeting_id = $1)
-                 AS "is_imported!""#,
+                 AND NOT EXISTS (SELECT 1 FROM meeting_inputs WHERE meeting_id = $1)
+                 AS "is_history!""#,
             meeting.as_uuid(),
         )
         .fetch_one(&self.pool)
-        .await?)
+        .await?;
+        Ok(if is_history {
+            InputOrigin::McHistory
+        } else {
+            InputOrigin::Captured
+        })
     }
 }
 

@@ -67,7 +67,7 @@ pub use library::{
 };
 pub use meeting_pipeline::{
     Advance, CalendarMatchRecord, ChainLink, ChainScope, ImportedNoteSource, InputObservation,
-    MeetingHold, NewNoteWrite, NewTranscript, NoMatchReason, NoteState, NoteStatus,
+    InputOrigin, MeetingHold, NewNoteWrite, NewTranscript, NoMatchReason, NoteState, NoteStatus,
     NoteWriteOutcome, Resubmit, RetryChange, StepTarget, StoredNoteProjection, StoredTranscript,
     Submission, TranscriptVerdict, UnreadableProbe, WhenDone,
 };
