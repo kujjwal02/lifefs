@@ -1,7 +1,7 @@
-//! Speech-to-text on this Mac, in process. A pinned model catalogue, an installer that verifies
-//! each model archive before it publishes it, Parakeet with Silero VAD behind
-//! `lifefs_stt::SpeechToText`, and Silero VAD alone for the Deepgram route. Nothing here
-//! downloads on load.
+//! Speech-to-text on this Mac, in process. A pinned model catalogue with the speech and the
+//! speaker models, an installer that verifies each model archive before it publishes it,
+//! Parakeet with Silero VAD behind `lifefs_stt::SpeechToText`, and Silero VAD alone for the
+//! Deepgram route. Nothing here downloads on load.
 
 mod catalogue;
 mod detector;
@@ -16,7 +16,8 @@ pub use crate::catalogue::{Artifact, Model, ModelCatalogue, ModelId, ModelKind, 
 pub use crate::detector::SpeechDetector;
 pub use crate::download::{InstallError, InstallProgress, Installer, install, uninstall};
 pub use crate::install_state::{
-    InstallEvent, InstallFailure, InstallStepError, ModelInstall, installed, installed_model, step,
+    InstallEvent, InstallFailure, InstallStepError, ModelInstall, installed, installed_model,
+    speaker_models_installed, step,
 };
 pub use crate::speech::{Parakeet, SpeechLoadError, parakeet_to_load};
 

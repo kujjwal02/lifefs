@@ -72,5 +72,37 @@
     },
     "files": ["silero_vad.onnx"],
     "recommended": true
+  },
+  {
+    "id": "pyannote-segmentation-3-0",
+    "name": "Pyannote segmentation 3.0",
+    "kind": "speaker_segmentation",
+    "description": "Finds who speaks when in a call.",
+    "languages": [],
+    "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-segmentation-models/sherpa-onnx-pyannote-segmentation-3-0.tar.bz2",
+    "sha256": "24615ee884c897d9d2ba09bb4d30da6bb1b15e685065962db5b02e76e4996488",
+    "size": 6958444,
+    "artifact": {
+      "format": "tar_bz2",
+      "root": "sherpa-onnx-pyannote-segmentation-3-0"
+    },
+    "files": ["model.onnx"],
+    "recommended": true
+  },
+  {
+    "id": "3dspeaker-campplus-en",
+    "name": "3D-Speaker CAM++ English",
+    "kind": "speaker_embedding",
+    "description": "Tells speakers apart by voice.",
+    "languages": ["en"],
+    "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx",
+    "sha256": "98daf9bcf1c8abf3db374fec4c27a5eda7c58705bb3f180d057b085a72a88bb5",
+    "size": 29596979,
+    "artifact": {
+      "format": "file",
+      "name": "3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx"
+    },
+    "files": ["3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx"],
+    "recommended": true
   }
 ]
