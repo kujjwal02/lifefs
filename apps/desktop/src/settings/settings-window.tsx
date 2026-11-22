@@ -11,7 +11,7 @@ import { events, type SettingsPane } from "../gen/bindings";
 import { GeneralPane } from "./general-pane";
 import { PermissionsPane } from "./permissions-pane";
 import { SourcesPane } from "./sources-pane";
-import { SpeechModelPane } from "./speech-model-pane";
+import { LocalModelsPane } from "./local-models-pane";
 
 const panes = [
   { pane: "general", title: "General", icon: <IconAdjustmentsHorizontal size={16} aria-hidden /> },
@@ -57,7 +57,7 @@ function PaneView({ pane }: { readonly pane: SettingsPane }) {
     case "permissions":
       return <PermissionsPane />;
     case "speech":
-      return <SpeechModelPane />;
+      return <LocalModelsPane />;
   }
 }
 

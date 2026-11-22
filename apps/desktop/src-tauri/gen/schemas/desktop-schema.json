@@ -513,16 +513,22 @@
           "markdownDescription": "Enables the desktop_preferences command without any pre-configured scope."
         },
         {
-          "description": "Enables the install_speech_model command without any pre-configured scope.",
+          "description": "Enables the install_local_models command without any pre-configured scope.",
           "type": "string",
-          "const": "allow-install-speech-model",
-          "markdownDescription": "Enables the install_speech_model command without any pre-configured scope."
+          "const": "allow-install-local-models",
+          "markdownDescription": "Enables the install_local_models command without any pre-configured scope."
         },
         {
           "description": "Enables the list_call_jobs command without any pre-configured scope.",
           "type": "string",
           "const": "allow-list-call-jobs",
           "markdownDescription": "Enables the list_call_jobs command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the local_models command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-local-models",
+          "markdownDescription": "Enables the local_models command without any pre-configured scope."
         },
         {
           "description": "Enables the open_settings command without any pre-configured scope.",
@@ -627,12 +633,6 @@
           "markdownDescription": "Enables the set_remind_calendar_events command without any pre-configured scope."
         },
         {
-          "description": "Enables the speech_model command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-speech-model",
-          "markdownDescription": "Enables the speech_model command without any pre-configured scope."
-        },
-        {
           "description": "Enables the take_pending_main_view command without any pre-configured scope.",
           "type": "string",
           "const": "allow-take-pending-main-view",
@@ -675,16 +675,22 @@
           "markdownDescription": "Denies the desktop_preferences command without any pre-configured scope."
         },
         {
-          "description": "Denies the install_speech_model command without any pre-configured scope.",
+          "description": "Denies the install_local_models command without any pre-configured scope.",
           "type": "string",
-          "const": "deny-install-speech-model",
-          "markdownDescription": "Denies the install_speech_model command without any pre-configured scope."
+          "const": "deny-install-local-models",
+          "markdownDescription": "Denies the install_local_models command without any pre-configured scope."
         },
         {
           "description": "Denies the list_call_jobs command without any pre-configured scope.",
           "type": "string",
           "const": "deny-list-call-jobs",
           "markdownDescription": "Denies the list_call_jobs command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the local_models command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-local-models",
+          "markdownDescription": "Denies the local_models command without any pre-configured scope."
         },
         {
           "description": "Denies the open_settings command without any pre-configured scope.",
@@ -787,12 +793,6 @@
           "type": "string",
           "const": "deny-set-remind-calendar-events",
           "markdownDescription": "Denies the set_remind_calendar_events command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the speech_model command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-speech-model",
-          "markdownDescription": "Denies the speech_model command without any pre-configured scope."
         },
         {
           "description": "Denies the take_pending_main_view command without any pre-configured scope.",

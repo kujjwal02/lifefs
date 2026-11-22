@@ -22,8 +22,8 @@
     "allow-set-device-pause",
     "allow-permission-rows",
     "allow-request-permission",
-    "allow-speech-model",
-    "allow-install-speech-model",
+    "allow-local-models",
+    "allow-install-local-models",
     "allow-list-call-jobs",
     "allow-requeue-call-job",
     "allow-retry-media-purge"

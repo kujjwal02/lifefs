@@ -84,9 +84,9 @@ impl AppDirs {
         self.data_dir.join("desktop-jobs.sqlite")
     }
 
-    /// The installed speech models.
+    /// The installed local models: the speech set and the speaker set.
     #[must_use]
-    pub fn speech_models(&self) -> PathBuf {
+    pub fn models(&self) -> PathBuf {
         self.data_dir.join("models")
     }
 

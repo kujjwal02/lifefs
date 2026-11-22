@@ -1,12 +1,7 @@
 import { AsyncView, Badge, type BadgeTone, Button, Skeleton } from "@lifefs/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import {
-  commands,
-  type ModelSet,
-  type SpeechModel,
-  type SpeechModelInstall,
-} from "../gen/bindings";
+import { commands, type LocalModelSet, type ModelSet, type ModelSetInstall } from "../gen/bindings";
 import { failureMessage } from "../server/api";
 import { asyncState } from "../server/queries";
 import { CallLanguageSetting } from "./call-language";
@@ -16,20 +11,20 @@ import { TranscriptionJobs } from "./transcription-jobs";
 const installPollMs = 1000;
 
 function modelSetKey(set: ModelSet) {
-  return ["desktop", "speech-model", set] as const;
+  return ["desktop", "local-models", set] as const;
 }
 
-function useSpeechModel(set: ModelSet) {
+function useLocalModelSet(set: ModelSet) {
   return useQuery({
     queryKey: modelSetKey(set),
-    queryFn: () => commands.speechModel(set),
+    queryFn: () => commands.localModels(set),
     // The install reports progress only through this read, and only an install changes it.
     refetchInterval: (query) =>
       query.state.data?.install.state === "installing" ? installPollMs : false,
   });
 }
 
-function installBadge(install: SpeechModelInstall): {
+function installBadge(install: ModelSetInstall): {
   readonly tone: BadgeTone;
   readonly word: string;
 } {
@@ -69,7 +64,7 @@ function InstallProgress({
 }
 
 /** The subtitle: what the set is for, then its size or its install progress. */
-function installDetail(model: SpeechModel, purpose: string): ReactNode {
+function installDetail(model: LocalModelSet, purpose: string): ReactNode {
   const size = `${purpose} ${String(model.size_megabytes)} MB`;
   switch (model.install.state) {
     case "not_installed":
@@ -89,7 +84,7 @@ function installDetail(model: SpeechModel, purpose: string): ReactNode {
   }
 }
 
-function canInstall(install: SpeechModelInstall): boolean {
+function canInstall(install: ModelSetInstall): boolean {
   switch (install.state) {
     case "not_installed":
       return true;
@@ -111,11 +106,11 @@ function ModelSetRows({
   readonly set: ModelSet;
   readonly label: string;
   readonly purpose: string;
-  readonly model: SpeechModel;
+  readonly model: LocalModelSet;
 }) {
   const client = useQueryClient();
   const install = useMutation({
-    mutationFn: () => commands.installSpeechModel(set),
+    mutationFn: () => commands.installLocalModels(set),
     onSuccess: () => client.invalidateQueries({ queryKey: modelSetKey(set) }),
   });
   const badge = installBadge(model.install);
@@ -161,7 +156,7 @@ function ModelSetSetting({
   readonly label: string;
   readonly purpose: string;
 }) {
-  const model = useSpeechModel(set);
+  const model = useLocalModelSet(set);
   return (
     <AsyncView
       state={asyncState(model, () => false)}
@@ -174,7 +169,7 @@ function ModelSetSetting({
   );
 }
 
-export function SpeechModelPane() {
+export function LocalModelsPane() {
   return (
     <div className="flex flex-col gap-4">
       <PaneHeading title="Speech model">Turns call audio into text on this Mac.</PaneHeading>

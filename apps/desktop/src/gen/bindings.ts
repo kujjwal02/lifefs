@@ -103,16 +103,16 @@ export const commands = {
 	 * 
 	 *  A `CommandError` when the pinned catalogue does not parse.
 	 */
-	speechModel: (set: ModelSet, options?: InvokeOptions) => __TAURI_INVOKE<SpeechModel>("speech_model", { set }, options),
+	localModels: (set: ModelSet, options?: InvokeOptions) => __TAURI_INVOKE<LocalModelSet>("local_models", { set }, options),
 	/**
-	 *  Starts the install of one model set and returns at once. `speech_model` reports its
+	 *  Starts the install of one model set and returns at once. `local_models` reports its
 	 *  progress.
 	 * 
 	 *  # Errors
 	 * 
 	 *  A `CommandError` when that set is already installing.
 	 */
-	installSpeechModel: (set: ModelSet, options?: InvokeOptions) => __TAURI_INVOKE<null>("install_speech_model", { set }, options),
+	installLocalModels: (set: ModelSet, options?: InvokeOptions) => __TAURI_INVOKE<null>("install_local_models", { set }, options),
 	/**  Every call job on this Mac, oldest first. */
 	listCallJobs: (options?: InvokeOptions) => __TAURI_INVOKE<CallJob[]>("list_call_jobs", undefined, options),
 	/**
@@ -306,6 +306,12 @@ export type DeviceSource = "meet" | "slack-huddle";
 /**  What the page says about its draft. */
 export type DraftState = "clear" | "unsaved";
 
+export type LocalModelSet = {
+	name: string,
+	size_megabytes: number,
+	install: ModelSetInstall,
+};
+
 /**  What the main window shows. A media link names a call folder; the page finds its meeting. */
 export type MainTarget = { view: "today" } | { view: "meetings" } | { view: "people" } | { view: "meeting"; meeting_id: MeetingId; at_ms: number } | { view: "call"; folder_name: CallFolderName; media: PlayedMedia; at_ms: number };
 
@@ -314,6 +320,8 @@ export type MeetingId = string;
 
 /**  The models one Settings row installs. A transcript needs `Speech`; `Speakers` is optional. */
 export type ModelSet = "speech" | "speakers";
+
+export type ModelSetInstall = { state: "not_installed" } | { state: "installing"; downloaded_megabytes: number; total_megabytes: number } | { state: "installed" } | { state: "failed"; message: string };
 
 export type PermissionAnswer = "granted" | "denied" | "not_determined" | "unknown";
 
@@ -363,14 +371,6 @@ export type ShowMainView = {
 export type ShowSettingsPane = {
 	pane: SettingsPane,
 };
-
-export type SpeechModel = {
-	name: string,
-	size_megabytes: number,
-	install: SpeechModelInstall,
-};
-
-export type SpeechModelInstall = { state: "not_installed" } | { state: "installing"; downloaded_megabytes: number; total_megabytes: number } | { state: "installed" } | { state: "failed"; message: string };
 
 /**  One audio side of a call, as the main window names it. */
 export type StemSide = "local" | "remote";

@@ -71,8 +71,8 @@ function routeText(route: CallRoute): string {
 /** The route the job host gives the next call, with the models installed now. */
 function useRoute(language: CallLanguage) {
   return useQuery({
-    // Under the speech model's key, so an install refreshes it.
-    queryKey: ["desktop", "speech-model", "route", language] as const,
+    // Under the local models' key, so an install refreshes it.
+    queryKey: ["desktop", "local-models", "route", language] as const,
     queryFn: () => commands.callLanguageRoute(language),
   });
 }
