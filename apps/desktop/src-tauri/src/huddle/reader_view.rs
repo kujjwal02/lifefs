@@ -1,4 +1,4 @@
-//! What the app knows of the huddle reader, from its notices. A menu Stop is not here: it lives
+//! What the app knows of the huddle reader, from its notices. A Stop is not here: it lives
 //! in the cursor, so a restart keeps it.
 
 use lifefs_huddle_captions::HuddleId;

@@ -29,7 +29,7 @@ impl CaptureDriver {
     pub fn begin_quit(self: &Arc<Self>, exit: impl FnOnce() + Send + 'static) -> QuitProgress {
         let mut driven = self.driven.lock().unwrap_or_else(PoisonError::into_inner);
         let held = match std::mem::replace(&mut *driven, Driven::Closing) {
-            Driven::Driving(driving) => held_calls(driving),
+            Driven::Driving(driving) => held_calls(*driving),
             Driven::Closing => return QuitProgress::Stopping,
             Driven::Closed => {
                 *driven = Driven::Closed;
@@ -68,7 +68,7 @@ impl CaptureDriver {
     pub fn stop_all(&self) {
         let mut driven = self.driven.lock().unwrap_or_else(PoisonError::into_inner);
         let held = match std::mem::replace(&mut *driven, Driven::Closing) {
-            Driven::Driving(driving) => held_calls(driving),
+            Driven::Driving(driving) => held_calls(*driving),
             Driven::Closing => return,
             Driven::Closed => {
                 *driven = Driven::Closed;

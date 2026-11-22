@@ -68,26 +68,26 @@ pub enum HuddleNotice {
     Declined,
 }
 
-/// What the reader thread reads before each poll, and what the menu's Stop changes.
+/// What the reader thread reads before each poll, and what a Stop changes.
 pub struct HuddleControl {
     view: Mutex<ReaderView>,
     window: Mutex<HuddleWindowSeen>,
-    /// The newest cursor, with the menu's Stop in it. The outbox and the server store it.
+    /// The newest cursor, with a Stop in it. The outbox and the server store it.
     cursor: watch::Sender<HuddleCursor>,
     pauses: Arc<DevicePauses>,
     messages: mpsc::UnboundedSender<ReaderMessage>,
 }
 
 impl HuddleControl {
-    /// The menu's Stop on a huddle call: the reader keeps reading but sends nothing more.
-    /// The cursor steps here, not on the notice task, so no line seen after the Stop's time
+    /// A Stop on a huddle call, from the menu or relayed from another client by the capture:
+    /// the reader keeps reading but sends nothing more. The cursor steps here, not on the notice task, so no line seen after the Stop's time
     /// passes the outbox gate while the step waits in a queue. A session id that is no huddle
     /// id names no huddle this reader follows.
     pub fn stop(&self, session_id: &str) {
         let Ok(huddle_id) = HuddleId::parse(session_id) else {
             crate::log::warn(
                 "huddle.stop_session_invalid",
-                "the menu stopped a huddle call whose session id is not a huddle id",
+                "a Stop named a huddle call whose session id is not a huddle id",
             );
             return;
         };
@@ -98,7 +98,7 @@ impl HuddleControl {
         self.cursor
             .send_modify(|cursor| *cursor = cursor.clone().step(event));
         if !matches!(*self.cursor.borrow(), HuddleCursor::Stopped { .. }) {
-            tracing::info!("the menu stopped a huddle the reader no longer follows");
+            tracing::info!("a Stop named a huddle the reader no longer follows");
         }
     }
 
@@ -131,7 +131,7 @@ impl HuddleControl {
     pub fn capture_wish(&self) -> Option<(HuddleId, CaptureWish)> {
         match &*self.view.lock().unwrap_or_else(PoisonError::into_inner) {
             ReaderView::Recording { huddle_id } => {
-                // The menu's Stop: the huddle goes on, and nothing more is recorded.
+                // A Stop: the huddle goes on, and nothing more is recorded.
                 let wish = if self.cursor.borrow().is_huddle_stopped(huddle_id) {
                     CaptureWish::Hold
                 } else {

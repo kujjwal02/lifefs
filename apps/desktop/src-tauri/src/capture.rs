@@ -7,6 +7,7 @@
 //! a recording call: a call declined at its start has no lines, so it never asks to record.
 
 mod call_audio;
+mod huddle_server;
 mod huddle_video;
 mod meet_calls;
 mod notices;
@@ -14,6 +15,7 @@ mod orders;
 mod quit;
 mod reports;
 mod server_calls;
+mod server_view;
 mod stopped_folders;
 mod video_permission;
 
@@ -35,6 +37,7 @@ use crate::huddle::HuddleControl;
 use crate::sibling_binary::{self, SiblingBinary};
 use call_audio::CallAudio;
 pub use call_audio::CaptureWish;
+use huddle_server::HuddleServer;
 use meet_calls::MeetCalls;
 pub use quit::QuitProgress;
 use video_permission::VideoPermission;
@@ -49,6 +52,7 @@ const SLACK_BUNDLE_ID: &str = "com.tinyspeck.slackmacgap";
 /// only then too: the hint its capture holds, so the next reconcile sends only a changed one.
 struct DrivenCalls {
     meet: MeetCalls,
+    huddle_server: HuddleServer,
     calls: BTreeMap<CallKey, CallAudio>,
     folders: BTreeMap<CallKey, PathBuf>,
     windows: BTreeMap<CallKey, WindowHint>,
@@ -65,7 +69,8 @@ impl DrivenCalls {
 }
 
 enum Driven {
-    Driving(DrivenCalls),
+    /// Boxed: the calls are large and the quit states hold nothing.
+    Driving(Box<DrivenCalls>),
     /// The app is quitting and a thread is stopping every capture. No order is sent.
     Closing,
     /// Every capture got its stop, and no order is sent after it.
@@ -151,13 +156,14 @@ fn driver(
         outbox,
         huddle,
         call_media: dirs.call_media(),
-        driven: Mutex::new(Driven::Driving(DrivenCalls {
+        driven: Mutex::new(Driven::Driving(Box::new(DrivenCalls {
             meet: MeetCalls::new(),
+            huddle_server: HuddleServer::NoHuddle,
             calls: BTreeMap::new(),
             folders: BTreeMap::new(),
             windows: BTreeMap::new(),
             video_skip: None,
-        })),
+        }))),
         call_log_key,
         video_permission: Arc::new(Mutex::new(VideoPermission::Unread)),
         unqueued_folders: Mutex::new(Vec::new()),
@@ -186,6 +192,7 @@ impl CaptureDriver {
                 .collect()
         });
         let huddle = self.huddle_wish();
+        driving.huddle_server.see(huddle.as_ref(), now);
         if let Some((call_key, wish)) = huddle.clone() {
             wishes.insert(call_key, wish);
         }

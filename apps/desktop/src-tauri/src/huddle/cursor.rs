@@ -24,8 +24,8 @@ const MAX_RETRY: Duration = Duration::from_mins(1);
 const LOCAL_RETRY: Duration = Duration::from_secs(1);
 
 /// Where the reader stands. `Closed` after a huddle ended, so the next start does not resume it
-/// and send its `ended` line twice. `Stopped` holds a menu Stop until the huddle ends, so a
-/// restart keeps it; content seen from `stopped_at` on is not sent. `Declined` holds a huddle
+/// and send its `ended` line twice. `Stopped` holds a Stop (the menu's or another client's) until
+/// the huddle ends, so a restart keeps it; content seen from `stopped_at` on is not sent. `Declined` holds a huddle
 /// that started while `slack-huddle` was paused, so a restart keeps it unrecorded.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "huddle", rename_all = "snake_case", deny_unknown_fields)]
@@ -50,7 +50,7 @@ pub enum CursorEvent {
     Moved(ReaderState),
     /// The reader declined the huddle `ReaderState` names.
     Declined(ReaderState),
-    /// The menu's Stop, for the call whose session id is the huddle id.
+    /// A Stop, for the call whose session id is the huddle id.
     StopRequested {
         huddle_id: HuddleId,
         at: Timestamp,
@@ -128,7 +128,7 @@ impl HuddleCursor {
         }
     }
 
-    /// The huddle a menu Stop holds, for the reader's settings.
+    /// The huddle a Stop holds, for the reader's settings.
     #[must_use]
     pub fn stopped_huddle(&self) -> StoppedHuddle {
         match self {

@@ -20,7 +20,7 @@ use super::cursor::HuddleCursor;
 /// by when Slack showed it, and a withheld line leaves no gap.
 pub struct OutboxLines {
     pub outbox: Arc<Outbox>,
-    /// Holds the menu's Stop and when it came.
+    /// Holds a Stop and when it came.
     pub cursor: watch::Receiver<HuddleCursor>,
 }
 

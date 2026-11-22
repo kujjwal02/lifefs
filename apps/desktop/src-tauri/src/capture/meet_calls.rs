@@ -15,6 +15,7 @@ use lifefs_outbox::{Outbox, OutboxError, OutboxId, TailFrom, TailRow};
 use lifefs_source_meet::{CallEvent, read_lines};
 
 use super::call_audio::CaptureWish;
+use super::server_view::{ServerEnd, ServerView, log_server_view};
 
 /// The tab sends a heartbeat every 60 s. Three missed ones mean the tab died with no end line.
 const SILENT_SESSION_AFTER: Duration = Duration::from_secs(180);
@@ -35,28 +36,6 @@ enum TabRecording {
     /// A line of the session did not read: it may have been a stop. Held until the tab says it
     /// records again (fails closed).
     Unread,
-}
-
-/// What the server's live call list said about a session.
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum ServerView {
-    /// No read since the session started listed it. Its lines may not have reached the server
-    /// yet, so an absence says nothing.
-    Unlisted,
-    /// The live call `call_id` of the server holds the session.
-    Listed { call_id: String },
-    /// A read omitted the session after one listed it: the server ended its call. The session
-    /// gives no wish, so its capture ends. It stays known, since the server attaches a session
-    /// again at its next line; a read that lists it again brings it back.
-    Ended,
-}
-
-/// A session whose call the server ended while its tab did not say it stopped.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct ServerEnd {
-    pub(super) session_id: String,
-    /// The call the last read listed the session under.
-    pub(super) call_id: String,
 }
 
 #[derive(Debug, Clone)]
@@ -158,29 +137,18 @@ impl MeetCalls {
             if session.started_at >= read_at {
                 continue;
             }
-            let next = match (&session.server, listed.get(session_id)) {
-                (
-                    ServerView::Unlisted | ServerView::Listed { .. } | ServerView::Ended,
-                    Some(call_id),
-                ) => ServerView::Listed {
-                    call_id: call_id.clone(),
-                },
-                (ServerView::Unlisted, None) => ServerView::Unlisted,
-                (ServerView::Ended, None) => ServerView::Ended,
-                (ServerView::Listed { call_id }, None) => {
-                    match session.tab {
-                        TabRecording::Recording | TabRecording::Unread => ends.push(ServerEnd {
-                            session_id: session_id.clone(),
-                            call_id: call_id.clone(),
-                        }),
-                        TabRecording::StoppedByUser => {}
-                    }
-                    ServerView::Ended
+            let (next, ended_call) = session.server.after_read(listed.get(session_id));
+            if let Some(call_id) = ended_call {
+                match session.tab {
+                    TabRecording::Recording | TabRecording::Unread => ends.push(ServerEnd {
+                        source: SourceKind::Meet,
+                        session_id: session_id.clone(),
+                        call_id,
+                    }),
+                    TabRecording::StoppedByUser => {}
                 }
-            };
-            if std::mem::discriminant(&next) != std::mem::discriminant(&session.server) {
-                log_server_view(&session.server, &next);
             }
+            log_server_view(SourceKind::Meet, &session.server, &next);
             session.server = next;
         }
         ends
@@ -331,23 +299,4 @@ impl MeetCalls {
             );
         }
     }
-}
-
-impl ServerView {
-    const fn name(&self) -> &'static str {
-        match self {
-            Self::Unlisted => "unlisted",
-            Self::Listed { .. } => "listed",
-            Self::Ended => "ended",
-        }
-    }
-}
-
-fn log_server_view(from: &ServerView, to: &ServerView) {
-    tracing::info!(
-        lifecycle.name = "meet_session_server_view",
-        lifecycle.from = from.name(),
-        lifecycle.to = to.name(),
-        "the server's view of a Meet session changed"
-    );
 }

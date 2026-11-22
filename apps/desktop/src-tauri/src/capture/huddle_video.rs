@@ -20,6 +20,8 @@ pub(super) enum VideoSkip {
     WindowUnseen,
     /// The window the reader saw belongs to an earlier huddle, so it shows another conversation.
     WindowOfOtherHuddle,
+    /// The supervisor refused the window. Each reconcile sends it again.
+    WindowRefused,
 }
 
 impl VideoSkip {
@@ -29,6 +31,7 @@ impl VideoSkip {
             Self::ScreenRecordingNotGranted => "screen_recording_not_granted",
             Self::WindowUnseen => "window_unseen",
             Self::WindowOfOtherHuddle => "window_of_other_huddle",
+            Self::WindowRefused => "window_refused",
         }
     }
 }
@@ -42,11 +45,11 @@ impl CaptureDriver {
         call_key: &CallKey,
         state: CallAudio,
     ) {
-        match self.huddle_window_hint(call_key, state) {
-            Ok(window_hint) => {
-                driving.video_skip = None;
-                self.send_window_hint(driving, call_key, window_hint);
-            }
+        let sent = self
+            .huddle_window_hint(call_key, state)
+            .and_then(|window_hint| self.send_window_hint(driving, call_key, window_hint));
+        match sent {
+            Ok(()) => driving.video_skip = None,
             Err(skip) => {
                 let skipped = Some((call_key.clone(), skip));
                 if driving.video_skip != skipped {
@@ -92,14 +95,16 @@ impl CaptureDriver {
         })
     }
 
+    /// Sends `window_hint` unless the capture holds it already. A refusal warns once while it
+    /// repeats, as a skip reason is logged once.
     fn send_window_hint(
         &self,
         driving: &mut DrivenCalls,
         call_key: &CallKey,
         window_hint: WindowHint,
-    ) {
+    ) -> Result<(), VideoSkip> {
         if driving.windows.get(call_key) == Some(&window_hint) {
-            return;
+            return Ok(());
         }
         match self
             .supervisor
@@ -107,9 +112,15 @@ impl CaptureDriver {
         {
             Ok(()) => {
                 driving.windows.insert(call_key.clone(), window_hint);
+                Ok(())
             }
             Err(error) => {
-                tracing::warn!(exception.message = %error, "the huddle window did not reach video");
+                let is_repeat =
+                    driving.video_skip == Some((call_key.clone(), VideoSkip::WindowRefused));
+                if !is_repeat {
+                    tracing::warn!(exception.message = %error, "the huddle window did not reach video");
+                }
+                Err(VideoSkip::WindowRefused)
             }
         }
     }
