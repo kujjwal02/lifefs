@@ -2,12 +2,12 @@
 //! server), then whatever captures the call on this Mac is told to stop. Stop is separate from
 //! Pause: a pause only keeps new calls from starting, and Stop ends this call at once
 //! (decision 72). A Stop from another client (`POST /calls/{id}/stop` or the MCP
-//! `stop_recording` tool) reaches the Meet tab through the capture's server read instead:
-//! [`follow_server_end`].
+//! `stop_recording` tool) reaches the Meet tab or the huddle reader through the capture's server
+//! read instead: [`follow_server_end`]. Both paths end in [`relay_stop`].
 
 use std::sync::Arc;
 
-use lifefs_core::SourceKind;
+use lifefs_core::{ClosedSet as _, SourceKind};
 use reqwest::StatusCode;
 use tauri::{AppHandle, Manager as _};
 
@@ -51,10 +51,17 @@ pub async fn stop(app: &AppHandle, target: &StopTarget) -> Stopped {
             return Stopped::StillLive;
         }
     };
-    match target.source {
+    relay_stop(app, target.source, session_ids, Repeat::Write).await;
+    Stopped::Ended
+}
+
+/// Tells each session of a call the server ended with a Stop to stop capturing: a stop request
+/// in the outbox for a Meet tab, or a stop of the huddle in the reader.
+async fn relay_stop(app: &AppHandle, source: SourceKind, session_ids: Vec<String>, repeat: Repeat) {
+    match source {
         SourceKind::Meet => {
             for session_id in session_ids {
-                request_tab_stop(app, session_id, Repeat::Write).await;
+                request_tab_stop(app, session_id, repeat).await;
             }
         }
         SourceKind::SlackHuddle => {
@@ -63,8 +70,9 @@ pub async fn stop(app: &AppHandle, target: &StopTarget) -> Stopped {
                     "stop.huddle_reader_missing",
                     "the call ended, but the huddle reader is not running to stop",
                 );
-                return Stopped::Ended;
+                return;
             };
+            // The reader keeps the first Stop's time, so a second Stop changes nothing.
             for session_id in session_ids {
                 control.stop(&session_id);
             }
@@ -73,7 +81,6 @@ pub async fn stop(app: &AppHandle, target: &StopTarget) -> Stopped {
         // stop. No call has the audio source: audio joins the call Meet or the huddle opened.
         SourceKind::GoogleCalendar | SourceKind::McLegacy | SourceKind::CallAudio => {}
     }
-    Stopped::Ended
 }
 
 /// `POST /calls/{id}/stop`: ends the call with `user_stopped`. Returns every session the call
@@ -87,27 +94,36 @@ async fn stop_on_server(server: &ServerClient, call_id: &str) -> Result<Vec<Stri
     Ok(stopped.session_ids)
 }
 
-/// Relays a Stop that another client sent: the server ended `call_id` while the Meet tab of
-/// `session_id` still captured. Only a `user_stopped` end stops the tab, as the menu's Stop does.
-/// Any other end (a split, a sibling's leave, the idle sweep) leaves the tab alone, since its
-/// next lines join or open a call. The menu's own Stop wrote its request already, so a waiting
-/// request is not written again.
-pub async fn follow_server_end(app: &AppHandle, call_id: &str, session_id: String) {
+/// Relays a Stop that another client sent: the server ended `call_id` while the session
+/// `session_id` of `source` still captured on this Mac. Only a `user_stopped` end stops it, as
+/// the menu's Stop does. Any other end (a split, a sibling's leave, the idle sweep) leaves it
+/// alone, since its next lines join or open a call. The menu's own Stop relayed already, so a
+/// waiting stop request is not written again.
+pub async fn follow_server_end(
+    app: &AppHandle,
+    source: SourceKind,
+    call_id: &str,
+    session_id: String,
+) {
     let server = app.state::<DesktopState>().server();
     match end_cause(&server, call_id).await {
-        Ok(Some(cause)) if stops_tab(cause) => {
-            request_tab_stop(app, session_id, Repeat::SkipWaiting).await;
+        Ok(Some(cause)) if stops_session(cause) => {
+            tracing::info!(
+                source.kind = source.as_str(),
+                "another client stopped a call that captures on this Mac"
+            );
+            relay_stop(app, source, vec![session_id], Repeat::SkipWaiting).await;
         }
         Ok(Some(_) | None) => {}
         Err(error) => crate::log::warn(
             error.kind(),
-            "a Meet call ended on the server and its end did not read; the tab records until Leave",
+            "a call ended on the server and its end did not read; its capture goes on",
         ),
     }
 }
 
-/// Whether a call end with `cause` asks its tabs to stop. Only a user's Stop does.
-const fn stops_tab(cause: CallTransitionViewCause) -> bool {
+/// Whether a call end with `cause` asks its sessions to stop. Only a user's Stop does.
+const fn stops_session(cause: CallTransitionViewCause) -> bool {
     match cause {
         CallTransitionViewCause::UserStopped => true,
         CallTransitionViewCause::Heard

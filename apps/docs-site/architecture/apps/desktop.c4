@@ -105,9 +105,9 @@ model {
   lifefs.desktop -> lifefs.stt-local 'speech model state and Install in Settings'
   lifefs.desktop -> lifefs.meet.meet-parser 'reads the Meet lines in the outbox to find live calls'
   lifefs.desktop.capture-driver -> lifefs.capture-supervisor 'start, pause, resume, end' { #runtime }
-  lifefs.desktop.capture-driver -> lifefs.server 'GET /calls/{call_id}/transitions for a Meet session the server ended' { #runtime }
+  lifefs.desktop.capture-driver -> lifefs.server 'GET /calls/{call_id}/transitions for a Meet session or huddle the server ended' { #runtime }
   lifefs.desktop.capture-driver -> lifefs.outbox 'tails Meet lines and stop requests, writes one after a Stop from another client' { #runtime }
-  lifefs.desktop.capture-driver -> lifefs.desktop.huddle-reader 'reads the live huddle from' { #runtime }
+  lifefs.desktop.capture-driver -> lifefs.desktop.huddle-reader 'reads the live huddle from, relays a Stop from another client to' { #runtime }
   lifefs.desktop.capture-driver -> lifefs.desktop-jobs 'enqueues the call folder at the end' { #runtime }
   lifefs.desktop.job-host -> lifefs.desktop-jobs 'spawns lifefs-jobs' { #runtime }
   lifefs.desktop -> lifefs.settings 'reads appearance, notes settings and the call language'
@@ -117,7 +117,7 @@ model {
   lifefs.desktop.settings-window -> lifefs.desktop.media-purge 'Try again wakes a pass now' { #runtime }
   lifefs.desktop.live-calls -> lifefs.server 'GET /calls/live every 10 s' { #runtime }
   lifefs.desktop.tray -> lifefs.desktop.live-calls 'shows its live calls' { #runtime }
-  lifefs.desktop.capture-driver -> lifefs.desktop.live-calls 'ends Meet sessions the server ended' { #runtime }
+  lifefs.desktop.capture-driver -> lifefs.desktop.live-calls 'ends Meet sessions the server ended, follows the huddle call' { #runtime }
   lifefs.desktop.media-purge -> lifefs.desktop-jobs 'verifies the archive on Drive, closes the job, deletes its records' { #runtime }
   lifefs.desktop.media-purge -> lifefs.call-folders 'deletes the media files' { #runtime }
   lifefs.desktop-jobs -> lifefs.server 'POST /google/drive/token for an archive or its check' { #runtime }
