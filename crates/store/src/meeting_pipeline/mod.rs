@@ -11,6 +11,7 @@
 
 mod chain;
 mod guard;
+mod mc_imported;
 mod notes;
 mod records;
 mod rerender;
@@ -27,6 +28,7 @@ pub(crate) use chain::{cancel_active_jobs, submit_input_in};
 pub(crate) use rerender::rerender_note_in;
 
 pub use guard::MeetingHold;
+pub use mc_imported::ImportedNoteSource;
 pub use notes::{NewNoteWrite, NoteState, NoteStatus, NoteWriteOutcome, StoredNoteProjection};
 pub use records::{
     CalendarMatchRecord, NewTranscript, NoMatchReason, StoredTranscript, TranscriptVerdict,

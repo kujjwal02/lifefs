@@ -278,7 +278,8 @@ impl Store {
         Ok(())
     }
 
-    /// The calendar match of one input revision, if its step ran.
+    /// The calendar match of one input revision, if its step ran. A meeting `lifefs import mc`
+    /// brought in has mc's frozen match until its own step runs.
     ///
     /// # Errors
     /// [`Error::Database`] or [`Error::Corrupt`].
@@ -296,7 +297,7 @@ impl Store {
         .fetch_optional(&self.pool)
         .await?;
         let Some(row) = row else {
-            return Ok(None);
+            return super::mc_imported::frozen_calendar_match(&self.pool, meeting).await;
         };
         let record = match (row.verdict.as_str(), row.event_observation_id) {
             ("matched", Some(event)) => CalendarMatchRecord::Matched {

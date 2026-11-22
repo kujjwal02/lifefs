@@ -105,9 +105,13 @@ async fn erase_titles_and_citations(connection: &mut PgConnection, id: Uuid) -> 
                  WHERE id::text = (SELECT stream_key FROM meetings WHERE id = $1)",
                 id
             ),
-            // An mc-imported meeting's frozen extraction and calendar match.
+            // An mc-imported meeting's frozen extraction, calendar match and transcription keys.
             sqlx::query!("DELETE FROM legacy_extractions WHERE meeting_id = $1", id),
             sqlx::query!("DELETE FROM calendar_matches WHERE meeting_id = $1", id),
+            sqlx::query!(
+                "DELETE FROM legacy_mc_transcriptions WHERE meeting_id = $1",
+                id
+            ),
             sqlx::query!(
                 "UPDATE jobs SET last_error = NULL WHERE meeting_id = $1",
                 id

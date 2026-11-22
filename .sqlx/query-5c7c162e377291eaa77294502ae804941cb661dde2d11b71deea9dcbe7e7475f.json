@@ -1,0 +1,38 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH targets AS (\n             SELECT l.meeting_id, o.*,\n                    EXISTS (SELECT 1 FROM meeting_deletions d WHERE d.meeting_id = l.meeting_id)\n                      AS is_deleted,\n                    EXISTS (SELECT 1 FROM meeting_transcripts t\n                            WHERE t.meeting_id = m.id AND t.input_revision = m.input_revision\n                              AND t.provenance <> 'mc_note') AS has_other_transcript,\n                    EXISTS (SELECT 1 FROM legacy_mc_transcriptions x\n                            WHERE x.meeting_id = l.meeting_id) AS is_stored\n             FROM UNNEST($1::bigint[], $2::jsonb[]) WITH ORDINALITY\n               AS o(legacy_id, transcription, position)\n             JOIN legacy_mc_meetings l ON l.legacy_mc_id = o.legacy_id\n             JOIN meetings m ON m.id = l.meeting_id),\n           inserted AS (\n             INSERT INTO legacy_mc_transcriptions (meeting_id, transcription)\n             SELECT meeting_id, transcription FROM targets\n             WHERE NOT is_deleted AND NOT has_other_transcript AND NOT is_stored\n             RETURNING meeting_id)\n           SELECT t.is_deleted AS \"is_deleted!\", t.is_stored AS \"is_stored!\",\n                  i.meeting_id IS NOT NULL AS \"is_inserted!\"\n           FROM targets t LEFT JOIN inserted i ON i.meeting_id = t.meeting_id\n           ORDER BY t.position",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "is_deleted!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "is_stored!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "is_inserted!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "JsonbArray"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "5c7c162e377291eaa77294502ae804941cb661dde2d11b71deea9dcbe7e7475f"
+}

@@ -1,0 +1,41 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT l.legacy_mc_id, x.transcription AS \"transcription?\"\n               FROM meeting_transcripts t\n               JOIN legacy_mc_meetings l ON l.meeting_id = t.meeting_id\n               LEFT JOIN legacy_mc_transcriptions x ON x.meeting_id = t.meeting_id\n               WHERE t.meeting_id = $1 AND t.input_revision = $2 AND t.provenance = 'mc_note'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "legacy_mc_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "legacy_mc_meetings",
+            "name": "legacy_mc_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "transcription?",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "legacy_mc_transcriptions",
+            "name": "transcription"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "a51d1d7a369aab132f3a5f71d503c6c7a5f08a57a2cb3a1bd3a13a55bd4968e7"
+}

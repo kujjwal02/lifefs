@@ -1,0 +1,65 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.outcome, o.id AS \"event_observation?\", c.title, c.invited_names\n           FROM calendar_matches c\n           LEFT JOIN observations o\n             ON o.source_id = $2 AND o.external_id = c.observation_external_id\n           WHERE c.meeting_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "outcome",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "calendar_matches",
+            "name": "outcome"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "event_observation?",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "observations",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "title",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "calendar_matches",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "invited_names",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "calendar_matches",
+            "name": "invited_names"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "d546871c744e4d9a38c2b8350258f20fe0c234fc79df757b39f2562db5cafa32"
+}

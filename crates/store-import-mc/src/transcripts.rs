@@ -141,7 +141,9 @@ pub(super) async fn write_transcriptions(
                       AS is_deleted,
                     EXISTS (SELECT 1 FROM meeting_transcripts t
                             WHERE t.meeting_id = m.id AND t.input_revision = m.input_revision
-                              AND t.provenance <> 'mc_note') AS has_other_transcript
+                              AND t.provenance <> 'mc_note') AS has_other_transcript,
+                    EXISTS (SELECT 1 FROM legacy_mc_transcriptions x
+                            WHERE x.meeting_id = l.meeting_id) AS is_stored
              FROM UNNEST($1::bigint[], $2::jsonb[]) WITH ORDINALITY
                AS o(legacy_id, transcription, position)
              JOIN legacy_mc_meetings l ON l.legacy_mc_id = o.legacy_id
@@ -149,10 +151,9 @@ pub(super) async fn write_transcriptions(
            inserted AS (
              INSERT INTO legacy_mc_transcriptions (meeting_id, transcription)
              SELECT meeting_id, transcription FROM targets
-             WHERE NOT is_deleted AND NOT has_other_transcript
-             ON CONFLICT (meeting_id) DO NOTHING
+             WHERE NOT is_deleted AND NOT has_other_transcript AND NOT is_stored
              RETURNING meeting_id)
-           SELECT t.is_deleted AS "is_deleted!",
+           SELECT t.is_deleted AS "is_deleted!", t.is_stored AS "is_stored!",
                   i.meeting_id IS NOT NULL AS "is_inserted!"
            FROM targets t LEFT JOIN inserted i ON i.meeting_id = t.meeting_id
            ORDER BY t.position"#,
@@ -161,6 +162,14 @@ pub(super) async fn write_transcriptions(
     )
     .fetch_all(&mut *connection)
     .await?;
+    // The row exists only under a claimed ledger key, which never reaches this insert, so a
+    // stored row means the ledger and the table disagree.
+    if rows.iter().any(|row| row.is_stored) {
+        return Err(Error::Corrupt {
+            field: "legacy_mc_transcriptions",
+        }
+        .into());
+    }
     let outcomes: Vec<WriteOutcome> = rows
         .iter()
         .map(|row| outcome(row.is_deleted, row.is_inserted))

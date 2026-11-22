@@ -73,8 +73,8 @@ steps tried longest ago first, so a step that fails on every sweep holds back no
   audio list, extraction, calendar match, note revisions and corrections, export records, imported
   note records, search rows, the owner's title edits, the meeting and call titles, the call's
   speakers, speaker aliases and voices (decision 67), the imported note's tombstone, job error
-  texts, the chat steps that cite the meeting and an mc-imported meeting's extraction and calendar
-  match, in one transaction.
+  texts, the chat steps that cite the meeting and an mc-imported meeting's extraction, calendar
+  match and transcription keys, in one transaction.
 - Observations follow the redaction pattern of decision 58. Each row keeps its id, times and
   keys. A Meet or huddle line becomes `{"erased":true}`. A call audio line keeps its shape
   without its words and voice vectors, because every call of one Meet code reads every line of

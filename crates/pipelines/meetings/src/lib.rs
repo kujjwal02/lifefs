@@ -11,6 +11,7 @@ mod calendar;
 mod echo;
 mod extract;
 mod fault;
+mod imported;
 mod note_model;
 mod render;
 mod reprocess;

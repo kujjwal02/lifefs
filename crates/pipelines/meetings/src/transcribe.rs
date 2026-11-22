@@ -14,6 +14,7 @@ use sha2::{Digest as _, Sha256};
 
 use crate::echo;
 use crate::fault::StepFault;
+use crate::imported;
 use crate::short_call;
 use crate::speaker_labels;
 use crate::windows::{self, Merged};
@@ -106,6 +107,10 @@ async fn merge_of(
         .input_observations(meeting, revision)
         .await
         .map_err(|error| StepFault::store(&error))?;
+    if observations.is_empty() {
+        let what = format!("input revision {} has no observations", revision.as_i64());
+        return Err(imported::missing_input(store, meeting, what).await);
+    }
     let source_kind = single_source_kind(&observations)?;
     let bodies: Vec<&[u8]> = observations
         .iter()
@@ -286,10 +291,11 @@ pub(crate) async fn kept(
     else {
         // A chain queues later steps only after transcribe stored one. An mc-imported job, such
         // as a failed extraction, can still run on a meeting whose note gave no transcript.
-        return Err(StepFault::needs_code_fix(format!(
+        let what = format!(
             "no transcript is stored for input revision {}",
             revision.as_i64()
-        )));
+        );
+        return Err(imported::missing_input(store, meeting, what).await);
     };
     match stored.verdict {
         TranscriptVerdict::Kept => {}
