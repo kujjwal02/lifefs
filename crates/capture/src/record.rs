@@ -105,7 +105,8 @@ impl LiveSegment<'_> {
             .map(|progress| record_stem.status_line(progress))
     }
 
-    /// The stem file's level since the last call. `None` while the stem has no file.
+    /// The stem file's level since the last call. `None` while the stem has no file, and when
+    /// it wrote no sample since the last call.
     pub fn level(&mut self, stem: Stem) -> Option<capture_protocol::StemLevel> {
         let level = self.segment.take_level(stem)?;
         Some(capture_protocol::StemLevel {

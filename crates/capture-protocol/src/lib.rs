@@ -99,7 +99,8 @@ pub enum AudioReport {
         index: u32,
         mic: Option<StreamCounters>,
         remote: Option<StreamCounters>,
-        /// The mic file's level over the second. `None` while the stem has no file.
+        /// The mic file's level over the second. `None` while the stem has no file, and when
+        /// the stem wrote no sample in the second.
         #[serde(default)]
         mic_level: Option<StemLevel>,
         #[serde(default)]
