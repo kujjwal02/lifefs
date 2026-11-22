@@ -186,7 +186,7 @@ fn action(text: &str, action: TrayAction, accelerator: Option<&'static str>) -> 
 /// The whole menu for `state`.
 #[must_use]
 pub fn menu(state: &TrayState) -> Vec<MenuEntry> {
-    let mut entries = vec![MenuEntry::Status(call_rows::status_line(&state.call))];
+    let mut entries = call_rows::status_entries(&state.call);
     entries.extend(call_rows::call_entries(state));
     entries.extend(screen_recording_entry(state.screen_recording));
     entries.push(MenuEntry::Separator);

@@ -39,13 +39,19 @@ pub(super) const fn phase(phase: CallPhase) -> &'static str {
     }
 }
 
-/// The first row for a live call: `<phase>: <title> · since <HH:MM>`, with `(+N)` for more calls.
-pub(super) fn live_status(phase: CallPhase, title: &str, since: &str, others: usize) -> String {
+/// The first row for a live call: `<phase>: <title>`, with `(+N)` for more calls. The start time
+/// has its own row, `live_since`, so the title row stays short and the menu stays narrow.
+pub(super) fn live_status(phase: CallPhase, title: &str, others: usize) -> String {
     let more = match others {
         0 => String::new(),
         count => format!(" (+{count})"),
     };
-    format!("{}: {title} · since {since}{more}", self::phase(phase))
+    format!("{}: {title}{more}", self::phase(phase))
+}
+
+/// The second row for a live call: its start time, `<HH:MM>` in IST.
+pub(super) fn live_since(since: &str) -> String {
+    format!("Since {since} IST")
 }
 
 pub(super) fn stop_recording_of(title: &str) -> String {
