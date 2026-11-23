@@ -16,9 +16,10 @@
 //! open capture has no end to bound it, and a key's next call may be a week later.
 
 use std::cmp::Reverse;
+use std::collections::BTreeMap;
 
 use jiff::{SignedDuration, Timestamp};
-use lifefs_core::{Call, CallAudioLine, CallId, ClosedSet, SourceKind};
+use lifefs_core::{Call, CallAudioLine, CallEndReason, CallId, ClosedSet, SourceKind};
 use sqlx::PgConnection;
 
 use super::lines::{read_body, said_at};
@@ -94,6 +95,9 @@ pub(crate) struct KeyedCall {
 pub(crate) struct KeyBook {
     calls: Vec<KeyedCall>,
     captures: Vec<Span>,
+    /// When the user stopped each call of the key that ended with a Stop. Such an end is final
+    /// (decision 55), so a move of another call never changes it.
+    user_stops: BTreeMap<CallId, Timestamp>,
 }
 
 impl KeyBook {
@@ -126,7 +130,20 @@ impl KeyBook {
         Self {
             calls,
             captures: self.captures.clone(),
+            user_stops: self.user_stops.clone(),
         }
+    }
+
+    /// Whether audio said at `at` came after the user stopped the call that recorded it: the
+    /// key's call that started last at or before `at` ended with a Stop at or before `at`. A
+    /// call that opens after the Stop, such as a resume, records again from its start.
+    pub(crate) fn is_after_user_stop(&self, at: Timestamp) -> bool {
+        self.calls
+            .iter()
+            .filter(|call| call.span.started_at <= at)
+            .max_by_key(|call| call.span.started_at)
+            .and_then(|call| self.user_stops.get(&call.id))
+            .is_some_and(|stopped_at| *stopped_at <= at)
     }
 
     pub(crate) fn owning_call(&self, at: Timestamp) -> Option<CallId> {
@@ -190,13 +207,18 @@ impl KeyBook {
 /// # Errors
 /// [`Error::Corrupt`] for a stored call or line that does not parse, or [`Error::Database`].
 pub(crate) async fn key_book(connection: &mut PgConnection, key: &str) -> Result<KeyBook> {
+    let (calls, user_stops) = calls_of_key(connection, key).await?;
     Ok(KeyBook {
-        calls: calls_of_key(connection, key).await?,
+        calls,
         captures: captures_of_key(connection, key).await?,
+        user_stops,
     })
 }
 
-async fn calls_of_key(connection: &mut PgConnection, key: &str) -> Result<Vec<KeyedCall>> {
+async fn calls_of_key(
+    connection: &mut PgConnection,
+    key: &str,
+) -> Result<(Vec<KeyedCall>, BTreeMap<CallId, Timestamp>)> {
     let call_sources: Vec<&str> = CALL_SOURCES.map(SourceKind::as_str).to_vec();
     // Naming the source kinds lets the `calls_by_key` index serve the query.
     let rows = sqlx::query!(
@@ -208,15 +230,24 @@ async fn calls_of_key(connection: &mut PgConnection, key: &str) -> Result<Vec<Ke
     )
     .fetch_all(connection)
     .await?;
-    rows.into_iter()
-        .map(|row| {
-            let call: Call = serde_json::from_value(row.call)?;
-            Ok(KeyedCall {
-                id: CallId::from_uuid(row.id),
-                span: Span::of_call(clock::from_db(row.started_at, "started_at")?, &call),
-            })
-        })
-        .collect()
+    let mut calls = Vec::with_capacity(rows.len());
+    let mut user_stops = BTreeMap::new();
+    for row in rows {
+        let call: Call = serde_json::from_value(row.call)?;
+        let id = CallId::from_uuid(row.id);
+        if let Call::Ended {
+            reason: CallEndReason::UserStopped,
+            ended_at,
+        } = call
+        {
+            user_stops.insert(id, ended_at);
+        }
+        calls.push(KeyedCall {
+            id,
+            span: Span::of_call(clock::from_db(row.started_at, "started_at")?, &call),
+        });
+    }
+    Ok((calls, user_stops))
 }
 
 /// The key's captures, each `capture_ended` paired with the latest unpaired `capture_started`

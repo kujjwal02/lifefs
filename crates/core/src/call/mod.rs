@@ -23,7 +23,7 @@ use crate::{ClosedSet, UnknownVariant};
 
 pub use intake::LineIntake;
 pub use limits::{CallLimits, IdleFloor, IdleTimeoutBelowFloor};
-pub use line::{CallLine, LineClass};
+pub use line::{CallLine, LineClass, LineContent};
 pub use session::{CallSession, SessionSpan, idle_settle_end, meeting_boundary};
 pub use step::{CallRejection, CallTransitionError, latest_session_end, step};
 pub use table::{CALL_TRANSITIONS, CallTransitionRule};
@@ -134,8 +134,8 @@ impl CallEndReason {
     #[must_use]
     pub fn end_kind(self) -> EndKind {
         match self {
-            // Left and Kicked: the person pressed Leave, or the meeting removed them. TabClosed: the
-            // person closed a tab that still showed the call; the worker sends it only for a
+            // Left and Kicked: the person pressed Leave, or the meeting removed them. TabClosed:
+            // the person closed a tab that still showed the call; the worker sends it only for a
             // session that was attached, and ends an already-away one as PageUnload. WindowClosed:
             // the huddle window closed or the reader was told to stop, an act and not a loss.
             // UserStopped: the person stopped recording.

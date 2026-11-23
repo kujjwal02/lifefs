@@ -14,6 +14,8 @@
 //!   - After a deliberate end (decision 55), a session that ended (its own end, or the tray's
 //!     Stop) opens a new call only with a resume; its speech joins the ended call's record, since
 //!     the tab had not yet heard about the end. A session with no end opens a new call.
+//!   - After a user Stop, a content line said after the Stop that joins the record keeps its
+//!     arrival and loses its body (`LineContent`, decision 101). Life lines keep their bytes.
 //!   - After a drop, the line rejoins the call when `step` allows it (within the rejoin window), or
 //!     opens a new call and moves the session there. So no stored speech is left outside a call.
 //! - An unlinked session's first line joins or opens a call by `join.rs`.
@@ -28,13 +30,14 @@
 use jiff::Timestamp;
 use lifefs_core::{
     Call, CallEndReason, CallEvent, CallLimits, CallLine, CallSession, CallSignal, EndKind,
-    LineClass, ObservationId, PipelineVersion,
+    LineClass, LineContent, ObservationId, PipelineVersion,
 };
 use sqlx::PgConnection;
 
 use super::row::{self, CallRow};
 use super::sessions::UseInNote;
 use super::{CallIntake, RefusedSettle, end, join, sessions, settle};
+use crate::observations::replace_inserted_in;
 use crate::{NewObservation, Result};
 
 /// One stored line on its way to a call.
@@ -126,8 +129,12 @@ async fn late_line(
             add_line(connection, arrival, ended, use_in_note).await?;
             settle::settle_end(connection, arrival, ended, current).await
         }
-        (LineClass::Signal, UseInNote::Yes | UseInNote::No) => {
+        (LineClass::Signal, UseInNote::Yes) => {
             add_line(connection, arrival, ended, use_in_note).await?;
+            Ok(None)
+        }
+        (LineClass::Signal, UseInNote::No) => {
+            add_to_record(connection, arrival, ended, reason).await?;
             Ok(None)
         }
         (
@@ -164,7 +171,7 @@ async fn said_after_end(
         LineClass::Speech | LineClass::SessionStart | LineClass::Alive
     );
     if is_content_line && reason.end_kind() == EndKind::Deliberate {
-        return after_deliberate_end(connection, arrival, ended).await;
+        return after_deliberate_end(connection, arrival, ended, reason).await;
     }
     let rejoin = CallEvent::Rejoined { at: intake.at };
     let rejoined = row::apply(
@@ -198,13 +205,41 @@ async fn after_deliberate_end(
     connection: &mut PgConnection,
     arrival: &Arrival<'_>,
     ended: &CallRow,
+    reason: CallEndReason,
 ) -> Result<()> {
     let (new, intake) = (arrival.new, arrival.intake);
     let session = sessions::session(connection, new.source_kind, &new.stream_key).await?;
     match session.after_line(&intake.line, intake.at) {
         CallSession::Attached => open_after(connection, arrival, ended).await,
-        CallSession::Ended { .. } => add_line(connection, arrival, ended, UseInNote::No).await,
+        CallSession::Ended { .. } => add_to_record(connection, arrival, ended, reason).await,
     }
+}
+
+/// Adds a line said after `ended` ended to the call's record only. After a user Stop the source
+/// keeps capturing until it hears of the Stop, so a content line keeps its arrival and loses its
+/// body (decision 101): nothing the user said after the Stop is stored.
+async fn add_to_record(
+    connection: &mut PgConnection,
+    arrival: &Arrival<'_>,
+    ended: &CallRow,
+    reason: CallEndReason,
+) -> Result<()> {
+    add_line(connection, arrival, ended, UseInNote::No).await?;
+    let is_user_stop = reason == CallEndReason::UserStopped;
+    match arrival.intake.line.content() {
+        LineContent::Content if is_user_stop => {
+            let raw = withheld_body(arrival.intake.at)?;
+            replace_inserted_in(connection, arrival.observation, &raw).await
+        }
+        LineContent::Content | LineContent::LifeOnly => Ok(()),
+    }
+}
+
+/// The body a content line said after a user Stop keeps: its time, and why its body is gone.
+fn withheld_body(at: Timestamp) -> Result<Vec<u8>> {
+    Ok(serde_json::to_vec(
+        &serde_json::json!({ "withheld": "after_user_stop", "at": at }),
+    )?)
 }
 
 /// A late line said before the call's end joins its input; speech opens the next revision.

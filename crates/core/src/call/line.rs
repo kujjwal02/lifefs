@@ -84,3 +84,30 @@ impl CallLine {
         }
     }
 }
+
+/// Whether a line's body holds the meeting's content: a caption, a name, a chat message or a
+/// title. After a user Stop the store keeps a content line's arrival and drops its body.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LineContent {
+    Content,
+    /// Times and closed codes only: a heartbeat, a health line, a pause, a resume, an end.
+    LifeOnly,
+}
+
+impl CallLine {
+    /// A line this build cannot read may hold anything, so it counts as content.
+    #[must_use]
+    pub const fn content(&self) -> LineContent {
+        match self {
+            CallLine::Opened { .. }
+            | CallLine::Heard(CallSignal::Caption | CallSignal::Roster | CallSignal::Chat)
+            | CallLine::Titled { .. }
+            | CallLine::Unrecognised => LineContent::Content,
+            CallLine::Heard(CallSignal::Health | CallSignal::Heartbeat)
+            | CallLine::PauseRequested
+            | CallLine::ResumeRequested
+            | CallLine::SourceEnded(_)
+            | CallLine::UserStopped => LineContent::LifeOnly,
+        }
+    }
+}

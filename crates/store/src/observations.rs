@@ -98,6 +98,34 @@ pub(crate) async fn put_in(
     }
 }
 
+/// Replaces the body of an observation that [`put_in`] inserted in this transaction, before it
+/// commits, so the offered bytes are never stored. Its bytes, body, hash and search text change
+/// together. A retry of the offered bytes is then a conflict and is never applied.
+pub(crate) async fn replace_inserted_in(
+    connection: &mut PgConnection,
+    observation: ObservationId,
+    raw: &[u8],
+) -> Result<()> {
+    let id = observation.as_uuid();
+    let body: serde_json::Value = serde_json::from_slice(raw)?;
+    sqlx::query!(
+        "UPDATE observations SET raw = $2, body = $3, content_sha256 = $4 WHERE id = $1",
+        id,
+        raw,
+        &body,
+        Sha256::digest(raw).to_vec(),
+    )
+    .execute(&mut *connection)
+    .await?;
+    sqlx::query!(
+        "DELETE FROM search_documents WHERE observation_id = ANY($1)",
+        &[id] as &[Uuid],
+    )
+    .execute(&mut *connection)
+    .await?;
+    index(connection, id, &body).await
+}
+
 async fn write(
     connection: &mut PgConnection,
     new: &NewObservation,

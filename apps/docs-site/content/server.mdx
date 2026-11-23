@@ -103,6 +103,14 @@ stores the observation. The upload answers only after both commit.
     reopens the call or queues a revision.
   - After a deliberate end (decision 55), only a resume opens a new call. Speech joins the ended
     call's record and no note uses it, because the tab had not yet heard about the end.
+  - After a user Stop, a line said after the Stop that joins the record keeps its arrival but
+    not its content (decision 101). Core's `LineContent` marks the lines that carry content: a
+    caption, roster or chat line, a session start, a title, and an unknown kind. The store
+    replaces such a line's body with `{"withheld":"after_user_stop","at":...}` in the
+    transaction that stores it, so the offered bytes never commit, and drops its search text. A
+    heartbeat, health, pause, resume or end line keeps its bytes. A retry of the offered bytes is
+    a conflict and is never applied. Meet tabs and the huddle reader both keep capturing until
+    they hear of the Stop, so this holds for every source.
   - After a drop, it rejoins the call within the rejoin window of the end, or opens a new call and
     moves the session there.
 - A session whose first stored line is not its `call_started` gets a call keyed by the
