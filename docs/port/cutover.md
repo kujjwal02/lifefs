@@ -161,8 +161,7 @@ matches and transcription keys are input to lifefs's notes.
    `folder`, `mic/<n>`, `remote/<n>`) through the media index, falling back to the Drive copy from
    `drive.json` as `crates/app/src/media_links.rs:144-195` does. New notes may use a lifefs scheme;
    old links in mc's notes are never rewritten.
-5. Open: the purge of a deleted imported meeting (decision 65) erases its mc note while the file
-   holds a hash mc wrote. That is the one write into mc's notes left, and isolation may end it.
+5. The purge of a deleted imported meeting leaves its mc note in the vault (decision 101).
 
 ## 5. Staged cutover
 

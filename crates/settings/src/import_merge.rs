@@ -72,7 +72,6 @@ pub(crate) fn merge(
     // mc has no notes or media settings.
     let Settings {
         my_name,
-        vault_dir,
         time_zone,
         notes: _,
         google: GoogleSettings {
@@ -94,7 +93,6 @@ pub(crate) fn merge(
         fields: BTreeMap::new(),
     };
     merge.fill(SettingsField::MyName, my_name, |s| &mut s.my_name);
-    merge.fill(SettingsField::VaultDir, vault_dir, |s| &mut s.vault_dir);
     merge.fill(SettingsField::TimeZone, time_zone, |s| &mut s.time_zone);
     merge.fill(SettingsField::GoogleClientId, client_id, |s| {
         &mut s.google.client_id

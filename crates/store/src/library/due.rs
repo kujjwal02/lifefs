@@ -16,10 +16,9 @@ use crate::{Error, Result, Store, clock};
 pub enum MeetingPurgeStep {
     /// The undo window is over. Delete these files, then call [`Store::erase_meeting_content`].
     EraseContent {
-        /// The note and the exports lifefs wrote, as absolute paths.
+        /// The note and the exports lifefs wrote, as absolute paths. Notes meeting-capture
+        /// wrote are not among them (decision 101).
         files: Vec<String>,
-        /// The notes meeting-capture wrote for an imported meeting.
-        imported_notes: Vec<ImportedNote>,
     },
     /// The content is erased. Ask the media module to erase the call's media, then call
     /// [`Store::mark_meeting_purged`].
@@ -27,16 +26,6 @@ pub enum MeetingPurgeStep {
         /// `None` for a meeting that came from no call.
         call: Option<CallId>,
     },
-}
-
-/// A note meeting-capture wrote for an imported meeting.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ImportedNote {
-    /// Relative to mc's vault folder, `/`-separated.
-    pub path: String,
-    /// Whole-file SHA-256 of each version mc recorded writing. A file with another hash is the
-    /// owner's, and the purge leaves it.
-    pub known_sha256s: Vec<[u8; 32]>,
 }
 
 /// How long a meeting's step has been due, by the database clock.
@@ -122,7 +111,6 @@ async fn due_purge(connection: &mut PgConnection, row: &DueRow) -> Result<Option
         MeetingErasure::Hidden { purge_after } => {
             let step = MeetingPurgeStep::EraseContent {
                 files: written_files(connection, meeting).await?,
-                imported_notes: imported_notes(connection, meeting).await?,
             };
             (step, purge_after)
         }
@@ -165,36 +153,4 @@ async fn written_files(connection: &mut PgConnection, meeting: MeetingId) -> Res
     .fetch_all(connection)
     .await?;
     Ok(files)
-}
-
-/// The notes meeting-capture wrote for an imported meeting, with every hash the store knows.
-async fn imported_notes(
-    connection: &mut PgConnection,
-    meeting: MeetingId,
-) -> Result<Vec<ImportedNote>> {
-    let rows = sqlx::query!(
-        r#"SELECT note_path,
-                  array_prepend(note_sha256, pending_sha256s) AS "known_sha256s!"
-         FROM projections WHERE meeting_id = $1"#,
-        meeting.as_uuid(),
-    )
-    .fetch_all(connection)
-    .await?;
-    rows.into_iter()
-        .map(|row| {
-            let known_sha256s = row
-                .known_sha256s
-                .into_iter()
-                .map(|hash| {
-                    <[u8; 32]>::try_from(hash).map_err(|_| Error::Corrupt {
-                        field: "note_sha256",
-                    })
-                })
-                .collect::<Result<_>>()?;
-            Ok(ImportedNote {
-                path: row.note_path,
-                known_sha256s,
-            })
-        })
-        .collect()
 }

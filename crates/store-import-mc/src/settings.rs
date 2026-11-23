@@ -2,8 +2,6 @@
 //! validates the settings and seals each secret. mc's settings fill only the fields lifefs has
 //! not set (decision 100). A secret that differs from the stored one fails the import.
 
-use std::path::PathBuf;
-
 use lifefs_import_mc::records::{
     LlmProvider as McLlmProvider, McEffort, SecretKind as McSecretKind, SecretRecord,
     SettingsRecord, TranscriptionProvider as McTranscriptionProvider,
@@ -72,7 +70,6 @@ fn settings_document(record: &SettingsRecord) -> Result<Settings> {
     }
     Ok(Settings {
         my_name: record.my_name.clone(),
-        vault_dir: record.vault_dir.as_ref().map(PathBuf::from),
         time_zone: record.time_zone.clone(),
         notes: NotesSettings::default(),
         google: GoogleSettings {

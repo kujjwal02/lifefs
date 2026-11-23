@@ -18,7 +18,6 @@ use crate::import_merge::endpoint;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum SettingsField {
     MyName,
-    VaultDir,
     TimeZone,
     GoogleClientId,
     GoogleAccounts,
@@ -33,7 +32,6 @@ pub enum SettingsField {
 impl SettingsField {
     const ALL: &'static [Self] = &[
         Self::MyName,
-        Self::VaultDir,
         Self::TimeZone,
         Self::GoogleClientId,
         Self::GoogleAccounts,
@@ -50,7 +48,6 @@ impl SettingsField {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::MyName => "my_name",
-            Self::VaultDir => "vault_dir",
             Self::TimeZone => "time_zone",
             Self::GoogleClientId => "google.client_id",
             Self::GoogleAccounts => "google.accounts",
@@ -66,7 +63,6 @@ impl SettingsField {
     fn differs(self, before: &Settings, after: &Settings) -> bool {
         match self {
             Self::MyName => before.my_name != after.my_name,
-            Self::VaultDir => before.vault_dir != after.vault_dir,
             Self::TimeZone => before.time_zone != after.time_zone,
             Self::GoogleClientId => before.google.client_id != after.google.client_id,
             Self::GoogleAccounts => before.google.accounts != after.google.accounts,

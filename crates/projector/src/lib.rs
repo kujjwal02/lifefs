@@ -27,7 +27,7 @@ mod views;
 mod write;
 
 pub use correct::changes_only_section_text;
-pub use erase::{OwnedFileErasure, erase_file, erase_owned_file};
+pub use erase::erase_file;
 pub use error::ProjectorError;
 pub use export::{ExportedFile, export_file_name, write_export};
 pub use model::{

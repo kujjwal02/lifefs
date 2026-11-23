@@ -105,7 +105,7 @@ Done when, with the evidence each check needs:
 |---|---|
 | E1 Real calls give notes | Over the proof week, at least 5 Meet calls and 3 huddles each give one note within 5 min of the call's end |
 | E2 Every quote checks out | Verdicts per note (exact, neighbour, fuzzy, moved). 0 failed after at most 2 repair turns |
-| E3 Notes match the mc format | Same path scheme, `%% mc:begin %%` markers, section names and frontmatter keys as mc's notes |
+| E3 Notes have lifefs's own format | Notes land in `notes.folder`, outside mc's notes folder, in the format lifefs defines; it need not match mc's (decision 101) |
 | E4 No caption line is lost | Observations `<session_id>:<seq>` have no gaps. After `kill -9` of the server mid-call and a restart, the outbox drains and the count matches the extension's |
 | E5 Rejoin and idle end | Rejoin within 10 min after a drop (tab crash, page unload, idle) gives one `Call`; after a leave, a tab close, Stop or window close it gives a new one (decision 55). 5 min with no line, heartbeats included, ends it. A server restart keeps open calls; they end by idle or Stop |
 | E6 Huddle survives an app restart | One `Call` across the restart, with its source state read from the store |
