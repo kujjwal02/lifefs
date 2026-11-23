@@ -71,7 +71,7 @@ pub enum InstallError {
 
 impl InstallError {
     /// What the state file records for this error.
-    fn failure(&self) -> InstallFailure {
+    pub(crate) fn failure(&self) -> InstallFailure {
         match self {
             Self::UnsafePath | Self::ArchiveLimit | Self::InsecureUrl => {
                 InstallFailure::UnsafeFiles

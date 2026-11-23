@@ -189,8 +189,9 @@ pub fn installed(dir: &Path) -> ModelInstall {
     }
 }
 
-/// Where the speaker set stands: `Installed` when every model of `ModelId::SPEAKER_SET` is
-/// complete on disk. Otherwise the state of the first one that is not.
+/// Where the speaker set stands: `Installed` when `installed_files` finds every model of
+/// `ModelId::SPEAKER_SET`, as the job host's diarise step does. Otherwise the state of the first
+/// one that is not.
 #[must_use]
 pub fn speaker_models_installed(dir: &Path) -> ModelInstall {
     ModelId::SPEAKER_SET
@@ -215,25 +216,16 @@ pub fn installed_files(dir: &Path, id: ModelId) -> Result<Option<Vec<PathBuf>>, 
     Ok(files)
 }
 
-/// Where one model stands. The files on disk decide `Installed`; the state file tells the rest.
+/// Where one model stands. `installed_files` decides `Installed`, as it does for the loaders;
+/// the state file tells the rest.
 #[must_use]
 pub fn installed_model(dir: &Path, id: ModelId) -> ModelInstall {
-    let Ok(catalogue) = ModelCatalogue::pinned() else {
-        return ModelInstall::Failed {
-            failure: InstallFailure::Internal,
-        };
-    };
-    let Some(model) = catalogue.model(id) else {
-        return ModelInstall::Failed {
-            failure: InstallFailure::Internal,
-        };
-    };
-    match installed_folder(dir, model) {
+    match installed_files(dir, id) {
         Ok(Some(_)) => return ModelInstall::Installed,
         Ok(None) => {}
-        Err(_) => {
+        Err(error) => {
             return ModelInstall::Failed {
-                failure: InstallFailure::UnsafeFiles,
+                failure: error.failure(),
             };
         }
     }
