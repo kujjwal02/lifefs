@@ -31,7 +31,7 @@ function installBadge(install: ModelSetInstall): {
     case "installed":
       return { tone: "success", word: "Installed" };
     case "failed":
-      return { tone: "danger", word: "Install failed" };
+      return { tone: "danger", word: "Failed" };
   }
 }
 

@@ -99,13 +99,13 @@ ends a silent stretch: the stem wrote no sample in that second, or wrote silence
 
 A stem with no file is a capture failure, not silence. It ends a silent stretch and opens a
 missing one. After 60 s the app posts "Your mic is not recording" (`capture.mic_missing`) or
-"Call audio is not recording" (`capture.system_audio_missing`), once per stretch. The notice
-goes out while the stem's permission reads granted, unknown or not determined. A permission
-read as denied or restricted already has its own notification, so it gets no second one, and
-neither does a mic the helper reported unavailable. A click opens Settings on the Permissions
-pane.
+"Call audio is not recording" (`capture.system_audio_missing`), once per call. The notice
+goes out unless the stem's permission read as denied or restricted with no grant since, which
+already has its own notification, or the helper reported the mic unavailable. A stem the writer
+stopped on a disk error has no file either, so the text names access and free disk space. A
+click opens Settings on the Permissions pane.
 
-Silent call audio and failed video post once per call. Their click opens the menu bar menu. A
+Silent call audio and failed video also post once per call. Their click opens the menu bar menu. A
 lost stream, a helper error, a missing mic, a stem with no file and both stems silent also ask
 the helper to dump its flight recorder. Capture lines name the call by its log id, a keyed hash
 of the call key.
@@ -179,9 +179,9 @@ sets it and shows the route the next call takes, from `next_call_route`, the rul
 route with. The host loads the model again before its next job when an install changed it.
 A models folder or catalogue that does not read is never taken as a missing model: the pane says
 the folder could not be read, and the next job fails as `models_unreadable`. English is the
-default. A job reads the setting at its first transcribe run, picks the route, and pins both in `stt-language.json`
-in the call folder. A later change of the setting or of the installed model does not mix two routes
-in one call.
+default. A job reads the setting at its first transcribe run, picks the route, and pins both in
+`stt-language.json` in the call folder. A later change of the setting or of the installed model
+does not mix two routes in one call.
 
 | Call language | Route |
 |---|---|
@@ -230,7 +230,8 @@ lines Parakeet answers and ends without the closing line.
 | Deepgram's 402, or another 4xx | Fails as `Refused` |
 
 An `AwaitingOwner` job counts no run. It looks again every 600 s, and a requeue runs it at once.
-The host loads Parakeet once, so `install_multilingual_model` clears only after the app restarts.
+The host loads the model again between jobs, so `install_multilingual_model` clears at the next
+look or requeue after the install, with no restart.
 A requeue also runs a `WaitingRetry` job at once.
 
 A host restart keeps the job's run count. The app holds the host's stdin open and closes it at

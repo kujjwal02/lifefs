@@ -212,7 +212,7 @@ export type CallJobOwnerAction =
 /**
  *  The call language needs Parakeet v3 on this Mac: Deepgram does not take it, or the job
  *  pinned the Mac route and the installed model no longer covers the language. The host
- *  loads a new model at its next start.
+ *  loads the new model before its next job.
  */
 "install_multilingual_model";
 

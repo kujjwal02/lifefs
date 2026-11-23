@@ -60,13 +60,15 @@ impl CaptureNotice {
             ),
             Self::MicMissing => (
                 "Your mic is not recording",
-                "lifefs has recorded nothing from your mic for a minute. Check Microphone in \
-                 System Settings, Privacy & Security. The call's sound still records.",
+                "lifefs has recorded nothing from your mic for a minute. Check Microphone access \
+                 in System Settings, Privacy & Security, and the free disk space. The call's \
+                 sound still records.",
             ),
             Self::SystemAudioMissing => (
                 "Call audio is not recording",
                 "lifefs has recorded none of the call's sound for a minute. Check Screen & System \
-                 Audio Recording in System Settings, Privacy & Security. Your mic still records.",
+                 Audio Recording access in System Settings, Privacy & Security, and the free disk \
+                 space. Your mic still records.",
             ),
             Self::PermissionMissing(PermissionService::Microphone) => (
                 "Microphone access is off",

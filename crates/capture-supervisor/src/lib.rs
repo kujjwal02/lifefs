@@ -89,10 +89,10 @@ pub enum CaptureReport {
     /// The call audio stem was silent for one minute, sent once per call. The capture goes on.
     SystemAudioSilent { call_key: CallKey },
     /// The mic stem had no file for one minute while its permission did not read as denied or
-    /// restricted, and the mic was not reported unavailable. Sent once per stretch.
+    /// restricted, and the mic was not reported unavailable. Sent once per call.
     MicMissing { call_key: CallKey },
     /// The call audio stem had no file for one minute while its permission did not read as
-    /// denied or restricted. Sent once per stretch.
+    /// denied or restricted. Sent once per call.
     SystemAudioMissing { call_key: CallKey },
     /// A helper read a permission the capture needs as denied or restricted. Sent when the
     /// state changes, not at each segment start.

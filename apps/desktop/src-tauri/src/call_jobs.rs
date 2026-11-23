@@ -88,7 +88,7 @@ pub const fn owner_text(action: OwnerAction) -> OwnerText {
         },
         OwnerAction::InstallMultilingualModel => OwnerText {
             title: "Install speech recognition",
-            instruction: "This call's language needs the multilingual speech model. Install speech recognition in Settings, Local models, quit lifefs from the menu bar and open it again, then choose Try again.",
+            instruction: "This call's language needs the full speech recognition set. Install speech recognition in Settings, Local models, then choose Try again.",
         },
     }
 }

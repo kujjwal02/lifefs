@@ -82,8 +82,15 @@ pub(crate) fn is_local_model_stale(
 /// Returns `LoadModel` when an installed model does not load, and `ModelFiles` when the models
 /// folder does not read.
 pub(crate) fn load_local_model(models: &Path) -> Result<LocalModel, DesktopJobError> {
-    let load_failed = |error: SpeechLoadError| DesktopJobError::LoadModel {
-        detail: error.to_string(),
+    // A folder that does not read is not a model that does not load: it fails as
+    // `models_unreadable`, as the Settings route says.
+    let load_failed = |error: SpeechLoadError| match error {
+        SpeechLoadError::UnreadableModels(source) => DesktopJobError::ModelFiles(source),
+        SpeechLoadError::ParakeetNotInstalled
+        | SpeechLoadError::VadNotInstalled
+        | SpeechLoadError::ModelFailed => DesktopJobError::LoadModel {
+            detail: error.to_string(),
+        },
     };
     let detector = match SpeechDetector::load(models) {
         Ok(detector) => detector,

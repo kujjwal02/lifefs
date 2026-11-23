@@ -84,17 +84,23 @@ pub(super) fn remove_installed(root: &Path, model: &Model) -> Result<(), Install
     Ok(())
 }
 
-/// Whether some process holds the install lock of `id` now. Creates nothing.
-pub(crate) fn is_install_running(root: &Path, id: ModelId) -> bool {
+/// Whether some process holds the install lock of `id` now. Creates nothing. No lock file
+/// means no install runs.
+///
+/// # Errors
+///
+/// Returns `UnsafePath` when the lock path is not a file, and `Io` when it does not read.
+pub(crate) fn is_install_running(root: &Path, id: ModelId) -> Result<bool, InstallError> {
     let path = lock_path(root, id);
-    if !fs::symlink_metadata(&path).is_ok_and(|m| m.is_file()) {
-        return false;
+    match fs::symlink_metadata(&path) {
+        Ok(metadata) if metadata.is_file() => {}
+        Ok(_) => return Err(InstallError::UnsafePath),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => return Err(error.into()),
     }
-    let Ok(file) = OpenOptions::new().read(true).open(path) else {
-        return false;
-    };
+    let file = OpenOptions::new().read(true).open(path)?;
     // A lock taken here is released when `file` drops at the end of this function.
-    fs2::FileExt::try_lock_exclusive(&file).is_err()
+    Ok(fs2::FileExt::try_lock_exclusive(&file).is_err())
 }
 
 /// The validated folder of an installed model, or `None`. Symlinks are never installations.
@@ -122,10 +128,11 @@ pub(crate) fn installed_folder(
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(error) => return Err(error.into()),
         };
-        if !metadata.is_file()
-            || metadata.len() == 0
-            || !file.canonicalize()?.starts_with(&canonical)
-        {
+        // A symlink, a folder or a path that leaves the model's folder is never an install.
+        if !metadata.is_file() || !file.canonicalize()?.starts_with(&canonical) {
+            return Err(InstallError::UnsafePath);
+        }
+        if metadata.len() == 0 {
             return Ok(None);
         }
     }

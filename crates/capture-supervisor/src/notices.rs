@@ -1,8 +1,8 @@
 //! What the user hears about a running capture, and the flight recorder dumps behind it. A
 //! notice goes out when a condition starts, not at every helper line that repeats it: the
 //! helpers read permissions at each segment start and retry a missing mic every 15 s. Silent
-//! call audio and failed video are common and need no new act after the first notice, so each
-//! goes out once per call.
+//! call audio, a stem with no file and failed video need no new act after the first notice, so
+//! each goes out once per call.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -32,6 +32,8 @@ const LOG_ID_LEN: usize = 32;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum OncePerCall {
     SystemAudioSilent,
+    MicMissing,
+    SystemAudioMissing,
     VideoFailed,
 }
 
@@ -92,11 +94,12 @@ impl CallRun {
     /// helper's recorder, whose level lines show which stem went quiet or never opened.
     pub(crate) fn note_stem_warnings(&mut self, warnings: Vec<StemWarning>) {
         for warning in warnings {
-            let call_key = self.call_key.clone();
             match warning {
                 StemWarning::BothStemsSilent => {
                     self.ask_recorder_dump(DumpedHelper::Audio);
-                    self.report(CaptureReport::BothStemsSilent { call_key });
+                    self.report(CaptureReport::BothStemsSilent {
+                        call_key: self.call_key.clone(),
+                    });
                 }
                 StemWarning::SystemAudioSilent => self.note_once(OncePerCall::SystemAudioSilent),
                 StemWarning::MicMissing => {
@@ -104,14 +107,12 @@ impl CallRun {
                     if self.notices.mic == MicInput::Available
                         && !self.is_access_missing(PermissionService::Microphone)
                     {
-                        self.ask_recorder_dump(DumpedHelper::Audio);
-                        self.report(CaptureReport::MicMissing { call_key });
+                        self.note_once(OncePerCall::MicMissing);
                     }
                 }
                 StemWarning::SystemAudioMissing => {
                     if !self.is_access_missing(PermissionService::AudioCapture) {
-                        self.ask_recorder_dump(DumpedHelper::Audio);
-                        self.report(CaptureReport::SystemAudioMissing { call_key });
+                        self.note_once(OncePerCall::SystemAudioMissing);
                     }
                 }
             }
@@ -129,9 +130,18 @@ impl CallRun {
         if !self.notices.told.insert(notice) {
             return;
         }
+        match notice {
+            // The level lines in the recorder show which stem never opened.
+            OncePerCall::MicMissing | OncePerCall::SystemAudioMissing => {
+                self.ask_recorder_dump(DumpedHelper::Audio);
+            }
+            OncePerCall::SystemAudioSilent | OncePerCall::VideoFailed => {}
+        }
         let call_key = self.call_key.clone();
         self.report(match notice {
             OncePerCall::SystemAudioSilent => CaptureReport::SystemAudioSilent { call_key },
+            OncePerCall::MicMissing => CaptureReport::MicMissing { call_key },
+            OncePerCall::SystemAudioMissing => CaptureReport::SystemAudioMissing { call_key },
             OncePerCall::VideoFailed => CaptureReport::VideoFailed { call_key },
         });
     }

@@ -135,7 +135,7 @@ const fn failure_message(failure: InstallFailure) -> &'static str {
             "The models folder holds an unsafe path or archive entry. Install again."
         }
         InstallFailure::Disk => "The models folder could not be read or written. Install again.",
-        InstallFailure::Internal => "This build's model catalogue is broken. Update lifefs.",
+        InstallFailure::Internal => "The install stopped on an internal error. Install again.",
     }
 }
 

@@ -18,7 +18,7 @@ use capture_protocol::{AUDIO_HEARTBEAT_INTERVAL, StemLevel};
 
 /// A stem at or below this linear peak is silent.
 const SILENT_PEAK: f64 = 0.01;
-/// Both stems silent for this long raises `BothStems`.
+/// Both stems silent for this long raises `BothStemsSilent`.
 const BOTH_STEMS_LIMIT: Duration = Duration::from_secs(300);
 /// The remote stem silent for this long raises `SystemAudioSilent`.
 const SYSTEM_AUDIO_LIMIT: Duration = Duration::from_secs(60);

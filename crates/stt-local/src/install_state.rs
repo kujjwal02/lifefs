@@ -180,8 +180,9 @@ pub fn set_installed(dir: &Path, ids: &[ModelId]) -> ModelInstall {
 ///
 /// # Errors
 ///
-/// Returns `Catalogue` or `NotInCatalogue` when this build's catalogue is broken, `UnsafePath` when a path
-/// leaves the models directory, and `Io` when the folder cannot be read.
+/// Returns `Catalogue` or `NotInCatalogue` when this build's catalogue is broken, `UnsafePath`
+/// when a path leaves the models directory or a file is not a plain file, and `Io` when the
+/// folder cannot be read.
 pub fn installed_files(dir: &Path, id: ModelId) -> Result<Option<Vec<PathBuf>>, InstallError> {
     let catalogue = ModelCatalogue::pinned()?;
     let model = catalogue
@@ -210,10 +211,12 @@ pub fn installed_model(dir: &Path, id: ModelId) -> ModelInstall {
         ModelInstall::Installed | ModelInstall::NotInstalled => ModelInstall::NotInstalled,
         // A killed installer cannot write `Cancelled`; its free lock tells.
         running @ (ModelInstall::Downloading { .. } | ModelInstall::Verifying) => {
-            if is_install_running(dir, id) {
-                running
-            } else {
-                ModelInstall::Cancelled
+            match is_install_running(dir, id) {
+                Ok(true) => running,
+                Ok(false) => ModelInstall::Cancelled,
+                Err(error) => ModelInstall::Failed {
+                    failure: error.failure(),
+                },
             }
         }
         failed @ ModelInstall::Failed { .. } => failed,
