@@ -1,8 +1,9 @@
 //! A user Stop (decision 101). It ends the call it names, and each call a session of that call
 //! is in now: a split before the Stop, or one the Stop made, moved the live tab or huddle into
-//! the next meeting, and the Stop applies to the call the session is in. A call that ended for
-//! another reason takes the Stop at its own end time, so the withheld text and the Mac's stop
-//! rule apply to it. A second Stop changes nothing: after the first, a popup Resume may move a
+//! the next meeting, and the Stop applies to the call the session is in, open or ended. A call
+//! that ended for another reason takes the Stop at its own end time, or at the Stop's time for
+//! a drop end inside the rejoin window, so the withheld text and the Mac's stop rule apply to
+//! it. A second Stop changes nothing: after the first, a popup Resume may move a
 //! session into a new call, and a retried or stale Stop must not end that call.
 
 use jiff::Timestamp;
@@ -98,8 +99,8 @@ async fn stop_one(
 }
 
 /// The calls other than `call` that a session of `call` is attached to now: one listed in
-/// `held_before`, or one with a line in `call`. A call that ended by a drop while its session
-/// lives is one too: the session's later lines would rejoin it.
+/// `held_before`, or one with a line in `call`. An ended call is one too: a call that ended by a
+/// drop while its session lives would take the session's later lines.
 async fn calls_holding_sessions_of(
     connection: &mut PgConnection,
     call: CallId,

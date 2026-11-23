@@ -6,7 +6,6 @@ use lifefs_core::CallAudioLine;
 use crate::closing::HelperClose;
 use crate::lifecycle::{CaptureEvent, CaptureProcess};
 use crate::run::{CallRun, Request, StartedLine};
-use crate::stop_cut::CutHold;
 use crate::{CaptureError, CaptureReport};
 
 impl CallRun {
@@ -20,14 +19,13 @@ impl CallRun {
             }
             Request::Resume => {
                 self.apply(CaptureEvent::ResumeRequested)?;
-                // A Stop's cut still open would end the resumed segments too.
-                self.run_held_cut(CutHold::Close);
+                self.note_resume();
                 self.start_helper();
                 Ok(())
             }
             Request::RunHeldCut => {
                 if self.helper.is_none() {
-                    self.run_held_cut(CutHold::in_state(self.state));
+                    self.run_held_cut();
                 }
                 Ok(())
             }

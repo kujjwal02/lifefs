@@ -9,7 +9,6 @@ use crate::helper_slot::HelperRole;
 use crate::lifecycle::HelperStop;
 use crate::run::{CallRun, PAUSE_LIMIT, STOP_LIMIT};
 use crate::segments::SegmentEnd;
-use crate::stop_cut::CutHold;
 use crate::video::VideoClose;
 
 /// Why the call's helpers close, which sets how long each may take.
@@ -89,7 +88,7 @@ impl CallRun {
         if let Err(error) = self.shared.segments.end_all(&self.folder, end) {
             tracing::warn!(exception.message = %error, "segment rows were not ended");
         }
-        self.run_held_cut(CutHold::in_state(self.state));
+        self.run_held_cut();
     }
 
     fn repair_folder(&self) {

@@ -64,7 +64,7 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::call_media::{MediaLineChange, apply_line_in};
-use crate::observations::put_in;
+use crate::observations::{SearchText, put_in};
 use crate::voice_redaction::strip_redacted_in;
 use crate::{NewObservation, ObservationWrite, Result, Store, calls};
 use after_stop::without_words_after_stop;
@@ -132,7 +132,7 @@ pub async fn put_line(
         }
         None => (new, line),
     };
-    let observation = put_in(&mut transaction, new).await?;
+    let observation = put_in(&mut transaction, new, SearchText::Indexed).await?;
     let media = apply_line_in(&mut transaction, observation, line).await?;
     match (observation, line) {
         (ObservationWrite::Inserted(id), CallAudioLine::Diarization { .. }) => {

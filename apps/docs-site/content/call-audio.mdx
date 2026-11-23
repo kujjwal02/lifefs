@@ -54,23 +54,25 @@ yet is left alone, since its lines may not have reached the server. A failed rea
 A Stop reaches the audio at the next reconcile after the app hears of it: within 0.5 s for the
 menu's Stop, and within one live read (10 s) plus a round trip for a Stop from another client. The
 helper records until then. Before it relays the Stop, the app hands the capture the Stop's instant,
-and the capture cuts the folder there (decision 101). A popup Stop the driver reads live is cut at
-the tab's line time in the same way; one replayed at the first read after a start, or one the tab
-resumed from by the time it is read, is not. The supervisor holds the cut in the folder, in
-`stop_cuts.json` (`stem_writer::hold_cut`), and the call thread runs it once no helper writes the
-folder: at once when none runs, else when the pause or stop that follows closes the helper.
-`stem_writer::run_held_cuts` repairs the folder, then ends every stem file at the instant on the
-stem's linear wall clock, the clock that dates the transcript windows, and records the cut in
-`audio.json`. Every repair runs the held cuts too, and the call job repairs the folder before it
-reads it, so a cut that found the folder busy or failed runs before speech to text, Deepgram, the
-mix, diarization or the Drive archive read the files. The cut stays open while a helper may open a
-segment on its own (a restart, a wake). The close after the Stop, or a resume, closes it, so a stem
-that starts later is never cut. When the key's capture ended before the cut reached it, the app
-cuts the key's folder that started last before the Stop. Video is not cut.
+and the capture cuts the folder there (decision 101). A popup Stop (`recording_stopped`) is cut at
+the time the tab gave it in the same way, also when the first read after a start replays it. A popup
+Stop the tab resumed from in the same read is not cut: the capture never paused. The supervisor
+holds the cut in the folder, in `stop_cuts.json` (`stem_writer::hold_cut`), and the call thread runs
+it once no helper writes the folder: at once when none runs, else when the pause or stop that
+follows closes the helper. `stem_writer::run_held_cuts` repairs the folder, then ends every stem
+file at the instant on the stem's linear wall clock, the clock that dates the transcript windows,
+and records the cut in `audio.json`. Every repair runs the held cuts too, and the call job repairs
+the folder before it reads it, so a cut that found the folder busy or failed runs before speech to
+text, Deepgram, the mix, diarization or the Drive archive read the files. A segment a helper opens
+on its own between the Stop and the pause (a restart, a wake) is cut too. The call thread notes each
+resume in `stop_cuts.json` before its helper starts, and a Stop cuts only the stems that started
+before the first resume after it, so resumed audio is never cut, even by a Stop that reaches the app
+late. When the key's capture ended before the cut reached it, the app cuts the key's folder that
+started last before the Stop. Video is not cut.
 
 The menu's Stop cuts at the press, on the Mac's clock, the clock the samples carry. A Stop from
 another client has no Mac instant, so it cuts at the server's stop time: a Mac clock behind the
-server's keeps that much audio after the Stop. The earliest Stop held for an open cut wins.
+server's keeps that much audio after the Stop.
 
 The server still drops words from the text. A transcript window keeps no word said after the user
 Stop of the call that recorded it: the call of the key that started last before the word. The

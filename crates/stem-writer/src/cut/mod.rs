@@ -3,11 +3,13 @@
 //! recorded after it. The app holds the cut in the folder (`held.rs`). It runs when no writer
 //! holds the folder: after the helper closed the segment, or at the next repair, which every
 //! reader of the folder runs first. It repairs the folder first so each header matches its file.
+//! A stem that started after a resume that followed the Stop is never cut.
 //!
 //! A file position maps to UTC linearly from the stem's `started_at`, the same mapping that
-//! dates the transcript windows. A gap under 70 ms is not filled, so a file can run behind host
-//! time and keep up to the sum of those gaps from after the Stop; a file that runs ahead loses a little from
-//! before it. A stem with no `started_at` has no wall time to cut at and is left as it is.
+//! dates the transcript windows. A gap under 70 ms is not filled, so a file can run behind
+//! host time and keep up to the sum of those gaps from after the Stop; a file that runs ahead
+//! loses a little from before it. A stem with no `started_at` has no wall time to cut at and
+//! is left as it is.
 
 mod held;
 
@@ -16,7 +18,7 @@ use std::path::Path;
 
 use jiff::Timestamp;
 
-pub use held::{CUTS_FILE_NAME, HeldCut, close_held_cuts, hold_cut};
+pub use held::{hold_cut, note_resume};
 
 use crate::folder_lock::FolderLock;
 use crate::manifest::{AudioManifest, StemCut, StemRecord};
@@ -44,7 +46,7 @@ pub enum FolderCut {
 /// rest.
 pub fn run_held_cuts(folder: &Path) -> Result<FolderCut, StemWriterError> {
     // Most closes hold no cut, and need no repair here.
-    if held::held_cuts(folder)?.is_empty() {
+    if held::held_cuts(folder)?.stops.is_empty() {
         return Ok(FolderCut::Clean);
     }
     let Some(_lock) = FolderLock::try_take(folder, LOCK_FILE_NAME)? else {
@@ -56,21 +58,19 @@ pub fn run_held_cuts(folder: &Path) -> Result<FolderCut, StemWriterError> {
 
 /// Runs every cut held for `folder`. The caller holds its lock and repaired it.
 pub(crate) fn run_held_cuts_locked(folder: &Path) -> Result<FolderCut, StemWriterError> {
-    let cuts = held::held_cuts(folder)?;
-    if cuts.is_empty() || !folder.join(MANIFEST_FILE_NAME).exists() {
+    let held = held::held_cuts(folder)?;
+    if held.stops.is_empty() || !folder.join(MANIFEST_FILE_NAME).exists() {
         return Ok(FolderCut::Clean);
     }
     let mut manifest = AudioManifest::load(folder)?;
     let mut is_changed = false;
     for segment in &mut manifest.segments {
         for record in &mut segment.stems {
-            let ats: Vec<Timestamp> = cuts
-                .iter()
-                .filter(|cut| applies_to(cut, record))
-                .map(|cut| cut.at)
-                .collect();
-            for at in ats {
-                is_changed |= cut_stem(folder, segment.number, record, at)?;
+            let Some(started_at) = record.started_at else {
+                continue;
+            };
+            for at in held.stops_cutting(started_at) {
+                is_changed |= cut_stem(folder, segment.number, record, started_at, at)?;
             }
         }
     }
@@ -81,25 +81,15 @@ pub(crate) fn run_held_cuts_locked(folder: &Path) -> Result<FolderCut, StemWrite
     Ok(FolderCut::Cut)
 }
 
-/// A cut ends each stem that started before its capture closed: a later stem is a resume's.
-fn applies_to(cut: &HeldCut, record: &StemRecord) -> bool {
-    match (record.started_at, cut.closed_at) {
-        (Some(started_at), Some(closed_at)) => started_at < closed_at,
-        (Some(_), None) => true,
-        (None, Some(_) | None) => false,
-    }
-}
-
-/// Ends one stem file at `at`. Returns whether it changed the file and its record.
+/// Ends one stem file, which started at `started_at`, at `at`. Returns whether it changed the
+/// file and its record.
 fn cut_stem(
     folder: &Path,
     number: u32,
     record: &mut StemRecord,
+    started_at: Timestamp,
     at: Timestamp,
 ) -> Result<bool, StemWriterError> {
-    let Some(started_at) = record.started_at else {
-        return Ok(false);
-    };
     let kept_by_time = samples_before(started_at, at);
     let path = folder.join(&record.file);
     let mut file = match File::options().read(true).write(true).open(&path) {

@@ -103,13 +103,6 @@ impl CallVote {
     }
 }
 
-/// Whether a line was read live, or replayed at the first read after the app started.
-#[derive(Debug, Clone, Copy)]
-enum LineOrigin {
-    Replayed,
-    Live,
-}
-
 /// Where the next outbox read starts.
 #[derive(Debug, Clone, Copy)]
 enum ReadFrom {
@@ -121,9 +114,9 @@ pub(super) struct MeetCalls {
     read_from: ReadFrom,
     /// By the tab's session id, which is the outbox stream key.
     sessions: BTreeMap<String, MeetSession>,
-    /// The popup Stops read since the last [`take_popup_stops`](Self::take_popup_stops), by
-    /// session id, at the tab's line time.
-    popup_stops: Vec<(String, Timestamp)>,
+    /// The popup Stops read since the last [`take_popup_stops`](Self::take_popup_stops): the
+    /// session id, the call key its tab captured and the time the tab gave the Stop.
+    popup_stops: Vec<(String, CallKey, Timestamp)>,
 }
 
 impl MeetCalls {
@@ -170,27 +163,18 @@ impl MeetCalls {
         ends
     }
 
-    /// The call key the tab of `session_id` captures, while the driver follows it.
     /// The popup Stops read since the last call, as the call key each stopped and the Stop's
-    /// time. A Stop the tab resumed from since is dropped: a cut held open would end the
-    /// resumed audio too.
+    /// time. A Stop the tab resumed from in the same read is gone already: with no pause
+    /// between them, its cut would end the resumed audio. A Stop replayed at the first read
+    /// after a start cuts the folder the previous app left, up to the resume it noted there.
     pub(super) fn take_popup_stops(&mut self) -> Vec<(CallKey, Timestamp)> {
-        let stops = std::mem::take(&mut self.popup_stops);
-        stops
+        std::mem::take(&mut self.popup_stops)
             .into_iter()
-            .filter_map(|(session_id, at)| {
-                let session = self.sessions.get(&session_id)?;
-                match session.tab {
-                    // A line after the Stop did not read: the Stop may still hold.
-                    TabRecording::StoppedByUser | TabRecording::Unread => {
-                        Some((session.call_key.clone(), at))
-                    }
-                    TabRecording::Recording => None,
-                }
-            })
+            .map(|(_, call_key, at)| (call_key, at))
             .collect()
     }
 
+    /// The call key the tab of `session_id` captures, while the driver follows it.
     pub(super) fn call_key_of(&self, session_id: &str) -> Option<&CallKey> {
         self.sessions
             .get(session_id)
@@ -267,18 +251,15 @@ impl MeetCalls {
 
     fn read_new_lines(&mut self, outbox: &Outbox, now: Timestamp) -> Result<(), OutboxError> {
         loop {
-            let (from, origin) = match self.read_from {
-                ReadFrom::FirstRead => (
-                    TailFrom::StreamsActiveSince(now - FIRST_READ_REACH),
-                    LineOrigin::Replayed,
-                ),
-                ReadFrom::After(id) => (TailFrom::After(id), LineOrigin::Live),
+            let from = match self.read_from {
+                ReadFrom::FirstRead => TailFrom::StreamsActiveSince(now - FIRST_READ_REACH),
+                ReadFrom::After(id) => TailFrom::After(id),
             };
             let rows = outbox.tail(SourceKind::Meet, from, ROWS_PER_READ)?;
             let is_last_read = rows.len() < ROWS_PER_READ;
             for row in rows {
                 self.read_from = ReadFrom::After(row.id);
-                self.take(row, origin);
+                self.take(row);
             }
             if is_last_read {
                 return Ok(());
@@ -286,7 +267,7 @@ impl MeetCalls {
         }
     }
 
-    fn take(&mut self, row: TailRow, origin: LineOrigin) {
+    fn take(&mut self, row: TailRow) {
         // A line this build cannot read may have been the tab's stop, so it holds its session.
         // The server classifies the line itself.
         let Some(line) = read_lines(&[row.body.as_bytes()])
@@ -318,13 +299,10 @@ impl MeetCalls {
             CallEvent::CallEnded { .. } => {
                 self.sessions.remove(&row.stream_key);
             }
-            CallEvent::RecordingStopped { .. } => {
-                match origin {
-                    LineOrigin::Live => self
-                        .popup_stops
-                        .push((row.stream_key.clone(), line.received_at)),
-                    // A Stop from before this app's start: its capture ended with that app.
-                    LineOrigin::Replayed => {}
+            CallEvent::RecordingStopped { at } => {
+                if let Some(session) = self.sessions.get(&row.stream_key) {
+                    let stop = (row.stream_key.clone(), session.call_key.clone(), at);
+                    self.popup_stops.push(stop);
                 }
                 self.heard(
                     &row.stream_key,
@@ -333,6 +311,8 @@ impl MeetCalls {
                 );
             }
             CallEvent::RecordingResumed { .. } => {
+                self.popup_stops
+                    .retain(|(session_id, _, _)| *session_id != row.stream_key);
                 self.heard(
                     &row.stream_key,
                     line.received_at,

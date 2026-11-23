@@ -1,8 +1,8 @@
 //! A content line said after a user Stop keeps its arrival and loses its body (decision 101).
 //! The body is chosen before the observation is inserted, so the offered bytes never reach a
 //! row, the write-ahead log or the search index. `book.rs` then routes the stored line; the
-//! rule here is its path to a stopped call's record, and the route fails a line that reaches
-//! that record with the offered body.
+//! rule here is its path to a stopped call's record. The route fails a line that reaches that
+//! record with the offered body, or any other path with the withheld one.
 
 use std::borrow::Cow;
 
@@ -10,7 +10,8 @@ use lifefs_core::{Call, CallEndReason, CallSession, LineClass, LineContent, With
 use sqlx::PgConnection;
 
 use super::{CallIntake, row, sessions};
-use crate::{NewObservation, Result};
+use crate::observations::SearchText;
+use crate::{Error, NewObservation, Result};
 
 /// The body a new line is stored with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -19,6 +20,16 @@ pub(super) enum LineBody {
     Offered,
     /// A [`WithheldLine`]: the line was said after a user Stop and joins the record only.
     Withheld,
+}
+
+impl LineBody {
+    /// A withheld body holds no text worth finding.
+    pub(super) const fn search_text(self) -> SearchText {
+        match self {
+            Self::Offered => SearchText::Indexed,
+            Self::Withheld => SearchText::NotIndexed,
+        }
+    }
 }
 
 /// The body `new` is stored with. A content line of a session whose call the user stopped,
@@ -76,5 +87,16 @@ pub(super) fn stored<'new>(
             raw: serde_json::to_vec(&WithheldLine::AfterUserStop { at: intake.at })?,
             ..new.clone()
         })),
+    }
+}
+
+/// Fails a withheld line on a path that keeps a line's body: the withheld rule and the route
+/// disagree, and the line would lose what was said before the Stop.
+pub(super) fn offered_only(body: LineBody) -> Result<()> {
+    match body {
+        LineBody::Offered => Ok(()),
+        LineBody::Withheld => Err(Error::Corrupt {
+            field: "withheld line body",
+        }),
     }
 }

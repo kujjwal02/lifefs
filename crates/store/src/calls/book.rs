@@ -36,7 +36,7 @@ use sqlx::PgConnection;
 
 use super::row::{self, CallRow};
 use super::sessions::UseInNote;
-use super::withheld::LineBody;
+use super::withheld::{self, LineBody};
 use super::{CallIntake, RefusedSettle, end, join, sessions, settle};
 use crate::{Error, NewObservation, Result};
 
@@ -313,6 +313,7 @@ async fn add_line(
     call_row: &CallRow,
     use_in_note: UseInNote,
 ) -> Result<()> {
+    withheld::offered_only(arrival.body)?;
     record_line(connection, arrival, call_row, use_in_note).await?;
     match &arrival.intake.line {
         CallLine::Titled { title } => {

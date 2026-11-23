@@ -55,19 +55,6 @@ pub fn repair_folder(folder: &Path) -> Result<FolderRepair, StemWriterError> {
     repair_and_cut(folder)
 }
 
-/// Repairs one call folder whose lock the caller already holds, such as a step that waited for
-/// the writer to let go. `_lock` must be the folder's `LOCK_FILE_NAME` lock.
-///
-/// # Errors
-///
-/// As `repair_folder`.
-pub fn repair_under_lock(
-    folder: &Path,
-    _lock: &FolderLock,
-) -> Result<FolderRepair, StemWriterError> {
-    repair_and_cut(folder)
-}
-
 /// Repairs the folder, then runs the user Stops' cuts held for it, so every reader that repairs
 /// first reads no audio from after a Stop. The caller holds its lock.
 fn repair_and_cut(folder: &Path) -> Result<FolderRepair, StemWriterError> {

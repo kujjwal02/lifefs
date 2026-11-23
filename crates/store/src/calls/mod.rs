@@ -124,7 +124,7 @@ impl Store {
         let body = withheld::line_body(&mut transaction, new, intake).await?;
         let stored = withheld::stored(new, intake, body)?;
         let new = stored.as_ref();
-        let written = put_in(&mut transaction, new).await?;
+        let written = put_in(&mut transaction, new, body.search_text()).await?;
         let (refused_settle, joined_call) = match written {
             ObservationWrite::Inserted(observation) => {
                 let arrival = book::Arrival {
@@ -156,7 +156,8 @@ impl Store {
 
     /// A user Stop, from the tray, the API or MCP: ends the call with `user_stopped`, and each
     /// call a session of it is in now, as after a split moved the live tab into the next
-    /// meeting. A call that ended for another reason takes the Stop at its own end time. A
+    /// meeting. A call that ended for another reason takes the Stop at its own end time, or at
+    /// the Stop's time for a drop end inside the rejoin window. A
     /// second Stop changes nothing (decision 101). Each session with no deliberate
     /// end of its own takes the stop as its end, so its lines before it hears of the stop open
     /// no new call (decision 55). The record is the named call, with every session the Stop

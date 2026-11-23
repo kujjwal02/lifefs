@@ -46,10 +46,18 @@ impl Store {
     /// and [`Error::Database`] when the write fails.
     pub async fn put_observation(&self, new: &NewObservation) -> Result<ObservationWrite> {
         let mut transaction = self.pool.begin().await?;
-        let written = put_in(&mut transaction, new).await?;
+        let written = put_in(&mut transaction, new, SearchText::Indexed).await?;
         transaction.commit().await?;
         Ok(written)
     }
+}
+
+/// Whether a new observation's strings are found by search.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SearchText {
+    Indexed,
+    /// A body that holds no text worth finding, such as a line withheld after a user Stop.
+    NotIndexed,
 }
 
 /// [`Store::put_observation`] inside the caller's transaction, so a call book update commits
@@ -57,6 +65,7 @@ impl Store {
 pub(crate) async fn put_in(
     transaction: &mut PgConnection,
     new: &NewObservation,
+    search: SearchText,
 ) -> Result<ObservationWrite> {
     check_key(&new.external_id, "external_id")?;
     check_key(&new.stream_key, "stream_key")?;
@@ -79,7 +88,10 @@ pub(crate) async fn put_in(
     let id_value = ObservationId::from_uuid(id);
     match kind.as_str() {
         "inserted" => {
-            index(&mut *transaction, id, &body).await?;
+            match search {
+                SearchText::Indexed => index(&mut *transaction, id, &body).await?,
+                SearchText::NotIndexed => {}
+            }
             Ok(ObservationWrite::Inserted(id_value))
         }
         "unchanged" => Ok(ObservationWrite::Unchanged(id_value)),
