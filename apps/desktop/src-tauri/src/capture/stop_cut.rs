@@ -1,14 +1,13 @@
 //! The Mac's part of a user Stop (decision 101): the capture of each stopped session ends its
 //! stem files at the Stop, so no audio recorded after it reaches speech to text, the mix,
-//! diarization or the archive. The supervisor runs the cut where the segment closes.
+//! diarization or the archive, and its video segments end at the last fragment before it. The
+//! supervisor runs the cut where the segment closes.
 
 use std::path::PathBuf;
 use std::sync::PoisonError;
 
 use jiff::Timestamp;
-use lifefs_capture_supervisor::{
-    CaptureError, call_key_of_folder, call_start_of_folder, cut_ended_capture,
-};
+use lifefs_capture_supervisor::{StopCutError, call_key_of_folder, call_start_of_folder};
 use lifefs_core::{CallKey, SourceKind};
 
 use super::{CaptureDriver, Driven};
@@ -16,8 +15,8 @@ use super::{CaptureDriver, Driven};
 impl CaptureDriver {
     /// Cuts the capture of each of `session_ids`, of `source`, at `at` by the Mac's clock. A
     /// session the driver does not follow, or of a source this Mac does not capture, has no
-    /// capture to cut. Blocks for up to a few seconds per capture: call it off the async
-    /// runtime.
+    /// capture to cut. It reads the call folders when a capture already ended: call it off the
+    /// async runtime.
     pub fn cut_at_stop(&self, source: SourceKind, session_ids: &[String], at: Timestamp) {
         for call_key in self.call_keys_of(source, session_ids) {
             self.cut_call(&call_key, at);
@@ -25,30 +24,18 @@ impl CaptureDriver {
     }
 
     /// Cuts the capture of `call_key` at `at`. A capture that already ended is cut in its
-    /// folder: the one of the key that started last before the Stop.
+    /// folder: the one of the key that started last before the Stop. Never waits for the
+    /// capture's thread.
     pub(super) fn cut_call(&self, call_key: &CallKey, at: Timestamp) {
-        match self.supervisor.cut(call_key, at) {
-            Ok(()) => {}
-            Err(CaptureError::NoAnswer) => tracing::warn!(
-                "the capture thread did not answer a Stop's cut; its next close or repair runs it"
-            ),
-            Err(CaptureError::NotCapturing) => {
-                let Some(folder) = self.folder_live_at(call_key, at) else {
-                    return;
-                };
-                if let Err(error) = cut_ended_capture(&folder, at) {
-                    log_cut_refused(&error);
-                }
-            }
-            Err(
-                error @ (CaptureError::InvalidTransition { .. }
-                | CaptureError::AlreadyCapturing
-                | CaptureError::HelperMissing(_)
-                | CaptureError::CreateFolder { .. }
-                | CaptureError::SpawnThread(_)
-                | CaptureError::Segments(_)
-                | CaptureError::HoldCut(_)),
-            ) => log_cut_refused(&error),
+        let held = match self.supervisor.cut(call_key, at) {
+            Err(StopCutError::NotCapturing) => match self.folder_live_at(call_key, at) {
+                Some(folder) => self.supervisor.cut_ended_capture(call_key, &folder, at),
+                None => Ok(()),
+            },
+            held @ (Ok(()) | Err(StopCutError::Hold(_))) => held,
+        };
+        if let Err(error) = held {
+            log_cut_refused(&self.call_log_key.log_id(call_key.as_str()), &error);
         }
     }
 
@@ -97,8 +84,9 @@ impl CaptureDriver {
     }
 }
 
-fn log_cut_refused(error: &CaptureError) {
+fn log_cut_refused(log_id: &str, error: &StopCutError) {
     tracing::error!(
+        call.id = %log_id,
         exception.message = %error,
         "the capture did not take a Stop's cut; audio after the Stop may stay in its folder"
     );

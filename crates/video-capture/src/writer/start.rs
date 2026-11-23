@@ -186,6 +186,7 @@ fn open_record(
         stopped_by: None,
         playback_latency_ms: None,
         repair: None,
+        cut: None,
     };
     Ok((record, clock))
 }

@@ -42,7 +42,7 @@ pub use capture_protocol::{PermissionService, WindowHint};
 pub use error::CaptureError;
 pub use folder_name::{call_folder_name, call_key_of_folder, call_start_of_folder};
 pub use helper::HelperLogFolders;
-pub use stop_cut::cut_ended_capture;
+pub use stop_cut::StopCutError;
 
 use helper_slot::SharedHelperSlot;
 use lifecycle::CaptureProcess;
@@ -268,8 +268,7 @@ impl Supervisor {
                 | CaptureError::HelperMissing(_)
                 | CaptureError::CreateFolder { .. }
                 | CaptureError::SpawnThread(_)
-                | CaptureError::Segments(_)
-                | CaptureError::HoldCut(_),
+                | CaptureError::Segments(_),
             ) => {}
         }
         outcome
@@ -314,8 +313,7 @@ impl Supervisor {
                 | CaptureError::HelperMissing(_)
                 | CaptureError::CreateFolder { .. }
                 | CaptureError::SpawnThread(_)
-                | CaptureError::Segments(_)
-                | CaptureError::HoldCut(_),
+                | CaptureError::Segments(_),
             ) => {}
         }
         outcome

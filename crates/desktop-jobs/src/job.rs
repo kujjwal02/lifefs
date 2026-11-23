@@ -149,6 +149,8 @@ pub enum OwnerAction {
     /// pinned the Mac route and the installed model no longer covers the language. The host
     /// loads a new model at its next start.
     InstallMultilingualModel,
+    /// A user Stop's cut did not end the call's media. Nothing is sent or archived until it does.
+    RetryStopCut,
 }
 
 impl OwnerAction {
@@ -160,6 +162,7 @@ impl OwnerAction {
             Self::SetServerKey => "set_server_key",
             Self::FixSettingsFile => "fix_settings_file",
             Self::InstallMultilingualModel => "install_multilingual_model",
+            Self::RetryStopCut => "retry_stop_cut",
         }
     }
 }

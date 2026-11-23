@@ -209,7 +209,9 @@ export type CallJobOwnerAction =
  *  pinned the Mac route and the installed model no longer covers the language. The host
  *  loads a new model at its next start.
  */
-"install_multilingual_model";
+"install_multilingual_model" | 
+/**  A user Stop's cut did not end the call's media. Nothing is sent or archived until it does. */
+"retry_stop_cut";
 
 export type CallJobProgress = { state: "queued" } | { state: "running"; step: CallJobStep } | { state: "waiting_retry" } | 
 /**

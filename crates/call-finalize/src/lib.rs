@@ -87,6 +87,12 @@ pub enum FinalizeError {
     /// The audio manifest names a stem file whose name is no plain path in the call folder.
     #[error(transparent)]
     MediaPath(#[from] lifefs_core::MediaPathError),
+    /// A user Stop's cut did not end the stems. Nothing may read them until it does.
+    #[error("a user Stop's cut did not end the stems: {0}")]
+    StemCut(#[source] stem_writer::StemWriterError),
+    /// A user Stop's cut did not end the video. Nothing may read it until it does.
+    #[error("a user Stop's cut did not end the video: {0}")]
+    VideoCut(#[source] video_capture::VideoWriterError),
 }
 
 /// Repairs what a dead writer left open, then writes `call.mp4` from every closed or recovered
@@ -135,15 +141,16 @@ fn log_cleanup_failed(event: &'static str, cleanup: &FinalizeError) {
     );
 }
 
-/// Repairs what a dead writer left open and writes nothing else. A caller that reads the stems
-/// before `finalize_folder` calls this first: the repair rewrites `audio.json`, `video.json` and
-/// the WAV headers, so a stem's length is stable only after it. A repaired folder is left as it
-/// is by a second call.
+/// Repairs what a dead writer left open and runs the user Stops' cuts held for the folder, and
+/// writes nothing else. A caller that reads the stems before `finalize_folder` calls this first:
+/// the repair rewrites `audio.json`, `video.json` and the WAV headers, so a stem's length is
+/// stable only after it, and the cuts leave no media from after a Stop. A repaired folder is
+/// left as it is by a second call.
 ///
 /// # Errors
 ///
-/// `Busy` when a finalize run holds the folder, `Recording` while a capture writes it, or the
-/// repair's own error.
+/// `Busy` when a finalize run holds the folder, `Recording` while a capture writes it,
+/// `StemCut` or `VideoCut` when a held cut did not run, or the repair's own error.
 pub fn repair_call_folder(folder: &Path) -> Result<(), FinalizeError> {
     let _lock = take_folder(folder)?;
     if repair(folder)? {
@@ -188,12 +195,20 @@ fn finalize_locked(folder: &Path) -> Result<MediaManifest, FinalizeError> {
     }
 }
 
-/// False while a capture process holds the folder.
+/// Repairs the folder, then runs its held cuts (decision 101). False while a capture process
+/// holds the folder.
 fn repair(folder: &Path) -> Result<bool, FinalizeError> {
     let audio_repair = stem_writer::repair_folder(folder)?;
     let video_repair = video_capture::repair_folder(folder)?;
-    Ok(!matches!(audio_repair, stem_writer::FolderRepair::Busy)
-        && !matches!(video_repair, video_capture::VideoFolderRepair::Busy))
+    if matches!(audio_repair, stem_writer::FolderRepair::Busy)
+        || matches!(video_repair, video_capture::VideoFolderRepair::Busy)
+    {
+        return Ok(false);
+    }
+    let stem_cut = stem_writer::run_held_cuts(folder).map_err(FinalizeError::StemCut)?;
+    let video_cut = video_capture::run_held_cuts(folder).map_err(FinalizeError::VideoCut)?;
+    Ok(!matches!(stem_cut, stem_writer::FolderCut::Busy)
+        && !matches!(video_cut, video_capture::VideoFolderCut::Busy))
 }
 
 /// A timeline with stems and no video is written too, as a `call.mp4` with the mix alone.

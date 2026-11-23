@@ -120,6 +120,11 @@ fn finalize_outcome(error: &FinalizeError) -> RunOutcome {
     match error {
         // Another finalize run or a capture that is still closing holds the folder for now.
         FinalizeError::Busy | FinalizeError::Recording => RunOutcome::Passing,
+        // Media from after a user Stop must not leave the Mac, so no step runs until the cut
+        // does, and the owner hears of it.
+        FinalizeError::StemCut(_) | FinalizeError::VideoCut(_) => {
+            RunOutcome::AwaitingOwner(OwnerAction::RetryStopCut)
+        }
         FinalizeError::Io { .. }
         | FinalizeError::Audio(_)
         | FinalizeError::Video(_)

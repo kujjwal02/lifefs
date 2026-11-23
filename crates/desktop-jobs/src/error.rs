@@ -177,5 +177,7 @@ const fn finalize_kind(error: &call_finalize::FinalizeError) -> &'static str {
         FinalizeError::Recording => "finalize_recording",
         FinalizeError::NoMedia => "finalize_no_media",
         FinalizeError::MediaPath(_) => "finalize_bad_media_path",
+        FinalizeError::StemCut(_) => "finalize_stem_cut",
+        FinalizeError::VideoCut(_) => "finalize_video_cut",
     }
 }

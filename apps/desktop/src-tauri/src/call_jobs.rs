@@ -90,6 +90,10 @@ pub const fn owner_text(action: OwnerAction) -> OwnerText {
             title: "Install the speech model",
             instruction: "This call's language needs the multilingual speech model. Install it, quit lifefs from the menu bar and open it again, then choose Try again.",
         },
+        OwnerAction::RetryStopCut => OwnerText {
+            title: "A call waits for its Stop",
+            instruction: "lifefs could not remove what was recorded after you chose Stop, so the call is not transcribed or archived. Free some disk space, then choose Try again.",
+        },
     }
 }
 

@@ -1,8 +1,8 @@
 //! `stop_cuts.json`: the user Stops a call folder is cut at, and the times its capture resumed.
 //! The app writes it while a helper may still record, so it is a file of its own: the helper
-//! writes `audio.json`. Each repair applies it under the folder lock, and every reader of the
-//! folder repairs it first, so a cut that could not run when the capture closed still runs
-//! before the audio is read.
+//! writes `audio.json`. The stem cut reads it here; the video cut reads it through
+//! [`held_cuts`]. Call finalize runs both before any step reads the folder, so a cut that could
+//! not run when the capture closed still runs before the media is read.
 
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
@@ -17,16 +17,17 @@ const CUTS_FILE_NAME: &str = "stop_cuts.json";
 
 /// The Stops and resumes of one folder, each on the Mac's clock.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct HeldCuts {
-    pub(crate) stops: Vec<Timestamp>,
-    pub(crate) resumes: Vec<Timestamp>,
+pub struct HeldCuts {
+    stops: Vec<Timestamp>,
+    resumes: Vec<Timestamp>,
 }
 
 impl HeldCuts {
     /// The Stop instants that cut a stem started at `started_at`. A Stop cuts each stem that
     /// started before the first resume after it: a later stem is the resume's, said after the
     /// user chose to record again.
-    pub(crate) fn stops_cutting(&self, started_at: Timestamp) -> Vec<Timestamp> {
+    #[must_use]
+    pub fn stops_cutting(&self, started_at: Timestamp) -> Vec<Timestamp> {
         self.stops
             .iter()
             .copied()
@@ -35,6 +36,12 @@ impl HeldCuts {
                 resumed_at.is_none_or(|resumed_at| started_at < resumed_at)
             })
             .collect()
+    }
+
+    /// Whether no Stop is held: most folders hold none.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.stops.is_empty()
     }
 }
 
@@ -66,7 +73,11 @@ pub fn note_resume(folder: &Path, at: Timestamp) -> Result<(), StemWriterError> 
 }
 
 /// Every Stop and resume held for `folder`.
-pub(crate) fn held_cuts(folder: &Path) -> Result<HeldCuts, StemWriterError> {
+///
+/// # Errors
+///
+/// Fails when `stop_cuts.json` cannot be read or parsed.
+pub fn held_cuts(folder: &Path) -> Result<HeldCuts, StemWriterError> {
     match std::fs::read(folder.join(CUTS_FILE_NAME)) {
         Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(HeldCuts::default()),

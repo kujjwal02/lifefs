@@ -26,6 +26,4 @@ pub enum CaptureError {
     NoAnswer,
     #[error("the segments database failed: {0}")]
     Segments(#[from] rusqlite::Error),
-    #[error("could not hold a user Stop's cut in the call folder: {0}")]
-    HoldCut(#[from] stem_writer::StemWriterError),
 }
