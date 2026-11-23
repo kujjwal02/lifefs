@@ -54,8 +54,9 @@ pub enum DesktopJobError {
     Finalize(#[from] call_finalize::FinalizeError),
     #[error("could not diarise the call: {0}")]
     Diarize(#[from] lifefs_diarize::DiarizeError),
-    /// The models folder did not read, or this build's catalogue is broken. Distinct from a
-    /// model that is not installed, which waits for the install or skips the diarise step.
+    /// The speech models folder did not read, or this build's catalogue is broken. Distinct
+    /// from a model that is not installed, which waits for the install. The diarise step skips
+    /// on its own unreadable folder and only logs this error.
     #[error("could not read the model files: {0}")]
     ModelFiles(#[source] lifefs_stt_local::InstallError),
     #[error("could not archive the call's media: {0}")]

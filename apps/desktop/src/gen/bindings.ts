@@ -203,8 +203,8 @@ export type CallJobFailure =
  */
 "drive_needs_consent" | 
 /**
- *  The models folder or this build's model catalogue did not read. The owner installs the
- *  models again in Settings, then requeues the job.
+ *  The speech models folder or this build's model catalogue did not read. The owner
+ *  installs the models again in Settings, then requeues the job.
  */
 "models_unreadable";
 
@@ -233,11 +233,16 @@ export type CallJobProgress = { state: "queued" } | { state: "running"; step: Ca
 { state: "unreadable" };
 
 /**  Whether a done job got its speakers. */
-export type CallJobSpeakers = "diarized" | 
+export type CallJobSpeakers = { outcome: "diarized" } | 
 /**  The diarise models are not installed. The job runs again once they are. */
-"skipped_models_not_installed" | 
+{ outcome: "skipped_models_not_installed" } | 
 /**  The models came after the stems were deleted. Nothing is left to diarise. */
-"skipped_media_gone";
+{ outcome: "skipped_media_gone" } | 
+/**
+ *  The diarise models folder did not read. The job runs again once the models read.
+ *  `instruction` tells the owner what to do, in the words the notification uses.
+ */
+{ outcome: "skipped_models_unreadable"; instruction: string };
 
 /**  The step a running job is at, for the app's job list. `window` counts from 0. */
 export type CallJobStep = 

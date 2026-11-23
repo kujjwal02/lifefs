@@ -8,8 +8,8 @@ use std::collections::BTreeSet;
 
 use lifefs_capture_supervisor::call_start_of_folder;
 use lifefs_desktop_jobs::{
-    AnnouncedWait, DesktopJob, DesktopJobQueue, JobFailure, JobStep, ListedJob, ListedState,
-    OwnerAction, SpeakerStep, SpeakerStepSkip,
+    AnnouncedAlert, DesktopJob, DesktopJobQueue, JobFailure, JobStep, ListedJob, ListedState,
+    OwnerAction, OwnerAlert, SpeakerStep, SpeakerStepSkip,
 };
 use serde::Serialize;
 use tauri::{AppHandle, Manager as _};
@@ -63,11 +63,23 @@ pub enum CallJobProgress {
     Unreadable,
 }
 
-/// What a notification and the job list tell the owner about one action.
+/// What a notification and the job list tell the owner about one alert.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OwnerText {
     pub title: &'static str,
     pub instruction: &'static str,
+}
+
+/// The one text of each owner alert.
+#[must_use]
+pub const fn owner_alert_text(alert: OwnerAlert) -> OwnerText {
+    match alert {
+        OwnerAlert::Wait(action) => owner_text(action),
+        OwnerAlert::SpeakerModelsUnreadable => OwnerText {
+            title: "Speaker detection was skipped",
+            instruction: "The speaker detection models could not be read, so a call has no speakers. Its transcript was sent. Install speaker detection again in Settings, Local models; the call then runs again.",
+        },
+    }
 }
 
 /// The one text of each owner action.
@@ -95,13 +107,18 @@ pub const fn owner_text(action: OwnerAction) -> OwnerText {
 
 /// Whether a done job got its speakers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
-#[serde(rename_all = "snake_case")]
+#[serde(tag = "outcome", rename_all = "snake_case")]
 pub enum CallJobSpeakers {
     Diarized,
     /// The diarise models are not installed. The job runs again once they are.
     SkippedModelsNotInstalled,
     /// The models came after the stems were deleted. Nothing is left to diarise.
     SkippedMediaGone,
+    /// The diarise models folder did not read. The job runs again once the models read.
+    /// `instruction` tells the owner what to do, in the words the notification uses.
+    SkippedModelsUnreadable {
+        instruction: &'static str,
+    },
 }
 
 /// Every call job on this Mac, oldest first.
@@ -171,32 +188,54 @@ pub fn listed_jobs(
     open_queue(app)?.list_jobs()
 }
 
-/// The waits announced before, kept in the queue file across app starts.
+/// The alerts announced before, kept in the queue file across app starts.
 ///
 /// # Errors
 ///
 /// The queue error, when the queue file does not open or read.
-pub fn announced_waits(
+pub fn announced_alerts(
     app: &AppHandle,
-) -> Result<BTreeSet<AnnouncedWait>, lifefs_desktop_jobs::DesktopJobError> {
-    open_queue(app)?.announced_owner_waits()
+) -> Result<BTreeSet<AnnouncedAlert>, lifefs_desktop_jobs::DesktopJobError> {
+    open_queue(app)?.announced_owner_alerts()
 }
 
-/// Stores the announced waits, so the next app start does not announce them again.
+/// Stores the announced alerts, so the next app start does not announce them again.
 ///
 /// # Errors
 ///
 /// The queue error, when the queue file does not open or write.
-pub fn keep_announced_waits(
+pub fn keep_announced_alerts(
     app: &AppHandle,
-    waits: &BTreeSet<AnnouncedWait>,
+    alerts: &BTreeSet<AnnouncedAlert>,
 ) -> Result<(), lifefs_desktop_jobs::DesktopJobError> {
-    open_queue(app)?.keep_announced_owner_waits(waits)
+    open_queue(app)?.keep_announced_owner_alerts(alerts)
 }
 
 // SQLite opens the file in under a millisecond, so a command holds no queue of its own.
 fn open_queue(app: &AppHandle) -> Result<DesktopJobQueue, lifefs_desktop_jobs::DesktopJobError> {
     DesktopJobQueue::open(&app.state::<DesktopState>().dirs().desktop_jobs())
+}
+
+/// The alert a job holds for the owner: the action it waits on, or a skip they can fix.
+#[must_use]
+pub const fn owner_alert_of(listed: &ListedState) -> Option<OwnerAlert> {
+    match progress_of(listed) {
+        CallJobProgress::AwaitingOwner { action, .. } => Some(OwnerAlert::Wait(action)),
+        CallJobProgress::Done {
+            speakers: CallJobSpeakers::SkippedModelsUnreadable { .. },
+        } => Some(OwnerAlert::SpeakerModelsUnreadable),
+        CallJobProgress::Done {
+            speakers:
+                CallJobSpeakers::Diarized
+                | CallJobSpeakers::SkippedModelsNotInstalled
+                | CallJobSpeakers::SkippedMediaGone,
+        }
+        | CallJobProgress::Queued
+        | CallJobProgress::Running { .. }
+        | CallJobProgress::WaitingRetry
+        | CallJobProgress::Failed { .. }
+        | CallJobProgress::Unreadable => None,
+    }
 }
 
 /// The action a job waits on, or `None` when it waits on nobody.
@@ -234,6 +273,11 @@ const fn progress_of(listed: &ListedState) -> CallJobProgress {
                 SpeakerStep::Skipped {
                     reason: SpeakerStepSkip::MediaGone,
                 } => CallJobSpeakers::SkippedMediaGone,
+                SpeakerStep::Skipped {
+                    reason: SpeakerStepSkip::ModelsUnreadable,
+                } => CallJobSpeakers::SkippedModelsUnreadable {
+                    instruction: owner_alert_text(OwnerAlert::SpeakerModelsUnreadable).instruction,
+                },
             },
         },
         DesktopJob::Failed { failure } => CallJobProgress::Failed { reason: *failure },

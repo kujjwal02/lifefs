@@ -1,5 +1,6 @@
 // The transcription jobs of this Mac. Jobs that need the owner come first, each with what to do
-// and a way to queue it again; jobs on their way follow with their step. Done jobs are left out.
+// and a way to queue it again; jobs on their way follow with their step. Done jobs are left out,
+// except one whose speakers were skipped because the speaker models did not read.
 import { AsyncView, Badge, type BadgeTone, Button } from "@lifefs/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { istStamp } from "../format";
@@ -7,6 +8,7 @@ import {
   type CallJob,
   type CallJobFailure,
   type CallJobProgress,
+  type CallJobSpeakers,
   type CallJobStep,
   commands,
 } from "../gen/bindings";
@@ -102,6 +104,19 @@ function rowOf(progress: CallJobProgress): JobRow {
         tone: "warning",
       };
     case "done":
+      return doneRowOf(progress.speakers);
+  }
+}
+
+/** A done job shows only when the owner can fix what it skipped. */
+function doneRowOf(speakers: CallJobSpeakers): JobRow {
+  switch (speakers.outcome) {
+    case "skipped_models_unreadable":
+      // The host runs the job again once the models read, so Try again has nothing to do.
+      return { group: "needs_you", text: speakers.instruction, canRequeue: false };
+    case "diarized":
+    case "skipped_models_not_installed":
+    case "skipped_media_gone":
       return null;
   }
 }

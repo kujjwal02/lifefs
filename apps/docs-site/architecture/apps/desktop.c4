@@ -17,7 +17,7 @@ model {
       }
       settings-window = module 'Settings window' {
         technology 'React'
-        description 'General: appearance, open at login, note notifications, calendar reminders. Sources: pause per source, notes folder, file names, the summary runner, and call recordings: the days a recording stays on this Mac, the server\'s Google Drive connection, the old meeting-capture folder that the meeting purge erases old call logs from (decision 96), picked only when it holds the old app\'s job store, and cleared, and the calls the last media purge kept, each with its reason, and Try again. Permissions: reads the seven macOS permissions through the capture helper and requests one. Local models: the local Parakeet set and its install, the optional speaker models and their install, the call language, and the call jobs of this Mac: those that wait for the owner or failed, each with what to do and Try again, then those queued or running with their step.'
+        description 'General: appearance, open at login, note notifications, calendar reminders. Sources: pause per source, notes folder, file names, the summary runner, and call recordings: the days a recording stays on this Mac, the server\'s Google Drive connection, the old meeting-capture folder that the meeting purge erases old call logs from (decision 96), picked only when it holds the old app\'s job store, and cleared, and the calls the last media purge kept, each with its reason, and Try again. Permissions: reads the seven macOS permissions through the capture helper and requests one. Local models: the local Parakeet set and its install, the optional speaker models and their install, the call language, and the call jobs of this Mac: those that wait for the owner or failed, each with what to do and Try again, a done job whose speaker models did not read, with what to do, then those queued or running with their step.'
         summary 'General, Sources, Permissions, Local models'
       }
       main-window = module 'Main window' {
@@ -213,7 +213,7 @@ views {
     description 'A call job that waits on the owner, from the alert to the requeue.'
     lifefs.desktop.job-host -> lifefs.desktop-jobs 'read the queue every 10 s'
     lifefs.desktop.job-host -> lifefs.desktop-macos 'one notification per job and action'
-    lifefs.desktop.job-host -> lifefs.desktop-jobs 'keep the announced waits in owner_alerts'
+    lifefs.desktop.job-host -> lifefs.desktop-jobs 'keep the announced owner alerts in owner_alerts'
     owner -> lifefs.desktop.settings-window 'clicks it; Settings opens on Speech'
     lifefs.desktop.settings-window -> lifefs.desktop-jobs 'Try again requeues the job'
   }

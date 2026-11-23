@@ -17,10 +17,19 @@ pub(crate) struct SpeakerModels {
 }
 
 /// Pyannote as the host holds it.
-pub(crate) enum SpeakerModelInstall {
+enum SpeakerModelInstall {
     /// A model file is not on disk. The user installs the models in Settings.
     NotInstalled,
     Loaded(Pyannote),
+}
+
+/// What one diarise step finds of the models.
+pub(crate) enum SpeakerModelLookup<'models> {
+    Loaded(&'models Pyannote),
+    /// A model file is not on disk.
+    NotInstalled,
+    /// The models folder does not read. Speakers are an extra, so the job runs on without them.
+    Unreadable(InstallError),
 }
 
 /// What the diarise step did for one call.
@@ -42,6 +51,19 @@ pub enum SpeakerStepSkip {
     /// The models came after the call's stems were deleted, as by a purge. Nothing is left to
     /// diarise.
     MediaGone,
+    /// The models folder did not read. The job runs again once the models read and are on disk.
+    ModelsUnreadable,
+}
+
+impl SpeakerStepSkip {
+    /// Whether the job runs again once the models are on disk.
+    #[must_use]
+    pub const fn waits_for_models(self) -> bool {
+        match self {
+            Self::ModelsNotInstalled | Self::ModelsUnreadable => true,
+            Self::MediaGone => false,
+        }
+    }
 }
 
 impl SpeakerModels {
@@ -60,16 +82,21 @@ impl SpeakerModels {
     ///
     /// # Errors
     ///
-    /// Returns `Diarize` when the model files are on disk and do not load, and
-    /// `ModelFiles` when the models folder does not read.
-    pub(crate) fn installed(&mut self) -> Result<&SpeakerModelInstall, DesktopJobError> {
-        if let SpeakerModelInstall::NotInstalled = self.install
-            && let Some(models) =
-                pyannote_models(&self.folder).map_err(DesktopJobError::ModelFiles)?
-        {
-            self.install = SpeakerModelInstall::Loaded(Pyannote::load(models)?);
+    /// Returns `Diarize` when the model files are on disk and do not load.
+    pub(crate) fn installed(&mut self) -> Result<SpeakerModelLookup<'_>, DesktopJobError> {
+        if let SpeakerModelInstall::NotInstalled = self.install {
+            match pyannote_models(&self.folder) {
+                Ok(Some(models)) => {
+                    self.install = SpeakerModelInstall::Loaded(Pyannote::load(models)?);
+                }
+                Ok(None) => {}
+                Err(error) => return Ok(SpeakerModelLookup::Unreadable(error)),
+            }
         }
-        Ok(&self.install)
+        Ok(match &self.install {
+            SpeakerModelInstall::Loaded(pyannote) => SpeakerModelLookup::Loaded(pyannote),
+            SpeakerModelInstall::NotInstalled => SpeakerModelLookup::NotInstalled,
+        })
     }
 
     /// Whether the model files are on disk, loaded or not.

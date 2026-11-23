@@ -250,13 +250,8 @@ fn later(at: Timestamp, wait_s: i64) -> Timestamp {
 
 fn after_done(speakers: SpeakerStep, event: DesktopJobEvent) -> Option<DesktopJob> {
     let skipped_for_models = match speakers {
-        SpeakerStep::Skipped {
-            reason: SpeakerStepSkip::ModelsNotInstalled,
-        } => true,
-        SpeakerStep::Diarized
-        | SpeakerStep::Skipped {
-            reason: SpeakerStepSkip::MediaGone,
-        } => false,
+        SpeakerStep::Skipped { reason } => reason.waits_for_models(),
+        SpeakerStep::Diarized => false,
     };
     match event {
         // Every other step left its record, so the run that follows only diarises.

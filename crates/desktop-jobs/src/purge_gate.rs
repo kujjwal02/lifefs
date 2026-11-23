@@ -191,7 +191,8 @@ impl DesktopJobQueue {
             DesktopJob::Done {
                 speakers:
                     SpeakerStep::Skipped {
-                        reason: SpeakerStepSkip::ModelsNotInstalled,
+                        reason:
+                            SpeakerStepSkip::ModelsNotInstalled | SpeakerStepSkip::ModelsUnreadable,
                     },
             } => {
                 store_step(

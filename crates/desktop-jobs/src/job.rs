@@ -183,8 +183,8 @@ pub enum JobFailure {
     /// The archive is on and the owner has not given Drive access. The owner signs in to Google
     /// with Drive access, then requeues the job.
     DriveNeedsConsent,
-    /// The models folder or this build's model catalogue did not read. The owner installs the
-    /// models again in Settings, then requeues the job.
+    /// The speech models folder or this build's model catalogue did not read. The owner
+    /// installs the models again in Settings, then requeues the job.
     ModelsUnreadable,
 }
 

@@ -38,7 +38,8 @@ CREATE TABLE IF NOT EXISTS call_media_job_transitions (
 );
 CREATE INDEX IF NOT EXISTS call_media_job_transitions_job
     ON call_media_job_transitions (job_id);
--- The owner waits the app has announced, so an app start does not announce one again.
+-- The owner alerts the app has announced, so an app start does not announce one again.
+-- `action` holds the alert's name: an owner action, or a skip the owner is told of.
 CREATE TABLE IF NOT EXISTS owner_alerts (
     job_id  INTEGER NOT NULL,
     action  TEXT NOT NULL,
@@ -169,8 +170,8 @@ impl DesktopJobQueue {
         })
     }
 
-    /// Queues again every done job whose diarise step was skipped for want of its models. The
-    /// host calls it once the models are on disk. The run that follows only diarises: every
+    /// Queues again every done job whose diarise step was skipped for want of its models, or
+    /// because their folder did not read. The host calls it once the models are on disk. The run that follows only diarises: every
     /// other step left its record. A job whose stems are gone is marked so and not queued. A
     /// folder that cannot be read now is left for the next pass.
     ///
@@ -182,7 +183,8 @@ impl DesktopJobQueue {
             DesktopJob::Done {
                 speakers:
                     SpeakerStep::Skipped {
-                        reason: SpeakerStepSkip::ModelsNotInstalled,
+                        reason:
+                            SpeakerStepSkip::ModelsNotInstalled | SpeakerStepSkip::ModelsUnreadable,
                     },
             } => {
                 let event = match has_stems(Path::new(&row.folder)) {

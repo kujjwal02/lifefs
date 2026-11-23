@@ -168,11 +168,13 @@ multilingual model. A failed job shows its reason. Both have Try again, which ca
 `requeue_call_job`; the job skips the steps it already finished. For a job that waits on the
 settings file, Try again first writes the file from the app's settings. Queued and running jobs
 follow, with the step and the window a running job is at. Each row names the call key and the
-call's start in IST. When a job starts to wait for the owner, the app sends one notification per
-job and action, and a click opens the pane. The notification text comes from `owner_text`, and
-the job list gets the same text as `instruction`. The queue file keeps the announced waits in
-`owner_alerts`, so an app start does not announce a wait again. A notification that does not
-reach the system is not stored, so the next app start sends it.
+call's start in IST. A done job whose speakers were skipped because the speaker models did not
+read is listed with what to do and no Try again: the host runs it again once the models read.
+When a job starts to wait for the owner, or ends with that skip, the app sends one notification
+per job and alert, and a click opens the pane. The notification text comes from
+`owner_alert_text`, and the job list gets the same text as `instruction`. The queue file keeps
+the announced alerts in `owner_alerts`, so an app start does not announce one again. A
+notification that does not reach the system is not stored, so the next app start sends it.
 
 The desktop setting `call_language` names the language of this Mac's calls. The Local models pane
 sets it and shows the route the next call takes, from `next_call_route`, the rule the host pins a
