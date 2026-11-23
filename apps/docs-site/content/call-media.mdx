@@ -51,7 +51,8 @@ id. The desktop sends the huddle window hint only when it differs from the one t
 When the video does not start, the desktop logs `the huddle video did not start` once per reason,
 with `video.skip_reason`: `audio_not_recording`, `screen_recording_not_granted`, `window_unseen`,
 `window_of_other_huddle` or `window_refused`. A refused window hint is sent again at each reconcile,
-and its warning is logged once while the refusals repeat. A window id macOS does not give is logged as `huddle.window_id_unread`.
+and its warning is logged once while the refusals repeat. A window id macOS does not give is logged
+as `huddle.window_id_unread`.
 
 ## Finalize
 
