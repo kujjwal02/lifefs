@@ -83,8 +83,7 @@ pub const fn owner_alert_text(alert: OwnerAlert) -> OwnerText {
 }
 
 /// The one text of each owner action.
-#[must_use]
-pub const fn owner_text(action: OwnerAction) -> OwnerText {
+const fn owner_text(action: OwnerAction) -> OwnerText {
     match action {
         OwnerAction::PairDevice => OwnerText {
             title: "Pair this Mac to transcribe calls",
@@ -163,7 +162,8 @@ pub fn requeue_call_job(app: AppHandle, folder: String) -> Result<(), CommandErr
         .iter()
         .any(|job| {
             job.folder == folder
-                && owner_action_of(&job.state) == Some(OwnerAction::FixSettingsFile)
+                && owner_alert_of(&job.state)
+                    == Some(OwnerAlert::Wait(OwnerAction::FixSettingsFile))
         });
     if waits_on_settings {
         app.state::<DesktopState>()
@@ -233,20 +233,6 @@ pub const fn owner_alert_of(listed: &ListedState) -> Option<OwnerAlert> {
         | CallJobProgress::Queued
         | CallJobProgress::Running { .. }
         | CallJobProgress::WaitingRetry
-        | CallJobProgress::Failed { .. }
-        | CallJobProgress::Unreadable => None,
-    }
-}
-
-/// The action a job waits on, or `None` when it waits on nobody.
-#[must_use]
-pub const fn owner_action_of(listed: &ListedState) -> Option<OwnerAction> {
-    match progress_of(listed) {
-        CallJobProgress::AwaitingOwner { action, .. } => Some(action),
-        CallJobProgress::Queued
-        | CallJobProgress::Running { .. }
-        | CallJobProgress::WaitingRetry
-        | CallJobProgress::Done { .. }
         | CallJobProgress::Failed { .. }
         | CallJobProgress::Unreadable => None,
     }

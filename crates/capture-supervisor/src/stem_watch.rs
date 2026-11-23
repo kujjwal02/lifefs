@@ -118,12 +118,14 @@ impl StemWatch {
     }
 
     /// Takes the levels of heartbeat `index`. Returns each warning whose stretch reached its
-    /// limit with this heartbeat.
+    /// limit with this heartbeat. A missing stem that `explained` covers ends its stretch, so
+    /// the stretch starts again, and can warn, once the other notice no longer covers it.
     pub(crate) fn observe(
         &mut self,
         index: u32,
         mic: StemLevel,
         remote: StemLevel,
+        explained: ExplainedMissing,
     ) -> Vec<StemWarning> {
         let is_remote_quiet = is_silent(remote);
         let runs = [
@@ -139,12 +141,12 @@ impl StemWatch {
             ),
             (
                 &mut self.mic_missing,
-                is_missing(mic),
+                is_missing(mic) && !explained.is_mic_explained,
                 StemWarning::MicMissing,
             ),
             (
                 &mut self.system_audio_missing,
-                is_missing(remote),
+                is_missing(remote) && !explained.is_system_audio_explained,
                 StemWarning::SystemAudioMissing,
             ),
         ];
@@ -152,6 +154,14 @@ impl StemWatch {
             .filter_map(|(run, is_due, warning)| run.observe(index, is_due).then_some(warning))
             .collect()
     }
+}
+
+/// Which missing stems another notice already explains: a mic reported unavailable, or a denied
+/// permission.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ExplainedMissing {
+    pub(crate) is_mic_explained: bool,
+    pub(crate) is_system_audio_explained: bool,
 }
 
 /// A stem with no file and an unmeasured interval are missing data, so they end the stretch. A

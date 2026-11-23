@@ -189,12 +189,8 @@ impl DesktopJobQueue {
         job_is_done(&state)?;
         match &state {
             DesktopJob::Done {
-                speakers:
-                    SpeakerStep::Skipped {
-                        reason:
-                            SpeakerStepSkip::ModelsNotInstalled | SpeakerStepSkip::ModelsUnreadable,
-                    },
-            } => {
+                speakers: SpeakerStep::Skipped { reason },
+            } if reason.waits_for_models() => {
                 store_step(
                     &transaction,
                     job_id,
@@ -202,13 +198,7 @@ impl DesktopJobQueue {
                     DesktopJobEvent::SpeakerMediaGone,
                 )?;
             }
-            DesktopJob::Done {
-                speakers:
-                    SpeakerStep::Diarized
-                    | SpeakerStep::Skipped {
-                        reason: SpeakerStepSkip::MediaGone,
-                    },
-            } => {}
+            DesktopJob::Done { .. } => {}
             // `job_is_done` refused these above.
             DesktopJob::Queued { .. }
             | DesktopJob::Running { .. }

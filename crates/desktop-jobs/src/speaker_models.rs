@@ -58,7 +58,7 @@ pub enum SpeakerStepSkip {
 impl SpeakerStepSkip {
     /// Whether the job runs again once the models are on disk.
     #[must_use]
-    pub const fn waits_for_models(self) -> bool {
+    pub(crate) const fn waits_for_models(self) -> bool {
         match self {
             Self::ModelsNotInstalled | Self::ModelsUnreadable => true,
             Self::MediaGone => false,

@@ -183,7 +183,8 @@ fn shown(on_disk: ModelInstall, run: InstallRun, total_megabytes: u32) -> ModelS
 ///
 /// # Errors
 ///
-/// A `CommandError` when the pinned catalogue does not parse or lacks a model of the set.
+/// A `CommandError` when the pinned catalogue does not parse or lacks a model of the set, or
+/// when the folder read stops on a panic.
 #[tauri::command]
 #[specta::specta]
 pub async fn local_models(app: AppHandle, set: ModelSet) -> Result<LocalModelSet, CommandError> {
@@ -201,7 +202,13 @@ pub async fn local_models(app: AppHandle, set: ModelSet) -> Result<LocalModelSet
     let models_dir = app.state::<DesktopState>().dirs().models();
     let on_disk = tauri::async_runtime::spawn_blocking(move || set.on_disk(&models_dir))
         .await
-        .map_err(|_| CommandError::new("The models folder could not be read."))?;
+        .map_err(|_| {
+            crate::log::error(
+                "settings.models_read_panicked",
+                "the models folder read panicked",
+            );
+            CommandError::new("The models folder read stopped on an internal error.")
+        })?;
     let run = app.state::<ModelSetInstallRuns>().run(set);
     Ok(LocalModelSet {
         size_megabytes,

@@ -19,8 +19,9 @@ pub enum OwnerAlert {
     SpeakerModelsUnreadable,
 }
 
-/// The stored name of `SpeakerModelsUnreadable`. No owner action has this name.
-const SPEAKER_MODELS_UNREADABLE: &str = "speaker_models_unreadable";
+/// The stored name of `SpeakerModelsUnreadable`. Owner action names are snake case with no dot,
+/// so the `skip.` prefix keeps it apart from every action, a later one included.
+const SPEAKER_MODELS_UNREADABLE: &str = "skip.speaker_models_unreadable";
 
 impl OwnerAlert {
     /// The alert's name in the `owner_alerts` table.

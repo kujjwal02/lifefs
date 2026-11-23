@@ -158,7 +158,10 @@ impl CallRun {
             .map(|counters| counters.samples_in.saturating_add(counters.samples_written))
             .fold(0_u64, u64::saturating_add);
         self.liveness.note_progress(segment, counter_total);
-        let warnings = self.stem_watch.observe(index, mic_level, remote_level);
+        let explained = self.explained_missing();
+        let warnings = self
+            .stem_watch
+            .observe(index, mic_level, remote_level, explained);
         self.note_stem_warnings(warnings);
     }
 

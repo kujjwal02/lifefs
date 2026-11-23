@@ -95,7 +95,8 @@ pub fn run_host(options: &HostOptions) -> Result<(), DesktopJobError> {
         // Every log line of the run, the diarise and archive crates' included, carries the job.
         let _job_span =
             tracing::info_span!("call_media_job", job.id = job.job_id.as_i64()).entered();
-        // A models folder that does not read fails the job as a model that does not load does.
+        // With no model loaded, a models folder that does not read fails the job as a model
+        // that does not load does.
         if let Err(error) = refresh_local_model(&mut local_model, &options.models) {
             log_failed_run(job.job_id, &error);
             finish(
@@ -128,9 +129,19 @@ pub fn run_host(options: &HostOptions) -> Result<(), DesktopJobError> {
 }
 
 /// Loads the local model again when an install changed what `load_local_model` would load.
-/// The old model is dropped first, so the host never holds two models at once.
+/// The old model is dropped first, so the host never holds two models at once. A loaded model
+/// stays when the folder does not read: it still hears calls, and a job that only diarises must
+/// not fail on a speech folder it does not need.
 fn refresh_local_model(local_model: &mut LocalModel, models: &Path) -> Result<(), DesktopJobError> {
-    if is_local_model_stale(local_model, models)? {
+    let is_stale = match (is_local_model_stale(local_model, models), &*local_model) {
+        (Ok(is_stale), _) => is_stale,
+        (Err(error), LocalModel::DetectorOnly(_) | LocalModel::Loaded { .. }) => {
+            log_loaded_model_kept(&error);
+            false
+        }
+        (Err(error), LocalModel::NotInstalled) => return Err(error),
+    };
+    if is_stale {
         *local_model = LocalModel::NotInstalled;
         *local_model = load_local_model(models)?;
     }
@@ -250,6 +261,13 @@ fn log_diarize_skipped(job_id: DesktopJobId) {
     tracing::info!(
         job.id = job_id.as_i64(),
         "call media job done; diarise skipped"
+    );
+}
+
+fn log_loaded_model_kept(error: &DesktopJobError) {
+    tracing::warn!(
+        error.kind = error.kind(),
+        "the models folder did not read; the loaded speech model stays"
     );
 }
 

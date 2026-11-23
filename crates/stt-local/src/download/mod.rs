@@ -73,6 +73,26 @@ pub enum InstallError {
 }
 
 impl InstallError {
+    /// The `error.kind` log value of this error. It names no path or URL.
+    #[must_use]
+    pub const fn kind(&self) -> &'static str {
+        match self {
+            Self::UnsafePath => "model_files.unsafe_path",
+            Self::InsecureUrl => "model_files.insecure_url",
+            Self::Integrity => "model_files.integrity",
+            Self::DiskSpace => "model_files.disk_space",
+            Self::Busy => "model_files.busy",
+            Self::Cancelled => "model_files.cancelled",
+            Self::ArchiveLimit => "model_files.archive_limit",
+            Self::Network => "model_files.network",
+            Self::Io(_) => "model_files.io",
+            Self::Catalogue(_) => "model_files.catalogue",
+            Self::NotInCatalogue(_) => "model_files.not_in_catalogue",
+            Self::Task => "model_files.task",
+            Self::Lifecycle(_) => "model_files.lifecycle",
+        }
+    }
+
     /// The failure kind of this error, in the state file and in `installed_model`.
     pub(crate) fn failure(&self) -> InstallFailure {
         match self {

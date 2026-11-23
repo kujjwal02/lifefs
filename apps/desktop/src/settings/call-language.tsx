@@ -110,6 +110,7 @@ function CallLanguageRow({ preferences }: { readonly preferences: DesktopPrefere
         />
       </SettingList>
       <SettingError message={change.isError ? failureMessage(change.error) : null} />
+      <SettingError message={route.isError ? failureMessage(route.error) : null} />
     </div>
   );
 }

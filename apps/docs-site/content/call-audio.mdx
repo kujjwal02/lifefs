@@ -97,13 +97,13 @@ since the `start` command, which a rotation keeps counting, and a stretch lasts 
 heartbeat in it. A missing index ends the stretch. A heartbeat whose stem level is unmeasured
 ends a silent stretch: the stem wrote no sample in that second, or wrote silence for a gap.
 
-A stem with no file is a capture failure, not silence. It ends a silent stretch and opens a
-missing one. After 60 s the app posts "Your mic is not recording" (`capture.mic_missing`) or
-"Call audio is not recording" (`capture.system_audio_missing`), once per call. The notice
-goes out unless the stem's permission read as denied or restricted with no grant since, which
-already has its own notification, or the helper reported the mic unavailable. A stem the writer
-stopped on a disk error has no file either, so the text names access and free disk space. A
-click opens Settings on the Permissions pane.
+A stem with no file is a capture failure, not silence. It ends a silent stretch and opens a missing
+one. After 60 s the app posts "Your mic is not recording" (`capture.mic_missing`) or "Call audio is
+not recording" (`capture.system_audio_missing`), once per call. While the stem's permission reads as
+denied or restricted, or the helper reports the mic unavailable, the missing stretch does not run:
+those have their own notification. It starts once they clear. A stem the writer stopped on a disk
+error has no file either, so the text names access and free disk space. A click opens Settings on
+the Permissions pane.
 
 Silent call audio and failed video also post once per call. Their click opens the menu bar menu. A
 lost stream, a helper error, a missing mic, a stem with no file and both stems silent also ask
@@ -178,13 +178,13 @@ notification that does not reach the system is not stored, so the next app start
 
 The desktop setting `call_language` names the language of this Mac's calls. The Local models pane
 sets it and shows the route the next call takes, from `next_call_route`, the rule the host pins a
-route with. The host loads the model again before its next job when an install changed it.
-A models folder or catalogue that does not read is never taken as a missing model: the pane says
-the folder could not be read, and the next job fails as `models_unreadable`. The route is read off
-the main thread. English is the
-default. A job reads the setting at its first transcribe run, picks the route, and pins both in
-`stt-language.json` in the call folder. A later change of the setting or of the installed model
-does not mix two routes in one call.
+route with. The host loads the model again before its next job when an install changed it. A models
+folder or catalogue that does not read is never taken as a missing model: the pane says the folder
+could not be read, and a host with no speech model loaded fails the next job as `models_unreadable`.
+A host that holds a loaded model keeps it and logs the read error. The route is read off the main
+thread. English is the default. A job reads the setting at its first transcribe run, picks the
+route, and pins both in `stt-language.json` in the call folder. A later change of the setting or of
+the installed model does not mix two routes in one call.
 
 | Call language | Route |
 |---|---|

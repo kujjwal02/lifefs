@@ -43,7 +43,13 @@ pub async fn call_language_route(
     let models_dir = app.state::<DesktopState>().dirs().models();
     let next = tauri::async_runtime::spawn_blocking(move || next_call_route(language, &models_dir))
         .await
-        .map_err(|_| CommandError::new("The models folder could not be read."))?;
+        .map_err(|_| {
+            crate::log::error(
+                "settings.models_read_panicked",
+                "the models folder read panicked",
+            );
+            CommandError::new("The models folder read stopped on an internal error.")
+        })?;
     Ok(match next {
         NextCallRoute::Route(SpeechRoute::OnMac) => CallRoute::OnMac,
         NextCallRoute::Route(SpeechRoute::OnMacOnly) => CallRoute::OnMacOnly,

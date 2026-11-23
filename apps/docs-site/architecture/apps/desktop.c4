@@ -82,7 +82,7 @@ model {
       }
       job-host = module 'Job host keeper' {
         technology 'Rust, tokio'
-        description 'Spawns lifefs-jobs with the desktop settings file, starts it again when it exits, and at quit closes its stdin and kills it after 6 s if it has not exited. A host left by a crashed app sees its stdin close and exits; the new host waits for the queue lock. A notification names a server job that failed, and its click opens the inspector on the job. Every 10 s it reads the call job queue; a job that starts to wait for the owner sends one notification per action, and its click opens Settings on Speech.'
+        description 'Spawns lifefs-jobs with the desktop settings file, starts it again when it exits, and at quit closes its stdin and kills it after 6 s if it has not exited. A host left by a crashed app sees its stdin close and exits; the new host waits for the queue lock. A notification names a server job that failed, and its click opens the inspector on the job. Every 10 s it reads the call job queue; a job that starts to wait for the owner, or ends with its speakers skipped because the speaker models did not read, sends one notification per alert, and its click opens Settings on Local models.'
         summary 'Keeps lifefs-jobs running'
       }
       media-purge = module 'Media purge' {
@@ -212,9 +212,9 @@ views {
     title 'Call job owner alert'
     description 'A call job that waits on the owner, from the alert to the requeue.'
     lifefs.desktop.job-host -> lifefs.desktop-jobs 'read the queue every 10 s'
-    lifefs.desktop.job-host -> lifefs.desktop-macos 'one notification per job and action'
+    lifefs.desktop.job-host -> lifefs.desktop-macos 'one notification per job and alert'
     lifefs.desktop.job-host -> lifefs.desktop-jobs 'keep the announced owner alerts in owner_alerts'
-    owner -> lifefs.desktop.settings-window 'clicks it; Settings opens on Speech'
+    owner -> lifefs.desktop.settings-window 'clicks it; Settings opens on Local models'
     lifefs.desktop.settings-window -> lifefs.desktop-jobs 'Try again requeues the job'
   }
 }

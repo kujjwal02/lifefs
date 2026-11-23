@@ -130,9 +130,11 @@ function pollMs(progress: CallJobProgress): number | false {
     case "waiting_retry":
     case "awaiting_owner":
       return waitingPollMs;
+    case "done":
+      // The host runs this job again once the models read; the row must then go.
+      return progress.speakers.outcome === "skipped_models_unreadable" ? waitingPollMs : false;
     case "failed":
     case "unreadable":
-    case "done":
       return false;
   }
 }

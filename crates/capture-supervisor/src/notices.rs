@@ -12,7 +12,7 @@ use capture_protocol::{AudioCommand, PermissionService, PermissionState, VideoCo
 
 use crate::CaptureReport;
 use crate::run::CallRun;
-use crate::stem_watch::StemWarning;
+use crate::stem_watch::{ExplainedMissing, StemWarning};
 
 /// Whether the mic stem has an input.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -102,20 +102,21 @@ impl CallRun {
                     });
                 }
                 StemWarning::SystemAudioSilent => self.note_once(OncePerCall::SystemAudioSilent),
-                StemWarning::MicMissing => {
-                    // A mic reported unavailable or a denied permission has its own notice.
-                    if self.notices.mic == MicInput::Available
-                        && !self.is_access_missing(PermissionService::Microphone)
-                    {
-                        self.note_once(OncePerCall::MicMissing);
-                    }
-                }
+                StemWarning::MicMissing => self.note_once(OncePerCall::MicMissing),
                 StemWarning::SystemAudioMissing => {
-                    if !self.is_access_missing(PermissionService::AudioCapture) {
-                        self.note_once(OncePerCall::SystemAudioMissing);
-                    }
+                    self.note_once(OncePerCall::SystemAudioMissing);
                 }
             }
+        }
+    }
+
+    /// The missing stems another notice explains: a mic reported unavailable or a denied
+    /// permission has its own notice, so the stem watch does not warn for it.
+    pub(crate) fn explained_missing(&self) -> ExplainedMissing {
+        ExplainedMissing {
+            is_mic_explained: self.notices.mic != MicInput::Available
+                || self.is_access_missing(PermissionService::Microphone),
+            is_system_audio_explained: self.is_access_missing(PermissionService::AudioCapture),
         }
     }
 

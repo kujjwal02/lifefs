@@ -153,7 +153,13 @@ pub enum NextCallRoute {
 /// model again before its next job when an install changed the pick.
 #[must_use]
 pub fn next_call_route(language: CallLanguage, models_dir: &Path) -> NextCallRoute {
-    on_disk_route(language, models_dir).unwrap_or(NextCallRoute::ModelsUnreadable)
+    on_disk_route(language, models_dir).unwrap_or_else(|error| {
+        tracing::warn!(
+            error.kind = error.kind(),
+            "the models folder did not read; the call route is unknown"
+        );
+        NextCallRoute::ModelsUnreadable
+    })
 }
 
 fn on_disk_route(

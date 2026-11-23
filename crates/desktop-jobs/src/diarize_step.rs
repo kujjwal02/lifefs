@@ -5,6 +5,7 @@ use jiff::Timestamp;
 use lifefs_core::{CallAudioLine, CallKey, SpeakerTurn, Stem, VoiceEmbedding};
 use lifefs_diarize::{Pyannote, StemSegment};
 use lifefs_outbox::Outbox;
+use lifefs_stt_local::InstallError;
 use serde::{Deserialize, Serialize};
 
 use crate::error::DesktopJobError;
@@ -95,7 +96,7 @@ pub(crate) fn diarize_call(
                     });
                 }
                 SpeakerModelLookup::Unreadable(error) => {
-                    log_models_unreadable(job, &DesktopJobError::ModelFiles(error));
+                    log_models_unreadable(job, &error);
                     return Ok(SpeakerStep::Skipped {
                         reason: SpeakerStepSkip::ModelsUnreadable,
                     });
@@ -153,7 +154,7 @@ fn ms_between(earlier: Timestamp, later: Timestamp) -> u32 {
 }
 
 // The job ends done, so the host logs no failure; this line keeps the cause.
-fn log_models_unreadable(job: &ClaimedJob, error: &DesktopJobError) {
+fn log_models_unreadable(job: &ClaimedJob, error: &InstallError) {
     tracing::warn!(
         job.id = job.job_id.as_i64(),
         error.kind = error.kind(),

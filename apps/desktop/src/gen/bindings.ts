@@ -101,7 +101,8 @@ export const commands = {
 	 * 
 	 *  # Errors
 	 * 
-	 *  A `CommandError` when the pinned catalogue does not parse or lacks a model of the set.
+	 *  A `CommandError` when the pinned catalogue does not parse or lacks a model of the set, or
+	 *  when the folder read stops on a panic.
 	 */
 	localModels: (set: ModelSet, options?: InvokeOptions) => __TAURI_INVOKE<LocalModelSet>("local_models", { set }, options),
 	/**
