@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use lifefs_diarize::{Pyannote, PyannoteModels};
+use lifefs_diarize::{EmbeddingModelName, Pyannote, PyannoteModels};
 use lifefs_stt_local::{InstallError, ModelId, installed_files};
 use serde::{Deserialize, Serialize};
 
@@ -102,6 +102,6 @@ fn pyannote_models(folder: &Path) -> Result<Option<PyannoteModels>, InstallError
     Ok(Some(PyannoteModels {
         segmentation,
         embedding,
-        embedding_model: ModelId::CampplusEn.as_str().to_owned(),
+        embedding_model: EmbeddingModelName::new(ModelId::CampplusEn.as_str()),
     }))
 }
