@@ -1,57 +1,24 @@
 //! Imported settings merged into the stored ones, field by field (decision 100): an imported value
-//! fills a field lifefs has not set, and a field lifefs has set stays. A field is unset while it
-//! holds its default, since the stored document cannot tell a default the owner chose from one
-//! never touched. Fields that only make sense together merge as one: the LLM endpoint
-//! (`provider`, `model`, `base_url`, `effort`) and the transcription service.
+//! fills a field lifefs has not set, and a field lifefs has set stays. The set markers say which
+//! fields a lifefs command wrote (see `set_fields`). A field with no marker is filled while it
+//! holds its default. One with no marker and another value stays: an earlier import or a document
+//! from before the markers wrote it, and the store cannot tell which. Fields that only make sense
+//! together merge as one: the LLM endpoint (`provider`, `model`, `base_url`, `effort`) and the
+//! transcription service.
 
 use std::collections::BTreeMap;
 
 use crate::document::{
     DriveSettings, Effort, GoogleSettings, LlmProvider, LlmSettings, Settings, SlackSettings,
 };
-
-/// One merge unit of the settings document.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum SettingsField {
-    MyName,
-    VaultDir,
-    TimeZone,
-    GoogleClientId,
-    GoogleAccounts,
-    LlmEndpoint,
-    LlmGlossary,
-    Transcription,
-    DriveAccount,
-    DriveRootFolder,
-    SlackMinHuddleSeconds,
-}
-
-impl SettingsField {
-    /// The dotted document path. `llm` and `transcription` name a group of fields.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::MyName => "my_name",
-            Self::VaultDir => "vault_dir",
-            Self::TimeZone => "time_zone",
-            Self::GoogleClientId => "google.client_id",
-            Self::GoogleAccounts => "google.accounts",
-            Self::LlmEndpoint => "llm",
-            Self::LlmGlossary => "llm.glossary",
-            Self::Transcription => "transcription",
-            Self::DriveAccount => "drive.account",
-            Self::DriveRootFolder => "drive.root_folder",
-            Self::SlackMinHuddleSeconds => "slack.min_huddle_seconds",
-        }
-    }
-}
+use crate::set_fields::{SetFields, SettingsField};
 
 /// What the import did to one field.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FieldImport {
-    /// lifefs had not set it; the imported value is stored now.
+    /// No lifefs command set it and it held its default; the imported value is stored now.
     Filled,
-    /// lifefs had set it to another value; that value stays.
+    /// The stored value differs and stays: a lifefs command set it, or it is not the default.
     Kept,
     /// The stored value equals the imported one.
     Same,
@@ -86,7 +53,7 @@ type LlmEndpoint = (
     Option<Effort>,
 );
 
-fn endpoint(llm: &LlmSettings) -> LlmEndpoint {
+pub(crate) fn endpoint(llm: &LlmSettings) -> LlmEndpoint {
     (
         llm.provider,
         llm.model.clone(),
@@ -96,7 +63,11 @@ fn endpoint(llm: &LlmSettings) -> LlmEndpoint {
 }
 
 /// `stored` with every unset field `imported` sets, and what happened to each field.
-pub(crate) fn merge(stored: &Settings, imported: &Settings) -> (Settings, SettingsImport) {
+pub(crate) fn merge(
+    stored: &Settings,
+    set_fields: &SetFields,
+    imported: &Settings,
+) -> (Settings, SettingsImport) {
     // Every field is named, so a new settings field fails to compile until it has a merge rule.
     // mc has no notes or media settings.
     let Settings {
@@ -119,6 +90,7 @@ pub(crate) fn merge(stored: &Settings, imported: &Settings) -> (Settings, Settin
     } = imported;
     let mut merge = Merge {
         merged: stored.clone(),
+        set_fields,
         fields: BTreeMap::new(),
     };
     merge.fill(SettingsField::MyName, my_name, |s| &mut s.my_name);
@@ -153,12 +125,13 @@ pub(crate) fn merge(stored: &Settings, imported: &Settings) -> (Settings, Settin
     )
 }
 
-struct Merge {
+struct Merge<'a> {
     merged: Settings,
+    set_fields: &'a SetFields,
     fields: BTreeMap<SettingsField, FieldImport>,
 }
 
-impl Merge {
+impl Merge<'_> {
     fn fill<T: Clone + PartialEq>(
         &mut self,
         field: SettingsField,
@@ -166,7 +139,8 @@ impl Merge {
         at: fn(&mut Settings) -> &mut T,
     ) {
         let unset = at(&mut Settings::default()).clone();
-        let outcome = fill(at(&mut self.merged), imported, &unset);
+        let is_set = self.set_fields.contains(field);
+        let outcome = fill(at(&mut self.merged), imported, &unset, is_set);
         self.fields.insert(field, outcome);
     }
 
@@ -183,6 +157,7 @@ impl Merge {
             &mut stored,
             &endpoint(imported),
             &endpoint(&LlmSettings::default()),
+            self.set_fields.contains(SettingsField::LlmEndpoint),
         );
         self.fields.insert(SettingsField::LlmEndpoint, outcome);
         let llm = &mut self.merged.llm;
@@ -193,12 +168,17 @@ impl Merge {
     }
 }
 
-fn fill<T: Clone + PartialEq>(stored: &mut T, imported: &T, unset: &T) -> FieldImport {
+fn fill<T: Clone + PartialEq>(
+    stored: &mut T,
+    imported: &T,
+    unset: &T,
+    is_set: bool,
+) -> FieldImport {
     if imported == unset {
         FieldImport::NotImported
     } else if stored == imported {
         FieldImport::Same
-    } else if stored == unset {
+    } else if !is_set && stored == unset {
         imported.clone_into(stored);
         FieldImport::Filled
     } else {

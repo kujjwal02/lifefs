@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT revision, document FROM settings",
+  "query": "SELECT revision, document, set_fields FROM settings",
   "describe": {
     "columns": [
       {
@@ -24,6 +24,17 @@
             "name": "document"
           }
         }
+      },
+      {
+        "ordinal": 2,
+        "name": "set_fields",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "settings",
+            "name": "set_fields"
+          }
+        }
       }
     ],
     "parameters": {
@@ -31,8 +42,9 @@
     },
     "nullable": [
       false,
+      false,
       false
     ]
   },
-  "hash": "e23f564b34289500ddb6557d4f1b1d85be195f2e1176d08447fa0b2e3b0ea312"
+  "hash": "56305c4674708b5880b89516b8bceb789f1d423b10f5e5e3c9208b0e142fc300"
 }

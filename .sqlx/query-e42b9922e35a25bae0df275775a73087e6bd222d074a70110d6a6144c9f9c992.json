@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE settings SET revision = revision + 1, document = $2, updated_at = now()\n                     WHERE revision = $1\n                     RETURNING revision",
+  "query": "UPDATE settings\n                     SET revision = revision + 1, document = $2, set_fields = $3,\n                         updated_at = now()\n                     WHERE revision = $1\n                     RETURNING revision",
   "describe": {
     "columns": [
       {
@@ -18,12 +18,13 @@
     "parameters": {
       "Left": [
         "Int8",
-        "Jsonb"
+        "Jsonb",
+        "TextArray"
       ]
     },
     "nullable": [
       false
     ]
   },
-  "hash": "4d4240e174b0e3739c18fb268d0c7acfd14299769682f53ebb7ac87f4ed032cf"
+  "hash": "e42b9922e35a25bae0df275775a73087e6bd222d074a70110d6a6144c9f9c992"
 }

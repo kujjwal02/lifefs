@@ -9,11 +9,13 @@ use crate::secret::{SealedSecret, SecretKind, SecretSlot};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct SettingsRevision(pub i64);
 
-/// The stored settings document as JSON, before `Settings::parse`.
+/// The stored settings document as JSON, before `Settings::parse`, and its set markers: the
+/// `SettingsField` names a lifefs settings command wrote, before they are parsed.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SettingsRow {
     pub revision: SettingsRevision,
     pub document: serde_json::Value,
+    pub set_fields: Vec<String>,
 }
 
 /// The outcome of a conditional settings write.
@@ -32,13 +34,14 @@ pub trait SettingsRepository: Send + Sync {
     fn settings_row(&self)
     -> impl Future<Output = Result<Option<SettingsRow>, Self::Error>> + Send;
 
-    /// Writes the row when its revision still equals `expected`; `None` means no row exists yet.
-    /// In the same transaction it deletes every secret of each kind in `dropped_secrets`,
-    /// whatever its subject. A stale write deletes nothing.
+    /// Writes the row, document and set markers, when its revision still equals `expected`;
+    /// `None` means no row exists yet. In the same transaction it deletes every secret of each
+    /// kind in `dropped_secrets`, whatever its subject. A stale write deletes nothing.
     fn put_settings_row(
         &self,
         expected: Option<SettingsRevision>,
         document: serde_json::Value,
+        set_fields: &[&str],
         dropped_secrets: &[SecretKind],
     ) -> impl Future<Output = Result<SettingsWrite, Self::Error>> + Send;
 

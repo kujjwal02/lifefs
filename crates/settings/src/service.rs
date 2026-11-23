@@ -8,6 +8,7 @@ use crate::import_merge::{self, SettingsImport};
 use crate::key_file::SecretKey;
 use crate::repository::{SettingsRepository, SettingsRevision, SettingsWrite};
 use crate::secret::{SecretKind, SecretSlot, SecretValue};
+use crate::set_fields::SetFields;
 
 /// Work a command leaves for the caller, because it belongs to another module.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -21,6 +22,14 @@ pub enum FollowUp {
 pub enum WriteOutcome {
     Written,
     Unchanged,
+}
+
+/// The settings row as read: its revision (`None` before the first write), the settings and
+/// the fields a lifefs command wrote.
+struct StoredSettings {
+    revision: Option<SettingsRevision>,
+    settings: Settings,
+    set_fields: SetFields,
 }
 
 pub struct SettingsService<R> {
@@ -41,19 +50,23 @@ impl<R: SettingsRepository> SettingsService<R> {
     /// `SettingsError::Repository`, or `SettingsError::Invalid` when the stored row no longer
     /// parses.
     pub async fn settings(&self) -> Result<Settings, SettingsError> {
-        Ok(self.current().await?.1)
+        Ok(self.current().await?.settings)
     }
 
-    /// Applies `command`, writes the result and deletes the secrets it drops in one
-    /// revision-checked write, and returns the work left for the caller.
+    /// Applies `command`, writes the result with the fields it wrote marked set, deletes the
+    /// secrets it drops in one revision-checked write, and returns the work left for the caller.
     ///
     /// # Errors
     ///
     /// `SettingsError::Invalid` naming the field, `SettingsError::StaleWrite` when another writer
     /// won (nothing changed then, secrets included), or `SettingsError::Repository`.
     pub async fn execute(&self, command: SettingsCommand) -> Result<Vec<FollowUp>, SettingsError> {
-        let (revision, current) = self.current().await?;
-        let (next, effects) = current.apply(command)?;
+        let stored = self.current().await?;
+        let named = command.named_field();
+        let (next, effects) = stored.settings.apply(command)?;
+        let set_fields = stored
+            .set_fields
+            .with_written(named, &stored.settings, &next);
         let mut dropped_secrets = Vec::new();
         let mut follow_ups = Vec::new();
         for effect in effects {
@@ -66,8 +79,10 @@ impl<R: SettingsRepository> SettingsService<R> {
         }
         // One revision-checked unit: a key must not outlive a moved endpoint, where it would go
         // to the new host, and a write that lost a race must not drop a key it never replaced.
-        if next != current || !dropped_secrets.is_empty() {
-            self.write(revision, &next, &dropped_secrets).await?;
+        if next != stored.settings || set_fields != stored.set_fields || !dropped_secrets.is_empty()
+        {
+            self.write(stored.revision, &next, &set_fields, &dropped_secrets)
+                .await?;
         }
         Ok(follow_ups)
     }
@@ -119,8 +134,9 @@ impl<R: SettingsRepository> SettingsService<R> {
     }
 
     /// Merges imported settings into the stored ones, field by field, with no command checks
-    /// (decision 100): an imported value fills each field lifefs has not set, and every field
-    /// lifefs has set stays. Writes only when a field was filled. Only the merged settings must
+    /// (decision 100): an imported value fills each field no lifefs command set that holds its
+    /// default, and every other field stays. It marks no field set. Writes only when a field was
+    /// filled. Only the merged settings must
     /// validate, so an invalid mc value in a field lifefs keeps does not stop the import.
     ///
     /// # Errors
@@ -129,24 +145,33 @@ impl<R: SettingsRepository> SettingsService<R> {
     /// `SettingsError::StaleWrite` when another writer stored settings first, or
     /// `SettingsError::Repository`.
     pub async fn import(&self, imported: &Settings) -> Result<SettingsImport, SettingsError> {
-        let (revision, current) = self.current().await?;
-        let (merged, outcome) = import_merge::merge(&current, imported);
+        let stored = self.current().await?;
+        let (merged, outcome) = import_merge::merge(&stored.settings, &stored.set_fields, imported);
         if outcome.has_filled() {
             merged.validate()?;
-            self.write(revision, &merged, &[]).await?;
+            self.write(stored.revision, &merged, &stored.set_fields, &[])
+                .await?;
         }
         Ok(outcome)
     }
 
-    async fn current(&self) -> Result<(Option<SettingsRevision>, Settings), SettingsError> {
+    async fn current(&self) -> Result<StoredSettings, SettingsError> {
         let row = self
             .repository
             .settings_row()
             .await
             .map_err(SettingsError::repository)?;
         match row {
-            None => Ok((None, Settings::default())),
-            Some(row) => Ok((Some(row.revision), Settings::parse(row.document)?)),
+            None => Ok(StoredSettings {
+                revision: None,
+                settings: Settings::default(),
+                set_fields: SetFields::default(),
+            }),
+            Some(row) => Ok(StoredSettings {
+                revision: Some(row.revision),
+                set_fields: SetFields::parse(&row.set_fields)?,
+                settings: Settings::parse(row.document)?,
+            }),
         }
     }
 
@@ -154,6 +179,7 @@ impl<R: SettingsRepository> SettingsService<R> {
         &self,
         expected: Option<SettingsRevision>,
         settings: &Settings,
+        set_fields: &SetFields,
         dropped_secrets: &[SecretKind],
     ) -> Result<(), SettingsError> {
         let document = serde_json::to_value(settings).map_err(|error| SettingsError::Invalid {
@@ -162,7 +188,7 @@ impl<R: SettingsRepository> SettingsService<R> {
         })?;
         match self
             .repository
-            .put_settings_row(expected, document, dropped_secrets)
+            .put_settings_row(expected, document, &set_fields.names(), dropped_secrets)
             .await
             .map_err(SettingsError::repository)?
         {

@@ -33,6 +33,11 @@ next settings and a list of effects, and the service runs them.
 | `ChangeGoogleClient` | Sets the Google OAuth client id | Deletes the client secret and every calendar and Drive refresh token. Google issued them to the old client |
 | `QueueMissingExtractions` | Nothing in settings | Asks the caller to queue extraction for every note without one. Refused while no provider is set |
 
+Each write also records which fields the command wrote, as set markers beside the document
+(`set_fields`). A command marks every `SettingsField` whose value it changes, and
+`ChangeLlmEndpoint` and `ChangeGoogleClient` mark the field they name even when its value stays.
+A marker is never removed. Only the meeting-capture import reads them.
+
 The settings write and the secret deletes it causes are one transaction. Two writers cannot
 overwrite each other: each write names the revision it read. A stale write fails with
 `StaleWrite` and changes nothing, so no secret is lost to a write that did not happen.
@@ -61,8 +66,10 @@ settings document, the secrets by slot, and three desktop switches (Slack captio
 pressing the Captions tab, hiding Meet captions) that the desktop app takes in phase 2. A key
 lifefs does not map fails the read. A parse error gives the line and column, never the line's
 text, which can hold a secret. `SettingsService::import` merges the imported settings into the
-stored ones field by field (decision 100). An imported value fills each field lifefs has not set,
-and every field lifefs has set stays. A field counts as unset while it holds its default. The LLM
+stored ones field by field (decision 100). A marked field stays, even one that holds its default.
+A field with no marker takes the imported value while it holds its default, and stays otherwise:
+an earlier import or a row from before the markers wrote it, and nothing tells which. The import
+marks no field, and `notes` and `media` take nothing from mc. The LLM
 endpoint (`provider`, `model`, `base_url`, `effort`) merges as one field, `llm`, and the
 transcription service as one field, `transcription`, because their values validate only
 together. `SettingsImport` says, per `SettingsField`, whether the import filled it, kept the
@@ -75,7 +82,11 @@ filled, and the merged settings must validate.
   key file is not the one that sealed it. Signing in or entering a key again replaces the row.
 - Changing the Google client deletes the old tokens without revoking them at Google. They stop
   working when Google expires them.
-- A field the owner set to its default counts as unset, so an import fills it from mc.
+- The settings row from before the markers has none. A default the owner chose before then
+  counts as unset, so an import fills it from mc. Changing the field through lifefs marks it.
+- Only the Google and Drive sign-ins, `lifefs secrets set` for the Google client and the notes
+  folder route write settings today. The owner has no way yet to mark another field, such as
+  `slack.min_huddle_seconds`, so an import fills it while it holds its default.
 - `ChangeLlmEndpoint` does not clear `llm.effort`. Moving from `claude-code` to `anthropic` with an
   effort set fails validation until a save removes it.
 - Missing secrets show up when a feature uses them, not when settings are saved: a `deepgram`

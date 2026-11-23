@@ -35,9 +35,10 @@ pub enum SkipReason {
 /// from the sink's settings, which may group fields that change together, such as `llm`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SettingsMerge {
-    /// Fields the store had not set; mc's value is stored now.
+    /// Fields no lifefs command set that held their default; mc's value is stored now.
     pub filled: Vec<&'static str>,
-    /// Fields the store had set to another value; they stay as they are.
+    /// Fields whose stored value differs from mc's and stays: lifefs set it, or it holds a value
+    /// other than its default that no marker explains.
     pub kept: Vec<&'static str>,
 }
 

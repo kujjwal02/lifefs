@@ -12,12 +12,13 @@ impl SettingsRepository for Store {
     type Error = Error;
 
     async fn settings_row(&self) -> Result<Option<SettingsRow>> {
-        let row = sqlx::query!("SELECT revision, document FROM settings")
+        let row = sqlx::query!("SELECT revision, document, set_fields FROM settings")
             .fetch_optional(&self.pool)
             .await?;
         Ok(row.map(|row| SettingsRow {
             revision: SettingsRevision(row.revision),
             document: row.document,
+            set_fields: row.set_fields,
         }))
     }
 
@@ -25,27 +26,32 @@ impl SettingsRepository for Store {
         &self,
         expected: Option<SettingsRevision>,
         document: serde_json::Value,
+        set_fields: &[&str],
         dropped_secrets: &[SecretKind],
     ) -> Result<SettingsWrite> {
         let mut transaction = self.pool.begin().await?;
         let written = match expected {
             None => {
                 sqlx::query_scalar!(
-                    "INSERT INTO settings (revision, document) VALUES (1, $1)
+                    "INSERT INTO settings (revision, document, set_fields) VALUES (1, $1, $2)
                      ON CONFLICT (id) DO NOTHING
                      RETURNING revision",
                     document,
+                    set_fields as &[&str],
                 )
                 .fetch_optional(&mut *transaction)
                 .await?
             }
             Some(SettingsRevision(revision)) => {
                 sqlx::query_scalar!(
-                    "UPDATE settings SET revision = revision + 1, document = $2, updated_at = now()
+                    "UPDATE settings
+                     SET revision = revision + 1, document = $2, set_fields = $3,
+                         updated_at = now()
                      WHERE revision = $1
                      RETURNING revision",
                     revision,
                     document,
+                    set_fields as &[&str],
                 )
                 .fetch_optional(&mut *transaction)
                 .await?

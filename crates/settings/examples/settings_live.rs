@@ -10,9 +10,9 @@ use std::sync::{Mutex, PoisonError};
 
 use clap::{Parser, Subcommand};
 use lifefs_settings::{
-    LlmProvider, McSettings, SealedSecret, SecretKey, SecretKind, SecretSlot, SecretValue,
-    Settings, SettingsCommand, SettingsRepository, SettingsRevision, SettingsRow, SettingsService,
-    SettingsWrite, TranscriptionProvider,
+    FieldImport, LlmProvider, McSettings, SealedSecret, SecretKey, SecretKind, SecretSlot,
+    SecretValue, Settings, SettingsCommand, SettingsField, SettingsRepository, SettingsRevision,
+    SettingsRow, SettingsService, SettingsWrite, TranscriptionProvider,
 };
 
 #[derive(Parser)]
@@ -79,6 +79,7 @@ impl SettingsRepository for &MemoryRepository {
         &self,
         expected: Option<SettingsRevision>,
         document: serde_json::Value,
+        set_fields: &[&str],
         dropped_secrets: &[SecretKind],
     ) -> impl Future<Output = Result<SettingsWrite, Infallible>> + Send {
         let mut row = self.row.lock().unwrap_or_else(PoisonError::into_inner);
@@ -86,7 +87,11 @@ impl SettingsRepository for &MemoryRepository {
             return ready(Ok(SettingsWrite::Stale));
         }
         let revision = SettingsRevision(expected.map_or(1, |revision| revision.0 + 1));
-        *row = Some(SettingsRow { revision, document });
+        *row = Some(SettingsRow {
+            revision,
+            document,
+            set_fields: set_fields.iter().map(ToString::to_string).collect(),
+        });
         self.secrets
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -303,5 +308,35 @@ async fn import_mc(key: SecretKey, mc: McSettings) -> anyhow::Result<()> {
     say(&format!(
         "settings read back equal: {}",
         service.settings().await? == mc.settings
+    ))?;
+    owner_keeps_default(&service, &mc.settings).await
+}
+
+/// The owner changes `slack.min_huddle_seconds` and sets it back to its default, so a lifefs
+/// command wrote it: an import keeps it even though it holds the default.
+async fn owner_keeps_default(
+    service: &SettingsService<&MemoryRepository>,
+    imported: &Settings,
+) -> anyhow::Result<()> {
+    let default_seconds = Settings::default().slack.min_huddle_seconds;
+    for seconds in [default_seconds + 1, default_seconds] {
+        let mut next = service.settings().await?;
+        next.slack.min_huddle_seconds = seconds;
+        service
+            .execute(SettingsCommand::Save(Box::new(next)))
+            .await?;
+    }
+    let merge = service.import(imported).await?;
+    say(&format!(
+        "owner set slack.min_huddle_seconds back to {default_seconds}, mc has {}; import keeps: {:?}, fills: {:?}",
+        imported.slack.min_huddle_seconds,
+        merge
+            .fields(FieldImport::Kept)
+            .map(SettingsField::as_str)
+            .collect::<Vec<_>>(),
+        merge
+            .fields(FieldImport::Filled)
+            .map(SettingsField::as_str)
+            .collect::<Vec<_>>(),
     ))
 }
