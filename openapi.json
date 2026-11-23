@@ -627,7 +627,7 @@
     "/calls/{call_id}/stop": {
       "post": {
         "tags": ["calls"],
-        "summary": "The tray's Stop: ends the call with `user_stopped`. The note follows from its jobs. A later\nsession of the same meeting opens a new call.",
+        "summary": "A user Stop: ends the call with `user_stopped`, and each open call a session of it is in now,\nas after a split moved the live tab into the next meeting. A call that already ended for\nanother reason takes the Stop at its own end time; a second Stop changes nothing. The note\nfollows from the jobs. A later session of the same meeting opens a new call.",
         "operationId": "stop_call",
         "parameters": [
           {
@@ -642,7 +642,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The ended call",
+            "description": "The stopped call, with every session the Stop ended",
             "content": {
               "application/json": {
                 "schema": {
@@ -673,16 +673,6 @@
           },
           "404": {
             "description": "No call has this id",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "The call already ended",
             "content": {
               "application/json": {
                 "schema": {
