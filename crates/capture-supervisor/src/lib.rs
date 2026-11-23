@@ -22,6 +22,7 @@ mod restart_backoff;
 mod run;
 mod segments;
 mod silence;
+mod stop_cut;
 mod video;
 
 use std::collections::HashMap;
@@ -56,6 +57,7 @@ const PAUSE_ANSWER_MARGIN: Duration = Duration::from_secs(1);
 /// What the supervisor keeps of one call's thread.
 struct CallHandle {
     inputs: Sender<Input>,
+    folder: PathBuf,
     helper_slot: SharedHelperSlot,
     thread: JoinHandle<()>,
     stop: StopAnswer,
@@ -222,6 +224,7 @@ impl Supervisor {
             call_key,
             CallHandle {
                 inputs: inputs_in,
+                folder: folder.clone(),
                 helper_slot,
                 thread,
                 stop: StopAnswer::NotAsked,

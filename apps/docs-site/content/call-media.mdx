@@ -56,8 +56,10 @@ as `huddle.window_id_unread`.
 
 ## Finalize
 
-The job host runs one job per call folder. The job repairs the folder, then runs four steps in
-order: speech-to-text, finalize, diarise, archive. Each step leaves a record in the call folder,
+The job host runs one job per call folder. A user Stop has cut the folder's stems at the Stop
+before the job reads them (decision 101; see call audio), so no step reads audio recorded after
+it. The job repairs the folder, then runs four steps in order: speech-to-text, finalize, diarise,
+archive. Each step leaves a record in the call folder,
 and a job that runs again skips a step whose record exists. The job saves each record whole and
 syncs it to disk. A record that exists and does not read stops the job as `Local`, so no step
 muxes or uploads twice. Finalize also stops when the archive receipt exists and the manifest
@@ -408,3 +410,5 @@ The erase runs before the purge of the same pass.
 - After the restart count of the call runs out, each new audio segment tries video once.
 - A tab video session pairs with the audio segment open when its writer opened. A pause or a
   sleep later in the session does not move it to the new audio segment.
+- A user Stop cuts the stems, not the video. Window and tab video record until the capture
+  hears of the Stop, so `call.mp4` and the archive keep the frames between the Stop and then.

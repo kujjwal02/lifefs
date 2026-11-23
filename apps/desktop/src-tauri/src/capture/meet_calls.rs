@@ -159,6 +159,13 @@ impl MeetCalls {
         ends
     }
 
+    /// The call key the tab of `session_id` captures, while the driver follows it.
+    pub(super) fn call_key_of(&self, session_id: &str) -> Option<&CallKey> {
+        self.sessions
+            .get(session_id)
+            .map(|session| &session.call_key)
+    }
+
     /// Takes why the server ended `call_id`, which held `session_id`.
     pub(super) fn take_end_cause(
         &mut self,

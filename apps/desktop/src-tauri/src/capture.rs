@@ -16,6 +16,7 @@ mod quit;
 mod reports;
 mod server_calls;
 mod server_view;
+mod stop_cut;
 mod stopped_folders;
 mod video_permission;
 

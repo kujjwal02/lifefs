@@ -9,6 +9,7 @@ use std::time::{Duration, SystemTime};
 use jiff::Timestamp;
 use stem_timing::{Stem, UtcAnchor};
 
+mod cut;
 mod folder_lock;
 mod manifest;
 mod repair;
@@ -16,11 +17,12 @@ mod segment;
 mod track;
 mod wav;
 
+pub use cut::{FolderCut, cut_folder_after};
 pub use folder_lock::FolderLock;
 pub use manifest::{
     AheadRecord, AudioManifest, ClockRecord, DeviceRecord, GapCause, GapRecord, MANIFEST_FILE_NAME,
-    MANIFEST_SCHEMA_VERSION, RateRecord, SegmentRecord, SegmentRepair, SegmentState, StemFix,
-    StemRecord, StemRepair,
+    MANIFEST_SCHEMA_VERSION, RateRecord, SegmentRecord, SegmentRepair, SegmentState, StemCut,
+    StemFix, StemRecord, StemRepair,
 };
 pub use repair::{FolderRepair, repair_folder, repair_under_lock};
 pub use segment::{ClockReader, Segment, SegmentEvent, SegmentReport};

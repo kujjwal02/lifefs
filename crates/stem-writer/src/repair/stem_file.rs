@@ -156,7 +156,11 @@ fn rebuild_header(
 /// writer recorded, as after a power cut. Entries that start past the end are dropped and
 /// counted; ones that run past it end there. The first device and rate start the file, so they
 /// stay.
-fn cap_positions(record: &mut StemRecord, samples: u64, fixes: &mut Vec<StemFix>) -> u64 {
+pub(crate) fn cap_positions(
+    record: &mut StemRecord,
+    samples: u64,
+    fixes: &mut Vec<StemFix>,
+) -> u64 {
     #[expect(
         clippy::cast_precision_loss,
         reason = "sample counts stay far below 2^52"
@@ -207,7 +211,7 @@ fn cap_positions(record: &mut StemRecord, samples: u64, fixes: &mut Vec<StemFix>
 /// Host time at the end of the repaired file. The writer's last value carries its drift
 /// estimate, so the samples past it extend it; with no last value, the file position maps
 /// through the runs ahead.
-fn last_host_time(record: &StemRecord, samples_after: u64) -> Option<u64> {
+pub(crate) fn last_host_time(record: &StemRecord, samples_after: u64) -> Option<u64> {
     let listed_end_ns = record.last_host_time_ns.map(|last_ns| {
         let extra_samples = i128::from(samples_after) - i128::from(record.samples_written);
         let extra_ns = extra_samples * 1_000_000_000 / i128::from(OUTPUT_RATE_HZ);
@@ -223,7 +227,7 @@ fn last_host_time(record: &StemRecord, samples_after: u64) -> Option<u64> {
     })
 }
 
-fn write_header(file: &mut File, data_bytes: u32) -> std::io::Result<()> {
+pub(crate) fn write_header(file: &mut File, data_bytes: u32) -> std::io::Result<()> {
     file.seek(SeekFrom::Start(0))?;
     file.write_all(&wav_header(data_bytes))
 }

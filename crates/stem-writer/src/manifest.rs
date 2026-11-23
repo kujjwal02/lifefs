@@ -170,6 +170,17 @@ pub struct StemRecord {
     /// Set when repair rebuilt the file's header.
     #[serde(default)]
     pub repair: Option<StemRepair>,
+    /// Set when a user Stop cut the file: it holds nothing recorded after the Stop.
+    #[serde(default)]
+    pub cut: Option<StemCut>,
+}
+
+/// What a user Stop cut from one stem file (decision 101).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub struct StemCut {
+    /// The Stop, in UTC: the file ends at this instant, on the stem's linear wall clock.
+    pub at: Timestamp,
+    pub samples_dropped: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

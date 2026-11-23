@@ -24,6 +24,7 @@ use crate::{LOCK_FILE_NAME, OUTPUT_RATE_HZ, StemWriterError, stem_file_name};
 mod stem_file;
 
 use stem_file::repair_or_skip;
+pub(crate) use stem_file::{cap_positions, last_host_time, write_header};
 
 /// What repair found in one call folder.
 #[derive(Debug, Clone, Serialize)]
@@ -218,6 +219,7 @@ fn unlisted_stem(stem: Stem, file: String) -> StemRecord {
         ring_losses: StemLosses::default(),
         stopped_by: None,
         repair: None,
+        cut: None,
     }
 }
 

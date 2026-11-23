@@ -46,9 +46,13 @@ pub(crate) struct Shared {
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Request {
-    Pause { pause: PauseId },
+    Pause {
+        pause: PauseId,
+    },
     Resume,
     Stop,
+    /// A user Stop's cut is held for the folder: run it now if no helper writes the folder.
+    RunHeldCut,
 }
 
 pub(crate) enum Input {

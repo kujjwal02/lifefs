@@ -38,28 +38,40 @@ live session that holds holds the call. At start the app reads every Meet stream
 the last 4 h from its first line, so a call that began any time before a restart is found.
 
 The capture also reads the server's live calls every 10 s. A session that a live call listed, and
-that a later read no longer lists, holds its audio: the server ended its call, and the app reads
-the call's transitions to learn why. The session stays known, so a read that lists it again brings
-it back. Only a `user_stopped` end, from any client, stops the session's capture. Any other end (a
+that a later read no longer lists, holds its audio: the server ended its call, and the app reads the
+call's transitions to learn why. The session stays known, so a read that lists it again brings it
+back. Only a `user_stopped` end, from any client, stops the session's capture. Any other end (a
 sibling's end, a split, the idle sweep) leaves the session's own lines in charge, since its next
-lines join or open a call. When the transitions do not read, the audio stays held until a read
-lists the session again. When the tab of a `user_stopped` session has not said it stopped, the app
-writes a stop request for the tab, as the menu's Stop does. A stop request that already waits for
-the session is not written again. The huddle the reader records follows the same read under its
-huddle id: when a read ends its call while it records, a `user_stopped` end stops the huddle in the
-reader from the end's time on the server, as the menu's Stop does, and it then sends the huddle's
+lines join or open a call. When the transitions do not read, the audio stays held until a read lists
+the session again. When the tab of a `user_stopped` session has not said it stopped, the app writes
+a stop request for the tab, as the menu's Stop does. A stop request that already waits for the
+session is not written again. The huddle the reader records follows the same read under its huddle
+id: when a read ends its call while it records, a `user_stopped` end stops the huddle in the reader
+from the server's stop time, as the menu's Stop does from the press, and it then sends the huddle's
 life but not its content. Any other end leaves the huddle alone. A session that no read has listed
 yet is left alone, since its lines may not have reached the server. A failed read changes nothing.
 
 A Stop reaches the audio at the next reconcile after the app hears of it: within 0.5 s for the
 menu's Stop, and within one live read (10 s) plus a round trip for a Stop from another client. The
-helper records until then, and the segment keeps that audio: the capture has no cut at a given
-time. The server drops it from the text instead. A transcript window keeps no word said after the
-user Stop of the call that recorded it: the call of the key that started last before the word
-(decision 101). The window keeps its time, length and speech spans. The audio itself still goes to
-Deepgram for a window Parakeet left empty, to the Drive archive and to diarization. Every call
-audio line takes the call book lock, so a call that opens at the same moment cannot change the
-answer.
+helper records until then. Before it relays the Stop, the app hands the capture the Stop's instant,
+and the capture cuts the folder there (decision 101). The call thread holds the cut in the
+`capture_cuts` table and runs it once no helper writes the folder: at once when none runs, else
+when the pause or stop that follows closes the helper. `stem_writer::cut_folder_after` repairs the
+folder, then ends every stem file at the instant on the stem's linear wall clock, the clock that
+dates the transcript windows, and records the cut in `audio.json`. Speech to text, Deepgram, the
+mix, diarization and the Drive archive then read the cut files, so audio after the Stop never
+leaves the Mac. The cut stays held while a helper may open a segment on its own (a restart, a
+wake), and a cut an app that died owed runs at the next launch. A capture that ended before the cut
+reached it is cut as its folder stands. Video is not cut.
+
+The menu's Stop cuts at the press, on the Mac's clock, the clock the samples carry. A Stop from
+another client has no Mac instant, so it cuts at the server's stop time: a Mac clock behind the
+server's keeps that much audio after the Stop. The earliest cut held for a folder wins.
+
+The server still drops words from the text. A transcript window keeps no word said after the user
+Stop of the call that recorded it: the call of the key that started last before the word. The
+window keeps its time, length and speech spans. Every call audio line takes the call book lock, so a
+call that opens at the same moment cannot change the answer.
 
 `CallAudio` is one enum with a pure `step`: `Absent`, `Recording`, `Held`, `StartDue`,
 `ResumeDue` and `GaveUp`. A start or resume the supervisor refuses is tried again after 5 s, 30 s,

@@ -1,6 +1,7 @@
 //! The `capture_segments` table: one row per stem of each segment the helper was told to record.
 
 mod capture_lines;
+mod cuts;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -147,6 +148,7 @@ impl SegmentStore {
         connection.busy_timeout(LOCK_WAIT)?;
         connection.execute_batch(SCHEMA)?;
         connection.execute_batch(capture_lines::SCHEMA)?;
+        connection.execute_batch(cuts::SCHEMA)?;
         Ok(Self {
             connection: Mutex::new(connection),
         })
