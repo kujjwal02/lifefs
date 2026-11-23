@@ -74,7 +74,7 @@ pub enum VoiceErase {
 /// # Errors
 ///
 /// Returns `Diarize` when installed models do not load, a stem does not separate or the call
-/// has over 256 speakers, `SpeakerModelFiles` when the models folder does not read, `Stems`,
+/// has over 256 speakers, `ModelFiles` when the models folder does not read, `Stems`,
 /// `UnreadableRecord` or `WriteFile` for the record, or `Outbox`.
 pub(crate) fn diarize_call(
     job: &ClaimedJob,

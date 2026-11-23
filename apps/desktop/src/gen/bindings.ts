@@ -259,7 +259,9 @@ export type CallRoute =
 /**  No speech model is installed; every call waits for it. */
 "needs_speech_model" | 
 /**  No installed model covers the language and Deepgram does not take it. */
-"needs_multilingual_model";
+"needs_multilingual_model" | 
+/**  The models folder did not read, so the route is unknown and the next call fails. */
+"models_unreadable";
 
 /**  When the call started, from its folder name. */
 export type CallStart = 

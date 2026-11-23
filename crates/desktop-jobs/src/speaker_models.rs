@@ -61,11 +61,11 @@ impl SpeakerModels {
     /// # Errors
     ///
     /// Returns `Diarize` when the model files are on disk and do not load, and
-    /// `SpeakerModelFiles` when the models folder does not read.
+    /// `ModelFiles` when the models folder does not read.
     pub(crate) fn installed(&mut self) -> Result<&SpeakerModelInstall, DesktopJobError> {
         if let SpeakerModelInstall::NotInstalled = self.install
             && let Some(models) =
-                pyannote_models(&self.folder).map_err(DesktopJobError::SpeakerModelFiles)?
+                pyannote_models(&self.folder).map_err(DesktopJobError::ModelFiles)?
         {
             self.install = SpeakerModelInstall::Loaded(Pyannote::load(models)?);
         }

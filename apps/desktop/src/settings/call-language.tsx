@@ -66,6 +66,8 @@ function routeText(route: CallRoute): string {
       return "Install speech recognition above. Calls wait until it is on this Mac.";
     case "needs_multilingual_model":
       return "Install speech recognition above to transcribe this language.";
+    case "models_unreadable":
+      return "The models folder could not be read. Install speech recognition again above.";
   }
 }
 

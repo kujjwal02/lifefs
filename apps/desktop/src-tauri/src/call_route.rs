@@ -23,6 +23,8 @@ pub enum CallRoute {
     NeedsSpeechModel,
     /// No installed model covers the language and Deepgram does not take it.
     NeedsMultilingualModel,
+    /// The models folder did not read, so the route is unknown and the next call fails.
+    ModelsUnreadable,
 }
 
 /// The route of the next call in `language`.
@@ -36,5 +38,6 @@ pub fn call_language_route(state: State<'_, DesktopState>, language: CallLanguag
         NextCallRoute::Route(SpeechRoute::Deepgram) => CallRoute::Deepgram,
         NextCallRoute::NeedsSpeechModel => CallRoute::NeedsSpeechModel,
         NextCallRoute::NeedsMultilingualModel => CallRoute::NeedsMultilingualModel,
+        NextCallRoute::ModelsUnreadable => CallRoute::ModelsUnreadable,
     }
 }
