@@ -333,6 +333,9 @@ transcript changed: an equal transcript reuses the extraction and writes no note
 - The Local models pane installs the VAD only as part of the speech set, with Parakeet v3. A Mac
   that needs only the Deepgram route still downloads Parakeet; `lifefs-models` can install the
   VAD alone.
+- The speech recognition row reads installed only with Parakeet v3 and the VAD on disk. A Mac
+  with the English-only Parakeet from `lifefs-models` transcribes English, and the row still
+  offers the v3 install, which a language only v3 covers needs.
 - A window runs to its end. A hung model blocks the job host.
 - A call with no diarization has no speaker numbers. Two remote speakers with no pause between
   them share one line and one name.

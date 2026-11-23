@@ -6,8 +6,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use lifefs_stt_local::{
-    InstallFailure, ModelCatalogue, ModelId, ModelInstall, install, installed,
-    speaker_models_installed,
+    InstallFailure, ModelCatalogue, ModelId, ModelInstall, install, set_installed,
 };
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager as _};
@@ -33,11 +32,10 @@ impl ModelSet {
         }
     }
 
+    /// The row shows the set it installs, so its Install button is there whenever a model of
+    /// the set is missing.
     fn on_disk(self, models_dir: &Path) -> ModelInstall {
-        match self {
-            Self::Speech => installed(models_dir),
-            Self::Speakers => speaker_models_installed(models_dir),
-        }
+        set_installed(models_dir, self.ids())
     }
 }
 

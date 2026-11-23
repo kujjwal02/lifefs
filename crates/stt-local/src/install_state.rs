@@ -1,6 +1,6 @@
 //! The install lifecycle of one model, and where the desktop reads it. The installer writes each
-//! change to `<models dir>/.<id>.state.json`; the Settings pane and the job host read it with
-//! `installed`, with no prompt and no network.
+//! change to `<models dir>/.<id>.state.json`. The Settings pane reads a set with
+//! `set_installed`, and the job host asks `installed_files`; both need no prompt and no network.
 
 use crate::{
     catalogue::{ModelCatalogue, ModelId},
@@ -162,41 +162,15 @@ fn while_downloading(current: &ModelInstall, next: ModelInstall) -> Option<Model
     }
 }
 
-/// Where the speech set stands: `Installed` when the VAD and a Parakeet model are complete on
-/// disk, so `Parakeet::load` works. Otherwise the state of the first model of
-/// `ModelId::SPEECH_SET` that is not installed.
+/// Where a model set, such as `ModelId::SPEECH_SET`, stands: `Installed` when
+/// `installed_files` finds every model of `ids`, as the job host's loaders do. Otherwise the
+/// state of the first one that is not. The English-only Parakeet is in no set, so a Mac that
+/// holds it and not Parakeet v3 shows the speech set as not installed: a language only v3
+/// covers asks for that install.
 #[must_use]
-pub fn installed(dir: &Path) -> ModelInstall {
-    let vad = installed_model(dir, ModelId::SileroVad);
-    let wide = installed_model(dir, ModelId::ParakeetTdtV3);
-    match (wide, vad) {
-        (ModelInstall::Installed, vad) => vad,
-        (
-            ModelInstall::NotInstalled
-            | ModelInstall::Downloading { .. }
-            | ModelInstall::Verifying
-            | ModelInstall::Failed { .. }
-            | ModelInstall::Cancelled,
-            vad,
-        ) => match installed_model(dir, ModelId::ParakeetTdt110mEn) {
-            ModelInstall::Installed => vad,
-            ModelInstall::NotInstalled
-            | ModelInstall::Downloading { .. }
-            | ModelInstall::Verifying
-            | ModelInstall::Failed { .. }
-            | ModelInstall::Cancelled => wide,
-        },
-    }
-}
-
-/// Where the speaker set stands: `Installed` when `installed_files` finds every model of
-/// `ModelId::SPEAKER_SET`, as the job host's diarise step does. Otherwise the state of the first
-/// one that is not.
-#[must_use]
-pub fn speaker_models_installed(dir: &Path) -> ModelInstall {
-    ModelId::SPEAKER_SET
-        .into_iter()
-        .map(|id| installed_model(dir, id))
+pub fn set_installed(dir: &Path, ids: &[ModelId]) -> ModelInstall {
+    ids.iter()
+        .map(|id| installed_model(dir, *id))
         .find(|state| *state != ModelInstall::Installed)
         .unwrap_or(ModelInstall::Installed)
 }
