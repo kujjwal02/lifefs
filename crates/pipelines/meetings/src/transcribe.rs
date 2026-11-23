@@ -14,6 +14,7 @@ use sha2::{Digest as _, Sha256};
 
 use crate::echo;
 use crate::fault::StepFault;
+use crate::imported;
 use crate::short_call;
 use crate::speaker_labels;
 use crate::windows::{self, Merged};
@@ -106,7 +107,18 @@ async fn merge_of(
         .input_observations(meeting, revision)
         .await
         .map_err(|error| StepFault::store(&error))?;
-    let source_kind = single_source_kind(&observations)?;
+    let source_kind = match input_source_kind(&observations) {
+        InputSourceKind::One(source_kind) => source_kind,
+        InputSourceKind::Empty => {
+            let what = format!("input revision {} has no observations", revision.as_i64());
+            return Err(imported::missing_input(store, meeting, what).await);
+        }
+        InputSourceKind::Mixed => {
+            return Err(StepFault::needs_code_fix(
+                "the meeting input mixes source kinds".to_owned(),
+            ));
+        }
+    };
     let bodies: Vec<&[u8]> = observations
         .iter()
         .map(|observation| observation.raw.as_slice())
@@ -165,8 +177,9 @@ fn new_transcript(
 /// calls this, so one function owns which parser reads a source.
 #[must_use]
 pub fn unreadable_count(observations: &[InputObservation]) -> u32 {
-    let Ok(source_kind) = single_source_kind(observations) else {
-        return u32::MAX;
+    let source_kind = match input_source_kind(observations) {
+        InputSourceKind::One(source_kind) => source_kind,
+        InputSourceKind::Empty | InputSourceKind::Mixed => return u32::MAX,
     };
     let bodies: Vec<&[u8]> = observations
         .iter()
@@ -209,24 +222,26 @@ fn parse(source_kind: SourceKind, bodies: &[&[u8]]) -> Result<Parsed, StepFault>
     }
 }
 
-/// The one source kind of the input. A parser reads one kind, so an empty or mixed input is a
-/// bug upstream.
-fn single_source_kind(observations: &[InputObservation]) -> Result<SourceKind, StepFault> {
+/// The source kinds of an input revision's observations. One parser reads one kind.
+enum InputSourceKind {
+    Empty,
+    One(SourceKind),
+    Mixed,
+}
+
+fn input_source_kind(observations: &[InputObservation]) -> InputSourceKind {
     let Some(first) = observations.first() else {
-        return Err(StepFault::needs_code_fix(
-            "the meeting input has no observations".to_owned(),
-        ));
+        return InputSourceKind::Empty;
     };
     let source_kind = first.source_kind;
     if observations
         .iter()
         .any(|observation| observation.source_kind != source_kind)
     {
-        return Err(StepFault::needs_code_fix(
-            "the meeting input mixes source kinds".to_owned(),
-        ));
+        InputSourceKind::Mixed
+    } else {
+        InputSourceKind::One(source_kind)
     }
-    Ok(source_kind)
 }
 
 fn log_merged(counts: windows::MergeCounts) {
@@ -286,10 +301,11 @@ pub(crate) async fn kept(
     else {
         // A chain queues later steps only after transcribe stored one. An mc-imported job, such
         // as a failed extraction, can still run on a meeting whose note gave no transcript.
-        return Err(StepFault::needs_code_fix(format!(
+        let what = format!(
             "no transcript is stored for input revision {}",
             revision.as_i64()
-        )));
+        );
+        return Err(imported::missing_input(store, meeting, what).await);
     };
     match stored.verdict {
         TranscriptVerdict::Kept => {}

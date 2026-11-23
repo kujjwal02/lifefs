@@ -66,10 +66,10 @@ pub use library::{
     StepWait, StrayStemsErase,
 };
 pub use meeting_pipeline::{
-    Advance, CalendarMatchRecord, ChainLink, ChainScope, InputObservation, MeetingHold,
-    NewNoteWrite, NewTranscript, NoMatchReason, NoteState, NoteStatus, NoteWriteOutcome, Resubmit,
-    RetryChange, StepTarget, StoredNoteProjection, StoredTranscript, Submission, TranscriptVerdict,
-    UnreadableProbe, WhenDone,
+    Advance, CalendarMatchRecord, ChainLink, ChainScope, ImportedNoteSource, InputObservation,
+    InputOrigin, MeetingHold, NewNoteWrite, NewTranscript, NoMatchReason, NoteState, NoteStatus,
+    NoteWriteOutcome, Resubmit, RetryChange, StepTarget, StoredNoteProjection, StoredTranscript,
+    Submission, TranscriptVerdict, UnreadableProbe, WhenDone,
 };
 pub use meeting_titles::{GeneratedTitleOutcome, MeetingTitle, TitleFailure, UserTitleOutcome};
 pub use meetings::NewMeeting;

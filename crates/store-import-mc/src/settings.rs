@@ -1,6 +1,6 @@
 //! mc's settings and secrets, mapped to `lifefs-settings` and written through its service, which
-//! validates the settings and seals each secret. Settings already stored stay, equal or not. A
-//! secret that differs from the stored one fails the import.
+//! validates the settings and seals each secret. mc's settings fill only the fields lifefs has
+//! not set (decision 100). A secret that differs from the stored one fails the import.
 
 use std::path::PathBuf;
 

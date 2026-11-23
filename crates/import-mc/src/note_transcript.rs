@@ -2,8 +2,8 @@
 //! row's note is read, at the row's `note_path`, and the vault is never written. The section
 //! runs from its `## Transcript` heading to the next `## ` heading or `%%` marker. Each line is
 //! `**[m:ss] Speaker:** text ^s<n>`, or `[h:mm:ss]` past the first hour; italic lines are mc's
-//! notes on the transcription and are skipped. Problems name a line number or a front matter
-//! key, never note text.
+//! notes on the transcription and are skipped. The front matter gives how mc transcribed the
+//! meeting. Problems name a line number or a front matter key, never note text.
 
 use std::path::Path;
 
@@ -12,18 +12,17 @@ use lifefs_core::legacy::{LegacyInputKind, LegacyMeetingId};
 use lifefs_core::{
     PipelineVersion, Platform, Segment, SpeakerNaming, Transcript, TranscriptOrigin,
 };
-use serde::Deserialize;
 
 use crate::digest::Sha256Digest;
 use crate::error::ImportError;
-use crate::files;
+use crate::front_matter;
 use crate::notes::NoteOwnership;
-use crate::records::TranscriptRecord;
+use crate::records::{NoteTranscriptionRecord, TranscriptRecord};
 use crate::report::{NoteTranscriptOutcome, ProblemKind};
 
 /// What a row's note gave its transcript.
 pub(crate) enum NoteTranscript {
-    Read(TranscriptRecord),
+    Read(TranscriptRecord, NoteTranscriptionRecord),
     NoNote,
     NoteDeleted,
     NoSection,
@@ -34,7 +33,7 @@ pub(crate) enum NoteTranscript {
 impl NoteTranscript {
     pub(crate) const fn outcome(&self) -> NoteTranscriptOutcome {
         match self {
-            Self::Read(_) => NoteTranscriptOutcome::Read,
+            Self::Read(..) => NoteTranscriptOutcome::Read,
             Self::NoNote => NoteTranscriptOutcome::NoNote,
             Self::NoteDeleted => NoteTranscriptOutcome::NoteDeleted,
             Self::NoSection => NoteTranscriptOutcome::NoTranscriptSection,
@@ -52,65 +51,60 @@ pub(crate) struct NoteMeeting<'a> {
     pub title: Option<&'a str>,
 }
 
-/// The front matter keys the transcript needs. mc writes many more; they are ignored.
-#[derive(Deserialize)]
-struct FrontMatter {
-    meeting_id: Option<i64>,
-    source: Option<String>,
-    meeting_url: Option<String>,
-}
-
 const HEADING: &str = "## Transcript";
 
-/// Reads the note only when mc's note is still on disk, at the row's own path.
+/// Reads the note only while mc's note is still on disk, at its path under the vault.
 pub(crate) async fn for_row(
     note: Option<&NoteOwnership>,
-    note_path: Option<&str>,
+    vault_dir: &Path,
     meeting: &NoteMeeting<'_>,
 ) -> Result<NoteTranscript, ImportError> {
-    match (note, note_path) {
-        (Some(NoteOwnership::Owned(_)), Some(note_path)) => {
-            // The note existed a moment ago; a note gone since or not UTF-8 is this row's
-            // problem, not the import's.
-            match files::read_text(Path::new(note_path)).await {
-                Ok(text) => transcript_of(&text, meeting),
-                Err(_) => Ok(NoteTranscript::Unreadable(ProblemKind::NoteUnreadable)),
-            }
+    let projection = match note {
+        Some(NoteOwnership::Owned(projection)) => projection,
+        Some(NoteOwnership::Deleted(_)) => return Ok(NoteTranscript::NoteDeleted),
+        None => return Ok(NoteTranscript::NoNote),
+    };
+    // The note existed a moment ago; a note gone since or not UTF-8 is this row's problem, not
+    // the import's.
+    let bytes = match tokio::fs::read(vault_dir.join(&projection.note_path)).await {
+        Ok(bytes) => bytes,
+        Err(error) => {
+            return Ok(NoteTranscript::Unreadable(ProblemKind::NoteRead {
+                kind: error.kind(),
+            }));
         }
-        (Some(NoteOwnership::Deleted(_)), _) => Ok(NoteTranscript::NoteDeleted),
-        (Some(NoteOwnership::Owned(_)) | None, _) => Ok(NoteTranscript::NoNote),
-    }
+    };
+    let Ok(text) = String::from_utf8(bytes) else {
+        return Ok(NoteTranscript::Unreadable(ProblemKind::NoteNotUtf8));
+    };
+    transcript_of(&text, meeting)
 }
 
 fn transcript_of(text: &str, meeting: &NoteMeeting<'_>) -> Result<NoteTranscript, ImportError> {
-    let Some(front_matter) = front_matter(text) else {
-        return Ok(NoteTranscript::ForOtherMeeting);
-    };
-    let Ok(front) = serde_saphyr::from_str::<FrontMatter>(front_matter) else {
-        return Ok(NoteTranscript::Unreadable(front_matter_fault(
-            "block",
-            "is not YAML whose meeting_id is an integer",
-        )));
+    let front = match front_matter::read(text) {
+        Ok(front) => front,
+        Err(problem) => return Ok(NoteTranscript::Unreadable(problem)),
     };
     if front.meeting_id != Some(meeting.legacy_id.as_i64()) {
         return Ok(NoteTranscript::ForOtherMeeting);
     }
-    let Some(origin) = front
-        .source
-        .as_deref()
-        .and_then(|source| source.parse::<TranscriptOrigin>().ok())
-    else {
-        return Ok(NoteTranscript::Unreadable(front_matter_fault(
-            "source",
-            "is not a transcript source lifefs knows",
-        )));
+    let front = match front.into_note_front() {
+        Ok(front) => front,
+        Err(problem) => return Ok(NoteTranscript::Unreadable(problem)),
     };
-    let Some(heading) = text.lines().position(|line| line == HEADING) else {
+    let Some(heading) = text.lines().position(|line| line.trim() == HEADING) else {
         return Ok(NoteTranscript::NoSection);
     };
     let segments = match segments(text, heading) {
         Ok(segments) => segments,
         Err(problem) => return Ok(NoteTranscript::Unreadable(problem)),
+    };
+    // The store keeps the count as an int.
+    let Some(segment_count) = i32::try_from(segments.len())
+        .ok()
+        .and_then(|count| u32::try_from(count).ok())
+    else {
+        return Ok(NoteTranscript::Unreadable(ProblemKind::TranscriptTooLong));
     };
     let last_offset_s = segments.iter().map(|line| line.start_s).max().unwrap_or(0);
     let Ok(ended_at) = meeting
@@ -122,20 +116,21 @@ fn transcript_of(text: &str, meeting: &NoteMeeting<'_>) -> Result<NoteTranscript
     let ends = TranscriptEnds {
         ended_at,
         last_offset_s,
+        segment_count,
     };
-    Ok(NoteTranscript::Read(record(
-        meeting,
-        origin,
-        front.meeting_url,
-        segments,
-        &ends,
-    )?))
+    let transcription = NoteTranscriptionRecord {
+        legacy_id: meeting.legacy_id,
+        transcription: front.transcription,
+    };
+    let transcript = record(meeting, front.origin, front.meeting_url, segments, &ends)?;
+    Ok(NoteTranscript::Read(transcript, transcription))
 }
 
 /// When the latest line starts: the note keeps no line ends or call end.
 struct TranscriptEnds {
     ended_at: Timestamp,
     last_offset_s: u32,
+    segment_count: u32,
 }
 
 fn record(
@@ -145,6 +140,16 @@ fn record(
     segments: Vec<NoteLine>,
     ends: &TranscriptEnds,
 ) -> Result<TranscriptRecord, serde_json::Error> {
+    // mc labelled a speaker its speech-to-text could not name `Speaker <n>`, as lifefs does.
+    // mc numbered them within each 5-minute part, so the number names no speaker of the call.
+    let speaker_naming = if segments
+        .iter()
+        .any(|line| is_numbered_speaker(&line.speaker))
+    {
+        SpeakerNaming::Diarized
+    } else {
+        SpeakerNaming::Real
+    };
     let transcript = Transcript {
         source: origin,
         started_at: meeting.started_at,
@@ -155,7 +160,7 @@ fn record(
         },
         meeting_url,
         title: meeting.title.map(str::to_owned),
-        speaker_naming: SpeakerNaming::Real,
+        speaker_naming,
         my_speaker: None,
         attendees: Vec::new(),
         segments: timed(segments),
@@ -167,22 +172,18 @@ fn record(
     Ok(TranscriptRecord {
         legacy_id: meeting.legacy_id,
         pipeline_version: PipelineVersion::mc_legacy(),
-        segment_count: u32::try_from(transcript.segments.len()).unwrap_or(u32::MAX),
+        segment_count: ends.segment_count,
         duration_ms: i64::from(ends.last_offset_s) * 1000,
         transcript_sha256: Sha256Digest::of(transcript_json.to_string().as_bytes()),
         transcript: transcript_json,
     })
 }
 
-const fn front_matter_fault(field: &'static str, reason: &'static str) -> ProblemKind {
-    ProblemKind::NoteFrontMatter { field, reason }
-}
-
-/// The YAML between the opening `---` line and the next `---` line.
-fn front_matter(text: &str) -> Option<&str> {
-    let rest = text.strip_prefix("---\n")?;
-    let end = rest.find("\n---\n")?;
-    rest.get(..end)
+/// `Speaker 3`: the label of a speaker nobody named.
+fn is_numbered_speaker(speaker: &str) -> bool {
+    speaker.strip_prefix("Speaker ").is_some_and(|number| {
+        !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit())
+    })
 }
 
 /// One transcript line before its end time is known, without mc's escapes and block id.
@@ -196,7 +197,8 @@ struct NoteLine {
 fn segments(text: &str, heading: usize) -> Result<Vec<NoteLine>, ProblemKind> {
     let mut lines = Vec::new();
     for (index, line) in text.lines().enumerate().skip(heading + 1) {
-        if line.starts_with("## ") || line.starts_with("%%") {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("## ") || trimmed.starts_with("%%") {
             break;
         }
         let is_italic = line.len() > 1 && line.starts_with('_') && line.ends_with('_');
@@ -231,8 +233,9 @@ fn without_block_id(text: &str) -> &str {
     }
 }
 
-/// The characters mc's `inline_markdown` put a backslash before (`crates/projector/src/text.rs`
-/// keeps the same set). Hand-written: it inverts that one function, and no library knows it.
+/// The characters lifefs's projector puts a backslash before (`inline_markdown` in
+/// `crates/projector/src/text.rs`); the notes mc wrote carry the same escapes. Hand-written: it
+/// inverts that one function, and no library knows it.
 const ESCAPED: &str = "\\`*_[]<>#%$|~=!^";
 
 fn unescaped(text: &str) -> String {

@@ -2,10 +2,12 @@
 //! huddle line and the line above the transcript. Every string a person said passes through
 //! `inline_markdown`, because the call is data and must not become Markdown structure.
 
-use lifefs_core::{HuddleHealth, SlackHuddle, SpeakerNaming, Transcript};
+use lifefs_core::{
+    FallbackReason, HuddleHealth, SlackHuddle, SpeakerNaming, Transcript, TranscriptionSource,
+};
 use serde::Serialize;
 
-use crate::model::{FallbackReason, LibraryTitle, NoteModel, TranscriptionSource};
+use crate::model::{LibraryTitle, NoteModel};
 use crate::note_path::UNTITLED_CALL;
 use crate::text::{inline_markdown, offset_label};
 

@@ -12,11 +12,11 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context as _, Result, bail};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
-use lifefs_core::{MeetingId, Transcript};
+use lifefs_core::{MeetingId, Transcript, TranscriptionSource};
 use lifefs_projector::{
     ActionItem, CalendarEvent, CalendarMatch, CaptionFix, Citation, Commitment, CommitmentStrength,
     Decision, EditPolicy, ExtractedNotes, Extraction, LibraryTitle, NoteModel, NoteOwnership,
-    OpenQuestion, OwnershipUpdate, TranscriptionSource, WriteScope, project_note, render_note,
+    OpenQuestion, OwnershipUpdate, WriteScope, project_note, render_note,
 };
 use serde::{Deserialize, Serialize};
 

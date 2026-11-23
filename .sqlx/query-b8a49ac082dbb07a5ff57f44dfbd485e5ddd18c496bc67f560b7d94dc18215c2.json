@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH targets AS (\n             SELECT m.id, m.input_revision, o.*,\n                    EXISTS (SELECT 1 FROM meeting_deletions d WHERE d.meeting_id = m.id)\n                      AS is_deleted\n             FROM UNNEST($1::bigint[], $2::text[], $3::int[], $4::bigint[], $5::bytea[],\n                         $6::jsonb[])\n               WITH ORDINALITY\n               AS o(legacy_id, pipeline_version, segment_count, duration_ms, transcript_sha256,\n                    transcript, position)\n             JOIN legacy_mc_meetings l ON l.legacy_mc_id = o.legacy_id\n             JOIN meetings m ON m.id = l.meeting_id),\n           inserted AS (\n             INSERT INTO meeting_transcripts (meeting_id, input_revision, pipeline_version,\n                                              verdict, segment_count, duration_ms,\n                                              transcript_sha256, transcript, provenance)\n             SELECT id, input_revision, pipeline_version, 'kept', segment_count, duration_ms,\n                    transcript_sha256, transcript, 'mc_note'\n             FROM targets WHERE NOT is_deleted\n             ON CONFLICT (meeting_id, input_revision) DO NOTHING\n             RETURNING meeting_id)\n           SELECT t.is_deleted AS \"is_deleted!\",\n                  i.meeting_id IS NOT NULL AS \"is_inserted!\"\n           FROM targets t LEFT JOIN inserted i ON i.meeting_id = t.id\n           ORDER BY t.position",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "is_deleted!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "is_inserted!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "TextArray",
+        "Int4Array",
+        "Int8Array",
+        "ByteaArray",
+        "JsonbArray"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "b8a49ac082dbb07a5ff57f44dfbd485e5ddd18c496bc67f560b7d94dc18215c2"
+}

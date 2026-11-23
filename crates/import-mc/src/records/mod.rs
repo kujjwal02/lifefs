@@ -1,6 +1,7 @@
 //! Everything the importer hands to an [`ImportSink`](crate::ImportSink): one closed enum of
-//! records, each with a natural key and a content digest. A record holds content (captions,
-//! titles, settings, secrets), so none of these types implements `Debug` or `Display`.
+//! records, each with a natural key and a content digest, and the settings record, which has no
+//! key. A record holds content (captions, titles, settings, secrets), so none of these types
+//! implements `Debug` or `Display`.
 
 mod call;
 mod meeting;
@@ -13,8 +14,8 @@ pub use call::{
 };
 pub use meeting::{
     CalendarMatchOutcome, CalendarMatchRecord, ExtractionProvider, ExtractionRecord,
-    LegacyMeetingRecord, NoteSection, ProjectionRecord, SectionDigest, TombstoneRecord,
-    TranscriptRecord,
+    LegacyMeetingRecord, NoteSection, NoteTranscriptionRecord, ProjectionRecord, SectionDigest,
+    TombstoneRecord, TranscriptRecord,
 };
 pub use observation::{ImportedSource, ObservationRecord};
 pub use settings::{
@@ -75,11 +76,11 @@ pub enum ImportRecord {
     CalendarMatch(CalendarMatchRecord),
     Extraction(ExtractionRecord),
     Transcript(TranscriptRecord),
+    NoteTranscription(NoteTranscriptionRecord),
     SttCacheEntry(SttCacheRecord),
     MediaIndex(MediaIndexRecord),
     Projection(ProjectionRecord),
     Tombstone(TombstoneRecord),
-    Settings(SettingsRecord),
     Secret(SecretRecord),
 }
 
@@ -95,11 +96,11 @@ pub enum RecordKind {
     CalendarMatch,
     Extraction,
     Transcript,
+    NoteTranscription,
     SttCacheEntry,
     MediaIndex,
     Projection,
     Tombstone,
-    Settings,
     Secret,
 }
 
@@ -125,11 +126,11 @@ impl ImportRecord {
             Self::CalendarMatch(_) => RecordKind::CalendarMatch,
             Self::Extraction(_) => RecordKind::Extraction,
             Self::Transcript(_) => RecordKind::Transcript,
+            Self::NoteTranscription(_) => RecordKind::NoteTranscription,
             Self::SttCacheEntry(_) => RecordKind::SttCacheEntry,
             Self::MediaIndex(_) => RecordKind::MediaIndex,
             Self::Projection(_) => RecordKind::Projection,
             Self::Tombstone(_) => RecordKind::Tombstone,
-            Self::Settings(_) => RecordKind::Settings,
             Self::Secret(_) => RecordKind::Secret,
         }
     }
@@ -148,13 +149,15 @@ impl ImportRecord {
             Self::CalendarMatch(found) => derived(found.legacy_id.as_i64().to_string()),
             Self::Extraction(extraction) => derived(extraction.legacy_id.as_i64().to_string()),
             Self::Transcript(transcript) => derived(transcript.legacy_id.as_i64().to_string()),
+            Self::NoteTranscription(transcription) => {
+                derived(transcription.legacy_id.as_i64().to_string())
+            }
             Self::SttCacheEntry(entry) => {
                 derived(format!("{}/{}", entry.call_folder, entry.file_name))
             }
             Self::MediaIndex(index) => derived(index.call_folder.clone()),
             Self::Projection(projection) => derived(projection.note_path.clone()),
             Self::Tombstone(tombstone) => derived(tombstone.note_path.clone()),
-            Self::Settings(_) => derived("settings.toml".to_owned()),
             Self::Secret(secret) => derived(format!("{}/{}", secret.kind.as_str(), secret.subject)),
         }
     }
@@ -173,10 +176,10 @@ impl ImportRecord {
             Self::CalendarMatch(found) => json_digest(found),
             Self::Extraction(extraction) => json_digest(extraction),
             Self::Transcript(transcript) => json_digest(transcript),
+            Self::NoteTranscription(transcription) => json_digest(transcription),
             Self::MediaIndex(index) => json_digest(index),
             Self::Projection(projection) => json_digest(projection),
             Self::Tombstone(tombstone) => json_digest(tombstone),
-            Self::Settings(settings) => json_digest(settings),
         }
     }
 }

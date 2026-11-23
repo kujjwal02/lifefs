@@ -2,7 +2,7 @@
 //! and the tombstone of a deleted note. One statement per kind and batch; each finds its meeting
 //! through `legacy_mc_meetings`, which the batch's meetings were written to first.
 
-use lifefs_core::ClosedSet;
+use lifefs_core::{ClosedSet, SourceKind};
 use std::collections::BTreeSet;
 
 use lifefs_core::legacy::LegacyMeetingId;
@@ -15,6 +15,8 @@ use sqlx::PgConnection;
 use crate::error::{ImportError, ImportResult};
 use lifefs_store::Error;
 
+/// The invitees come from the match's snapshot observation, which the batch before stored:
+/// `event.invited[].name`, or `event.attendees[].name` in older snapshots.
 pub(super) async fn write_calendar_matches(
     connection: &mut PgConnection,
     records: &[&CalendarMatchRecord],
@@ -54,18 +56,24 @@ pub(super) async fn write_calendar_matches(
         titles.push(title);
     }
     let written = sqlx::query!(
-        "INSERT INTO calendar_matches (meeting_id, observation_external_id, outcome, account,
-                                       event_id, title)
-         SELECT l.meeting_id, o.external_id, o.outcome, o.account, o.event_id, o.title
-         FROM UNNEST($1::bigint[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[])
-           AS o(legacy_id, external_id, outcome, account, event_id, title)
-         JOIN legacy_mc_meetings l ON l.legacy_mc_id = o.legacy_id",
+        r#"INSERT INTO calendar_matches (meeting_id, observation_external_id, outcome, account,
+                                        event_id, title, invited_names)
+           SELECT l.meeting_id, o.external_id, o.outcome, o.account, o.event_id, o.title,
+                  COALESCE(jsonb_path_query_array(
+                    COALESCE(s.body->'event'->'invited', s.body->'event'->'attendees'),
+                    '$[*].name ? (@.type() == "string")'), '[]')
+           FROM UNNEST($1::bigint[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[])
+             AS o(legacy_id, external_id, outcome, account, event_id, title)
+           JOIN legacy_mc_meetings l ON l.legacy_mc_id = o.legacy_id
+           LEFT JOIN observations s
+             ON s.source_id = $7 AND s.external_id = o.external_id"#,
         &legacy_ids,
         &external_ids as &[&str],
         &outcomes as &[&str],
         &accounts as &[Option<&str>],
         &event_ids as &[Option<&str>],
         &titles as &[Option<&str>],
+        SourceKind::McLegacy.as_str(),
     )
     .execute(&mut *connection)
     .await?;

@@ -26,8 +26,32 @@ pub(crate) struct RowBatches {
     pub calendar_matches: Vec<ImportRecord>,
     pub extractions: Vec<ImportRecord>,
     pub transcripts: Vec<ImportRecord>,
+    pub transcriptions: Vec<ImportRecord>,
     pub projections: Vec<ImportRecord>,
     pub tombstones: Vec<ImportRecord>,
+}
+
+impl RowBatches {
+    /// Adds what the note gave, and returns its outcome with the problem of an unreadable note.
+    fn add_transcript(
+        &mut self,
+        transcript: NoteTranscript,
+    ) -> (NoteTranscriptOutcome, Option<ProblemKind>) {
+        let outcome = transcript.outcome();
+        match transcript {
+            NoteTranscript::Read(record, transcription) => {
+                self.transcripts.push(ImportRecord::Transcript(record));
+                self.transcriptions
+                    .push(ImportRecord::NoteTranscription(transcription));
+            }
+            NoteTranscript::Unreadable(problem) => return (outcome, Some(problem)),
+            NoteTranscript::NoNote
+            | NoteTranscript::NoteDeleted
+            | NoteTranscript::NoSection
+            | NoteTranscript::ForOtherMeeting => {}
+        }
+        (outcome, None)
+    }
 }
 
 /// A row column that failed its check. The caller turns it into a problem for the row.
@@ -86,6 +110,7 @@ pub(crate) async fn import_meetings<S: ImportSink>(
         calendar_matches,
         extractions,
         transcripts,
+        transcriptions,
         projections,
         tombstones,
     } = batches;
@@ -95,6 +120,7 @@ pub(crate) async fn import_meetings<S: ImportSink>(
         calendar_matches,
         extractions,
         transcripts,
+        transcriptions,
         projections,
         tombstones,
     ] {
@@ -156,10 +182,9 @@ async fn row_records(
         started_at: meeting.started_at,
         title: row.title.as_deref(),
     };
-    let transcript =
-        note_transcript::for_row(note.as_ref(), row.note_path.as_deref(), &note_meeting)
-            .await
-            .map_err(RowFault::Fatal)?;
+    let transcript = note_transcript::for_row(note.as_ref(), vault_dir, &note_meeting)
+        .await
+        .map_err(RowFault::Fatal)?;
     batches.meetings.push(ImportRecord::LegacyMeeting(meeting));
     if let Some((observation, found)) = calendar {
         batches.calendar_observations.push(observation);
@@ -177,16 +202,7 @@ async fn row_records(
         }
         None => {}
     }
-    let outcome = transcript.outcome();
-    match transcript {
-        NoteTranscript::Read(record) => batches.transcripts.push(ImportRecord::Transcript(record)),
-        NoteTranscript::Unreadable(problem) => return Ok((outcome, Some(problem))),
-        NoteTranscript::NoNote
-        | NoteTranscript::NoteDeleted
-        | NoteTranscript::NoSection
-        | NoteTranscript::ForOtherMeeting => {}
-    }
-    Ok((outcome, None))
+    Ok(batches.add_transcript(transcript))
 }
 
 pub(crate) const fn column(field: &'static str, reason: &'static str) -> ColumnFault {

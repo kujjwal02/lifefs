@@ -3,8 +3,8 @@
 //! ledger reach their own tables, so a second run writes nothing.
 //!
 //! Settings and secrets go through `lifefs-settings`, which seals each secret value. The ledger
-//! holds a keyed digest of a secret, never a plain hash of its value. Settings claim no ledger
-//! key: the stored settings row is the record, and the settings service decides its outcome.
+//! holds a keyed digest of a secret, never a plain hash of its value. Settings never reach the
+//! ledger: the settings service merges them into the stored row field by field (decision 100).
 
 mod calls;
 mod error;
@@ -18,11 +18,11 @@ mod transcripts;
 use lifefs_core::ClosedSet;
 use lifefs_import_mc::records::{
     CalendarMatchRecord, ExtractionRecord, ImportRecord, KeyedRecord, LegacyMeetingRecord,
-    MediaIndexRecord, ObservationRecord, ProjectionRecord, SecretRecord, SttCacheRecord,
-    TombstoneRecord, TranscriptRecord,
+    MediaIndexRecord, NoteTranscriptionRecord, ObservationRecord, ProjectionRecord, SecretRecord,
+    SettingsRecord, SttCacheRecord, TombstoneRecord, TranscriptRecord,
 };
-use lifefs_import_mc::{ImportSink, SkipReason, WriteOutcome};
-use lifefs_settings::{SettingsImport, SettingsService};
+use lifefs_import_mc::{ImportSink, SettingsMerge, WriteOutcome};
+use lifefs_settings::{FieldImport, SettingsField, SettingsService};
 use sqlx::PgConnection;
 
 pub use error::{ImportError, ImportResult};
@@ -43,50 +43,35 @@ impl<'a> McImportSink<'a> {
     }
 
     async fn write(&self, batch: &[KeyedRecord]) -> ImportResult<Vec<WriteOutcome>> {
-        let mut outcomes = vec![WriteOutcome::Unchanged; batch.len()];
-        let mut claimed = Vec::with_capacity(batch.len());
-        for (position, record) in batch.iter().enumerate() {
-            let ImportRecord::Settings(settings) = record.record() else {
-                claimed.push(position);
-                continue;
-            };
-            // Through the settings service on its own connection. A no-op when the same settings
-            // are stored, so a batch that rolls back is safe to re-run.
-            let outcome = match settings::write_settings(self.settings, settings).await? {
-                SettingsImport::Written => WriteOutcome::Inserted,
-                SettingsImport::Unchanged => WriteOutcome::Unchanged,
-                SettingsImport::KeptStored => {
-                    WriteOutcome::Skipped(SkipReason::OtherSettingsStored)
-                }
-            };
-            if let Some(slot) = outcomes.get_mut(position) {
-                *slot = outcome;
-            }
-        }
-        let entries = claimed
+        let entries = batch
             .iter()
-            .filter_map(|position| batch.get(*position))
             .map(|record| self.ledger_entry(record))
             .collect::<Result<Vec<_>>>()?;
         let mut transaction = self.store.begin_import().await?;
-        let claims = ledger::claim(&mut transaction, &entries).await?;
+        let mut outcomes = ledger::claim(&mut transaction, &entries).await?;
         let mut new = NewRecords::default();
-        for (position, outcome) in claimed.into_iter().zip(claims) {
-            if let (Some(slot), Some(record)) = (outcomes.get_mut(position), batch.get(position)) {
-                *slot = outcome;
-                if outcome == WriteOutcome::Inserted {
-                    new.add(position, record.record());
-                }
+        for (position, (outcome, record)) in outcomes.iter().zip(batch).enumerate() {
+            if *outcome == WriteOutcome::Inserted {
+                new.add(position, record.record());
             }
         }
         self.write_new(&mut transaction, &new, &mut outcomes)
             .await?;
+        // A record the store skipped claims no key, so the next run decides again.
+        let skipped: Vec<&LedgerEntry<'_>> = outcomes
+            .iter()
+            .zip(&entries)
+            .filter(|(outcome, _)| matches!(outcome, WriteOutcome::Skipped(_)))
+            .map(|(_, entry)| entry)
+            .collect();
+        ledger::release(&mut transaction, &skipped).await?;
         transaction.commit().await?;
         Ok(outcomes)
     }
 
     /// Writes records new to the ledger to their tables. An observation the observations table
-    /// already holds with other bytes turns into a conflict in `outcomes`.
+    /// already holds with other bytes turns into a conflict in `outcomes`, and a transcript the
+    /// store refuses into a skip.
     async fn write_new(
         &self,
         transaction: &mut PgConnection,
@@ -106,7 +91,7 @@ impl<'a> McImportSink<'a> {
                 *slot = outcome;
             }
         }
-        write_meeting_rows(&mut *transaction, new).await?;
+        write_meeting_rows(&mut *transaction, new, outcomes).await?;
         // Through the settings service on its own connection. A no-op when the same value is
         // stored, so a batch that rolls back is safe to re-run.
         for record in &new.secrets {
@@ -127,11 +112,11 @@ impl<'a> McImportSink<'a> {
             | ImportRecord::CalendarMatch(_)
             | ImportRecord::Extraction(_)
             | ImportRecord::Transcript(_)
+            | ImportRecord::NoteTranscription(_)
             | ImportRecord::SttCacheEntry(_)
             | ImportRecord::MediaIndex(_)
             | ImportRecord::Projection(_)
-            | ImportRecord::Tombstone(_)
-            | ImportRecord::Settings(_) => *record.content_sha256().as_bytes(),
+            | ImportRecord::Tombstone(_) => *record.content_sha256().as_bytes(),
         };
         Ok(LedgerEntry {
             namespace: record.key().namespace,
@@ -148,16 +133,32 @@ impl ImportSink for McImportSink<'_> {
     async fn write_batch(&mut self, batch: &[KeyedRecord]) -> ImportResult<Vec<WriteOutcome>> {
         self.write(batch).await
     }
+
+    async fn write_settings(&mut self, record: &SettingsRecord) -> ImportResult<SettingsMerge> {
+        let merge = settings::write_settings(self.settings, record).await?;
+        let names = |outcome| merge.fields(outcome).map(SettingsField::as_str).collect();
+        Ok(SettingsMerge {
+            filled: names(FieldImport::Filled),
+            kept: names(FieldImport::Kept),
+        })
+    }
 }
 
-/// The rows that hang off an mc meeting or its call folder, one statement per kind.
+/// The rows that hang off an mc meeting or its call folder, one statement per kind. A
+/// transcript or transcription the store refuses turns into a skip in `outcomes`.
 async fn write_meeting_rows(
     transaction: &mut PgConnection,
     new: &NewRecords<'_>,
+    outcomes: &mut [WriteOutcome],
 ) -> ImportResult<()> {
     mc_rows::write_calendar_matches(&mut *transaction, &new.calendar_matches).await?;
     mc_rows::write_extractions(&mut *transaction, &new.extractions).await?;
-    transcripts::write_transcripts(&mut *transaction, &new.transcripts).await?;
+    let (positions, records): (Vec<usize>, Vec<_>) = new.transcripts.iter().copied().unzip();
+    let written = transcripts::write_transcripts(&mut *transaction, &records).await?;
+    set_outcomes(outcomes, &positions, written);
+    let (positions, records): (Vec<usize>, Vec<_>) = new.transcriptions.iter().copied().unzip();
+    let written = transcripts::write_transcriptions(&mut *transaction, &records).await?;
+    set_outcomes(outcomes, &positions, written);
     mc_rows::write_projections(&mut *transaction, &new.projections).await?;
     mc_rows::write_tombstones(&mut *transaction, &new.tombstones).await?;
     calls::write_stt_replies(&mut *transaction, &new.stt_replies).await?;
@@ -173,7 +174,8 @@ struct NewRecords<'a> {
     meetings: Vec<&'a LegacyMeetingRecord>,
     calendar_matches: Vec<&'a CalendarMatchRecord>,
     extractions: Vec<&'a ExtractionRecord>,
-    transcripts: Vec<&'a TranscriptRecord>,
+    transcripts: Vec<(usize, &'a TranscriptRecord)>,
+    transcriptions: Vec<(usize, &'a NoteTranscriptionRecord)>,
     projections: Vec<&'a ProjectionRecord>,
     tombstones: Vec<&'a TombstoneRecord>,
     stt_replies: Vec<&'a SttCacheRecord>,
@@ -190,14 +192,23 @@ impl<'a> NewRecords<'a> {
             ImportRecord::LegacyMeeting(meeting) => self.meetings.push(meeting),
             ImportRecord::CalendarMatch(found) => self.calendar_matches.push(found),
             ImportRecord::Extraction(extraction) => self.extractions.push(extraction),
-            ImportRecord::Transcript(transcript) => self.transcripts.push(transcript),
+            ImportRecord::Transcript(transcript) => self.transcripts.push((position, transcript)),
+            ImportRecord::NoteTranscription(transcription) => {
+                self.transcriptions.push((position, transcription));
+            }
             ImportRecord::Projection(projection) => self.projections.push(projection),
             ImportRecord::Tombstone(tombstone) => self.tombstones.push(tombstone),
             ImportRecord::SttCacheEntry(entry) => self.stt_replies.push(entry),
             ImportRecord::MediaIndex(index) => self.media_indexes.push(index),
-            // Written in `write`, outside the ledger.
-            ImportRecord::Settings(_) => {}
             ImportRecord::Secret(secret) => self.secrets.push(secret),
+        }
+    }
+}
+
+fn set_outcomes(outcomes: &mut [WriteOutcome], positions: &[usize], written: Vec<WriteOutcome>) {
+    for (position, outcome) in positions.iter().zip(written) {
+        if let Some(slot) = outcomes.get_mut(*position) {
+            *slot = outcome;
         }
     }
 }

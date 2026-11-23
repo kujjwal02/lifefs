@@ -32,9 +32,10 @@ never writes the vault.
 | `extraction_json` | An extraction record, provider `claude-code/sonnet`, pipeline version `mc-0.14.0` |
 | `note_path` and its hashes | A projection record with the note and section hashes from the job store, or a tombstone when the note was deleted |
 | The note's `## Transcript` section | A transcript record: the meeting's stored transcript, provenance `mc_note` (see below) |
+| The note's `transcription*` front matter keys | A note transcription record: how mc transcribed that transcript |
 | `calls/<id>/stt/*.json` | An STT cache entry; a reply keeps its request options and sample SHA-256 |
 | `calls/<id>/` | A media index entry: each media file, local, on Drive, or both |
-| `settings.toml` | A settings record, and one secret record per secret |
+| `settings.toml` | Settings merged field by field into the stored ones (decision 100), and one secret record per secret |
 
 Meet and huddle lines are stored raw. Their parsers come later. The importer reads only the
 envelope time and the line type, for the counts. `.rejoin` files, `logs/` and `debug/` are left
@@ -47,8 +48,13 @@ full import counts them for `counts.json`, under `skipped_legacy.payload_files` 
 ## Transcripts from mc's notes
 
 mc's note is the only copy of an old transcript (decision 99). For each selected row whose note
-still exists, the importer opens the note at the row's `note_path`. It reads no other note. The
-front matter `meeting_id` must equal the mc row id, and `source` gives the transcript source.
+still exists, the importer opens the note at the path its note record gives, under mc's
+`vault_dir`. It reads no other note. The
+front matter `meeting_id` must equal the mc row id, and `source` gives the transcript source. mc
+wrote every note with LF line ends and no byte order mark, so a note that has either, or that does
+not start with a `---` line, is unreadable. The `transcription`, `transcription_provider`,
+`transcription_reason`, `transcription_minutes` and `transcription_error` keys say how mc
+transcribed the meeting: captions only, or partly or wholly from speech-to-text.
 
 The section starts at the `## Transcript` heading and ends at the next level 2 heading, such as
 `## Chat`, or at mc's `%% mc:end transcript %%` marker. Each line has this shape:
@@ -62,15 +68,21 @@ The time is minutes and seconds from the call start, or hours, minutes and secon
 hour. Italic lines, such as mc's note that part of the transcript came from call audio, are
 skipped. The trailing `^s<n>` is the block id mc's citations point at; the importer drops it
 and the backslashes mc put before Markdown characters. Each line becomes a segment with the
-speaker's name and no speaker number. A segment
+speaker's name and no speaker number. mc labelled a speaker its speech-to-text could not name
+`Speaker <n>`, numbered within each 5-minute part; a transcript with such a line has speaker
+naming `diarized`, else `real`. A segment
 ends where the next one starts, and the last one ends where it starts. The transcript starts at
 the row's start time, its platform comes from the input kind, and it has no attendees or chat.
 
 The sink stores it as the meeting's `meeting_transcripts` row at the meeting's input revision,
-with provenance `mc_note`, verdict `kept` and pipeline version `mc-0.14.0`. A meeting the owner
-deleted gets no transcript. The transcript route then returns its lines, and
-`lifefs reprocess <meeting>` runs extraction and render on it. Render writes a new lifefs note
-in `notes.folder`; it does not splice mc's note.
+with provenance `mc_note`, verdict `kept` and pipeline version `mc-0.14.0`, and the
+transcription keys as its `legacy_mc_transcriptions` row. A meeting the owner deleted gets
+neither, and a meeting that already has another transcript, such as a call lifefs captured too,
+keeps it. The transcript route then returns its lines, and `lifefs reprocess <meeting>` or Try
+again on an imported failed job runs extraction and render on it. Render writes mc's row id as
+`meeting_id`, mc's transcription keys, and mc's frozen calendar match with its invitees. It
+writes a new lifefs note in `notes.folder` and never splices mc's note. An imported step that
+finds no transcript waits for the user with a hint to run the import, so no deploy reruns it.
 
 ## Selecting meetings
 
@@ -89,19 +101,26 @@ each record with one of four outcomes:
 - `Unchanged`: the key exists with the same digest.
 - `Conflict`: the key exists with another digest. The stored record stays, and the report counts
   the conflict.
-- `Skipped`: a store rule kept what the store holds, with a `SkipReason`. Today the one rule is
-  settings: settings already stored in lifefs stay when they differ from mc's.
+- `Skipped`: a store rule kept what the store holds, with a `SkipReason`, and the key stays
+  unclaimed, so the next run decides again. A transcript or note transcription is skipped when
+  the owner deleted its meeting (`MeetingDeleted`) or the meeting already has another transcript
+  (`MeetingHasTranscript`).
+
+Settings have no key. The settings service merges them into the stored settings: mc fills each
+field lifefs has not set, and every field lifefs has set stays (decision 100).
 
 So a second run adds nothing, and a changed file shows up as a conflict, never as an overwrite.
 
 ## The report
 
 The report lists added, unchanged, conflict and skipped counts per record kind, then each reason
-the store skipped records for, as `settings 1: other settings are already stored; they stay as they
-are`. It counts what it read by the rules of `scripts/mc-counts.ts` and sets each count beside the
-one in `counts.json`. It also lists the problems the importer skipped, such as a line that is not
-JSON. The verdict is `pass` when every count matches, nothing conflicts and the importer skipped
-nothing. A record the store skipped does not fail it.
+the store skipped records for, as `transcript 1: the meeting already has a transcript; it stays as
+it is`. Two lines name the settings fields by name, never by value: `settings filled from mc:` and
+`settings kept in lifefs:`, each with `none` when empty. It counts what it read by the rules of
+`scripts/mc-counts.ts` and sets each count beside the one in `counts.json`. It also lists the
+problems the importer skipped, such as a line that is not JSON. The verdict is `pass` when every
+count matches, nothing conflicts and the importer skipped nothing. A record the store skipped does
+not fail it: the expected count of a kind leaves out its skipped records.
 
 A `note transcript` table counts the selected meetings by what their note gave: `read`,
 `no_note`, `note_deleted`, `no_transcript_section`, `note_for_other_meeting` (the front matter
@@ -125,6 +144,11 @@ secret values never reach it, the terminal or the logs.
   transcript is not read. The cutover finds moved notes by frontmatter later.
 - An imported transcript has no chat, attendees or line end times, because the note keeps none.
   A note edited after an import is a conflict on the next run; the stored transcript stays.
+- A note whose `transcription*` keys do not parse is unreadable as a whole, so its transcript is
+  not imported either. The problem names the key.
+- The transcription keys are read from the note as it is now. For a transcript stored by an
+  earlier import, they come from the current note, which may be a later edit than the stored
+  transcript.
 - The calendar match observation takes the job row's creation time, because mc kept no match
   time.
 - The media index stores paths relative to each call folder. The data folder they live under is

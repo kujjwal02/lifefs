@@ -19,9 +19,10 @@ The crate is deleted after cutover.
 ## A batch
 
 Each batch is one transaction. The ledger decides each record's outcome first. Only records new
-to the ledger reach their tables, so a second run writes nothing. Settings and secrets go through
-the settings service, which seals each secret. The [store page](/store) describes the import
-tables and the ledger digest.
+to the ledger reach their tables, so a second run writes nothing. A record a store rule skips
+gives its ledger key back. Secrets go through the settings service, which seals each secret.
+Settings skip the ledger: the settings service merges them field by field (decision 100). The
+[store page](/store) describes the import tables and the ledger digest.
 
 `lifefs import mc` uses the sink. So does the live check
 `cargo run -p lifefs-store-import-mc --example import_mc_live`.

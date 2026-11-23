@@ -6,7 +6,6 @@ use crate::digest::Sha256Digest;
 
 /// mc's `settings.toml` without its secret values. Each secret appears as a [`SecretRef`]; its
 /// value travels in a [`SecretRecord`] of its own.
-#[derive(Serialize)]
 pub struct SettingsRecord {
     pub my_name: Option<String>,
     /// `None`: mc's default, `~/knowledge`.
@@ -23,7 +22,6 @@ pub struct SettingsRecord {
     pub secrets: Vec<SecretRef>,
 }
 
-#[derive(Serialize)]
 pub struct LlmConfig {
     pub provider: Option<LlmProvider>,
     pub model: Option<String>,
@@ -49,7 +47,6 @@ pub enum McEffort {
     High,
 }
 
-#[derive(Serialize)]
 pub struct TranscriptionConfig {
     pub provider: Option<TranscriptionProvider>,
     pub model: Option<String>,
@@ -63,7 +60,6 @@ pub enum TranscriptionProvider {
     Wispr,
 }
 
-#[derive(Serialize)]
 pub struct DriveConfig {
     pub enabled: bool,
     pub account: Option<String>,
@@ -105,7 +101,7 @@ impl Default for MeetConfig {
 }
 
 /// Which secret, without its value.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SecretRef {
     pub kind: SecretKind,
     /// The Google account for a refresh token; empty when the kind has one value.

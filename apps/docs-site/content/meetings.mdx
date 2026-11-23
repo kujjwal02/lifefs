@@ -48,7 +48,10 @@ transcript. The chain stops there, so no note is written.
 
 A transcript row records its provenance. `transcribe_step` rows come from this step and need the
 revision's input row. `mc_note` rows come from [`lifefs import mc`](/import-mc), which reads them
-from mc's notes. No input row or observation backs them, so no step rebuilds them.
+from mc's notes. No input row or observation backs them, so no step rebuilds them. A render of
+an `mc_note` transcript writes mc's row id, mc's transcription keys and mc's frozen calendar match
+(decision 99). A step of an imported meeting that finds no transcript or no input fails as
+`NeedsUser` with a hint to run the import, so a deploy never queues it again.
 
 ## Failures
 

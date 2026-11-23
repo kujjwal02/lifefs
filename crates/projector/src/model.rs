@@ -2,7 +2,7 @@
 //! projector reads no store, clock or settings.
 
 use jiff::tz::TimeZone;
-use lifefs_core::{MeetingId, Transcript};
+use lifefs_core::{MeetingId, Transcript, TranscriptionSource};
 
 /// Everything one note shows.
 #[derive(Debug, Clone)]
@@ -123,47 +123,6 @@ pub struct CaptionFix {
     pub likely: String,
     pub is_unsure: bool,
     pub citations: Vec<Citation>,
-}
-
-/// Where the transcript's lines came from. Phase 3 adds speech-to-text; the keys exist now so a
-/// note never changes shape.
-#[derive(Debug, Clone)]
-pub enum TranscriptionSource {
-    /// Every line is a caption.
-    Captions,
-    /// Captions stand in while speech-to-text is owed.
-    Pending {
-        provider_label: String,
-        reason: Option<FallbackReason>,
-    },
-    /// The provider refused, so the captions stay.
-    CaptionsKept {
-        provider_label: String,
-        reason: Option<FallbackReason>,
-        error: String,
-    },
-    /// Some or all lines came from speech-to-text.
-    Speech {
-        provider_label: String,
-        /// The provider's short name, such as `deepgram`.
-        provider: String,
-        reason: FallbackReason,
-        speech_min: f64,
-        has_caption_lines: bool,
-    },
-}
-
-/// Why caption lines were replaced.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FallbackReason {
-    Empty,
-    TooFew,
-    Failed,
-    Sparse,
-    OtherLanguage,
-    NonEnglishSpeech,
-    Garbled,
-    Forced,
 }
 
 /// Links to the call's recording, built by whoever owns the media index.

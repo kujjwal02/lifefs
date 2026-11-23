@@ -13,8 +13,7 @@ use lifefs_core::{FailureKind, InputRevision, MeetingId, PipelineVersion, StepFa
 use lifefs_extraction::StoredOutcome;
 use lifefs_projector::{
     EditPolicy, Extraction, LibraryTitle, NoteModel, NoteOwnership, NotePlan, OwnershipUpdate,
-    ProjectorError, TranscriptionSource, WriteOutcome, WriteScope, changes_only_section_text,
-    plan_note,
+    ProjectorError, WriteOutcome, WriteScope, changes_only_section_text, plan_note,
 };
 use lifefs_settings::Settings;
 use lifefs_store::{
@@ -24,7 +23,7 @@ use lifefs_store::{
 
 use crate::extract::complete_extraction;
 use crate::fault::StepFault;
-use crate::{LeaseCheck, StepSettings, note_model, transcribe};
+use crate::{LeaseCheck, StepSettings, imported, note_model, transcribe};
 
 /// What a render wrote.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -188,16 +187,18 @@ async fn note(
         None => TimeZone::fixed(Offset::constant(5).saturating_add(SignedDuration::from_mins(30))),
     };
     let library_title = library_title(store, meeting).await?;
+    let (legacy_meeting_id, transcription) =
+        imported::note_source(store, meeting, revision).await?;
     Ok(NoteModel {
         meeting_id: meeting,
-        legacy_meeting_id: None,
+        legacy_meeting_id,
         transcript: kept.transcript,
         calendar_match: note_model::calendar_match(calendar),
         extraction,
         my_name: settings.my_name.clone(),
         time_zone,
         recording: None,
-        transcription: TranscriptionSource::Captions,
+        transcription,
         library_title,
     })
 }

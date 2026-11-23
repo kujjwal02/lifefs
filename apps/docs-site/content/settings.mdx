@@ -60,9 +60,14 @@ text, the decoded bytes and the derived ledger subkey are zeroized once the ciph
 settings document, the secrets by slot, and three desktop switches (Slack caption reading,
 pressing the Captions tab, hiding Meet captions) that the desktop app takes in phase 2. A key
 lifefs does not map fails the read. A parse error gives the line and column, never the line's
-text, which can hold a secret. `SettingsService::import` writes the settings only when none are
-stored yet. Settings already stored stay, and the import returns `KeptStored` when they differ
-from the imported ones or `Unchanged` when they are equal.
+text, which can hold a secret. `SettingsService::import` merges the imported settings into the
+stored ones field by field (decision 100). An imported value fills each field lifefs has not set,
+and every field lifefs has set stays. A field counts as unset while it holds its default. The LLM
+endpoint (`provider`, `model`, `base_url`, `effort`) merges as one field, `llm`, and the
+transcription service as one field, `transcription`, because their values validate only
+together. `SettingsImport` says, per `SettingsField`, whether the import filled it, kept the
+stored value, found the same value, or had no value for it. It writes only when a field was
+filled, and the merged settings must validate.
 
 ## Known limits
 
@@ -70,7 +75,7 @@ from the imported ones or `Unchanged` when they are equal.
   key file is not the one that sealed it. Signing in or entering a key again replaces the row.
 - Changing the Google client deletes the old tokens without revoking them at Google. They stop
   working when Google expires them.
-- The import keeps settings that differ from the mc file. Delete the settings row to import them.
+- A field the owner set to its default counts as unset, so an import fills it from mc.
 - `ChangeLlmEndpoint` does not clear `llm.effort`. Moving from `claude-code` to `anthropic` with an
   effort set fails validation until a save removes it.
 - Missing secrets show up when a feature uses them, not when settings are saved: a `deepgram`

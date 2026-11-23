@@ -105,19 +105,22 @@ key file no guess at a secret can be checked against the ledger. The value itsel
 Each batch is one transaction. The ledger claims up to 5000 keys per statement with `UNNEST` arrays,
 and only records new to it reach their tables. Every table then takes one statement per kind and
 batch: meetings with their title documents, legacy rows and jobs; observations with their search
-documents; calendar matches, extractions, transcripts from mc's notes into `meeting_transcripts`
-with provenance `mc_note`, projections with their sections, tombstones, STT replies,
+documents; calendar matches with the invitees of their snapshot, extractions, transcripts from
+mc's notes into `meeting_transcripts` with provenance `mc_note` and their transcription keys into
+`legacy_mc_transcriptions`, projections with their sections, tombstones, STT replies,
 call archives and media files. Rows that hang off an mc meeting find it by mc row id in
-`legacy_mc_meetings`. Settings and secrets go through `SettingsService` on its own connection; both
-writes are no-ops when the same value is stored, so a rolled-back batch re-runs safely. Settings
-claim no ledger key: the settings service gives their outcome. With no settings stored they are
-`Inserted`; equal settings are `Unchanged`; other stored settings stay, the record is `Skipped`,
-and the rest of the import goes on. A secret that differs from the stored one stops the import
-with an error.
+`legacy_mc_meetings`. A transcript or transcription whose meeting the owner deleted, or whose
+meeting already has another transcript, is `Skipped`, and its ledger key is dropped in the same
+transaction, so the next run decides again. Secrets go through `SettingsService` on its own
+connection; the write is a no-op when the same value is stored, so a rolled-back batch re-runs
+safely. A secret that differs from the stored one stops the import with an error. Settings never
+reach the ledger: `SettingsService::import` merges them into the stored settings field by field
+(decision 100), and the sink returns the filled and kept field names.
 
 The other tables hold:
 
-- the legacy meeting row, its extraction as mc wrote it, and its frozen calendar match;
+- the legacy meeting row, its extraction as mc wrote it, and its frozen calendar match, which
+  `calendar_match` returns until a lifefs match replaces it;
 - the speech-to-text reply cache of each call folder, with the key a new request is matched by;
 - each call folder's archive state, and where each media file is: on disk, on Drive, or both;
 - note ownership with whole-note and section hashes, and tombstones for deleted notes.

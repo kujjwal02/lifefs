@@ -218,7 +218,7 @@ window keep no video, or local media grows by about 230 MB per hour.
 | 3 | Turn off "Start at login" in the mc tray | plist gone or disabled | Turn it on |
 | 4 | Disable (not remove) mc-meet in every browser that has it | `chrome://extensions` shows it off | Enable it |
 | 5 | Quit mc from the tray | `pgrep -f "Meeting Capture.app"` prints nothing, 2 min later still nothing | Open the app |
-| 6 | Run `lifefs import mc` on a fresh backup, which stores old transcripts from mc's notes (decision 99). Point the lifefs notes folder at the vault | Copied notes open; the next lifefs note lands at the expected path | Point the notes folder back |
+| 6 | Run `lifefs import mc` on a fresh backup, which stores old transcripts from mc's notes (decision 99). Point the lifefs notes folder at the vault, which holds mc's notes | The import report ends `verdict: pass`; mc's notes open from the lifefs notes folder; the next lifefs note lands at the expected path | Point the notes folder back |
 | 7 | Point `meetingcapture:` at lifefs (`lsregister -f` on lifefs.app) | `open meetingcapture://call/<folder>/folder` opens the folder | `lsregister -f` on mc's app |
 | 8 | Enable the lifefs extension, huddle reader (auto press on), capture, projector to the vault | lifefs tray shows ready | Disable all four |
 | 9 | Solo Meet test call and solo huddle | One note each, at the expected path | See below |

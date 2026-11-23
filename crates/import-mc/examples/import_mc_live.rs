@@ -10,9 +10,9 @@ use std::io::Write as _;
 use std::path::PathBuf;
 
 use anyhow::{Context as _, bail};
-use lifefs_import_mc::records::{KeyedRecord, RecordKey};
+use lifefs_import_mc::records::{KeyedRecord, RecordKey, SettingsRecord};
 use lifefs_import_mc::{
-    ImportSink, MeetingSelection, Sha256Digest, Verdict, WriteOutcome, import_mc,
+    ImportSink, MeetingSelection, SettingsMerge, Sha256Digest, Verdict, WriteOutcome, import_mc,
 };
 
 /// Keyed by `(source_id, external_id)` for observations and `(kind, natural id)` otherwise.
@@ -41,6 +41,14 @@ impl ImportSink for MemorySink {
             })
             .collect();
         std::future::ready(Ok(outcomes))
+    }
+
+    /// The map holds no settings, so nothing is filled or kept.
+    fn write_settings(
+        &mut self,
+        _settings: &SettingsRecord,
+    ) -> impl Future<Output = Result<SettingsMerge, Infallible>> + Send {
+        std::future::ready(Ok(SettingsMerge::default()))
     }
 }
 

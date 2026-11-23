@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM import_records r\n         USING UNNEST($1::text[], $2::text[]) AS o(namespace, record_id)\n         WHERE r.namespace = o.namespace AND r.record_id = o.record_id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "efcecb81bff7adfca987bebc67080d208d903f3df09fa68288b797eca5d11ae8"
+}
