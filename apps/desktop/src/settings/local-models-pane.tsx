@@ -3,7 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { commands, type LocalModelSet, type ModelSet, type ModelSetInstall } from "../gen/bindings";
 import { failureMessage } from "../server/api";
-import { asyncState } from "../server/queries";
+import { filledState } from "../server/queries";
 import { CallLanguageSetting } from "./call-language";
 import { modelSetKey, useLocalModelSet } from "./local-models-query";
 import { PaneHeading, SettingError, SettingList, SettingRow } from "./rows";
@@ -145,10 +145,9 @@ function ModelSetSetting({ set, purpose }: { readonly set: ModelSet; readonly pu
   const model = useLocalModelSet(set);
   return (
     <AsyncView
-      state={asyncState(model, () => false)}
+      state={filledState(model)}
       loadingLabel={`Loading ${modelSetTitle(set).toLowerCase()}`}
       loading={<Skeleton className="h-12 w-full rounded-md" />}
-      empty={{ title: `No ${modelSetTitle(set).toLowerCase()}` }}
     >
       {(value) => <ModelSetRows set={set} purpose={purpose} model={value} />}
     </AsyncView>

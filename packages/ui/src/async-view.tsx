@@ -20,6 +20,9 @@ export type AsyncState<T> =
     }
   | { readonly status: "ready"; readonly value: T };
 
+/** The state of a read that always has a value once it loads, so it is never empty. */
+export type FilledAsyncState<T> = Exclude<AsyncState<T>, { readonly status: "empty" }>;
+
 export interface EmptyProps {
   readonly title: ReactNode;
   /** Why it is empty and what fills it. */
@@ -89,15 +92,17 @@ function ListSkeleton({ rows }: { rows: number }) {
   );
 }
 
-export interface AsyncViewProps<T> {
-  readonly state: AsyncState<T>;
+/** A state that can be empty needs `empty`; a filled one takes none, since it would never show. */
+export type AsyncViewProps<T> = {
   /** Read by screen readers while loading, such as "Loading meetings". */
   readonly loadingLabel: string;
   /** A custom placeholder. The default is four list rows. */
   readonly loading?: ReactNode;
-  readonly empty: EmptyProps;
   readonly children: (value: T) => ReactNode;
-}
+} & (
+  | { readonly state: AsyncState<T>; readonly empty: EmptyProps }
+  | { readonly state: FilledAsyncState<T>; readonly empty?: never }
+);
 
 /** Renders the right view for each async state, so no screen forgets one. */
 export function AsyncView<T>({ state, loadingLabel, loading, empty, children }: AsyncViewProps<T>) {
@@ -110,7 +115,8 @@ export function AsyncView<T>({ state, loadingLabel, loading, empty, children }: 
         </div>
       );
     case "empty":
-      return <Empty {...empty} />;
+      // The props type pairs an empty state with `empty`, so this is never undefined here.
+      return empty === undefined ? null : <Empty {...empty} />;
     case "error":
       return <Failure {...state} />;
     case "ready":

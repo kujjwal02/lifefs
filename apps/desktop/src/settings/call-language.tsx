@@ -4,7 +4,7 @@ import { AsyncView, Select, type SelectOption, Skeleton } from "@lifefs/ui";
 import { useQuery } from "@tanstack/react-query";
 import { type CallLanguage, type CallRoute, commands } from "../gen/bindings";
 import { failureMessage } from "../server/api";
-import { asyncState } from "../server/queries";
+import { filledState } from "../server/queries";
 import { type DesktopPreferences, useChangePreference, usePreferences } from "./preferences";
 import { callRouteKey } from "./local-models-query";
 import { SettingError, SettingList, SettingRow } from "./rows";
@@ -116,10 +116,9 @@ export function CallLanguageSetting() {
   const preferences = usePreferences();
   return (
     <AsyncView
-      state={asyncState(preferences, () => false)}
+      state={filledState(preferences)}
       loadingLabel="Loading the call language"
       loading={<Skeleton className="h-12 w-full rounded-md" />}
-      empty={{ title: "No settings" }}
     >
       {(value) => <CallLanguageRow preferences={value} />}
     </AsyncView>
