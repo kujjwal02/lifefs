@@ -6,7 +6,7 @@ import { type CallLanguage, type CallRoute, commands } from "../gen/bindings";
 import { failureMessage } from "../server/api";
 import { asyncState } from "../server/queries";
 import { type DesktopPreferences, useChangePreference, usePreferences } from "./preferences";
-import { useLocalModelSet } from "./local-models-query";
+import { callRouteKey } from "./local-models-query";
 import { SettingError, SettingList, SettingRow } from "./rows";
 
 /** Returns `list`, and fails to compile when it misses a `CallLanguage`. */
@@ -71,10 +71,9 @@ function routeText(route: CallRoute): string {
 
 /** The route the job host gives the next call, with the models installed now. */
 function useRoute(language: CallLanguage) {
-  const speech = useLocalModelSet("speech");
+  // The speech set's query refreshes this one when its install finishes.
   return useQuery({
-    // The speech set's install state is in the key, so a finished install reads the route again.
-    queryKey: ["desktop", "local-models", "route", language, speech.data?.install.state] as const,
+    queryKey: callRouteKey(language),
     queryFn: () => commands.callLanguageRoute(language),
   });
 }
