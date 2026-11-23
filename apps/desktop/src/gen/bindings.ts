@@ -132,7 +132,14 @@ export const commands = {
 	 *  A message for the owner: what stopped the restore and what to do.
 	 */
 	restoreCallMedia: (callFolder: string, mediaAt: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("restore_call_media", { callFolder, mediaAt }, options),
-	/**  The route of the next call in `language`. */
+	/**
+	 *  The route of the next call in `language`. The models folder is read on a blocking thread,
+	 *  off the main thread.
+	 * 
+	 *  # Errors
+	 * 
+	 *  A `CommandError` when the folder read stops on a panic.
+	 */
 	callLanguageRoute: (language: CallLanguage, options?: InvokeOptions) => __TAURI_INVOKE<CallRoute>("call_language_route", { language }, options),
 	/**  Logs `failure` with its `error.kind`. */
 	reportWebviewFailure: (failure: WebviewFailure, options?: InvokeOptions) => __TAURI_INVOKE<void>("report_webview_failure", { failure }, options),

@@ -5,9 +5,10 @@
 use lifefs_desktop_jobs::{NextCallRoute, SpeechRoute, next_call_route};
 use lifefs_settings::CallLanguage;
 use serde::Serialize;
-use tauri::State;
+use tauri::{AppHandle, Manager as _};
 
 use crate::DesktopState;
+use crate::commands::CommandError;
 
 /// Where the next call in a language is heard, with the models installed now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
@@ -27,17 +28,28 @@ pub enum CallRoute {
     ModelsUnreadable,
 }
 
-/// The route of the next call in `language`.
+/// The route of the next call in `language`. The models folder is read on a blocking thread,
+/// off the main thread.
+///
+/// # Errors
+///
+/// A `CommandError` when the folder read stops on a panic.
 #[tauri::command]
 #[specta::specta]
-#[allow(clippy::needless_pass_by_value)] // Tauri hands commands their arguments by value.
-pub fn call_language_route(state: State<'_, DesktopState>, language: CallLanguage) -> CallRoute {
-    match next_call_route(language, &state.dirs().models()) {
+pub async fn call_language_route(
+    app: AppHandle,
+    language: CallLanguage,
+) -> Result<CallRoute, CommandError> {
+    let models_dir = app.state::<DesktopState>().dirs().models();
+    let next = tauri::async_runtime::spawn_blocking(move || next_call_route(language, &models_dir))
+        .await
+        .map_err(|_| CommandError::new("The models folder could not be read."))?;
+    Ok(match next {
         NextCallRoute::Route(SpeechRoute::OnMac) => CallRoute::OnMac,
         NextCallRoute::Route(SpeechRoute::OnMacOnly) => CallRoute::OnMacOnly,
         NextCallRoute::Route(SpeechRoute::Deepgram) => CallRoute::Deepgram,
         NextCallRoute::NeedsSpeechModel => CallRoute::NeedsSpeechModel,
         NextCallRoute::NeedsMultilingualModel => CallRoute::NeedsMultilingualModel,
         NextCallRoute::ModelsUnreadable => CallRoute::ModelsUnreadable,
-    }
+    })
 }
