@@ -38,7 +38,8 @@ pub enum FolderRepair {
     Repaired { segments: Vec<SegmentRecord> },
 }
 
-/// Repairs one call folder, unless its writer is alive.
+/// Repairs one call folder, unless its writer is alive, then runs the user Stops' cuts held for
+/// it ([`crate::hold_cut`]).
 ///
 /// # Errors
 ///
@@ -51,7 +52,7 @@ pub fn repair_folder(folder: &Path) -> Result<FolderRepair, StemWriterError> {
         tracing::info!("repair.folder_busy");
         return Ok(FolderRepair::Busy);
     };
-    repair_locked(folder)
+    repair_and_cut(folder)
 }
 
 /// Repairs one call folder whose lock the caller already holds, such as a step that waited for
@@ -64,7 +65,15 @@ pub fn repair_under_lock(
     folder: &Path,
     _lock: &FolderLock,
 ) -> Result<FolderRepair, StemWriterError> {
-    repair_locked(folder)
+    repair_and_cut(folder)
+}
+
+/// Repairs the folder, then runs the user Stops' cuts held for it, so every reader that repairs
+/// first reads no audio from after a Stop. The caller holds its lock.
+fn repair_and_cut(folder: &Path) -> Result<FolderRepair, StemWriterError> {
+    let repaired = repair_locked(folder)?;
+    crate::cut::run_held_cuts_locked(folder)?;
+    Ok(repaired)
 }
 
 /// Repairs the folder. The caller holds its lock.

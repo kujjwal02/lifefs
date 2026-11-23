@@ -62,68 +62,32 @@ pub async fn stop(app: &AppHandle, target: &StopTarget) -> Stopped {
     session_ids.extend(target.session_ids.iter().cloned());
     session_ids.sort();
     session_ids.dedup();
-    let relay = Relay::of(target.source, StopOrigin::Menu, pressed_at);
-    relay_stop(app, target.source, relay, pressed_at, session_ids).await;
+    relay_stop(app, target.source, Repeat::Write, pressed_at, session_ids).await;
     Stopped::Ended
 }
 
-/// Who sent the Stop the server stored.
-#[derive(Debug, Clone, Copy)]
-enum StopOrigin {
-    /// This menu's Stop: a second press is a new Stop.
-    Menu,
-    /// Another client's Stop, which the capture's live read found. The menu may have relayed
-    /// it already.
-    OtherClient,
-}
-
-/// What a Stop asks of the sessions on this Mac, chosen by the call's source.
-#[derive(Debug, Clone, Copy)]
-enum Relay {
-    /// A stop request in the outbox for each Meet tab.
-    MeetTabs(Repeat),
-    /// A stop of the huddle in the reader, from the Stop's instant: lines and audio seen from
-    /// then on are not sent.
-    Huddle { stopped_at: Timestamp },
-    /// Nothing on this Mac captures calendar or import calls, so the server's stop is the whole
-    /// stop. No call has the audio source: audio joins the call Meet or the huddle opened.
-    NotOnMac,
-}
-
-impl Relay {
-    const fn of(source: SourceKind, origin: StopOrigin, stopped_at: Timestamp) -> Self {
-        match source {
-            SourceKind::Meet => Self::MeetTabs(match origin {
-                StopOrigin::Menu => Repeat::Write,
-                StopOrigin::OtherClient => Repeat::SkipWaiting,
-            }),
-            // The reader keeps the first Stop's time, so a second Stop changes nothing.
-            SourceKind::SlackHuddle => Self::Huddle { stopped_at },
-            SourceKind::GoogleCalendar | SourceKind::McLegacy | SourceKind::CallAudio => {
-                Self::NotOnMac
-            }
-        }
-    }
-}
-
-/// Cuts the audio each session of a call the server ended with a Stop captured after `cut_at`,
-/// then tells each to stop capturing. The cut is held first, so the pause the stop causes runs
-/// it.
+/// Cuts the audio each session of a call the server ended with a Stop captured after
+/// `stopped_at`, then tells each to stop capturing: a stop request in the outbox for each Meet
+/// tab, or a stop of the huddle in the reader from `stopped_at`, so lines and audio seen from
+/// then on are not sent. The reader keeps the first Stop's time, so a second Stop changes
+/// nothing there. Nothing on this Mac captures calendar or import calls, so the server's stop
+/// is the whole stop; audio joins the call Meet or the huddle opened. The cut is held first, so
+/// the pause the stop causes runs it.
 async fn relay_stop(
     app: &AppHandle,
     source: SourceKind,
-    relay: Relay,
-    cut_at: Timestamp,
+    repeat: Repeat,
+    stopped_at: Timestamp,
     session_ids: Vec<String>,
 ) {
-    cut_captures(app, source, session_ids.clone(), cut_at).await;
-    match relay {
-        Relay::MeetTabs(repeat) => {
+    cut_captures(app, source, session_ids.clone(), stopped_at).await;
+    match source {
+        SourceKind::Meet => {
             for session_id in session_ids {
                 request_tab_stop(app, session_id, repeat).await;
             }
         }
-        Relay::Huddle { stopped_at } => {
+        SourceKind::SlackHuddle => {
             let Some(control) = app.try_state::<Arc<HuddleControl>>() else {
                 crate::log::warn(
                     "stop.huddle_reader_missing",
@@ -135,7 +99,7 @@ async fn relay_stop(
                 control.stop(&session_id, stopped_at);
             }
         }
-        Relay::NotOnMac => {}
+        SourceKind::GoogleCalendar | SourceKind::McLegacy | SourceKind::CallAudio => {}
     }
 }
 
@@ -208,8 +172,7 @@ pub async fn follow_server_end(
                 source.kind = source.as_str(),
                 "another client stopped a call that captures on this Mac"
             );
-            let relay = Relay::of(source, StopOrigin::OtherClient, at);
-            relay_stop(app, source, relay, at, vec![session_id]).await;
+            relay_stop(app, source, Repeat::SkipWaiting, at, vec![session_id]).await;
         }
         (ServerEndCause::UserStopped, SessionCapture::StoppedOnMac)
         | (ServerEndCause::NotStopped | ServerEndCause::Unread, _) => {}
@@ -223,8 +186,9 @@ struct ServerEndRead {
     at: Timestamp,
 }
 
-/// `GET /calls/{id}/transitions`: the move that ended the call. `None` when no move ended it,
-/// which a call the live read dropped has only after a server fault.
+/// `GET /calls/{id}/transitions`: the move that ended the call. A split of an ended call moves
+/// it from `ended` to `ended` without ending it, so it is skipped. `None` when no move ended
+/// it, which a call the live read dropped has only after a server fault.
 async fn end_of_call(
     server: &ServerClient,
     call_id: &str,
@@ -235,7 +199,10 @@ async fn end_of_call(
     Ok(transitions
         .iter()
         .rev()
-        .find(|transition| transition.to == CallTransitionViewTo::Ended)
+        .find(|transition| {
+            transition.to == CallTransitionViewTo::Ended
+                && transition.cause != CallTransitionViewCause::NextMeetingSplit
+        })
         .map(|transition| ServerEndRead {
             cause: transition.cause,
             at: transition.at,
@@ -247,7 +214,8 @@ async fn end_of_call(
 enum Repeat {
     /// The menu's Stop: a second press is a new Stop, with its own request id.
     Write,
-    /// A server end that the menu's Stop may have relayed already.
+    /// Another client's Stop, which the capture's live read found. The menu may have relayed
+    /// it already.
     SkipWaiting,
 }
 

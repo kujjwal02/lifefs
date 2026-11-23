@@ -193,6 +193,10 @@ impl CaptureDriver {
                 .map(|call_key| (call_key.clone(), CaptureWish::Hold))
                 .collect()
         });
+        // Held before the pause below closes the capture, so that close runs the cut.
+        for (call_key, at) in driving.meet.take_popup_stops() {
+            self.cut_call(&call_key, at);
+        }
         let huddle = self.huddle_wish();
         driving.huddle_server.see(huddle.as_ref(), now);
         if let Some((call_key, wish)) = huddle.clone() {

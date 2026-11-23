@@ -50,7 +50,8 @@ impl CaptureDriver {
                 | CaptureError::CreateFolder { .. }
                 | CaptureError::SpawnThread(_)
                 | CaptureError::NoAnswer
-                | CaptureError::Segments(_) => current.resume_refused(now),
+                | CaptureError::Segments(_)
+                | CaptureError::HoldCut(_) => current.resume_refused(now),
             },
             CaptureOrder::Pause => self.pause_refused(call_key, &error, current, wanted, now),
             // The supervisor holds no capture for the call after these two, so the call is
@@ -67,7 +68,8 @@ impl CaptureDriver {
                 | CaptureError::HelperMissing(_)
                 | CaptureError::CreateFolder { .. }
                 | CaptureError::SpawnThread(_)
-                | CaptureError::Segments(_) => current,
+                | CaptureError::Segments(_)
+                | CaptureError::HoldCut(_) => current,
             },
         }
     }

@@ -17,7 +17,7 @@ mod segment;
 mod track;
 mod wav;
 
-pub use cut::{FolderCut, cut_folder_after};
+pub use cut::{CUTS_FILE_NAME, FolderCut, HeldCut, close_held_cuts, hold_cut, run_held_cuts};
 pub use folder_lock::FolderLock;
 pub use manifest::{
     AheadRecord, AudioManifest, ClockRecord, DeviceRecord, GapCause, GapRecord, MANIFEST_FILE_NAME,
@@ -62,7 +62,7 @@ pub enum StemWriterError {
     },
     #[error("a stem file reached the WAV size limit")]
     WavFull,
-    #[error("could not read or write {MANIFEST_FILE_NAME}: {source}")]
+    #[error("could not read or write {MANIFEST_FILE_NAME} or {CUTS_FILE_NAME}: {source}")]
     Manifest {
         #[from]
         source: serde_json::Error,

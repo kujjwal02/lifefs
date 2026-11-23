@@ -103,6 +103,13 @@ impl CallVote {
     }
 }
 
+/// Whether a line was read live, or replayed at the first read after the app started.
+#[derive(Debug, Clone, Copy)]
+enum LineOrigin {
+    Replayed,
+    Live,
+}
+
 /// Where the next outbox read starts.
 #[derive(Debug, Clone, Copy)]
 enum ReadFrom {
@@ -114,6 +121,9 @@ pub(super) struct MeetCalls {
     read_from: ReadFrom,
     /// By the tab's session id, which is the outbox stream key.
     sessions: BTreeMap<String, MeetSession>,
+    /// The popup Stops read since the last [`take_popup_stops`](Self::take_popup_stops), by
+    /// session id, at the tab's line time.
+    popup_stops: Vec<(String, Timestamp)>,
 }
 
 impl MeetCalls {
@@ -122,6 +132,7 @@ impl MeetCalls {
         Self {
             read_from: ReadFrom::FirstRead,
             sessions: BTreeMap::new(),
+            popup_stops: Vec::new(),
         }
     }
 
@@ -160,6 +171,26 @@ impl MeetCalls {
     }
 
     /// The call key the tab of `session_id` captures, while the driver follows it.
+    /// The popup Stops read since the last call, as the call key each stopped and the Stop's
+    /// time. A Stop the tab resumed from since is dropped: a cut held open would end the
+    /// resumed audio too.
+    pub(super) fn take_popup_stops(&mut self) -> Vec<(CallKey, Timestamp)> {
+        let stops = std::mem::take(&mut self.popup_stops);
+        stops
+            .into_iter()
+            .filter_map(|(session_id, at)| {
+                let session = self.sessions.get(&session_id)?;
+                match session.tab {
+                    // A line after the Stop did not read: the Stop may still hold.
+                    TabRecording::StoppedByUser | TabRecording::Unread => {
+                        Some((session.call_key.clone(), at))
+                    }
+                    TabRecording::Recording => None,
+                }
+            })
+            .collect()
+    }
+
     pub(super) fn call_key_of(&self, session_id: &str) -> Option<&CallKey> {
         self.sessions
             .get(session_id)
@@ -236,15 +267,18 @@ impl MeetCalls {
 
     fn read_new_lines(&mut self, outbox: &Outbox, now: Timestamp) -> Result<(), OutboxError> {
         loop {
-            let from = match self.read_from {
-                ReadFrom::FirstRead => TailFrom::StreamsActiveSince(now - FIRST_READ_REACH),
-                ReadFrom::After(id) => TailFrom::After(id),
+            let (from, origin) = match self.read_from {
+                ReadFrom::FirstRead => (
+                    TailFrom::StreamsActiveSince(now - FIRST_READ_REACH),
+                    LineOrigin::Replayed,
+                ),
+                ReadFrom::After(id) => (TailFrom::After(id), LineOrigin::Live),
             };
             let rows = outbox.tail(SourceKind::Meet, from, ROWS_PER_READ)?;
             let is_last_read = rows.len() < ROWS_PER_READ;
             for row in rows {
                 self.read_from = ReadFrom::After(row.id);
-                self.take(row);
+                self.take(row, origin);
             }
             if is_last_read {
                 return Ok(());
@@ -252,7 +286,7 @@ impl MeetCalls {
         }
     }
 
-    fn take(&mut self, row: TailRow) {
+    fn take(&mut self, row: TailRow, origin: LineOrigin) {
         // A line this build cannot read may have been the tab's stop, so it holds its session.
         // The server classifies the line itself.
         let Some(line) = read_lines(&[row.body.as_bytes()])
@@ -285,6 +319,13 @@ impl MeetCalls {
                 self.sessions.remove(&row.stream_key);
             }
             CallEvent::RecordingStopped { .. } => {
+                match origin {
+                    LineOrigin::Live => self
+                        .popup_stops
+                        .push((row.stream_key.clone(), line.received_at)),
+                    // A Stop from before this app's start: its capture ended with that app.
+                    LineOrigin::Replayed => {}
+                }
                 self.heard(
                     &row.stream_key,
                     line.received_at,

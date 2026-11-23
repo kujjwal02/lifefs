@@ -1,5 +1,5 @@
 // Flows that cross the desktop app and the server: the meeting purge and media erase, the
-// restore from Drive, the calendar reminders and the Ask turn. The elements live in desktop.c4,
+// restore from Drive, the user Stop, the calendar reminders and the Ask turn. The elements live in desktop.c4,
 // server.c4 and the crate files; this file adds the meeting-capture data folder and vault, the edges these
 // flows need, and their views.
 
@@ -54,6 +54,21 @@ views {
     lifefs.desktop.media-purge -> lifefs.outbox 'queue media_restored'
     lifefs.desktop.outbox-drain -> lifefs.server.audio-intake 'PUT /observations: the media_restored line'
     lifefs.server.audio-intake -> lifefs.server.media 'the record moves back to Archived'
+  }
+
+  dynamic view user-stop {
+    title 'User Stop'
+    description 'The menu Stop of a live call (decision 101). The server ends the call and the call its sessions are in now, and stores no content said after the Stop. The Mac cuts the audio at the press before it stops the capture, so no audio after the Stop leaves the Mac. A Stop from another client takes the same Mac path from the capture driver\'s live read, at the server\'s stop time.'
+    owner -> lifefs.desktop.tray 'Stop recording'
+    lifefs.desktop.tray -> lifefs.server.routes 'POST /calls/{id}/stop'
+    lifefs.server.routes -> lifefs.store.calls 'stop_call: user_stopped, then each call a session of it is in now'
+    lifefs.desktop.tray -> lifefs.desktop.capture-driver 'cut_at_stop at the press'
+    lifefs.desktop.capture-driver -> lifefs.capture-supervisor 'Supervisor::cut'
+    lifefs.capture-supervisor -> lifefs.stem-writer 'hold_cut in stop_cuts.json'
+    lifefs.desktop.tray -> lifefs.outbox 'a stop request for each Meet tab'
+    lifefs.desktop.capture-driver -> lifefs.capture-supervisor 'pause: the close runs the cut'
+    lifefs.capture-supervisor -> lifefs.stem-writer 'run_held_cuts: every stem ends at the Stop'
+    lifefs.desktop-jobs -> lifefs.stem-writer 'repair_folder runs a cut still held, before speech to text'
   }
 
   dynamic view calendar-reminders {

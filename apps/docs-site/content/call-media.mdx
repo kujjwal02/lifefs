@@ -56,14 +56,14 @@ as `huddle.window_id_unread`.
 
 ## Finalize
 
-The job host runs one job per call folder. A user Stop has cut the folder's stems at the Stop
-before the job reads them (decision 101; see call audio), so no step reads audio recorded after
-it. The job repairs the folder, then runs four steps in order: speech-to-text, finalize, diarise,
-archive. Each step leaves a record in the call folder,
-and a job that runs again skips a step whose record exists. The job saves each record whole and
-syncs it to disk. A record that exists and does not read stops the job as `Local`, so no step
-muxes or uploads twice. Finalize also stops when the archive receipt exists and the manifest
-does not. The queue row names the step that runs now.
+The job host runs one job per call folder. The job repairs the folder first, and the repair runs
+each user Stop's cut held in `stop_cuts.json` (decision 101; see call audio), so no step reads audio
+recorded after a Stop the app heard of before the job started. The job then runs four steps in
+order: speech-to-text, finalize, diarise, archive. Each step leaves a record in the call folder, and
+a job that runs again skips a step whose record exists. The job saves each record whole and syncs it
+to disk. A record that exists and does not read stops the job as `Local`, so no step muxes or
+uploads twice. Finalize also stops when the archive receipt exists and the manifest does not. The
+queue row names the step that runs now.
 
 The upload waits while a capture records a call on this Mac, so it never competes with a live
 call for the uplink. When an upload is due, the job checks every call folder beside its own for a

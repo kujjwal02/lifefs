@@ -8,11 +8,10 @@ use lifefs_outbox::Outbox;
 
 use crate::lines::store_line;
 use crate::segments::{EndLine, SegmentStore, UnendedCapture};
-use crate::stop_cut::{CutHold, run_cut};
 
-/// Ends the segment rows no helper will close, writes each owed `capture_ended` and runs each
-/// owed Stop's cut. No helper of this app runs yet, so every row that is not final belongs to a
-/// helper that is gone. The call job the app queues at launch repairs the folders.
+/// Ends the segment rows no helper will close, and writes each owed `capture_ended`. No helper
+/// of this app runs yet, so every row that is not final belongs to a helper that is gone. The
+/// call job the app queues at launch repairs the folders.
 pub(crate) fn recover(segments: &SegmentStore, outbox: &Outbox) {
     match segments.interrupt_unfinished() {
         Ok(folders) if folders.is_empty() => {}
@@ -26,14 +25,6 @@ pub(crate) fn recover(segments: &SegmentStore, outbox: &Outbox) {
             }
         }
         Err(error) => log_recovery_failed(&error, "owed end lines were not read"),
-    }
-    match segments.held_cuts() {
-        Ok(cuts) => {
-            for (folder, at) in cuts {
-                run_cut(segments, &folder, at, CutHold::Release);
-            }
-        }
-        Err(error) => log_recovery_failed(&error, "owed Stop cuts were not read"),
     }
 }
 

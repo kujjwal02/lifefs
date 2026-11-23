@@ -54,19 +54,23 @@ yet is left alone, since its lines may not have reached the server. A failed rea
 A Stop reaches the audio at the next reconcile after the app hears of it: within 0.5 s for the
 menu's Stop, and within one live read (10 s) plus a round trip for a Stop from another client. The
 helper records until then. Before it relays the Stop, the app hands the capture the Stop's instant,
-and the capture cuts the folder there (decision 101). The call thread holds the cut in the
-`capture_cuts` table and runs it once no helper writes the folder: at once when none runs, else
-when the pause or stop that follows closes the helper. `stem_writer::cut_folder_after` repairs the
-folder, then ends every stem file at the instant on the stem's linear wall clock, the clock that
-dates the transcript windows, and records the cut in `audio.json`. Speech to text, Deepgram, the
-mix, diarization and the Drive archive then read the cut files, so audio after the Stop never
-leaves the Mac. The cut stays held while a helper may open a segment on its own (a restart, a
-wake), and a cut an app that died owed runs at the next launch. A capture that ended before the cut
-reached it is cut as its folder stands. Video is not cut.
+and the capture cuts the folder there (decision 101). A popup Stop the driver reads live is cut at
+the tab's line time in the same way; one replayed at the first read after a start, or one the tab
+resumed from by the time it is read, is not. The supervisor holds the cut in the folder, in
+`stop_cuts.json` (`stem_writer::hold_cut`), and the call thread runs it once no helper writes the
+folder: at once when none runs, else when the pause or stop that follows closes the helper.
+`stem_writer::run_held_cuts` repairs the folder, then ends every stem file at the instant on the
+stem's linear wall clock, the clock that dates the transcript windows, and records the cut in
+`audio.json`. Every repair runs the held cuts too, and the call job repairs the folder before it
+reads it, so a cut that found the folder busy or failed runs before speech to text, Deepgram, the
+mix, diarization or the Drive archive read the files. The cut stays open while a helper may open a
+segment on its own (a restart, a wake). The close after the Stop, or a resume, closes it, so a stem
+that starts later is never cut. When the key's capture ended before the cut reached it, the app
+cuts the key's folder that started last before the Stop. Video is not cut.
 
 The menu's Stop cuts at the press, on the Mac's clock, the clock the samples carry. A Stop from
 another client has no Mac instant, so it cuts at the server's stop time: a Mac clock behind the
-server's keeps that much audio after the Stop. The earliest cut held for a folder wins.
+server's keeps that much audio after the Stop. The earliest Stop held for an open cut wins.
 
 The server still drops words from the text. A transcript window keeps no word said after the user
 Stop of the call that recorded it: the call of the key that started last before the word. The
@@ -370,5 +374,19 @@ transcript changed: an equal transcript reuses the extraction and writes no note
 - The Permissions pane reads macOS alone. A denial the helper reports reaches the user as a
   notification only.
 - A capture whose diarization line has not arrived splits no remote speech by speaker.
+- A Stop's cut does not stop audio that left the Mac before it ran: the live reads (up to one
+  read of 10 s after a Stop from another client), and a call job that read the folder before a
+  Stop reached the app, as when the capture ended before the relay. A Stop the server stored
+  while the app was down is never cut on the Mac. The server drops the words said after the
+  Stop from each window it stores.
+- The cut maps a file position to UTC linearly from the stem's start. A gap under 70 ms is not
+  filled, so a file can keep up to the sum of those gaps from after the Stop.
+- A cut that fails or finds the folder busy logs a warning with no call id, and no detector or
+  notice reports it. The next close or repair runs it.
+- The cut and the pause act on a call key. A second tab with the same Meet code in another
+  server call loses its audio from the Stop of the first.
+- Any server end pauses the key's capture (`Held`) until the transitions read answers. A split or
+  an idle end leaves a short gap and starts a new segment. A failed read is not tried again, so
+  the session stays held until a later listing.
 - A stored echo mute is reused for every rerun of the same merge. Only a change to the judge
   judges it again. A change of model in the settings does not.

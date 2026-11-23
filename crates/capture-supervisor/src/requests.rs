@@ -20,6 +20,8 @@ impl CallRun {
             }
             Request::Resume => {
                 self.apply(CaptureEvent::ResumeRequested)?;
+                // A Stop's cut still open would end the resumed segments too.
+                self.run_held_cut(CutHold::Close);
                 self.start_helper();
                 Ok(())
             }
