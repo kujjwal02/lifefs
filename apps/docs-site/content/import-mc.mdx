@@ -4,7 +4,9 @@
 lifefs. It reads a frozen backup of mc's data folder, turns each file, line and job row into a
 record, and hands the records to an `ImportSink`. [`store-import-mc`](/store-import-mc)
 implements the sink over Postgres.
-`lifefs import mc --data-dir <backup>` runs it.
+`lifefs import mc --data-dir <backup>` runs it. The import is a one-time cutover step onto a
+fresh lifefs. A second import, onto a lifefs that already holds imported or owner data, is
+unsupported.
 
 <ArchitectureView viewId="import-mc" />
 
@@ -146,14 +148,11 @@ secret values never reach it, the terminal or the logs.
 - A note moved inside the vault after mc wrote it counts as deleted, and its transcript is not
   read. The cutover finds moved notes by frontmatter later.
 - An imported transcript has no chat, attendees or line end times, because the note keeps none.
-  A note edited after an import is a conflict on the next run; the stored transcript stays.
 - A note whose `transcription*` keys do not parse is unreadable as a whole, so its transcript is
   not imported either. The problem names the key.
-- The transcription keys are read from the note as it is now. When the transcript record
-  conflicts because the note changed after an import, the stored transcript stays, but a
-  transcription record not stored before is read from the edited note. Its
-  `legacy_mc_transcriptions` row then describes the edited note, not the stored transcript. This
-  hits transcripts stored by an import from before transcription records existed.
+- A second import is unsupported. The ledger skips records it already holds, but a note edited
+  between runs, a transcription record read from an edited note, and settings the owner set back
+  to their default are not handled.
 - Migration `20261127120000_settings_leave_import_ledger` deleted the settings records of the
   import ledger and their conflicts. Settings conflicts that earlier imports reported cannot be
   reviewed again.
