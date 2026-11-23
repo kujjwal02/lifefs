@@ -92,6 +92,7 @@ fn outcome_of(error: &DesktopJobError) -> RunOutcome {
         DesktopJobError::DriveNeedsConsent { .. } => {
             RunOutcome::ForGood(JobFailure::DriveNeedsConsent)
         }
+        DesktopJobError::SpeakerModelFiles(_) => RunOutcome::ForGood(JobFailure::ModelsUnreadable),
         DesktopJobError::CreateFolder { .. }
         | DesktopJobError::UnreadableState { .. }
         | DesktopJobError::FolderNotUtf8 { .. }
@@ -106,7 +107,6 @@ fn outcome_of(error: &DesktopJobError) -> RunOutcome {
         | DesktopJobError::WriteFile { .. }
         | DesktopJobError::LoadModel { .. }
         | DesktopJobError::Diarize(_)
-        | DesktopJobError::SpeakerModelFiles(_)
         | DesktopJobError::ArchiveRuntime(_)
         | DesktopJobError::LineJson(_)
         | DesktopJobError::ServerUrl { .. }

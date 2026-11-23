@@ -293,7 +293,8 @@ fn after_failed(failure: JobFailure, event: DesktopJobEvent) -> Option<DesktopJo
             JobFailure::Refused
             | JobFailure::Local
             | JobFailure::RetriesSpent
-            | JobFailure::DriveNeedsConsent => None,
+            | JobFailure::DriveNeedsConsent
+            | JobFailure::ModelsUnreadable => None,
         },
         DesktopJobEvent::Claimed
         | DesktopJobEvent::HostRestarted

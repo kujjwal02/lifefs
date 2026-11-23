@@ -158,7 +158,8 @@ impl DesktopJobQueue {
                     JobFailure::Refused
                     | JobFailure::Local
                     | JobFailure::RetriesSpent
-                    | JobFailure::DriveNeedsConsent,
+                    | JobFailure::DriveNeedsConsent
+                    | JobFailure::ModelsUnreadable,
             }
             | DesktopJob::Queued { .. }
             | DesktopJob::Running { .. }

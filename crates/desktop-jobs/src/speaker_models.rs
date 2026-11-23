@@ -88,10 +88,18 @@ impl SpeakerModels {
 /// The installed speaker model files below the models folder `folder`, as `Pyannote::load`
 /// takes them. The pinned catalogue names each file, so the installer and the loader cannot
 /// disagree. `None` while a model is not complete on disk.
+///
+/// # Errors
+///
+/// Returns the `installed_files` error, or `NotInCatalogue` when the catalogue gives a model
+/// other than one file.
 fn pyannote_models(folder: &Path) -> Result<Option<PyannoteModels>, InstallError> {
-    let single_file = |id| {
-        installed_files(folder, id)
-            .map(|files| files.and_then(|files| <[PathBuf; 1]>::try_from(files).ok()))
+    let single_file = |id| -> Result<Option<[PathBuf; 1]>, InstallError> {
+        installed_files(folder, id)?
+            .map(|files| {
+                <[PathBuf; 1]>::try_from(files).map_err(|_| InstallError::NotInCatalogue(id))
+            })
+            .transpose()
     };
     let (Some([segmentation]), Some([embedding])) = (
         single_file(ModelId::PyannoteSegmentation)?,

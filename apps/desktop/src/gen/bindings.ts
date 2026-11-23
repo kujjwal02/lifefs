@@ -101,7 +101,7 @@ export const commands = {
 	 * 
 	 *  # Errors
 	 * 
-	 *  A `CommandError` when the pinned catalogue does not parse.
+	 *  A `CommandError` when the pinned catalogue does not parse or lacks a model of the set.
 	 */
 	localModels: (set: ModelSet, options?: InvokeOptions) => __TAURI_INVOKE<LocalModelSet>("local_models", { set }, options),
 	/**
@@ -194,7 +194,12 @@ export type CallJobFailure =
  *  The archive is on and the owner has not given Drive access. The owner signs in to Google
  *  with Drive access, then requeues the job.
  */
-"drive_needs_consent";
+"drive_needs_consent" | 
+/**
+ *  The models folder or this build's model catalogue did not read. The owner installs the
+ *  models again in Settings, then requeues the job.
+ */
+"models_unreadable";
 
 /**  What the owner does so a job waiting on them can run. */
 export type CallJobOwnerAction = 

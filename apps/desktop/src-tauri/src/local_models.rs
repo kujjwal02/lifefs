@@ -6,7 +6,8 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use lifefs_stt_local::{
-    ModelCatalogue, ModelId, ModelInstall, install, installed, speaker_models_installed,
+    InstallFailure, ModelCatalogue, ModelId, ModelInstall, install, installed,
+    speaker_models_installed,
 };
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager as _};
@@ -117,10 +118,27 @@ fn megabytes(bytes: u64) -> u32 {
         .unwrap_or(u32::MAX)
 }
 
-/// Rounds down, so a download reads its total only once every byte arrived, never "37 of
-/// 37 MB" with 0.4 MB to go.
+/// Rounds down, so the count never runs ahead of the bytes on disk. A set of 36.6 MB with
+/// 36.5 MB received reads "36 of 37 MB".
 fn received_megabytes(bytes: u64) -> u32 {
     u32::try_from(bytes / BYTES_PER_MEGABYTE).unwrap_or(u32::MAX)
+}
+
+/// What the row says about a failure the disk shows. A read of the models folder fails the same
+/// way an install does, so the text names the cause rather than a last install.
+const fn failure_message(failure: InstallFailure) -> &'static str {
+    match failure {
+        InstallFailure::Network => "The download failed. Check the connection, then install again.",
+        InstallFailure::Integrity => "The download did not match its checksum. Install again.",
+        InstallFailure::DiskSpace => {
+            "There is not enough free space. Free some, then install again."
+        }
+        InstallFailure::UnsafeFiles => {
+            "The models folder holds an unsafe path or archive entry. Install again."
+        }
+        InstallFailure::Disk => "The models folder could not be read or written. Install again.",
+        InstallFailure::Internal => "This build's model catalogue is broken. Update lifefs.",
+    }
 }
 
 fn shown(on_disk: ModelInstall, run: InstallRun, total_megabytes: u32) -> ModelSetInstall {
@@ -149,8 +167,8 @@ fn shown(on_disk: ModelInstall, run: InstallRun, total_megabytes: u32) -> ModelS
             InstallRun::Running,
         ) => starting,
         (_, InstallRun::Failed { message }) => ModelSetInstall::Failed { message },
-        (ModelInstall::Failed { .. }, InstallRun::NoneStarted) => ModelSetInstall::Failed {
-            message: "The last install failed. Install again.".to_owned(),
+        (ModelInstall::Failed { failure }, InstallRun::NoneStarted) => ModelSetInstall::Failed {
+            message: failure_message(failure).to_owned(),
         },
         // A download state with no run here is one an earlier app run left; Install resumes it.
         (

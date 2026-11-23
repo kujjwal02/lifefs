@@ -206,11 +206,13 @@ pub fn speaker_models_installed(dir: &Path) -> ModelInstall {
 ///
 /// # Errors
 ///
-/// Returns `Catalogue` or `Task` when this build's catalogue is broken, `UnsafePath` when a path
+/// Returns `Catalogue` or `NotInCatalogue` when this build's catalogue is broken, `UnsafePath` when a path
 /// leaves the models directory, and `Io` when the folder cannot be read.
 pub fn installed_files(dir: &Path, id: ModelId) -> Result<Option<Vec<PathBuf>>, InstallError> {
     let catalogue = ModelCatalogue::pinned()?;
-    let model = catalogue.model(id).ok_or(InstallError::Task)?;
+    let model = catalogue
+        .model(id)
+        .ok_or(InstallError::NotInCatalogue(id))?;
     let files = installed_folder(dir, model)?
         .map(|folder| model.files.iter().map(|file| folder.join(file)).collect());
     Ok(files)

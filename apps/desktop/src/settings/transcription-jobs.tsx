@@ -32,6 +32,8 @@ function failureReason(reason: CallJobFailure): string {
       return "It failed after every retry.";
     case "drive_needs_consent":
       return "Google Drive needs your consent. Reconnect Google Drive, then try again.";
+    case "models_unreadable":
+      return "The models folder could not be read. Install the models again above, then try again.";
   }
 }
 

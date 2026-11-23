@@ -61,6 +61,9 @@ pub enum InstallError {
     /// Invalid embedded metadata.
     #[error("The model catalogue is invalid.")]
     Catalogue(#[from] serde_json::Error),
+    /// This build's catalogue has no entry for the model, or one the caller cannot use.
+    #[error("The model catalogue has no usable entry for {}.", .0.as_str())]
+    NotInCatalogue(ModelId),
     /// Blocking task failed.
     #[error("The model operation could not finish.")]
     Task,
@@ -70,7 +73,7 @@ pub enum InstallError {
 }
 
 impl InstallError {
-    /// What the state file records for this error.
+    /// The failure kind of this error, in the state file and in `installed_model`.
     pub(crate) fn failure(&self) -> InstallFailure {
         match self {
             Self::UnsafePath | Self::ArchiveLimit | Self::InsecureUrl => {
@@ -80,9 +83,12 @@ impl InstallError {
             Self::DiskSpace => InstallFailure::DiskSpace,
             Self::Network => InstallFailure::Network,
             Self::Io(_) => InstallFailure::Disk,
-            Self::Busy | Self::Cancelled | Self::Catalogue(_) | Self::Task | Self::Lifecycle(_) => {
-                InstallFailure::Internal
-            }
+            Self::Busy
+            | Self::Cancelled
+            | Self::Catalogue(_)
+            | Self::NotInCatalogue(_)
+            | Self::Task
+            | Self::Lifecycle(_) => InstallFailure::Internal,
         }
     }
 }
@@ -218,7 +224,7 @@ impl Installer {
         let model = ModelCatalogue::pinned()?
             .model(id)
             .cloned()
-            .ok_or(InstallError::Task)?;
+            .ok_or(InstallError::NotInCatalogue(id))?;
         if !model.url.starts_with("https://") {
             return Err(InstallError::InsecureUrl);
         }

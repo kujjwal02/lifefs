@@ -117,8 +117,10 @@ pub(crate) fn installed_folder(
     }
     for expected in &model.files {
         let file = destination.join(safe_relative(expected)?);
-        let Ok(metadata) = fs::symlink_metadata(&file) else {
-            return Ok(None);
+        let metadata = match fs::symlink_metadata(&file) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error.into()),
         };
         if !metadata.is_file()
             || metadata.len() == 0

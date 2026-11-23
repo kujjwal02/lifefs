@@ -168,8 +168,10 @@ No vector, name or transcript text reaches a log.
 - The mic stem is not separated. Every mic line belongs to the owner.
 - A capture with several segments separates each remote file alone. One person can hold two
   speaker numbers until the owner merges them.
-- When the speaker models are not installed, the job ends as failed after it writes the
-  transcript and `call.mp4`.
+- When the speaker models are not installed, the diarise step is skipped and the job is done
+  with its transcript and `call.mp4`. The host queues it again once the models install.
+- When the models folder does not read, the job fails as `models_unreadable`, and the host does
+  not queue speakerless jobs again until it reads.
 - `diarization.json` in the call folder holds voice vectors on the Mac disk.
 - A forget erases the vectors from the live tables only. Backup dumps taken before it still
   hold them, and nothing deletes those dumps.
