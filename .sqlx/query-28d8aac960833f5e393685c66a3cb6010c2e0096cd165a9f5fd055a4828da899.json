@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO calendar_matches (meeting_id, observation_external_id, outcome, account,\n                                        event_id, title, invited_names)\n           SELECT l.meeting_id, o.external_id, o.outcome, o.account, o.event_id, o.title,\n                  COALESCE(jsonb_path_query_array(\n                    COALESCE(s.body->'event'->'invited', s.body->'event'->'attendees'),\n                    '$[*].name ? (@.type() == \"string\")'), '[]')\n           FROM UNNEST($1::bigint[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[])\n             AS o(legacy_id, external_id, outcome, account, event_id, title)\n           JOIN legacy_mc_meetings l ON l.legacy_mc_id = o.legacy_id\n           JOIN observations s ON s.source_id = $7 AND s.external_id = o.external_id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "TextArray",
+        "TextArray",
+        "TextArray",
+        "TextArray",
+        "TextArray",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "28d8aac960833f5e393685c66a3cb6010c2e0096cd165a9f5fd055a4828da899"
+}
