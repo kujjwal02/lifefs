@@ -1892,80 +1892,6 @@
         ]
       }
     },
-    "/media/old-call-logs/erased": {
-      "post": {
-        "tags": ["media"],
-        "summary": "Records that the desktop deleted the listed raw call log of `meeting_id`. A repeat, or a\nmeeting with no listed log, changes nothing.",
-        "operationId": "old_call_log_erased",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/OldCallLogErasedRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Whether the report took the log off the erase list",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OldCallLogErasedReply"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "No token, or an unknown one",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "The token's scopes do not open this route",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "The body is no JSON object with a meeting_id UUID",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "The database cannot be read",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ]
-      }
-    },
     "/media/purge-due": {
       "post": {
         "tags": ["media"],
@@ -6204,24 +6130,6 @@
           },
           {
             "type": "object",
-            "description": "The raw call log of a purged meeting imported from the old meeting-capture app\n(decision 96): `input_file` is `browser-calls/<file>` or `huddles/<file>` under that app's\ndata folder. The desktop deletes it, then sends `POST /media/old-call-logs/erased` with\n`meeting_id`. Listed until then.",
-            "required": ["meeting_id", "input_file", "kind"],
-            "properties": {
-              "input_file": {
-                "type": "string"
-              },
-              "kind": {
-                "type": "string",
-                "enum": ["old_call_log"]
-              },
-              "meeting_id": {
-                "type": "string",
-                "format": "uuid"
-              }
-            }
-          },
-          {
-            "type": "object",
             "description": "The stems of a purged meeting's call that never finalized (decision 97). The desktop\nerases every call folder of `call_key` whose name gives a start from `capture_from` to\n`capture_to`, both included. Listed on every poll; no report comes back.",
             "required": ["call_key", "capture_from", "capture_to", "kind"],
             "properties": {
@@ -6928,34 +6836,6 @@
         },
         "additionalProperties": false
       },
-      "OldCallLogErasedOutcome": {
-        "type": "string",
-        "description": "What the report changed.",
-        "enum": ["recorded", "not_listed"]
-      },
-      "OldCallLogErasedReply": {
-        "type": "object",
-        "description": "`POST /media/old-call-logs/erased` reply.",
-        "required": ["outcome"],
-        "properties": {
-          "outcome": {
-            "$ref": "#/components/schemas/OldCallLogErasedOutcome"
-          }
-        }
-      },
-      "OldCallLogErasedRequest": {
-        "type": "object",
-        "description": "`POST /media/old-call-logs/erased` body.",
-        "required": ["meeting_id"],
-        "properties": {
-          "meeting_id": {
-            "type": "string",
-            "format": "uuid",
-            "description": "The `meeting_id` of the `old_call_log` erase order."
-          }
-        },
-        "additionalProperties": false
-      },
       "OutcomeName": {
         "type": "string",
         "description": "What the OS did with the notification.",
@@ -7015,7 +6895,7 @@
             "items": {
               "$ref": "#/components/schemas/EraseOrder"
             },
-            "description": "The copies the desktop must erase: purged meetings' media first, then old call logs,\nthen stray stems, then voice vectors.\nSent whatever `media.purge_enabled` says: it is the owner's delete, not the retention."
+            "description": "The copies the desktop must erase: purged meetings' media first, then stray stems, then\nvoice vectors.\nSent whatever `media.purge_enabled` says: it is the owner's delete, not the retention."
           },
           "records": {
             "type": "array",

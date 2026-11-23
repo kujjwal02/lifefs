@@ -4,28 +4,25 @@
 //! (`lifefs_store::call_media`), which moves only through `lifefs_core::call_media::step`:
 //! the desktop's media lines move it at intake, and `POST /media/purge-due` marks a record due
 //! for purge with the retention the desktop sends (decision 84). The meeting purge asks for the
-//! erase of a purged meeting's media through [`meeting_erase`] (decision 93), and lists an
-//! imported meeting's raw call log for the desktop, which reports it gone through
-//! [`old_call_log`] (decision 96). [`replay_job`]
+//! erase of a purged meeting's media through [`meeting_erase`] (decision 93). [`replay_job`]
 //! applies stored lines that came before their call or record. The server never deletes a file;
 //! the desktop deletes only what `POST /media/purge-due` lists, in its records or its erase list.
 
 mod erase_list;
 mod manifest_view;
 mod meeting_erase;
-pub(crate) mod old_call_log;
 pub mod replay_job;
 pub(crate) mod routes;
 
+pub use lifefs_store::StrayStemsErase;
 pub use lifefs_store::call_media::{
     CallMediaCause, CallMediaRecord, CallMediaTransition, DriveConnection, DriveConnectionWrite,
     FinalizedFiles, LocalFiles, MediaErase, MediaLineChange, MediaReplay, PurgeSweep,
 };
 pub use lifefs_store::voice_redaction::DesktopVoiceErase;
-pub use lifefs_store::{OldCallLogErase, OldCallLogReport, StrayStemsErase};
 
 use lifefs_core::call_media::{CallMedia, CallMediaError};
-use lifefs_core::{MeetingId, PurgeKept, SourceConnectionEvent};
+use lifefs_core::{PurgeKept, SourceConnectionEvent};
 use lifefs_settings::MediaRetention;
 
 use crate::call_port::{CallId, CallStoreError};
@@ -55,15 +52,6 @@ pub trait MediaStore: Send + Sync + 'static {
 
     /// Every redacted line whose vectors the desktop's copies must lose (decision 58).
     async fn desktop_voice_erases(&self) -> Result<Vec<DesktopVoiceErase>, CallStoreError>;
-
-    /// The raw call logs of purged imported meetings the desktop must delete (decision 96).
-    async fn old_call_log_erases(&self) -> Result<Vec<OldCallLogErase>, CallStoreError>;
-
-    /// Records the desktop's report that it deleted `meeting`'s old call log.
-    async fn confirm_old_call_log_erased(
-        &self,
-        meeting: MeetingId,
-    ) -> Result<OldCallLogReport, CallStoreError>;
 
     /// The capture windows of purged meetings' calls that never finalized (decision 97).
     async fn stray_stems_erases(&self) -> Result<Vec<StrayStemsErase>, CallStoreError>;
@@ -122,23 +110,6 @@ impl MediaStore for PostgresStore {
 
     async fn desktop_voice_erases(&self) -> Result<Vec<DesktopVoiceErase>, CallStoreError> {
         lifefs_store::voice_redaction::desktop_voice_erases(&self.0)
-            .await
-            .map_err(CallStoreError::from)
-    }
-
-    async fn old_call_log_erases(&self) -> Result<Vec<OldCallLogErase>, CallStoreError> {
-        self.0
-            .old_call_log_erases()
-            .await
-            .map_err(CallStoreError::from)
-    }
-
-    async fn confirm_old_call_log_erased(
-        &self,
-        meeting: MeetingId,
-    ) -> Result<OldCallLogReport, CallStoreError> {
-        self.0
-            .confirm_old_call_log_erased(meeting)
             .await
             .map_err(CallStoreError::from)
     }

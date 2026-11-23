@@ -1,8 +1,7 @@
 //! The purge of deleted meetings (decision 65): 30 days after a delete, the note file and the
-//! exports lifefs wrote go from disk (never a note meeting-capture wrote, decision 101), the store erases the content, and the media
-//! module erases the call's media. An imported meeting also waits for the desktop to delete its
-//! raw call log from the old meeting-capture app's data folder (decision 96). Call folders that
-//! no media record names are listed for the desktop by the call's capture window when the
+//! exports lifefs wrote go from disk, the store erases the content, and the media module erases
+//! the call's media. The purge never touches a file meeting-capture wrote, in its vault or its
+//! data folder (decisions 101 and 103). Call folders that no media record names are listed for the desktop by the call's capture window when the
 //! meeting is purged, and the purge does not wait for them (decision 97). The pipeline sweep
 //! runs [`purge_due`] on each pass. The store names the one step each meeting is at, so the
 //! order lives in its `MeetingErasure`; a sweep runs that step and the next sweep runs the next
@@ -125,8 +124,6 @@ async fn erase_media(
                  folders stay"
             );
         }
-        // `warn_when_stuck` speaks for a wait that lasts.
-        Ok(MeetingPurge::WaitsForOldCallLog) => {}
         Err(error) => log_failed(Some(meeting), CallStoreError::from(error).kind()),
     }
 }

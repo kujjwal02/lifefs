@@ -186,8 +186,8 @@ checks each tool's scope.
 - The tray's recent calls and `lifefs meetings` read the call's captured title, not the owner's or
   the generated one.
 - A stale correction stays listed until a render applies it; nothing retires it yet.
-- The purge keeps an mc-imported meeting's raw call log in the mc data folder and its path in
-  `legacy_mc_meetings.input_file`.
+- The purge keeps an mc-imported meeting's raw call log in the mc data folder (decision 103) and
+  its path in `legacy_mc_meetings.input_file`. The owner deletes the log there by hand.
 - The purge keeps the note meeting-capture wrote for an imported meeting (decision 101). Its
   transcript and summary stay in mc's vault until the owner deletes the file there.
 - After the purge erases a chat's newest steps, the chat's next step reuses their numbers.

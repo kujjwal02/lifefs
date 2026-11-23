@@ -62,8 +62,7 @@ pub use journey::{JobJourney, Journey, JourneySubject, MeetingRecord, SourceObse
 pub use library::{
     ContentErasure, DueMeetingPurge, MediaGone, MeetingDeletion, MeetingDetail, MeetingListPage,
     MeetingListQuery, MeetingMedia, MeetingPurge, MeetingPurgeStep, MeetingRestoreOutcome,
-    MeetingSummary, MeetingTitleSource, OldCallLogErase, OldCallLogReport, StepWait,
-    StrayStemsErase,
+    MeetingSummary, MeetingTitleSource, StepWait, StrayStemsErase,
 };
 pub use meeting_pipeline::{
     Advance, CalendarMatchRecord, ChainLink, ChainScope, ImportedNoteSource, InputObservation,

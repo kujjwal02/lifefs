@@ -29,10 +29,9 @@ pub(super) async fn erase_stray_stems(calls_dir: &Path, gate: &PurgeGate, orders
                 capture_from,
                 capture_to,
             } => Some((call_key, *capture_from, *capture_to)),
-            EraseOrder::MeetingMedia { .. }
-            | EraseOrder::Voice { .. }
-            | EraseOrder::OldCallLog { .. }
-            | EraseOrder::Unknown => None,
+            EraseOrder::MeetingMedia { .. } | EraseOrder::Voice { .. } | EraseOrder::Unknown => {
+                None
+            }
         })
         .collect();
     if windows.is_empty() {

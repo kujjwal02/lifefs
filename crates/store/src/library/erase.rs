@@ -22,7 +22,6 @@ use super::delete::{locked_erasure, owned_call_audio, record_transition, refused
 use super::erase_derived::erase_derived;
 use super::erasure::{self, ErasureRefusal, MeetingErasureEvent};
 use super::late::drop_search_rows;
-use super::old_call_log::{OldCallLog, old_call_log_of};
 use super::stray_stems::{StrayWindow, record_stray_stems};
 use crate::call_audio::read_body;
 use crate::{Result, Store, calls, clock};
@@ -46,8 +45,6 @@ pub enum MeetingPurge {
     /// Purged, and the call's capture window lies inside its neighbouring calls' captures, so
     /// no call folder is listed for the desktop and any stray stems stay (decision 97).
     PurgedFoldersKept,
-    /// The desktop has not reported the meeting's old call log gone; the next sweep asks again.
-    WaitsForOldCallLog,
 }
 
 /// What [`Store::erase_meeting_content`] erased. Counts only.
@@ -96,8 +93,7 @@ impl Store {
         })
     }
 
-    /// Records that the call's media is gone, or that the meeting has none. An imported meeting
-    /// whose old call log the desktop has not reported gone stays at its step (decision 96).
+    /// Records that the call's media is gone, or that the meeting has none.
     ///
     /// # Errors
     /// [`crate::Error::Invalid`] when the content is not erased yet,
@@ -114,10 +110,6 @@ impl Store {
         let current = locked_erasure(&mut transaction, meeting)
             .await?
             .ok_or_else(|| refused(ErasureRefusal::NotDeleted))?;
-        match old_call_log_of(&mut transaction, meeting).await? {
-            OldCallLog::Listed => return Ok(MeetingPurge::WaitsForOldCallLog),
-            OldCallLog::Gone => {}
-        }
         let now = clock::now(&mut transaction).await?;
         let event = match gone {
             MediaGone::Erased => MeetingErasureEvent::MediaErased,

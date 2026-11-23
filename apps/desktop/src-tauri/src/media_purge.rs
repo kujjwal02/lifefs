@@ -41,13 +41,10 @@
 
 mod erase;
 mod folder_match;
-mod old_call_log;
 mod plan;
 mod report;
 pub mod restore;
 mod stray_stems;
-
-pub(crate) use old_call_log::{NotOldAppFolder, OLD_APP_JOB_STORE, old_app_folder};
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -65,7 +62,6 @@ use serde::{Deserialize, Serialize};
 use crate::call_folder_file::{CallFolderFile, RemoveOutcome};
 use crate::server::{ServerClient, ServerError};
 use erase::{EraseOrder, erase_meetings, erase_voices};
-use old_call_log::erase_old_call_logs;
 use plan::{Kept, PurgeDueRecord, PurgePlan, plan};
 use report::{report_kept, report_purged};
 use stray_stems::erase_stray_stems;
@@ -351,7 +347,6 @@ async fn check_once(
     };
     // The erase goes first: it is the owner's delete, and the retention can wait.
     erase_meetings(calls_dir, outbox, &gate, &erase).await;
-    erase_old_call_logs(settings.meeting_capture_folder.as_ref(), server, &erase).await;
     erase_stray_stems(calls_dir, &gate, &erase).await;
     let (calls_dir, outbox) = (calls_dir.to_path_buf(), Arc::clone(outbox));
     // Hashing a call's video blocks for seconds.
@@ -370,7 +365,7 @@ async fn check_once(
 /// Checks the server's purge list after start and then every six hours, for as long as the app
 /// runs, and at once on each `retry` (Settings' Retry). `server` gives the current client, so a
 /// reconnect is followed, and `settings` the current desktop settings, so a changed
-/// `media_retention_days` or `meeting_capture_folder` counts at the next check. `queue_file` is the desktop job queue.
+/// `media_retention_days` counts at the next check. `queue_file` is the desktop job queue.
 pub async fn run(
     calls_dir: PathBuf,
     queue_file: PathBuf,

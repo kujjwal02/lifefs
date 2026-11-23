@@ -17,7 +17,7 @@ model {
       }
       settings-window = module 'Settings window' {
         technology 'React'
-        description 'General: appearance, open at login, note notifications, calendar reminders. Sources: pause per source, notes folder, file names, the summary runner, and call recordings: the days a recording stays on this Mac, the server\'s Google Drive connection, the old meeting-capture folder that the meeting purge erases old call logs from (decision 96), picked only when it holds the old app\'s job store, and cleared, and the calls the last media purge kept, each with its reason, and Try again. Permissions: reads the seven macOS permissions through the capture helper and requests one. Speech model: the local Parakeet set and its install, the optional speaker models and their install, the call language, and the call jobs of this Mac: those that wait for the owner or failed, each with what to do and Try again, then those queued or running with their step.'
+        description 'General: appearance, open at login, note notifications, calendar reminders. Sources: pause per source, notes folder, file names, the summary runner, and call recordings: the days a recording stays on this Mac, the server\'s Google Drive connection and the calls the last media purge kept, each with its reason, and Try again. Permissions: reads the seven macOS permissions through the capture helper and requests one. Speech model: the local Parakeet set and its install, the optional speaker models and their install, the call language, and the call jobs of this Mac: those that wait for the owner or failed, each with what to do and Try again, then those queued or running with their step.'
         summary 'General, Sources, Permissions, Speech model'
       }
       main-window = module 'Main window' {
@@ -87,7 +87,7 @@ model {
       }
       media-purge = module 'Media purge' {
         technology 'Rust, tokio'
-        description 'Every 6 h, or at once when Settings\' Try again wakes it, sends media_retention_days in POST /media/purge-due. For each record that old by this Mac too, with a verified archive, it finds the one call folder whose files match the manifest. Before the first delete it checks on Drive that the archive is whole, by the folder\'s archive receipt, closes the folder\'s desktop job, and writes the purge record. Then it deletes the media files, then the job\'s content records, then queues the media_purged line. Any failed check keeps every file, and a marked record it keeps gets a media_purge_kept line with the reason. The same reply\'s erase list names what goes for good: a purged meeting\'s call folder and Drive folder, erased together by the Mac that held the folder, then a media_erased line; a redacted speaker\'s voice vectors in the call folder\'s diarized lines; and an imported meeting\'s raw call log in the meeting-capture data folder, reported by POST /media/old-call-logs/erased. The meeting page\'s Restore from Drive brings a purged call\'s files back by the archive receipt, then queues a media_restored line.'
+        description 'Every 6 h, or at once when Settings\' Try again wakes it, sends media_retention_days in POST /media/purge-due. For each record that old by this Mac too, with a verified archive, it finds the one call folder whose files match the manifest. Before the first delete it checks on Drive that the archive is whole, by the folder\'s archive receipt, closes the folder\'s desktop job, and writes the purge record. Then it deletes the media files, then the job\'s content records, then queues the media_purged line. Any failed check keeps every file, and a marked record it keeps gets a media_purge_kept line with the reason. The same reply\'s erase list names what goes for good: a purged meeting\'s call folder and Drive folder, erased together by the Mac that held the folder, then a media_erased line; and a redacted speaker\'s voice vectors in the call folder\'s diarized lines. The meeting page\'s Restore from Drive brings a purged call\'s files back by the archive receipt, then queues a media_restored line.'
         summary 'Deletes, erases and restores call media'
       }
     }
@@ -123,7 +123,6 @@ model {
   lifefs.desktop-jobs -> lifefs.server 'POST /google/drive/token for an archive or its check' { #runtime }
   lifefs.desktop.media-purge -> lifefs.media-archive 'holds archive.lock, writes the purge record' { #runtime }
   lifefs.desktop.media-purge -> lifefs.outbox 'queues the media_purged, media_purge_kept, media_erased and media_restored lines' { #runtime }
-  lifefs.desktop.shell -> lifefs.desktop.media-purge 'checks a picked meeting-capture folder with the old app folder rule' { #runtime }
   lifefs.desktop.settings-window -> lifefs.desktop-jobs 'reads the route of the call language' { #runtime }
   lifefs.desktop.job-host -> lifefs.desktop-jobs 'reads the queue for jobs that wait for the owner' { #runtime }
   lifefs.desktop.settings-window -> lifefs.desktop-jobs 'lists call jobs, requeues one' { #runtime }

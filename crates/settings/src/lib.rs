@@ -28,7 +28,7 @@ use std::path::PathBuf;
 
 pub use call_language::CallLanguage;
 pub use command::SettingsCommand;
-pub use desktop::{Appearance, DesktopSettings, MeetingCaptureFolder};
+pub use desktop::{Appearance, DesktopSettings};
 pub use document::{
     DriveSettings, Effort, GoogleSettings, LlmProvider, LlmSettings, Settings, SlackSettings,
     TranscriptionProvider, TranscriptionSettings,

@@ -1,7 +1,6 @@
 //! The erase list of `POST /media/purge-due` (decision 87): every copy of a purged meeting's
 //! media (decision 93), the voice vectors the server erased from a redacted line (decision 58),
-//! an imported meeting's old call log (decision 96, in `old_call_log`), and the stems of a call
-//! that never finalized (decision 97, in `stray_stems`). A meeting's erase removes the whole
+//! and the stems of a call that never finalized (decision 97, in `stray_stems`). A meeting's erase removes the whole
 //! call folder and the Drive folder through
 //! `lifefs_media_archive::erase_call_media`, then writes a `media_erased` line. A voice erase
 //! needs no line: the server lists every redaction on every poll, and the erase repeats as a
@@ -20,7 +19,7 @@
 use std::path::Path;
 
 use jiff::Timestamp;
-use lifefs_core::{CallAudioLine, CallFolderName, CallKey, CaptureEnd, DriveFileId, MeetingId};
+use lifefs_core::{CallAudioLine, CallFolderName, CallKey, CaptureEnd, DriveFileId};
 use lifefs_desktop_jobs::{JobRow, VoiceErase, erase_diarized_voices};
 use serde::Deserialize;
 
@@ -44,10 +43,6 @@ pub(super) enum EraseOrder {
         external_id: String,
         speakers: Vec<u8>,
     },
-    OldCallLog {
-        meeting_id: MeetingId,
-        input_file: String,
-    },
     StrayStems {
         call_key: CallKey,
         capture_from: Timestamp,
@@ -69,7 +64,6 @@ pub(super) fn erase_voices(calls_dir: &Path, orders: &[EraseOrder]) {
                 speakers,
             } => erase_voice(calls_dir, call_key, external_id, speakers),
             EraseOrder::MeetingMedia { .. }
-            | EraseOrder::OldCallLog { .. }
             | EraseOrder::StrayStems { .. }
             | EraseOrder::Unknown => {}
         }
@@ -135,10 +129,7 @@ pub(super) async fn erase_meetings(
                     );
                 }
             }
-            EraseOrder::Voice { .. }
-            | EraseOrder::OldCallLog { .. }
-            | EraseOrder::StrayStems { .. }
-            | EraseOrder::Unknown => {}
+            EraseOrder::Voice { .. } | EraseOrder::StrayStems { .. } | EraseOrder::Unknown => {}
         }
     }
 }
