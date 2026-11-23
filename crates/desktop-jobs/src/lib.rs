@@ -34,10 +34,11 @@ mod restore_gate;
 mod speaker_models;
 mod stems;
 mod step_record;
+mod stop_marks;
 mod transcribe;
 
 pub use diarize_step::{VoiceErase, erase_diarized_voices};
-pub use drive_grant::DriveConsentProblem;
+pub use drive_grant::{DriveConsentProblem, GrantFailure};
 pub use erase_gate::{EraseRefusal, JobRow};
 pub use error::DesktopJobError;
 pub use host::{AppLink, HostOptions, run_host};
@@ -51,3 +52,4 @@ pub use queue_read::{ListedJob, ListedState};
 pub use restore_gate::RestoreRefusal;
 pub use speaker_models::{SpeakerStep, SpeakerStepSkip};
 pub use step_record::delete_job_records;
+pub use stop_marks::StopMark;

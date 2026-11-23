@@ -3,7 +3,7 @@ model {
     call-finalize = module 'call-finalize' {
       #crate
       technology 'Rust, AVFoundation'
-      description 'finalize_folder turns a call folder into one call.mp4: the video segments as one track, and the mic and remote stems mixed into one AAC track, each at its place in time. A call with no video gets a call.mp4 with the mix alone. It writes finalize.json and returns a MediaManifest that lists call.mp4, every stem and the finalize record with bytes and SHA-256. Placing and mixing are portable; writing the MP4 is macOS only. The video passes through as it was encoded. It deletes no input.'
+      description 'finalize_folder turns a call folder into one call.mp4: the video segments as one track, and the mic and remote stems mixed into one AAC track, each at its place in time. A call with no video gets a call.mp4 with the mix alone. It writes finalize.json and returns a MediaManifest that lists call.mp4, every stem and the finalize record with bytes and SHA-256. Placing and mixing are portable; writing the MP4 is macOS only. The video passes through as it was encoded. It deletes no input. HeldFolder is the folder finalize lock: the call job holds it for its whole run and every Stop cut takes it, so a cut never shortens a file a job reads.'
       summary 'Stems and video to call.mp4'
       metadata { cargo 'lifefs-call-finalize' }
     }
@@ -20,7 +20,7 @@ views {
   view call-finalize of lifefs.call-finalize {
     title 'call-finalize'
     description 'The finalize step, the call folder crates it reads and the job host that runs it.'
-    include *, lifefs.stem-writer, lifefs.stem-timing, lifefs.video-capture, lifefs.desktop-jobs
+    include *, lifefs.stem-writer, lifefs.stem-timing, lifefs.video-capture, lifefs.desktop-jobs, lifefs.capture-supervisor
     autoLayout LeftRight
   }
 

@@ -58,10 +58,14 @@ as `huddle.window_id_unread`.
 
 The job host runs one job per call folder. The job repairs the folder first, and the repair runs
 each user Stop's cut held in `stop_cuts.json` on the stems and the video (decision 101; see call
-audio), so no step reads media recorded after a Stop the app heard of before the job started. A
-cut that fails stops the job before any step, as `RunFailedAwaitingOwner` with the action
-`retry_stop_cut`: the app tells the owner once, and Try again runs the job, and the cut, again.
-Finalize runs the same repair, so the archive never uploads a folder whose cut has not run.
+audio), so no step reads media recorded after a Stop the app heard of before the job started. The
+job holds the folder's `finalize.lock` from that repair to the end of the run, and every Stop's cut
+takes the same lock, so no cut shortens a file a step reads. A cut that finds the lock held stays in
+`stop_cuts.json`, and the job runs the repair, and with it the cut, again before each step. A Stop
+or a resume the app could not write to `stop_cuts.json` waits in the queue file's `stop_marks`
+table, and the job moves it into the folder first. A cut or a move that fails stops the job before
+any step, as `RunFailedAwaitingOwner` with the action `retry_stop_cut`: the app tells the owner
+once, and Try again runs the job, and the cut, again.
 
 The video cut drops whole fragments and needs no re-encode: every fragment starts on a keyframe. It
 keeps each fragment that ends by the Stop, rewrites the segment's playlist and `video.json` (`cut`
@@ -232,9 +236,18 @@ It answers 409 when the OAuth client is not set and 503 when Google cannot be re
 the `drive.file` scope itself. The step
 skips the call on `archive_off` and fails with `DriveNeedsConsent` on `needs_consent`.
 
+A grant request that fails is a `GrantFailure`: a status code, a timeout, no connection, or a reply
+that does not read. The run log carries it as `error.type`, with `http.response.status_code` for a
+status, and never the URL or a body. The retry rule in the queue's `job_transitions` counts no run
+for a server that is down: a Mac whose server is down for an hour would otherwise fail every call
+that ends in that hour as `RetriesSpent`, and the owner would choose Try again on each.
+
 | Archive failure | What the job does |
 |---|---|
+| The lifefs server cannot be reached, does not answer in 45 s, or answers 5xx | `WaitingRetry` for 300 s, again and again. Counts no run |
+| The grant route answers another status, or a reply that is no grant | Retries, as a network fault |
 | Drive cannot be reached, or Drive refused the renewed token too | Retries, as a network fault |
+| A Stop's cut changed the media after `call.mp4` was written | Fails as `Local`, and uploads nothing |
 | The Google sign-in has no Drive access | Fails as `drive_needs_consent`; the owner signs in, then requeues |
 | Drive is full, or a folder is missing or trashed | Fails as `Refused` |
 | A local file or Drive's copy does not match its hash | Fails as `Local` |
@@ -403,7 +416,8 @@ The erase runs before the purge of the same pass.
 - A call archived before the desktop kept its receipt is never purged on the desktop.
 - An erase does not check for a capture that still writes the folder. It runs 30 days after the
   delete, when no capture can.
-- A Drive outage longer than the retries fails the run. The job runs it again later.
+- A Drive outage longer than the retries fails the run. The job runs it again later. A lifefs server
+  that is down holds every job at the archive, with no end, until it answers.
 - The job list shows a job held for a live call as waiting for a retry, with no reason. A
   capture that hangs with its `audio.lock` held holds every upload until the capture exits.
 - The outbox keeps a sent line for 48 hours and drops a resend of the same bytes in that time.
@@ -424,11 +438,10 @@ The erase runs before the purge of the same pass.
   sleep later in the session does not move it to the new audio segment.
 - The video cut ends at the fragment boundary before the Stop, so it drops up to one fragment
   (about 2 s) recorded before the Stop, and a window segment 500 ms more.
-- A Stop whose hold in `stop_cuts.json` fails (a full disk, a folder that cannot be written) logs
-  an error with the call id and is not cut: the job then finds no cut to run.
-- A cut held after the job finalized the folder is not in `call.mp4` or the archive: the job keeps
-  its saved manifest and receipt.
-- A cut that runs at the app, for a capture that already ended, takes no finalize lock, so a job
-  that reads the folder at that moment may read files the cut then shortens.
+- A Stop cut after the mux fails the job as `Local`, with nothing uploaded: `call.mp4` and the
+  sent `media_finalized` line hold the media from before the cut. A Stop that reaches the Mac after
+  the upload is not in the archive.
+- A Stop that neither `stop_cuts.json` nor the queue file can keep is not cut. The app tells the
+  owner, and logs an error with the call id.
 - A video segment with no first frame time is not cut. It holds no part finalize can place, so
   none of it reaches `call.mp4` or the archive.

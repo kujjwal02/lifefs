@@ -15,6 +15,7 @@ model {
   lifefs.capture-supervisor -> lifefs.outbox 'enqueues capture_started and capture_ended'
   lifefs.capture-supervisor -> lifefs.stem-writer 'next segment number, stem file names, folder repair'
   lifefs.capture-supervisor -> lifefs.video-capture 'window hint, next video segment number, video repair, the Stop cut'
+  lifefs.capture-supervisor -> lifefs.call-finalize 'holds the folder finalize lock around the Stop cut'
   lifefs.capture-supervisor -> lifefs.telemetry 'CallLogKey: the call log id in lines and helper commands'
   lifefs.capture-supervisor -> lifefs.capture 'spawns lifefs-capture record and lifefs-capture video' { #runtime }
   lifefs.capture-supervisor -> lifefs.call-audio 'produces capture lines for' { #runtime }

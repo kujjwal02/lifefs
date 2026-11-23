@@ -1,7 +1,7 @@
 //! Asks the lifefs server for a short-lived Google Drive access token. The server holds the
 //! refresh token and the OAuth client secret; this process holds one access token in memory
-//! for one run, and asks again when Drive refuses it. Nothing here logs, and no error carries
-//! the token or a reply body.
+//! for one run, and asks again when Drive refuses it. Nothing here logs. A failed request is a
+//! `GrantFailure`, which carries no token, URL or reply body.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -131,13 +131,13 @@ impl DriveGrantClient {
             .redirect(reqwest::redirect::Policy::none())
             .timeout(GRANT_TIMEOUT)
             .build()
-            .map_err(grant_failure)?;
+            .map_err(|error| grant_failure(&error))?;
         let response = http
             .post(self.token_url.clone())
             .bearer_auth(device_token.reveal())
             .send()
             .await
-            .map_err(grant_failure)?;
+            .map_err(|error| grant_failure(&error))?;
         let status = response.status();
         if matches!(
             status,
@@ -147,10 +147,13 @@ impl DriveGrantClient {
         }
         if !status.is_success() {
             return Err(DesktopJobError::DriveGrant {
-                detail: format!("the server answered {status}"),
+                failure: GrantFailure::Status(status.as_u16()),
             });
         }
-        response.json::<DriveGrant>().await.map_err(grant_failure)
+        response
+            .json::<DriveGrant>()
+            .await
+            .map_err(|error| grant_failure(&error))
     }
 }
 
@@ -173,10 +176,76 @@ impl AccessTokenSource for DriveGrantClient {
     }
 }
 
-fn grant_failure(error: reqwest::Error) -> DesktopJobError {
-    // `without_url` keeps the server address out of the log. A JSON error names a field or a
-    // position, never a value.
-    DesktopJobError::DriveGrant {
-        detail: error.without_url().to_string(),
+fn grant_failure(error: &reqwest::Error) -> DesktopJobError {
+    let failure = if error.is_timeout() {
+        GrantFailure::Timeout
+    } else if error.is_connect() {
+        GrantFailure::Connect
+    } else if error.is_decode() {
+        GrantFailure::Decode
+    } else {
+        GrantFailure::Request
+    };
+    DesktopJobError::DriveGrant { failure }
+}
+
+/// Why a grant request got no grant. It holds no URL and no reply body, so it can be logged.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GrantFailure {
+    /// The server answered with this failure status, other than 401 and 403.
+    Status(u16),
+    /// The server did not answer within `GRANT_TIMEOUT`.
+    Timeout,
+    /// No connection to the server: it is down, or the Mac is offline.
+    Connect,
+    /// The reply did not read as a grant, as from a server of another version.
+    Decode,
+    /// The request failed another way, such as a reply cut off mid-body.
+    Request,
+}
+
+impl GrantFailure {
+    /// The registry's `error.type` value.
+    #[must_use]
+    pub const fn error_type(self) -> &'static str {
+        match self {
+            Self::Status(_) => "status",
+            Self::Timeout => "timeout",
+            Self::Connect => "connect",
+            Self::Decode => "decode",
+            Self::Request => "request",
+        }
+    }
+
+    /// The registry's `http.response.status_code` value, when the server answered.
+    #[must_use]
+    pub const fn status_code(self) -> Option<u16> {
+        match self {
+            Self::Status(code) => Some(code),
+            Self::Timeout | Self::Connect | Self::Decode | Self::Request => None,
+        }
+    }
+
+    /// Whether the server was out of reach or failed inside, so the same request works once it
+    /// is back, with no change on this Mac.
+    #[must_use]
+    pub const fn is_server_down(self) -> bool {
+        match self {
+            Self::Status(code) => code >= 500,
+            Self::Timeout | Self::Connect => true,
+            Self::Decode | Self::Request => false,
+        }
+    }
+}
+
+impl std::fmt::Display for GrantFailure {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Status(code) => write!(formatter, "the server answered {code}"),
+            Self::Timeout => formatter.write_str("the server did not answer in time"),
+            Self::Connect => formatter.write_str("the server could not be reached"),
+            Self::Decode => formatter.write_str("the server's reply is no grant"),
+            Self::Request => formatter.write_str("the request failed"),
+        }
     }
 }

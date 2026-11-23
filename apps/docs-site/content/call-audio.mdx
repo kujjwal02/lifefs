@@ -72,6 +72,14 @@ helper starts, and a Stop cuts only the segments that started before the first r
 resumed media is never cut, even by a Stop that reaches the app late. When the key's capture ended
 before the cut reached it, the app cuts the key's folder that started last before the Stop.
 
+Each cut holds the folder's `finalize.lock`. A cut that finds it held, by a call job, stays in
+`stop_cuts.json` for the job's next repair. A Stop or a resume that cannot be written to
+`stop_cuts.json` goes to the queue file's `stop_marks` table, and the call job moves it into the
+folder before any step reads it. A resume is never refused: refusing would lose the resumed media
+for certain, while a kept resume loses nothing. Until a resume is noted, the call thread runs no
+cut, and the app cuts no ended capture whose folder has a mark in the queue. A resume that is not
+noted tells the owner, and so does a Stop the queue does not keep either.
+
 The menu's Stop cuts at the press, on the Mac's clock, the clock the samples carry. A Stop from
 another client has no Mac instant, so it cuts at the server's stop time: a Mac clock behind the
 server's keeps that much audio after the Stop.
@@ -388,8 +396,8 @@ transcript changed: an equal transcript reuses the extraction and writes no note
 - A cut that fails logs an error with the call id, and a cut that finds the folder busy logs a
   warning. Call finalize's repair runs it again. A cut that still fails there holds the call job
   for the owner (`retry_stop_cut`), and no step reads the folder until the cut runs.
-- A resume that cannot be noted in `stop_cuts.json` logs an error with the call id and resumes
-  anyway, so a Stop held before it cuts the resumed media too.
+- A resume that neither `stop_cuts.json` nor the queue file can keep is cut by a Stop held before
+  it. The app tells the owner, who pauses and resumes once the disk has space.
 - The cut and the pause act on a call key. A second tab with the same Meet code in another
   server call loses its audio from the Stop of the first.
 - Any server end pauses the key's capture (`Held`) until the transitions read answers. A split or

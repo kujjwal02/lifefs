@@ -15,7 +15,7 @@ use lifefs_device_token::DeviceTokenFile;
 use lifefs_outbox::Outbox;
 
 use crate::call_job::{JobContext, run_call_job};
-use crate::drive_grant::DriveGrantClient;
+use crate::drive_grant::{DriveGrantClient, GrantFailure};
 use crate::engines::{
     LocalModel, deepgram_proxy, is_local_model_installed, is_local_model_stale, load_local_model,
 };
@@ -43,6 +43,8 @@ pub struct HostOptions {
     pub device_token_file: PathBuf,
     /// The desktop settings file the call language is read from. `None` takes English.
     pub desktop_settings: Option<PathBuf>,
+    /// Gives each run's call its `call.id`.
+    pub call_log_key: telemetry::CallLogKey,
     pub app_link: AppLink,
 }
 
@@ -92,9 +94,7 @@ pub fn run_host(options: &HostOptions) -> Result<(), DesktopJobError> {
             std::thread::sleep(IDLE_POLL);
             continue;
         };
-        // Every log line of the run, the diarise and archive crates' included, carries the job.
-        let _job_span =
-            tracing::info_span!("call_media_job", job.id = job.job_id.as_i64()).entered();
+        let _job_span = job_span(options, &job).entered();
         if is_local_model_stale(&local_model, &options.models) {
             // The old model is dropped first, so the host never holds two models at once.
             local_model = LocalModel::NotInstalled;
@@ -203,6 +203,16 @@ fn stop_when_stdin_closes(
         .map_err(DesktopJobError::QuitWatch)
 }
 
+/// Every log line of the run, the diarise and archive crates' included, carries the job and its
+/// call.
+fn job_span(options: &HostOptions, job: &ClaimedJob) -> tracing::Span {
+    tracing::info_span!(
+        "call_media_job",
+        job.id = job.job_id.as_i64(),
+        call.id = %options.call_log_key.log_id(job.call_key.as_str()),
+    )
+}
+
 fn finished_event(job: &ClaimedJob, run: Result<SpeakerStep, DesktopJobError>) -> DesktopJobEvent {
     match run {
         Ok(speakers) => {
@@ -271,9 +281,12 @@ fn waits_for_speech_set(job_id: DesktopJobId) -> DesktopJobEvent {
 }
 
 fn log_failed_run(job_id: DesktopJobId, error: &DesktopJobError) {
+    let grant_failure = error.grant_failure();
     tracing::warn!(
         job.id = job_id.as_i64(),
         error.kind = error.kind(),
+        error.type = grant_failure.map(GrantFailure::error_type),
+        http.response.status_code = grant_failure.and_then(GrantFailure::status_code),
         "call media job failed"
     );
 }

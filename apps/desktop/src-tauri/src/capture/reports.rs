@@ -6,6 +6,7 @@ use std::sync::{Arc, PoisonError};
 
 use lifefs_capture_supervisor::CaptureReport;
 use lifefs_core::CallKey;
+use lifefs_desktop_jobs::StopMark;
 use tokio::sync::broadcast::error::RecvError;
 
 use super::call_audio::CallAudio;
@@ -75,11 +76,15 @@ impl CaptureDriver {
             CaptureReport::VideoFailed { call_key } => {
                 self.notify(&call_key, CaptureNotice::VideoFailed);
             }
+            CaptureReport::ResumeNotNoted {
+                call_key,
+                folder,
+                at,
+            } => self.keep_stop_mark(&call_key, &folder, StopMark::Resume, at),
         }
     }
 
-    /// Queues the folder's job when the stop ended the call.
-    fn notify(&self, call_key: &CallKey, notice: CaptureNotice) {
+    pub(super) fn notify(&self, call_key: &CallKey, notice: CaptureNotice) {
         notices::notify(
             &self.app,
             notice,

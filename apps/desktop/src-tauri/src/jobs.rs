@@ -39,6 +39,7 @@ struct HostArguments {
     server: String,
     device_token_file: PathBuf,
     desktop_settings: PathBuf,
+    data_dir: PathBuf,
     logs: PathBuf,
     crash_dumps: PathBuf,
 }
@@ -92,6 +93,7 @@ fn host_arguments(app: &AppHandle) -> Option<HostArguments> {
         server: state.server().base_url().to_string(),
         device_token_file,
         desktop_settings: dirs.desktop_settings(),
+        data_dir: dirs.data_dir().to_path_buf(),
         logs: dirs.logs(),
         crash_dumps: dirs.crash_dumps(),
     })
@@ -164,6 +166,8 @@ fn spawn(arguments: &HostArguments) -> std::io::Result<Child> {
         .arg(&arguments.device_token_file)
         .arg("--desktop-settings")
         .arg(&arguments.desktop_settings)
+        .arg("--data-dir")
+        .arg(&arguments.data_dir)
         .arg("--stop-when-stdin-closes")
         .arg("--log-dir")
         .arg(&arguments.logs)

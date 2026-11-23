@@ -4,6 +4,7 @@
 //! The server decides whether the step runs: it answers the token request with "archive off"
 //! while the setting `media.archive_enabled` is off.
 
+use call_finalize::HeldFolder;
 use lifefs_core::{CallAudioLine, CaptureEnd, MediaManifest};
 use lifefs_media_archive::{ArchiveReceipt, archive_call};
 use lifefs_outbox::Outbox;
@@ -26,10 +27,12 @@ use crate::transcribe::enqueue_line;
 ///
 /// Returns `DriveGrant` or `DriveNeedsConsent` when the server gives no token, `Archive` when
 /// an upload or its check fails, `ArchiveRuntime`, `UnreadableRecord`, or `WriteFile` for the
-/// receipt, or `Outbox`. Returns `LiveCallHold` while a call records and an upload is due, and
+/// receipt, or `Outbox`. Returns `CutAfterFinalize` when a Stop's cut changed the media after
+/// the mux. Returns `LiveCallHold` while a call records and an upload is due, and
 /// `LiveCallProbe` when that cannot be told.
 pub(crate) fn archive_finalized_call(
     job: &ClaimedJob,
+    held: &HeldFolder,
     manifest: &MediaManifest,
     grants: &DriveGrantClient,
     outbox: &Outbox,
@@ -39,6 +42,9 @@ pub(crate) fn archive_finalized_call(
         if let Some(receipt) = saved_record::<ArchiveReceipt>(&job.folder, RECEIPT_FILE_NAME)? {
             receipt
         } else {
+            if held.has_media_newer_than_call_file() {
+                return Err(DesktopJobError::CutAfterFinalize);
+            }
             // The host is a sync process; this step is its one async call.
             let runtime = tokio::runtime::Builder::new_current_thread()
                 .enable_all()

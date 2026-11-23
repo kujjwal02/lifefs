@@ -44,6 +44,14 @@ CREATE TABLE IF NOT EXISTS owner_alerts (
     action  TEXT NOT NULL,
     PRIMARY KEY (job_id, action)
 );
+-- User Stops and resumes the app could not write to their call folder. The folder's job moves
+-- them into its `stop_cuts.json` before any step reads the folder.
+CREATE TABLE IF NOT EXISTS stop_marks (
+    folder  TEXT NOT NULL,
+    mark    TEXT NOT NULL,
+    at      TEXT NOT NULL,
+    PRIMARY KEY (folder, mark, at)
+);
 -- Older hosts kept archive receipts here, and nothing reads them: the receipt lives in the call
 -- folder, and the purge builds a missing one again from Drive.
 DROP TABLE IF EXISTS archive_receipts;

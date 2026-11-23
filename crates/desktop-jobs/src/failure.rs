@@ -7,6 +7,7 @@ use jiff::Timestamp;
 use lifefs_media_archive::{ArchiveError, DriveError};
 use lifefs_stt::{FailureClass, OwnerFix};
 
+use crate::drive_grant::GrantFailure;
 use crate::error::DesktopJobError;
 use crate::job::{DesktopJobEvent, JobFailure, OwnerAction};
 
@@ -22,6 +23,8 @@ enum RunOutcome {
     AwaitingOwner(OwnerAction),
     /// The archive waits for a live call to end. It costs no attempt.
     LiveCall,
+    /// The lifefs server was out of reach or failed inside. It costs no attempt.
+    ServerDown,
     ForGood(JobFailure),
 }
 
@@ -34,6 +37,7 @@ pub(crate) fn failure_event(error: &DesktopJobError, at: Timestamp) -> DesktopJo
         }
         RunOutcome::AwaitingOwner(action) => DesktopJobEvent::RunFailedAwaitingOwner { at, action },
         RunOutcome::LiveCall => DesktopJobEvent::ArchiveHeldForLiveCall { at },
+        RunOutcome::ServerDown => DesktopJobEvent::RunFailedServerDown { at },
         RunOutcome::ForGood(failure) => DesktopJobEvent::RunFailedForGood { failure },
     }
 }
@@ -46,7 +50,10 @@ pub(crate) fn is_for_good(error: &DesktopJobError) -> bool {
 /// Whether `error` may pass by itself, with no owner and no change on this Mac.
 pub(crate) fn may_pass(error: &DesktopJobError) -> bool {
     match outcome_of(error) {
-        RunOutcome::Passing | RunOutcome::OverBudget { .. } | RunOutcome::LiveCall => true,
+        RunOutcome::Passing
+        | RunOutcome::OverBudget { .. }
+        | RunOutcome::LiveCall
+        | RunOutcome::ServerDown => true,
         RunOutcome::AwaitingOwner(_) | RunOutcome::ForGood(_) => false,
     }
 }
@@ -70,15 +77,16 @@ fn outcome_of(error: &DesktopJobError) -> RunOutcome {
         // Another process held the database lock longer than the busy timeout.
         DesktopJobError::Queue(_)
         | DesktopJobError::Outbox(_)
-        // The server is down; the next run asks again.
-        | DesktopJobError::DriveGrant { .. }
         // A stray entry in the calls folder must not fail every archive for good; the next run
         // probes again.
         | DesktopJobError::LiveCallProbe { .. } => RunOutcome::Passing,
+        // As a cut that fails: no step reads the folder until the owner frees the disk.
+        DesktopJobError::StopMarkNotHeld(_) => RunOutcome::AwaitingOwner(OwnerAction::RetryStopCut),
         DesktopJobError::DeviceToken { .. } | DesktopJobError::DeviceTokenRefused => {
             RunOutcome::AwaitingOwner(OwnerAction::PairDevice)
         }
         DesktopJobError::LiveCallHold => RunOutcome::LiveCall,
+        DesktopJobError::DriveGrant { failure } => grant_outcome(*failure),
         // A settings file that does not read is fixed in the app, not by a retry.
         DesktopJobError::Settings(_) => RunOutcome::AwaitingOwner(OwnerAction::FixSettingsFile),
         // The host queues the job again once the speech set is on disk.
@@ -111,8 +119,22 @@ fn outcome_of(error: &DesktopJobError) -> RunOutcome {
         | DesktopJobError::ServerUrl { .. }
         | DesktopJobError::UnreadableRecord { .. }
         | DesktopJobError::ManifestMissing { .. }
+        | DesktopJobError::StopMarkUnreadable { .. }
+        // `call.mp4` and the `media_finalized` line hold the media from before the cut; only a
+        // new mux could leave it out, and the sent line cannot change.
+        | DesktopJobError::CutAfterFinalize
         | DesktopJobError::HostLock { .. }
         | DesktopJobError::QuitWatch(_) => RunOutcome::ForGood(JobFailure::Local),
+    }
+}
+
+/// A down server fails every call it ends on, so its wait spends no retry. Another status or an
+/// unreadable grant may be this build's fault, so it spends the retries.
+const fn grant_outcome(failure: GrantFailure) -> RunOutcome {
+    if failure.is_server_down() {
+        RunOutcome::ServerDown
+    } else {
+        RunOutcome::Passing
     }
 }
 

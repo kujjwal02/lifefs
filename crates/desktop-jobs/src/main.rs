@@ -61,6 +61,10 @@ struct HostArguments {
     /// transcribed as English.
     #[arg(long)]
     desktop_settings: Option<PathBuf>,
+    /// The app's data folder, which holds the call log key. Each run's log lines carry its
+    /// call as the `call.id` the app's lines carry.
+    #[arg(long)]
+    data_dir: PathBuf,
     /// Stop when stdin reaches its end, and queue the running job again as not interrupted.
     /// The app holds stdin open and closes it at quit.
     #[arg(long)]
@@ -114,6 +118,14 @@ fn run(arguments: HostArguments) -> ExitCode {
         eprintln!("lifefs-jobs: {error}");
         return ExitCode::FAILURE;
     }
+    let call_log_key = match telemetry::CallLogKey::load_or_create(&arguments.data_dir) {
+        Ok(call_log_key) => call_log_key,
+        Err(error) => {
+            tracing::error!(exception.message = %error, "the job host has no call log key");
+            eprintln!("lifefs-jobs: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
     let options = HostOptions {
         queue: arguments.queue,
         outbox: arguments.outbox,
@@ -121,6 +133,7 @@ fn run(arguments: HostArguments) -> ExitCode {
         server: arguments.server,
         device_token_file: arguments.device_token_file,
         desktop_settings: arguments.desktop_settings,
+        call_log_key,
         app_link: if arguments.stop_when_stdin_closes {
             AppLink::StdinPipe
         } else {

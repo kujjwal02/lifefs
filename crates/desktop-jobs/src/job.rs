@@ -225,6 +225,11 @@ pub enum DesktopJobEvent {
     ArchiveHeldForLiveCall {
         at: Timestamp,
     },
+    /// The lifefs server was out of reach or failed inside. The job waits and spends no attempt:
+    /// the same request works once the server is back.
+    RunFailedServerDown {
+        at: Timestamp,
+    },
     RunFailedForGood {
         failure: JobFailure,
     },
@@ -256,6 +261,7 @@ impl DesktopJobEvent {
             Self::RunFailedOverBudget { .. } => "run_failed_over_budget",
             Self::RunFailedAwaitingOwner { .. } => "run_failed_awaiting_owner",
             Self::ArchiveHeldForLiveCall { .. } => "archive_held_for_live_call",
+            Self::RunFailedServerDown { .. } => "run_failed_server_down",
             Self::RunFailedForGood { .. } => "run_failed_for_good",
             Self::RequeueRequested => "requeue_requested",
             Self::RetryDue => "retry_due",

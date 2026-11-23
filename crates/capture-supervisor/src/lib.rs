@@ -103,6 +103,13 @@ pub enum CaptureReport {
     /// Window video stopped until the next audio segment: macOS refused it or its restarts ran
     /// out. Sent once per call. The audio goes on.
     VideoFailed { call_key: CallKey },
+    /// A resume at `at` was not noted in `folder`'s `stop_cuts.json`. The capture records, and
+    /// its thread runs no cut, so keep the resume where the call job finds it.
+    ResumeNotNoted {
+        call_key: CallKey,
+        folder: PathBuf,
+        at: Timestamp,
+    },
 }
 
 /// The captures of every call in progress. Share it by reference or in an `Arc`.
@@ -216,6 +223,7 @@ impl Supervisor {
             deadline: now,
             started_line: StartedLine::Owed,
             video: video::VideoRun::new(),
+            unnoted_resumes: Vec::new(),
         };
         let thread = std::thread::Builder::new()
             .name("capture-call".to_owned())

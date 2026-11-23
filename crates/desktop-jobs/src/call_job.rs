@@ -19,13 +19,14 @@
 
 use std::path::Path;
 
+use call_finalize::HeldFolder;
 use lifefs_outbox::Outbox;
 use lifefs_stt::DeepgramProxy;
 use lifefs_stt_local::{Parakeet, SpeechDetector};
 
 use crate::archive_step::archive_finalized_call;
 use crate::diarize_step::diarize_call;
-use crate::drive_grant::DriveGrantClient;
+use crate::drive_grant::{DriveGrantClient, GrantFailure};
 use crate::error::DesktopJobError;
 use crate::failure::is_for_good;
 use crate::finalize_step::{finalize_call, report_finalize_failed};
@@ -72,7 +73,8 @@ impl JobProgress<'_> {
 /// # Errors
 ///
 /// Returns `Finalize(Recording)` or `Finalize(Busy)` before any line is written, while a capture
-/// or another finalize run holds the folder. Otherwise the first failure in step order, after
+/// or a Stop's cut holds the folder, and `StopMarkNotHeld` or `Finalize(StemCut)` while a user
+/// Stop is not cut. Otherwise the first failure in step order, after
 /// every step that could run has run. `Speech` carries the provider's failure, which decides
 /// whether the job is tried again.
 pub(crate) fn run_call_job(
@@ -84,8 +86,12 @@ pub(crate) fn run_call_job(
         queue: context.queue,
         job_id: job.job_id,
     };
+    // Held to the end of the run, so a user Stop's cut never shortens a file a step reads. A cut
+    // that finds it held runs at the next `ready_to_read`.
+    let held = call_finalize::hold_folder(&job.folder)?;
+    let ready_to_read = || ready_to_read(job, context.queue, &held);
     // `claim_due` stored the repair step, so no `StepStarted` is written for it.
-    call_finalize::repair_call_folder(&job.folder)?;
+    ready_to_read()?;
     // Every later line's id holds the capture's end time, so a folder with nothing placed on
     // the wall clock has no line to write.
     let capture = capture_span(&job.folder)?;
@@ -98,7 +104,8 @@ pub(crate) fn run_call_job(
     let transcribed = transcribe_call(job, &engines, context.outbox, &capture, &progress);
     log_failed_step(job.job_id, "transcribe", &transcribed);
     let finalized = progress.started(JobStep::Finalize).and_then(|()| {
-        let finalized = finalize_call(job, context.outbox, capture.ended_at);
+        let finalized = ready_to_read()
+            .and_then(|()| finalize_call(job, &held, context.outbox, capture.ended_at));
         if let Err(error) = &finalized
             && is_for_good(error)
         {
@@ -111,13 +118,16 @@ pub(crate) fn run_call_job(
     log_failed_step(job.job_id, JobStep::Finalize.as_str(), &finalized);
     let diarized = progress
         .started(JobStep::Diarize)
+        .and_then(|()| ready_to_read())
         .and_then(|()| diarize_call(job, speaker_models, context.outbox, &capture));
     log_failed_step(job.job_id, JobStep::Diarize.as_str(), &diarized);
     // The archive needs the manifest alone, so a call with no speakers is still archived.
     let archived = match &finalized {
         Ok(manifest) => progress.started(JobStep::Archive).and_then(|()| {
+            ready_to_read()?;
             archive_finalized_call(
                 job,
+                &held,
                 manifest,
                 context.drive_grants,
                 context.outbox,
@@ -134,6 +144,18 @@ pub(crate) fn run_call_job(
     archived?;
     log_window_count(job.job_id, window_count);
     Ok(speaker_step)
+}
+
+/// Moves the Stops and resumes the app kept in the queue into the folder, then repairs it and
+/// runs every cut it holds. Each step runs it before it reads the folder.
+fn ready_to_read(
+    job: &ClaimedJob,
+    queue: &DesktopJobQueue,
+    held: &HeldFolder,
+) -> Result<(), DesktopJobError> {
+    queue.settle_stop_marks(&job.folder)?;
+    call_finalize::repair_call_folder(held)?;
+    Ok(())
 }
 
 // One tracing macro per function: with `tracing/log` on, each macro adds enough branches to push
@@ -155,10 +177,13 @@ fn log_failed_step<Output>(
     if let Err(error) = outcome
         && !matches!(error, DesktopJobError::LiveCallHold)
     {
+        let grant_failure = error.grant_failure();
         tracing::warn!(
             job.id = job_id.as_i64(),
             job.step = step,
             error.kind = error.kind(),
+            error.type = grant_failure.map(GrantFailure::error_type),
+            http.response.status_code = grant_failure.and_then(GrantFailure::status_code),
             "a job step failed"
         );
     }

@@ -126,6 +126,9 @@ pub(crate) struct CallRun {
     pub(crate) deadline: Instant,
     pub(crate) started_line: StartedLine,
     pub(crate) video: VideoRun,
+    /// Resumes `stop_cuts.json` does not hold yet. While any is left, the thread runs no cut: it
+    /// would end the media recorded after them.
+    pub(crate) unnoted_resumes: Vec<Timestamp>,
 }
 
 impl CallRun {

@@ -9,6 +9,7 @@
 //! | Running | `RunFailedOverBudget` | `WaitingRetry` until the budget opens, no attempt spent |
 //! | Running | `RunFailedAwaitingOwner` | `AwaitingOwner`, no attempt spent |
 //! | Running | `ArchiveHeldForLiveCall` | `WaitingRetry` for 5 min, no attempt spent |
+//! | Running | `RunFailedServerDown` | `WaitingRetry` for 5 min, no attempt spent |
 //! | Running | `RunFailedForGood` | Failed |
 //! | Running | `HostRestarted` | Queued, or Failed `Local` after 3 lost runs |
 //! | Running | `HostStopped` | Queued, nothing counted |
@@ -40,6 +41,10 @@ const OWNER_RECHECK_S: i64 = 600;
 /// How often an archive held for a live call looks again. The run that follows repeats no
 /// finished step, so it costs a folder repair and a lock probe.
 const LIVE_CALL_RECHECK_S: i64 = 300;
+/// How often a job whose server was out of reach, or failed inside, asks again. The wait spends
+/// no attempt and has no end: a server down for hours must not fail every call it ends on, and
+/// each run repeats no finished step, so it costs a folder repair and one request.
+const SERVER_DOWN_RECHECK_S: i64 = 300;
 
 /// The job's next state. Pure: the caller stores the state it returns.
 ///
@@ -95,6 +100,7 @@ fn after_queued(
         | DesktopJobEvent::RunFailedOverBudget { .. }
         | DesktopJobEvent::RunFailedAwaitingOwner { .. }
         | DesktopJobEvent::ArchiveHeldForLiveCall { .. }
+        | DesktopJobEvent::RunFailedServerDown { .. }
         | DesktopJobEvent::RunFailedForGood { .. }
         | DesktopJobEvent::RequeueRequested
         | DesktopJobEvent::RetryDue
@@ -150,6 +156,11 @@ fn after_running(
             attempt: attempts_done,
             interrupted_runs,
             due_at: later(at, LIVE_CALL_RECHECK_S),
+        }),
+        DesktopJobEvent::RunFailedServerDown { at } => Some(DesktopJob::WaitingRetry {
+            attempt: attempts_done,
+            interrupted_runs,
+            due_at: later(at, SERVER_DOWN_RECHECK_S),
         }),
         DesktopJobEvent::RunFailedForGood { failure } => Some(DesktopJob::Failed { failure }),
         DesktopJobEvent::Claimed
@@ -217,6 +228,7 @@ fn after_waiting(
         | DesktopJobEvent::RunFailedOverBudget { .. }
         | DesktopJobEvent::RunFailedAwaitingOwner { .. }
         | DesktopJobEvent::ArchiveHeldForLiveCall { .. }
+        | DesktopJobEvent::RunFailedServerDown { .. }
         | DesktopJobEvent::RunFailedForGood { .. }
         | DesktopJobEvent::ModelInstalled
         | DesktopJobEvent::SpeakerModelsInstalled
@@ -277,6 +289,7 @@ fn after_done(speakers: SpeakerStep, event: DesktopJobEvent) -> Option<DesktopJo
         | DesktopJobEvent::RunFailedOverBudget { .. }
         | DesktopJobEvent::RunFailedAwaitingOwner { .. }
         | DesktopJobEvent::ArchiveHeldForLiveCall { .. }
+        | DesktopJobEvent::RunFailedServerDown { .. }
         | DesktopJobEvent::RunFailedForGood { .. }
         | DesktopJobEvent::RequeueRequested
         | DesktopJobEvent::RetryDue
@@ -304,6 +317,7 @@ fn after_failed(failure: JobFailure, event: DesktopJobEvent) -> Option<DesktopJo
         | DesktopJobEvent::RunFailedOverBudget { .. }
         | DesktopJobEvent::RunFailedAwaitingOwner { .. }
         | DesktopJobEvent::ArchiveHeldForLiveCall { .. }
+        | DesktopJobEvent::RunFailedServerDown { .. }
         | DesktopJobEvent::RunFailedForGood { .. }
         | DesktopJobEvent::RetryDue
         | DesktopJobEvent::SpeakerModelsInstalled

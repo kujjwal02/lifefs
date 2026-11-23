@@ -1,6 +1,7 @@
 //! The finalize step: the call folder's stems and video become one `call.mp4`, and the server
 //! learns which files the call has. No stem is deleted here.
 
+use call_finalize::HeldFolder;
 use jiff::Timestamp;
 use lifefs_core::{CallAudioLine, CallFolderName, CaptureEnd, MediaManifest};
 use lifefs_outbox::Outbox;
@@ -24,6 +25,7 @@ use crate::transcribe::enqueue_line;
 /// `ManifestMissing` when the archive receipt is there and the manifest is not, or `Outbox`.
 pub(crate) fn finalize_call(
     job: &ClaimedJob,
+    held: &HeldFolder,
     outbox: &Outbox,
     capture_ended_at: Timestamp,
 ) -> Result<MediaManifest, DesktopJobError> {
@@ -36,7 +38,7 @@ pub(crate) fn finalize_call(
                 folder: job.folder.clone(),
             });
         } else {
-            let manifest = call_finalize::finalize_folder(&job.folder)?;
+            let manifest = call_finalize::finalize_folder(held)?;
             save_record(&job.folder, MANIFEST_FILE_NAME, &manifest)?;
             manifest
         };

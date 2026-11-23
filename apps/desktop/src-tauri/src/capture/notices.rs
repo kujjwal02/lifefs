@@ -14,6 +14,12 @@ pub(super) enum CaptureNotice {
     PermissionMissing(PermissionService),
     MicUnavailable,
     VideoFailed,
+    /// A resume is not in the call folder, and the job queue keeps it for the call's job.
+    ResumeNotNoted,
+    /// A resume is neither in the call folder nor in the job queue.
+    ResumeNotKept,
+    /// A user Stop is neither in the call folder nor in the job queue.
+    StopNotKept,
 }
 
 impl CaptureNotice {
@@ -25,6 +31,9 @@ impl CaptureNotice {
             Self::PermissionMissing(_) => "capture.permission_missing",
             Self::MicUnavailable => "capture.mic_unavailable",
             Self::VideoFailed => "capture.video_failed",
+            Self::ResumeNotNoted => "capture.resume_not_noted",
+            Self::ResumeNotKept => "capture.resume_not_kept",
+            Self::StopNotKept => "capture.stop_not_kept",
         }
     }
 
@@ -36,7 +45,10 @@ impl CaptureNotice {
             Self::BothStemsSilent
             | Self::SystemAudioSilent
             | Self::MicUnavailable
-            | Self::VideoFailed => notifications::CAPTURE_ALERT_ID,
+            | Self::VideoFailed
+            | Self::ResumeNotNoted
+            | Self::ResumeNotKept
+            | Self::StopNotKept => notifications::CAPTURE_ALERT_ID,
         }
     }
 
@@ -75,6 +87,21 @@ impl CaptureNotice {
                 "Call video stopped",
                 "lifefs could not keep recording the call window. Audio recording goes on.",
             ),
+            Self::ResumeNotNoted => (
+                "Resume not saved with the call",
+                "Recording goes on, but lifefs could not save the resume in the call folder. \
+                 Free disk space: the call is transcribed once the resume is saved.",
+            ),
+            Self::ResumeNotKept => (
+                "Resume not saved",
+                "Recording goes on, but lifefs could not save the resume, so the call's job will \
+                 remove what is recorded after it. Free disk space, then pause and resume.",
+            ),
+            Self::StopNotKept => (
+                "Stop not saved",
+                "lifefs could not save your Stop, so what was recorded after it stays in the \
+                 call and may be transcribed and archived. Free disk space.",
+            ),
         };
         NoteAlert {
             title: title.to_owned(),
@@ -105,7 +132,10 @@ fn log_notice(notice: CaptureNotice, log_id: &str) {
         CaptureNotice::BothStemsSilent
         | CaptureNotice::SystemAudioSilent
         | CaptureNotice::MicUnavailable
-        | CaptureNotice::VideoFailed => log_capture_problem(notice.kind(), log_id),
+        | CaptureNotice::VideoFailed
+        | CaptureNotice::ResumeNotNoted
+        | CaptureNotice::ResumeNotKept
+        | CaptureNotice::StopNotKept => log_capture_problem(notice.kind(), log_id),
     }
 }
 
