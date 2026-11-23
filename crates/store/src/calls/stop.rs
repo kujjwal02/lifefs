@@ -5,14 +5,16 @@
 //! takes the Stop at its own end time, or at the Stop's time for a drop end inside the rejoin
 //! window, so the withheld text and the Mac's stop rule apply to it.
 //!
-//! The first Stop of a call wins. A later Stop leaves the call as it is and stops, at the first
-//! Stop's time, each next call the first one left running. A call that started after the first
-//! Stop is a popup Resume's or a new meeting's, and no Stop of the stopped call ends it.
+//! The first Stop of a call wins. A later Stop leaves the call as it is and stops, at its own
+//! time, each next call that started before the first Stop and still runs. A call that started
+//! after the first Stop is a popup Resume's or a new meeting's, and no Stop of the stopped call
+//! ends it. The first Stop's instant is its `user_stopped` move's time, not the end time a call
+//! that had ended keeps.
 
 use jiff::Timestamp;
 use lifefs_core::{
-    Call, CallEndReason, CallEvent, CallId, CallLimits, CallLine, ClosedSet as _, PipelineVersion,
-    SourceKind,
+    Call, CallEndReason, CallEvent, CallEventKind, CallId, CallLimits, CallLine, ClosedSet as _,
+    PipelineVersion, SourceKind,
 };
 use sqlx::PgConnection;
 
@@ -92,9 +94,29 @@ pub(super) async fn after_popup_stop(
     };
     let id = row.call_id();
     sessions::stop_sessions_after_user_stop(connection, id, source, ended).await?;
-    let next_calls = calls_holding_sessions_of(connection, id, source, held_before, at).await?;
-    stop_calls(connection, id, next_calls, at, version, limits).await?;
+    let stop_at = first_stop_at(connection, id, at).await?;
+    let next_calls =
+        calls_holding_sessions_of(connection, id, source, held_before, stop_at).await?;
+    stop_calls(connection, id, next_calls, stop_at, version, limits).await?;
     Ok(())
+}
+
+/// The instant of the call's first user Stop: its `user_stopped` move's own time, the press or
+/// the Stop line, not the end time a call that had ended keeps. `ended_at` for a call with no
+/// such move.
+async fn first_stop_at(
+    connection: &mut PgConnection,
+    call: CallId,
+    ended_at: Timestamp,
+) -> Result<Timestamp> {
+    let first = sqlx::query_scalar!(
+        "SELECT min(at) FROM call_transitions WHERE call_id = $1 AND cause = $2",
+        call.as_uuid(),
+        CallEventKind::UserStopped.as_str(),
+    )
+    .fetch_one(connection)
+    .await?;
+    first.map_or(Ok(ended_at), |first| clock::from_db(first, "at"))
 }
 
 /// Stops each call in `waiting` at `at`, and the calls their sessions are in now. Returns every
@@ -148,11 +170,14 @@ async fn stop_one(
             reason: CallEndReason::UserStopped,
             ended_at,
         } => {
+            // The first Stop bounds the next calls, so a popup Resume's call stays open. A next
+            // call the first left running stops at this Stop, the time the Mac cuts it at.
+            let first_at = first_stop_at(connection, id, ended_at).await?;
             return Ok(StoppedCall {
                 record: read::record(connection, id).await?,
-                next_calls: calls_holding_sessions_of(connection, id, source, &[], ended_at)
+                next_calls: calls_holding_sessions_of(connection, id, source, &[], first_at)
                     .await?,
-                at: ended_at,
+                at,
             });
         }
         current @ (Call::Detected { .. }

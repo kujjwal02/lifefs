@@ -67,7 +67,10 @@ The video cut drops whole fragments and needs no re-encode: every fragment start
 It keeps each fragment that ends by the Stop, rewrites the segment's playlist and `video.json`
 (`cut` on the segment), then deletes the dropped fragment files. A fragment's time is its part's
 first frame plus the fragments before it, as finalize places it. A window part's first frame maps
-to UTC through the segment's own clock reading. The job then runs four steps in
+to UTC through the segment's own clock reading. Finalize may place the part by the stems' reading,
+which agrees within 500 ms, so a window segment is cut 500 ms before the Stop. A Stop cuts a
+segment recorded before the first resume after it, judged by the end of its first fragment: a tab
+segment's first fragment can start just before the resume it records after. The job then runs four steps in
 order: speech-to-text, finalize, diarise, archive. Each step leaves a record in the call folder, and
 a job that runs again skips a step whose record exists. The job saves each record whole and syncs it
 to disk. A record that exists and does not read stops the job as `Local`, so no step muxes or
@@ -420,7 +423,12 @@ The erase runs before the purge of the same pass.
 - A tab video session pairs with the audio segment open when its writer opened. A pause or a
   sleep later in the session does not move it to the new audio segment.
 - The video cut ends at the fragment boundary before the Stop, so it drops up to one fragment
-  (about 2 s) recorded before the Stop. A window part placed by the stems' clock reading in
-  `call.mp4` may sit up to 500 ms from the segment's own reading that the cut used.
+  (about 2 s) recorded before the Stop, and a window segment 500 ms more.
+- A Stop whose hold in `stop_cuts.json` fails (a full disk, a folder that cannot be written) logs
+  an error with the call id and is not cut: the job then finds no cut to run.
+- A cut held after the job finalized the folder is not in `call.mp4` or the archive: the job keeps
+  its saved manifest and receipt.
+- A cut that runs at the app, for a capture that already ended, takes no finalize lock, so a job
+  that reads the folder at that moment may read files the cut then shortens.
 - A video segment with no first frame time is not cut. It holds no part finalize can place, so
   none of it reaches `call.mp4` or the archive.

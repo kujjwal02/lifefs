@@ -88,6 +88,6 @@ fn log_cut_refused(log_id: &str, error: &StopCutError) {
     tracing::error!(
         call.id = %log_id,
         exception.message = %error,
-        "the capture did not take a Stop's cut; audio after the Stop may stay in its folder"
+        "the capture did not take a Stop's cut; media after the Stop may stay in its folder"
     );
 }

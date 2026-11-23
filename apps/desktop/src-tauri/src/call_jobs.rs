@@ -92,7 +92,7 @@ pub const fn owner_text(action: OwnerAction) -> OwnerText {
         },
         OwnerAction::RetryStopCut => OwnerText {
             title: "A call waits for its Stop",
-            instruction: "lifefs could not remove what was recorded after you chose Stop, so the call is not transcribed or archived. Free some disk space, then choose Try again.",
+            instruction: "lifefs could not remove what was recorded after you chose Stop, so the call is not transcribed or archived. Check that the disk has free space and the call folder can be written, then choose Try again.",
         },
     }
 }

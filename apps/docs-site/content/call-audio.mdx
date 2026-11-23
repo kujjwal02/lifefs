@@ -388,6 +388,8 @@ transcript changed: an equal transcript reuses the extraction and writes no note
 - A cut that fails logs an error with the call id, and a cut that finds the folder busy logs a
   warning. Call finalize's repair runs it again. A cut that still fails there holds the call job
   for the owner (`retry_stop_cut`), and no step reads the folder until the cut runs.
+- A resume that cannot be noted in `stop_cuts.json` logs an error with the call id and resumes
+  anyway, so a Stop held before it cuts the resumed media too.
 - The cut and the pause act on a call key. A second tab with the same Meet code in another
   server call loses its audio from the Stop of the first.
 - Any server end pauses the key's capture (`Held`) until the transitions read answers. A split or

@@ -2,7 +2,7 @@
 //! the last fragment boundary at or before the Stop, so `call.mp4`, and the archive that uploads
 //! it, hold no frame recorded after it. The Stops come from the folder's `stop_cuts.json`
 //! ([`stem_writer::held_cuts`]), the record the stem cut reads, with its rule: a Stop cuts each
-//! segment that started before the first resume after it.
+//! segment recorded before the first resume after it, judged by its first fragment's end.
 //!
 //! Every fragment starts on a keyframe: the writer ends one on the first keyframe after each 2 s,
 //! and a tab fragment is one `moof` from a keyframe. So the cut drops whole fragments and needs
@@ -11,9 +11,10 @@
 //!
 //! A fragment's UTC is its part's first frame plus the lengths of the fragments before it in the
 //! part, as finalize places it. A window part maps host time to UTC through the segment's own
-//! clock reading; finalize may place it by the stems' reading, which agrees within 500 ms. A
+//! clock reading; finalize may place it by the stems' reading, which agrees within 500 ms, so a
+//! window segment is cut 500 ms before the Stop. A
 //! fragment with no UTC, and every fragment after it, is dropped: it cannot be shown to end
-//! before the Stop. A segment with no `started_at` holds no placed frame and is left as it is.
+//! before the Stop. A segment with no time at all holds no placed frame and is left as it is.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -26,6 +27,11 @@ use crate::manifest::{FragmentRecord, VideoManifest, VideoSegmentRecord, VideoSo
 use crate::playlist::{Playlist, PlaylistEntry};
 use crate::repair::{repair_locked, replace_playlist};
 use crate::{LOCK_FILE_NAME, MANIFEST_FILE_NAME, VideoWriterError, ms_to_ns};
+
+/// Finalize places a window part by the stems' clock reading when it agrees with the segment's
+/// own within this much (`SAME_CLOCK_RUN_NS` in call-finalize), so the cut keeps this margin
+/// before the Stop and no frame after it reaches `call.mp4`.
+const WINDOW_CLOCK_MARGIN: SignedDuration = SignedDuration::from_millis(500);
 
 /// The cut user Stops made in one video segment.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
@@ -55,7 +61,7 @@ pub enum VideoFolderCut {
 /// Fails when `stop_cuts.json`, `video.json`, the lock or a playlist cannot be read or stored,
 /// or a dropped fragment cannot be deleted. A run that failed is repeated whole by the next one.
 pub fn run_held_cuts(folder: &Path) -> Result<VideoFolderCut, VideoWriterError> {
-    let held = stem_writer::held_cuts(folder)?;
+    let held = stem_writer::held_cuts(folder).map_err(VideoWriterError::StopRecord)?;
     if held.is_empty() || !folder.join(MANIFEST_FILE_NAME).exists() {
         return Ok(VideoFolderCut::Clean);
     }
@@ -71,10 +77,14 @@ pub fn run_held_cuts(folder: &Path) -> Result<VideoFolderCut, VideoWriterError> 
     let mut manifest = VideoManifest::load_or_new(folder)?;
     let mut is_changed = false;
     for segment in &mut manifest.segments {
-        let Some(started_at) = segment.started_at else {
+        let Some(recorded_at) = first_fragment_end(segment).or(segment.started_at) else {
             continue;
         };
-        if let Some(at) = held.stops_cutting(started_at).into_iter().min() {
+        if let Some(stop) = held.stops_cutting(recorded_at).into_iter().min() {
+            let at = match segment.source {
+                VideoSource::Window => stop.checked_sub(WINDOW_CLOCK_MARGIN).unwrap_or(stop),
+                VideoSource::MeetTab => stop,
+            };
             is_changed |= cut_segment(folder, segment, at)?;
         }
     }
@@ -127,6 +137,14 @@ fn cut_segment(
         "video.cut_at_stop"
     );
     Ok(true)
+}
+
+/// When the segment's first fragment ends. The Stop rule reads it in place of the segment's
+/// start: a tab segment's first fragment may start before the resume it records after, but the
+/// tab writer keeps it only when it ends after the audio started again.
+fn first_fragment_end(segment: &VideoSegmentRecord) -> Option<Timestamp> {
+    let first = segment.fragments.first()?;
+    plus_ms(part_start(segment, first.part)?, first.duration_ms)
 }
 
 /// How many of the segment's first fragments end by `at`.

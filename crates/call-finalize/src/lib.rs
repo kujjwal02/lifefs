@@ -110,6 +110,8 @@ pub fn finalize_folder(folder: &Path) -> Result<MediaManifest, FinalizeError> {
         Ok(manifest) => Ok(manifest),
         Err(FinalizeError::Recording) => Err(FinalizeError::Recording),
         Err(FinalizeError::NoMedia) => Err(FinalizeError::NoMedia),
+        // A cut that did not run is a wait for the owner, not a failed run: no record.
+        Err(error @ (FinalizeError::StemCut(_) | FinalizeError::VideoCut(_))) => Err(error),
         Err(error) => {
             let outcome = FinalizeOutcome::Failed {
                 message: error.to_string(),

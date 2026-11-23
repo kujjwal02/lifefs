@@ -83,8 +83,10 @@ pub enum VideoWriterError {
         number: u32,
         highest: u32,
     },
-    #[error("the call folder's audio record or Stop record could not be read: {0}")]
+    #[error("the call folder's audio record could not be read: {0}")]
     Audio(#[from] stem_writer::StemWriterError),
+    #[error("the call folder's user Stop record could not be read: {0}")]
+    StopRecord(#[source] stem_writer::StemWriterError),
     #[error("a fragment arrived before its part's init segment")]
     NoPart,
     #[error("the system clock is outside the range a timestamp holds")]
