@@ -4,7 +4,7 @@
 
 use crate::{
     catalogue::{ModelCatalogue, ModelId},
-    download::{installed_folder, is_install_running},
+    download::{InstallError, installed_folder, is_install_running},
 };
 use serde::{Deserialize, Serialize};
 use std::{fs, io::Write, path::Path, path::PathBuf};
@@ -201,13 +201,18 @@ pub fn speaker_models_installed(dir: &Path) -> ModelInstall {
 }
 
 /// The absolute paths of model `id`'s files, in catalogue order, when all of them are complete
-/// on disk below the models directory `dir`. `None` when they are not, or a path is unsafe.
-#[must_use]
-pub fn installed_files(dir: &Path, id: ModelId) -> Option<Vec<PathBuf>> {
-    let catalogue = ModelCatalogue::pinned().ok()?;
-    let model = catalogue.model(id)?;
-    let folder = installed_folder(dir, model).ok()??;
-    Some(model.files.iter().map(|file| folder.join(file)).collect())
+/// on disk below the models directory `dir`. `None` when a file is missing.
+///
+/// # Errors
+///
+/// Returns `Catalogue` or `Task` when this build's catalogue is broken, `UnsafePath` when a path
+/// leaves the models directory, and `Io` when the folder cannot be read.
+pub fn installed_files(dir: &Path, id: ModelId) -> Result<Option<Vec<PathBuf>>, InstallError> {
+    let catalogue = ModelCatalogue::pinned()?;
+    let model = catalogue.model(id).ok_or(InstallError::Task)?;
+    let files = installed_folder(dir, model)?
+        .map(|folder| model.files.iter().map(|file| folder.join(file)).collect());
+    Ok(files)
 }
 
 /// Where one model stands. The files on disk decide `Installed`; the state file tells the rest.

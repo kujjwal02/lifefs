@@ -106,6 +106,7 @@ fn outcome_of(error: &DesktopJobError) -> RunOutcome {
         | DesktopJobError::WriteFile { .. }
         | DesktopJobError::LoadModel { .. }
         | DesktopJobError::Diarize(_)
+        | DesktopJobError::SpeakerModelFiles(_)
         | DesktopJobError::ArchiveRuntime(_)
         | DesktopJobError::LineJson(_)
         | DesktopJobError::ServerUrl { .. }

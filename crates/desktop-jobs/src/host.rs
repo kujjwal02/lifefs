@@ -142,7 +142,10 @@ fn requeue_for_installed_models(
     if is_local_model_installed(&options.models) {
         queue.requeue_waiting_for_model()?;
     }
-    if speaker_models.are_on_disk() {
+    // An unreadable models folder must not stop the host, so an error requeues nothing. The
+    // diarize step of the next call meets the same error and fails its job, where the app shows
+    // it; a log line here would repeat every idle poll.
+    if let Ok(true) = speaker_models.are_on_disk() {
         queue.requeue_speakerless_done()?;
     }
     Ok(())

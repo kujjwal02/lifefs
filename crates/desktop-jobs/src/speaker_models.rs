@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use lifefs_diarize::{Pyannote, PyannoteModels};
-use lifefs_stt_local::{ModelId, installed_files};
+use lifefs_stt_local::{InstallError, ModelId, installed_files};
 use serde::{Deserialize, Serialize};
 
 use crate::error::DesktopJobError;
@@ -60,10 +60,12 @@ impl SpeakerModels {
     ///
     /// # Errors
     ///
-    /// Returns `Diarize` when the model files are on disk and do not load.
+    /// Returns `Diarize` when the model files are on disk and do not load, and
+    /// `SpeakerModelFiles` when the models folder does not read.
     pub(crate) fn installed(&mut self) -> Result<&SpeakerModelInstall, DesktopJobError> {
         if let SpeakerModelInstall::NotInstalled = self.install
-            && let Some(models) = pyannote_models(&self.folder)
+            && let Some(models) =
+                pyannote_models(&self.folder).map_err(DesktopJobError::SpeakerModelFiles)?
         {
             self.install = SpeakerModelInstall::Loaded(Pyannote::load(models)?);
         }
@@ -71,11 +73,14 @@ impl SpeakerModels {
     }
 
     /// Whether the model files are on disk, loaded or not.
-    #[must_use]
-    pub(crate) fn are_on_disk(&self) -> bool {
+    ///
+    /// # Errors
+    ///
+    /// Returns an `InstallError` when the models folder does not read.
+    pub(crate) fn are_on_disk(&self) -> Result<bool, InstallError> {
         match self.install {
-            SpeakerModelInstall::Loaded(_) => true,
-            SpeakerModelInstall::NotInstalled => pyannote_models(&self.folder).is_some(),
+            SpeakerModelInstall::Loaded(_) => Ok(true),
+            SpeakerModelInstall::NotInstalled => Ok(pyannote_models(&self.folder)?.is_some()),
         }
     }
 }
@@ -83,13 +88,20 @@ impl SpeakerModels {
 /// The installed speaker model files below the models folder `folder`, as `Pyannote::load`
 /// takes them. The pinned catalogue names each file, so the installer and the loader cannot
 /// disagree. `None` while a model is not complete on disk.
-fn pyannote_models(folder: &Path) -> Option<PyannoteModels> {
-    let single_file = |id| <[PathBuf; 1]>::try_from(installed_files(folder, id)?).ok();
-    let [segmentation] = single_file(ModelId::PyannoteSegmentation)?;
-    let [embedding] = single_file(ModelId::CampplusEn)?;
-    Some(PyannoteModels {
+fn pyannote_models(folder: &Path) -> Result<Option<PyannoteModels>, InstallError> {
+    let single_file = |id| {
+        installed_files(folder, id)
+            .map(|files| files.and_then(|files| <[PathBuf; 1]>::try_from(files).ok()))
+    };
+    let (Some([segmentation]), Some([embedding])) = (
+        single_file(ModelId::PyannoteSegmentation)?,
+        single_file(ModelId::CampplusEn)?,
+    ) else {
+        return Ok(None);
+    };
+    Ok(Some(PyannoteModels {
         segmentation,
         embedding,
         embedding_model: ModelId::CampplusEn.as_str().to_owned(),
-    })
+    }))
 }
