@@ -131,8 +131,8 @@ impl Silence {
     }
 }
 
-/// A stem with no file and an unmeasured interval are missing data, so they end the stretch. A level that is not a number counts as sound, so bad
-/// data never raises a warning.
+/// A stem with no file and an unmeasured interval are missing data, so they end the stretch. A
+/// level that is not a number counts as sound, so bad data never raises a warning.
 fn is_silent(level: StemLevel) -> bool {
     match level {
         StemLevel::NoFile | StemLevel::Unmeasured => false,

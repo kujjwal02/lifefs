@@ -98,7 +98,8 @@ stretch. So does a heartbeat whose stem level is unmeasured: the stem wrote no s
 second, or wrote silence for a gap. A stem with no file ends it too: no level was measured, and a
 denied permission is its own notification. Silent call audio and failed video post once per call.
 A click opens the menu bar menu. A lost stream, a helper error, a missing mic and both stems silent
-also ask the helper to dump its flight recorder. Capture lines name the call by its log id, a keyed hash of the call key.
+also ask the helper to dump its flight recorder. Capture lines name the call by its log id, a
+keyed hash of the call key.
 
 The supervisor writes a `capture_started` line and a `capture_ended` line for the call into the
 outbox. If no sample arrived, it writes neither. A `capture_ended` the outbox refused stays owed in
@@ -145,7 +146,7 @@ Parakeet set and shows the download as a progress bar. The installer verifies ea
 before it publishes it. The `lifefs-models` command installs, lists and removes the same models
 without the app. It also installs from an archive file already on the Mac.
 
-The pane has a second row, Speaker models, with its own Install button. It installs pyannote
+The pane has a second row, Speaker detection, with its own Install button. It installs pyannote
 segmentation 3.0 (7 MB) and the CAM++ English voice model (30 MB), 37 MB together. The speaker
 models are optional: a call without them still gets its transcript, its `call.mp4` and its
 archive, and its job skips the diarise step. The host looks for the files at each job, so a job
