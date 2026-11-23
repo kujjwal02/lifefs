@@ -1,14 +1,15 @@
 //! A content line said after a user Stop keeps its arrival and loses its body (decision 101).
 //! The body is chosen before the observation is inserted, so the offered bytes never reach a
-//! row, the write-ahead log or the search index. `book.rs` then routes the stored line; the
-//! rule here is its path to a stopped call's record. The route fails a line that reaches that
+//! row, the write-ahead log or the search index. `book.rs` then routes the stored line. Both
+//! take the path from `late_route.rs`, and the route fails a line that reaches a stopped call's
 //! record with the offered body, or any other path with the withheld one.
 
 use std::borrow::Cow;
 
-use lifefs_core::{Call, CallEndReason, CallSession, LineClass, LineContent, WithheldLine};
+use lifefs_core::{Call, CallEndReason, LineContent, WithheldLine};
 use sqlx::PgConnection;
 
+use super::late_route::{AfterDeliberate, LateRoute, after_deliberate_end, late_route};
 use super::{CallIntake, row, sessions};
 use crate::observations::SearchText;
 use crate::{Error, NewObservation, Result};
@@ -32,9 +33,8 @@ impl LineBody {
     }
 }
 
-/// The body `new` is stored with. A content line of a session whose call the user stopped,
-/// said after the Stop, is withheld when the route adds it to the call's record only: a signal
-/// line, or speech, a start or a heartbeat of a session that ended. A session with no end opens
+/// The body `new` is stored with. A content line of a session whose call the user stopped is
+/// withheld when its late route adds it to the call's record only. A session with no end opens
 /// a new call with its line (decision 55), so that line keeps its body.
 pub(super) async fn line_body(
     connection: &mut PgConnection,
@@ -59,19 +59,21 @@ pub(super) async fn line_body(
             return Ok(LineBody::Offered);
         }
     };
-    if intake.at <= ended_at {
-        return Ok(LineBody::Offered);
-    }
-    match intake.line.class() {
-        LineClass::Signal => Ok(LineBody::Withheld),
-        LineClass::Speech | LineClass::SessionStart | LineClass::Alive => {
+    match late_route(
+        CallEndReason::UserStopped,
+        ended_at,
+        intake.line.class(),
+        intake.at,
+    ) {
+        LateRoute::Record => Ok(LineBody::Withheld),
+        LateRoute::AfterDeliberateEnd => {
             let session = sessions::session(connection, new.source_kind, &new.stream_key).await?;
-            match session.after_line(&intake.line, intake.at) {
-                CallSession::Ended { .. } => Ok(LineBody::Withheld),
-                CallSession::Attached => Ok(LineBody::Offered),
+            match after_deliberate_end(session.after_line(&intake.line, intake.at)) {
+                AfterDeliberate::Record => Ok(LineBody::Withheld),
+                AfterDeliberate::OpenNew => Ok(LineBody::Offered),
             }
         }
-        LineClass::Resume | LineClass::End => Ok(LineBody::Offered),
+        LateRoute::End(_) | LateRoute::SaidBefore | LateRoute::AfterEnd => Ok(LineBody::Offered),
     }
 }
 

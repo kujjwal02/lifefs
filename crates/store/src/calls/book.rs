@@ -2,7 +2,8 @@
 //!
 //! - A linked session's line goes to its call while the call is open.
 //! - A linked session's line on an ended call is a late line. Core's `LineClass` decides what
-//!   it may do: only speech, a session start or a resume reopens an ended call.
+//!   it may do: only speech, a session start or a resume reopens an ended call. `late_route.rs`
+//!   holds the path, which `withheld.rs` also reads to choose the line's body.
 //!   - Said before a source end or a Stop, it joins that call's input. Only speech queues a new
 //!     revision. An idle end has no "before": a backlog upload carries old times by nature.
 //!   - An `End` line (a source end, a Stop) settles a drop end to its more precise reason, by
@@ -16,6 +17,8 @@
 //!     the tab had not yet heard about the end. A session with no end opens a new call.
 //!   - After a user Stop, a content line said after the Stop that joins the record keeps its
 //!     arrival and loses its body (`withheld.rs`, decision 101). Life lines keep their bytes.
+//!   - A popup Stop that ends the call stops the next calls its sessions are in, as the menu's
+//!     Stop does (`stop.rs`).
 //!   - After a drop, the line rejoins the call when `step` allows it (within the rejoin window), or
 //!     opens a new call and moves the session there. So no stored speech is left outside a call.
 //! - An unlinked session's first line joins or opens a call by `join.rs`.
@@ -29,15 +32,16 @@
 
 use jiff::Timestamp;
 use lifefs_core::{
-    Call, CallEndReason, CallEvent, CallLimits, CallLine, CallSession, CallSignal, EndKind,
-    LineClass, LineContent, ObservationId, PipelineVersion,
+    Call, CallEndReason, CallEvent, CallLimits, CallLine, CallSignal, LineClass, LineContent,
+    ObservationId, PipelineVersion,
 };
 use sqlx::PgConnection;
 
+use super::late_route::{AfterDeliberate, LateRoute, after_deliberate_end, late_route};
 use super::row::{self, CallRow};
 use super::sessions::UseInNote;
 use super::withheld::{self, LineBody};
-use super::{CallIntake, RefusedSettle, end, join, sessions, settle};
+use super::{CallIntake, RefusedSettle, end, join, sessions, settle, stop};
 use crate::{Error, NewObservation, Result};
 
 /// One stored line on its way to a call.
@@ -90,6 +94,8 @@ async fn step_line(
     mut current: Call,
 ) -> Result<()> {
     add_line(connection, arrival, call_row, UseInNote::Yes).await?;
+    let held_before =
+        stop::held_before_popup_stop(connection, &arrival.intake.line, call_row).await?;
     for event in events_for(connection, arrival, call_row, &current).await? {
         let moved = row::apply(
             connection,
@@ -108,12 +114,14 @@ async fn step_line(
     }
     match arrival.intake.line {
         CallLine::UserStopped => {
-            let source = arrival.new.source_kind;
-            sessions::stop_sessions_after_user_stop(
+            stop::after_popup_stop(
                 connection,
-                call_row.call_id(),
-                source,
+                call_row,
+                arrival.new.source_kind,
+                &held_before,
                 &current,
+                arrival.version,
+                arrival.limits,
             )
             .await
         }
@@ -135,47 +143,35 @@ async fn late_line(
     ended_at: Timestamp,
 ) -> Result<Option<RefusedSettle>> {
     let intake = arrival.intake;
-    let class = intake.line.class();
-    // Said before the tab left or the user stopped, uploaded after: the call's note needs it.
-    // An idle end has no such edge, since a backlog upload carries old times by nature.
-    let use_in_note = if intake.at <= ended_at && reason != CallEndReason::Idle {
-        UseInNote::Yes
-    } else {
-        UseInNote::No
-    };
     let current = Call::Ended { reason, ended_at };
-    match (class, use_in_note) {
-        (LineClass::End, UseInNote::Yes | UseInNote::No) => {
+    match late_route(reason, ended_at, intake.line.class(), intake.at) {
+        LateRoute::End(use_in_note) => {
             add_line(connection, arrival, ended, use_in_note).await?;
             settle::settle_end(connection, arrival, ended, current).await
         }
-        (LineClass::Signal, UseInNote::Yes) => {
-            add_line(connection, arrival, ended, use_in_note).await?;
-            Ok(None)
+        LateRoute::SaidBefore => said_before_end(connection, arrival, ended)
+            .await
+            .map(|()| None),
+        LateRoute::Record => add_to_record(connection, arrival, ended, reason)
+            .await
+            .map(|()| None),
+        LateRoute::AfterDeliberateEnd => {
+            let (new, intake) = (arrival.new, arrival.intake);
+            let session = sessions::session(connection, new.source_kind, &new.stream_key).await?;
+            match after_deliberate_end(session.after_line(&intake.line, intake.at)) {
+                AfterDeliberate::OpenNew => open_after(connection, arrival, ended).await,
+                AfterDeliberate::Record => add_to_record(connection, arrival, ended, reason).await,
+            }
+            .map(|()| None)
         }
-        (LineClass::Signal, UseInNote::No) => {
-            add_to_record(connection, arrival, ended, reason).await?;
-            Ok(None)
-        }
-        (
-            LineClass::Speech | LineClass::SessionStart | LineClass::Resume | LineClass::Alive,
-            UseInNote::Yes,
-        ) => {
-            said_before_end(connection, arrival, ended).await?;
-            Ok(None)
-        }
-        (
-            LineClass::Speech | LineClass::SessionStart | LineClass::Resume | LineClass::Alive,
-            UseInNote::No,
-        ) => {
-            said_after_end(connection, arrival, ended, reason, ended_at).await?;
-            Ok(None)
-        }
+        LateRoute::AfterEnd => said_after_end(connection, arrival, ended, reason, ended_at)
+            .await
+            .map(|()| None),
     }
 }
 
-/// A line said after the call ended, that may show the meeting goes on: it rejoins the call,
-/// opens a new one, or joins the record only.
+/// A line said after a drop, or a resume after any end: it rejoins the call within the rejoin
+/// window, a heartbeat past it joins the record only, and any other line opens a new call.
 async fn said_after_end(
     connection: &mut PgConnection,
     arrival: &Arrival<'_>,
@@ -184,15 +180,7 @@ async fn said_after_end(
     ended_at: Timestamp,
 ) -> Result<()> {
     let intake = arrival.intake;
-    let class = intake.line.class();
     let current = Call::Ended { reason, ended_at };
-    let is_content_line = matches!(
-        class,
-        LineClass::Speech | LineClass::SessionStart | LineClass::Alive
-    );
-    if is_content_line && reason.end_kind() == EndKind::Deliberate {
-        return after_deliberate_end(connection, arrival, ended, reason).await;
-    }
     let rejoin = CallEvent::Rejoined { at: intake.at };
     let rejoined = row::apply(
         connection,
@@ -210,29 +198,10 @@ async fn said_after_end(
     }
     // A session's heartbeat past the rejoin window says nothing new; only speech, a start or a
     // resume opens a new call.
-    if class == LineClass::Alive {
+    if intake.line.class() == LineClass::Alive {
         return add_line(connection, arrival, ended, UseInNote::No).await;
     }
     open_after(connection, arrival, ended).await
-}
-
-/// A line said after a deliberate end, that shows the meeting goes on. A deliberate end is final
-/// (decision 55). The tab keeps capturing until it hears about a Stop or its own Leave, so a
-/// session that ended joins the line to the call's record only. A session that never ended, such
-/// as a tab in Meet's reconnect overlay that the sibling rule judged dead, is still in the
-/// meeting: its line opens a new call, so its speech reaches a note.
-async fn after_deliberate_end(
-    connection: &mut PgConnection,
-    arrival: &Arrival<'_>,
-    ended: &CallRow,
-    reason: CallEndReason,
-) -> Result<()> {
-    let (new, intake) = (arrival.new, arrival.intake);
-    let session = sessions::session(connection, new.source_kind, &new.stream_key).await?;
-    match session.after_line(&intake.line, intake.at) {
-        CallSession::Attached => open_after(connection, arrival, ended).await,
-        CallSession::Ended { .. } => add_to_record(connection, arrival, ended, reason).await,
-    }
 }
 
 /// Adds a line said after `ended` ended to the call's record only. After a user Stop the source
