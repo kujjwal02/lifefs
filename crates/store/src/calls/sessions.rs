@@ -5,7 +5,7 @@ use std::str::FromStr;
 
 use jiff::{SignedDuration, Timestamp};
 use lifefs_core::{
-    CallEndReason, CallId, CallSession, ClosedSet, ObservationId, SessionSpan, SourceKind,
+    Call, CallEndReason, CallId, CallSession, ClosedSet, ObservationId, SessionSpan, SourceKind,
 };
 use sqlx::PgConnection;
 use time::OffsetDateTime;
@@ -262,6 +262,27 @@ pub(super) async fn stop_sessions(
         write_moved(connection, source, &stream_key, span.session, after).await?;
     }
     Ok(())
+}
+
+/// After a session's own Stop line ended `call` (a popup Stop, said or settled): every other
+/// session takes the Stop as the tray's Stop gives it, so a silent tab's later line joins the
+/// record and opens no new call (decision 104). Any other end changes no session.
+pub(super) async fn stop_sessions_after_user_stop(
+    connection: &mut PgConnection,
+    call: CallId,
+    source: SourceKind,
+    ended: &Call,
+) -> Result<()> {
+    match ended {
+        Call::Ended {
+            reason: CallEndReason::UserStopped,
+            ended_at,
+        } => stop_sessions(connection, call, source, *ended_at).await,
+        Call::Ended { .. }
+        | Call::Detected { .. }
+        | Call::Recording { .. }
+        | Call::Paused { .. } => Ok(()),
+    }
 }
 
 /// The newest line time, by capture time, of each attached session of `call`.

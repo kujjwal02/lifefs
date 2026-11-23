@@ -27,8 +27,9 @@ mod transcription_source;
 pub use call::{
     CALL_TRANSITIONS, Call, CallEndReason, CallEvent, CallEventKind, CallLimits, CallLine,
     CallRejection, CallSession, CallSignal, CallState, CallTransitionError, CallTransitionRule,
-    EndKind, EndPrecision, IdleFloor, IdleTimeoutBelowFloor, LineClass, LineIntake, SessionSpan,
-    SourceEndReason, idle_settle_end, latest_session_end, meeting_boundary,
+    EndKind, EndPrecision, IdleFloor, IdleTimeoutBelowFloor, LineClass, LineContent, LineIntake,
+    SessionSpan, SourceEndReason, WithheldLine, idle_settle_end, latest_session_end,
+    meeting_boundary,
 };
 pub use call_audio::{
     CallAudioLine, CallFolderName, CallFolderNameError, CallKey, CallKeyError, Stem, SttProvider,

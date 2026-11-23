@@ -16,6 +16,7 @@ mod quit;
 mod reports;
 mod server_calls;
 mod server_view;
+mod stop_cut;
 mod stopped_folders;
 mod video_permission;
 
@@ -40,6 +41,7 @@ pub use call_audio::CaptureWish;
 use huddle_server::HuddleServer;
 use meet_calls::MeetCalls;
 pub use quit::QuitProgress;
+pub use server_view::{ServerEndCause, SessionCapture};
 use video_permission::VideoPermission;
 
 /// A popup Stop reaches the outbox in well under a second; this bounds what is recorded after.
@@ -191,6 +193,10 @@ impl CaptureDriver {
                 .map(|call_key| (call_key.clone(), CaptureWish::Hold))
                 .collect()
         });
+        // Held before the pause below closes the capture, so that close runs the cut.
+        for (call_key, at) in driving.meet.take_popup_stops() {
+            self.cut_call(&call_key, at);
+        }
         let huddle = self.huddle_wish();
         driving.huddle_server.see(huddle.as_ref(), now);
         if let Some((call_key, wish)) = huddle.clone() {

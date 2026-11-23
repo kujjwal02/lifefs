@@ -23,3 +23,12 @@ pub(crate) async fn now(connection: &mut PgConnection) -> Result<Timestamp> {
         .await?;
     from_db(at, "now")
 }
+
+/// The database clock's time now, not the transaction's start: a write that waited for a lock
+/// stamps the moment it acts.
+pub(crate) async fn now_after_wait(connection: &mut PgConnection) -> Result<Timestamp> {
+    let at = sqlx::query_scalar!(r#"SELECT clock_timestamp() AS "now!""#)
+        .fetch_one(connection)
+        .await?;
+    from_db(at, "now")
+}

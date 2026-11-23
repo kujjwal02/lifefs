@@ -52,9 +52,9 @@ impl HelperClose {
 }
 
 impl CallRun {
-    /// Closes the helpers, if they run, by the limit of `close`, and ends the segment rows. Both
-    /// get their stop first and close side by side on one deadline. When this returns no process
-    /// writes to the folder.
+    /// Closes the helpers, if they run, by the limit of `close`, ends the segment rows and runs a
+    /// held Stop's cut. Both helpers get their stop first and close side by side on one deadline.
+    /// When this returns no process writes to the folder.
     pub(crate) fn drop_helper(&mut self, close: HelperClose) {
         let began = Instant::now();
         self.stem_watch.reset();
@@ -88,6 +88,7 @@ impl CallRun {
         if let Err(error) = self.shared.segments.end_all(&self.folder, end) {
             tracing::warn!(exception.message = %error, "segment rows were not ended");
         }
+        self.run_held_cut();
     }
 
     fn repair_folder(&self) {

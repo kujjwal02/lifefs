@@ -41,6 +41,8 @@ pub const CALL_TRANSITIONS: &[CallTransitionRule] = &[
     // A drop end settles to a more precise reason that arrives later; `step` refuses it after a
     // deliberate end, and for a reason that knows no more.
     rule(S::Ended, E::SourceEnded, S::Ended),
+    // A user Stop settles a drop end the same way. Any other end takes the Stop at its own end
+    // time; only a second Stop is refused.
     rule(S::Ended, E::UserStopped, S::Ended),
     rule(S::Detected, E::SessionStartedAfterSilence, S::Ended),
     rule(S::Recording, E::SessionStartedAfterSilence, S::Ended),

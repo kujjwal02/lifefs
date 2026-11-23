@@ -25,8 +25,9 @@ const LOCAL_RETRY: Duration = Duration::from_secs(1);
 
 /// Where the reader stands. `Closed` after a huddle ended, so the next start does not resume it
 /// and send its `ended` line twice. `Stopped` holds a Stop (the menu's or another client's) until
-/// the huddle ends, so a restart keeps it; content seen from `stopped_at` on is not sent. `Declined` holds a huddle
-/// that started while `slack-huddle` was paused, so a restart keeps it unrecorded.
+/// the huddle ends, so a restart keeps it; content seen from `stopped_at`, the server's stop
+/// time, on is not sent. `Declined` holds a huddle that started while `slack-huddle` was paused,
+/// so a restart keeps it unrecorded.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "huddle", rename_all = "snake_case", deny_unknown_fields)]
 pub enum HuddleCursor {
@@ -274,8 +275,9 @@ async fn store(server: &ServerClient, cursor: &HuddleCursor) -> Result<(), Serve
 }
 
 /// Sends the newest cursor to the server until the app quits. A failed write keeps the newest
-/// value and tries again, so a server outage loses no cursor while the app runs. Moves are stored every
-/// `STORE_INTERVAL` at most, but a Stop goes out at once, so a quit soon after it keeps the Stop.
+/// value and tries again, so a server outage loses no cursor while the app runs. Moves are stored
+/// every `STORE_INTERVAL` at most, but a Stop goes out at once, so a quit soon after it keeps the
+/// Stop.
 pub async fn store_newest(
     server: impl Fn() -> ServerClient,
     mut cursors: watch::Receiver<HuddleCursor>,

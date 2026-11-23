@@ -289,8 +289,11 @@ pub async fn call_transitions(
     ))
 }
 
-/// The tray's Stop: ends the call with `user_stopped`. The note follows from its jobs. A later
-/// session of the same meeting opens a new call.
+/// A user Stop: ends the call with `user_stopped`, and each call a session of it is in now, as
+/// after a split moved the live tab into the next meeting. A call that already ended for another
+/// reason takes the Stop at its own end time (a drop end inside the rejoin window settles to the
+/// Stop's time); a second Stop changes nothing.
+/// The note follows from the jobs. A later session of the same meeting opens a new call.
 #[utoipa::path(
     post,
     path = "/calls/{call_id}/stop",
@@ -298,11 +301,14 @@ pub async fn call_transitions(
     security(("bearer" = [])),
     params(CallPath),
     responses(
-        (status = 200, description = "The ended call", body = CallView),
+        (
+            status = 200,
+            description = "The stopped call, with every session the Stop ended",
+            body = CallView
+        ),
         (status = 401, description = "No token, or an unknown one", body = ApiError),
         (status = 403, description = "The token's scopes do not open this route", body = ApiError),
         (status = 404, description = "No call has this id", body = ApiError),
-        (status = 409, description = "The call already ended", body = ApiError),
         (status = 422, description = "call_id is not a UUID", body = ApiError),
         (status = 503, description = "The database cannot be reached", body = ApiError),
     )

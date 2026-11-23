@@ -140,8 +140,11 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * The tray's Stop: ends the call with `user_stopped`. The note follows from its jobs. A later
-         *     session of the same meeting opens a new call.
+         * A user Stop: ends the call with `user_stopped`, and each call a session of it is in now, as
+         *     after a split moved the live tab into the next meeting. A call that already ended for another
+         *     reason takes the Stop at its own end time (a drop end inside the rejoin window settles to the
+         *     Stop's time); a second Stop changes nothing.
+         *     The note follows from the jobs. A later session of the same meeting opens a new call.
          */
         post: operations["stop_call"];
         delete?: never;
@@ -2583,7 +2586,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The ended call */
+            /** @description The stopped call, with every session the Stop ended */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -2612,15 +2615,6 @@ export interface operations {
             };
             /** @description No call has this id */
             404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            /** @description The call already ended */
-            409: {
                 headers: {
                     [name: string]: unknown;
                 };

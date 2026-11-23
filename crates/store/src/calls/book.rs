@@ -14,6 +14,8 @@
 //!   - After a deliberate end (decision 55), a session that ended (its own end, or the tray's
 //!     Stop) opens a new call only with a resume; its speech joins the ended call's record, since
 //!     the tab had not yet heard about the end. A session with no end opens a new call.
+//!   - After a user Stop, a content line said after the Stop that joins the record keeps its
+//!     arrival and loses its body (`withheld.rs`, decision 104). Life lines keep their bytes.
 //!   - After a drop, the line rejoins the call when `step` allows it (within the rejoin window), or
 //!     opens a new call and moves the session there. So no stored speech is left outside a call.
 //! - An unlinked session's first line joins or opens a call by `join.rs`.
@@ -28,20 +30,23 @@
 use jiff::Timestamp;
 use lifefs_core::{
     Call, CallEndReason, CallEvent, CallLimits, CallLine, CallSession, CallSignal, EndKind,
-    LineClass, ObservationId, PipelineVersion,
+    LineClass, LineContent, ObservationId, PipelineVersion,
 };
 use sqlx::PgConnection;
 
 use super::row::{self, CallRow};
 use super::sessions::UseInNote;
+use super::withheld::{self, LineBody};
 use super::{CallIntake, RefusedSettle, end, join, sessions, settle};
-use crate::{NewObservation, Result};
+use crate::{Error, NewObservation, Result};
 
 /// One stored line on its way to a call.
 pub(super) struct Arrival<'line> {
     pub new: &'line NewObservation,
     pub intake: &'line CallIntake,
     pub observation: ObservationId,
+    /// The body the line was stored with.
+    pub body: LineBody,
     pub version: &'line PipelineVersion,
     pub limits: CallLimits,
 }
@@ -101,7 +106,25 @@ async fn step_line(
             Err(_refused) => break,
         }
     }
-    Ok(())
+    match arrival.intake.line {
+        CallLine::UserStopped => {
+            let source = arrival.new.source_kind;
+            sessions::stop_sessions_after_user_stop(
+                connection,
+                call_row.call_id(),
+                source,
+                &current,
+            )
+            .await
+        }
+        CallLine::Opened { .. }
+        | CallLine::Heard(_)
+        | CallLine::PauseRequested
+        | CallLine::ResumeRequested
+        | CallLine::SourceEnded(_)
+        | CallLine::Titled { .. }
+        | CallLine::Unrecognised => Ok(()),
+    }
 }
 
 async fn late_line(
@@ -126,8 +149,12 @@ async fn late_line(
             add_line(connection, arrival, ended, use_in_note).await?;
             settle::settle_end(connection, arrival, ended, current).await
         }
-        (LineClass::Signal, UseInNote::Yes | UseInNote::No) => {
+        (LineClass::Signal, UseInNote::Yes) => {
             add_line(connection, arrival, ended, use_in_note).await?;
+            Ok(None)
+        }
+        (LineClass::Signal, UseInNote::No) => {
+            add_to_record(connection, arrival, ended, reason).await?;
             Ok(None)
         }
         (
@@ -164,7 +191,7 @@ async fn said_after_end(
         LineClass::Speech | LineClass::SessionStart | LineClass::Alive
     );
     if is_content_line && reason.end_kind() == EndKind::Deliberate {
-        return after_deliberate_end(connection, arrival, ended).await;
+        return after_deliberate_end(connection, arrival, ended, reason).await;
     }
     let rejoin = CallEvent::Rejoined { at: intake.at };
     let rejoined = row::apply(
@@ -198,12 +225,39 @@ async fn after_deliberate_end(
     connection: &mut PgConnection,
     arrival: &Arrival<'_>,
     ended: &CallRow,
+    reason: CallEndReason,
 ) -> Result<()> {
     let (new, intake) = (arrival.new, arrival.intake);
     let session = sessions::session(connection, new.source_kind, &new.stream_key).await?;
     match session.after_line(&intake.line, intake.at) {
         CallSession::Attached => open_after(connection, arrival, ended).await,
-        CallSession::Ended { .. } => add_line(connection, arrival, ended, UseInNote::No).await,
+        CallSession::Ended { .. } => add_to_record(connection, arrival, ended, reason).await,
+    }
+}
+
+/// Adds a line said after `ended` ended to the call's record only. After a user Stop the source
+/// keeps capturing until it hears of the Stop, so a content line was stored with no body
+/// (`withheld.rs`, decision 104): nothing the user said after the Stop is stored.
+async fn add_to_record(
+    connection: &mut PgConnection,
+    arrival: &Arrival<'_>,
+    ended: &CallRow,
+    reason: CallEndReason,
+) -> Result<()> {
+    let is_user_stop = reason == CallEndReason::UserStopped;
+    match (arrival.intake.line.content(), arrival.body) {
+        // Recorded with no title: a title said after the Stop names nothing.
+        (LineContent::Content, LineBody::Withheld) if is_user_stop => {
+            record_line(connection, arrival, ended, UseInNote::No).await
+        }
+        // The withheld rule and this route disagree: storing the offered body would keep what
+        // was said after the Stop.
+        (LineContent::Content, LineBody::Offered) if is_user_stop => Err(Error::Corrupt {
+            field: "withheld line body",
+        }),
+        (LineContent::Content | LineContent::LifeOnly, LineBody::Offered | LineBody::Withheld) => {
+            add_line(connection, arrival, ended, UseInNote::No).await
+        }
     }
 }
 
@@ -252,7 +306,30 @@ async fn open_after(
     step_line(connection, arrival, &opened, current).await
 }
 
+/// Adds the line to `call_row`. A title line names the call when it has no title yet.
 async fn add_line(
+    connection: &mut PgConnection,
+    arrival: &Arrival<'_>,
+    call_row: &CallRow,
+    use_in_note: UseInNote,
+) -> Result<()> {
+    withheld::offered_only(arrival.body)?;
+    record_line(connection, arrival, call_row, use_in_note).await?;
+    match &arrival.intake.line {
+        CallLine::Titled { title } => {
+            end::title_untitled(connection, call_row.call_id(), title).await
+        }
+        CallLine::Opened { .. }
+        | CallLine::Heard(_)
+        | CallLine::PauseRequested
+        | CallLine::ResumeRequested
+        | CallLine::SourceEnded(_)
+        | CallLine::UserStopped
+        | CallLine::Unrecognised => Ok(()),
+    }
+}
+
+async fn record_line(
     connection: &mut PgConnection,
     arrival: &Arrival<'_>,
     call_row: &CallRow,

@@ -22,6 +22,7 @@ mod restart_backoff;
 mod run;
 mod segments;
 mod stem_watch;
+mod stop_cut;
 mod video;
 
 use std::collections::HashMap;
@@ -41,6 +42,7 @@ pub use capture_protocol::{PermissionService, WindowHint};
 pub use error::CaptureError;
 pub use folder_name::{call_folder_name, call_key_of_folder, call_start_of_folder};
 pub use helper::HelperLogFolders;
+pub use stop_cut::cut_ended_capture;
 
 use helper_slot::SharedHelperSlot;
 use lifecycle::CaptureProcess;
@@ -56,6 +58,7 @@ const PAUSE_ANSWER_MARGIN: Duration = Duration::from_secs(1);
 /// What the supervisor keeps of one call's thread.
 struct CallHandle {
     inputs: Sender<Input>,
+    folder: PathBuf,
     helper_slot: SharedHelperSlot,
     thread: JoinHandle<()>,
     stop: StopAnswer,
@@ -228,6 +231,7 @@ impl Supervisor {
             call_key,
             CallHandle {
                 inputs: inputs_in,
+                folder: folder.clone(),
                 helper_slot,
                 thread,
                 stop: StopAnswer::NotAsked,
@@ -270,7 +274,8 @@ impl Supervisor {
                 | CaptureError::HelperMissing(_)
                 | CaptureError::CreateFolder { .. }
                 | CaptureError::SpawnThread(_)
-                | CaptureError::Segments(_),
+                | CaptureError::Segments(_)
+                | CaptureError::HoldCut(_),
             ) => {}
         }
         outcome
@@ -315,7 +320,8 @@ impl Supervisor {
                 | CaptureError::HelperMissing(_)
                 | CaptureError::CreateFolder { .. }
                 | CaptureError::SpawnThread(_)
-                | CaptureError::Segments(_),
+                | CaptureError::Segments(_)
+                | CaptureError::HoldCut(_),
             ) => {}
         }
         outcome

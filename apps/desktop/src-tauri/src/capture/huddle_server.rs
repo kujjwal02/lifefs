@@ -8,7 +8,7 @@ use jiff::Timestamp;
 use lifefs_core::{CallKey, SourceKind};
 
 use super::call_audio::CaptureWish;
-use super::server_view::{ServerEnd, ServerView, log_server_view};
+use super::server_view::{ServerEnd, ServerView, SessionCapture, log_server_view};
 
 /// The huddle the reader last reported, with what the server said about it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -74,6 +74,7 @@ impl HuddleServer {
                 source: SourceKind::SlackHuddle,
                 session_id: call_key.as_str().to_owned(),
                 call_id,
+                capture: SessionCapture::Capturing,
             }),
             CaptureWish::Hold | CaptureWish::Ended => None,
         }

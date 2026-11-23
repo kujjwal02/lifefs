@@ -311,6 +311,7 @@ impl StemTrack {
             ring_losses: self.ring_losses,
             stopped_by: self.stopped_by.clone(),
             repair: None,
+            cut: None,
         }
     }
 

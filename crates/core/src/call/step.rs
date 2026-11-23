@@ -231,6 +231,39 @@ fn end(
         Call::Detected { .. } | Call::Recording { .. } | Call::Paused { .. } => return Ok(settled),
         Call::Ended { reason, ended_at } => (*reason, *ended_at),
     };
+    let settle = settle_end(stored, ended_at, reason, at, limits);
+    match (reason, settle) {
+        (_, Ok(())) => Ok(settled),
+        // The first Stop stays: its time is the one the withheld text was cut at.
+        (CallEndReason::UserStopped, Err(_)) if stored == CallEndReason::UserStopped => {
+            Err(CallRejection::EndedDeliberately)
+        }
+        // Decision 104: a user Stop is always recorded. The call holds nothing said after its
+        // end, so the Stop counts from the end, and the end time stays.
+        (CallEndReason::UserStopped, Err(_)) => Ok(Call::Ended {
+            reason: CallEndReason::UserStopped,
+            ended_at,
+        }),
+        (
+            CallEndReason::Left
+            | CallEndReason::TabClosed
+            | CallEndReason::Kicked
+            | CallEndReason::PageUnload
+            | CallEndReason::WindowClosed
+            | CallEndReason::Idle,
+            Err(refused),
+        ) => Err(refused),
+    }
+}
+
+/// Whether a later end replaces the stored end of an ended call (decision 55).
+fn settle_end(
+    stored: CallEndReason,
+    ended_at: Timestamp,
+    reason: CallEndReason,
+    at: Timestamp,
+    limits: CallLimits,
+) -> Result<(), CallRejection> {
     match stored.end_kind() {
         EndKind::Drop => {}
         EndKind::Deliberate => return Err(CallRejection::EndedDeliberately),
@@ -241,7 +274,7 @@ fn end(
     if at.duration_since(ended_at).abs() > limits.rejoin_window() {
         return Err(CallRejection::RejoinWindowClosed);
     }
-    Ok(settled)
+    Ok(())
 }
 
 /// Of the ends a call's sessions reported, the one that decides the call's end: the newest by

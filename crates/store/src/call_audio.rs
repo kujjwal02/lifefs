@@ -2,8 +2,8 @@
 //! and which call each one belongs to.
 //!
 //! The link is a rule, not a row. A line carries its call key (the Meet code or the huddle id),
-//! which is `calls.meeting_key`, and a time. `call_audio::ownership` holds the one rule that picks the call
-//! from the key's calls and captures, and every reader and writer here asks it. Nothing is
+//! which is `calls.meeting_key`, and a time. `call_audio::ownership` holds the one rule that picks
+//! the call from the key's calls and captures, and every reader and writer here asks it. Nothing is
 //! written when a line joins, so the link is rebuilt from the observations and the call rows on
 //! every read.
 //!
@@ -47,6 +47,7 @@
 //! of a move queues its transcribe step again. A call whose diarization moved writes its speaker
 //! rows again in that step.
 
+mod after_stop;
 mod lines;
 mod moves;
 mod naming;
@@ -63,9 +64,10 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::call_media::{MediaLineChange, apply_line_in};
-use crate::observations::put_in;
+use crate::observations::{SearchText, put_in};
 use crate::voice_redaction::strip_redacted_in;
 use crate::{NewObservation, ObservationWrite, Result, Store, calls};
+use after_stop::without_words_after_stop;
 pub(crate) use lines::OwnedLine;
 pub use lines::transcript_lines;
 use lines::{LineKind, lines_of_call};
@@ -98,41 +100,15 @@ pub struct AudioLineWrite {
     pub media: MediaLineChange,
 }
 
-/// Whether a write must hold the call book lock while it reads the ownership rule.
-enum CallBook {
-    /// The write reads the rule to change derived state: the transcript queue, the media
-    /// record, or a diarization line's erased voices. A capture edge changes the rule's answer
-    /// itself. A call that opens or ends at the same moment, or a voice forget, must not change
-    /// the answer.
-    Locked,
-    /// The write stores the line only. Readers ask the rule later.
-    Unlocked,
-}
-
-const fn call_book_for(line: &CallAudioLine) -> CallBook {
-    match line {
-        CallAudioLine::TranscriptsComplete { .. }
-        | CallAudioLine::MediaFinalized { .. }
-        | CallAudioLine::MediaArchived { .. }
-        | CallAudioLine::MediaPurged { .. }
-        | CallAudioLine::MediaFinalizeFailed { .. }
-        | CallAudioLine::MediaPurgeKept { .. }
-        | CallAudioLine::MediaRestored { .. }
-        | CallAudioLine::MediaErased { .. }
-        | CallAudioLine::Diarization { .. }
-        | CallAudioLine::CaptureStarted { .. }
-        | CallAudioLine::CaptureEnded { .. } => CallBook::Locked,
-        CallAudioLine::TranscriptWindow { .. } => CallBook::Unlocked,
-    }
-}
-
 /// Stores a `call-audio` observation whose body is `line`. A new `transcripts_complete` line
 /// queues the owning meeting's transcribe step again, in the same transaction and under the call
 /// book lock, so a call that ends at the same moment either has its meeting here or queues its
 /// first job after this line is stored. A new capture edge queues the step of every call it
-/// moved a merged line to or from. The media and diarization lines take the lock too; the
-/// transcript windows do not. A new diarization line loses the vectors of the speakers whose voice
-/// was forgotten in its call.
+/// moved a merged line to or from. Every line takes the lock, since each reads the rule to change
+/// what it stores: a call that opens or ends at the same moment must not change the answer. A new
+/// diarization line loses the vectors of the speakers whose voice was forgotten in its call. A
+/// transcript window is stored without the words said after the user stopped the call that
+/// recorded them (decision 104).
 ///
 /// # Errors
 /// As [`Store::put_observation`], and [`Error::Database`] when the queue write fails.
@@ -142,12 +118,21 @@ pub async fn put_line(
     line: &CallAudioLine,
 ) -> Result<AudioLineWrite> {
     let mut transaction = store.pool.begin().await?;
-    match call_book_for(line) {
-        CallBook::Locked => calls::lock(&mut transaction).await?,
-        CallBook::Unlocked => {}
-    }
+    calls::lock(&mut transaction).await?;
     let book_before = book_before_edge(&mut transaction, line).await?;
-    let observation = put_in(&mut transaction, new).await?;
+    let stripped = without_words_after_stop(&mut transaction, line).await?;
+    let stripped_new;
+    let (new, line) = match &stripped {
+        Some(kept) => {
+            stripped_new = NewObservation {
+                raw: serde_json::to_vec(kept)?,
+                ..new.clone()
+            };
+            (&stripped_new, kept)
+        }
+        None => (new, line),
+    };
+    let observation = put_in(&mut transaction, new, SearchText::Indexed).await?;
     let media = apply_line_in(&mut transaction, observation, line).await?;
     match (observation, line) {
         (ObservationWrite::Inserted(id), CallAudioLine::Diarization { .. }) => {
@@ -155,9 +140,9 @@ pub async fn put_line(
         }
         (
             ObservationWrite::Inserted(_),
-            CallAudioLine::CaptureStarted { .. }
+            CallAudioLine::TranscriptWindow { .. }
+            | CallAudioLine::CaptureStarted { .. }
             | CallAudioLine::CaptureEnded { .. }
-            | CallAudioLine::TranscriptWindow { .. }
             | CallAudioLine::TranscriptsComplete { .. }
             | CallAudioLine::MediaFinalized { .. }
             | CallAudioLine::MediaArchived { .. }

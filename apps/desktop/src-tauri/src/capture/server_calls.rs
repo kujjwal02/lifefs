@@ -1,6 +1,7 @@
 //! Follows the server's live calls for the Meet sessions and the huddle that capture on this Mac.
 //! The read itself is `live_calls`, which the menu follows too; this side takes each new read to
-//! the driver, and hands each session the server ended while it captured to `call_stop`.
+//! the driver, hands each session the server ended to `call_stop`, and takes the end's cause
+//! back to the driver.
 
 use std::collections::BTreeMap;
 use std::ops::ControlFlow;
@@ -10,7 +11,7 @@ use jiff::Timestamp;
 use lifefs_core::SourceKind;
 use tauri::{AppHandle, Manager as _};
 
-use super::server_view::ServerEnd;
+use super::server_view::{ServerEnd, ServerEndCause};
 use super::{CaptureDriver, Driven};
 use crate::live_calls::{LiveCalls, LiveCallsRead};
 use crate::server_replies::CallView;
@@ -44,23 +45,14 @@ pub(super) async fn follow_server_calls(app: AppHandle, driver: Arc<CaptureDrive
         };
         // The reconcile holds the driver's lock while the supervisor stops a helper, which can
         // take seconds, so the wait runs off the async workers.
-        let driver = Arc::clone(&driver);
+        let reader = Arc::clone(&driver);
         let flow =
-            tauri::async_runtime::spawn_blocking(move || driver.take_server_read(&listed, read_at))
+            tauri::async_runtime::spawn_blocking(move || reader.take_server_read(&listed, read_at))
                 .await;
         match flow {
             Ok(ControlFlow::Continue(ends)) => {
                 for end in ends {
-                    let app = app.clone();
-                    tauri::async_runtime::spawn(async move {
-                        crate::call_stop::follow_server_end(
-                            &app,
-                            end.source,
-                            &end.call_id,
-                            end.session_id,
-                        )
-                        .await;
-                    });
+                    tauri::async_runtime::spawn(follow_end(app.clone(), Arc::clone(&driver), end));
                 }
             }
             Ok(ControlFlow::Break(())) => return,
@@ -69,6 +61,28 @@ pub(super) async fn follow_server_calls(app: AppHandle, driver: Arc<CaptureDrive
                 "taking the server's live calls panicked",
             ),
         }
+    }
+}
+
+/// Reads why the server ended one session's call, relays a Stop to it, and hands the cause to
+/// the driver.
+async fn follow_end(app: AppHandle, driver: Arc<CaptureDriver>, end: ServerEnd) {
+    let cause = crate::call_stop::follow_server_end(
+        &app,
+        end.source,
+        &end.call_id,
+        end.session_id.clone(),
+        end.capture,
+    )
+    .await;
+    // The driver's lock can wait for a supervisor stop, so the wait runs off the async workers.
+    let taken =
+        tauri::async_runtime::spawn_blocking(move || driver.take_end_cause(&end, cause)).await;
+    if taken.is_err() {
+        crate::log::error(
+            "capture.end_cause_panicked",
+            "taking a server end's cause panicked",
+        );
     }
 }
 
@@ -109,6 +123,25 @@ impl CaptureDriver {
                 ControlFlow::Continue(ends)
             }
             Driven::Closing | Driven::Closed => ControlFlow::Break(()),
+        }
+    }
+
+    /// Takes why the server ended a session's call. The next reconcile acts on it.
+    fn take_end_cause(&self, end: &ServerEnd, cause: ServerEndCause) {
+        let mut driven = self.driven.lock().unwrap_or_else(PoisonError::into_inner);
+        let driving = match &mut *driven {
+            Driven::Driving(driving) => driving,
+            Driven::Closing | Driven::Closed => return,
+        };
+        match end.source {
+            SourceKind::Meet => driving
+                .meet
+                .take_end_cause(&end.session_id, &end.call_id, cause),
+            // The huddle's audio follows the reader's cursor, which a Stop moves.
+            SourceKind::SlackHuddle
+            | SourceKind::GoogleCalendar
+            | SourceKind::McLegacy
+            | SourceKind::CallAudio => {}
         }
     }
 }

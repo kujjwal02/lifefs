@@ -62,6 +62,7 @@ static FIELDS: &[FieldSpec] = &[
     field("code.filepath", FieldClass::PathRedacted, "Source file of a panic"),
     field("code.lineno", FieldClass::Count, "Source line of a panic"),
     field("coreaudio.os_status", FieldClass::Code, "OSStatus a Core Audio call returned"),
+    field("cut.samples_dropped", FieldClass::Count, "Samples a user Stop cut from the end of a stem file"),
     field("debug_mode.until", FieldClass::Timestamp, "When debug mode ends, UTC"),
     field("device.id", FieldClass::Id, "Device id from enrolment"),
     field("device.is_alive", FieldClass::Code, "Whether the HAL reports an audio device as alive"),

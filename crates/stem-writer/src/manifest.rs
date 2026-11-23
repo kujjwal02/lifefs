@@ -170,6 +170,17 @@ pub struct StemRecord {
     /// Set when repair rebuilt the file's header.
     #[serde(default)]
     pub repair: Option<StemRepair>,
+    /// Set when a user Stop cut the file: it holds nothing recorded after the Stop.
+    #[serde(default)]
+    pub cut: Option<StemCut>,
+}
+
+/// What a user Stop cut from one stem file (decision 104).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub struct StemCut {
+    /// The Stop, in UTC: the file ends at this instant, on the stem's linear wall clock.
+    pub at: Timestamp,
+    pub samples_dropped: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -332,19 +343,30 @@ impl AudioManifest {
     /// Replaces the folder's manifest in one step: a temp file in the same folder, fsync,
     /// rename, then fsync of the folder so the rename itself survives a power cut.
     pub(crate) fn store(&self, folder: &Path) -> Result<(), StemWriterError> {
-        let json = serde_json::to_vec_pretty(self)?;
-        let mut staged = tempfile::Builder::new()
-            .prefix(".audio.")
-            .suffix(".json")
-            .tempfile_in(folder)?;
-        staged
-            .write_all(&json)
-            .and_then(|()| staged.as_file().sync_all())?;
-        staged
-            .persist(folder.join(MANIFEST_FILE_NAME))
-            .map_err(|error| error.error)?;
-        sync_folder(folder)
+        replace_file(
+            folder,
+            MANIFEST_FILE_NAME,
+            &serde_json::to_vec_pretty(self)?,
+        )
     }
+}
+
+/// Replaces `folder/file_name` with `bytes` in one step, as [`AudioManifest::store`] says.
+pub(crate) fn replace_file(
+    folder: &Path,
+    file_name: &str,
+    bytes: &[u8],
+) -> Result<(), StemWriterError> {
+    let mut staged = tempfile::Builder::new()
+        .prefix(&format!(".{file_name}."))
+        .tempfile_in(folder)?;
+    staged
+        .write_all(bytes)
+        .and_then(|()| staged.as_file().sync_all())?;
+    staged
+        .persist(folder.join(file_name))
+        .map_err(|error| error.error)?;
+    sync_folder(folder)
 }
 
 #[cfg(unix)]

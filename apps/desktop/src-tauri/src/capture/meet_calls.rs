@@ -1,10 +1,11 @@
 //! The Meet calls that are live now, read from the lines the native host writes to the outbox.
 //! The host is another process, so the outbox is where the app learns that a Meet call started,
 //! that the user stopped or resumed it in the popup, and that it ended. The server's list of
-//! live calls also ends a session: a call the server listed and then ended (a sibling's end, a
-//! split, a Stop from another client) stops recording at the next read, not 180 s later.
-//! A session whose tab still captures at that end is handed back, so the caller can ask the
-//! tab to stop when the end was a Stop.
+//! live calls also ends a session: each session whose call the server listed and then ended is
+//! handed back, and the caller reads why. The audio holds until the cause reads. A Stop from
+//! any client stops the session's capture at once, not 180 s later, and the caller asks a tab
+//! that still captures to stop. Any other end (a sibling's end, a split, the idle sweep) leaves
+//! the session's own lines in charge.
 
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -15,7 +16,9 @@ use lifefs_outbox::{Outbox, OutboxError, OutboxId, TailFrom, TailRow};
 use lifefs_source_meet::{CallEvent, read_lines};
 
 use super::call_audio::CaptureWish;
-use super::server_view::{ServerEnd, ServerView, log_server_view};
+use super::server_view::{
+    ServerAudio, ServerEnd, ServerEndCause, ServerView, SessionCapture, log_server_view,
+};
 
 /// The tab sends a heartbeat every 60 s. Three missed ones mean the tab died with no end line.
 const SILENT_SESSION_AFTER: Duration = Duration::from_secs(180);
@@ -111,6 +114,9 @@ pub(super) struct MeetCalls {
     read_from: ReadFrom,
     /// By the tab's session id, which is the outbox stream key.
     sessions: BTreeMap<String, MeetSession>,
+    /// The popup Stops read since the last [`take_popup_stops`](Self::take_popup_stops): the
+    /// session id, the call key its tab captured and the time the tab gave the Stop.
+    popup_stops: Vec<(String, CallKey, Timestamp)>,
 }
 
 impl MeetCalls {
@@ -119,14 +125,15 @@ impl MeetCalls {
         Self {
             read_from: ReadFrom::FirstRead,
             sessions: BTreeMap::new(),
+            popup_stops: Vec::new(),
         }
     }
 
     /// Takes one read of the server's live Meet calls, made at `read_at`, as the call id of
     /// each session they hold. A session the server listed before and now omits moves to
-    /// `Ended`, which ends its capture as a `call_ended` line would. A session that started after
-    /// the read began is left alone. Returns the sessions that moved to `Ended` while their tab
-    /// had not said it stopped: their tab still captures video and captions.
+    /// `Ended` with its cause unread, which holds its audio. A session that started after the
+    /// read began is left alone. Returns every session that moved to `Ended`, and whether its
+    /// tab still captures video and captions.
     pub(super) fn take_server_read(
         &mut self,
         listed: &BTreeMap<String, String>,
@@ -139,19 +146,53 @@ impl MeetCalls {
             }
             let (next, ended_call) = session.server.after_read(listed.get(session_id));
             if let Some(call_id) = ended_call {
-                match session.tab {
-                    TabRecording::Recording | TabRecording::Unread => ends.push(ServerEnd {
-                        source: SourceKind::Meet,
-                        session_id: session_id.clone(),
-                        call_id,
-                    }),
-                    TabRecording::StoppedByUser => {}
-                }
+                let capture = match session.tab {
+                    TabRecording::Recording | TabRecording::Unread => SessionCapture::Capturing,
+                    TabRecording::StoppedByUser => SessionCapture::StoppedOnMac,
+                };
+                ends.push(ServerEnd {
+                    source: SourceKind::Meet,
+                    session_id: session_id.clone(),
+                    call_id,
+                    capture,
+                });
             }
             log_server_view(SourceKind::Meet, &session.server, &next);
             session.server = next;
         }
         ends
+    }
+
+    /// The popup Stops read since the last call, as the call key each stopped and the Stop's
+    /// time. A Stop the tab resumed from in the same read is gone already: with no pause
+    /// between them, its cut would end the resumed audio. A Stop replayed at the first read
+    /// after a start cuts the folder the previous app left, up to the resume it noted there.
+    pub(super) fn take_popup_stops(&mut self) -> Vec<(CallKey, Timestamp)> {
+        std::mem::take(&mut self.popup_stops)
+            .into_iter()
+            .map(|(_, call_key, at)| (call_key, at))
+            .collect()
+    }
+
+    /// The call key the tab of `session_id` captures, while the driver follows it.
+    pub(super) fn call_key_of(&self, session_id: &str) -> Option<&CallKey> {
+        self.sessions
+            .get(session_id)
+            .map(|session| &session.call_key)
+    }
+
+    /// Takes why the server ended `call_id`, which held `session_id`.
+    pub(super) fn take_end_cause(
+        &mut self,
+        session_id: &str,
+        call_id: &str,
+        cause: ServerEndCause,
+    ) {
+        if let Some(session) = self.sessions.get_mut(session_id) {
+            let next = session.server.with_end_cause(call_id, cause);
+            log_server_view(SourceKind::Meet, &session.server, &next);
+            session.server = next;
+        }
     }
 
     /// Reads the new Meet lines and returns one wish per live Meet call. Two sessions of one
@@ -168,7 +209,7 @@ impl MeetCalls {
         self.read_new_lines(outbox, now)?;
         let mut votes: BTreeMap<CallKey, CallVote> = BTreeMap::new();
         self.sessions.retain(|session_id, session| {
-            let wish = match outbox.stop_requested_at(session_id) {
+            let tab_wish = match outbox.stop_requested_at(session_id) {
                 // The tray's Stop. The host forgets the request once the tab confirms it, and
                 // the tab's own stop line can land after that, so the stop is kept here until
                 // the tab says it resumed.
@@ -180,17 +221,26 @@ impl MeetCalls {
                 // An unreadable stop request holds the call for this pass: the safe side.
                 Err(_) => CaptureWish::Hold,
             };
+            let server_audio = session.server.audio();
+            let wish = match server_audio {
+                ServerAudio::FollowsSession => tab_wish,
+                ServerAudio::Held | ServerAudio::Stopped => CaptureWish::Hold,
+            };
             let silence = session.silence(now);
             let is_live = silence < SILENT_SESSION_AFTER;
             let is_kept = is_live || (wish == CaptureWish::Hold && silence < HELD_SESSION_KEPT_FOR);
-            let is_server_ended = session.server == ServerView::Ended;
-            if is_kept && !is_server_ended {
-                votes
-                    .entry(session.call_key.clone())
-                    .and_modify(|vote| *vote = vote.with(wish, is_live))
-                    .or_insert_with(|| CallVote::first(wish, is_live));
+            match server_audio {
+                ServerAudio::FollowsSession | ServerAudio::Held if is_kept => {
+                    votes
+                        .entry(session.call_key.clone())
+                        .and_modify(|vote| *vote = vote.with(wish, is_live))
+                        .or_insert_with(|| CallVote::first(wish, is_live));
+                }
+                // A Stop casts no vote, so the call's capture stops when no other session holds it.
+                ServerAudio::FollowsSession | ServerAudio::Held | ServerAudio::Stopped => {}
             }
             // A server-ended session is kept like a held one, so a later listing finds it.
+            let is_server_ended = matches!(session.server, ServerView::Ended { .. });
             is_kept || (is_server_ended && silence < HELD_SESSION_KEPT_FOR)
         });
         Ok(votes
@@ -249,7 +299,11 @@ impl MeetCalls {
             CallEvent::CallEnded { .. } => {
                 self.sessions.remove(&row.stream_key);
             }
-            CallEvent::RecordingStopped { .. } => {
+            CallEvent::RecordingStopped { at } => {
+                if let Some(session) = self.sessions.get(&row.stream_key) {
+                    let stop = (row.stream_key.clone(), session.call_key.clone(), at);
+                    self.popup_stops.push(stop);
+                }
                 self.heard(
                     &row.stream_key,
                     line.received_at,
@@ -257,6 +311,8 @@ impl MeetCalls {
                 );
             }
             CallEvent::RecordingResumed { .. } => {
+                self.popup_stops
+                    .retain(|(session_id, _, _)| *session_id != row.stream_key);
                 self.heard(
                     &row.stream_key,
                     line.received_at,

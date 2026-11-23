@@ -24,6 +24,7 @@ use crate::{LOCK_FILE_NAME, OUTPUT_RATE_HZ, StemWriterError, stem_file_name};
 mod stem_file;
 
 use stem_file::repair_or_skip;
+pub(crate) use stem_file::{cap_positions, last_host_time, write_header};
 
 /// What repair found in one call folder.
 #[derive(Debug, Clone, Serialize)]
@@ -37,7 +38,8 @@ pub enum FolderRepair {
     Repaired { segments: Vec<SegmentRecord> },
 }
 
-/// Repairs one call folder, unless its writer is alive.
+/// Repairs one call folder, unless its writer is alive, then runs the user Stops' cuts held for
+/// it ([`crate::hold_cut`]).
 ///
 /// # Errors
 ///
@@ -50,20 +52,15 @@ pub fn repair_folder(folder: &Path) -> Result<FolderRepair, StemWriterError> {
         tracing::info!("repair.folder_busy");
         return Ok(FolderRepair::Busy);
     };
-    repair_locked(folder)
+    repair_and_cut(folder)
 }
 
-/// Repairs one call folder whose lock the caller already holds, such as a step that waited for
-/// the writer to let go. `_lock` must be the folder's `LOCK_FILE_NAME` lock.
-///
-/// # Errors
-///
-/// As `repair_folder`.
-pub fn repair_under_lock(
-    folder: &Path,
-    _lock: &FolderLock,
-) -> Result<FolderRepair, StemWriterError> {
-    repair_locked(folder)
+/// Repairs the folder, then runs the user Stops' cuts held for it, so every reader that repairs
+/// first reads no audio from after a Stop. The caller holds its lock.
+fn repair_and_cut(folder: &Path) -> Result<FolderRepair, StemWriterError> {
+    let repaired = repair_locked(folder)?;
+    crate::cut::run_held_cuts_locked(folder)?;
+    Ok(repaired)
 }
 
 /// Repairs the folder. The caller holds its lock.
@@ -218,6 +215,7 @@ fn unlisted_stem(stem: Stem, file: String) -> StemRecord {
         ring_losses: StemLosses::default(),
         stopped_by: None,
         repair: None,
+        cut: None,
     }
 }
 

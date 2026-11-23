@@ -14,6 +14,8 @@ mod row;
 mod sessions;
 mod settle;
 mod split;
+mod stop;
+mod withheld;
 
 use jiff::Timestamp;
 use lifefs_core::{
@@ -106,7 +108,8 @@ pub struct CallTransitionRecord {
 
 impl Store {
     /// Stores a Meet or huddle observation and, when it is new, adds it to a call and moves the
-    /// call, in one transaction. `book.rs` says which call a line joins.
+    /// call, in one transaction. `book.rs` says which call a line joins; a line said after a
+    /// user Stop is stored with no body (`withheld.rs`).
     ///
     /// # Errors
     /// As [`Store::put_observation`], and [`Error::Database`] when a call write fails.
@@ -118,13 +121,17 @@ impl Store {
     ) -> Result<CallBookWrite> {
         let mut transaction = self.pool.begin().await?;
         lock(&mut transaction).await?;
-        let written = put_in(&mut transaction, new).await?;
+        let body = withheld::line_body(&mut transaction, new, intake).await?;
+        let stored = withheld::stored(new, intake, body)?;
+        let new = stored.as_ref();
+        let written = put_in(&mut transaction, new, body.search_text()).await?;
         let (refused_settle, joined_call) = match written {
             ObservationWrite::Inserted(observation) => {
                 let arrival = book::Arrival {
                     new,
                     intake,
                     observation,
+                    body,
                     version,
                     limits: self.call_limits,
                 };
@@ -132,9 +139,6 @@ impl Store {
                 let linked_before = row::linked_call(&mut transaction, session).await?;
                 let refused = book::route(&mut transaction, &arrival).await?;
                 let linked_after = row::linked_call(&mut transaction, session).await?;
-                if let (CallLine::Titled { title }, Some(call)) = (&intake.line, linked_after) {
-                    end::title_untitled(&mut transaction, call, title).await?;
-                }
                 (
                     refused,
                     linked_after.filter(|_| linked_after != linked_before),
@@ -150,52 +154,36 @@ impl Store {
         })
     }
 
-    /// The tray's Stop: ends an open call with `user_stopped` and queues its first job. Each
-    /// session with no deliberate end of its own takes the stop as its end, so its lines before
-    /// it hears of the stop open no new call (decision 55). The record is the ended call with
-    /// the sessions attached at the stop, so the caller can tell each of them to stop.
+    /// A user Stop, from the tray, the API or MCP: ends the call with `user_stopped`, and each
+    /// call a session of it is in now, as after a split moved the live tab into the next
+    /// meeting. A call that ended for another reason takes the Stop at its own end time, or at
+    /// the Stop's time for a drop end inside the rejoin window. A
+    /// second Stop changes nothing (decision 104). Each session with no deliberate
+    /// end of its own takes the stop as its end, so its lines before it hears of the stop open
+    /// no new call (decision 55). The record is the named call, with every session the Stop
+    /// ended, so the caller can tell each of them to stop.
     ///
     /// # Errors
-    /// [`Error::CallNotFound`], or [`Error::CallTransition`] when the call has already ended.
+    /// [`Error::CallNotFound`].
     pub async fn stop_call(&self, id: CallId, version: &PipelineVersion) -> Result<CallRecord> {
         let mut transaction = self.pool.begin().await?;
         lock(&mut transaction).await?;
         let row = row::by_id(&mut transaction, id)
             .await?
             .ok_or(Error::CallNotFound(id))?;
-        let at = clock::now(&mut transaction).await?;
-        let current = split::split_next_meeting(
-            &mut transaction,
-            &row,
-            row.call()?,
-            version,
-            self.call_limits,
-        )
-        .await?;
-        row::apply(
-            &mut transaction,
-            &row,
-            &current,
-            &CallEvent::UserStopped { at },
-            None,
-            version,
-            self.call_limits,
-        )
-        .await??;
-        // Read before the sessions take the stop: their move ends their attachment, and the
-        // caller relays the Stop to the sessions the call held.
-        let record = read::record(&mut transaction, id).await?;
-        let source = row.source_kind.parse::<SourceKind>()?;
-        sessions::stop_sessions(&mut transaction, id, source, at).await?;
+        // Taken after the lock: a line committed while the Stop waited is said before it.
+        let at = clock::now_after_wait(&mut transaction).await?;
+        let record =
+            stop::stop_with_next(&mut transaction, &row, at, version, self.call_limits).await?;
         transaction.commit().await?;
         Ok(record)
     }
 
-    /// Ends every open call whose newest line is older than the idle timeout (`CallLimits::idle_timeout`), both by the line's
-    /// own time and by the time the server received it, while the server's [`LineIntake`] has
-    /// been open that long too ([`IntakeOpen::ThisSweep`] opens it at this sweep's own time). A
-    /// Stop does not stop the clock: a stopped call's heartbeats keep arriving. Times are on the
-    /// database clock.
+    /// Ends every open call whose newest line is older than the idle timeout
+    /// (`CallLimits::idle_timeout`), both by the line's own time and by the time the server
+    /// received it, while the server's [`LineIntake`] has been open that long too
+    /// ([`IntakeOpen::ThisSweep`] opens it at this sweep's own time). A Stop does not stop the
+    /// clock: a stopped call's heartbeats keep arriving. Times are on the database clock.
     ///
     /// # Errors
     /// [`Error::Database`] or a stored-value error.

@@ -38,16 +38,46 @@ live session that holds holds the call. At start the app reads every Meet stream
 the last 4 h from its first line, so a call that began any time before a restart is found.
 
 The capture also reads the server's live calls every 10 s. A session that a live call listed, and
-that a later read no longer lists, ends its capture as a `call_ended` line would: the server ended
-its call (a sibling's end, a split, a Stop from another client). The session stays known, so a
-read that lists it again brings it back. When the tab of such a session has not said it stopped,
-the app reads the call's transitions, and a `user_stopped` end writes a stop request for the tab,
-as the menu's Stop does. A stop request that already waits for the session is not written again.
-Any other end leaves the tab alone. The huddle the reader records follows the same read under its
-huddle id: when a read ends its call while it records, a `user_stopped` end stops the huddle in the
-reader, as the menu's Stop does, and it then sends the huddle's life but not its content. Any other
-end leaves the huddle alone. A session that no read has listed yet
-is left alone, since its lines may not have reached the server. A failed read changes nothing.
+that a later read no longer lists, holds its audio: the server ended its call, and the app reads the
+call's transitions to learn why. The session stays known, so a read that lists it again brings it
+back. Only a `user_stopped` end, from any client, stops the session's capture. Any other end (a
+sibling's end, a split, the idle sweep) leaves the session's own lines in charge, since its next
+lines join or open a call. When the transitions do not read, the audio stays held until a read lists
+the session again. When the tab of a `user_stopped` session has not said it stopped, the app writes
+a stop request for the tab, as the menu's Stop does. A stop request that already waits for the
+session is not written again. The huddle the reader records follows the same read under its huddle
+id: when a read ends its call while it records, a `user_stopped` end stops the huddle in the reader
+from the server's stop time, as the menu's Stop does from the press, and it then sends the huddle's
+life but not its content. Any other end leaves the huddle alone. A session that no read has listed
+yet is left alone, since its lines may not have reached the server. A failed read changes nothing.
+
+A Stop reaches the audio at the next reconcile after the app hears of it: within 0.5 s for the
+menu's Stop, and within one live read (10 s) plus a round trip for a Stop from another client. The
+helper records until then. Before it relays the Stop, the app hands the capture the Stop's instant,
+and the capture cuts the folder there (decision 104). A popup Stop (`recording_stopped`) is cut at
+the time the tab gave it in the same way, also when the first read after a start replays it. A popup
+Stop the tab resumed from in the same read is not cut: the capture never paused. The supervisor
+holds the cut in the folder, in `stop_cuts.json` (`stem_writer::hold_cut`), and the call thread runs
+it once no helper writes the folder: at once when none runs, else when the pause or stop that
+follows closes the helper. `stem_writer::run_held_cuts` repairs the folder, then ends every stem
+file at the instant on the stem's linear wall clock, the clock that dates the transcript windows,
+and records the cut in `audio.json`. Every repair runs the held cuts too, and the call job repairs
+the folder before it reads it, so a cut that found the folder busy or failed runs before speech to
+text, Deepgram, the mix, diarization or the Drive archive read the files. A segment a helper opens
+on its own between the Stop and the pause (a restart, a wake) is cut too. The call thread notes each
+resume in `stop_cuts.json` before its helper starts, and a Stop cuts only the stems that started
+before the first resume after it, so resumed audio is never cut, even by a Stop that reaches the app
+late. When the key's capture ended before the cut reached it, the app cuts the key's folder that
+started last before the Stop. Video is not cut.
+
+The menu's Stop cuts at the press, on the Mac's clock, the clock the samples carry. A Stop from
+another client has no Mac instant, so it cuts at the server's stop time: a Mac clock behind the
+server's keeps that much audio after the Stop.
+
+The server still drops words from the text. A transcript window keeps no word said after the user
+Stop of the call that recorded it: the call of the key that started last before the word. The
+window keeps its time, length and speech spans. Every call audio line takes the call book lock, so a
+call that opens at the same moment cannot change the answer.
 
 `CallAudio` is one enum with a pure `step`: `Absent`, `Recording`, `Held`, `StartDue`,
 `ResumeDue` and `GaveUp`. A start or resume the supervisor refuses is tried again after 5 s, 30 s,
@@ -364,5 +394,19 @@ transcript changed: an equal transcript reuses the extraction and writes no note
 - The Permissions pane reads macOS alone. A denial the helper reports reaches the user as a
   notification only.
 - A capture whose diarization line has not arrived splits no remote speech by speaker.
+- A Stop's cut does not stop audio that left the Mac before it ran: the live reads (up to one
+  read of 10 s after a Stop from another client), and a call job that read the folder before a
+  Stop reached the app, as when the capture ended before the relay. A Stop the server stored
+  while the app was down is never cut on the Mac. The server drops the words said after the
+  Stop from each window it stores.
+- The cut maps a file position to UTC linearly from the stem's start. A gap under 70 ms is not
+  filled, so a file can keep up to the sum of those gaps from after the Stop.
+- A cut that fails or finds the folder busy logs a warning with no call id, and no detector or
+  notice reports it. The next close or repair runs it.
+- The cut and the pause act on a call key. A second tab with the same Meet code in another
+  server call loses its audio from the Stop of the first.
+- Any server end pauses the key's capture (`Held`) until the transitions read answers. A split or
+  an idle end leaves a short gap and starts a new segment. A failed read is not tried again, so
+  the session stays held until a later listing.
 - A stored echo mute is reused for every rerun of the same merge. Only a change to the judge
   judges it again. A change of model in the settings does not.
