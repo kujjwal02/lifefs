@@ -117,6 +117,12 @@ fn megabytes(bytes: u64) -> u32 {
         .unwrap_or(u32::MAX)
 }
 
+/// Rounds down, so a download reads its total only once every byte arrived, never "37 of
+/// 37 MB" with 0.4 MB to go.
+fn received_megabytes(bytes: u64) -> u32 {
+    u32::try_from(bytes / BYTES_PER_MEGABYTE).unwrap_or(u32::MAX)
+}
+
 fn shown(on_disk: ModelInstall, run: InstallRun, total_megabytes: u32) -> ModelSetInstall {
     let starting = ModelSetInstall::Installing {
         downloaded_megabytes: 0,
@@ -131,7 +137,7 @@ fn shown(on_disk: ModelInstall, run: InstallRun, total_megabytes: u32) -> ModelS
             },
             InstallRun::Running,
         ) => ModelSetInstall::Installing {
-            downloaded_megabytes: megabytes(received_bytes),
+            downloaded_megabytes: received_megabytes(received_bytes),
             total_megabytes: megabytes(total_bytes),
         },
         (ModelInstall::Verifying, InstallRun::Running) => ModelSetInstall::Installing {
