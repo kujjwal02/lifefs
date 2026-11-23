@@ -21,7 +21,6 @@ mod video;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
-#[cfg(target_os = "macos")]
 use std::time::Duration;
 
 use clap::{Parser, Subcommand, ValueEnum};

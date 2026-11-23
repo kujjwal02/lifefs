@@ -12,7 +12,8 @@ passes the notes folder, the meeting's facts, the hashes stored last time and th
 The path is `YYYY/MM/yyyy-mm-dd-hhmm-<title>.md` under the notes folder, in the user's time zone.
 The title becomes a slug of at most 60 characters. When a file already has the name, the meeting id
 is appended. A note keeps its path once written, since other notes link to it by file name. An
-imported note keeps meeting-capture's name.
+imported meeting gets a lifefs note at a path of this pattern; the name of mc's note plays no part
+(decision 101).
 
 Frontmatter holds 25 keys the app owns and 6 tags. The first 23 keys and all 6 tags are
 meeting-capture's. `lifefs_id` carries the lifefs meeting id. `status: partial` marks a note
@@ -63,6 +64,6 @@ next day does not touch the file.
 - The template is built in. meeting-capture let the user override it from a file.
 - The staging file sits in the note's folder under a dot name, so a sync tool may see it for a
   moment. meeting-capture staged outside the vault.
-- A note the user deleted is written again when the caller still holds its hashes. Tombstones
-  belong to the store.
+- A note the user deleted is written again when the caller still holds its hashes. Nothing records
+  a deleted note.
 - Folder sync and the hidden staging name assume macOS or Linux.

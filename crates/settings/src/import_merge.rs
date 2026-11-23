@@ -1,7 +1,7 @@
 //! Imported settings merged into the stored ones, field by field (decision 100): an imported value
 //! fills a field lifefs has not set, and a field lifefs has set stays. A field is unset while it
-//! holds its default, since the stored document cannot tell a default the owner chose from one
-//! never touched. Fields that only make sense together merge as one: the LLM endpoint
+//! holds its default: the import is a one-time cutover step onto a fresh lifefs, so a default
+//! is one nobody chose. Later imports are unsupported. Fields that only make sense together merge as one: the LLM endpoint
 //! (`provider`, `model`, `base_url`, `effort`) and the transcription service.
 
 use std::collections::BTreeMap;
@@ -14,7 +14,6 @@ use crate::document::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum SettingsField {
     MyName,
-    VaultDir,
     TimeZone,
     GoogleClientId,
     GoogleAccounts,
@@ -32,7 +31,6 @@ impl SettingsField {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::MyName => "my_name",
-            Self::VaultDir => "vault_dir",
             Self::TimeZone => "time_zone",
             Self::GoogleClientId => "google.client_id",
             Self::GoogleAccounts => "google.accounts",
@@ -101,7 +99,6 @@ pub(crate) fn merge(stored: &Settings, imported: &Settings) -> (Settings, Settin
     // mc has no notes or media settings.
     let Settings {
         my_name,
-        vault_dir,
         time_zone,
         notes: _,
         google: GoogleSettings {
@@ -122,7 +119,6 @@ pub(crate) fn merge(stored: &Settings, imported: &Settings) -> (Settings, Settin
         fields: BTreeMap::new(),
     };
     merge.fill(SettingsField::MyName, my_name, |s| &mut s.my_name);
-    merge.fill(SettingsField::VaultDir, vault_dir, |s| &mut s.vault_dir);
     merge.fill(SettingsField::TimeZone, time_zone, |s| &mut s.time_zone);
     merge.fill(SettingsField::GoogleClientId, client_id, |s| {
         &mut s.google.client_id

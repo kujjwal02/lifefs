@@ -46,7 +46,7 @@ phase 1 handoffs.
 | `core`: ids, closed enums, transcript types, `Job` enum and `step` | mc F4 types, F3 (trial sketch), m2.3 | 2 |
 | `telemetry` crate with registry, panic hook, recorder | mc F1, m1.6 | 1 |
 | `store`: Postgres, sqlx, observations, jobs, transitions, leases, search | mc F3, m2.1, m2.2, m2.3 | 2 |
-| `store` import tables: legacy meeting, STT reply cache, media index, projection record, tombstone | [port/cutover.md](port/cutover.md) section 3 | 1 |
+| `store` import tables: legacy meeting, STT reply cache, media index | [port/cutover.md](port/cutover.md) section 3 | 1 |
 | Server skeleton: device tokens, scopes, `PUT /observations`, `/health`, OpenAPI, TS client | m1.1, m1.2, new | 2 |
 | Settings as typed config; secrets table | mc F5, m1.5 | 1 |
 | CLI: `lifefs jobs`, `debug timeline`, `agents check`, `search` and `GET /search` | mc F6, m6.9 | 1.5 |
@@ -105,7 +105,7 @@ Done when, with the evidence each check needs:
 |---|---|
 | E1 Real calls give notes | Over the proof week, at least 5 Meet calls and 3 huddles each give one note within 5 min of the call's end |
 | E2 Every quote checks out | Verdicts per note (exact, neighbour, fuzzy, moved). 0 failed after at most 2 repair turns |
-| E3 Notes match the mc format | Same path scheme, `%% mc:begin %%` markers, section names and frontmatter keys as mc's notes |
+| E3 Notes have lifefs's own format | Notes land in `notes.folder`, outside mc's notes folder, in the format lifefs defines; it need not match mc's (decision 101) |
 | E4 No caption line is lost | Observations `<session_id>:<seq>` have no gaps. After `kill -9` of the server mid-call and a restart, the outbox drains and the count matches the extension's |
 | E5 Rejoin and idle end | Rejoin within 10 min after a drop (tab crash, page unload, idle) gives one `Call`; after a leave, a tab close, Stop or window close it gives a new one (decision 55). 5 min with no line, heartbeats included, ends it. A server restart keeps open calls; they end by idle or Stop |
 | E6 Huddle survives an app restart | One `Call` across the restart, with its source state read from the store |

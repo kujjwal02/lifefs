@@ -279,8 +279,6 @@ impl ReportBuilder {
             | RecordKind::CalendarMatch
             | RecordKind::Extraction
             | RecordKind::SttCacheEntry
-            | RecordKind::Projection
-            | RecordKind::Tombstone
             | RecordKind::Secret => offered,
         }
     }

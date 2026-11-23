@@ -18,8 +18,8 @@ mod transcripts;
 use lifefs_core::ClosedSet;
 use lifefs_import_mc::records::{
     CalendarMatchRecord, ExtractionRecord, ImportRecord, KeyedRecord, LegacyMeetingRecord,
-    MediaIndexRecord, NoteTranscriptionRecord, ObservationRecord, ProjectionRecord, SecretRecord,
-    SettingsRecord, SttCacheRecord, TombstoneRecord, TranscriptRecord,
+    MediaIndexRecord, NoteTranscriptionRecord, ObservationRecord, SecretRecord, SettingsRecord,
+    SttCacheRecord, TranscriptRecord,
 };
 use lifefs_import_mc::{ImportSink, SettingsMerge, WriteOutcome};
 use lifefs_settings::{FieldImport, SettingsField, SettingsService};
@@ -114,9 +114,7 @@ impl<'a> McImportSink<'a> {
             | ImportRecord::Transcript(_)
             | ImportRecord::NoteTranscription(_)
             | ImportRecord::SttCacheEntry(_)
-            | ImportRecord::MediaIndex(_)
-            | ImportRecord::Projection(_)
-            | ImportRecord::Tombstone(_) => *record.content_sha256().as_bytes(),
+            | ImportRecord::MediaIndex(_) => *record.content_sha256().as_bytes(),
         };
         Ok(LedgerEntry {
             namespace: record.key().namespace,
@@ -159,8 +157,6 @@ async fn write_meeting_rows(
     let (positions, records): (Vec<usize>, Vec<_>) = new.transcriptions.iter().copied().unzip();
     let written = transcripts::write_transcriptions(&mut *transaction, &records).await?;
     set_outcomes(outcomes, &positions, written);
-    mc_rows::write_projections(&mut *transaction, &new.projections).await?;
-    mc_rows::write_tombstones(&mut *transaction, &new.tombstones).await?;
     calls::write_stt_replies(&mut *transaction, &new.stt_replies).await?;
     calls::write_media_indexes(transaction, &new.media_indexes).await?;
     Ok(())
@@ -176,8 +172,6 @@ struct NewRecords<'a> {
     extractions: Vec<&'a ExtractionRecord>,
     transcripts: Vec<(usize, &'a TranscriptRecord)>,
     transcriptions: Vec<(usize, &'a NoteTranscriptionRecord)>,
-    projections: Vec<&'a ProjectionRecord>,
-    tombstones: Vec<&'a TombstoneRecord>,
     stt_replies: Vec<&'a SttCacheRecord>,
     media_indexes: Vec<&'a MediaIndexRecord>,
     secrets: Vec<&'a SecretRecord>,
@@ -196,8 +190,6 @@ impl<'a> NewRecords<'a> {
             ImportRecord::NoteTranscription(transcription) => {
                 self.transcriptions.push((position, transcription));
             }
-            ImportRecord::Projection(projection) => self.projections.push(projection),
-            ImportRecord::Tombstone(tombstone) => self.tombstones.push(tombstone),
             ImportRecord::SttCacheEntry(entry) => self.stt_replies.push(entry),
             ImportRecord::MediaIndex(index) => self.media_indexes.push(index),
             ImportRecord::Secret(secret) => self.secrets.push(secret),

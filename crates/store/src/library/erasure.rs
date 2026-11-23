@@ -36,8 +36,6 @@ pub(super) enum MeetingErasureEvent {
     MediaErased,
     /// The meeting came from no call, or its call has no media record.
     NoMedia,
-    /// The desktop deleted the imported meeting's old call log (decision 96).
-    OldCallLogErased,
 }
 
 impl MeetingErasureEvent {
@@ -49,7 +47,6 @@ impl MeetingErasureEvent {
             Self::ContentErased => "content_erased",
             Self::MediaErased => "media_erased",
             Self::NoMedia => "no_media",
-            Self::OldCallLogErased => "old_call_log_erased",
         }
     }
 }
@@ -119,10 +116,9 @@ pub(super) fn step(
                 Err(ErasureRefusal::UndoWindowOver)
             }
         }
-        (
-            S::Shown,
-            E::Restored | E::ContentErased | E::MediaErased | E::NoMedia | E::OldCallLogErased,
-        ) => Err(ErasureRefusal::NotDeleted),
+        (S::Shown, E::Restored | E::ContentErased | E::MediaErased | E::NoMedia) => {
+            Err(ErasureRefusal::NotDeleted)
+        }
         (S::ContentErased | S::Purged, E::Restored | E::ContentErased) => {
             Err(ErasureRefusal::UndoWindowOver)
         }
@@ -133,12 +129,7 @@ pub(super) fn step(
                 Ok(S::ContentErased)
             }
         }
-        (S::Hidden { .. }, E::MediaErased | E::NoMedia | E::OldCallLogErased) => {
-            Err(ErasureRefusal::ContentNotErased)
-        }
+        (S::Hidden { .. }, E::MediaErased | E::NoMedia) => Err(ErasureRefusal::ContentNotErased),
         (S::ContentErased | S::Purged, E::MediaErased | E::NoMedia) => Ok(S::Purged),
-        // The purge waits for the log before the media step, so a purged meeting has no log.
-        (S::ContentErased, E::OldCallLogErased) => Ok(S::ContentErased),
-        (S::Purged, E::OldCallLogErased) => Err(ErasureRefusal::UndoWindowOver),
     }
 }

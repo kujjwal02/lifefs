@@ -14,7 +14,7 @@ export const commands = {
 	 *  is read again first, so a file written after launch works on the window's next try.
 	 */
 	serverConnection: (options?: InvokeOptions) => __TAURI_INVOKE<ServerConnection>("server_connection", undefined, options),
-	desktopPreferences: (options?: InvokeOptions) => __TAURI_INVOKE<DesktopPreferences_Serialize>("desktop_preferences", undefined, options),
+	desktopPreferences: (options?: InvokeOptions) => __TAURI_INVOKE<DesktopPreferences>("desktop_preferences", undefined, options),
 	setAppearance: (appearance: Appearance, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_appearance", { appearance }, options),
 	setNotifyNoteReady: (isOn: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_notify_note_ready", { isOn }, options),
 	/**  Turns calendar reminders on or off. The reminder loop reads the setting at each poll. */
@@ -42,25 +42,6 @@ export const commands = {
 	takePendingMainView: (options?: InvokeOptions) => __TAURI_INVOKE<MainTarget | null>("take_pending_main_view", undefined, options),
 	/**  Asks for a new notes folder. `None` when the user cancels. */
 	chooseNotesFolder: (current: string | null, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("choose_notes_folder", { current }, options),
-	/**
-	 *  Asks for the old meeting-capture app's data folder and stores it (decision 96). `None` when the
-	 *  user cancels.
-	 * 
-	 *  # Errors
-	 * 
-	 *  A path that is not absolute, a folder the purge would refuse (no old app job store, or not
-	 *  readable), each named with the field, or a failed settings write.
-	 */
-	chooseMeetingCaptureFolder: (options?: InvokeOptions) => __TAURI_INVOKE<string | null>("choose_meeting_capture_folder", undefined, options),
-	/**
-	 *  Unsets the old meeting-capture app's data folder. A deleted imported meeting's old call log
-	 *  then waits, and the purge warns, until a folder is chosen again.
-	 * 
-	 *  # Errors
-	 * 
-	 *  A failed settings write.
-	 */
-	clearMeetingCaptureFolder: (options?: InvokeOptions) => __TAURI_INVOKE<null>("clear_meeting_capture_folder", undefined, options),
 	/**
 	 *  Writes `state.json` and `desktop.log` into a new folder under `bundles/` in the data folder,
 	 *  opens it in Finder and returns its path. `state_json` is the inspector's own snapshot.
@@ -269,31 +250,13 @@ export type CommandError = {
 };
 
 /**  The per-Mac settings and the login item's state. */
-export type DesktopPreferences = DesktopPreferences_Serialize | DesktopPreferences_Deserialize;
-
-/**  The per-Mac settings and the login item's state. */
-export type DesktopPreferences_Deserialize = {
+export type DesktopPreferences = {
 	appearance: Appearance,
 	notify_note_ready: boolean,
 	remind_calendar_events: boolean,
 	call_language: CallLanguage,
 	/**  Days after a call before its media leaves this Mac, once Drive holds a copy (decision 84). */
 	media_retention_days: number,
-	/**  The old meeting-capture app's data folder (decision 96). `None` until the owner picks it. */
-	meeting_capture_folder?: string | null,
-	open_at_login: boolean,
-};
-
-/**  The per-Mac settings and the login item's state. */
-export type DesktopPreferences_Serialize = {
-	appearance: Appearance,
-	notify_note_ready: boolean,
-	remind_calendar_events: boolean,
-	call_language: CallLanguage,
-	/**  Days after a call before its media leaves this Mac, once Drive holds a copy (decision 84). */
-	media_retention_days: number,
-	/**  The old meeting-capture app's data folder (decision 96). `None` until the owner picks it. */
-	meeting_capture_folder: string | null,
 	open_at_login: boolean,
 };
 

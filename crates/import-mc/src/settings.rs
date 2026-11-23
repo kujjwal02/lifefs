@@ -187,9 +187,6 @@ fn secrets(file: &SettingsFile) -> Vec<SecretRecord> {
 fn settings_record(file: SettingsFile, secrets: &[SecretRecord]) -> SettingsRecord {
     SettingsRecord {
         my_name: file.my_name,
-        vault_dir: file
-            .vault_dir
-            .map(|path| path.to_string_lossy().into_owned()),
         time_zone: file.time_zone,
         google_client_id: file.google.client_id,
         google_accounts: file.google.accounts,

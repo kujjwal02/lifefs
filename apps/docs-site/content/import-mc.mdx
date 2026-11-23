@@ -4,7 +4,9 @@
 lifefs. It reads a frozen backup of mc's data folder, turns each file, line and job row into a
 record, and hands the records to an `ImportSink`. [`store-import-mc`](/store-import-mc)
 implements the sink over Postgres.
-`lifefs import mc --data-dir <backup>` runs it.
+`lifefs import mc --data-dir <backup>` runs it. The import is a one-time cutover step onto a
+fresh lifefs. A second import, onto a lifefs that already holds imported or owner data, is
+unsupported.
 
 <ArchitectureView viewId="import-mc" />
 
@@ -19,7 +21,8 @@ The importer reads a backup made by `just mc-backup`, never mc's live folder. Th
 The job store copy opens with `mode=ro`. The importer writes nothing under the backup. Outside
 it, it reads the vault folder from mc's `vault_dir` setting (`~/knowledge` when unset), and only
 the notes of the selected meetings: whether each still exists, and its transcript section. It
-never writes the vault.
+never writes the vault. A `note_path` with a `.` or `..` part after the vault folder counts as
+outside the vault, a problem for that row, so no read leaves the vault.
 
 ## What it imports
 
@@ -30,7 +33,6 @@ never writes the vault.
 | Job rows | A legacy meeting with one job per pipeline step, from core's `job_from_legacy` |
 | `calendar_match_json` | An observation `<row id>/calendar-match` from source `mc-legacy`, and a match record |
 | `extraction_json` | An extraction record, provider `claude-code/sonnet`, pipeline version `mc-0.14.0` |
-| `note_path` and its hashes | A projection record with the note and section hashes from the job store, or a tombstone when the note was deleted |
 | The note's `## Transcript` section | A transcript record: the meeting's stored transcript, provenance `mc_note` (see below) |
 | The note's `transcription*` front matter keys | A note transcription record: how mc transcribed that transcript |
 | `calls/<id>/stt/*.json` | An STT cache entry; a reply keeps its request options and sample SHA-256 |
@@ -81,7 +83,9 @@ neither, and a meeting that already has another transcript, such as a call lifef
 keeps it. The transcript route then returns its lines, and `lifefs reprocess <meeting>` or Try
 again on an imported failed job runs extraction and render on it. Render writes mc's row id as
 `meeting_id`, mc's transcription keys, and mc's frozen calendar match with its invitees. It
-writes a new lifefs note in `notes.folder` and never splices mc's note. An imported step that
+writes a new lifefs note in `notes.folder` and never splices mc's note. `notes.folder` is
+lifefs's own folder, never mc's notes folder: lifefs never writes, adopts or mirrors mc's note
+files or paths (decision 99). An imported step that
 finds no transcript waits for the user with a hint to run the import, so no deploy reruns it.
 
 ## Selecting meetings
@@ -107,7 +111,8 @@ each record with one of four outcomes:
   (`MeetingHasTranscript`).
 
 Settings have no key. The settings service merges them into the stored settings: mc fills each
-field lifefs has not set, and every field lifefs has set stays (decision 100).
+field that holds its default, and every other field stays (decision 100). See
+[settings](/settings).
 
 So a second run adds nothing, and a changed file shows up as a conflict, never as an overwrite.
 
@@ -140,15 +145,17 @@ secret values never reach it, the terminal or the logs.
 
 - The importer reads a backup only. To import mc's current state, make a fresh backup first. A
   read-only reader of the live job store would still write into its `-shm` file.
-- A note moved inside the vault after mc wrote it counts as deleted and gets a tombstone, and its
-  transcript is not read. The cutover finds moved notes by frontmatter later.
+- A note moved inside the vault after mc wrote it counts as deleted, and its transcript is not
+  read. The cutover finds moved notes by frontmatter later.
 - An imported transcript has no chat, attendees or line end times, because the note keeps none.
-  A note edited after an import is a conflict on the next run; the stored transcript stays.
 - A note whose `transcription*` keys do not parse is unreadable as a whole, so its transcript is
   not imported either. The problem names the key.
-- The transcription keys are read from the note as it is now. For a transcript stored by an
-  earlier import, they come from the current note, which may be a later edit than the stored
-  transcript.
+- A second import is unsupported. The ledger skips records it already holds, but a note edited
+  between runs, a transcription record read from an edited note, and settings the owner set back
+  to their default are not handled.
+- Migration `20261127120000_settings_leave_import_ledger` deleted the settings records of the
+  import ledger and their conflicts. Settings conflicts that earlier imports reported cannot be
+  reviewed again.
 - The calendar match observation takes the job row's creation time, because mc kept no match
   time.
 - The media index stores paths relative to each call folder. The data folder they live under is

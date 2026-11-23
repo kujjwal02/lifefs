@@ -29,7 +29,7 @@ model {
       }
       imports = module 'Import tables' {
         technology 'SQL'
-        description 'What lifefs import mc writes besides observations and jobs: a ledger of record keys and digests with conflicts, the legacy meeting row, the frozen extraction and calendar match, the STT reply cache, call archives with the media index, note ownership with section hashes, and tombstones.'
+        description 'What lifefs import mc writes besides observations and jobs: a ledger of record keys and digests with conflicts, the legacy meeting row, the frozen extraction and calendar match, the STT reply cache, and call archives with the media index.'
         summary 'meeting-capture history'
       }
       access = module 'Tokens, settings and secrets' {

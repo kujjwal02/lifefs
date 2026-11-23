@@ -1,43 +1,23 @@
 // Flows that cross the desktop app and the server: the meeting purge and media erase, the
 // restore from Drive, the calendar reminders and the Ask turn. The elements live in desktop.c4,
-// server.c4 and the crate files; this file adds the meeting-capture data folder and vault, the edges these
-// flows need, and their views.
+// server.c4 and the crate files; this file adds the edges these flows need, and their views.
 
 model {
-  extend lifefs {
-    mc-data-folder = tool 'meeting-capture data folder' {
-      technology 'Files on the Mac'
-      description 'The old meeting-capture app\'s data folder, named by the desktop setting meeting_capture_folder. Its browser-calls and huddles subfolders hold the raw call log of each call it recorded. lifefs deletes a log only for a purged imported meeting (decision 96).'
-      summary 'Raw call logs of the old app'
-    }
-    mc-vault = tool 'meeting-capture vault' {
-      technology 'Files on the server host'
-      description 'The notes folder the old meeting-capture app wrote, the vault_dir setting or its default under the home folder. The meeting purge deletes an imported meeting\'s note there only when the file still has a SHA-256 the import recorded; an edited note stays.'
-      summary 'Notes of the old app'
-    }
-  }
-
   lifefs.desktop.media-purge -> lifefs.media-archive 'erase_call_media: the Drive folder and the call folder; restore_call' { #runtime }
   lifefs.desktop.media-purge -> lifefs.desktop-jobs 'erases a redacted speaker\'s voice vectors from the diarized lines' { #runtime }
-  lifefs.desktop.media-purge -> lifefs.mc-data-folder 'deletes a purged imported meeting\'s raw call log' { #runtime }
-  lifefs.desktop.media-purge -> lifefs.server 'POST /media/old-call-logs/erased' { #runtime }
   lifefs.desktop.main-window -> lifefs.desktop.media-purge 'Restore from Drive on the meeting page' { #runtime }
-  lifefs.server.meeting-purge -> lifefs.mc-vault 'deletes a purged imported meeting\'s note' { #runtime }
 }
 
 views {
   dynamic view meeting-purge-erase {
     title 'Meeting purge and media erase'
-    description 'A deleted meeting after its 30-day undo window, from the server sweep to every copy gone (decisions 65, 93 and 96). Each step can run again after a crash, and the purge waits for the desktop on later sweeps.'
+    description 'A deleted meeting after its 30-day undo window, from the server sweep to every copy gone (decisions 65 and 93). Each step can run again after a crash. The purge never touches a file the old meeting-capture app wrote (decisions 101 and 103).'
     lifefs.server.pipeline-sweep -> lifefs.server.meeting-purge 'every 5 min: purge_due'
     lifefs.server.meeting-purge -> lifefs.projector.note-erase 'delete the note file and the export files'
-    lifefs.server.meeting-purge -> lifefs.mc-vault 'an imported meeting: delete its note, if its hash is one lifefs knows'
     lifefs.server.meeting-purge -> lifefs.store 'erase the content in one transaction'
     lifefs.server.meeting-purge -> lifefs.server.media 'erase the call media: the record moves to EraseDue'
     lifefs.desktop.media-purge -> lifefs.server 'POST /media/purge-due; the reply\'s erase list names the order'
     lifefs.desktop.media-purge -> lifefs.media-archive 'erase_call_media: the Drive folder, then the call folder'
-    lifefs.desktop.media-purge -> lifefs.mc-data-folder 'an imported meeting: delete its raw call log'
-    lifefs.desktop.media-purge -> lifefs.server 'POST /media/old-call-logs/erased'
     lifefs.desktop.media-purge -> lifefs.outbox 'queue media_erased'
     lifefs.desktop.outbox-drain -> lifefs.server.audio-intake 'PUT /observations: the media_erased line'
     lifefs.server.audio-intake -> lifefs.server.media 'the record moves to Erased'

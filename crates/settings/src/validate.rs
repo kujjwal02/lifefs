@@ -48,11 +48,6 @@ impl Settings {
         if is_blank(self.my_name.as_ref()) {
             return Err(invalid("my_name", "must not be blank; remove it instead"));
         }
-        if let Some(vault_dir) = &self.vault_dir
-            && !vault_dir.is_absolute()
-        {
-            return Err(invalid("vault_dir", "must be an absolute path"));
-        }
         if let Some(name) = &self.time_zone
             && TimeZone::get(name).is_err()
         {

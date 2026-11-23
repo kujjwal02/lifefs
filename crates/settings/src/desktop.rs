@@ -1,11 +1,13 @@
 //! Settings that belong to one Mac, not to the server: the theme, the notifications, the
-//! language of the calls this Mac records, how long their media stays on this Mac and where the
-//! old meeting-capture app kept its data. The
-//! desktop app writes them to a file in its data folder. The native messaging host reads the same file to tell the extension popup the theme,
-//! so it works while the server is down. The job host reads it for the call language.
+//! language of the calls this Mac records and how long their media stays on this Mac. The
+//! desktop app writes them to a file in its data folder. The native messaging host reads the
+//! same file to tell the extension popup the theme, so it works while the server is down. The
+//! job host reads it for the call language.
 
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
+
+use serde::de::IgnoredAny;
 
 use serde::{Deserialize, Serialize};
 
@@ -48,39 +50,20 @@ pub struct DesktopSettings {
     /// How long a call's media stays on this Mac (decision 84). The server marks records due
     /// for purge with the number the desktop's purge pass sends in each `POST /media/purge-due`.
     pub media_retention_days: MediaRetention,
-    /// The old meeting-capture app's data folder, which holds its `browser-calls` and `huddles`
-    /// logs. The media purge deletes a purged imported meeting's log from it (decision 96).
-    /// Absent when this Mac never ran that app; no default is guessed.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub meeting_capture_folder: Option<MeetingCaptureFolder>,
+    // A file a Mac saved while the purge erased old call logs names the old app's data folder.
+    // lifefs no longer touches that folder (decision 103); the key is read and dropped, so the
+    // next save leaves it out.
+    #[serde(rename = "meeting_capture_folder", skip_serializing)]
+    _meeting_capture_folder: Option<DroppedKey>,
 }
 
-/// An absolute folder path, checked when the settings file is read.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(transparent)]
-pub struct MeetingCaptureFolder(PathBuf);
+/// A settings key the file may hold and nothing reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct DroppedKey;
 
-impl MeetingCaptureFolder {
-    /// # Errors
-    ///
-    /// The reason, when `path` is not absolute.
-    pub fn new(path: PathBuf) -> Result<Self, &'static str> {
-        if path.is_absolute() {
-            Ok(Self(path))
-        } else {
-            Err("must be an absolute path")
-        }
-    }
-
-    #[must_use]
-    pub fn as_path(&self) -> &Path {
-        &self.0
-    }
-}
-
-impl<'de> Deserialize<'de> for MeetingCaptureFolder {
+impl<'de> Deserialize<'de> for DroppedKey {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        Self::new(PathBuf::deserialize(deserializer)?).map_err(serde::de::Error::custom)
+        IgnoredAny::deserialize(deserializer).map(|_| Self)
     }
 }
 
@@ -92,7 +75,7 @@ impl Default for DesktopSettings {
             remind_calendar_events: false,
             call_language: CallLanguage::English,
             media_retention_days: MediaRetention::DEFAULT,
-            meeting_capture_folder: None,
+            _meeting_capture_folder: None,
         }
     }
 }

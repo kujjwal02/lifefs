@@ -8,7 +8,7 @@ and secrets through it. It writes no SQL: the store implements its `SettingsRepo
 
 ## The settings document
 
-One document holds every server setting: the user's name, the vault folder, the time zone, the
+One document holds every server setting: the user's name, the time zone, the
 Google client and calendar accounts, the note model, the speech-to-text service, the Drive
 account and the shortest huddle that gets a note. Secrets are not in it.
 
@@ -61,8 +61,9 @@ settings document, the secrets by slot, and three desktop switches (Slack captio
 pressing the Captions tab, hiding Meet captions) that the desktop app takes in phase 2. A key
 lifefs does not map fails the read. A parse error gives the line and column, never the line's
 text, which can hold a secret. `SettingsService::import` merges the imported settings into the
-stored ones field by field (decision 100). An imported value fills each field lifefs has not set,
-and every field lifefs has set stays. A field counts as unset while it holds its default. The LLM
+stored ones field by field (decision 100). The import is a one-time cutover step onto a fresh
+lifefs; later imports are unsupported. An imported value fills each field that holds its
+default, and every other field stays. `notes` and `media` take nothing from mc. The LLM
 endpoint (`provider`, `model`, `base_url`, `effort`) merges as one field, `llm`, and the
 transcription service as one field, `transcription`, because their values validate only
 together. `SettingsImport` says, per `SettingsField`, whether the import filled it, kept the
@@ -75,7 +76,13 @@ filled, and the merged settings must validate.
   key file is not the one that sealed it. Signing in or entering a key again replaces the row.
 - Changing the Google client deletes the old tokens without revoking them at Google. They stop
   working when Google expires them.
-- A field the owner set to its default counts as unset, so an import fills it from mc.
+- The import cannot tell a default the owner chose from one never touched, so it fills both from
+  mc. It runs once, onto a fresh lifefs, where no default was chosen yet.
+- Only the Google and Drive sign-ins, `lifefs secrets set` for the Google client and the notes
+  folder route write settings today. No command edits `my_name`, `time_zone`, `llm.glossary`,
+  `transcription`, `drive.root_folder` or `slack.min_huddle_seconds`.
+- Nothing stops `notes.folder` from pointing into mc's vault. lifefs no longer knows where mc's
+  vault is, so it cannot refuse it; keep the notes folder outside it (decision 99).
 - `ChangeLlmEndpoint` does not clear `llm.effort`. Moving from `claude-code` to `anthropic` with an
   effort set fails validation until a save removes it.
 - Missing secrets show up when a feature uses them, not when settings are saved: a `deepgram`

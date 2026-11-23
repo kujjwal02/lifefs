@@ -9,7 +9,7 @@ model {
 
       import-reader = module 'Backup reader' {
         technology 'Rust, rusqlite'
-        description 'Walks mc/ and the job store copy, opened mode=ro. Meet and huddle lines become raw observations, one per line. Job rows become meetings with one job per step, frozen calendar matches, extractions, note projections or tombstones, and transcripts with their transcription keys read from the notes. Call folders give the media index and the STT cache. settings.toml gives settings and secrets.'
+        description 'Walks mc/ and the job store copy, opened mode=ro. Meet and huddle lines become raw observations, one per line. Job rows become meetings with one job per step, frozen calendar matches, extractions, and transcripts with their transcription keys read from the notes. Call folders give the media index and the STT cache. settings.toml gives settings and secrets.'
         summary 'Backup files to records'
       }
       import-sink = module 'ImportSink' {

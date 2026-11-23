@@ -53,13 +53,6 @@ async fn erase_imports_and_voices(connection: &mut PgConnection, id: Uuid) -> Re
     execute_each(
         connection,
         [
-            // An mc-imported meeting's note records; the caller deleted the files.
-            sqlx::query!(
-                "DELETE FROM projection_sections
-                 WHERE projection_id IN (SELECT id FROM projections WHERE meeting_id = $1)",
-                id
-            ),
-            sqlx::query!("DELETE FROM projections WHERE meeting_id = $1", id),
             // The call's speakers hold the names the owner and the name agent gave its voices.
             sqlx::query!(
                 "DELETE FROM speaker_aliases
@@ -75,13 +68,6 @@ async fn erase_imports_and_voices(connection: &mut PgConnection, id: Uuid) -> Re
             sqlx::query!(
                 "DELETE FROM voiceprints
                  WHERE call_id::text = (SELECT stream_key FROM meetings WHERE id = $1)",
-                id
-            ),
-            // A tombstone's note path carries the imported note's title.
-            sqlx::query!(
-                "DELETE FROM projection_tombstones
-                 WHERE legacy_mc_id =
-                   (SELECT legacy_mc_id FROM legacy_mc_meetings WHERE meeting_id = $1)",
                 id
             ),
         ],

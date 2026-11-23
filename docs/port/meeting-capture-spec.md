@@ -273,8 +273,8 @@ repo-relative (GitHub style). Feature status and traps come from its `docs/03-ro
    and hashes move to a projection table.
 3. `crates/projector`.
 4. F13 output, F12 match, F4.
-5. `note_path`, `note_sha256`, `note_section_sha256s`, `pending_note_sha256s` columns. Keep them,
-   in a `projections` table keyed by derived record id.
+5. `note_path`, `note_sha256`, `note_section_sha256s`, `pending_note_sha256s` columns. lifefs
+   keeps none of them: the import reads `note_path` once for the transcript (decision 102).
 6. 1,624 lines. 3 evenings. Split `render/mod.rs`.
 7. Proven by phase 1 checks and real notes. Bring: golden render, escape test (no headings, links
    or markers from transcript text), splice keeps a user edit, "overwrite my edits" path, clash

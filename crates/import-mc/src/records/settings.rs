@@ -8,8 +8,6 @@ use crate::digest::Sha256Digest;
 /// value travels in a [`SecretRecord`] of its own.
 pub struct SettingsRecord {
     pub my_name: Option<String>,
-    /// `None`: mc's default, `~/knowledge`.
-    pub vault_dir: Option<String>,
     /// IANA name. `None`: the device zone.
     pub time_zone: Option<String>,
     pub google_client_id: Option<String>,

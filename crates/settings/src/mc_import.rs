@@ -37,7 +37,10 @@ pub struct McDesktopSwitches {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct McFile {
-    vault_dir: Option<PathBuf>,
+    // mc's vault folder. lifefs keeps its notes apart from mc's (decision 99); the importer reads
+    // the folder from mc's file itself, to find the transcripts.
+    #[serde(default, rename = "vault_dir")]
+    _vault_dir: Option<serde::de::IgnoredAny>,
     my_name: Option<String>,
     // Files from older mc versions have it; mc read and dropped it.
     #[serde(default, rename = "receiver_port")]
@@ -192,7 +195,6 @@ impl McFile {
         let mut secrets = self.take_secrets()?;
         let settings = Settings {
             my_name: self.my_name,
-            vault_dir: self.vault_dir,
             time_zone: self.time_zone,
             notes: NotesSettings::default(),
             google: GoogleSettings {

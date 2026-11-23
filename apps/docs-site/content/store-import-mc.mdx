@@ -10,7 +10,7 @@ The crate is deleted after cutover.
 ## What lives where
 
 - This crate runs the queries on the import tables: the ledger, legacy meeting rows, calendar
-  matches, extractions, projections, tombstones, STT replies and the media index. It also maps mc
+  matches, extractions, STT replies and the media index. It also maps mc
   settings and secrets to `lifefs-settings`.
 - `lifefs_store::import` holds the store rules for the shared tables. It opens the batch
   transaction, inserts imported jobs, checks keys, builds search text and converts times.
@@ -20,7 +20,9 @@ The crate is deleted after cutover.
 
 Each batch is one transaction. The ledger decides each record's outcome first. Only records new
 to the ledger reach their tables, so a second run writes nothing. A record a store rule skips
-gives its ledger key back. Secrets go through the settings service, which seals each secret.
+gives its ledger key back. A calendar match whose event snapshot observation is not stored
+fails the batch with `CalendarSnapshotNotFound`, naming the mc row, so no invitee list is lost
+silently. Secrets go through the settings service, which seals each secret.
 Settings skip the ledger: the settings service merges them field by field (decision 100). The
 [store page](/store) describes the import tables and the ledger digest.
 

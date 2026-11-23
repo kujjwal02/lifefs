@@ -4,14 +4,10 @@ import {
   type Appearance,
   type CallLanguage,
   commands,
-  type DesktopPreferences_Serialize,
+  type DesktopPreferences,
 } from "../gen/bindings";
 
-/**
- * The settings as `desktop_preferences` returns them. tauri-specta splits any struct with an
- * `Option` field into a read and a write shape; the write shape lets an unset folder be absent.
- */
-export type DesktopPreferences = DesktopPreferences_Serialize;
+export type { DesktopPreferences };
 
 const key = ["desktop", "preferences"] as const;
 
@@ -62,37 +58,6 @@ export function useChangePreference() {
       // Merged into the cached value, not a copy from render, so two saves in flight both stay.
       client.setQueryData<DesktopPreferences>(key, (held) =>
         held === undefined ? held : { ...held, ...field },
-      );
-    },
-  });
-}
-
-/** What the owner did to the old meeting-capture folder setting. */
-export type MeetingCaptureAction = "choose" | "clear";
-
-/**
- * Picks or clears the old meeting-capture data folder; the app checks a pick before it stores it.
- * One mutation for both, so the row has one pending action and one failure.
- */
-export function useMeetingCaptureFolder() {
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: async (action: MeetingCaptureAction): Promise<{ folder: string | null } | null> => {
-      switch (action) {
-        case "choose": {
-          const folder = await commands.chooseMeetingCaptureFolder();
-          // A cancel leaves the setting as it was.
-          return folder === null ? null : { folder };
-        }
-        case "clear":
-          await commands.clearMeetingCaptureFolder();
-          return { folder: null };
-      }
-    },
-    onSuccess: (saved) => {
-      if (saved === null) return;
-      client.setQueryData<DesktopPreferences>(key, (held) =>
-        held === undefined ? held : { ...held, meeting_capture_folder: saved.folder },
       );
     },
   });

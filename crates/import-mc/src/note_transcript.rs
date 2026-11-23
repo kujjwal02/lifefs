@@ -16,7 +16,7 @@ use lifefs_core::{
 use crate::digest::Sha256Digest;
 use crate::error::ImportError;
 use crate::front_matter;
-use crate::notes::NoteOwnership;
+use crate::notes::McNote;
 use crate::records::{NoteTranscriptionRecord, TranscriptRecord};
 use crate::report::{NoteTranscriptOutcome, ProblemKind};
 
@@ -55,18 +55,18 @@ const HEADING: &str = "## Transcript";
 
 /// Reads the note only while mc's note is still on disk, at its path under the vault.
 pub(crate) async fn for_row(
-    note: Option<&NoteOwnership>,
+    note: Option<&McNote>,
     vault_dir: &Path,
     meeting: &NoteMeeting<'_>,
 ) -> Result<NoteTranscript, ImportError> {
-    let projection = match note {
-        Some(NoteOwnership::Owned(projection)) => projection,
-        Some(NoteOwnership::Deleted(_)) => return Ok(NoteTranscript::NoteDeleted),
+    let note_path = match note {
+        Some(McNote::OnDisk { note_path }) => note_path,
+        Some(McNote::Deleted) => return Ok(NoteTranscript::NoteDeleted),
         None => return Ok(NoteTranscript::NoNote),
     };
     // The note existed a moment ago; a note gone since or not UTF-8 is this row's problem, not
     // the import's.
-    let bytes = match tokio::fs::read(vault_dir.join(&projection.note_path)).await {
+    let bytes = match tokio::fs::read(vault_dir.join(note_path)).await {
         Ok(bytes) => bytes,
         Err(error) => {
             return Ok(NoteTranscript::Unreadable(ProblemKind::NoteRead {
@@ -99,11 +99,8 @@ fn transcript_of(text: &str, meeting: &NoteMeeting<'_>) -> Result<NoteTranscript
         Ok(segments) => segments,
         Err(problem) => return Ok(NoteTranscript::Unreadable(problem)),
     };
-    // The store keeps the count as an int.
-    let Some(segment_count) = i32::try_from(segments.len())
-        .ok()
-        .and_then(|count| u32::try_from(count).ok())
-    else {
+    // The store checks the count against its int column.
+    let Ok(segment_count) = u32::try_from(segments.len()) else {
         return Ok(NoteTranscript::Unreadable(ProblemKind::TranscriptTooLong));
     };
     let last_offset_s = segments.iter().map(|line| line.start_s).max().unwrap_or(0);

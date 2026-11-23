@@ -26,8 +26,8 @@ pub struct NotesSettings {
     pub export_folder: Option<PathBuf>,
 }
 
-/// How a note's path under the notes folder is built. One pattern today, mc's, so notes copied
-/// from meeting-capture need no rename (E3).
+/// How a note's path under the notes folder is built. One pattern today. lifefs's notes are its
+/// own (decision 99): the pattern need not match the paths of meeting-capture's notes.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub enum NoteFileName {
     #[default]

@@ -5,10 +5,9 @@ use jiff::Timestamp;
 use lifefs_core::{CallFolderName, CaptureEnd, DriveFileId};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
-use uuid::Uuid;
 
 use super::routes::CallMediaView;
-use super::{CallMediaRecord, DesktopVoiceErase, OldCallLogErase, StrayStemsErase};
+use super::{CallMediaRecord, DesktopVoiceErase, StrayStemsErase};
 
 /// One copy the desktop must erase (decision 87).
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -38,14 +37,6 @@ pub enum EraseOrder {
         external_id: String,
         speakers: Vec<u8>,
     },
-    /// The raw call log of a purged meeting imported from the old meeting-capture app
-    /// (decision 96): `input_file` is `browser-calls/<file>` or `huddles/<file>` under that app's
-    /// data folder. The desktop deletes it, then sends `POST /media/old-call-logs/erased` with
-    /// `meeting_id`. Listed until then.
-    OldCallLog {
-        meeting_id: Uuid,
-        input_file: String,
-    },
     /// The stems of a purged meeting's call that never finalized (decision 97). The desktop
     /// erases every call folder of `call_key` whose name gives a start from `capture_from` to
     /// `capture_to`, both included. Listed on every poll; no report comes back.
@@ -64,15 +55,6 @@ impl From<StrayStemsErase> for EraseOrder {
             call_key: erase.call_key.as_str().to_owned(),
             capture_from: erase.capture_from,
             capture_to: erase.capture_to,
-        }
-    }
-}
-
-impl From<OldCallLogErase> for EraseOrder {
-    fn from(erase: OldCallLogErase) -> Self {
-        Self::OldCallLog {
-            meeting_id: erase.meeting.as_uuid(),
-            input_file: erase.input_file,
         }
     }
 }
@@ -104,8 +86,8 @@ pub struct PurgeDueReply {
     /// The records the desktop may delete local files for, oldest first: state `purge_due` or
     /// `purge_kept`, each with a verified Drive copy. Empty while `media.purge_enabled` is off.
     pub records: Vec<CallMediaView>,
-    /// The copies the desktop must erase: purged meetings' media first, then old call logs,
-    /// then stray stems, then voice vectors.
+    /// The copies the desktop must erase: purged meetings' media first, then stray stems, then
+    /// voice vectors.
     /// Sent whatever `media.purge_enabled` says: it is the owner's delete, not the retention.
     pub erase: Vec<EraseOrder>,
 }
