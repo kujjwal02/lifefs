@@ -99,11 +99,8 @@ fn transcript_of(text: &str, meeting: &NoteMeeting<'_>) -> Result<NoteTranscript
         Ok(segments) => segments,
         Err(problem) => return Ok(NoteTranscript::Unreadable(problem)),
     };
-    // The store keeps the count as an int.
-    let Some(segment_count) = i32::try_from(segments.len())
-        .ok()
-        .and_then(|count| u32::try_from(count).ok())
-    else {
+    // The store checks the count against its int column.
+    let Ok(segment_count) = u32::try_from(segments.len()) else {
         return Ok(NoteTranscript::Unreadable(ProblemKind::TranscriptTooLong));
     };
     let last_offset_s = segments.iter().map(|line| line.start_s).max().unwrap_or(0);
