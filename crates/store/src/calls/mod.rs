@@ -14,6 +14,7 @@ mod row;
 mod sessions;
 mod settle;
 mod split;
+mod stop;
 
 use jiff::Timestamp;
 use lifefs_core::{
@@ -147,13 +148,16 @@ impl Store {
         })
     }
 
-    /// The tray's Stop: ends an open call with `user_stopped` and queues its first job. Each
-    /// session with no deliberate end of its own takes the stop as its end, so its lines before
-    /// it hears of the stop open no new call (decision 55). The record is the ended call with
-    /// the sessions attached at the stop, so the caller can tell each of them to stop.
+    /// A user Stop, from the tray, the API or MCP: ends the call with `user_stopped`, and each
+    /// open call a session of it is in now, as after a split moved the live tab into the next
+    /// meeting. A call that ended for another reason takes the Stop at its own end time. A
+    /// second Stop keeps the first one's time (decision 101). Each session with no deliberate
+    /// end of its own takes the stop as its end, so its lines before it hears of the stop open
+    /// no new call (decision 55). The record is the named call, with every session the Stop
+    /// ended, so the caller can tell each of them to stop.
     ///
     /// # Errors
-    /// [`Error::CallNotFound`], or [`Error::CallTransition`] when the call has already ended.
+    /// [`Error::CallNotFound`].
     pub async fn stop_call(&self, id: CallId, version: &PipelineVersion) -> Result<CallRecord> {
         let mut transaction = self.pool.begin().await?;
         lock(&mut transaction).await?;
@@ -162,29 +166,8 @@ impl Store {
             .ok_or(Error::CallNotFound(id))?;
         // Taken after the lock: a line committed while the Stop waited is said before it.
         let at = clock::now_after_wait(&mut transaction).await?;
-        let current = split::split_next_meeting(
-            &mut transaction,
-            &row,
-            row.call()?,
-            version,
-            self.call_limits,
-        )
-        .await?;
-        row::apply(
-            &mut transaction,
-            &row,
-            &current,
-            &CallEvent::UserStopped { at },
-            None,
-            version,
-            self.call_limits,
-        )
-        .await??;
-        // Read before the sessions take the stop: their move ends their attachment, and the
-        // caller relays the Stop to the sessions the call held.
-        let record = read::record(&mut transaction, id).await?;
-        let source = row.source_kind.parse::<SourceKind>()?;
-        sessions::stop_sessions(&mut transaction, id, source, at).await?;
+        let record =
+            stop::stop_with_next(&mut transaction, &row, at, version, self.call_limits).await?;
         transaction.commit().await?;
         Ok(record)
     }

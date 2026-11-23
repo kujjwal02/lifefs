@@ -162,7 +162,11 @@ impl MeetingTool {
                 "Replace old_text with new_text in a meeting's note. Send the revision you read. \
                  old_text must occur once, and the edit must stay inside one section."
             }
-            Self::StopRecording => "Stop the recording of a live call.",
+            Self::StopRecording => {
+                "Stop the recording of a call, and of the call its tab or huddle is in now. A \
+                 call that already ended takes the stop at its end time; a second stop \
+                 keeps the first one's time."
+            }
         }
     }
 
