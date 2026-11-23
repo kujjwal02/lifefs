@@ -3,7 +3,7 @@ model {
     stem-writer = module 'stem-writer' {
       #crate
       technology 'Rust, WAV'
-      description 'Writes the stems of a call as numbered segments in the call folder: NNN-mic.wav and NNN-remote.wav, 16 kHz mono 16-bit, with the manifest audio.json. Each buffer lands at its host time, so the stems line up with each other and with UTC. repair_folder recovers the segments a dead writer left open, then runs the cut of each user Stop held in stop_cuts.json (hold_cut), which ends every stem file at the Stop. It knows nothing about the audio sources: the helper hands it stamps and samples.'
+      description 'Writes the stems of a call as numbered segments in the call folder: NNN-mic.wav and NNN-remote.wav, 16 kHz mono 16-bit, with the manifest audio.json. Each buffer lands at its host time, so the stems line up with each other and with UTC. repair_folder recovers the segments a dead writer left open. run_held_cuts ends every stem file at each user Stop held in stop_cuts.json (hold_cut); held_cuts gives the same record to the video cut. It knows nothing about the audio sources: the helper hands it stamps and samples.'
       summary 'WAV segments and audio.json'
       metadata { cargo 'lifefs-stem-writer' }
     }

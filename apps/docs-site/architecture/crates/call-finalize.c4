@@ -12,8 +12,8 @@ model {
   lifefs.check -> lifefs.call-finalize 'clippy, cargo deny' { #runtime }
   lifefs.call-finalize -> lifefs.core 'MediaManifest, MediaFile, MediaRole'
   lifefs.call-finalize -> lifefs.stem-timing 'places each stem by its host time'
-  lifefs.call-finalize -> lifefs.stem-writer 'reads audio.json and the WAV segments'
-  lifefs.call-finalize -> lifefs.video-capture 'video.json, folder repair, the fragments'
+  lifefs.call-finalize -> lifefs.stem-writer 'reads audio.json and the WAV segments, runs the Stop cut'
+  lifefs.call-finalize -> lifefs.video-capture 'video.json, folder repair, the Stop cut, the fragments'
 }
 
 views {

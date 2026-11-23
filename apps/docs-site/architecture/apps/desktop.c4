@@ -77,7 +77,7 @@ model {
       }
       capture-driver = module 'Capture driver' {
         technology 'Rust, tokio'
-        description 'Twice a second it reads what each live Meet call and huddle wants (record, hold, ended) and sends the capture supervisor the one order that gets there. It reads Meet calls from the lines the native host writes to the outbox, through the Meet parser. The popup Stop and the menu Stop end in Supervisor::pause; a source pause never reaches a call that records. Before that pause, a user Stop hands the supervisor its instant (Supervisor::cut), so no audio after the Stop leaves the Mac; a popup Stop is cut at the time of the tab line, the menu Stop at the press, and a Stop from another client at the stop time of the server. When a call ends, it enqueues the call folder as a desktop job.'
+        description 'Twice a second it reads what each live Meet call and huddle wants (record, hold, ended) and sends the capture supervisor the one order that gets there. It reads Meet calls from the lines the native host writes to the outbox, through the Meet parser. The popup Stop and the menu Stop end in Supervisor::pause; a source pause never reaches a call that records. Before that pause, a user Stop hands the supervisor its instant (Supervisor::cut), which does not wait for the call thread, so no media after the Stop leaves the Mac; a popup Stop is cut at the time of the tab line, the menu Stop at the press, and a Stop from another client at the stop time of the server. When a call ends, it enqueues the call folder as a desktop job.'
         summary 'Call wishes to supervisor orders'
       }
       job-host = module 'Job host keeper' {
