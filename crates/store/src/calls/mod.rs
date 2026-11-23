@@ -132,9 +132,6 @@ impl Store {
                 let linked_before = row::linked_call(&mut transaction, session).await?;
                 let refused = book::route(&mut transaction, &arrival).await?;
                 let linked_after = row::linked_call(&mut transaction, session).await?;
-                if let (CallLine::Titled { title }, Some(call)) = (&intake.line, linked_after) {
-                    end::title_untitled(&mut transaction, call, title).await?;
-                }
                 (
                     refused,
                     linked_after.filter(|_| linked_after != linked_before),
@@ -163,7 +160,8 @@ impl Store {
         let row = row::by_id(&mut transaction, id)
             .await?
             .ok_or(Error::CallNotFound(id))?;
-        let at = clock::now(&mut transaction).await?;
+        // Taken after the lock: a line committed while the Stop waited is said before it.
+        let at = clock::now_after_wait(&mut transaction).await?;
         let current = split::split_next_meeting(
             &mut transaction,
             &row,
@@ -191,11 +189,11 @@ impl Store {
         Ok(record)
     }
 
-    /// Ends every open call whose newest line is older than the idle timeout (`CallLimits::idle_timeout`), both by the line's
-    /// own time and by the time the server received it, while the server's [`LineIntake`] has
-    /// been open that long too ([`IntakeOpen::ThisSweep`] opens it at this sweep's own time). A
-    /// Stop does not stop the clock: a stopped call's heartbeats keep arriving. Times are on the
-    /// database clock.
+    /// Ends every open call whose newest line is older than the idle timeout
+    /// (`CallLimits::idle_timeout`), both by the line's own time and by the time the server
+    /// received it, while the server's [`LineIntake`] has been open that long too
+    /// ([`IntakeOpen::ThisSweep`] opens it at this sweep's own time). A Stop does not stop the
+    /// clock: a stopped call's heartbeats keep arriving. Times are on the database clock.
     ///
     /// # Errors
     /// [`Error::Database`] or a stored-value error.

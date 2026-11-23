@@ -137,8 +137,11 @@ impl CaptureDriver {
             SourceKind::Meet => driving
                 .meet
                 .take_end_cause(&end.session_id, &end.call_id, cause),
-            SourceKind::SlackHuddle => driving.huddle_server.take_end_cause(&end.call_id, cause),
-            SourceKind::GoogleCalendar | SourceKind::McLegacy | SourceKind::CallAudio => {}
+            // The huddle's audio follows the reader's cursor, which a Stop moves.
+            SourceKind::SlackHuddle
+            | SourceKind::GoogleCalendar
+            | SourceKind::McLegacy
+            | SourceKind::CallAudio => {}
         }
     }
 }

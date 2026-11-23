@@ -9,10 +9,10 @@ use sqlx::PgConnection;
 
 use super::key_book;
 use crate::Result;
-use crate::observations::replace_inserted_in;
+use crate::observations::{ReplacedSearch, replace_inserted_in};
 
-/// Drops from the window just stored as `observation` each word said at or after a user Stop of
-/// its call. Writes nothing when no word goes.
+/// Drops from the window just stored as `observation` each word said after a user Stop of its
+/// call. Writes nothing when no word goes.
 ///
 /// # Errors
 /// [`crate::Error::Corrupt`] for a stored call that does not parse, [`crate::Error::Json`] or
@@ -58,5 +58,11 @@ pub(super) async fn strip_words_after_stop(
         words: kept,
         audio,
     };
-    replace_inserted_in(connection, observation, &serde_json::to_vec(&stripped)?).await
+    replace_inserted_in(
+        connection,
+        observation,
+        &serde_json::to_vec(&stripped)?,
+        ReplacedSearch::IndexBody,
+    )
+    .await
 }

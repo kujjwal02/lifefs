@@ -106,9 +106,12 @@ stores the observation. The upload answers only after both commit.
   - After a user Stop, a line said after the Stop that joins the record keeps its arrival but
     not its content (decision 101). Core's `LineContent` marks the lines that carry content: a
     caption, roster or chat line, a session start, a title, and an unknown kind. The store
-    replaces such a line's body with `{"withheld":"after_user_stop","at":...}` in the
-    transaction that stores it, so the offered bytes never commit, and drops its search text. A
-    heartbeat, health, pause, resume or end line keeps its bytes. A retry of the offered bytes is
+    replaces such a line's body with `{"withheld":"after_user_stop","at":...}` (core's
+    `WithheldLine`) in the transaction that stores it, so the offered bytes never commit, and
+    drops its search text. A withheld title names no call. A heartbeat, health, pause, resume or
+    end line keeps its bytes. The tray's Stop takes its time after the call book lock, so a line
+    stored while it waited counts as said before it. A popup Stop that ends the call ends every
+    other session of the call as the tray's Stop does. A retry of the offered bytes is
     a conflict and is never applied. Meet tabs and the huddle reader both keep capturing until
     they hear of the Stop, so this holds for every source.
   - After a drop, it rejoins the call within the rejoin window of the end, or opens a new call and

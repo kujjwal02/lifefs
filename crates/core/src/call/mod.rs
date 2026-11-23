@@ -23,7 +23,7 @@ use crate::{ClosedSet, UnknownVariant};
 
 pub use intake::LineIntake;
 pub use limits::{CallLimits, IdleFloor, IdleTimeoutBelowFloor};
-pub use line::{CallLine, LineClass, LineContent};
+pub use line::{CallLine, LineClass, LineContent, WithheldLine};
 pub use session::{CallSession, SessionSpan, idle_settle_end, meeting_boundary};
 pub use step::{CallRejection, CallTransitionError, latest_session_end, step};
 pub use table::{CALL_TRANSITIONS, CallTransitionRule};

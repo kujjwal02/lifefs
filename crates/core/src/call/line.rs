@@ -94,6 +94,14 @@ pub enum LineContent {
     LifeOnly,
 }
 
+/// The body the store keeps for a content line said after a user Stop: when it was said, and
+/// why its content is gone (decision 101).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "withheld", rename_all = "snake_case")]
+pub enum WithheldLine {
+    AfterUserStop { at: jiff::Timestamp },
+}
+
 impl CallLine {
     /// A line this build cannot read may hold anything, so it counts as content.
     #[must_use]

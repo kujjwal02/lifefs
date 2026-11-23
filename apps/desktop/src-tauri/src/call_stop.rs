@@ -56,7 +56,14 @@ pub async fn stop(app: &AppHandle, target: &StopTarget) -> Stopped {
                     cause: CallTransitionViewCause::UserStopped,
                     at,
                 })) => at,
-                Ok(Some(_) | None) | Err(_) => Timestamp::now(),
+                Ok(Some(_) | None) => Timestamp::now(),
+                Err(error) => {
+                    crate::log::warn(
+                        error.kind(),
+                        "the ended call's end did not read, so the press time is the Stop",
+                    );
+                    Timestamp::now()
+                }
             };
             (target.session_ids.clone(), stopped_at)
         }
@@ -151,6 +158,10 @@ async fn stop_on_server(
         CallStatus::Ended { ended_at, .. } => ended_at,
         // The stop reply always holds an ended call; this press is the Stop otherwise.
         CallStatus::Detected { .. } | CallStatus::Recording { .. } | CallStatus::Paused { .. } => {
+            crate::log::warn(
+                "stop.reply_not_ended",
+                "the server's stop reply holds a live call, so the press time is the Stop",
+            );
             Timestamp::now()
         }
     };

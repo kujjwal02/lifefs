@@ -135,7 +135,8 @@ impl KeyBook {
     }
 
     /// Whether audio said at `at` came after the user stopped the call that recorded it: the
-    /// key's call that started last at or before `at` ended with a Stop at or before `at`. A
+    /// key's call that started last at or before `at` ended with a Stop before `at`. A word said
+    /// at the Stop's own time counts as before it, as a Meet or huddle line does. A
     /// call that opens after the Stop, such as a resume, records again from its start.
     pub(crate) fn is_after_user_stop(&self, at: Timestamp) -> bool {
         self.calls
@@ -143,7 +144,7 @@ impl KeyBook {
             .filter(|call| call.span.started_at <= at)
             .max_by_key(|call| call.span.started_at)
             .and_then(|call| self.user_stops.get(&call.id))
-            .is_some_and(|stopped_at| *stopped_at <= at)
+            .is_some_and(|stopped_at| *stopped_at < at)
     }
 
     pub(crate) fn owning_call(&self, at: Timestamp) -> Option<CallId> {

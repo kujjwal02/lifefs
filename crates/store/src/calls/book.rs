@@ -30,14 +30,14 @@
 use jiff::Timestamp;
 use lifefs_core::{
     Call, CallEndReason, CallEvent, CallLimits, CallLine, CallSession, CallSignal, EndKind,
-    LineClass, LineContent, ObservationId, PipelineVersion,
+    LineClass, LineContent, ObservationId, PipelineVersion, WithheldLine,
 };
 use sqlx::PgConnection;
 
 use super::row::{self, CallRow};
 use super::sessions::UseInNote;
 use super::{CallIntake, RefusedSettle, end, join, sessions, settle};
-use crate::observations::replace_inserted_in;
+use crate::observations::{ReplacedSearch, replace_inserted_in};
 use crate::{NewObservation, Result};
 
 /// One stored line on its way to a call.
@@ -103,6 +103,18 @@ async fn step_line(
             Ok(next) => current = next,
             Err(_refused) => break,
         }
+    }
+    // A popup Stop that ended the call ends every other session as the tray's Stop does, so a
+    // silent tab's later line joins the record and opens no new call (decision 101).
+    if let (CallLine::UserStopped, Call::Ended { ended_at, .. }) = (&arrival.intake.line, &current)
+    {
+        sessions::stop_sessions(
+            connection,
+            call_row.call_id(),
+            arrival.new.source_kind,
+            *ended_at,
+        )
+        .await?;
     }
     Ok(())
 }
@@ -224,22 +236,27 @@ async fn add_to_record(
     ended: &CallRow,
     reason: CallEndReason,
 ) -> Result<()> {
-    add_line(connection, arrival, ended, UseInNote::No).await?;
     let is_user_stop = reason == CallEndReason::UserStopped;
     match arrival.intake.line.content() {
+        // Recorded with no title: a title said after the Stop names nothing.
         LineContent::Content if is_user_stop => {
-            let raw = withheld_body(arrival.intake.at)?;
-            replace_inserted_in(connection, arrival.observation, &raw).await
+            record_line(connection, arrival, ended, UseInNote::No).await?;
+            let withheld = WithheldLine::AfterUserStop {
+                at: arrival.intake.at,
+            };
+            let raw = serde_json::to_vec(&withheld)?;
+            replace_inserted_in(
+                connection,
+                arrival.observation,
+                &raw,
+                ReplacedSearch::NoText,
+            )
+            .await
         }
-        LineContent::Content | LineContent::LifeOnly => Ok(()),
+        LineContent::Content | LineContent::LifeOnly => {
+            add_line(connection, arrival, ended, UseInNote::No).await
+        }
     }
-}
-
-/// The body a content line said after a user Stop keeps: its time, and why its body is gone.
-fn withheld_body(at: Timestamp) -> Result<Vec<u8>> {
-    Ok(serde_json::to_vec(
-        &serde_json::json!({ "withheld": "after_user_stop", "at": at }),
-    )?)
 }
 
 /// A late line said before the call's end joins its input; speech opens the next revision.
@@ -287,7 +304,29 @@ async fn open_after(
     step_line(connection, arrival, &opened, current).await
 }
 
+/// Adds the line to `call_row`. A title line names the call when it has no title yet.
 async fn add_line(
+    connection: &mut PgConnection,
+    arrival: &Arrival<'_>,
+    call_row: &CallRow,
+    use_in_note: UseInNote,
+) -> Result<()> {
+    record_line(connection, arrival, call_row, use_in_note).await?;
+    match &arrival.intake.line {
+        CallLine::Titled { title } => {
+            end::title_untitled(connection, call_row.call_id(), title).await
+        }
+        CallLine::Opened { .. }
+        | CallLine::Heard(_)
+        | CallLine::PauseRequested
+        | CallLine::ResumeRequested
+        | CallLine::SourceEnded(_)
+        | CallLine::UserStopped
+        | CallLine::Unrecognised => Ok(()),
+    }
+}
+
+async fn record_line(
     connection: &mut PgConnection,
     arrival: &Arrival<'_>,
     call_row: &CallRow,

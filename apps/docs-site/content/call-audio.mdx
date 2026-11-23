@@ -54,10 +54,12 @@ yet is left alone, since its lines may not have reached the server. A failed rea
 A Stop reaches the audio at the next reconcile after the app hears of it: within 0.5 s for the
 menu's Stop, and within one live read (10 s) plus a round trip for a Stop from another client. The
 helper records until then, and the segment keeps that audio: the capture has no cut at a given
-time. The server drops it from the text instead. A transcript window keeps no word said at or after
-the user Stop of the call that recorded it: the call of the key that started last before the word
-(decision 101). The window keeps its time, length and speech spans. Every call audio line takes the
-call book lock, so a call that opens at the same moment cannot change the answer.
+time. The server drops it from the text instead. A transcript window keeps no word said after the
+user Stop of the call that recorded it: the call of the key that started last before the word
+(decision 101). The window keeps its time, length and speech spans. The audio itself still goes to
+Deepgram for a window Parakeet left empty, to the Drive archive and to diarization. Every call
+audio line takes the call book lock, so a call that opens at the same moment cannot change the
+answer.
 
 `CallAudio` is one enum with a pure `step`: `Absent`, `Recording`, `Held`, `StartDue`,
 `ResumeDue` and `GaveUp`. A start or resume the supervisor refuses is tried again after 5 s, 30 s,
