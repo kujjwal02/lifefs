@@ -627,7 +627,7 @@
     "/calls/{call_id}/stop": {
       "post": {
         "tags": ["calls"],
-        "summary": "A user Stop: ends the call with `user_stopped`, and each open call a session of it is in now,\nas after a split moved the live tab into the next meeting. A call that already ended for\nanother reason takes the Stop at its own end time; a second Stop changes nothing. The note\nfollows from the jobs. A later session of the same meeting opens a new call.",
+        "summary": "A user Stop: ends the call with `user_stopped`, and each call a session of it is in now, as\nafter a split moved the live tab into the next meeting. A call that already ended for another\nreason takes the Stop at its own end time; a second Stop changes nothing.\nThe note follows from the jobs. A later session of the same meeting opens a new call.",
         "operationId": "stop_call",
         "parameters": [
           {

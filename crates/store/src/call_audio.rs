@@ -67,7 +67,7 @@ use crate::call_media::{MediaLineChange, apply_line_in};
 use crate::observations::put_in;
 use crate::voice_redaction::strip_redacted_in;
 use crate::{NewObservation, ObservationWrite, Result, Store, calls};
-use after_stop::strip_words_after_stop;
+use after_stop::without_words_after_stop;
 pub(crate) use lines::OwnedLine;
 pub use lines::transcript_lines;
 use lines::{LineKind, lines_of_call};
@@ -107,8 +107,8 @@ pub struct AudioLineWrite {
 /// moved a merged line to or from. Every line takes the lock, since each reads the rule to change
 /// what it stores: a call that opens or ends at the same moment must not change the answer. A new
 /// diarization line loses the vectors of the speakers whose voice was forgotten in its call. A
-/// new transcript window loses the words said after the user stopped the call that recorded
-/// them (decision 101).
+/// transcript window is stored without the words said after the user stopped the call that
+/// recorded them (decision 101).
 ///
 /// # Errors
 /// As [`Store::put_observation`], and [`Error::Database`] when the queue write fails.
@@ -120,18 +120,28 @@ pub async fn put_line(
     let mut transaction = store.pool.begin().await?;
     calls::lock(&mut transaction).await?;
     let book_before = book_before_edge(&mut transaction, line).await?;
+    let stripped = without_words_after_stop(&mut transaction, line).await?;
+    let stripped_new;
+    let (new, line) = match &stripped {
+        Some(kept) => {
+            stripped_new = NewObservation {
+                raw: serde_json::to_vec(kept)?,
+                ..new.clone()
+            };
+            (&stripped_new, kept)
+        }
+        None => (new, line),
+    };
     let observation = put_in(&mut transaction, new).await?;
     let media = apply_line_in(&mut transaction, observation, line).await?;
     match (observation, line) {
         (ObservationWrite::Inserted(id), CallAudioLine::Diarization { .. }) => {
             strip_redacted_in(&mut transaction, id.as_uuid(), line).await?;
         }
-        (ObservationWrite::Inserted(id), CallAudioLine::TranscriptWindow { .. }) => {
-            strip_words_after_stop(&mut transaction, id, line).await?;
-        }
         (
             ObservationWrite::Inserted(_),
-            CallAudioLine::CaptureStarted { .. }
+            CallAudioLine::TranscriptWindow { .. }
+            | CallAudioLine::CaptureStarted { .. }
             | CallAudioLine::CaptureEnded { .. }
             | CallAudioLine::TranscriptsComplete { .. }
             | CallAudioLine::MediaFinalized { .. }

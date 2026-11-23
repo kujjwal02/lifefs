@@ -98,48 +98,6 @@ pub(crate) async fn put_in(
     }
 }
 
-/// What search keeps for a replaced body.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ReplacedSearch {
-    /// The new body's strings, as for any stored body.
-    IndexBody,
-    /// Nothing: the body holds no text worth finding. A pass that re-indexes stored bodies must
-    /// skip such a row too.
-    NoText,
-}
-
-/// Replaces the body of an observation that [`put_in`] inserted in this transaction, before it
-/// commits, so the offered bytes are never stored. Its bytes, body, hash and search text change
-/// together. A retry of the offered bytes is then a conflict and is never applied.
-pub(crate) async fn replace_inserted_in(
-    connection: &mut PgConnection,
-    observation: ObservationId,
-    raw: &[u8],
-    search: ReplacedSearch,
-) -> Result<()> {
-    let id = observation.as_uuid();
-    let body: serde_json::Value = serde_json::from_slice(raw)?;
-    sqlx::query!(
-        "UPDATE observations SET raw = $2, body = $3, content_sha256 = $4 WHERE id = $1",
-        id,
-        raw,
-        &body,
-        Sha256::digest(raw).to_vec(),
-    )
-    .execute(&mut *connection)
-    .await?;
-    sqlx::query!(
-        "DELETE FROM search_documents WHERE observation_id = ANY($1)",
-        &[id] as &[Uuid],
-    )
-    .execute(&mut *connection)
-    .await?;
-    match search {
-        ReplacedSearch::IndexBody => index(connection, id, &body).await,
-        ReplacedSearch::NoText => Ok(()),
-    }
-}
-
 async fn write(
     connection: &mut PgConnection,
     new: &NewObservation,

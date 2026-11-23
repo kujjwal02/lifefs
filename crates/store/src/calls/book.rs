@@ -15,7 +15,7 @@
 //!     Stop) opens a new call only with a resume; its speech joins the ended call's record, since
 //!     the tab had not yet heard about the end. A session with no end opens a new call.
 //!   - After a user Stop, a content line said after the Stop that joins the record keeps its
-//!     arrival and loses its body (`LineContent`, decision 101). Life lines keep their bytes.
+//!     arrival and loses its body (`withheld.rs`, decision 101). Life lines keep their bytes.
 //!   - After a drop, the line rejoins the call when `step` allows it (within the rejoin window), or
 //!     opens a new call and moves the session there. So no stored speech is left outside a call.
 //! - An unlinked session's first line joins or opens a call by `join.rs`.
@@ -30,21 +30,23 @@
 use jiff::Timestamp;
 use lifefs_core::{
     Call, CallEndReason, CallEvent, CallLimits, CallLine, CallSession, CallSignal, EndKind,
-    LineClass, LineContent, ObservationId, PipelineVersion, WithheldLine,
+    LineClass, LineContent, ObservationId, PipelineVersion,
 };
 use sqlx::PgConnection;
 
 use super::row::{self, CallRow};
 use super::sessions::UseInNote;
+use super::withheld::LineBody;
 use super::{CallIntake, RefusedSettle, end, join, sessions, settle};
-use crate::observations::{ReplacedSearch, replace_inserted_in};
-use crate::{NewObservation, Result};
+use crate::{Error, NewObservation, Result};
 
 /// One stored line on its way to a call.
 pub(super) struct Arrival<'line> {
     pub new: &'line NewObservation,
     pub intake: &'line CallIntake,
     pub observation: ObservationId,
+    /// The body the line was stored with.
+    pub body: LineBody,
     pub version: &'line PipelineVersion,
     pub limits: CallLimits,
 }
@@ -234,8 +236,8 @@ async fn after_deliberate_end(
 }
 
 /// Adds a line said after `ended` ended to the call's record only. After a user Stop the source
-/// keeps capturing until it hears of the Stop, so a content line keeps its arrival and loses its
-/// body (decision 101): nothing the user said after the Stop is stored.
+/// keeps capturing until it hears of the Stop, so a content line was stored with no body
+/// (`withheld.rs`, decision 101): nothing the user said after the Stop is stored.
 async fn add_to_record(
     connection: &mut PgConnection,
     arrival: &Arrival<'_>,
@@ -243,23 +245,17 @@ async fn add_to_record(
     reason: CallEndReason,
 ) -> Result<()> {
     let is_user_stop = reason == CallEndReason::UserStopped;
-    match arrival.intake.line.content() {
+    match (arrival.intake.line.content(), arrival.body) {
         // Recorded with no title: a title said after the Stop names nothing.
-        LineContent::Content if is_user_stop => {
-            record_line(connection, arrival, ended, UseInNote::No).await?;
-            let withheld = WithheldLine::AfterUserStop {
-                at: arrival.intake.at,
-            };
-            let raw = serde_json::to_vec(&withheld)?;
-            replace_inserted_in(
-                connection,
-                arrival.observation,
-                &raw,
-                ReplacedSearch::NoText,
-            )
-            .await
+        (LineContent::Content, LineBody::Withheld) if is_user_stop => {
+            record_line(connection, arrival, ended, UseInNote::No).await
         }
-        LineContent::Content | LineContent::LifeOnly => {
+        // The withheld rule and this route disagree: storing the offered body would keep what
+        // was said after the Stop.
+        (LineContent::Content, LineBody::Offered) if is_user_stop => Err(Error::Corrupt {
+            field: "withheld line body",
+        }),
+        (LineContent::Content | LineContent::LifeOnly, LineBody::Offered | LineBody::Withheld) => {
             add_line(connection, arrival, ended, UseInNote::No).await
         }
     }

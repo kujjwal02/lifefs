@@ -165,7 +165,7 @@ impl MeetingTool {
             Self::StopRecording => {
                 "Stop the recording of a call, and of the call its tab or huddle is in now. A \
                  call that already ended takes the stop at its end time; a second stop \
-                 keeps the first one's time."
+                 changes nothing."
             }
         }
     }

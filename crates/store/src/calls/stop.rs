@@ -1,9 +1,9 @@
-//! A user Stop (decision 101). It ends the call it names, and each open call a session of that
-//! call is in now: a split before the Stop, or one the Stop made, moved the live tab or huddle
-//! into the next meeting, and the Stop applies to the call the session is in. A call that ended
-//! for another reason takes the Stop at its own end time, so the withheld text and the Mac's
-//! stop rule apply to it. A second Stop keeps the stopped call as the first left it, and still
-//! stops the call its sessions are in now.
+//! A user Stop (decision 101). It ends the call it names, and each call a session of that call
+//! is in now: a split before the Stop, or one the Stop made, moved the live tab or huddle into
+//! the next meeting, and the Stop applies to the call the session is in. A call that ended for
+//! another reason takes the Stop at its own end time, so the withheld text and the Mac's stop
+//! rule apply to it. A second Stop changes nothing: after the first, a popup Resume may move a
+//! session into a new call, and a retried or stale Stop must not end that call.
 
 use jiff::Timestamp;
 use lifefs_core::{
@@ -15,7 +15,7 @@ use super::row::{self, CallRow};
 use super::{CallRecord, read, sessions, split};
 use crate::{Error, Result};
 
-/// Stops `row` at `at`, then each open call one of its sessions moved into. Returns the record
+/// Stops `row` at `at`, then each call one of its sessions is in now. Returns the record
 /// of `row`, with every session the Stop ended in any of those calls, so the caller relays the
 /// Stop to each.
 pub(super) async fn stop_with_next(
@@ -46,12 +46,13 @@ pub(super) async fn stop_with_next(
     Ok(record)
 }
 
-/// One call after the Stop, and the open calls its sessions are in now.
+/// One call after the Stop, and the calls its sessions are in now.
 struct StoppedCall {
     record: CallRecord,
     next_calls: Vec<CallId>,
 }
 
+/// Stops one call. A call the user stopped before keeps its first Stop and leads nowhere.
 async fn stop_one(
     connection: &mut PgConnection,
     row: &CallRow,
@@ -60,32 +61,35 @@ async fn stop_one(
     limits: CallLimits,
 ) -> Result<StoppedCall> {
     let id = row.call_id();
-    let source = row.source_kind.parse::<SourceKind>()?;
-    // Read before the split: a session it moves to the next meeting is still this call's here.
-    let held_before = read::record(connection, id).await?.session_ids;
-    let stopped = match row.call()? {
-        stopped @ Call::Ended {
+    let current = match row.call()? {
+        Call::Ended {
             reason: CallEndReason::UserStopped,
             ..
-        } => stopped,
+        } => {
+            return Ok(StoppedCall {
+                record: read::record(connection, id).await?,
+                next_calls: Vec::new(),
+            });
+        }
         current @ (Call::Detected { .. }
         | Call::Recording { .. }
         | Call::Paused { .. }
-        | Call::Ended { .. }) => {
-            let current =
-                split::split_next_meeting(connection, row, current, version, limits).await?;
-            row::apply(
-                connection,
-                row,
-                &current,
-                &CallEvent::UserStopped { at },
-                None,
-                version,
-                limits,
-            )
-            .await??
-        }
+        | Call::Ended { .. }) => current,
     };
+    let source = row.source_kind.parse::<SourceKind>()?;
+    // Read before the split: a session it moves to the next meeting is still this call's here.
+    let held_before = read::record(connection, id).await?.session_ids;
+    let current = split::split_next_meeting(connection, row, current, version, limits).await?;
+    let stopped = row::apply(
+        connection,
+        row,
+        &current,
+        &CallEvent::UserStopped { at },
+        None,
+        version,
+        limits,
+    )
+    .await??;
     // Read before the sessions take the stop: their move ends their attachment.
     let record = read::record(connection, id).await?;
     sessions::stop_sessions_after_user_stop(connection, id, source, &stopped).await?;
@@ -93,8 +97,9 @@ async fn stop_one(
     Ok(StoppedCall { record, next_calls })
 }
 
-/// The open calls other than `call` that a session of `call` is attached to now: one listed in
-/// `held_before`, or one with a line in `call`.
+/// The calls other than `call` that a session of `call` is attached to now: one listed in
+/// `held_before`, or one with a line in `call`. A call that ended by a drop while its session
+/// lives is one too: the session's later lines would rejoin it.
 async fn calls_holding_sessions_of(
     connection: &mut PgConnection,
     call: CallId,
@@ -103,9 +108,7 @@ async fn calls_holding_sessions_of(
 ) -> Result<Vec<CallId>> {
     let ids = sqlx::query_scalar!(
         r#"SELECT DISTINCT s.call_id AS "call_id!" FROM call_sessions s
-           JOIN calls c ON c.id = s.call_id
            WHERE s.source_kind = $2 AND s.state = 'attached' AND s.call_id <> $1
-             AND c.state <> 'ended'
              AND (s.stream_key = ANY($3) OR EXISTS (
                   SELECT 1 FROM call_lines l
                   JOIN observations o ON o.id = l.observation_id

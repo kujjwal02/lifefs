@@ -15,6 +15,7 @@ mod sessions;
 mod settle;
 mod split;
 mod stop;
+mod withheld;
 
 use jiff::Timestamp;
 use lifefs_core::{
@@ -107,7 +108,8 @@ pub struct CallTransitionRecord {
 
 impl Store {
     /// Stores a Meet or huddle observation and, when it is new, adds it to a call and moves the
-    /// call, in one transaction. `book.rs` says which call a line joins.
+    /// call, in one transaction. `book.rs` says which call a line joins; a line said after a
+    /// user Stop is stored with no body (`withheld.rs`).
     ///
     /// # Errors
     /// As [`Store::put_observation`], and [`Error::Database`] when a call write fails.
@@ -119,6 +121,9 @@ impl Store {
     ) -> Result<CallBookWrite> {
         let mut transaction = self.pool.begin().await?;
         lock(&mut transaction).await?;
+        let body = withheld::line_body(&mut transaction, new, intake).await?;
+        let stored = withheld::stored(new, intake, body)?;
+        let new = stored.as_ref();
         let written = put_in(&mut transaction, new).await?;
         let (refused_settle, joined_call) = match written {
             ObservationWrite::Inserted(observation) => {
@@ -126,6 +131,7 @@ impl Store {
                     new,
                     intake,
                     observation,
+                    body,
                     version,
                     limits: self.call_limits,
                 };
@@ -149,9 +155,9 @@ impl Store {
     }
 
     /// A user Stop, from the tray, the API or MCP: ends the call with `user_stopped`, and each
-    /// open call a session of it is in now, as after a split moved the live tab into the next
+    /// call a session of it is in now, as after a split moved the live tab into the next
     /// meeting. A call that ended for another reason takes the Stop at its own end time. A
-    /// second Stop keeps the first one's time (decision 101). Each session with no deliberate
+    /// second Stop changes nothing (decision 101). Each session with no deliberate
     /// end of its own takes the stop as its end, so its lines before it hears of the stop open
     /// no new call (decision 55). The record is the named call, with every session the Stop
     /// ended, so the caller can tell each of them to stop.

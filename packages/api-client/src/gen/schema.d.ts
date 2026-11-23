@@ -140,10 +140,10 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * A user Stop: ends the call with `user_stopped`, and each open call a session of it is in now,
-         *     as after a split moved the live tab into the next meeting. A call that already ended for
-         *     another reason takes the Stop at its own end time; a second Stop changes nothing. The note
-         *     follows from the jobs. A later session of the same meeting opens a new call.
+         * A user Stop: ends the call with `user_stopped`, and each call a session of it is in now, as
+         *     after a split moved the live tab into the next meeting. A call that already ended for another
+         *     reason takes the Stop at its own end time; a second Stop changes nothing.
+         *     The note follows from the jobs. A later session of the same meeting opens a new call.
          */
         post: operations["stop_call"];
         delete?: never;
