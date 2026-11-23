@@ -110,6 +110,43 @@ the same table.
   `meet.google.com` at it. `LIFEFS_LIVE_CHROME` names another Chrome build. Playwright's Chromium
   hangs on its first page on the VM.
 
+### The Slack huddle pass on the Mac
+
+`just live-slack` runs one solo Slack huddle on the Mac against the `just dev` stack and writes a
+timed report. The `slack-huddle` kit scenario covers the same server path on the VM in seconds,
+with made-up past-timed lines.
+
+The pass borrows three things and gives each back on every exit path, Ctrl-C included:
+
+- Slack. The pass opens the channel with an `open -g` deep link, then starts and leaves the
+  huddle through `lifefs-ax`.
+- The system mic input. `SwitchAudioSource` sets it to `BlackHole 2ch`, and `say -a "BlackHole 2ch"`
+  speaks into the huddle. The owner's input comes back at the end.
+- Meeting Capture. The pass quits it and opens it again at the end.
+
+| Step | Expected | Evidence |
+|---|---|---|
+| preflight | 3 s to 5 s | one line per check, each failure with its cause and fix |
+| borrow the Mac | 2 s to 20 s | mc quit, input switched |
+| huddle detected | 5 s to 10 s | the outbox `started` row, the server call |
+| captions | 20 s to 35 s | three caption rows, the delay from speech to row |
+| stems | 0 s to 5 s | the call folder and mic stem bytes, `capture_started` |
+| tray Stop | 15 s to 30 s | `recording_stopped`, the stopped reader state, `user_stopped`, no row after |
+
+- Every wait polls every 250 ms for the row, log line or file it expects. Its deadline comes from
+  a lifefs constant, named in `tools/e2e/src/slack-live/timers.ts`.
+- The report is `.scratch/live-slack/<UTC time>/report.md`: the start and duration of each step,
+  its outcome and its evidence. Stored times are UTC; IST stands beside them.
+- One-time setup: copy `config/live-slack.example.json` to `config/live-slack.local.json` and fill
+  in the team id, channel id and channel name. Set Slack's microphone to follow the system
+  default. Grant the terminal Accessibility, Screen Recording and System Audio Recording. Install
+  `switchaudio-osx` and `blackhole-2ch`. Quit the installed lifefs app before a pass.
+
+`lifefs-ax` (`tools/ax`) presses, reads and waits for controls through the accessibility API, on
+top of `crates/accessibility`. It finds a control by role, DOM id, description or title under a
+known window, and prints one JSON line with the nodes it read and the time it took. Product crates
+never depend on it. The concept page is `apps/docs-site/content/live-slack.mdx`.
+
 ### Break things on purpose (phase 3)
 
 - `LIFEFS_CAPTURE_INJECT` runs meeting-capture's fault timetable (device loss, tap failure, helper
