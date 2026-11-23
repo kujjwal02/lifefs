@@ -40,6 +40,7 @@ pub use call_audio::CaptureWish;
 use huddle_server::HuddleServer;
 use meet_calls::MeetCalls;
 pub use quit::QuitProgress;
+pub use server_view::{ServerEndCause, SessionCapture};
 use video_permission::VideoPermission;
 
 /// A popup Stop reaches the outbox in well under a second; this bounds what is recorded after.

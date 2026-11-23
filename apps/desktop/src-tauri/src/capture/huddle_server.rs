@@ -8,7 +8,7 @@ use jiff::Timestamp;
 use lifefs_core::{CallKey, SourceKind};
 
 use super::call_audio::CaptureWish;
-use super::server_view::{ServerEnd, ServerView, log_server_view};
+use super::server_view::{ServerEnd, ServerEndCause, ServerView, SessionCapture, log_server_view};
 
 /// The huddle the reader last reported, with what the server said about it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -74,8 +74,19 @@ impl HuddleServer {
                 source: SourceKind::SlackHuddle,
                 session_id: call_key.as_str().to_owned(),
                 call_id,
+                capture: SessionCapture::Capturing,
             }),
             CaptureWish::Hold | CaptureWish::Ended => None,
+        }
+    }
+
+    /// Takes why the server ended `call_id`. The huddle's audio follows the reader's cursor,
+    /// which a Stop moves, so the cause only changes the view.
+    pub(super) fn take_end_cause(&mut self, call_id: &str, cause: ServerEndCause) {
+        if let Self::Followed { server, .. } = self {
+            let next = server.with_end_cause(call_id, cause);
+            log_server_view(SourceKind::SlackHuddle, server, &next);
+            *server = next;
         }
     }
 }

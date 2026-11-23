@@ -56,7 +56,8 @@ pub enum HuddleWindowSeen {
 
 /// What the menu tells the user about huddle capture. `KeyUnreadable` means huddle capture is
 /// off until the user fixes or removes the channel secret file at `path`; the reader reads it
-/// again every few seconds. `Declined` means the open huddle started while Slack huddles was paused.
+/// again every few seconds. `Declined` means the open huddle started while Slack huddles was
+/// paused.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HuddleNotice {
     Nothing,
@@ -80,10 +81,12 @@ pub struct HuddleControl {
 
 impl HuddleControl {
     /// A Stop on a huddle call, from the menu or relayed from another client by the capture:
-    /// the reader keeps reading but sends nothing more. The cursor steps here, not on the notice task, so no line seen after the Stop's time
-    /// passes the outbox gate while the step waits in a queue. A session id that is no huddle
-    /// id names no huddle this reader follows.
-    pub fn stop(&self, session_id: &str) {
+    /// the reader keeps reading but sends no content seen from `stopped_at`, the server's stop
+    /// time, so a relay that lands seconds after the Stop still cuts at it. The cursor steps
+    /// here, not on the notice task, so no line seen after the Stop's time passes the outbox
+    /// gate while the step waits in a queue. A session id that is no huddle id names no huddle
+    /// this reader follows.
+    pub fn stop(&self, session_id: &str, stopped_at: Timestamp) {
         let Ok(huddle_id) = HuddleId::parse(session_id) else {
             crate::log::warn(
                 "huddle.stop_session_invalid",
@@ -93,7 +96,7 @@ impl HuddleControl {
         };
         let event = CursorEvent::StopRequested {
             huddle_id,
-            at: Timestamp::now(),
+            at: stopped_at,
         };
         self.cursor
             .send_modify(|cursor| *cursor = cursor.clone().step(event));

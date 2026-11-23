@@ -1,7 +1,7 @@
 //! Names the huddle's window to the supervisor, which starts window video beside an open audio
 //! segment. Each reason the video does not start is logged once, when it begins to hold.
 
-use lifefs_capture_supervisor::WindowHint;
+use lifefs_capture_supervisor::{CaptureError, WindowHint};
 use lifefs_core::CallKey;
 
 use super::call_audio::CallAudio;
@@ -36,6 +36,22 @@ impl VideoSkip {
     }
 }
 
+/// Why this reconcile sent no window hint.
+enum NotSent {
+    Skipped(VideoSkip),
+    /// The supervisor refused the hint, for the error's reason.
+    Refused(CaptureError),
+}
+
+impl NotSent {
+    const fn skip(&self) -> VideoSkip {
+        match self {
+            Self::Skipped(skip) => *skip,
+            Self::Refused(_) => VideoSkip::WindowRefused,
+        }
+    }
+}
+
 impl CaptureDriver {
     /// Sends the huddle's window hint when it differs from the one the capture holds, and logs
     /// a new reason when it cannot. The first huddle that records asks for Screen Recording.
@@ -45,22 +61,29 @@ impl CaptureDriver {
         call_key: &CallKey,
         state: CallAudio,
     ) {
-        let sent = self
-            .huddle_window_hint(call_key, state)
-            .and_then(|window_hint| self.send_window_hint(driving, call_key, window_hint));
-        match sent {
-            Ok(()) => driving.video_skip = None,
-            Err(skip) => {
-                let skipped = Some((call_key.clone(), skip));
-                if driving.video_skip != skipped {
-                    tracing::info!(
-                        call.id = self.call_log_key.log_id(call_key.as_str()),
-                        video.skip_reason = skip.name(),
-                        "the huddle video did not start"
-                    );
-                    driving.video_skip = skipped;
-                }
+        let sent = match self.huddle_window_hint(call_key, state) {
+            Ok(window_hint) => self.send_window_hint(driving, call_key, window_hint),
+            Err(skip) => Err(NotSent::Skipped(skip)),
+        };
+        let not_sent = match sent {
+            Ok(()) => {
+                driving.video_skip = None;
+                return;
             }
+            Err(not_sent) => not_sent,
+        };
+        let skipped = Some((call_key.clone(), not_sent.skip()));
+        if driving.video_skip != skipped {
+            self.log_not_sent(call_key, not_sent);
+            driving.video_skip = skipped;
+        }
+    }
+
+    fn log_not_sent(&self, call_key: &CallKey, not_sent: NotSent) {
+        let call_id = self.call_log_key.log_id(call_key.as_str());
+        match not_sent {
+            NotSent::Skipped(skip) => log_skip(&call_id, skip),
+            NotSent::Refused(error) => log_refusal(&call_id, &error),
         }
     }
 
@@ -95,14 +118,14 @@ impl CaptureDriver {
         })
     }
 
-    /// Sends `window_hint` unless the capture holds it already. A refusal warns once while it
-    /// repeats, as a skip reason is logged once.
+    /// Sends `window_hint` unless the capture holds it already. The caller logs a refusal once
+    /// while it repeats, as it logs each skip reason.
     fn send_window_hint(
         &self,
         driving: &mut DrivenCalls,
         call_key: &CallKey,
         window_hint: WindowHint,
-    ) -> Result<(), VideoSkip> {
+    ) -> Result<(), NotSent> {
         if driving.windows.get(call_key) == Some(&window_hint) {
             return Ok(());
         }
@@ -114,14 +137,24 @@ impl CaptureDriver {
                 driving.windows.insert(call_key.clone(), window_hint);
                 Ok(())
             }
-            Err(error) => {
-                let is_repeat =
-                    driving.video_skip == Some((call_key.clone(), VideoSkip::WindowRefused));
-                if !is_repeat {
-                    tracing::warn!(exception.message = %error, "the huddle window did not reach video");
-                }
-                Err(VideoSkip::WindowRefused)
-            }
+            Err(error) => Err(NotSent::Refused(error)),
         }
     }
+}
+
+fn log_skip(call_id: &str, skip: VideoSkip) {
+    tracing::info!(
+        call.id = call_id,
+        video.skip_reason = skip.name(),
+        "the huddle video did not start"
+    );
+}
+
+fn log_refusal(call_id: &str, error: &CaptureError) {
+    tracing::warn!(
+        call.id = call_id,
+        video.skip_reason = VideoSkip::WindowRefused.name(),
+        exception.message = %error,
+        "the huddle window did not reach video"
+    );
 }
