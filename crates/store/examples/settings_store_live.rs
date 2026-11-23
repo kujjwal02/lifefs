@@ -38,25 +38,15 @@ async fn stale_save(store: &Store, key_path: &Path) -> anyhow::Result<()> {
     service
         .execute(SettingsCommand::Save(Box::new(next)))
         .await?;
-    let saved = store.settings_row().await?;
-    let saved_revision = saved.as_ref().map(|row| row.revision);
+    let saved_revision = store.settings_row().await?.map(|row| row.revision);
     say(&format!("revision after save: {saved_revision:?}"))?;
-    // The raw writes below keep the markers the save stored.
-    let set_fields = saved.map(|row| row.set_fields).unwrap_or_default();
-    say(&format!("set fields after save: {set_fields:?}"))?;
-    let set_fields: Vec<&str> = set_fields.iter().map(String::as_str).collect();
     let document = serde_json::to_value(service.settings().await?)?;
     let llm_key = SecretSlot::LlmApiKey;
     service
         .put_secret(&llm_key, &SecretValue::new("sk-stale-check".to_owned()))
         .await?;
     let stale = store
-        .put_settings_row(
-            read_revision,
-            document.clone(),
-            &set_fields,
-            &[SecretKind::LlmApiKey],
-        )
+        .put_settings_row(read_revision, document.clone(), &[SecretKind::LlmApiKey])
         .await?;
     say(&format!(
         "save naming {read_revision:?} and dropping llm_api_key: {stale:?}"
@@ -68,7 +58,7 @@ async fn stale_save(store: &Store, key_path: &Path) -> anyhow::Result<()> {
         outcome(service.secret(&llm_key).await)
     ))?;
     let current = store
-        .put_settings_row(after_stale, document, &set_fields, &[SecretKind::LlmApiKey])
+        .put_settings_row(after_stale, document, &[SecretKind::LlmApiKey])
         .await?;
     say(&format!(
         "save naming {after_stale:?} and dropping llm_api_key: {current:?}"

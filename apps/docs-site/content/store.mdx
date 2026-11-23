@@ -139,9 +139,8 @@ The token format lives here, so the server and the CLI mint the same tokens. `Mi
 makes `lfs_` plus 32 random bytes in base64url, and a `SecretHash`: the SHA-256 of the bytes.
 `SecretHash::of_token_text` hashes a presented token, or returns `None` when the text is not one.
 
-The `settings` table has one row: the settings document, a revision, and `set_fields`, the
-names of the fields a lifefs settings command wrote (decision 100). A write names the revision it
-read and raises it by one, so a write that lost a race changes nothing. The secret
+The `settings` table has one row: the settings document and a revision. A write names the
+revision it read and raises it by one, so a write that lost a race changes nothing. The secret
 kinds a write drops are deleted in the same transaction, after the revision check.
 
 Secrets are stored per kind and subject as a 24-byte nonce and the ciphertext. Sealing and the key

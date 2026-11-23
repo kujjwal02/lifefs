@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO settings (revision, document, set_fields) VALUES (1, $1, $2)\n                     ON CONFLICT (id) DO NOTHING\n                     RETURNING revision",
+  "query": "INSERT INTO settings (revision, document) VALUES (1, $1)\n                     ON CONFLICT (id) DO NOTHING\n                     RETURNING revision",
   "describe": {
     "columns": [
       {
@@ -17,13 +17,12 @@
     ],
     "parameters": {
       "Left": [
-        "Jsonb",
-        "TextArray"
+        "Jsonb"
       ]
     },
     "nullable": [
       false
     ]
   },
-  "hash": "6d7dd3464186b6ad1ec89c001502bba84e7eec15fe03c34041fc2633c03bd4f8"
+  "hash": "55b4f8d124384f02ee755d85a49e62124193d2bba8be0b6d59de90f28c18515d"
 }
