@@ -111,8 +111,8 @@ remain; remove both before stage 5.
 | Core Audio tap | Safe with own UIDs | HAL refuses a second aggregate with a UID in use (`tap.rs:20-26`). Taps and cpal mic streams can coexist. Never add the output device to the aggregate (blocks Zoom and Slack joins) |
 | Mic-holder detection (mrec `detect`) | Safe | Allow-list of call apps (`meeting-recording-src/crates/detect/src/mapping.rs:25-41`); Meeting Capture's own mic use maps to nothing unless unknown-app detection is on. Exclude `com.ujjwalkumar.meetingcapture` anyway |
 | TCP ports | Safe | mc listens on none; OAuth loopback binds port 0 (`crates/pipeline/src/google.rs:281`). `lsof` shows no listener for pid 2031 |
-| Note paths in the vault | Clash | A path is skipped when a file exists, then `-<id>.md` is tried (`crates/pipeline/src/vault/note_path.rs:11-24, 37-38`). Two writers for one meeting give two notes |
-| Markers and hashes | Clash | mc accepts a note only if its whole-file SHA-256 is one it wrote (`vault/mod.rs:283-296`). A lifefs rewrite looks like a user edit; mc then refuses that note, with no loss but no updates |
+| Note paths | Safe for paths, clash for notes | lifefs writes in `notes.folder`, never in mc's notes folder (decision 99), so no path collides. mc skips a path when a file exists, then tries `-<id>.md` (`crates/pipeline/src/vault/note_path.rs:11-24, 37-38`). Both apps recording one meeting still give two notes, one per folder |
+| Markers and hashes | Safe | mc accepts a note only if its whole-file SHA-256 is one it wrote (`vault/mod.rs:283-296`). lifefs never rewrites an mc note, so mc's hashes stay valid |
 | `meetingcapture://` scheme | Clash | LaunchServices picks one claimant; with 7 bundles listed the handler is not deterministic |
 | Single instance, LaunchAgent, updater | Safe | Keyed by bundle id and product name |
 | Google OAuth client | Safe if not revoked | Several refresh tokens per client and account are allowed. Revoking mc's grant revokes every token of that grant, including an imported one |
@@ -121,7 +121,7 @@ Rule that follows: one app runs at a time. Quit mc before starting lifefs, and t
 
 ## 3. Import
 
-This table is the format reference for the importer and for the hand copy of old notes. The
+This table is the format reference for the importer. The
 importer, `lifefs import mc --data-dir <backup>`, reads an S0 backup and, for transcripts, the
 notes of the meetings it imports. It opens SQLite with `mode=ro` and never writes under `MC` or
 the vault. Re-import is a no-op by `(source_id, external_id)` and hash. Phase 2 does not run it
@@ -146,24 +146,23 @@ against live mc data.
 
 ## 4. Note ownership
 
-1. Keep the path scheme `areas/meetings/YYYY/MM/yyyy-mm-dd-hhmm-<slug>.md`, slug cut at 60 chars,
-   and skip-if-exists then id suffix (`note_path.rs:35-61`). For imported meetings, take the path
-   from the row. Never derive it again.
-2. Keep the marker syntax `%% mc:begin <name> %%` / `%% mc:end <name> %%` and the 9 section names.
-   Do not rename the prefix to `lifefs`: every existing note would read as unmarked.
-3. Section hash = SHA-256 of the bytes between markers, frontmatter excluded
-   (`vault/splice.rs:23-34`); note hash = SHA-256 of the whole file after BOM and CRLF normalisation
-   (`splice.rs:56-61`, `mod.rs:308`). Port both with fixtures taken from 10 real notes.
-4. Keep the frontmatter rules: the 23 `APP_KEYS` and 6 `APP_TAGS` (`render/mod.rs:132-165`) are
-   app-owned; any other key or tag is the user's and stays. Keep `meeting_id` with the mc id on old
-   notes. Add the lifefs id under a new key; mc would keep it as a user key after a rollback.
-5. Adopt, do not rewrite. After the switch, lifefs owns the 137 notes but writes a section only when
-   it changed and the on-disk hash equals a known hash. Freeze history until stage 5 ends.
-6. Moved notes: find them by frontmatter `source` plus `meeting_id`. A missing note is a tombstone.
-7. Deep links: lifefs registers `meetingcapture` and resolves `call/<folder>/<target>` (`video`,
+lifefs and mc are isolated (decision 99). mc's notes stay mc's. lifefs writes its own notes in
+`notes.folder`, a folder of its own and never mc's notes folder in the vault, in its own
+structure. It never writes, adopts or mirrors mc's note files or paths. mc's transcripts, calendar
+matches and transcription keys are input to lifefs's notes.
+
+1. The importer reads mc's notes only for transcripts. It keeps each note's path under the vault
+   and the hashes from mc's database as a projection record, never recomputed from disk.
+2. mc's hash rules, for reading those records: section hash = SHA-256 of the bytes between
+   markers, frontmatter excluded (`vault/splice.rs:23-34`); note hash = SHA-256 of the whole file
+   after BOM and CRLF normalisation (`splice.rs:56-61`, `mod.rs:308`).
+3. A note moved inside the vault counts as deleted and gets a tombstone.
+4. Deep links: lifefs registers `meetingcapture` and resolves `call/<folder>/<target>` (`video`,
    `folder`, `mic/<n>`, `remote/<n>`) through the media index, falling back to the Drive copy from
    `drive.json` as `crates/app/src/media_links.rs:144-195` does. New notes may use a lifefs scheme;
-   old links are never rewritten.
+   old links in mc's notes are never rewritten.
+5. Open: the purge of a deleted imported meeting (decision 65) erases its mc note while the file
+   holds a hash mc wrote. That is the one write into mc's notes left, and isolation may end it.
 
 ## 5. Staged cutover
 
@@ -218,15 +217,14 @@ window keep no video, or local media grows by about 230 MB per hour.
 | 3 | Turn off "Start at login" in the mc tray | plist gone or disabled | Turn it on |
 | 4 | Disable (not remove) mc-meet in every browser that has it | `chrome://extensions` shows it off | Enable it |
 | 5 | Quit mc from the tray | `pgrep -f "Meeting Capture.app"` prints nothing, 2 min later still nothing | Open the app |
-| 6 | Run `lifefs import mc` on a fresh backup, which stores old transcripts from mc's notes (decision 99). Point the lifefs notes folder at the vault, which holds mc's notes | The import report ends `verdict: pass`; mc's notes open from the lifefs notes folder; the next lifefs note lands at the expected path | Point the notes folder back |
+| 6 | Run `lifefs import mc` on a fresh backup, which stores old transcripts from mc's notes (decision 99). Leave `notes.folder` at lifefs's own folder, outside mc's notes folder | The import report ends `verdict: pass`; `notes.folder` is not under the vault; the vault's note count is the same before and after | n/a: the import writes nothing in the vault |
 | 7 | Point `meetingcapture:` at lifefs (`lsregister -f` on lifefs.app) | `open meetingcapture://call/<folder>/folder` opens the folder | `lsregister -f` on mc's app |
-| 8 | Enable the lifefs extension, huddle reader (auto press on), capture, projector to the vault | lifefs tray shows ready | Disable all four |
-| 9 | Solo Meet test call and solo huddle | One note each, at the expected path | See below |
+| 8 | Enable the lifefs extension, huddle reader (auto press on), capture, projector to `notes.folder` | lifefs tray shows ready | Disable all four |
+| 9 | Solo Meet test call and solo huddle | One note each, in `notes.folder` and none in the vault | See below |
 
 Rollback of the whole switch: run steps 8, 7, 5, 4, 3 in reverse with their rollback column. Notes
-lifefs wrote stay: mc has no row for them and never touches them. If lifefs spliced an old note, mc
-treats it as edited and leaves it. To switch again, run steps 1 to 9; step 6 copies the meetings
-mc recorded in between.
+lifefs wrote stay in its own folder: mc has no row for them and never sees them. To switch again,
+run steps 1 to 9; step 6 copies the meetings mc recorded in between.
 
 ### Stage 6: soak, then uninstall mc
 
@@ -281,8 +279,7 @@ Medium:
 
 1. Deep links break: 100 links in 66 notes; 54 calls resolve only through `drive.json`; 7 bundles
    claim the scheme.
-2. The projector recreates the 4 deleted notes or the trashed note. Fix: tombstones, or leave
-   them out of the hand copy.
+2. The projector recreates the 4 deleted notes or the trashed note. Fix: tombstones.
 3. Ownership recomputed from disk turns the 26 edited notes into "app-written", and the next write
    overwrites the edits. Fix: hashes from the DB only.
 4. Secrets: Google refresh tokens break when the consent screen is in Testing or the grant is
