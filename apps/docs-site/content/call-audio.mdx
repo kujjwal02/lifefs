@@ -72,13 +72,16 @@ helper starts, and a Stop cuts only the segments that started before the first r
 resumed media is never cut, even by a Stop that reaches the app late. When the key's capture ended
 before the cut reached it, the app cuts the key's folder that started last before the Stop.
 
-Each cut holds the folder's `finalize.lock`. A cut that finds it held, by a call job, stays in
-`stop_cuts.json` for the job's next repair. A Stop or a resume that cannot be written to
-`stop_cuts.json` goes to the queue file's `stop_marks` table, and the call job moves it into the
-folder before any step reads it. A resume is never refused: refusing would lose the resumed media
-for certain, while a kept resume loses nothing. Until a resume is noted, the call thread runs no
-cut, and the app cuts no ended capture whose folder has a mark in the queue. A resume that is not
-noted tells the owner, and so does a Stop the queue does not keep either.
+Each cut holds the folder (`stem_writer::HeldFolder`, the file `finalize.lock`). A cut that finds
+it held, by a call job, stays in `stop_cuts.json` for the job's next repair. Edits of
+`stop_cuts.json` take `stop_cuts.lock`, so the app and the job host never lose each other's entry.
+A Stop or a resume that cannot be written to `stop_cuts.json` goes at once, before the resumed
+helper starts, to the queue file's `stop_marks` table, which the app hands the supervisor as
+`KeptMarks`. The call job moves the marks into the folder, resumes first, before any step reads
+it, and the supervisor runs no cut of a folder with a kept mark. A resume is never refused:
+refusing would lose the resumed media for certain, while a kept resume loses nothing. The owner is
+told of each resume not written to the folder, and of a Stop or a resume the queue does not keep
+either.
 
 The menu's Stop cuts at the press, on the Mac's clock, the clock the samples carry. A Stop from
 another client has no Mac instant, so it cuts at the server's stop time: a Mac clock behind the

@@ -42,15 +42,12 @@ pub(crate) fn archive_finalized_call(
         if let Some(receipt) = saved_record::<ArchiveReceipt>(&job.folder, RECEIPT_FILE_NAME)? {
             receipt
         } else {
-            if held.has_media_newer_than_call_file() {
-                return Err(DesktopJobError::CutAfterFinalize);
-            }
             // The host is a sync process; this step is its one async call.
             let runtime = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()
                 .map_err(DesktopJobError::ArchiveRuntime)?;
-            let Some(receipt) = runtime.block_on(upload_call(job, manifest, grants))? else {
+            let Some(receipt) = runtime.block_on(upload_call(job, held, manifest, grants))? else {
                 return Ok(());
             };
             save_record(&job.folder, RECEIPT_FILE_NAME, &receipt)?;
@@ -68,6 +65,7 @@ pub(crate) fn archive_finalized_call(
 /// this call's memory only.
 async fn upload_call(
     job: &ClaimedJob,
+    held: &HeldFolder,
     manifest: &MediaManifest,
     grants: &DriveGrantClient,
 ) -> Result<Option<ArchiveReceipt>, DesktopJobError> {
@@ -75,6 +73,9 @@ async fn upload_call(
         DriveAccess::ArchiveOff => Ok(None),
         DriveAccess::NeedsConsent { reason } => Err(DesktopJobError::DriveNeedsConsent { reason }),
         DriveAccess::Granted(drive) => {
+            if call_finalize::has_media_newer_than_call_file(held) {
+                return Err(DesktopJobError::CutAfterFinalize);
+            }
             hold_for_live_call(job)?;
             Ok(Some(archive_call(&job.folder, manifest, &drive).await?))
         }

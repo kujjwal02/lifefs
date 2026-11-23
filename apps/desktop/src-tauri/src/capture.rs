@@ -281,6 +281,15 @@ fn supervisor(dirs: &AppDirs, call_log_key: CallLogKey) -> Option<Supervisor> {
         );
         return None;
     };
+    // The supervisor keeps the Stops and resumes a call folder does not take in its own handle
+    // on the job queue file.
+    let kept_marks = match DesktopJobQueue::open(&dirs.desktop_jobs()) {
+        Ok(job_queue) => job_queue,
+        Err(error) => {
+            tracing::error!(exception.message = %error, "the desktop job queue did not open");
+            return None;
+        }
+    };
     // The supervisor owns its own handle on the outbox file; SQLite's WAL lets both write.
     let Ok(supervisor_outbox) = Outbox::open(&dirs.outbox()) else {
         crate::log::error("outbox.open_failed", "no outbox for the capture supervisor");
@@ -296,6 +305,7 @@ fn supervisor(dirs: &AppDirs, call_log_key: CallLogKey) -> Option<Supervisor> {
         &dirs.capture_segments(),
         &dirs.call_media(),
         call_log_key,
+        Arc::new(stop_cut::QueueMarks(kept_marks)),
     ) {
         Ok(supervisor) => Some(supervisor),
         Err(error) => {

@@ -94,8 +94,9 @@ impl CaptureNotice {
             ),
             Self::ResumeNotKept => (
                 "Resume not saved",
-                "Recording goes on, but lifefs could not save the resume, so the call's job will \
-                 remove what is recorded after it. Free disk space, then pause and resume.",
+                "Recording goes on, but lifefs could not save the resume. If you chose Stop \
+                 before it, the call's job will remove what is recorded after it. Free disk \
+                 space, then pause and resume.",
             ),
             Self::StopNotKept => (
                 "Stop not saved",

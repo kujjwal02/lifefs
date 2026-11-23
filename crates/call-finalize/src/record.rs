@@ -143,17 +143,14 @@ pub(crate) fn finalize_standing(folder: &Path) -> FinalizeStanding {
 }
 
 /// Whether the manifests changed after the run that wrote `call.mp4`, as when a user Stop's cut
-/// ran after the mux. A manifest whose stamp does not read counts as changed. A folder with no
-/// written run has no `call.mp4` from it to compare.
+/// ran after the mux. A `call.mp4` with no written run that reads, or a manifest whose stamp
+/// does not read, counts as changed: what it holds cannot be told.
 pub(crate) fn changed_since_written(folder: &Path) -> bool {
-    let Some(record) = read_record(folder) else {
-        return false;
-    };
-    match record.run {
-        RecordedRun::Written { .. } => {
-            InputStamp::read(folder).map_or(true, |inputs| inputs != record.inputs)
-        }
-        RecordedRun::NoMedia { .. } | RecordedRun::Started | RecordedRun::Failed { .. } => false,
+    let written =
+        read_record(folder).filter(|record| matches!(record.run, RecordedRun::Written { .. }));
+    match written {
+        Some(record) => InputStamp::read(folder).map_or(true, |inputs| inputs != record.inputs),
+        None => folder.join(OUTPUT_FILE_NAME).exists(),
     }
 }
 

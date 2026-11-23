@@ -207,7 +207,7 @@ pub enum GrantFailure {
 impl GrantFailure {
     /// The registry's `error.type` value.
     #[must_use]
-    pub const fn error_type(self) -> &'static str {
+    pub(crate) const fn error_type(self) -> &'static str {
         match self {
             Self::Status(_) => "status",
             Self::Timeout => "timeout",
@@ -219,19 +219,21 @@ impl GrantFailure {
 
     /// The registry's `http.response.status_code` value, when the server answered.
     #[must_use]
-    pub const fn status_code(self) -> Option<u16> {
+    pub(crate) const fn status_code(self) -> Option<u16> {
         match self {
             Self::Status(code) => Some(code),
             Self::Timeout | Self::Connect | Self::Decode | Self::Request => None,
         }
     }
 
-    /// Whether the server was out of reach or failed inside, so the same request works once it
-    /// is back, with no change on this Mac.
+    /// Whether the server was out of reach or overloaded, so the same request works once it is
+    /// back, with no change on this Mac.
     #[must_use]
-    pub const fn is_server_down(self) -> bool {
+    pub(crate) const fn is_server_down(self) -> bool {
         match self {
-            Self::Status(code) => code >= 500,
+            // A gateway or an overloaded server; a 500 is a fault inside the server, which a wait
+            // does not clear.
+            Self::Status(code) => matches!(code, 502..=504),
             Self::Timeout | Self::Connect => true,
             Self::Decode | Self::Request => false,
         }

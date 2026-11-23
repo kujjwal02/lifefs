@@ -11,7 +11,7 @@
 
 use std::fs::{File, TryLockError};
 use std::io::Write as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 const RETRY_INTERVAL: Duration = Duration::from_millis(100);
@@ -74,6 +74,50 @@ impl FolderLock {
                 return Ok(None);
             }
             std::thread::sleep(RETRY_INTERVAL);
+        }
+    }
+}
+
+/// The lock file of a closed call folder's readers. Call finalize gave it its name.
+const HOLD_FILE_NAME: &str = "finalize.lock";
+
+/// A closed call folder, held until dropped. Every reader of its media holds it for the whole
+/// read, the call job for its whole run, and every user Stop's cut takes it, so no cut shortens a
+/// file while it is read.
+pub struct HeldFolder {
+    folder: PathBuf,
+    _lock: FolderLock,
+}
+
+impl HeldFolder {
+    /// Holds `folder`, waiting up to `limit` for another holder. `None` when the wait ran out.
+    ///
+    /// # Errors
+    ///
+    /// As [`FolderLock::try_take`].
+    pub fn take_within(folder: &Path, limit: Duration) -> std::io::Result<Option<Self>> {
+        Ok(FolderLock::take_within(folder, HOLD_FILE_NAME, limit)?
+            .map(|lock| Self::of(folder, lock)))
+    }
+
+    /// Holds `folder` when no one else does, with no wait.
+    ///
+    /// # Errors
+    ///
+    /// As [`FolderLock::try_take`].
+    pub fn try_take(folder: &Path) -> std::io::Result<Option<Self>> {
+        Ok(FolderLock::try_take(folder, HOLD_FILE_NAME)?.map(|lock| Self::of(folder, lock)))
+    }
+
+    #[must_use]
+    pub fn folder(&self) -> &Path {
+        &self.folder
+    }
+
+    fn of(folder: &Path, lock: FolderLock) -> Self {
+        Self {
+            folder: folder.to_path_buf(),
+            _lock: lock,
         }
     }
 }

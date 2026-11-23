@@ -18,7 +18,7 @@ use std::path::Path;
 
 use jiff::Timestamp;
 
-pub use held::{HeldCuts, held_cuts, hold_cut, note_resume};
+pub use held::{HeldCuts, StopMark, held_cuts, hold_mark};
 
 use crate::folder_lock::FolderLock;
 use crate::manifest::{AudioManifest, StemCut, StemRecord};

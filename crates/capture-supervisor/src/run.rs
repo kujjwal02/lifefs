@@ -42,6 +42,7 @@ pub(crate) struct Shared {
     pub(crate) segments: SegmentStore,
     pub(crate) reports: broadcast::Sender<CaptureReport>,
     pub(crate) call_log_key: telemetry::CallLogKey,
+    pub(crate) kept_marks: Arc<dyn crate::KeptMarks>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -126,9 +127,6 @@ pub(crate) struct CallRun {
     pub(crate) deadline: Instant,
     pub(crate) started_line: StartedLine,
     pub(crate) video: VideoRun,
-    /// Resumes `stop_cuts.json` does not hold yet. While any is left, the thread runs no cut: it
-    /// would end the media recorded after them.
-    pub(crate) unnoted_resumes: Vec<Timestamp>,
 }
 
 impl CallRun {

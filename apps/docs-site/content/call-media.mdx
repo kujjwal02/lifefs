@@ -244,7 +244,7 @@ that ends in that hour as `RetriesSpent`, and the owner would choose Try again o
 
 | Archive failure | What the job does |
 |---|---|
-| The lifefs server cannot be reached, does not answer in 45 s, or answers 5xx | `WaitingRetry` for 300 s, again and again. Counts no run |
+| The lifefs server cannot be reached, does not answer in 45 s, or answers 502, 503 or 504 | `WaitingRetry` for 300 s, again and again. Counts no run |
 | The grant route answers another status, or a reply that is no grant | Retries, as a network fault |
 | Drive cannot be reached, or Drive refused the renewed token too | Retries, as a network fault |
 | A Stop's cut changed the media after `call.mp4` was written | Fails as `Local`, and uploads nothing |
@@ -441,6 +441,8 @@ The erase runs before the purge of the same pass.
 - A Stop cut after the mux fails the job as `Local`, with nothing uploaded: `call.mp4` and the
   sent `media_finalized` line hold the media from before the cut. A Stop that reaches the Mac after
   the upload is not in the archive.
+- A host older than the `stop_marks` table ignores it, so after a downgrade a kept Stop or resume
+  stays out of its folder. The app and the host ship together.
 - A Stop that neither `stop_cuts.json` nor the queue file can keep is not cut. The app tells the
   owner, and logs an error with the call id.
 - A video segment with no first frame time is not cut. It holds no part finalize can place, so

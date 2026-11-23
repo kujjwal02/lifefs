@@ -8,7 +8,6 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
-call-finalize = { package = "lifefs-call-finalize", path = "../call-finalize" }
 capture-protocol = { workspace = true }
 jiff = { workspace = true }
 lifefs-core = { path = "../core" }

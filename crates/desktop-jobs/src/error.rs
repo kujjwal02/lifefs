@@ -180,7 +180,7 @@ impl DesktopJobError {
 impl DesktopJobError {
     /// Why the Drive grant failed, for the log's `error.type` and `http.response.status_code`.
     #[must_use]
-    pub const fn grant_failure(&self) -> Option<crate::drive_grant::GrantFailure> {
+    pub(crate) const fn grant_failure(&self) -> Option<crate::drive_grant::GrantFailure> {
         if let Self::DriveGrant { failure } = self {
             Some(*failure)
         } else {

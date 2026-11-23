@@ -48,7 +48,7 @@ CREATE TABLE IF NOT EXISTS owner_alerts (
 -- them into its `stop_cuts.json` before any step reads the folder.
 CREATE TABLE IF NOT EXISTS stop_marks (
     folder  TEXT NOT NULL,
-    mark    TEXT NOT NULL,
+    mark    TEXT NOT NULL CHECK (mark IN ('stop', 'resume')),
     at      TEXT NOT NULL,
     PRIMARY KEY (folder, mark, at)
 );

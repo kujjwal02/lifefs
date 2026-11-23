@@ -17,8 +17,8 @@ mod segment;
 mod track;
 mod wav;
 
-pub use cut::{FolderCut, HeldCuts, held_cuts, hold_cut, note_resume, run_held_cuts};
-pub use folder_lock::FolderLock;
+pub use cut::{FolderCut, HeldCuts, StopMark, held_cuts, hold_mark, run_held_cuts};
+pub use folder_lock::{FolderLock, HeldFolder};
 pub use manifest::{
     AheadRecord, AudioManifest, ClockRecord, DeviceRecord, GapCause, GapRecord, MANIFEST_FILE_NAME,
     MANIFEST_SCHEMA_VERSION, RateRecord, SegmentRecord, SegmentRepair, SegmentState, StemCut,

@@ -5,13 +5,13 @@
 //! not run when the capture closed still runs before the media is read.
 
 use std::path::Path;
-use std::sync::{Mutex, PoisonError};
+use std::time::Duration;
 
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use crate::StemWriterError;
 use crate::manifest::replace_file;
+use crate::{FolderLock, StemWriterError};
 
 const CUTS_FILE_NAME: &str = "stop_cuts.json";
 
@@ -45,16 +45,17 @@ impl HeldCuts {
     }
 }
 
-/// The app's threads edit the file in turn: a read, change and write that ran side by side
-/// would lose an entry.
-static EDITS: Mutex<()> = Mutex::new(());
+/// The app and the job host edit the file in turn, each under this lock: a read, change and
+/// write that ran side by side would lose an entry. An edit is one small file write.
+const EDIT_LOCK_FILE_NAME: &str = "stop_cuts.lock";
+const EDIT_WAIT: Duration = Duration::from_secs(5);
 
 /// Holds a cut of `folder` at `at`, the user Stop's instant on the Mac's clock.
 ///
 /// # Errors
 ///
 /// Fails when `stop_cuts.json` cannot be read or stored.
-pub fn hold_cut(folder: &Path, at: Timestamp) -> Result<(), StemWriterError> {
+fn hold_cut(folder: &Path, at: Timestamp) -> Result<(), StemWriterError> {
     edit(folder, |held| {
         if !held.stops.contains(&at) {
             held.stops.push(at);
@@ -68,8 +69,33 @@ pub fn hold_cut(folder: &Path, at: Timestamp) -> Result<(), StemWriterError> {
 /// # Errors
 ///
 /// Fails when `stop_cuts.json` cannot be read or stored.
-pub fn note_resume(folder: &Path, at: Timestamp) -> Result<(), StemWriterError> {
-    edit(folder, |held| held.resumes.push(at))
+fn note_resume(folder: &Path, at: Timestamp) -> Result<(), StemWriterError> {
+    edit(folder, |held| {
+        if !held.resumes.contains(&at) {
+            held.resumes.push(at);
+        }
+    })
+}
+
+/// What the owner did at a time `stop_cuts.json` keeps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StopMark {
+    /// A user Stop: media recorded after it is cut.
+    Stop,
+    /// Recording resumed: media recorded after it is kept, whatever Stop came before.
+    Resume,
+}
+
+/// Writes `mark` at `at` to `folder`'s `stop_cuts.json`. The same mark written twice is one.
+///
+/// # Errors
+///
+/// Fails when `stop_cuts.json` cannot be read or stored.
+pub fn hold_mark(folder: &Path, mark: StopMark, at: Timestamp) -> Result<(), StemWriterError> {
+    match mark {
+        StopMark::Stop => hold_cut(folder, at),
+        StopMark::Resume => note_resume(folder, at),
+    }
 }
 
 /// Every Stop and resume held for `folder`.
@@ -86,7 +112,13 @@ pub fn held_cuts(folder: &Path) -> Result<HeldCuts, StemWriterError> {
 }
 
 fn edit(folder: &Path, change: impl FnOnce(&mut HeldCuts)) -> Result<(), StemWriterError> {
-    let _turn = EDITS.lock().unwrap_or_else(PoisonError::into_inner);
+    let _turn =
+        FolderLock::take_within(folder, EDIT_LOCK_FILE_NAME, EDIT_WAIT)?.ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                "another process held stop_cuts.lock for the whole wait",
+            )
+        })?;
     let before = held_cuts(folder)?;
     let mut held = before.clone();
     change(&mut held);

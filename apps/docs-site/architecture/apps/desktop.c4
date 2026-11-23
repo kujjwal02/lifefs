@@ -108,7 +108,7 @@ model {
   lifefs.desktop.capture-driver -> lifefs.server 'GET /calls/{call_id}/transitions for a Meet session or huddle the server ended' { #runtime }
   lifefs.desktop.capture-driver -> lifefs.outbox 'tails Meet lines and stop requests, writes one after a Stop from another client' { #runtime }
   lifefs.desktop.capture-driver -> lifefs.desktop.huddle-reader 'reads the live huddle from, relays a Stop from another client to' { #runtime }
-  lifefs.desktop.capture-driver -> lifefs.desktop-jobs 'enqueues the call folder at the end, keeps a Stop or resume the folder did not take' { #runtime }
+  lifefs.desktop.capture-driver -> lifefs.desktop-jobs 'enqueues the call folder at the end, gives the supervisor the queue to keep a Stop or resume the folder did not take' { #runtime }
   lifefs.desktop.job-host -> lifefs.desktop-jobs 'spawns lifefs-jobs' { #runtime }
   lifefs.desktop -> lifefs.settings 'reads appearance, notes settings and the call language'
   lifefs.desktop -> lifefs.device-token 'reads the device and main window token files'

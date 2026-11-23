@@ -4,9 +4,8 @@
 use std::path::PathBuf;
 use std::sync::{Arc, PoisonError};
 
-use lifefs_capture_supervisor::CaptureReport;
+use lifefs_capture_supervisor::{CaptureReport, MarkKept, StopMark};
 use lifefs_core::CallKey;
-use lifefs_desktop_jobs::StopMark;
 use tokio::sync::broadcast::error::RecvError;
 
 use super::call_audio::CallAudio;
@@ -76,15 +75,27 @@ impl CaptureDriver {
             CaptureReport::VideoFailed { call_key } => {
                 self.notify(&call_key, CaptureNotice::VideoFailed);
             }
-            CaptureReport::ResumeNotNoted {
+            CaptureReport::MarkNotHeld {
                 call_key,
-                folder,
-                at,
-            } => self.keep_stop_mark(&call_key, &folder, StopMark::Resume, at),
+                mark,
+                kept,
+            } => match (mark, kept) {
+                // The call job tells the owner if it cannot move the Stop either.
+                (StopMark::Stop, MarkKept::ForJob) => {}
+                (StopMark::Stop, MarkKept::Nowhere) => {
+                    self.notify(&call_key, CaptureNotice::StopNotKept);
+                }
+                (StopMark::Resume, MarkKept::ForJob) => {
+                    self.notify(&call_key, CaptureNotice::ResumeNotNoted);
+                }
+                (StopMark::Resume, MarkKept::Nowhere) => {
+                    self.notify(&call_key, CaptureNotice::ResumeNotKept);
+                }
+            },
         }
     }
 
-    pub(super) fn notify(&self, call_key: &CallKey, notice: CaptureNotice) {
+    fn notify(&self, call_key: &CallKey, notice: CaptureNotice) {
         notices::notify(
             &self.app,
             notice,

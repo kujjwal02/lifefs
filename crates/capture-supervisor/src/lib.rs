@@ -42,7 +42,8 @@ pub use capture_protocol::{PermissionService, WindowHint};
 pub use error::CaptureError;
 pub use folder_name::{call_folder_name, call_key_of_folder, call_start_of_folder};
 pub use helper::HelperLogFolders;
-pub use stop_cut::StopCutError;
+pub use stem_writer::StopMark;
+pub use stop_cut::{KeptMarks, MarkKept, StopCutError};
 
 use helper_slot::SharedHelperSlot;
 use lifecycle::CaptureProcess;
@@ -103,12 +104,12 @@ pub enum CaptureReport {
     /// Window video stopped until the next audio segment: macOS refused it or its restarts ran
     /// out. Sent once per call. The audio goes on.
     VideoFailed { call_key: CallKey },
-    /// A resume at `at` was not noted in `folder`'s `stop_cuts.json`. The capture records, and
-    /// its thread runs no cut, so keep the resume where the call job finds it.
-    ResumeNotNoted {
+    /// A user Stop or a resume was not written to the call folder. `kept` says whether the call
+    /// job will find it. A resume records either way.
+    MarkNotHeld {
         call_key: CallKey,
-        folder: PathBuf,
-        at: Timestamp,
+        mark: StopMark,
+        kept: MarkKept,
     },
 }
 
@@ -123,6 +124,7 @@ impl Supervisor {
     /// `helper_log_folders` are the app's log and debug folders; each helper gets them as
     /// `--log-dir` and `--debug-dir`, so its log is one of the telemetry files. `call_log_key`
     /// turns each call key into the id its lines carry, so no line names the call.
+    /// `kept_marks` keeps a Stop or a resume a call folder does not take.
     ///
     /// Segment rows and `capture_ended` lines an app that died left open are settled here, before
     /// any capture starts.
@@ -138,6 +140,7 @@ impl Supervisor {
         segments_db: &Path,
         media_root: &Path,
         call_log_key: CallLogKey,
+        kept_marks: Arc<dyn KeptMarks>,
     ) -> Result<Self, CaptureError> {
         if !helper.is_file() {
             return Err(CaptureError::HelperMissing(helper.to_owned()));
@@ -165,6 +168,7 @@ impl Supervisor {
                 segments,
                 reports,
                 call_log_key,
+                kept_marks,
             }),
             media_root: media_root.to_owned(),
             calls: Mutex::new(HashMap::new()),
@@ -223,7 +227,6 @@ impl Supervisor {
             deadline: now,
             started_line: StartedLine::Owed,
             video: video::VideoRun::new(),
-            unnoted_resumes: Vec::new(),
         };
         let thread = std::thread::Builder::new()
             .name("capture-call".to_owned())

@@ -3209,7 +3209,6 @@ name = "lifefs-capture-supervisor"
 version = "0.0.0"
 dependencies = [
  "jiff",
- "lifefs-call-finalize",
  "lifefs-capture-protocol",
  "lifefs-core",
  "lifefs-outbox",

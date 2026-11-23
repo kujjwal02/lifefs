@@ -1,24 +1,54 @@
 //! The cut at a user Stop (decision 101). The app hands the Stop's instant to the supervisor,
-//! which holds it in the call folder (`stem_writer::hold_cut`). The call's thread ends every stem
-//! file and video segment of the folder there once no helper writes it: at once when none runs,
-//! else when the pause or stop that follows the Stop closes the helpers. Every cut holds the
-//! folder's finalize lock, so it never shortens a file a call job reads. A cut that finds the
-//! folder held or busy, or fails, runs when the call job repairs the folder before its next
-//! read; a cut that fails there holds the job for the owner.
+//! which holds it in the call folder (`stem_writer::hold_mark`). The call's thread ends every
+//! stem file and video segment of the folder there once no helper writes it: at once when none
+//! runs, else when the pause or stop that follows the Stop closes the helpers. Every cut holds the
+//! folder (`stem_writer::HeldFolder`), so it never shortens a file a call job reads. A cut that
+//! finds the folder held or busy, or fails, runs when the call job repairs the folder before its
+//! next read; a cut that fails there holds the job for the owner.
 //!
 //! A segment that opens between the Stop and the pause (a restart after a failure, a wake) is cut
 //! too. A resume is noted in the folder before its helper starts, so the resumed media is never
-//! cut, even by a Stop from before it that reaches the app later. A Stop or a resume that cannot
-//! be written to the folder goes back to the app, which keeps it in the job queue.
+//! cut, even by a Stop from before it that reaches the app later. A Stop or a resume the folder
+//! does not take is kept in [`KeptMarks`] before anything else happens, and no cut of the
+//! folder runs here while a kept mark waits: the call job moves the marks into the folder, then
+//! cuts.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use jiff::Timestamp;
-
 use lifefs_core::CallKey;
+use stem_writer::{HeldFolder, StopMark};
 
-use crate::run::{CallRun, Input};
+use crate::run::{CallRun, Input, Shared};
 use crate::{CaptureReport, Supervisor, call_start_of_folder};
+
+/// Where a Stop or a resume the call folder did not take is kept, on disk, until the call job
+/// moves it into the folder. The app gives the job queue. Each error is a closed kind for the
+/// log.
+pub trait KeptMarks: Send + Sync {
+    /// Keeps `mark` at `at` for `folder`.
+    ///
+    /// # Errors
+    ///
+    /// The store's error kind when it did not keep the mark.
+    fn keep(&self, folder: &Path, mark: StopMark, at: Timestamp) -> Result<(), &'static str>;
+
+    /// Whether `folder` has a kept mark the job has not moved into it yet.
+    ///
+    /// # Errors
+    ///
+    /// The store's error kind when it cannot tell.
+    fn has_kept(&self, folder: &Path) -> Result<bool, &'static str>;
+}
+
+/// Where a Stop or a resume the folder did not take went.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MarkKept {
+    /// In [`KeptMarks`]: the call job moves it into the folder, or waits for the owner.
+    ForJob,
+    /// Nowhere: a Stop is not cut, and a Stop before a resume cuts the resumed media.
+    Nowhere,
+}
 
 /// Why a user Stop's cut was not held.
 #[derive(Debug, thiserror::Error)]
@@ -26,27 +56,20 @@ pub enum StopCutError {
     /// The call key has no capture, or only one that started after the Stop.
     #[error("no capture of this call key recorded at the Stop")]
     NotCapturing,
-    /// The Stop is not in `folder`'s `stop_cuts.json`. Keep it where the call job finds it.
-    #[error("could not hold a user Stop's cut in the call folder: {source}")]
-    Hold {
-        folder: PathBuf,
-        #[source]
-        source: stem_writer::StemWriterError,
-    },
 }
 
 impl Supervisor {
     /// A user Stop at `at`, by the Mac's clock: every stem file and video segment of the call's
     /// folder ends at `at` once no helper writes it, at once when none runs, else at the pause
-    /// or stop that follows. The cut is held in the folder before the call thread hears of it,
-    /// so a thread busy with a close still runs it there, and call finalize's repair runs it
-    /// when the thread does not. It does not wait for the thread.
+    /// or stop that follows. The Stop is held in the folder, or kept for the call job, before
+    /// the call thread hears of it, so a thread that ended leaves the cut to the job. It does not
+    /// wait for the thread.
     ///
     /// # Errors
     ///
     /// Returns `NotCapturing` when the call key has no capture, or only one that started after
     /// the Stop: use [`Supervisor::cut_ended_capture`] with the folder that recorded at the
-    /// Stop. Returns `Hold` when the cut cannot be held.
+    /// Stop.
     pub fn cut(&self, call_key: &CallKey, at: Timestamp) -> Result<(), StopCutError> {
         let (folder, inputs) = self
             .calls()
@@ -62,77 +85,92 @@ impl Supervisor {
         if started_after_stop {
             return Err(StopCutError::NotCapturing);
         }
-        hold(&folder, at)?;
+        let log_id = self.shared.call_log_key.log_id(call_key.as_str());
+        hold_mark(&self.shared, call_key, &log_id, &folder, StopMark::Stop, at);
         // A thread that ended leaves the cut to the call job's repair, which runs it before any
-        // read. The thread alone knows the resumes the folder does not hold yet.
+        // read.
         inputs.send(Input::RunHeldCut).ok();
         Ok(())
     }
 
     /// The cut of `call_key`'s folder whose capture already ended: it is held and runs now.
-    /// When a call job holds the folder, its next repair runs it. The caller checks first that
-    /// the job queue keeps no resume for the folder: the cut would end the media after it.
-    ///
-    /// # Errors
-    ///
-    /// Returns `Hold` when the cut cannot be held.
-    pub fn cut_ended_capture(
-        &self,
-        call_key: &CallKey,
-        folder: &Path,
-        at: Timestamp,
-    ) -> Result<(), StopCutError> {
-        hold(folder, at)?;
-        run_cut(folder, &self.shared.call_log_key.log_id(call_key.as_str()));
-        Ok(())
+    /// When a call job holds the folder, or a kept mark waits for it, the job's next repair
+    /// runs it.
+    pub fn cut_ended_capture(&self, call_key: &CallKey, folder: &Path, at: Timestamp) {
+        let log_id = self.shared.call_log_key.log_id(call_key.as_str());
+        hold_mark(&self.shared, call_key, &log_id, folder, StopMark::Stop, at);
+        run_cut(&self.shared, folder, &log_id);
     }
 }
 
 impl CallRun {
-    /// Runs the cuts the folder holds, if any. No helper writes the folder. While a resume is
-    /// not noted in the folder, no cut runs here: the call job runs it after it notes the resume
-    /// the app kept.
-    pub(crate) fn run_held_cut(&mut self) {
-        let folder = self.folder.clone();
-        self.unnoted_resumes
-            .retain(|at| stem_writer::note_resume(&folder, *at).is_err());
-        if self.unnoted_resumes.is_empty() {
-            run_cut(&self.folder, &self.log_id);
-        } else {
-            log_cut_left_for_job(&self.log_id);
-        }
+    /// Runs the cuts the folder holds, if any. No helper writes the folder.
+    pub(crate) fn run_held_cut(&self) {
+        run_cut(&self.shared, &self.folder, &self.log_id);
     }
 
     /// Notes the resume in the folder before its helper starts, so no Stop held now or later
     /// cuts the resumed media. A note that fails still resumes: refusing would lose the resumed
-    /// media for certain, while the app keeps the resume in the job queue, and the job notes it
-    /// before any cut. The app also tells the owner.
-    pub(crate) fn note_resume(&mut self) {
-        let at = Timestamp::now();
-        if let Err(error) = stem_writer::note_resume(&self.folder, at) {
-            log_resume_not_noted(&self.log_id, &error.to_string());
-            self.unnoted_resumes.push(at);
-            self.report(CaptureReport::ResumeNotNoted {
-                call_key: self.call_key.clone(),
-                folder: self.folder.clone(),
-                at,
-            });
-        }
+    /// media for certain, while the kept resume loses nothing.
+    pub(crate) fn note_resume(&self) {
+        hold_mark(
+            &self.shared,
+            &self.call_key,
+            &self.log_id,
+            &self.folder,
+            StopMark::Resume,
+            Timestamp::now(),
+        );
     }
 }
 
-fn hold(folder: &Path, at: Timestamp) -> Result<(), StopCutError> {
-    stem_writer::hold_cut(folder, at).map_err(|source| StopCutError::Hold {
-        folder: folder.to_path_buf(),
-        source,
-    })
+/// Writes `mark` to the folder's `stop_cuts.json`, or else keeps it for the call job, and tells
+/// the app either way the folder did not take it.
+fn hold_mark(
+    shared: &Shared,
+    call_key: &CallKey,
+    log_id: &str,
+    folder: &Path,
+    mark: StopMark,
+    at: Timestamp,
+) {
+    let Err(error) = stem_writer::hold_mark(folder, mark, at) else {
+        return;
+    };
+    let kept = match shared.kept_marks.keep(folder, mark, at) {
+        Ok(()) => MarkKept::ForJob,
+        Err(kind) => {
+            log_mark_not_kept(log_id, kind);
+            MarkKept::Nowhere
+        }
+    };
+    log_mark_not_held(log_id, mark_name(mark), &error.to_string());
+    // No receiver is not an error: the app may not listen yet.
+    shared
+        .reports
+        .send(CaptureReport::MarkNotHeld {
+            call_key: call_key.clone(),
+            mark,
+            kept,
+        })
+        .ok();
 }
 
-/// Ends the stems and the video of `folder` at each cut it holds, under the folder's finalize
-/// lock. A cut that fails, or finds the folder held or busy, runs at the call job's repair,
-/// which holds the job until it runs.
-fn run_cut(folder: &Path, log_id: &str) {
-    let _held = match call_finalize::try_hold_folder(folder) {
+/// Ends the stems and the video of `folder` at each cut it holds, while it holds the folder. A
+/// cut that fails, finds the folder held or busy, or waits on a kept mark, runs at the call
+/// job's repair, which holds the job until it runs.
+fn run_cut(shared: &Shared, folder: &Path, log_id: &str) {
+    // Most closes hold no cut.
+    if stem_writer::held_cuts(folder).is_ok_and(|held| held.is_empty()) {
+        return;
+    }
+    match shared.kept_marks.has_kept(folder) {
+        Ok(false) => {}
+        // A kept resume is not in the folder yet, and a cut now would end the media after it.
+        Ok(true) => return log_cut_left_for_job(log_id),
+        Err(kind) => return log_mark_not_kept(log_id, kind),
+    }
+    let _held = match HeldFolder::try_take(folder) {
         Ok(Some(held)) => held,
         Ok(None) => return log_cut_left_for_job(log_id),
         Err(error) => return log_cut_failed(log_id, "folder", &error.to_string()),
@@ -149,11 +187,27 @@ fn run_cut(folder: &Path, log_id: &str) {
     }
 }
 
-fn log_cut_busy(log_id: &str, media: &'static str) {
-    tracing::warn!(
+const fn mark_name(mark: StopMark) -> &'static str {
+    match mark {
+        StopMark::Stop => "stop",
+        StopMark::Resume => "resume",
+    }
+}
+
+fn log_mark_not_held(log_id: &str, mark: &'static str, message: &str) {
+    tracing::error!(
         call.id = %log_id,
-        cut.media = media,
-        "a Stop's cut found the call folder busy; call finalize's repair runs it"
+        cut.mark = mark,
+        exception.message = %message,
+        "a Stop or resume was not written to the call folder"
+    );
+}
+
+fn log_mark_not_kept(log_id: &str, kind: &'static str) {
+    tracing::error!(
+        call.id = %log_id,
+        error.kind = kind,
+        "the job queue did not keep or read a Stop or resume; the call job runs the cut"
     );
 }
 
@@ -164,11 +218,11 @@ fn log_cut_left_for_job(log_id: &str) {
     );
 }
 
-fn log_resume_not_noted(log_id: &str, message: &str) {
-    tracing::error!(
+fn log_cut_busy(log_id: &str, media: &'static str) {
+    tracing::warn!(
         call.id = %log_id,
-        exception.message = %message,
-        "a resume was not noted in the call folder; the app keeps it in the job queue"
+        cut.media = media,
+        "a Stop's cut found the call folder busy; the call job's repair runs it"
     );
 }
 

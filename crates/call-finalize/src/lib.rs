@@ -26,12 +26,13 @@ mod outcome;
 pub mod plan;
 mod record;
 
-pub use held::{HeldFolder, hold_folder, try_hold_folder};
+pub use held::{has_media_newer_than_call_file, hold_folder};
 pub use outcome::{InputTrack, SkipReason, SkippedInput};
 pub use plan::{
     CallTimeline, PartStart, PlacedPart, PlacedStem, StemChunk, VideoPartInput, plan, plan_folder,
 };
 pub use record::{FINALIZE_RECORD_FILE_NAME, needs_finalize};
+pub use stem_writer::HeldFolder;
 
 /// The call's playable file, in its call folder.
 pub const OUTPUT_FILE_NAME: &str = "call.mp4";

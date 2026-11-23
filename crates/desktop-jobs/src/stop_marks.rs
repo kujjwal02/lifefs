@@ -7,35 +7,25 @@ use std::path::Path;
 
 use jiff::Timestamp;
 use rusqlite::{TransactionBehavior, params};
+use stem_writer::StopMark;
 
 use crate::error::DesktopJobError;
 use crate::queue::DesktopJobQueue;
 
-/// What the owner did at a mark's time.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum StopMark {
-    /// A user Stop: media recorded after it is cut.
-    Stop,
-    /// Recording resumed: media recorded after it is kept, whatever Stop came before.
-    Resume,
+const fn mark_text(mark: StopMark) -> &'static str {
+    match mark {
+        StopMark::Stop => "stop",
+        StopMark::Resume => "resume",
+    }
 }
 
-impl StopMark {
-    const fn as_str(self) -> &'static str {
-        match self {
-            Self::Stop => "stop",
-            Self::Resume => "resume",
-        }
-    }
-
-    fn parse(text: &str) -> Result<Self, DesktopJobError> {
-        match text {
-            "stop" => Ok(Self::Stop),
-            "resume" => Ok(Self::Resume),
-            other => Err(DesktopJobError::StopMarkUnreadable {
-                text: other.to_owned(),
-            }),
-        }
+fn parse_mark(text: &str) -> Result<StopMark, DesktopJobError> {
+    match text {
+        "stop" => Ok(StopMark::Stop),
+        "resume" => Ok(StopMark::Resume),
+        other => Err(DesktopJobError::StopMarkUnreadable {
+            text: other.to_owned(),
+        }),
     }
 }
 
@@ -57,7 +47,7 @@ impl DesktopJobQueue {
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         transaction.execute(
             "INSERT OR IGNORE INTO stop_marks (folder, mark, at) VALUES (?1, ?2, ?3)",
-            params![folder_text, mark.as_str(), at.to_string()],
+            params![folder_text, mark_text(mark), at.to_string()],
         )?;
         transaction.commit()?;
         Ok(())
@@ -81,6 +71,8 @@ impl DesktopJobQueue {
     }
 
     /// Moves every mark kept for `folder` into its `stop_cuts.json`, and drops each one moved.
+    /// Resumes move first, so a move that stops halfway never leaves a Stop in the folder
+    /// without the resume after it.
     ///
     /// # Errors
     ///
@@ -91,8 +83,9 @@ impl DesktopJobQueue {
         let folder_text = folder_text(folder)?;
         let rows: Vec<(String, String)> = {
             let connection = self.lock();
-            let mut statement =
-                connection.prepare("SELECT mark, at FROM stop_marks WHERE folder = ?1")?;
+            let mut statement = connection.prepare(
+                "SELECT mark, at FROM stop_marks WHERE folder = ?1 ORDER BY mark = 'stop', at",
+            )?;
             statement
                 .query_map(params![folder_text], |row| Ok((row.get(0)?, row.get(1)?)))?
                 .collect::<Result<_, _>>()?
@@ -104,11 +97,8 @@ impl DesktopJobQueue {
                     .map_err(|_| DesktopJobError::StopMarkUnreadable {
                         text: at_text.clone(),
                     })?;
-            match StopMark::parse(&mark_text)? {
-                StopMark::Stop => stem_writer::hold_cut(folder, at),
-                StopMark::Resume => stem_writer::note_resume(folder, at),
-            }
-            .map_err(DesktopJobError::StopMarkNotHeld)?;
+            stem_writer::hold_mark(folder, parse_mark(&mark_text)?, at)
+                .map_err(DesktopJobError::StopMarkNotHeld)?;
             self.lock().execute(
                 "DELETE FROM stop_marks WHERE folder = ?1 AND mark = ?2 AND at = ?3",
                 params![folder_text, mark_text, at_text],
