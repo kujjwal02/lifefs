@@ -21,10 +21,10 @@ mod job_host;
 mod job_watch;
 mod jobs;
 mod live_calls;
+mod local_models;
 mod log;
 mod main_view_ids;
 // macOS alone hands the app a URL of a registered scheme (`RunEvent::Opened`).
-mod local_models;
 #[cfg(target_os = "macos")]
 mod media_links;
 mod media_protocol;
