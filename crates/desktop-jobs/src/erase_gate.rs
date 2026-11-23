@@ -125,8 +125,8 @@ impl DesktopJobQueue {
         }
     }
 
-    /// Deletes the job row of an erased `folder`, with its transitions, owner alerts and kept
-    /// Stops and resumes: they name a call that no longer exists. The folder is gone, so no app start queues it again.
+    /// Deletes the job row of an erased `folder`, with its transitions, owner alerts and
+    /// kept Stops and resumes: they name a call that no longer exists. The folder is gone, so no app start queues it again.
     ///
     /// # Errors
     ///

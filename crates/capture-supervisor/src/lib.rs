@@ -43,7 +43,7 @@ pub use error::CaptureError;
 pub use folder_name::{call_folder_name, call_key_of_folder, call_start_of_folder};
 pub use helper::HelperLogFolders;
 pub use stem_writer::StopMark;
-pub use stop_cut::{KeptMarks, MarkKept, StopCutError};
+pub use stop_cut::{KeptMarks, StopCutError};
 
 use helper_slot::SharedHelperSlot;
 use lifecycle::CaptureProcess;
@@ -104,13 +104,12 @@ pub enum CaptureReport {
     /// Window video stopped until the next audio segment: macOS refused it or its restarts ran
     /// out. Sent once per call. The audio goes on.
     VideoFailed { call_key: CallKey },
-    /// A user Stop or a resume was not written to the call folder. `kept` says whether the call
-    /// job will find it. A resume records either way.
-    MarkNotHeld {
-        call_key: CallKey,
-        mark: StopMark,
-        kept: MarkKept,
-    },
+    /// A user Stop or a resume was not written to the call folder, and the call job will find
+    /// it in `KeptMarks`. A resume records either way.
+    MarkKeptForJob { call_key: CallKey, mark: StopMark },
+    /// A Stop or a resume neither its folder nor `KeptMarks` took. Read them with
+    /// `take_unkept_marks`.
+    MarksNotKept,
 }
 
 /// The captures of every call in progress. Share it by reference or in an `Arc`.
@@ -169,6 +168,7 @@ impl Supervisor {
                 reports,
                 call_log_key,
                 kept_marks,
+                unkept_marks: Mutex::new(Vec::new()),
             }),
             media_root: media_root.to_owned(),
             calls: Mutex::new(HashMap::new()),

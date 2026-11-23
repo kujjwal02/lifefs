@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 use std::sync::{Arc, PoisonError};
 
-use lifefs_capture_supervisor::{CaptureReport, MarkKept, StopMark};
+use lifefs_capture_supervisor::{CaptureReport, StopMark};
 use lifefs_core::CallKey;
 use tokio::sync::broadcast::error::RecvError;
 
@@ -35,10 +35,14 @@ pub(super) async fn follow_reports(
                 );
                 // A dropped `Stopped` report left its folder with no job. Every folder no
                 // capture holds is done, and the queue ignores a folder it already has.
+                // A dropped `MarksNotKept` report left its notices with the supervisor.
                 let repair = Arc::clone(&driver);
-                if tauri::async_runtime::spawn_blocking(move || repair.enqueue_released_folders())
-                    .await
-                    .is_err()
+                if tauri::async_runtime::spawn_blocking(move || {
+                    repair.notify_unkept_marks();
+                    repair.enqueue_released_folders();
+                })
+                .await
+                .is_err()
                 {
                     crate::log::error(
                         "capture.folder_scan_panicked",
@@ -75,23 +79,23 @@ impl CaptureDriver {
             CaptureReport::VideoFailed { call_key } => {
                 self.notify(&call_key, CaptureNotice::VideoFailed);
             }
-            CaptureReport::MarkNotHeld {
-                call_key,
-                mark,
-                kept,
-            } => match (mark, kept) {
+            CaptureReport::MarkKeptForJob { call_key, mark } => match mark {
                 // The call job tells the owner if it cannot move the Stop either.
-                (StopMark::Stop, MarkKept::ForJob) => {}
-                (StopMark::Stop, MarkKept::Nowhere) => {
-                    self.notify(&call_key, CaptureNotice::StopNotKept);
-                }
-                (StopMark::Resume, MarkKept::ForJob) => {
-                    self.notify(&call_key, CaptureNotice::ResumeNotNoted);
-                }
-                (StopMark::Resume, MarkKept::Nowhere) => {
-                    self.notify(&call_key, CaptureNotice::ResumeNotKept);
-                }
+                StopMark::Stop => {}
+                StopMark::Resume => self.notify(&call_key, CaptureNotice::ResumeNotNoted),
             },
+            CaptureReport::MarksNotKept => self.notify_unkept_marks(),
+        }
+    }
+
+    /// Tells the owner of each Stop and resume neither its folder nor the job queue took.
+    pub(super) fn notify_unkept_marks(&self) {
+        for (call_key, mark) in self.supervisor.take_unkept_marks() {
+            let notice = match mark {
+                StopMark::Stop => CaptureNotice::StopNotKept,
+                StopMark::Resume => CaptureNotice::ResumeNotKept,
+            };
+            self.notify(&call_key, notice);
         }
     }
 

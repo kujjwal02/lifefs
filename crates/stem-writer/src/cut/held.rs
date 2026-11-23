@@ -46,9 +46,10 @@ impl HeldCuts {
 }
 
 /// The app and the job host edit the file in turn, each under this lock: a read, change and
-/// write that ran side by side would lose an entry. An edit is one small file write.
+/// write that ran side by side would lose an entry. An edit is one small file write, so a
+/// longer wait means the disk fails; the capture thread waits here before a resumed helper starts.
 const EDIT_LOCK_FILE_NAME: &str = "stop_cuts.lock";
-const EDIT_WAIT: Duration = Duration::from_secs(5);
+const EDIT_WAIT: Duration = Duration::from_secs(1);
 
 /// Holds a cut of `folder` at `at`, the user Stop's instant on the Mac's clock.
 ///

@@ -23,8 +23,9 @@ use crate::run::{CallRun, Input, Shared};
 use crate::{CaptureReport, Supervisor, call_start_of_folder};
 
 /// Where a Stop or a resume the call folder did not take is kept, on disk, until the call job
-/// moves it into the folder. The app gives the job queue. Each error is a closed kind for the
-/// log.
+/// moves it into the folder. The app gives the job queue: a trait, since this crate must not
+/// depend on the job crate. An error is the store's `error.kind`, which is only logged, so a
+/// static name carries all a caller uses.
 pub trait KeptMarks: Send + Sync {
     /// Keeps `mark` at `at` for `folder`.
     ///
@@ -39,15 +40,6 @@ pub trait KeptMarks: Send + Sync {
     ///
     /// The store's error kind when it cannot tell.
     fn has_kept(&self, folder: &Path) -> Result<bool, &'static str>;
-}
-
-/// Where a Stop or a resume the folder did not take went.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MarkKept {
-    /// In [`KeptMarks`]: the call job moves it into the folder, or waits for the owner.
-    ForJob,
-    /// Nowhere: a Stop is not cut, and a Stop before a resume cuts the resumed media.
-    Nowhere,
 }
 
 /// Why a user Stop's cut was not held.
@@ -101,6 +93,21 @@ impl Supervisor {
         hold_mark(&self.shared, call_key, &log_id, folder, StopMark::Stop, at);
         run_cut(&self.shared, folder, &log_id);
     }
+
+    /// The Stops and resumes neither their folder nor [`KeptMarks`] took, since the last call.
+    /// A Stop of these is not cut, and a Stop before a resume of these cuts the resumed media,
+    /// so the app tells the owner of each. It reads them at each `MarksNotKept` report, and
+    /// after reports were dropped.
+    #[must_use]
+    pub fn take_unkept_marks(&self) -> Vec<(CallKey, StopMark)> {
+        std::mem::take(
+            &mut *self
+                .shared
+                .unkept_marks
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        )
+    }
 }
 
 impl CallRun {
@@ -124,8 +131,8 @@ impl CallRun {
     }
 }
 
-/// Writes `mark` to the folder's `stop_cuts.json`, or else keeps it for the call job, and tells
-/// the app either way the folder did not take it.
+/// Writes `mark` to the folder's `stop_cuts.json`, or else keeps it for the call job, or else
+/// keeps it in memory for the app's notice.
 fn hold_mark(
     shared: &Shared,
     call_key: &CallKey,
@@ -137,23 +144,25 @@ fn hold_mark(
     let Err(error) = stem_writer::hold_mark(folder, mark, at) else {
         return;
     };
-    let kept = match shared.kept_marks.keep(folder, mark, at) {
-        Ok(()) => MarkKept::ForJob,
-        Err(kind) => {
-            log_mark_not_kept(log_id, kind);
-            MarkKept::Nowhere
-        }
-    };
     log_mark_not_held(log_id, mark_name(mark), &error.to_string());
-    // No receiver is not an error: the app may not listen yet.
-    shared
-        .reports
-        .send(CaptureReport::MarkNotHeld {
+    let report = match shared.kept_marks.keep(folder, mark, at) {
+        Ok(()) => CaptureReport::MarkKeptForJob {
             call_key: call_key.clone(),
             mark,
-            kept,
-        })
-        .ok();
+        },
+        Err(kind) => {
+            log_mark_not_kept(log_id, kind);
+            // Kept here until the app takes it, so a dropped report loses no notice.
+            shared
+                .unkept_marks
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .push((call_key.clone(), mark));
+            CaptureReport::MarksNotKept
+        }
+    };
+    // No receiver is not an error: the app may not listen yet, and takes the unkept marks later.
+    shared.reports.send(report).ok();
 }
 
 /// Ends the stems and the video of `folder` at each cut it holds, while it holds the folder. A

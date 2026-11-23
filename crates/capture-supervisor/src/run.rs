@@ -43,6 +43,8 @@ pub(crate) struct Shared {
     pub(crate) reports: broadcast::Sender<CaptureReport>,
     pub(crate) call_log_key: telemetry::CallLogKey,
     pub(crate) kept_marks: Arc<dyn crate::KeptMarks>,
+    /// Stops and resumes neither their folder nor `kept_marks` took, until the app takes them.
+    pub(crate) unkept_marks: std::sync::Mutex<Vec<(CallKey, stem_writer::StopMark)>>,
 }
 
 #[derive(Debug, Clone, Copy)]

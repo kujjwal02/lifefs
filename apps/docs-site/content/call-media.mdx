@@ -417,7 +417,8 @@ The erase runs before the purge of the same pass.
 - An erase does not check for a capture that still writes the folder. It runs 30 days after the
   delete, when no capture can.
 - A Drive outage longer than the retries fails the run. The job runs it again later. A lifefs server
-  that is down holds every job at the archive, with no end, until it answers.
+  that is down holds every job at the archive, with no end, until it answers. Speech-to-text
+  through the server's Deepgram proxy still spends the retries while the server is down.
 - The job list shows a job held for a live call as waiting for a retry, with no reason. A
   capture that hangs with its `audio.lock` held holds every upload until the capture exits.
 - The outbox keeps a sent line for 48 hours and drops a resend of the same bytes in that time.
@@ -441,6 +442,8 @@ The erase runs before the purge of the same pass.
 - A Stop cut after the mux fails the job as `Local`, with nothing uploaded: `call.mp4` and the
   sent `media_finalized` line hold the media from before the cut. A Stop that reaches the Mac after
   the upload is not in the archive.
+- A Stop the folder does not take for a call whose job is done is kept nowhere: its media already
+  left. The owner is told.
 - A host older than the `stop_marks` table ignores it, so after a downgrade a kept Stop or resume
   stays out of its folder. The app and the host ship together.
 - A Stop that neither `stop_cuts.json` nor the queue file can keep is not cut. The app tells the

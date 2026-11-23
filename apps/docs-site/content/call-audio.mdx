@@ -81,7 +81,7 @@ helper starts, to the queue file's `stop_marks` table, which the app hands the s
 it, and the supervisor runs no cut of a folder with a kept mark. A resume is never refused:
 refusing would lose the resumed media for certain, while a kept resume loses nothing. The owner is
 told of each resume not written to the folder, and of a Stop or a resume the queue does not keep
-either.
+either. The supervisor holds those until the app takes them, so a dropped report loses no notice.
 
 The menu's Stop cuts at the press, on the Mac's clock, the clock the samples carry. A Stop from
 another client has no Mac instant, so it cuts at the server's stop time: a Mac clock behind the

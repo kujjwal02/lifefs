@@ -82,7 +82,7 @@ enum Driven {
 pub struct CaptureDriver {
     app: AppHandle,
     supervisor: Supervisor,
-    job_queue: DesktopJobQueue,
+    job_queue: Arc<DesktopJobQueue>,
     outbox: Arc<Outbox>,
     huddle: Arc<HuddleControl>,
     call_media: PathBuf,
@@ -143,14 +143,14 @@ fn driver(
     huddle: Arc<HuddleControl>,
 ) -> Option<CaptureDriver> {
     let call_log_key = call_log_key(dirs)?;
-    let supervisor = supervisor(dirs, call_log_key.clone())?;
     let job_queue = match DesktopJobQueue::open(&dirs.desktop_jobs()) {
-        Ok(job_queue) => job_queue,
+        Ok(job_queue) => Arc::new(job_queue),
         Err(error) => {
             tracing::error!(exception.message = %error, "the desktop job queue did not open");
             return None;
         }
     };
+    let supervisor = supervisor(dirs, call_log_key.clone(), Arc::clone(&job_queue))?;
     Some(CaptureDriver {
         app: app.clone(),
         supervisor,
@@ -273,22 +273,17 @@ impl CaptureDriver {
 }
 
 /// The supervisor over the helper binary beside the app, with its own outbox handle.
-fn supervisor(dirs: &AppDirs, call_log_key: CallLogKey) -> Option<Supervisor> {
+fn supervisor(
+    dirs: &AppDirs,
+    call_log_key: CallLogKey,
+    job_queue: Arc<DesktopJobQueue>,
+) -> Option<Supervisor> {
     let Ok(helper) = sibling_binary::locate(SiblingBinary::CaptureHelper) else {
         crate::log::error(
             "capture.helper_missing",
             "the lifefs-capture binary was not found, so call audio is off",
         );
         return None;
-    };
-    // The supervisor keeps the Stops and resumes a call folder does not take in its own handle
-    // on the job queue file.
-    let kept_marks = match DesktopJobQueue::open(&dirs.desktop_jobs()) {
-        Ok(job_queue) => job_queue,
-        Err(error) => {
-            tracing::error!(exception.message = %error, "the desktop job queue did not open");
-            return None;
-        }
     };
     // The supervisor owns its own handle on the outbox file; SQLite's WAL lets both write.
     let Ok(supervisor_outbox) = Outbox::open(&dirs.outbox()) else {
@@ -305,7 +300,8 @@ fn supervisor(dirs: &AppDirs, call_log_key: CallLogKey) -> Option<Supervisor> {
         &dirs.capture_segments(),
         &dirs.call_media(),
         call_log_key,
-        Arc::new(stop_cut::QueueMarks(kept_marks)),
+        // The Stops and resumes a call folder does not take wait in the job queue.
+        Arc::new(stop_cut::QueueMarks(job_queue)),
     ) {
         Ok(supervisor) => Some(supervisor),
         Err(error) => {

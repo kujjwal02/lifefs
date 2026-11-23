@@ -10,7 +10,18 @@ use rusqlite::{TransactionBehavior, params};
 use stem_writer::StopMark;
 
 use crate::error::DesktopJobError;
-use crate::queue::DesktopJobQueue;
+use crate::job::DesktopJob;
+use crate::purge_gate::stored_job;
+use crate::queue::{DesktopJobQueue, parse_state};
+
+/// Whether a mark waits for the folder's job.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MarkKeeping {
+    /// The folder's job, queued now or later, moves it into the folder before any read.
+    Kept,
+    /// The folder's job is done, so nothing would move it. Nothing is kept.
+    JobDone,
+}
 
 const fn mark_text(mark: StopMark) -> &'static str {
     match mark {
@@ -31,26 +42,32 @@ fn parse_mark(text: &str) -> Result<StopMark, DesktopJobError> {
 
 impl DesktopJobQueue {
     /// Keeps `mark` at `at` for `folder` until the folder's job moves it into the folder. The
-    /// same mark kept twice is one row.
+    /// same mark kept twice is one row. A folder whose job is done keeps nothing: no run would
+    /// move the mark, and its media already left.
     ///
     /// # Errors
     ///
-    /// Returns `FolderNotUtf8`, or the database error.
+    /// Returns `FolderNotUtf8`, `UnreadableState`, or the database error.
     pub fn keep_stop_mark(
         &self,
         folder: &Path,
         mark: StopMark,
         at: Timestamp,
-    ) -> Result<(), DesktopJobError> {
+    ) -> Result<MarkKeeping, DesktopJobError> {
         let folder_text = folder_text(folder)?;
         let mut connection = self.lock();
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if let Some((job_id, state_text)) = stored_job(&transaction, folder)?
+            && matches!(parse_state(job_id, &state_text)?, DesktopJob::Done { .. })
+        {
+            return Ok(MarkKeeping::JobDone);
+        }
         transaction.execute(
             "INSERT OR IGNORE INTO stop_marks (folder, mark, at) VALUES (?1, ?2, ?3)",
             params![folder_text, mark_text(mark), at.to_string()],
         )?;
         transaction.commit()?;
-        Ok(())
+        Ok(MarkKeeping::Kept)
     }
 
     /// Whether `folder` has a mark the job has not moved into it yet. Until it does, a cut of

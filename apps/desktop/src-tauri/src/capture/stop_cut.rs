@@ -6,14 +6,14 @@
 //! before any read.
 
 use std::path::{Path, PathBuf};
-use std::sync::PoisonError;
+use std::sync::{Arc, PoisonError};
 
 use jiff::Timestamp;
 use lifefs_capture_supervisor::{
     KeptMarks, StopCutError, StopMark, call_key_of_folder, call_start_of_folder,
 };
 use lifefs_core::{CallKey, SourceKind};
-use lifefs_desktop_jobs::DesktopJobQueue;
+use lifefs_desktop_jobs::{DesktopJobQueue, MarkKeeping};
 
 use super::{CaptureDriver, Driven};
 
@@ -89,13 +89,16 @@ impl CaptureDriver {
 
 /// The job queue as the supervisor's [`KeptMarks`]: the call job moves each kept mark into its
 /// folder before any step reads it.
-pub(super) struct QueueMarks(pub(super) DesktopJobQueue);
+pub(super) struct QueueMarks(pub(super) Arc<DesktopJobQueue>);
 
 impl KeptMarks for QueueMarks {
     fn keep(&self, folder: &Path, mark: StopMark, at: Timestamp) -> Result<(), &'static str> {
-        self.0
-            .keep_stop_mark(folder, mark, at)
-            .map_err(|error| error.kind())
+        match self.0.keep_stop_mark(folder, mark, at) {
+            Ok(MarkKeeping::Kept) => Ok(()),
+            // Its media already left; the owner hears the Stop was not cut.
+            Ok(MarkKeeping::JobDone) => Err("stop_mark_job_done"),
+            Err(error) => Err(error.kind()),
+        }
     }
 
     fn has_kept(&self, folder: &Path) -> Result<bool, &'static str> {
