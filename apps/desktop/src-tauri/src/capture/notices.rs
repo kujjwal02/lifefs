@@ -82,21 +82,7 @@ impl CaptureNotice {
                  Audio Recording access in System Settings, Privacy & Security, and the free disk \
                  space. Your mic still records.",
             ),
-            Self::PermissionMissing(PermissionService::Microphone) => (
-                "Microphone access is off",
-                "lifefs cannot record your mic. Turn it on in System Settings, Privacy & \
-                 Security, Microphone.",
-            ),
-            Self::PermissionMissing(PermissionService::AudioCapture) => (
-                "System audio access is off",
-                "lifefs cannot record the call's sound. Turn it on in System Settings, Privacy & \
-                 Security, Screen & System Audio Recording.",
-            ),
-            Self::PermissionMissing(PermissionService::ScreenRecording) => (
-                "Screen recording is off",
-                "lifefs cannot record the call window. Turn it on in System Settings, Privacy & \
-                 Security, Screen & System Audio Recording. Audio recording goes on.",
-            ),
+            Self::PermissionMissing(service) => permission_text(service),
             Self::MicUnavailable => (
                 "No microphone",
                 "lifefs found no microphone it can use, so your voice is not recorded. It tries \
@@ -128,6 +114,27 @@ impl CaptureNotice {
             body: body.to_owned(),
             click_target: self.click_target().to_owned(),
         }
+    }
+}
+
+/// The notice for a macOS permission that reads Denied or Restricted.
+fn permission_text(service: PermissionService) -> (&'static str, &'static str) {
+    match service {
+        PermissionService::Microphone => (
+            "Microphone access is off",
+            "lifefs cannot record your mic. Turn it on in System Settings, Privacy & \
+             Security, Microphone.",
+        ),
+        PermissionService::AudioCapture => (
+            "System audio access is off",
+            "lifefs cannot record the call's sound. Turn it on in System Settings, Privacy & \
+             Security, Screen & System Audio Recording.",
+        ),
+        PermissionService::ScreenRecording => (
+            "Screen recording is off",
+            "lifefs cannot record the call window. Turn it on in System Settings, Privacy & \
+             Security, Screen & System Audio Recording. Audio recording goes on.",
+        ),
     }
 }
 

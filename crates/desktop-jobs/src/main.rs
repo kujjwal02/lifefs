@@ -118,15 +118,35 @@ fn run(arguments: HostArguments) -> ExitCode {
         eprintln!("lifefs-jobs: {error}");
         return ExitCode::FAILURE;
     }
-    let call_log_key = match telemetry::CallLogKey::load_or_create(&arguments.data_dir) {
-        Ok(call_log_key) => call_log_key,
+    let Some(call_log_key) = load_call_log_key(&arguments.data_dir) else {
+        return ExitCode::FAILURE;
+    };
+    let options = host_options(arguments, call_log_key);
+    match run_host(&options) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            tracing::error!(error.kind = error.kind(), "the job host stopped");
+            // The app keeps stderr out of the log; the full text helps a run by hand.
+            eprintln!("lifefs-jobs: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// The key that hashes call keys in the log. `None` once the failure is logged.
+fn load_call_log_key(data_dir: &std::path::Path) -> Option<telemetry::CallLogKey> {
+    match telemetry::CallLogKey::load_or_create(data_dir) {
+        Ok(call_log_key) => Some(call_log_key),
         Err(error) => {
             tracing::error!(exception.message = %error, "the job host has no call log key");
             eprintln!("lifefs-jobs: {error}");
-            return ExitCode::FAILURE;
+            None
         }
-    };
-    let options = HostOptions {
+    }
+}
+
+fn host_options(arguments: HostArguments, call_log_key: telemetry::CallLogKey) -> HostOptions {
+    HostOptions {
         queue: arguments.queue,
         outbox: arguments.outbox,
         models: arguments.models,
@@ -139,15 +159,6 @@ fn run(arguments: HostArguments) -> ExitCode {
         } else {
             AppLink::Detached
         },
-    };
-    match run_host(&options) {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(error) => {
-            tracing::error!(error.kind = error.kind(), "the job host stopped");
-            // The app keeps stderr out of the log; the full text helps a run by hand.
-            eprintln!("lifefs-jobs: {error}");
-            ExitCode::FAILURE
-        }
     }
 }
 
