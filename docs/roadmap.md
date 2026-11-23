@@ -46,7 +46,7 @@ phase 1 handoffs.
 | `core`: ids, closed enums, transcript types, `Job` enum and `step` | mc F4 types, F3 (trial sketch), m2.3 | 2 |
 | `telemetry` crate with registry, panic hook, recorder | mc F1, m1.6 | 1 |
 | `store`: Postgres, sqlx, observations, jobs, transitions, leases, search | mc F3, m2.1, m2.2, m2.3 | 2 |
-| `store` import tables: legacy meeting, STT reply cache, media index, projection record, tombstone | [port/cutover.md](port/cutover.md) section 3 | 1 |
+| `store` import tables: legacy meeting, STT reply cache, media index | [port/cutover.md](port/cutover.md) section 3 | 1 |
 | Server skeleton: device tokens, scopes, `PUT /observations`, `/health`, OpenAPI, TS client | m1.1, m1.2, new | 2 |
 | Settings as typed config; secrets table | mc F5, m1.5 | 1 |
 | CLI: `lifefs jobs`, `debug timeline`, `agents check`, `search` and `GET /search` | mc F6, m6.9 | 1.5 |

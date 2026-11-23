@@ -10,7 +10,7 @@ The crate is deleted after cutover.
 ## What lives where
 
 - This crate runs the queries on the import tables: the ledger, legacy meeting rows, calendar
-  matches, extractions, projections, tombstones, STT replies and the media index. It also maps mc
+  matches, extractions, STT replies and the media index. It also maps mc
   settings and secrets to `lifefs-settings`.
 - `lifefs_store::import` holds the store rules for the shared tables. It opens the batch
   transaction, inserts imported jobs, checks keys, builds search text and converts times.

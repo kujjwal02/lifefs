@@ -70,10 +70,9 @@ steps tried longest ago first, so a step that fails on every sweep holds back no
   files lifefs wrote. It never touches a note meeting-capture wrote (decision 101): an mc-imported
   meeting's note stays in mc's vault. Then the store erases the transcript, its echo judgements and
   merged audio list, extraction, calendar match, note revisions and corrections, export records,
-  imported note records, search rows, the owner's title edits, the meeting and call titles, the
-  call's speakers, speaker aliases and voices (decision 67), the imported note's tombstone, job
-  error texts, the chat steps that cite the meeting and an mc-imported meeting's extraction,
-  calendar match and transcription keys, in one transaction.
+  search rows, the owner's title edits, the meeting and call titles, the call's speakers, speaker
+  aliases and voices (decision 67), job error texts, the chat steps that cite the meeting and an
+  mc-imported meeting's extraction, calendar match and transcription keys, in one transaction.
 - Observations follow the redaction pattern of decision 58. Each row keeps its id, times and
   keys. A Meet or huddle line becomes `{"erased":true}`. A call audio line keeps its shape
   without its words and voice vectors, because every call of one Meet code reads every line of

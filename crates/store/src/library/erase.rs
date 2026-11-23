@@ -59,7 +59,7 @@ pub struct ContentErasure {
 impl Store {
     /// Erases the content of a deleted meeting whose undo window is over, in one transaction:
     /// its transcripts with their echo judgements and merged audio lists, extractions, calendar
-    /// match, note revisions and corrections, note and export records, imported note records,
+    /// match, note revisions and corrections, note and export records,
     /// search entries, titles, the call's speakers and voices, job error texts, the chat steps
     /// that cite it and the content of its observations. The files on disk are the caller's to
     /// delete first.

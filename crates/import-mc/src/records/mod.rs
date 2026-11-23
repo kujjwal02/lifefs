@@ -14,8 +14,7 @@ pub use call::{
 };
 pub use meeting::{
     CalendarMatchOutcome, CalendarMatchRecord, ExtractionProvider, ExtractionRecord,
-    LegacyMeetingRecord, NoteSection, NoteTranscriptionRecord, ProjectionRecord, SectionDigest,
-    TombstoneRecord, TranscriptRecord,
+    LegacyMeetingRecord, NoteTranscriptionRecord, TranscriptRecord,
 };
 pub use observation::{ImportedSource, ObservationRecord};
 pub use settings::{
@@ -79,8 +78,6 @@ pub enum ImportRecord {
     NoteTranscription(NoteTranscriptionRecord),
     SttCacheEntry(SttCacheRecord),
     MediaIndex(MediaIndexRecord),
-    Projection(ProjectionRecord),
-    Tombstone(TombstoneRecord),
     Secret(SecretRecord),
 }
 
@@ -99,8 +96,6 @@ pub enum RecordKind {
     NoteTranscription,
     SttCacheEntry,
     MediaIndex,
-    Projection,
-    Tombstone,
     Secret,
 }
 
@@ -110,7 +105,7 @@ impl ClosedSet for RecordKind {
 
 /// The idempotency key. Observations use `(source_id, external_id)`, where `source_id` is the
 /// source kind name while each kind has one instance. Other records use their kind name and a
-/// natural id from mc (row id, call folder, note path).
+/// natural id from mc (row id, call folder).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct RecordKey {
     pub namespace: &'static str,
@@ -129,8 +124,6 @@ impl ImportRecord {
             Self::NoteTranscription(_) => RecordKind::NoteTranscription,
             Self::SttCacheEntry(_) => RecordKind::SttCacheEntry,
             Self::MediaIndex(_) => RecordKind::MediaIndex,
-            Self::Projection(_) => RecordKind::Projection,
-            Self::Tombstone(_) => RecordKind::Tombstone,
             Self::Secret(_) => RecordKind::Secret,
         }
     }
@@ -156,8 +149,6 @@ impl ImportRecord {
                 derived(format!("{}/{}", entry.call_folder, entry.file_name))
             }
             Self::MediaIndex(index) => derived(index.call_folder.clone()),
-            Self::Projection(projection) => derived(projection.note_path.clone()),
-            Self::Tombstone(tombstone) => derived(tombstone.note_path.clone()),
             Self::Secret(secret) => derived(format!("{}/{}", secret.kind.as_str(), secret.subject)),
         }
     }
@@ -178,8 +169,6 @@ impl ImportRecord {
             Self::Transcript(transcript) => json_digest(transcript),
             Self::NoteTranscription(transcription) => json_digest(transcription),
             Self::MediaIndex(index) => json_digest(index),
-            Self::Projection(projection) => json_digest(projection),
-            Self::Tombstone(tombstone) => json_digest(tombstone),
         }
     }
 }

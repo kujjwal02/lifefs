@@ -18,9 +18,6 @@ pub(crate) struct McRow {
     pub extraction_json: Option<String>,
     pub extraction_provider: Option<String>,
     pub note_path: Option<String>,
-    pub note_sha256: Option<String>,
-    pub pending_note_sha256s: Option<String>,
-    pub note_section_sha256s: Option<String>,
     pub created_at: String,
 }
 
@@ -66,8 +63,8 @@ fn read_rows_blocking(path: &Path) -> Result<Vec<McRow>, ImportError> {
     let connection = Connection::open_with_flags(uri.as_str(), flags).map_err(db_error)?;
     let sql = format!(
         "SELECT {LEGACY_MEETING_COLUMNS}, input_path, started_at, title, calendar_match_json, \
-         extraction_json, extraction_provider, note_path, note_sha256, pending_note_sha256s, \
-         note_section_sha256s, created_at FROM meetings ORDER BY id"
+         extraction_json, extraction_provider, note_path, created_at \
+         FROM meetings ORDER BY id"
     );
     let mut statement = connection.prepare(&sql).map_err(db_error)?;
     let rows = statement.query_map([], row_from).map_err(db_error)?;
@@ -96,9 +93,6 @@ fn row_from(row: &Row<'_>) -> rusqlite::Result<McRow> {
         extraction_json: row.get(15)?,
         extraction_provider: row.get(16)?,
         note_path: row.get(17)?,
-        note_sha256: row.get(18)?,
-        pending_note_sha256s: row.get(19)?,
-        note_section_sha256s: row.get(20)?,
-        created_at: row.get(21)?,
+        created_at: row.get(18)?,
     })
 }

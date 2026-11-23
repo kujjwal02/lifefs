@@ -139,8 +139,8 @@ against live mc data.
 | Transcript | The note's `## Transcript` section, `**[m:ss] Speaker:** text ^s<n>` per line, rendered by mc from log plus `stt/` | Read from the note at the row's `note_path` when its front matter `meeting_id` is the row id. Stored as the meeting's `meeting_transcripts` row with provenance `mc_note`, verdict `kept`, version `mc-0.14.0` (decision 99). The report counts notes with no transcript section, a deleted note, or another `meeting_id` | No: the note is the only copy, and re-STT bills again |
 | `stt/*.json` | Deepgram replies keyed by request options and sample SHA-256 | Import as an STT reply cache with the same key | Re-STT no: 54 calls have media only on Drive, and it bills again |
 | Call folders | WAV, MP4, HLS, `audio.json`, `video.json`, `finalize.json`, `drive.json` | Media index: folder name to local path or Drive file ids. `Call` state: `Finalized` or `Archived` from `drive.json` | Files stay in place until stage 6 |
-| Note ownership | `note_path`, `note_sha256`, `note_section_sha256s` | Projection record per note: path, known note hashes, section hashes from the DB, never recomputed from disk | n/a |
-| Deleted notes (4) | path missing | Tombstone: never recreate | n/a |
+| Note path | `note_path` | Read once for the note's transcript; no record kept (decision 102) | n/a |
+| Deleted notes (4) | path missing | No transcript; nothing recorded | n/a |
 | Settings | TOML with secrets | `my_name`, Google client, accounts, refresh tokens, Deepgram key, Drive account, token, root folder, Slack and Meet flags into lifefs config and secret store. Never log values | n/a |
 | `logs/`, `debug/` | Telemetry JSONL | Not imported. Copy into the stage 6 archive for replay | n/a |
 
@@ -151,17 +151,14 @@ lifefs and mc are isolated (decision 99). mc's notes stay mc's. lifefs writes it
 structure. It never writes, adopts or mirrors mc's note files or paths. mc's transcripts, calendar
 matches and transcription keys are input to lifefs's notes.
 
-1. The importer reads mc's notes only for transcripts. It keeps each note's path under the vault
-   and the hashes from mc's database as a projection record, never recomputed from disk.
-2. mc's hash rules, for reading those records: section hash = SHA-256 of the bytes between
-   markers, frontmatter excluded (`vault/splice.rs:23-34`); note hash = SHA-256 of the whole file
-   after BOM and CRLF normalisation (`splice.rs:56-61`, `mod.rs:308`).
-3. A note moved inside the vault counts as deleted and gets a tombstone.
-4. Deep links: lifefs registers `meetingcapture` and resolves `call/<folder>/<target>` (`video`,
+1. The importer reads mc's notes only for transcripts, at the path mc's job store in the backup
+   gives. It keeps no record of the note file (decision 102).
+2. A note moved inside the vault counts as deleted, and its transcript is not read.
+3. Deep links: lifefs registers `meetingcapture` and resolves `call/<folder>/<target>` (`video`,
    `folder`, `mic/<n>`, `remote/<n>`) through the media index, falling back to the Drive copy from
    `drive.json` as `crates/app/src/media_links.rs:144-195` does. New notes may use a lifefs scheme;
    old links in mc's notes are never rewritten.
-5. The purge of a deleted imported meeting leaves its mc note in the vault (decision 101).
+4. The purge of a deleted imported meeting leaves its mc note in the vault (decision 101).
 
 ## 5. Staged cutover
 
@@ -278,9 +275,10 @@ Medium:
 
 1. Deep links break: 100 links in 66 notes; 54 calls resolve only through `drive.json`; 7 bundles
    claim the scheme.
-2. The projector recreates the 4 deleted notes or the trashed note. Fix: tombstones.
-3. Ownership recomputed from disk turns the 26 edited notes into "app-written", and the next write
-   overwrites the edits. Fix: hashes from the DB only.
+2. The projector recreates the 4 deleted notes or the trashed note. Fix: lifefs writes only in
+   `notes.folder`, never in mc's notes (decision 101).
+3. A write over the 26 edited notes overwrites the edits. Fix: lifefs never writes mc's notes
+   (decisions 101 and 102).
 4. Secrets: Google refresh tokens break when the consent screen is in Testing or the grant is
    revoked. Token values must never reach logs or `.scratch`.
 5. claude-code "not signed in" for a tray process (all 11 current failures) recurs in lifefs's

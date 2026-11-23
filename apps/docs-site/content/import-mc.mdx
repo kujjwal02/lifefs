@@ -31,7 +31,6 @@ outside the vault, a problem for that row, so no read leaves the vault.
 | Job rows | A legacy meeting with one job per pipeline step, from core's `job_from_legacy` |
 | `calendar_match_json` | An observation `<row id>/calendar-match` from source `mc-legacy`, and a match record |
 | `extraction_json` | An extraction record, provider `claude-code/sonnet`, pipeline version `mc-0.14.0` |
-| `note_path` and its hashes | A projection record with the note and section hashes from the job store, or a tombstone when the note was deleted |
 | The note's `## Transcript` section | A transcript record: the meeting's stored transcript, provenance `mc_note` (see below) |
 | The note's `transcription*` front matter keys | A note transcription record: how mc transcribed that transcript |
 | `calls/<id>/stt/*.json` | An STT cache entry; a reply keeps its request options and sample SHA-256 |
@@ -144,8 +143,8 @@ secret values never reach it, the terminal or the logs.
 
 - The importer reads a backup only. To import mc's current state, make a fresh backup first. A
   read-only reader of the live job store would still write into its `-shm` file.
-- A note moved inside the vault after mc wrote it counts as deleted and gets a tombstone, and its
-  transcript is not read. The cutover finds moved notes by frontmatter later.
+- A note moved inside the vault after mc wrote it counts as deleted, and its transcript is not
+  read. The cutover finds moved notes by frontmatter later.
 - An imported transcript has no chat, attendees or line end times, because the note keeps none.
   A note edited after an import is a conflict on the next run; the stored transcript stays.
 - A note whose `transcription*` keys do not parse is unreadable as a whole, so its transcript is

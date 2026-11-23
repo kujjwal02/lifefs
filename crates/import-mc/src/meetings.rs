@@ -11,7 +11,7 @@ use crate::calendar::calendar_records;
 use crate::error::ImportError;
 use crate::jobs_db::{McRow, read_rows};
 use crate::note_transcript::{self, NoteMeeting, NoteTranscript};
-use crate::notes::{NoteOwnership, note_records};
+use crate::notes::mc_note;
 use crate::records::{ExtractionRecord, ImportRecord, LegacyMeetingRecord};
 use crate::report::{NoteTranscriptOutcome, ProblemKind, ReportBuilder};
 use crate::selection::{StreamFilter, imported_stream};
@@ -27,8 +27,6 @@ pub(crate) struct RowBatches {
     pub extractions: Vec<ImportRecord>,
     pub transcripts: Vec<ImportRecord>,
     pub transcriptions: Vec<ImportRecord>,
-    pub projections: Vec<ImportRecord>,
-    pub tombstones: Vec<ImportRecord>,
 }
 
 impl RowBatches {
@@ -111,8 +109,6 @@ pub(crate) async fn import_meetings<S: ImportSink>(
         extractions,
         transcripts,
         transcriptions,
-        projections,
-        tombstones,
     } = batches;
     for batch in [
         meetings,
@@ -121,8 +117,6 @@ pub(crate) async fn import_meetings<S: ImportSink>(
         extractions,
         transcripts,
         transcriptions,
-        projections,
-        tombstones,
     ] {
         writer.write(batch).await?;
     }
@@ -175,7 +169,7 @@ async fn row_records(
     };
     let calendar = calendar_records(row, jobs.legacy_id, &stream_key, created_at)?;
     let extraction = extraction_record(row, jobs.legacy_id)?;
-    let note = note_records(row, jobs.legacy_id, vault_dir).await?;
+    let note = mc_note(row, vault_dir).await?;
     let note_meeting = NoteMeeting {
         legacy_id: jobs.legacy_id,
         input_kind,
@@ -191,17 +185,6 @@ async fn row_records(
         batches.calendar_matches.push(found);
     }
     batches.extractions.extend(extraction);
-    match note {
-        Some(NoteOwnership::Owned(projection)) => {
-            batches
-                .projections
-                .push(ImportRecord::Projection(projection));
-        }
-        Some(NoteOwnership::Deleted(tombstone)) => {
-            batches.tombstones.push(ImportRecord::Tombstone(tombstone));
-        }
-        None => {}
-    }
     Ok(batches.add_transcript(transcript))
 }
 

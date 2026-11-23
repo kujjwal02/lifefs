@@ -74,36 +74,6 @@ impl ClosedSet for ExtractionProvider {
     const FIELD: &'static str = "extraction_provider";
 }
 
-/// A note mc wrote and lifefs now owns. Hashes come from mc's database, never from disk, so a
-/// user edit stays an edit (cutover section 4).
-#[derive(Serialize)]
-pub struct ProjectionRecord {
-    #[serde(serialize_with = "legacy_id_number")]
-    pub legacy_id: LegacyMeetingId,
-    /// Relative to the vault root, `/`-separated.
-    pub note_path: String,
-    pub note_sha256: Sha256Digest,
-    /// Hashes of writes mc started but did not confirm.
-    pub pending_note_sha256s: Vec<Sha256Digest>,
-    pub sections: Vec<SectionDigest>,
-    pub pipeline_version: PipelineVersion,
-}
-
-#[derive(Serialize)]
-pub struct SectionDigest {
-    pub section: NoteSection,
-    pub sha256: Sha256Digest,
-}
-
-/// A note the user deleted. lifefs never writes it again.
-#[derive(Serialize)]
-pub struct TombstoneRecord {
-    #[serde(serialize_with = "legacy_id_number")]
-    pub legacy_id: LegacyMeetingId,
-    /// Relative to the vault root, `/`-separated.
-    pub note_path: String,
-}
-
 /// The transcript mc rendered into its note, as a `lifefs_core::Transcript` (decision 99). The
 /// note is its only copy: no observation backs it, so it is frozen like the other mc rows.
 #[derive(Serialize)]
@@ -126,27 +96,6 @@ pub struct NoteTranscriptionRecord {
     #[serde(serialize_with = "legacy_id_number")]
     pub legacy_id: LegacyMeetingId,
     pub transcription: TranscriptionSource,
-}
-
-/// The `%% mc:begin <name> %%` sections of a meeting note.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, EnumString, IntoStaticStr, VariantArray)]
-#[serde(rename_all = "kebab-case")]
-#[strum(serialize_all = "kebab-case")]
-#[strum(parse_err_ty = UnknownVariant, parse_err_fn = UnknownVariant::of::<Self>)]
-pub enum NoteSection {
-    Details,
-    Summary,
-    Decisions,
-    ActionItems,
-    OpenQuestions,
-    MyCommitments,
-    CaptionFixes,
-    Transcript,
-    Recording,
-}
-
-impl ClosedSet for NoteSection {
-    const FIELD: &'static str = "note_section_sha256s section";
 }
 
 #[expect(
