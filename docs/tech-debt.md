@@ -66,7 +66,7 @@ are not published.
 | Tests | Echo: port mrec's tests (`duplicates.rs` 2, `reconcile/tests.rs` 4) | No tests | Phase 4 extras handoff |
 | Tests | stt: port mc's Opus round trip and cache key tests | No tests | Phase 3 stt handoff |
 | Tests | media-archive: tests with a fake Drive | None exist | Phase 4 archive handoff |
-| Review | Run a rendered `/impeccable audit` on the Speech model pane | The pane had a regex-only detector run. The Permissions pane is audited | Phase 3 desktop handoff; debt b06-integrate; wave 3 f4 round 2 audit |
+| Review | Run a rendered `/impeccable audit` on the Local models pane | The pane had a regex-only detector run. The Permissions pane is audited | Phase 3 desktop handoff; debt b06-integrate; wave 3 f4 round 2 audit |
 | Review | Ask: Read the HTTP stop handler body, the `Failure` text in the SSE `error` event, the kill of the `claude` child on cancel, and the server body limit | Not reviewed; the disk filled during the review | Review ask, not checked |
 | Review | Phase 4 checks: Review video (scope C) and the unread files of the media and library review: `crates/backup/src/lib.rs` lines 1 to 149, `run.rs`, `backup_runs.rs`, `routes/backups.rs`, the backup CLI, `media_manifest.rs`, the handler bodies of `routes/meetings.rs`, `notes.rs` and `export.rs`, `seed_note_revision`, `title.rs`, `projector/src/export.rs` and the library CLI | No review covers them | Review media-library-video, coverage |
 | Review | Video capture: Review the extension `tab-video`, `crates/native-host` video code, the mac stream, encoder, muxer and window files, and the finalize alignment | No review has read them; tab video stop on call end and the native-host protocol version are untraced | Review video, not read |
@@ -94,7 +94,7 @@ are not published.
 | Live | Live: debt b05 steps 1 to 6 and the backup steps (Drive token limit, finalize, bad Drive id, purge-due, backups with `pg_bin_dir`) | Not run | Debt b05 handoff |
 | Live | Live: debt b06 steps 1 to 10 and b06-integrate steps 1 to 7 (call language routes, quit and kill, two hosts, proxy limit, owner alerts, purge) | Not run | Debt b06 handoff; debt b06-integrate handoff |
 | Live | Live: debt b08 steps 2 to 8 (links before setup, unknown folder, minimised window, Settings ACL, Range answers, symlink, partial purge) | Not run | Debt b08 handoff |
-| Live | Live: debt b09 steps 1 to 9 (palette keys, Ask panel, citations, note draft, purged media, People, Speech model, release bundle) | Not run | Debt b09 handoff |
+| Live | Live: debt b09 steps 1 to 9 (palette keys, Ask panel, citations, note draft, purged media, People, Local models, release bundle) | Not run | Debt b09 handoff |
 | Live | Live: debt b10 steps 2 to 6 (pause, sleep, video kill, force quit, System Audio prompt) | Not run | Debt b10 handoff |
 | Live | Live: debt b11 steps 1 to 10 (Leave and Cancel, reload chat, nickname URL, huddle Stop then quit, unreadable secret, frozen Slack) | Not run | Debt b11 handoff |
 | Live | Live: pause steps 1 to 8 (decision 72: pause during a call, new call while paused, spans and outages, outbox upgrade) | Not run | Pause handoff |

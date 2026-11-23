@@ -1,8 +1,8 @@
 //! Tells the owner when a call job starts to wait on them: a missing device token, a server
 //! with no Deepgram key, an unreadable settings file, or a language that needs the multilingual
 //! model. One notification per action, once per job and action, and a click opens Settings on
-//! the Speech pane, where the job's row offers Try again. The announced waits are kept in the
-//! queue file, so an app start does not announce a wait again.
+//! the Local models pane, where the job's row offers Try again. The announced waits are kept in
+//! the queue file, so an app start does not announce a wait again.
 
 use std::collections::BTreeSet;
 use std::time::Duration;
@@ -92,7 +92,7 @@ fn alert(action: OwnerAction) -> NoteAlert {
     NoteAlert {
         title: text.title.to_owned(),
         body: text.instruction.to_owned(),
-        click_target: notifications::SPEECH_SETTINGS_ALERT_ID.to_owned(),
+        click_target: notifications::LOCAL_MODELS_ALERT_ID.to_owned(),
     }
 }
 

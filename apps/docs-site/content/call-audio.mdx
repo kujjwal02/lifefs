@@ -140,7 +140,7 @@ it queues every folder no capture holds. The queue ignores a folder it already h
 At quit the app stays open while every capture stops at once, each on its own thread. Each
 stopped folder is queued before the app exits.
 
-A job cuts each stem into 5-minute windows. Settings has a Speech model pane that installs the
+A job cuts each stem into 5-minute windows. Settings has a Local models pane that installs the
 Parakeet set and shows the download as a progress bar. The installer verifies each download
 before it publishes it. The `lifefs-models` command installs, lists and removes the same models
 without the app. It also installs from an archive file already on the Mac.
@@ -152,7 +152,7 @@ archive, and its job skips the diarise step. The host looks for the files at eac
 that skipped the step runs again once they are installed, with no restart. With `lifefs-models`,
 install them as `--model pyannote-segmentation-3-0 --model 3dspeaker-campplus-en`.
 
-The Speech model pane lists the call jobs of this Mac. A job that waits for the owner shows what
+The Local models pane lists the call jobs of this Mac. A job that waits for the owner shows what
 to do: pair the Mac, set the Deepgram key on the server, fix the settings file, or install the
 multilingual model. A failed job shows its reason. Both have Try again, which calls
 `requeue_call_job`; the job skips the steps it already finished. For a job that waits on the
@@ -164,7 +164,7 @@ the job list gets the same text as `instruction`. The queue file keeps the annou
 `owner_alerts`, so an app start does not announce a wait again. A notification that does not
 reach the system is not stored, so the next app start sends it.
 
-The desktop setting `call_language` names the language of this Mac's calls. The Speech model pane
+The desktop setting `call_language` names the language of this Mac's calls. The Local models pane
 sets it and shows the route the next call takes, from `next_call_route`, the rule the host pins a
 route with. The host loads the model again before its next job when an install changed it.
 English is the default. A job
@@ -319,7 +319,7 @@ transcript changed: an equal transcript reuses the extraction and writes no note
 - Zoom, Teams and other call apps are not recorded.
 - The stems stay as 16 kHz WAV segments in the call folder. Nothing compresses them.
 - The proxy's limits live in the server process and start full at each server start.
-- The Speech model pane installs the VAD only as part of the speech set, with Parakeet v3. A Mac
+- The Local models pane installs the VAD only as part of the speech set, with Parakeet v3. A Mac
   that needs only the Deepgram route still downloads Parakeet; `lifefs-models` can install the
   VAD alone.
 - A window runs to its end. A hung model blocks the job host.

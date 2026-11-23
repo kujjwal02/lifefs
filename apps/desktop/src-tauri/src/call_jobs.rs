@@ -1,4 +1,4 @@
-//! The call jobs of this Mac as the Settings Speech pane shows them, and the owner's requeue.
+//! The call jobs of this Mac as the Settings Local models pane shows them, and the owner's requeue.
 //! The queue belongs to `lifefs-desktop-jobs`; this module maps its states to the webview's
 //! types, so a new state in the crate fails this match and not the page. The step, the owner
 //! action and the failure are the crate's own types. The text that tells the owner what to do

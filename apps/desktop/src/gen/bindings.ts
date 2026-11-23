@@ -354,7 +354,7 @@ export type ServerConnection = { status: "ready"; base_url: string; token: strin
  */
 { status: "token_file_exposed"; base_url: string; path: string };
 
-export type SettingsPane = "general" | "sources" | "permissions" | "speech";
+export type SettingsPane = "general" | "sources" | "permissions" | "local-models";
 
 /**  Asks an open inspector to select a job. */
 export type ShowInspectorJob = {

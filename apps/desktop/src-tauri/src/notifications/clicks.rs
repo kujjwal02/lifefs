@@ -13,8 +13,8 @@ pub fn route(app: &tauri::AppHandle) {
                 super::Click::PermissionSettings => {
                     crate::windows::open_settings(&app, crate::windows::SettingsPane::Permissions);
                 }
-                super::Click::SpeechSettings => {
-                    crate::windows::open_settings(&app, crate::windows::SettingsPane::Speech);
+                super::Click::LocalModelsSettings => {
+                    crate::windows::open_settings(&app, crate::windows::SettingsPane::LocalModels);
                 }
                 super::Click::Note { meeting_id } => open_meeting(&app, meeting_id),
                 super::Click::Job { job_id } => {

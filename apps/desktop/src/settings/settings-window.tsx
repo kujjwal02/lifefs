@@ -17,7 +17,7 @@ const panes = [
   { pane: "general", title: "General", icon: <IconAdjustmentsHorizontal size={16} aria-hidden /> },
   { pane: "sources", title: "Sources", icon: <IconPlugConnected size={16} aria-hidden /> },
   { pane: "permissions", title: "Permissions", icon: <IconShieldCheck size={16} aria-hidden /> },
-  { pane: "speech", title: "Speech model", icon: <IconMicrophone size={16} aria-hidden /> },
+  { pane: "local-models", title: "Local models", icon: <IconMicrophone size={16} aria-hidden /> },
 ] as const satisfies readonly { pane: SettingsPane; title: string; icon: ReactNode }[];
 
 /** Follows the tray's requests to show a pane while the window is already open. */
@@ -56,7 +56,7 @@ function PaneView({ pane }: { readonly pane: SettingsPane }) {
       return <SourcesPane />;
     case "permissions":
       return <PermissionsPane />;
-    case "speech":
+    case "local-models":
       return <LocalModelsPane />;
   }
 }

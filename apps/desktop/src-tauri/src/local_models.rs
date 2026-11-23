@@ -1,4 +1,4 @@
-//! The Settings Speech model pane: where the Parakeet speech set and the optional speaker set
+//! The Settings Local models pane: where the Parakeet speech set and the optional speaker set
 //! stand on disk, and an Install button for each. The installer writes its state next to the
 //! model, so the pane reads progress there.
 

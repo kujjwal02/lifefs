@@ -157,7 +157,7 @@ function ModelSetSetting({
 export function LocalModelsPane() {
   return (
     <div className="flex flex-col gap-4">
-      <PaneHeading title="Speech model">Turns call audio into text on this Mac.</PaneHeading>
+      <PaneHeading title="Local models">Turns call audio into text on this Mac.</PaneHeading>
       <ModelSetSetting set="speech" label="Speech model" purpose="Writes the transcript." />
       <ModelSetSetting
         set="speakers"
