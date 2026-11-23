@@ -1,0 +1,25 @@
+model {
+  extend lifefs {
+    ax = module 'ax' {
+      #crate
+      technology 'Rust, clap'
+      description 'The lifefs-ax tool in tools/ax. Presses, reads and waits for a control under a known window of a running app, found by role, DOM id, description or title. One batched read per element keeps a press under 1 s, and each call prints one JSON line with the nodes it read and its time. The Slack huddle live pass drives Slack and the lifefs tray with it. No product crate depends on it.'
+      summary 'Accessibility tool for live passes'
+      metadata { cargo 'lifefs-ax' }
+    }
+  }
+
+  lifefs.ax -> lifefs.accessibility 'reads and presses through'
+  lifefs.ax -> lifefs.huddle-captions 'presses the Slack huddle controls the reader watches' { #runtime }
+  lifefs.check -> lifefs.ax 'clippy, cargo deny' { #runtime }
+  owner -> lifefs.ax 'runs just live-slack, which drives Slack through it' { #runtime }
+}
+
+views {
+  view live-slack of lifefs.ax {
+    title 'Slack huddle live pass'
+    description 'The live pass drives Slack and the tray through lifefs-ax, and the huddle reader turns the huddle into lines for the server.'
+    include owner, lifefs.ax, lifefs.accessibility, lifefs.huddle-captions, lifefs.slack-huddle, lifefs.outbox, lifefs.server
+    autoLayout LeftRight
+  }
+}

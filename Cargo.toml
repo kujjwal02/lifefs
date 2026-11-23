@@ -12,6 +12,7 @@ members = [
   "crates/sources/google-calendar",
   "crates/sources/meet",
   "crates/sources/slack-huddle",
+  "tools/ax",
   "tools/live",
 ]
 exclude = ["crates/sources", "crates/pipelines"]

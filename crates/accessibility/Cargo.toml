@@ -1,0 +1,44 @@
+[package]
+name = "lifefs-accessibility"
+description = "Safe calls to the macOS accessibility API: read and press another app's controls. The only unsafe accessibility code in the workspace"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-app-kit = { workspace = true, features = ["libc", "NSRunningApplication"] }
+objc2-application-services = { workspace = true, features = [
+  "HIServices",
+  "AXError",
+  "AXUIElement",
+  "libc",
+] }
+objc2-core-foundation = { workspace = true, features = [
+  "CFArray",
+  "CFDictionary",
+  "CFNumber",
+  "CFString",
+] }
+objc2-foundation = { workspace = true, features = ["NSArray", "NSEnumerator", "NSString", "NSURL"] }
+
+# The workspace forbids unsafe code, and `forbid` cannot be lowered per module. This adapter
+# crate calls the macOS accessibility API, so it denies unsafe code and allows it in `mac` alone.
+# The clippy table repeats the workspace one, since a crate cannot inherit part of a lints table.
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+dbg_macro = "deny"
+print_stdout = "deny"
+wildcard_enum_match_arm = "deny"
+let_underscore_must_use = "deny"
+indexing_slicing = "deny"
+too_many_lines = "warn"
+cognitive_complexity = "warn"
