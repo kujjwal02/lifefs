@@ -54,6 +54,11 @@ pub enum DesktopJobError {
     Finalize(#[from] call_finalize::FinalizeError),
     #[error("could not diarise the call: {0}")]
     Diarize(#[from] lifefs_diarize::DiarizeError),
+    /// The speech models folder did not read, or this build's catalogue is broken. Distinct
+    /// from a model that is not installed, which waits for the install. The diarise step skips
+    /// on its own unreadable folder and only logs the `InstallError`.
+    #[error("could not read the model files: {0}")]
+    ModelFiles(#[source] lifefs_stt_local::InstallError),
     #[error("could not archive the call's media: {0}")]
     Archive(#[from] lifefs_media_archive::ArchiveError),
     /// The server gave no Drive token for a reason that may pass: it is down, or the device
@@ -143,6 +148,7 @@ impl DesktopJobError {
             Self::LineJson(_) => "line_json",
             Self::Finalize(error) => finalize_kind(error),
             Self::Diarize(_) => "diarize",
+            Self::ModelFiles(error) => error.kind(),
             Self::Archive(error) => error.log_fields().error_kind,
             Self::DriveGrant { .. } => "drive_grant",
             Self::DriveNeedsConsent { .. } => "drive_needs_consent",

@@ -5,7 +5,8 @@ use crate::{
     InferenceError, SAMPLE_RATE_HZ,
     catalogue::{ModelCatalogue, ModelId},
     detector::{SpeechDetector, normalized, span_of},
-    download::installed_folder,
+    download::{InstallError, installed_folder},
+    install_state::installed_files,
     milliseconds,
     parakeet::{SpeechSegment, TdtRecognizer},
 };
@@ -26,8 +27,8 @@ pub enum SpeechLoadError {
     ParakeetNotInstalled,
     #[error("the Silero VAD model is not installed in the models directory; install silero-vad")]
     VadNotInstalled,
-    #[error("the models directory holds an unsafe path or cannot be read")]
-    UnreadableModels,
+    #[error("the models directory holds an unsafe path or cannot be read: {0}")]
+    UnreadableModels(#[source] InstallError),
     #[error("the installed speech model could not be loaded")]
     ModelFailed,
 }
@@ -37,15 +38,10 @@ pub enum SpeechLoadError {
 ///
 /// # Errors
 ///
-/// Returns `ModelFailed` when the pinned catalogue does not read, or `UnreadableModels`.
-pub fn parakeet_to_load(dir: &Path) -> Result<Option<ModelId>, SpeechLoadError> {
-    let catalogue = ModelCatalogue::pinned().map_err(|_| SpeechLoadError::ModelFailed)?;
+/// Returns the `installed_files` error: the catalogue or the models directory did not read.
+pub fn parakeet_to_load(dir: &Path) -> Result<Option<ModelId>, InstallError> {
     for id in [ModelId::ParakeetTdtV3, ModelId::ParakeetTdt110mEn] {
-        let model = catalogue.model(id).ok_or(SpeechLoadError::ModelFailed)?;
-        if installed_folder(dir, model)
-            .map_err(|_| SpeechLoadError::UnreadableModels)?
-            .is_some()
-        {
+        if installed_files(dir, id)?.is_some() {
             return Ok(Some(id));
         }
     }
@@ -72,10 +68,12 @@ impl Parakeet {
         let catalogue = ModelCatalogue::pinned().map_err(|_| SpeechLoadError::ModelFailed)?;
         let folder_of = |id: ModelId| {
             let model = catalogue.model(id).ok_or(SpeechLoadError::ModelFailed)?;
-            installed_folder(dir, model).map_err(|_| SpeechLoadError::UnreadableModels)
+            installed_folder(dir, model).map_err(SpeechLoadError::UnreadableModels)
         };
         let detector = SpeechDetector::load_from(&catalogue, dir)?;
-        let model = parakeet_to_load(dir)?.ok_or(SpeechLoadError::ParakeetNotInstalled)?;
+        let model = parakeet_to_load(dir)
+            .map_err(SpeechLoadError::UnreadableModels)?
+            .ok_or(SpeechLoadError::ParakeetNotInstalled)?;
         let parakeet_folder = folder_of(model)?.ok_or(SpeechLoadError::ParakeetNotInstalled)?;
         let languages = catalogue
             .model(model)

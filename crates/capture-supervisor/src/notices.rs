@@ -1,8 +1,8 @@
 //! What the user hears about a running capture, and the flight recorder dumps behind it. A
 //! notice goes out when a condition starts, not at every helper line that repeats it: the
 //! helpers read permissions at each segment start and retry a missing mic every 15 s. Silent
-//! call audio and failed video are common and need no new act after the first notice, so each
-//! goes out once per call.
+//! call audio, a stem with no file and failed video need no new act after the first notice, so
+//! each goes out once per call.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -12,7 +12,7 @@ use capture_protocol::{AudioCommand, PermissionService, PermissionState, VideoCo
 
 use crate::CaptureReport;
 use crate::run::CallRun;
-use crate::silence::SilenceWarning;
+use crate::stem_watch::{ExplainedMissing, StemWarning};
 
 /// Whether the mic stem has an input.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -32,6 +32,8 @@ const LOG_ID_LEN: usize = 32;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum OncePerCall {
     SystemAudioSilent,
+    MicMissing,
+    SystemAudioMissing,
     VideoFailed,
 }
 
@@ -88,19 +90,40 @@ impl Notices {
 }
 
 impl CallRun {
-    /// Reports each silence warning. Both stems silent also dumps the audio helper's recorder,
-    /// whose level lines show which stem went quiet first.
-    pub(crate) fn note_silence(&mut self, warnings: Vec<SilenceWarning>) {
+    /// Reports each stem warning. Both stems silent and a missing stem also dump the audio
+    /// helper's recorder, whose level lines show which stem went quiet or never opened.
+    pub(crate) fn note_stem_warnings(&mut self, warnings: Vec<StemWarning>) {
         for warning in warnings {
-            let call_key = self.call_key.clone();
             match warning {
-                SilenceWarning::BothStems => {
+                StemWarning::BothStemsSilent => {
                     self.ask_recorder_dump(DumpedHelper::Audio);
-                    self.report(CaptureReport::BothStemsSilent { call_key });
+                    self.report(CaptureReport::BothStemsSilent {
+                        call_key: self.call_key.clone(),
+                    });
                 }
-                SilenceWarning::SystemAudio => self.note_once(OncePerCall::SystemAudioSilent),
+                StemWarning::SystemAudioSilent => self.note_once(OncePerCall::SystemAudioSilent),
+                StemWarning::MicMissing => self.note_once(OncePerCall::MicMissing),
+                StemWarning::SystemAudioMissing => {
+                    self.note_once(OncePerCall::SystemAudioMissing);
+                }
             }
         }
+    }
+
+    /// The missing stems another notice explains: a mic reported unavailable or a denied
+    /// permission has its own notice, so the stem watch does not warn for it.
+    pub(crate) fn explained_missing(&self) -> ExplainedMissing {
+        ExplainedMissing {
+            is_mic_explained: self.notices.mic != MicInput::Available
+                || self.is_access_missing(PermissionService::Microphone),
+            is_system_audio_explained: self.is_access_missing(PermissionService::AudioCapture),
+        }
+    }
+
+    /// Whether `service` last read as denied or restricted, which `note_permission` reported.
+    /// A service never read, or read only as unknown or not determined, is not missing.
+    fn is_access_missing(&self, service: PermissionService) -> bool {
+        self.notices.permissions.get(&service) == Some(&Access::Missing)
     }
 
     /// Reports a notice the first time its condition comes up in this call.
@@ -108,9 +131,18 @@ impl CallRun {
         if !self.notices.told.insert(notice) {
             return;
         }
+        match notice {
+            // The level lines in the recorder show which stem never opened.
+            OncePerCall::MicMissing | OncePerCall::SystemAudioMissing => {
+                self.ask_recorder_dump(DumpedHelper::Audio);
+            }
+            OncePerCall::SystemAudioSilent | OncePerCall::VideoFailed => {}
+        }
         let call_key = self.call_key.clone();
         self.report(match notice {
             OncePerCall::SystemAudioSilent => CaptureReport::SystemAudioSilent { call_key },
+            OncePerCall::MicMissing => CaptureReport::MicMissing { call_key },
+            OncePerCall::SystemAudioMissing => CaptureReport::SystemAudioMissing { call_key },
             OncePerCall::VideoFailed => CaptureReport::VideoFailed { call_key },
         });
     }

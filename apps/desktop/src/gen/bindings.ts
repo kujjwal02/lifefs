@@ -82,7 +82,8 @@ export const commands = {
 	 * 
 	 *  # Errors
 	 * 
-	 *  A `CommandError` when the pinned catalogue does not parse.
+	 *  A `CommandError` when the pinned catalogue does not parse or lacks a model of the set, or
+	 *  when the folder read stops on a panic.
 	 */
 	localModels: (set: ModelSet, options?: InvokeOptions) => __TAURI_INVOKE<LocalModelSet>("local_models", { set }, options),
 	/**
@@ -113,7 +114,14 @@ export const commands = {
 	 *  A message for the owner: what stopped the restore and what to do.
 	 */
 	restoreCallMedia: (callFolder: string, mediaAt: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("restore_call_media", { callFolder, mediaAt }, options),
-	/**  The route of the next call in `language`. */
+	/**
+	 *  The route of the next call in `language`. The models folder is read on a blocking thread,
+	 *  off the main thread.
+	 * 
+	 *  # Errors
+	 * 
+	 *  A `CommandError` when the folder read stops on a panic.
+	 */
 	callLanguageRoute: (language: CallLanguage, options?: InvokeOptions) => __TAURI_INVOKE<CallRoute>("call_language_route", { language }, options),
 	/**  Logs `failure` with its `error.kind`. */
 	reportWebviewFailure: (failure: WebviewFailure, options?: InvokeOptions) => __TAURI_INVOKE<void>("report_webview_failure", { failure }, options),
@@ -175,7 +183,12 @@ export type CallJobFailure =
  *  The archive is on and the owner has not given Drive access. The owner signs in to Google
  *  with Drive access, then requeues the job.
  */
-"drive_needs_consent";
+"drive_needs_consent" | 
+/**
+ *  The speech models folder or this build's model catalogue did not read. The owner
+ *  installs the models again in Settings, then requeues the job.
+ */
+"models_unreadable";
 
 /**  What the owner does so a job waiting on them can run. */
 export type CallJobOwnerAction = 
@@ -188,7 +201,7 @@ export type CallJobOwnerAction =
 /**
  *  The call language needs Parakeet v3 on this Mac: Deepgram does not take it, or the job
  *  pinned the Mac route and the installed model no longer covers the language. The host
- *  loads a new model at its next start.
+ *  loads the new model before its next job.
  */
 "install_multilingual_model";
 
@@ -202,11 +215,16 @@ export type CallJobProgress = { state: "queued" } | { state: "running"; step: Ca
 { state: "unreadable" };
 
 /**  Whether a done job got its speakers. */
-export type CallJobSpeakers = "diarized" | 
+export type CallJobSpeakers = { outcome: "diarized" } | 
 /**  The diarise models are not installed. The job runs again once they are. */
-"skipped_models_not_installed" | 
+{ outcome: "skipped_models_not_installed" } | 
 /**  The models came after the stems were deleted. Nothing is left to diarise. */
-"skipped_media_gone";
+{ outcome: "skipped_media_gone" } | 
+/**
+ *  The diarise models folder did not read. The job runs again once the models read.
+ *  `instruction` tells the owner what to do, in the words the notification uses.
+ */
+{ outcome: "skipped_models_unreadable"; instruction: string };
 
 /**  The step a running job is at, for the app's job list. `window` counts from 0. */
 export type CallJobStep = 
@@ -235,7 +253,9 @@ export type CallRoute =
 /**  No speech model is installed; every call waits for it. */
 "needs_speech_model" | 
 /**  No installed model covers the language and Deepgram does not take it. */
-"needs_multilingual_model";
+"needs_multilingual_model" | 
+/**  The models folder did not read, so the route is unknown and the next call fails. */
+"models_unreadable";
 
 /**  When the call started, from its folder name. */
 export type CallStart = 
@@ -269,8 +289,11 @@ export type DeviceSource = "meet" | "slack-huddle";
 /**  What the page says about its draft. */
 export type DraftState = "clear" | "unsaved";
 
+/**
+ *  One model set's row. The page titles it by its `ModelSet` in plain words, so no model name
+ *  reaches the user.
+ */
 export type LocalModelSet = {
-	name: string,
 	size_megabytes: number,
 	install: ModelSetInstall,
 };
@@ -317,7 +340,7 @@ export type ServerConnection = { status: "ready"; base_url: string; token: strin
  */
 { status: "token_file_exposed"; base_url: string; path: string };
 
-export type SettingsPane = "general" | "sources" | "permissions" | "speech";
+export type SettingsPane = "general" | "sources" | "permissions" | "local-models";
 
 /**  Asks an open inspector to select a job. */
 export type ShowInspectorJob = {

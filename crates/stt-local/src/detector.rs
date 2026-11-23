@@ -40,7 +40,7 @@ impl SpeechDetector {
             .model(ModelId::SileroVad)
             .ok_or(SpeechLoadError::ModelFailed)?;
         let folder = installed_folder(dir, model)
-            .map_err(|_| SpeechLoadError::UnreadableModels)?
+            .map_err(SpeechLoadError::UnreadableModels)?
             .ok_or(SpeechLoadError::VadNotInstalled)?;
         let vad = Silero::load(&folder.join("silero_vad.onnx"))
             .map_err(|_| SpeechLoadError::ModelFailed)?;

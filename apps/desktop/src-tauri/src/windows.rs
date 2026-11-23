@@ -22,12 +22,12 @@ pub const MAIN: &str = "main";
 const SCENARIO_VARIABLE: &str = "LIFEFS_UI_SCENARIO";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "kebab-case")]
 pub enum SettingsPane {
     General,
     Sources,
     Permissions,
-    Speech,
+    LocalModels,
 }
 
 /// Asks an open Settings window to show a pane.
@@ -53,8 +53,8 @@ fn page(window: &str, extra: &str) -> WebviewUrl {
     WebviewUrl::App(format!("index.html?window={window}{extra}{scenario}").into())
 }
 
-/// What a second launch opens: Settings for `--settings [general|sources|permissions|speech]`,
-/// else the main window.
+/// What a second launch opens: Settings for
+/// `--settings [general|sources|permissions|local-models]`, else the main window.
 pub fn open_for_launch(app: &AppHandle, arguments: &[String]) {
     let Some(flag) = arguments
         .iter()
@@ -66,7 +66,7 @@ pub fn open_for_launch(app: &AppHandle, arguments: &[String]) {
     match arguments.get(flag + 1).map(String::as_str) {
         Some("sources") => open_settings(app, SettingsPane::Sources),
         Some("permissions") => open_settings(app, SettingsPane::Permissions),
-        Some("speech") => open_settings(app, SettingsPane::Speech),
+        Some("local-models") => open_settings(app, SettingsPane::LocalModels),
         Some("general") | None => open_settings(app, SettingsPane::General),
         Some(_) => {
             crate::log::warn(
@@ -84,7 +84,7 @@ pub fn open_settings(app: &AppHandle, pane: SettingsPane) {
         SettingsPane::General => "&pane=general",
         SettingsPane::Sources => "&pane=sources",
         SettingsPane::Permissions => "&pane=permissions",
-        SettingsPane::Speech => "&pane=speech",
+        SettingsPane::LocalModels => "&pane=local-models",
     };
     if let Some(window) = app.get_webview_window(SETTINGS) {
         if (ShowSettingsPane { pane }).emit_to(app, SETTINGS).is_err() {

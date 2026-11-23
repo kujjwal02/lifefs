@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { events } from "../gen/bindings";
 import { useInspectorCalls, useJobs } from "../server/inspector-queries";
 import type { InspectorCall, JobState, JobView } from "../server/inspector-schema";
-import { asyncState, useRetryJob } from "../server/queries";
+import { filledState, useRetryJob } from "../server/queries";
 import { ActionBar } from "./actions";
 import { CallView, useCallJobs } from "./call-view";
 import { EventStream } from "./event-stream";
@@ -178,11 +178,7 @@ export function InspectorWindow({ initialJobId }: { readonly initialJobId: strin
       <main className="flex min-w-0 flex-1 flex-col">
         {calls.isError && calls.data === undefined ? (
           <Page width="full" title="Dev inspector">
-            <AsyncView
-              state={asyncState(calls, () => false)}
-              loadingLabel="Loading the inspector"
-              empty={{ title: "Nothing to show" }}
-            >
+            <AsyncView state={filledState(calls)} loadingLabel="Loading the inspector">
               {() => null}
             </AsyncView>
           </Page>

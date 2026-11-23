@@ -66,12 +66,12 @@ Reads never overlap, so an older read never replaces a newer one.
 | Sources | Google Drive: the server's Drive connection and its account, read only | The server, `GET /google/drive/connection` |
 | Sources | Kept on this Mac: the calls the last purge kept, each with its reason, and Try again | The server, `GET /media/purge-kept` |
 | Permissions | Microphone, system audio, screen recording, accessibility, input monitoring, calendar, notifications | macOS. The pane only reads and requests. macOS reads system audio as unknown, so a refusal the capture helper met shows as denied |
-| Speech model | The local Parakeet speech set and the optional speaker set: install and its progress | The models folder in the data folder |
+| Local models | The local Parakeet speech set and the optional speaker set: install and its progress | The models folder in the data folder |
 
 Cmd+1 to Cmd+4 pick a pane. The Permissions pane reads each permission through the capture
 helper with `permission_rows`, which never prompts, and reads again when the window regains
 focus. Request calls `request_permission`. The first ask may show the macOS prompt. A later ask
-opens System Settings. The Speech model pane reads the pinned catalogue and the models folder
+opens System Settings. The Local models pane reads the pinned catalogue and the models folder
 with `local_models`, with no network. Install calls `install_local_models`, which returns at
 once. The pane then polls every second until the set is installed or failed.
 
@@ -308,7 +308,7 @@ The app and host mode share one folder: `~/Library/Application Support/app.lifef
 | Launch | What runs |
 |---|---|
 | No arguments | The menu bar app. A second launch opens the main window in the first |
-| `--settings general`, `--settings sources`, `--settings permissions` or `--settings speech` | In a running app, opens Settings on that pane. Any other pane name opens General |
+| `--settings general`, `--settings sources`, `--settings permissions` or `--settings local-models` | In a running app, opens Settings on that pane. Any other pane name opens General |
 | A `chrome-extension://` origin | The native messaging host (`lifefs-native-host`), in the app's data folder |
 | `write-bindings <path>` | Writes the TypeScript command bindings and exits |
 | `write-native-manifest <chrome user data dir>` | Writes the native host manifest for this binary into that Chrome profile and exits. `just dev` uses it |

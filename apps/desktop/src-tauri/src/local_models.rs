@@ -1,4 +1,4 @@
-//! The Settings Speech model pane: where the Parakeet speech set and the optional speaker set
+//! The Settings Local models pane: where the Parakeet speech set and the optional speaker set
 //! stand on disk, and an Install button for each. The installer writes its state next to the
 //! model, so the pane reads progress there.
 
@@ -6,7 +6,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use lifefs_stt_local::{
-    ModelCatalogue, ModelId, ModelInstall, install, installed, speaker_models_installed,
+    InstallFailure, ModelCatalogue, ModelId, ModelInstall, install, set_installed,
 };
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager as _};
@@ -32,24 +32,10 @@ impl ModelSet {
         }
     }
 
-    /// The catalogue names of the set's models, so the row names what it downloads.
-    fn name(self, catalogue: &ModelCatalogue) -> Result<String, CommandError> {
-        let names = self
-            .ids()
-            .iter()
-            .map(|id| catalogue.model(*id).map(|model| model.name.as_str()))
-            .collect::<Option<Vec<_>>>()
-            .ok_or_else(|| {
-                CommandError::new("A model of this set is not in this build's catalogue.")
-            })?;
-        Ok(names.join(" and "))
-    }
-
+    /// The row shows the set it installs, so its Install button is there whenever a model of
+    /// the set is missing.
     fn on_disk(self, models_dir: &Path) -> ModelInstall {
-        match self {
-            Self::Speech => installed(models_dir),
-            Self::Speakers => speaker_models_installed(models_dir),
-        }
+        set_installed(models_dir, self.ids())
     }
 }
 
@@ -67,9 +53,10 @@ pub enum ModelSetInstall {
     },
 }
 
+/// One model set's row. The page titles it by its `ModelSet` in plain words, so no model name
+/// reaches the user.
 #[derive(Debug, Clone, Serialize, specta::Type)]
 pub struct LocalModelSet {
-    pub name: String,
     pub size_megabytes: u32,
     pub install: ModelSetInstall,
 }
@@ -129,6 +116,29 @@ fn megabytes(bytes: u64) -> u32 {
         .unwrap_or(u32::MAX)
 }
 
+/// Rounds down, so the count never runs ahead of the bytes on disk. A set of 36.6 MB with
+/// 36.5 MB received reads "36 of 37 MB".
+fn received_megabytes(bytes: u64) -> u32 {
+    u32::try_from(bytes / BYTES_PER_MEGABYTE).unwrap_or(u32::MAX)
+}
+
+/// What the row says about a failure the disk shows. A read of the models folder fails the same
+/// way an install does, so the text names the cause rather than a last install.
+const fn failure_message(failure: InstallFailure) -> &'static str {
+    match failure {
+        InstallFailure::Network => "The download failed. Check the connection, then install again.",
+        InstallFailure::Integrity => "The download did not match its checksum. Install again.",
+        InstallFailure::DiskSpace => {
+            "There is not enough free space. Free some, then install again."
+        }
+        InstallFailure::UnsafeFiles => {
+            "The models folder holds an unsafe path or archive entry. Install again."
+        }
+        InstallFailure::Disk => "The models folder could not be read or written. Install again.",
+        InstallFailure::Internal => "The install stopped on an internal error. Install again.",
+    }
+}
+
 fn shown(on_disk: ModelInstall, run: InstallRun, total_megabytes: u32) -> ModelSetInstall {
     let starting = ModelSetInstall::Installing {
         downloaded_megabytes: 0,
@@ -143,7 +153,7 @@ fn shown(on_disk: ModelInstall, run: InstallRun, total_megabytes: u32) -> ModelS
             },
             InstallRun::Running,
         ) => ModelSetInstall::Installing {
-            downloaded_megabytes: megabytes(received_bytes),
+            downloaded_megabytes: received_megabytes(received_bytes),
             total_megabytes: megabytes(total_bytes),
         },
         (ModelInstall::Verifying, InstallRun::Running) => ModelSetInstall::Installing {
@@ -155,8 +165,8 @@ fn shown(on_disk: ModelInstall, run: InstallRun, total_megabytes: u32) -> ModelS
             InstallRun::Running,
         ) => starting,
         (_, InstallRun::Failed { message }) => ModelSetInstall::Failed { message },
-        (ModelInstall::Failed { .. }, InstallRun::NoneStarted) => ModelSetInstall::Failed {
-            message: "The last install failed. Install again.".to_owned(),
+        (ModelInstall::Failed { failure }, InstallRun::NoneStarted) => ModelSetInstall::Failed {
+            message: failure_message(failure).to_owned(),
         },
         // A download state with no run here is one an earlier app run left; Install resumes it.
         (
@@ -173,27 +183,34 @@ fn shown(on_disk: ModelInstall, run: InstallRun, total_megabytes: u32) -> ModelS
 ///
 /// # Errors
 ///
-/// A `CommandError` when the pinned catalogue does not parse.
+/// A `CommandError` when the pinned catalogue does not parse or lacks a model of the set, or
+/// when the folder read stops on a panic.
 #[tauri::command]
 #[specta::specta]
 pub async fn local_models(app: AppHandle, set: ModelSet) -> Result<LocalModelSet, CommandError> {
     let catalogue = ModelCatalogue::pinned()
         .map_err(|_| CommandError::new("The model catalogue in this build is invalid."))?;
-    let name = set.name(&catalogue)?;
-    let size_megabytes = megabytes(
-        set.ids()
-            .iter()
-            .filter_map(|id| catalogue.model(*id))
-            .map(|part| part.size)
-            .sum(),
-    );
+    let size_bytes = set
+        .ids()
+        .iter()
+        .map(|id| catalogue.model(*id).map(|part| part.size))
+        .sum::<Option<u64>>()
+        .ok_or_else(|| {
+            CommandError::new("A model of this set is not in this build's catalogue.")
+        })?;
+    let size_megabytes = megabytes(size_bytes);
     let models_dir = app.state::<DesktopState>().dirs().models();
     let on_disk = tauri::async_runtime::spawn_blocking(move || set.on_disk(&models_dir))
         .await
-        .map_err(|_| CommandError::new("The models folder could not be read."))?;
+        .map_err(|_| {
+            crate::log::error(
+                "settings.models_read_panicked",
+                "the models folder read panicked",
+            );
+            CommandError::new("The models folder read stopped on an internal error.")
+        })?;
     let run = app.state::<ModelSetInstallRuns>().run(set);
     Ok(LocalModelSet {
-        name,
         size_megabytes,
         install: shown(on_disk, run, size_megabytes),
     })

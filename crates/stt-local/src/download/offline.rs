@@ -19,7 +19,7 @@ pub async fn uninstall(id: ModelId, dir: &Path) -> Result<(), InstallError> {
     let model = ModelCatalogue::pinned()?
         .model(id)
         .cloned()
-        .ok_or(InstallError::Task)?;
+        .ok_or(InstallError::NotInCatalogue(id))?;
     let dir = dir.to_path_buf();
     tokio::task::spawn_blocking(move || {
         private_dir(&dir)?;

@@ -92,6 +92,7 @@ fn outcome_of(error: &DesktopJobError) -> RunOutcome {
         DesktopJobError::DriveNeedsConsent { .. } => {
             RunOutcome::ForGood(JobFailure::DriveNeedsConsent)
         }
+        DesktopJobError::ModelFiles(_) => RunOutcome::ForGood(JobFailure::ModelsUnreadable),
         DesktopJobError::CreateFolder { .. }
         | DesktopJobError::UnreadableState { .. }
         | DesktopJobError::FolderNotUtf8 { .. }

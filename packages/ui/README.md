@@ -58,7 +58,7 @@ Wrap the app root in `UiProvider` and call `applyShell` once before the first re
 | `Notice`, `NoticeProps` | Framed line that says why something is absent, or an alert for a failure, with one action. |
 | `NavItem`, `NavItemProps` | Sidebar entry: the current page, another page, or a pressed toggle. |
 | `ListboxOption`, `ListboxOptionProps` | Option row of a listbox driven by `aria-activedescendant`. |
-| `AsyncView`, `AsyncViewProps`, `AsyncState` | Renders loading, empty, error or ready from one discriminated union. |
+| `AsyncView`, `AsyncViewProps`, `AsyncState`, `FilledAsyncState` | Renders loading, empty, error or ready from one discriminated union. A filled state, which is never empty, takes no `empty` prop. |
 | `Empty`, `EmptyProps` | Empty state that says what appears here and how to get it. |
 | `presets`, `MotionPreset` | Enter and exit props for Motion: `fade`, `rise`, `sheet`, `pop`. |
 | `transitions`, `layoutTransition` | Motion transitions per duration token; `layoutTransition` is for `layoutId`. |

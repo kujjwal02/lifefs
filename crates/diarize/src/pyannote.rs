@@ -13,6 +13,23 @@ use crate::{DiarizeError, MAX_AUDIO_SAMPLES, SAMPLE_RATE};
 
 const INFERENCE_THREADS: u8 = 4;
 
+/// The name of the embedding model, such as `3dspeaker-campplus-en`. Each `VoiceEmbedding`
+/// stores it, so vectors of two models are never compared.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EmbeddingModelName(String);
+
+impl EmbeddingModelName {
+    #[must_use]
+    pub fn new(name: impl Into<String>) -> Self {
+        Self(name.into())
+    }
+
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
 /// The two model files `Pyannote::load` reads. The caller names them, so the installer's catalogue
 /// is the one place that knows where they are.
 #[derive(Debug, Clone)]
@@ -21,16 +38,14 @@ pub struct PyannoteModels {
     pub segmentation: PathBuf,
     /// Absolute path of the CAM++ embedding ONNX file.
     pub embedding: PathBuf,
-    /// The embedding model's name, stored with each vector so vectors of two models are never
-    /// compared.
-    pub embedding_model: String,
+    pub embedding_model: EmbeddingModelName,
 }
 
 /// Loaded pyannote diarizer with its embedding extractor.
 pub struct Pyannote {
     // The native calls need exclusive access, and one job thread at a time runs inference.
     diarizer: Mutex<Diarizer>,
-    embedding_model: String,
+    embedding_model: EmbeddingModelName,
 }
 
 impl Pyannote {
@@ -68,7 +83,7 @@ impl Pyannote {
     }
 
     /// The embedding model's name, as each `VoiceEmbedding` stores it.
-    pub(crate) fn embedding_model(&self) -> &str {
+    pub(crate) const fn embedding_model(&self) -> &EmbeddingModelName {
         &self.embedding_model
     }
 }
@@ -100,7 +115,7 @@ fn read_stem(stem: &Path) -> Result<Vec<f32>, DiarizeError> {
 
 fn core_types(
     diarization: Diarization,
-    embedding_model: &str,
+    embedding_model: &EmbeddingModelName,
 ) -> Result<(Vec<SpeakerTurn>, Vec<VoiceEmbedding>), DiarizeError> {
     let narrow_speaker = |index: u32| u8::try_from(index).map_err(|_| DiarizeError::InvalidOutput);
     let narrow_ms = |ms: u64| u32::try_from(ms).map_err(|_| DiarizeError::InvalidOutput);
@@ -129,7 +144,7 @@ fn core_types(
             }
             Ok(VoiceEmbedding {
                 speaker: narrow_speaker(speaker.index)?,
-                model: embedding_model.to_owned(),
+                model: embedding_model.as_str().to_owned(),
                 vector: speaker.embedding,
             })
         })

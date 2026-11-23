@@ -1,6 +1,6 @@
-//! The owner waits the app has announced, kept in the queue file so an app start does not
-//! announce a wait again. The app owns the rule of which waits to announce; this module keeps
-//! its answer.
+//! The owner alerts the app has announced, kept in the queue file so an app start does not
+//! announce one again. The app owns the rule of which alerts to announce; this module keeps its
+//! answer.
 
 use std::collections::BTreeSet;
 
@@ -10,17 +10,40 @@ use crate::error::DesktopJobError;
 use crate::job::{DesktopJobId, OwnerAction};
 use crate::queue::DesktopJobQueue;
 
-/// One wait the owner was told about: the job and the action it waited on.
-pub type AnnouncedWait = (DesktopJobId, OwnerAction);
+/// What the owner was told about one job.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum OwnerAlert {
+    /// The job waits on the owner's action.
+    Wait(OwnerAction),
+    /// The job finished without speakers: the speaker models folder did not read.
+    SpeakerModelsUnreadable,
+}
+
+/// The stored name of `SpeakerModelsUnreadable`. Owner action names are snake case with no dot,
+/// so the `skip.` prefix keeps it apart from every action, a later one included.
+const SPEAKER_MODELS_UNREADABLE: &str = "skip.speaker_models_unreadable";
+
+impl OwnerAlert {
+    /// The alert's name in the `owner_alerts` table.
+    const fn as_str(self) -> &'static str {
+        match self {
+            Self::Wait(action) => action.as_str(),
+            Self::SpeakerModelsUnreadable => SPEAKER_MODELS_UNREADABLE,
+        }
+    }
+}
+
+/// One alert the owner was told about, by job.
+pub type AnnouncedAlert = (DesktopJobId, OwnerAlert);
 
 impl DesktopJobQueue {
-    /// Every wait the app has announced and still holds. A row a newer build wrote, with an
-    /// action this build does not know, is left out.
+    /// Every alert the app has announced and still holds. A row a newer build wrote, with an
+    /// alert this build does not know, is left out.
     ///
     /// # Errors
     ///
     /// Returns the database error.
-    pub fn announced_owner_waits(&self) -> Result<BTreeSet<AnnouncedWait>, DesktopJobError> {
+    pub fn announced_owner_alerts(&self) -> Result<BTreeSet<AnnouncedAlert>, DesktopJobError> {
         let connection = self.lock();
         let mut statement = connection.prepare("SELECT job_id, action FROM owner_alerts")?;
         let rows = statement
@@ -30,26 +53,26 @@ impl DesktopJobQueue {
             .collect::<Result<Vec<_>, _>>()?;
         Ok(rows
             .into_iter()
-            .filter_map(|(job_id, action)| Some((job_id, action_of(&action)?)))
+            .filter_map(|(job_id, alert)| Some((job_id, alert_of(&alert)?)))
             .collect())
     }
 
-    /// Stores `waits` as the announced waits, in place of the ones stored before.
+    /// Stores `alerts` as the announced alerts, in place of the ones stored before.
     ///
     /// # Errors
     ///
     /// Returns the database error.
-    pub fn keep_announced_owner_waits(
+    pub fn keep_announced_owner_alerts(
         &self,
-        waits: &BTreeSet<AnnouncedWait>,
+        alerts: &BTreeSet<AnnouncedAlert>,
     ) -> Result<(), DesktopJobError> {
         let mut connection = self.lock();
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         transaction.execute("DELETE FROM owner_alerts", [])?;
-        for (job_id, action) in waits {
+        for (job_id, alert) in alerts {
             transaction.execute(
                 "INSERT INTO owner_alerts (job_id, action) VALUES (?1, ?2)",
-                rusqlite::params![job_id, action.as_str()],
+                rusqlite::params![job_id, alert.as_str()],
             )?;
         }
         transaction.commit()?;
@@ -57,8 +80,13 @@ impl DesktopJobQueue {
     }
 }
 
-/// The action a row names. Serde reads the name as the job state does, so a new action needs no
-/// change here. A name this build does not know gives `None`.
-fn action_of(text: &str) -> Option<OwnerAction> {
-    serde_json::from_value(serde_json::Value::String(text.to_owned())).ok()
+/// The alert a row names. Serde reads an action's name as the job state does, so a new action
+/// needs no change here. A name this build does not know gives `None`.
+fn alert_of(text: &str) -> Option<OwnerAlert> {
+    if text == SPEAKER_MODELS_UNREADABLE {
+        return Some(OwnerAlert::SpeakerModelsUnreadable);
+    }
+    serde_json::from_value(serde_json::Value::String(text.to_owned()))
+        .ok()
+        .map(OwnerAlert::Wait)
 }

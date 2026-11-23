@@ -20,7 +20,7 @@ use crate::liveness::Liveness;
 use crate::notices::Notices;
 use crate::restart_backoff::{Restart, RestartBackoff};
 use crate::segments::SegmentStore;
-use crate::silence::Silence;
+use crate::stem_watch::StemWatch;
 use crate::video::VideoRun;
 use crate::{CaptureError, CaptureReport};
 
@@ -118,7 +118,7 @@ pub(crate) struct CallRun {
     pub(crate) generation: u32,
     pub(crate) liveness: Liveness,
     pub(crate) backoff: RestartBackoff,
-    pub(crate) silence: Silence,
+    pub(crate) stem_watch: StemWatch,
     pub(crate) notices: Notices,
     /// When `Spawning` fails or `Restarting` ends. No other state reads it.
     pub(crate) deadline: Instant,
@@ -180,7 +180,7 @@ impl CallRun {
     /// Spawns a helper and tells it to start the next segment. The state is `Spawning`.
     pub(crate) fn start_helper(&mut self) {
         self.deadline = Instant::now() + SPAWN_LIMIT;
-        self.silence.reset();
+        self.stem_watch.reset();
         self.generation += 1;
         let generation = self.generation;
         let inputs = self.inputs_from_helper.clone();

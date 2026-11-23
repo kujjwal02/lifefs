@@ -5,11 +5,12 @@ use jiff::Timestamp;
 use lifefs_core::{CallAudioLine, CallKey, SpeakerTurn, Stem, VoiceEmbedding};
 use lifefs_diarize::{Pyannote, StemSegment};
 use lifefs_outbox::Outbox;
+use lifefs_stt_local::InstallError;
 use serde::{Deserialize, Serialize};
 
 use crate::error::DesktopJobError;
 use crate::queue::ClaimedJob;
-use crate::speaker_models::{SpeakerModelInstall, SpeakerModels, SpeakerStep, SpeakerStepSkip};
+use crate::speaker_models::{SpeakerModelLookup, SpeakerModels, SpeakerStep, SpeakerStepSkip};
 use crate::stems::{CaptureSpan, StemWindow, call_windows, capture_span};
 use crate::step_record::{DIARIZATION_FILE_NAME, save_record, saved_record};
 use crate::transcribe::enqueue_line;
@@ -68,8 +69,9 @@ pub enum VoiceErase {
 }
 
 /// Diarises the call's remote stem once and writes the `Diarization` line. A folder that holds
-/// the record is not diarised again. With no diarise models on disk the step is skipped and
-/// writes nothing.
+/// the record is not diarised again. With no diarise models on disk, or a models folder that
+/// does not read, the step is skipped and writes nothing: speakers are an extra, so the
+/// transcript and the archive still go out.
 ///
 /// # Errors
 ///
@@ -87,12 +89,18 @@ pub(crate) fn diarize_call(
             speakers
         } else {
             let pyannote = match models.installed()? {
-                SpeakerModelInstall::NotInstalled => {
+                SpeakerModelLookup::Loaded(pyannote) => pyannote,
+                SpeakerModelLookup::NotInstalled => {
                     return Ok(SpeakerStep::Skipped {
                         reason: SpeakerStepSkip::ModelsNotInstalled,
                     });
                 }
-                SpeakerModelInstall::Loaded(pyannote) => pyannote,
+                SpeakerModelLookup::Unreadable(error) => {
+                    log_models_unreadable(job, &error);
+                    return Ok(SpeakerStep::Skipped {
+                        reason: SpeakerStepSkip::ModelsUnreadable,
+                    });
+                }
             };
             let speakers = separate_remote_stem(job, pyannote, capture.started_at)?;
             save_record(&job.folder, DIARIZATION_FILE_NAME, &speakers)?;
@@ -143,4 +151,13 @@ fn ms_between(earlier: Timestamp, later: Timestamp) -> u32 {
         .as_millisecond()
         .saturating_sub(earlier.as_millisecond());
     u32::try_from(ms.max(0)).unwrap_or(u32::MAX)
+}
+
+// The job ends done, so the host logs no failure; this line keeps the cause.
+fn log_models_unreadable(job: &ClaimedJob, error: &InstallError) {
+    tracing::warn!(
+        job.id = job.job_id.as_i64(),
+        error.kind = error.kind(),
+        "diarise skipped; the speaker models folder did not read"
+    );
 }

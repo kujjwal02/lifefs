@@ -12,7 +12,7 @@ use rusqlite::{Connection, TransactionBehavior, params};
 use crate::error::DesktopJobError;
 use crate::job::{DesktopJob, DesktopJobEvent, DesktopJobId, JobFailure};
 use crate::job_history::{NewJob, store_new_job, store_step};
-use crate::speaker_models::{SpeakerStep, SpeakerStepSkip};
+use crate::speaker_models::SpeakerStep;
 use crate::stems::has_stems;
 
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
@@ -38,7 +38,8 @@ CREATE TABLE IF NOT EXISTS call_media_job_transitions (
 );
 CREATE INDEX IF NOT EXISTS call_media_job_transitions_job
     ON call_media_job_transitions (job_id);
--- The owner waits the app has announced, so an app start does not announce one again.
+-- The owner alerts the app has announced, so an app start does not announce one again.
+-- `action` holds the alert's name: an owner action, or a skip the owner is told of.
 CREATE TABLE IF NOT EXISTS owner_alerts (
     job_id  INTEGER NOT NULL,
     action  TEXT NOT NULL,
@@ -158,7 +159,8 @@ impl DesktopJobQueue {
                     JobFailure::Refused
                     | JobFailure::Local
                     | JobFailure::RetriesSpent
-                    | JobFailure::DriveNeedsConsent,
+                    | JobFailure::DriveNeedsConsent
+                    | JobFailure::ModelsUnreadable,
             }
             | DesktopJob::Queued { .. }
             | DesktopJob::Running { .. }
@@ -168,10 +170,11 @@ impl DesktopJobQueue {
         })
     }
 
-    /// Queues again every done job whose diarise step was skipped for want of its models. The
-    /// host calls it once the models are on disk. The run that follows only diarises: every
-    /// other step left its record. A job whose stems are gone is marked so and not queued. A
-    /// folder that cannot be read now is left for the next pass.
+    /// Queues again every done job whose diarise step waits for its models: they were missing,
+    /// or their folder did not read. The host calls it once the models are on disk. The run
+    /// that follows only diarises: every other step left its record. A job whose stems are gone
+    /// is marked so and not queued. A call folder that cannot be read now is left for the next
+    /// pass.
     ///
     /// # Errors
     ///
@@ -179,11 +182,8 @@ impl DesktopJobQueue {
     pub(crate) fn requeue_speakerless_done(&self) -> Result<(), DesktopJobError> {
         self.for_each_row(|row| match &row.state {
             DesktopJob::Done {
-                speakers:
-                    SpeakerStep::Skipped {
-                        reason: SpeakerStepSkip::ModelsNotInstalled,
-                    },
-            } => {
+                speakers: SpeakerStep::Skipped { reason },
+            } if reason.waits_for_models() => {
                 let event = match has_stems(Path::new(&row.folder)) {
                     Ok(true) => DesktopJobEvent::SpeakerModelsInstalled,
                     Ok(false) => DesktopJobEvent::SpeakerMediaGone,
@@ -191,13 +191,7 @@ impl DesktopJobQueue {
                 };
                 Ok(Some(event))
             }
-            DesktopJob::Done {
-                speakers:
-                    SpeakerStep::Diarized
-                    | SpeakerStep::Skipped {
-                        reason: SpeakerStepSkip::MediaGone,
-                    },
-            }
+            DesktopJob::Done { .. }
             | DesktopJob::Queued { .. }
             | DesktopJob::Running { .. }
             | DesktopJob::WaitingRetry { .. }

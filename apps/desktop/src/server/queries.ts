@@ -1,5 +1,5 @@
 // Server state for the views, through TanStack Query. Views never copy a reply into local state.
-import type { AsyncState } from "@lifefs/ui";
+import type { AsyncState, FilledAsyncState } from "@lifefs/ui";
 import {
   type QueryClient,
   type UseQueryResult,
@@ -190,6 +190,12 @@ export function asyncState<T>(
   query: UseQueryResult<T>,
   isEmpty: (value: T) => boolean,
 ): AsyncState<T> {
+  const state = filledState(query);
+  return state.status === "ready" && isEmpty(state.value) ? { status: "empty" } : state;
+}
+
+/** Maps a query that always has a value once it loads, such as one settings file. */
+export function filledState<T>(query: UseQueryResult<T>): FilledAsyncState<T> {
   switch (query.status) {
     case "pending":
       return { status: "loading" };
@@ -200,6 +206,6 @@ export function asyncState<T>(
         retry: () => void query.refetch(),
       };
     case "success":
-      return isEmpty(query.data) ? { status: "empty" } : { status: "ready", value: query.data };
+      return { status: "ready", value: query.data };
   }
 }

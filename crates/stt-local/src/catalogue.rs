@@ -103,11 +103,7 @@ pub enum Artifact {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Model {
     pub id: ModelId,
-    /// Human-readable name.
-    pub name: String,
     pub kind: ModelKind,
-    /// Picker description.
-    pub description: String,
     /// ISO 639-1 codes; empty means wide coverage.
     pub languages: Vec<String>,
     /// Pinned HTTPS download.

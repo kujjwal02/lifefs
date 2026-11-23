@@ -113,7 +113,7 @@ impl CallRun {
             None => SegmentAtSleep::NoneOpen,
         };
         if self.apply(CaptureEvent::Slept { segment }).is_ok() {
-            self.silence.reset();
+            self.stem_watch.reset();
             self.close_video_mid_call();
         }
     }
@@ -158,8 +158,11 @@ impl CallRun {
             .map(|counters| counters.samples_in.saturating_add(counters.samples_written))
             .fold(0_u64, u64::saturating_add);
         self.liveness.note_progress(segment, counter_total);
-        let warnings = self.silence.observe(index, mic_level, remote_level);
-        self.note_silence(warnings);
+        let explained = self.explained_missing();
+        let warnings = self
+            .stem_watch
+            .observe(index, mic_level, remote_level, explained);
+        self.note_stem_warnings(warnings);
     }
 
     /// The helper closed `from_segment` and opened `to_segment`. Video moves to the new pair.

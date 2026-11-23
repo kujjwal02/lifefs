@@ -1,10 +1,10 @@
 //! The install lifecycle of one model, and where the desktop reads it. The installer writes each
-//! change to `<models dir>/.<id>.state.json`; the Settings pane and the job host read it with
-//! `installed`, with no prompt and no network.
+//! change to `<models dir>/.<id>.state.json`. The Settings pane reads a set with
+//! `set_installed`, and the job host asks `installed_files`; both need no prompt and no network.
 
 use crate::{
     catalogue::{ModelCatalogue, ModelId},
-    download::{installed_folder, is_install_running},
+    download::{InstallError, installed_folder, is_install_running},
 };
 use serde::{Deserialize, Serialize};
 use std::{fs, io::Write, path::Path, path::PathBuf};
@@ -162,73 +162,47 @@ fn while_downloading(current: &ModelInstall, next: ModelInstall) -> Option<Model
     }
 }
 
-/// Where the speech set stands: `Installed` when the VAD and a Parakeet model are complete on
-/// disk, so `Parakeet::load` works. Otherwise the state of the first model of
-/// `ModelId::SPEECH_SET` that is not installed.
+/// Where a model set, such as `ModelId::SPEECH_SET`, stands: `Installed` when
+/// `installed_files` finds every model of `ids`, as the job host's loaders do. Otherwise the
+/// state of the first one that is not. The English-only Parakeet is in no set, so a Mac that
+/// holds it and not Parakeet v3 shows the speech set as not installed: a language only v3
+/// covers asks for that install.
 #[must_use]
-pub fn installed(dir: &Path) -> ModelInstall {
-    let vad = installed_model(dir, ModelId::SileroVad);
-    let wide = installed_model(dir, ModelId::ParakeetTdtV3);
-    match (wide, vad) {
-        (ModelInstall::Installed, vad) => vad,
-        (
-            ModelInstall::NotInstalled
-            | ModelInstall::Downloading { .. }
-            | ModelInstall::Verifying
-            | ModelInstall::Failed { .. }
-            | ModelInstall::Cancelled,
-            vad,
-        ) => match installed_model(dir, ModelId::ParakeetTdt110mEn) {
-            ModelInstall::Installed => vad,
-            ModelInstall::NotInstalled
-            | ModelInstall::Downloading { .. }
-            | ModelInstall::Verifying
-            | ModelInstall::Failed { .. }
-            | ModelInstall::Cancelled => wide,
-        },
-    }
-}
-
-/// Where the speaker set stands: `Installed` when every model of `ModelId::SPEAKER_SET` is
-/// complete on disk. Otherwise the state of the first one that is not.
-#[must_use]
-pub fn speaker_models_installed(dir: &Path) -> ModelInstall {
-    ModelId::SPEAKER_SET
-        .into_iter()
-        .map(|id| installed_model(dir, id))
+pub fn set_installed(dir: &Path, ids: &[ModelId]) -> ModelInstall {
+    ids.iter()
+        .map(|id| installed_model(dir, *id))
         .find(|state| *state != ModelInstall::Installed)
         .unwrap_or(ModelInstall::Installed)
 }
 
 /// The absolute paths of model `id`'s files, in catalogue order, when all of them are complete
-/// on disk below the models directory `dir`. `None` when they are not, or a path is unsafe.
-#[must_use]
-pub fn installed_files(dir: &Path, id: ModelId) -> Option<Vec<PathBuf>> {
-    let catalogue = ModelCatalogue::pinned().ok()?;
-    let model = catalogue.model(id)?;
-    let folder = installed_folder(dir, model).ok()??;
-    Some(model.files.iter().map(|file| folder.join(file)).collect())
+/// on disk below the models directory `dir`. `None` when a file is missing.
+///
+/// # Errors
+///
+/// Returns `Catalogue` or `NotInCatalogue` when this build's catalogue is broken, `UnsafePath`
+/// when a path leaves the models directory or a file is not a plain file, and `Io` when the
+/// folder cannot be read.
+pub fn installed_files(dir: &Path, id: ModelId) -> Result<Option<Vec<PathBuf>>, InstallError> {
+    let catalogue = ModelCatalogue::pinned()?;
+    let model = catalogue
+        .model(id)
+        .ok_or(InstallError::NotInCatalogue(id))?;
+    let files = installed_folder(dir, model)?
+        .map(|folder| model.files.iter().map(|file| folder.join(file)).collect());
+    Ok(files)
 }
 
-/// Where one model stands. The files on disk decide `Installed`; the state file tells the rest.
+/// Where one model stands. `installed_files` decides `Installed`, as it does for the loaders;
+/// the state file tells the rest.
 #[must_use]
 pub fn installed_model(dir: &Path, id: ModelId) -> ModelInstall {
-    let Ok(catalogue) = ModelCatalogue::pinned() else {
-        return ModelInstall::Failed {
-            failure: InstallFailure::Internal,
-        };
-    };
-    let Some(model) = catalogue.model(id) else {
-        return ModelInstall::Failed {
-            failure: InstallFailure::Internal,
-        };
-    };
-    match installed_folder(dir, model) {
+    match installed_files(dir, id) {
         Ok(Some(_)) => return ModelInstall::Installed,
         Ok(None) => {}
-        Err(_) => {
+        Err(error) => {
             return ModelInstall::Failed {
-                failure: InstallFailure::UnsafeFiles,
+                failure: error.failure(),
             };
         }
     }
@@ -237,10 +211,12 @@ pub fn installed_model(dir: &Path, id: ModelId) -> ModelInstall {
         ModelInstall::Installed | ModelInstall::NotInstalled => ModelInstall::NotInstalled,
         // A killed installer cannot write `Cancelled`; its free lock tells.
         running @ (ModelInstall::Downloading { .. } | ModelInstall::Verifying) => {
-            if is_install_running(dir, id) {
-                running
-            } else {
-                ModelInstall::Cancelled
+            match is_install_running(dir, id) {
+                Ok(true) => running,
+                Ok(false) => ModelInstall::Cancelled,
+                Err(error) => ModelInstall::Failed {
+                    failure: error.failure(),
+                },
             }
         }
         failed @ ModelInstall::Failed { .. } => failed,

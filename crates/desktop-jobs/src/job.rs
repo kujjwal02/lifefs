@@ -147,7 +147,7 @@ pub enum OwnerAction {
     FixSettingsFile,
     /// The call language needs Parakeet v3 on this Mac: Deepgram does not take it, or the job
     /// pinned the Mac route and the installed model no longer covers the language. The host
-    /// loads a new model at its next start.
+    /// loads the new model before its next job.
     InstallMultilingualModel,
 }
 
@@ -183,6 +183,9 @@ pub enum JobFailure {
     /// The archive is on and the owner has not given Drive access. The owner signs in to Google
     /// with Drive access, then requeues the job.
     DriveNeedsConsent,
+    /// The speech models folder or this build's model catalogue did not read. The owner
+    /// installs the models again in Settings, then requeues the job.
+    ModelsUnreadable,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

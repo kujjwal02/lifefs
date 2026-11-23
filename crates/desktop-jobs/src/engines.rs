@@ -8,7 +8,7 @@ use std::path::Path;
 use lifefs_device_token::DeviceTokenFile;
 use lifefs_stt::{DEEPGRAM_DEFAULT_LANGUAGE, DEEPGRAM_DEFAULT_MODEL, DeepgramProxy};
 use lifefs_stt_local::{
-    ModelInstall, Parakeet, SpeechDetector, SpeechLoadError, installed, parakeet_to_load,
+    ModelId, Parakeet, SpeechDetector, SpeechLoadError, installed_files, parakeet_to_load,
 };
 
 use crate::error::DesktopJobError;
@@ -28,38 +28,49 @@ pub(crate) enum LocalModel {
     },
 }
 
-/// Whether the speech model is complete on disk, so `load_local_model` gives `Loaded`.
-#[must_use]
-pub(crate) fn is_local_model_installed(models: &Path) -> bool {
-    match installed(models) {
-        ModelInstall::Installed => true,
-        ModelInstall::NotInstalled
-        | ModelInstall::Downloading { .. }
-        | ModelInstall::Verifying
-        | ModelInstall::Failed { .. }
-        | ModelInstall::Cancelled => false,
-    }
+/// Whether the voice detector and a Parakeet model are complete on disk, so
+/// `load_local_model` gives `Loaded`.
+///
+/// # Errors
+///
+/// Returns `ModelFiles` when the models folder or the catalogue does not read, so a read error
+/// never passes as a missing model.
+pub(crate) fn is_local_model_installed(models: &Path) -> Result<bool, DesktopJobError> {
+    Ok(is_detector_installed(models)?
+        && parakeet_to_load(models)
+            .map_err(DesktopJobError::ModelFiles)?
+            .is_some())
 }
 
-/// Whether the voice detector is on disk, so a Deepgram route can run.
-#[must_use]
-pub(crate) fn is_detector_installed(models: &Path) -> bool {
-    SpeechDetector::load(models).is_ok()
+/// Whether the voice detector is complete on disk, so a Deepgram route can run.
+///
+/// # Errors
+///
+/// Returns `ModelFiles` when the models folder or the catalogue does not read.
+pub(crate) fn is_detector_installed(models: &Path) -> Result<bool, DesktopJobError> {
+    Ok(installed_files(models, ModelId::SileroVad)
+        .map_err(DesktopJobError::ModelFiles)?
+        .is_some())
 }
 
 /// Whether `local` is not what `load_local_model` would load from `models` now: nothing is
 /// loaded, a Parakeet model was installed after the detector alone loaded, or the owner
 /// installed the wide model after the host loaded the English one. The host loads again
 /// between jobs, so the Settings pane's route is the one the next job takes.
-#[must_use]
-pub(crate) fn is_local_model_stale(local: &LocalModel, models: &Path) -> bool {
+///
+/// # Errors
+///
+/// Returns `ModelFiles` when the models folder or the catalogue does not read.
+pub(crate) fn is_local_model_stale(
+    local: &LocalModel,
+    models: &Path,
+) -> Result<bool, DesktopJobError> {
     match local {
-        LocalModel::NotInstalled => true,
+        LocalModel::NotInstalled => Ok(true),
         LocalModel::DetectorOnly(_) => is_local_model_installed(models),
-        LocalModel::Loaded { parakeet, .. } => parakeet_to_load(models)
-            .ok()
-            .flatten()
-            .is_some_and(|picked| picked != parakeet.model()),
+        LocalModel::Loaded { parakeet, .. } => Ok(parakeet_to_load(models)
+            .map_err(DesktopJobError::ModelFiles)?
+            .is_some_and(|picked| picked != parakeet.model())),
     }
 }
 
@@ -68,17 +79,25 @@ pub(crate) fn is_local_model_stale(local: &LocalModel, models: &Path) -> bool {
 ///
 /// # Errors
 ///
-/// Returns `LoadModel` when an installed model does not load.
+/// Returns `LoadModel` when an installed model does not load, and `ModelFiles` when the models
+/// folder does not read.
 pub(crate) fn load_local_model(models: &Path) -> Result<LocalModel, DesktopJobError> {
-    let load_failed = |error: SpeechLoadError| DesktopJobError::LoadModel {
-        detail: error.to_string(),
+    // A folder that does not read is not a model that does not load: it fails as
+    // `models_unreadable`, as the Settings route says.
+    let load_failed = |error: SpeechLoadError| match error {
+        SpeechLoadError::UnreadableModels(source) => DesktopJobError::ModelFiles(source),
+        SpeechLoadError::ParakeetNotInstalled
+        | SpeechLoadError::VadNotInstalled
+        | SpeechLoadError::ModelFailed => DesktopJobError::LoadModel {
+            detail: error.to_string(),
+        },
     };
     let detector = match SpeechDetector::load(models) {
         Ok(detector) => detector,
         Err(SpeechLoadError::VadNotInstalled) => return Ok(LocalModel::NotInstalled),
         Err(error) => return Err(load_failed(error)),
     };
-    if !is_local_model_installed(models) {
+    if !is_local_model_installed(models)? {
         return Ok(LocalModel::DetectorOnly(detector));
     }
     let parakeet = Parakeet::load(models).map_err(load_failed)?;

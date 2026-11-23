@@ -16,8 +16,8 @@ pub use crate::catalogue::{Artifact, Model, ModelCatalogue, ModelId, ModelKind, 
 pub use crate::detector::SpeechDetector;
 pub use crate::download::{InstallError, InstallProgress, Installer, install, uninstall};
 pub use crate::install_state::{
-    InstallEvent, InstallFailure, InstallStepError, ModelInstall, installed, installed_files,
-    installed_model, speaker_models_installed, step,
+    InstallEvent, InstallFailure, InstallStepError, ModelInstall, installed_files, installed_model,
+    set_installed, step,
 };
 pub use crate::speech::{Parakeet, SpeechLoadError, parakeet_to_load};
 

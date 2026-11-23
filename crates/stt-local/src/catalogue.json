@@ -1,9 +1,7 @@
 [
   {
     "id": "parakeet-tdt-0.6b-v3",
-    "name": "Parakeet TDT 0.6B v3 int8",
     "kind": "transcription",
-    "description": "Recommended for multilingual meetings.",
     "languages": [
       "bg",
       "hr",
@@ -42,9 +40,7 @@
   },
   {
     "id": "parakeet-tdt-110m-en",
-    "name": "Parakeet TDT 110M English int8",
     "kind": "transcription",
-    "description": "Recommended for fast English dictation.",
     "languages": ["en"],
     "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet_tdt_transducer_110m-en-36000-int8.tar.bz2",
     "sha256": "f628312e9fdf8686374cb01a69425c41732529d540860311f16f37cbc32cfe9b",
@@ -57,9 +53,7 @@
   },
   {
     "id": "silero-vad",
-    "name": "Silero VAD",
     "kind": "vad",
-    "description": "Speech boundary detection.",
     "languages": [],
     "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx",
     "sha256": "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6",
@@ -72,9 +66,7 @@
   },
   {
     "id": "pyannote-segmentation-3-0",
-    "name": "Pyannote segmentation 3.0",
     "kind": "speaker_segmentation",
-    "description": "Finds who speaks when in a call.",
     "languages": [],
     "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-segmentation-models/sherpa-onnx-pyannote-segmentation-3-0.tar.bz2",
     "sha256": "24615ee884c897d9d2ba09bb4d30da6bb1b15e685065962db5b02e76e4996488",
@@ -87,9 +79,7 @@
   },
   {
     "id": "3dspeaker-campplus-en",
-    "name": "3D-Speaker CAM++ English",
     "kind": "speaker_embedding",
-    "description": "Tells speakers apart by voice.",
     "languages": ["en"],
     "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx",
     "sha256": "98daf9bcf1c8abf3db374fec4c27a5eda7c58705bb3f180d057b085a72a88bb5",

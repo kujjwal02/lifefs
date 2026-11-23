@@ -21,7 +21,7 @@ mod requests;
 mod restart_backoff;
 mod run;
 mod segments;
-mod silence;
+mod stem_watch;
 mod video;
 
 use std::collections::HashMap;
@@ -88,6 +88,12 @@ pub enum CaptureReport {
     BothStemsSilent { call_key: CallKey },
     /// The call audio stem was silent for one minute, sent once per call. The capture goes on.
     SystemAudioSilent { call_key: CallKey },
+    /// The mic stem had no file for one minute while its permission did not read as denied or
+    /// restricted, and the mic was not reported unavailable. Sent once per call.
+    MicMissing { call_key: CallKey },
+    /// The call audio stem had no file for one minute while its permission did not read as
+    /// denied or restricted. Sent once per call.
+    SystemAudioMissing { call_key: CallKey },
     /// A helper read a permission the capture needs as denied or restricted. Sent when the
     /// state changes, not at each segment start.
     PermissionMissing {
@@ -208,7 +214,7 @@ impl Supervisor {
             generation: 0,
             liveness: liveness::Liveness::new(0),
             backoff: restart_backoff::RestartBackoff::default(),
-            silence: silence::Silence::new(),
+            stem_watch: stem_watch::StemWatch::new(),
             notices: notices::Notices::new(),
             deadline: now,
             started_line: StartedLine::Owed,

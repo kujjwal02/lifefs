@@ -44,7 +44,7 @@ pub use host::{AppLink, HostOptions, run_host};
 pub use job::{DesktopJob, DesktopJobId, InvalidJobStep, JobFailure, JobStep, OwnerAction};
 pub use job_history::{JobTransition, read_job_history};
 pub use language::{NextCallRoute, SpeechRoute, next_call_route};
-pub use owner_alerts::AnnouncedWait;
+pub use owner_alerts::{AnnouncedAlert, OwnerAlert};
 pub use purge_gate::{ArchiveCheck, PurgeRefusal};
 pub use queue::DesktopJobQueue;
 pub use queue_read::{ListedJob, ListedState};

@@ -5,7 +5,7 @@
 use std::path::Path;
 
 use lifefs_settings::{CallLanguage, DesktopSettings};
-use lifefs_stt_local::{ModelCatalogue, ModelId, Parakeet, parakeet_to_load};
+use lifefs_stt_local::{InstallError, ModelCatalogue, ModelId, Parakeet, parakeet_to_load};
 use serde::{Deserialize, Serialize};
 
 use crate::engines::{is_detector_installed, is_local_model_installed};
@@ -143,6 +143,9 @@ pub enum NextCallRoute {
     NeedsSpeechModel,
     /// The installed model does not cover the language and Deepgram does not take it.
     NeedsMultilingualModel,
+    /// The models folder or the catalogue did not read, so the route is unknown. The next job
+    /// fails as `models_unreadable`.
+    ModelsUnreadable,
 }
 
 /// The route the next call in `language` takes with the models in `models_dir`, by the rule
@@ -150,24 +153,41 @@ pub enum NextCallRoute {
 /// model again before its next job when an install changed the pick.
 #[must_use]
 pub fn next_call_route(language: CallLanguage, models_dir: &Path) -> NextCallRoute {
-    if !is_local_model_installed(models_dir) {
+    on_disk_route(language, models_dir).unwrap_or_else(|error| {
+        tracing::warn!(
+            error.kind = error.kind(),
+            "the models folder did not read; the call route is unknown"
+        );
+        NextCallRoute::ModelsUnreadable
+    })
+}
+
+fn on_disk_route(
+    language: CallLanguage,
+    models_dir: &Path,
+) -> Result<NextCallRoute, DesktopJobError> {
+    if !is_local_model_installed(models_dir)? {
         let is_deepgram_only = !is_parakeet_language(language)
             && language.deepgram_code().is_some()
-            && is_detector_installed(models_dir);
-        return if is_deepgram_only {
+            && is_detector_installed(models_dir)?;
+        return Ok(if is_deepgram_only {
             NextCallRoute::Route(SpeechRoute::Deepgram)
         } else {
             NextCallRoute::NeedsSpeechModel
-        };
+        });
     }
-    let Ok(Some(model)) = parakeet_to_load(models_dir) else {
-        return NextCallRoute::NeedsSpeechModel;
+    let Some(model) = parakeet_to_load(models_dir).map_err(DesktopJobError::ModelFiles)? else {
+        return Ok(NextCallRoute::NeedsSpeechModel);
     };
-    let is_covered_on_mac = ModelCatalogue::pinned().is_ok_and(|catalogue| {
+    let catalogue = ModelCatalogue::pinned()
+        .map_err(|error| DesktopJobError::ModelFiles(InstallError::Catalogue(error)))?;
+    let entry =
         catalogue
             .model(model)
-            .is_some_and(|entry| entry.languages.iter().any(|code| code == language.code()))
-    });
-    route_of(language, is_covered_on_mac)
-        .map_or(NextCallRoute::NeedsMultilingualModel, NextCallRoute::Route)
+            .ok_or(DesktopJobError::ModelFiles(InstallError::NotInCatalogue(
+                model,
+            )))?;
+    let is_covered_on_mac = entry.languages.iter().any(|code| code == language.code());
+    Ok(route_of(language, is_covered_on_mac)
+        .map_or(NextCallRoute::NeedsMultilingualModel, NextCallRoute::Route))
 }

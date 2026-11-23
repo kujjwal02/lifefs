@@ -76,7 +76,11 @@ The diarise step separates each remote stem segment, then joins the speakers of 
 segments whose voices match. One person gets one speaker number across a restarted capture.
 On a Mac without the diarise models the step is skipped and the job is done. Once the models
 are installed, the host queues those jobs again, and the rerun only diarises. A job whose stems
-are gone, as after a purge, is marked `media_gone` instead and not queued.
+are gone, as after a purge, is marked `media_gone` instead and not queued. A speaker models
+folder that does not read, or a catalogue entry the step cannot use, skips the step as
+`models_unreadable`: speakers are an extra, so the transcript and the archive still go out. The
+host logs the cause. The Local models pane lists the job with what to do, the app sends one
+notification for it, and the host queues the job again once the models read.
 
 A queue row whose state this build cannot read, such as one a newer build wrote, stays as it is.
 The host passes over it, and the job list shows it as unreadable.

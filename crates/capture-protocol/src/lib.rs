@@ -31,8 +31,8 @@ pub struct Line<M> {
 }
 
 /// The helper sends one audio `Heartbeat` per this interval while a segment is open. Each one
-/// carries the stem levels over that interval. The app's silence watchdog times a quiet stretch
-/// as heartbeats times this.
+/// carries the stem levels over that interval. The app's stem watchdog times a quiet or missing
+/// stretch as heartbeats times this.
 pub const AUDIO_HEARTBEAT_INTERVAL: Duration = Duration::from_secs(1);
 
 /// App to helper.

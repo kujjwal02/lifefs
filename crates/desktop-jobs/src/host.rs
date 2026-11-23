@@ -6,7 +6,7 @@
 //! interrupted run, and exits. A host that dies leaves its job `Running`, and the next host's
 //! `requeue_interrupted` counts it.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -95,22 +95,17 @@ pub fn run_host(options: &HostOptions) -> Result<(), DesktopJobError> {
         // Every log line of the run, the diarise and archive crates' included, carries the job.
         let _job_span =
             tracing::info_span!("call_media_job", job.id = job.job_id.as_i64()).entered();
-        if is_local_model_stale(&local_model, &options.models) {
-            // The old model is dropped first, so the host never holds two models at once.
-            local_model = LocalModel::NotInstalled;
-            match load_local_model(&options.models) {
-                Ok(loaded) => local_model = loaded,
-                Err(error) => {
-                    log_failed_run(job.job_id, &error);
-                    finish(
-                        &queue,
-                        &slot,
-                        job.job_id,
-                        failure_event(&error, Timestamp::now()),
-                    )?;
-                    continue;
-                }
-            }
+        // With no model loaded, a models folder that does not read fails the job as a model
+        // that does not load does.
+        if let Err(error) = refresh_local_model(&mut local_model, &options.models) {
+            log_failed_run(job.job_id, &error);
+            finish(
+                &queue,
+                &slot,
+                job.job_id,
+                failure_event(&error, Timestamp::now()),
+            )?;
+            continue;
         }
         let mut run_with = |parakeet, detector| {
             let context = JobContext {
@@ -133,16 +128,40 @@ pub fn run_host(options: &HostOptions) -> Result<(), DesktopJobError> {
     }
 }
 
+/// Loads the local model again when an install changed what `load_local_model` would load.
+/// The old model is dropped first, so the host never holds two models at once. A loaded model
+/// stays when the folder does not read: it still hears calls, and a job that only diarises must
+/// not fail on a speech folder it does not need.
+fn refresh_local_model(local_model: &mut LocalModel, models: &Path) -> Result<(), DesktopJobError> {
+    let is_stale = match (is_local_model_stale(local_model, models), &*local_model) {
+        (Ok(is_stale), _) => is_stale,
+        (Err(error), LocalModel::DetectorOnly(_) | LocalModel::Loaded { .. }) => {
+            log_loaded_model_kept(&error);
+            false
+        }
+        (Err(error), LocalModel::NotInstalled) => return Err(error),
+    };
+    if is_stale {
+        *local_model = LocalModel::NotInstalled;
+        *local_model = load_local_model(models)?;
+    }
+    Ok(())
+}
+
 /// Queues again the jobs that waited for a model now on disk.
 fn requeue_for_installed_models(
     queue: &DesktopJobQueue,
     options: &HostOptions,
     speaker_models: &SpeakerModels,
 ) -> Result<(), DesktopJobError> {
-    if is_local_model_installed(&options.models) {
+    // As for the speaker models below, an error requeues nothing and the next job meets it.
+    if let Ok(true) = is_local_model_installed(&options.models) {
         queue.requeue_waiting_for_model()?;
     }
-    if speaker_models.are_on_disk() {
+    // An unreadable models folder must not stop the host, so an error requeues nothing. The
+    // diarize step of the next call meets the same error, skips and logs it, and the app shows
+    // the skip; a log line here would repeat every idle poll.
+    if let Ok(true) = speaker_models.are_on_disk() {
         queue.requeue_speakerless_done()?;
     }
     Ok(())
@@ -209,7 +228,10 @@ fn finished_event(job: &ClaimedJob, run: Result<SpeakerStep, DesktopJobError>) -
             match speakers {
                 SpeakerStep::Diarized => log_job_done(job.job_id),
                 SpeakerStep::Skipped {
-                    reason: SpeakerStepSkip::ModelsNotInstalled | SpeakerStepSkip::MediaGone,
+                    reason:
+                        SpeakerStepSkip::ModelsNotInstalled
+                        | SpeakerStepSkip::MediaGone
+                        | SpeakerStepSkip::ModelsUnreadable,
                 } => log_diarize_skipped(job.job_id),
             }
             DesktopJobEvent::RunSucceeded { speakers }
@@ -239,6 +261,13 @@ fn log_diarize_skipped(job_id: DesktopJobId) {
     tracing::info!(
         job.id = job_id.as_i64(),
         "call media job done; diarise skipped"
+    );
+}
+
+fn log_loaded_model_kept(error: &DesktopJobError) {
+    tracing::warn!(
+        error.kind = error.kind(),
+        "the models folder did not read; the loaded speech model stays"
     );
 }
 

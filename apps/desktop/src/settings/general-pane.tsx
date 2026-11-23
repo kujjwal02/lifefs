@@ -3,7 +3,7 @@ import { AsyncView, Segmented, Skeleton, Switch } from "@lifefs/ui";
 import { IconDeviceDesktop, IconMoon, IconSun } from "@tabler/icons-react";
 import type { Appearance } from "../gen/bindings";
 import { failureMessage } from "../server/api";
-import { asyncState } from "../server/queries";
+import { filledState } from "../server/queries";
 import { type DesktopPreferences, useChangePreference, usePreferences } from "./preferences";
 import { PaneHeading, SettingCell, SettingError, SettingList, SettingRow } from "./rows";
 
@@ -117,10 +117,9 @@ export function GeneralPane() {
     <div className="flex flex-col gap-4">
       <PaneHeading title="General" />
       <AsyncView
-        state={asyncState(preferences, () => false)}
+        state={filledState(preferences)}
         loadingLabel="Loading settings"
         loading={<Skeleton className="h-40 w-full rounded-md" />}
-        empty={{ title: "No settings" }}
       >
         {(value) => <GeneralRows preferences={value} />}
       </AsyncView>

@@ -1,5 +1,6 @@
 // The transcription jobs of this Mac. Jobs that need the owner come first, each with what to do
-// and a way to queue it again; jobs on their way follow with their step. Done jobs are left out.
+// and a way to queue it again; jobs on their way follow with their step. Done jobs are left out,
+// except one whose speakers were skipped because the speaker models did not read.
 import { AsyncView, Badge, type BadgeTone, Button } from "@lifefs/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { istStamp } from "../format";
@@ -7,6 +8,7 @@ import {
   type CallJob,
   type CallJobFailure,
   type CallJobProgress,
+  type CallJobSpeakers,
   type CallJobStep,
   commands,
 } from "../gen/bindings";
@@ -27,11 +29,13 @@ function failureReason(reason: CallJobFailure): string {
     case "local":
       return "Transcription failed on this Mac.";
     case "model_not_installed":
-      return "The speech model is not installed. Install it above.";
+      return "Speech recognition is not installed. Install it above.";
     case "retries_spent":
       return "It failed after every retry.";
     case "drive_needs_consent":
       return "Google Drive needs your consent. Reconnect Google Drive, then try again.";
+    case "models_unreadable":
+      return "The models folder could not be read. Install the models again above, then try again.";
   }
 }
 
@@ -100,6 +104,19 @@ function rowOf(progress: CallJobProgress): JobRow {
         tone: "warning",
       };
     case "done":
+      return doneRowOf(progress.speakers);
+  }
+}
+
+/** A done job shows only when the owner can fix what it skipped. */
+function doneRowOf(speakers: CallJobSpeakers): JobRow {
+  switch (speakers.outcome) {
+    case "skipped_models_unreadable":
+      // The host runs the job again once the models read, so Try again has nothing to do.
+      return { group: "needs_you", text: speakers.instruction, canRequeue: false };
+    case "diarized":
+    case "skipped_models_not_installed":
+    case "skipped_media_gone":
       return null;
   }
 }
@@ -113,9 +130,11 @@ function pollMs(progress: CallJobProgress): number | false {
     case "waiting_retry":
     case "awaiting_owner":
       return waitingPollMs;
+    case "done":
+      // The host runs this job again once the models read; the row must then go.
+      return progress.speakers.outcome === "skipped_models_unreadable" ? waitingPollMs : false;
     case "failed":
     case "unreadable":
-    case "done":
       return false;
   }
 }

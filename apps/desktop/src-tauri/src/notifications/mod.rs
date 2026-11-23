@@ -28,8 +28,8 @@ pub const UPDATE_ALERT_ID: &str = "lifefs-update";
 pub const REMINDER_ALERT_ID: &str = "lifefs-reminder";
 
 /// The click target of a call job that waits for the owner. A click opens Settings on the
-/// Speech pane, which lists the job.
-pub const SPEECH_SETTINGS_ALERT_ID: &str = "lifefs-speech-settings";
+/// Local models pane, which lists the job.
+pub const LOCAL_MODELS_ALERT_ID: &str = "lifefs-local-models";
 
 /// The click target of a capture notice, such as a silent call. A click opens the menu bar menu,
 /// whose first row shows the live call.
@@ -40,7 +40,7 @@ pub const CAPTURE_ALERT_ID: &str = "lifefs-capture";
 pub const PERMISSIONS_ALERT_ID: &str = "lifefs-permissions";
 
 /// One notification. `click_target` is where a click goes: a meeting id, [`UPDATE_ALERT_ID`],
-/// [`REMINDER_ALERT_ID`], [`SPEECH_SETTINGS_ALERT_ID`], [`CAPTURE_ALERT_ID`],
+/// [`REMINDER_ALERT_ID`], [`LOCAL_MODELS_ALERT_ID`], [`CAPTURE_ALERT_ID`],
 /// [`PERMISSIONS_ALERT_ID`] or [`job_target`].
 #[derive(Debug, Clone)]
 pub struct NoteAlert {
@@ -56,8 +56,8 @@ pub enum Click {
     Update,
     /// A calendar reminder: the menu bar menu, whose first row shows the live call or its absence.
     Reminder,
-    /// Settings, on the Speech pane.
-    SpeechSettings,
+    /// Settings, on the Local models pane.
+    LocalModelsSettings,
     /// A capture notice: the menu bar menu, whose first row shows the live call.
     Capture,
     /// Settings, on the Permissions pane.
@@ -78,7 +78,7 @@ fn parse_click(target: String) -> Click {
     match target.as_str() {
         UPDATE_ALERT_ID => return Click::Update,
         REMINDER_ALERT_ID => return Click::Reminder,
-        SPEECH_SETTINGS_ALERT_ID => return Click::SpeechSettings,
+        LOCAL_MODELS_ALERT_ID => return Click::LocalModelsSettings,
         CAPTURE_ALERT_ID => return Click::Capture,
         PERMISSIONS_ALERT_ID => return Click::PermissionSettings,
         _ => {}

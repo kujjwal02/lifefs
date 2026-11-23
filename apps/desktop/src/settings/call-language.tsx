@@ -4,9 +4,9 @@ import { AsyncView, Select, type SelectOption, Skeleton } from "@lifefs/ui";
 import { useQuery } from "@tanstack/react-query";
 import { type CallLanguage, type CallRoute, commands } from "../gen/bindings";
 import { failureMessage } from "../server/api";
-import { asyncState } from "../server/queries";
+import { filledState } from "../server/queries";
 import { type DesktopPreferences, useChangePreference, usePreferences } from "./preferences";
-import { useLocalModelSet } from "./local-models-query";
+import { callRouteKey } from "./local-models-query";
 import { SettingError, SettingList, SettingRow } from "./rows";
 
 /** Returns `list`, and fails to compile when it misses a `CallLanguage`. */
@@ -63,18 +63,19 @@ function routeText(route: CallRoute): string {
     case "deepgram":
       return "Speech goes to Deepgram through your server. Silence is not sent.";
     case "needs_speech_model":
-      return "Install the speech model above. Calls wait until it is on this Mac.";
+      return "Install speech recognition above. Calls wait until it is on this Mac.";
     case "needs_multilingual_model":
-      return "Install the speech model above to transcribe this language.";
+      return "Install speech recognition above to transcribe this language.";
+    case "models_unreadable":
+      return "The models folder could not be read. Install speech recognition again above.";
   }
 }
 
 /** The route the job host gives the next call, with the models installed now. */
 function useRoute(language: CallLanguage) {
-  const speech = useLocalModelSet("speech");
+  // The speech set's query refreshes this one when its install finishes.
   return useQuery({
-    // The speech set's install state is in the key, so a finished install reads the route again.
-    queryKey: ["desktop", "local-models", "route", language, speech.data?.install.state] as const,
+    queryKey: callRouteKey(language),
     queryFn: () => commands.callLanguageRoute(language),
   });
 }
@@ -109,6 +110,7 @@ function CallLanguageRow({ preferences }: { readonly preferences: DesktopPrefere
         />
       </SettingList>
       <SettingError message={change.isError ? failureMessage(change.error) : null} />
+      <SettingError message={route.isError ? failureMessage(route.error) : null} />
     </div>
   );
 }
@@ -117,10 +119,9 @@ export function CallLanguageSetting() {
   const preferences = usePreferences();
   return (
     <AsyncView
-      state={asyncState(preferences, () => false)}
+      state={filledState(preferences)}
       loadingLabel="Loading the call language"
       loading={<Skeleton className="h-12 w-full rounded-md" />}
-      empty={{ title: "No settings" }}
     >
       {(value) => <CallLanguageRow preferences={value} />}
     </AsyncView>
