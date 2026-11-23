@@ -57,7 +57,7 @@ impl CallRun {
     /// writes to the folder.
     pub(crate) fn drop_helper(&mut self, close: HelperClose) {
         let began = Instant::now();
-        self.silence.reset();
+        self.stem_watch.reset();
         // Lines the closed helper already queued are stale.
         self.generation += 1;
         let video_stop = self.ask_video_to_stop();

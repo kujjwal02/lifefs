@@ -66,6 +66,12 @@ impl CaptureDriver {
             CaptureReport::SystemAudioSilent { call_key } => {
                 self.notify(&call_key, CaptureNotice::SystemAudioSilent);
             }
+            CaptureReport::MicMissing { call_key } => {
+                self.notify(&call_key, CaptureNotice::MicMissing);
+            }
+            CaptureReport::SystemAudioMissing { call_key } => {
+                self.notify(&call_key, CaptureNotice::SystemAudioMissing);
+            }
             CaptureReport::PermissionMissing { call_key, service } => {
                 self.notify(&call_key, CaptureNotice::PermissionMissing(service));
             }

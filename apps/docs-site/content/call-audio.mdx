@@ -90,16 +90,25 @@ while asleep, so a dark wake does not count as a failure. At the wake the superv
 for the next segment, unless the helper still holds one from before the sleep.
 
 The supervisor tells the app when a capture needs the user, and the app posts one notification each
-time a condition starts: both stems silent for 5 min, the call audio stem silent for 60 s, a
-permission read as denied or restricted, no safe mic, or video that failed. The silence times run on
-the helper's clock. Each heartbeat carries its index since the `start` command, which a rotation
-keeps counting, and a stretch lasts one second per heartbeat in it. A missing index ends the
-stretch. So does a heartbeat whose stem level is unmeasured: the stem wrote no sample in that
-second, or wrote silence for a gap. A stem with no file ends it too: no level was measured, and a
-denied permission is its own notification. Silent call audio and failed video post once per call.
-A click opens the menu bar menu. A lost stream, a helper error, a missing mic and both stems silent
-also ask the helper to dump its flight recorder. Capture lines name the call by its log id, a
-keyed hash of the call key.
+time a condition starts: both stems silent for 5 min, the call audio stem silent for 60 s, a stem
+with no file for 60 s, a permission read as denied or restricted, no safe mic, or video that
+failed. The stem watchdog times these on the helper's clock. Each heartbeat carries its index
+since the `start` command, which a rotation keeps counting, and a stretch lasts one second per
+heartbeat in it. A missing index ends the stretch. A heartbeat whose stem level is unmeasured
+ends a silent stretch: the stem wrote no sample in that second, or wrote silence for a gap.
+
+A stem with no file is a capture failure, not silence. It ends a silent stretch and opens a
+missing one. After 60 s the app posts "Your mic is not recording" (`capture.mic_missing`) or
+"Call audio is not recording" (`capture.system_audio_missing`), once per stretch. The notice
+goes out while the stem's permission reads granted, unknown or not determined. A permission
+read as denied or restricted already has its own notification, so it gets no second one, and
+neither does a mic the helper reported unavailable. A click opens Settings on the Permissions
+pane.
+
+Silent call audio and failed video post once per call. Their click opens the menu bar menu. A
+lost stream, a helper error, a missing mic, a stem with no file and both stems silent also ask
+the helper to dump its flight recorder. Capture lines name the call by its log id, a keyed hash
+of the call key.
 
 The supervisor writes a `capture_started` line and a `capture_ended` line for the call into the
 outbox. If no sample arrived, it writes neither. A `capture_ended` the outbox refused stays owed in

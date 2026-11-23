@@ -12,7 +12,7 @@ use capture_protocol::{AudioCommand, PermissionService, PermissionState, VideoCo
 
 use crate::CaptureReport;
 use crate::run::CallRun;
-use crate::silence::SilenceWarning;
+use crate::stem_watch::StemWarning;
 
 /// Whether the mic stem has an input.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -88,19 +88,40 @@ impl Notices {
 }
 
 impl CallRun {
-    /// Reports each silence warning. Both stems silent also dumps the audio helper's recorder,
-    /// whose level lines show which stem went quiet first.
-    pub(crate) fn note_silence(&mut self, warnings: Vec<SilenceWarning>) {
+    /// Reports each stem warning. Both stems silent and a missing stem also dump the audio
+    /// helper's recorder, whose level lines show which stem went quiet or never opened.
+    pub(crate) fn note_stem_warnings(&mut self, warnings: Vec<StemWarning>) {
         for warning in warnings {
             let call_key = self.call_key.clone();
             match warning {
-                SilenceWarning::BothStems => {
+                StemWarning::BothStemsSilent => {
                     self.ask_recorder_dump(DumpedHelper::Audio);
                     self.report(CaptureReport::BothStemsSilent { call_key });
                 }
-                SilenceWarning::SystemAudio => self.note_once(OncePerCall::SystemAudioSilent),
+                StemWarning::SystemAudioSilent => self.note_once(OncePerCall::SystemAudioSilent),
+                StemWarning::MicMissing => {
+                    // A mic reported unavailable or a denied permission has its own notice.
+                    if self.notices.mic == MicInput::Available
+                        && !self.is_access_missing(PermissionService::Microphone)
+                    {
+                        self.ask_recorder_dump(DumpedHelper::Audio);
+                        self.report(CaptureReport::MicMissing { call_key });
+                    }
+                }
+                StemWarning::SystemAudioMissing => {
+                    if !self.is_access_missing(PermissionService::AudioCapture) {
+                        self.ask_recorder_dump(DumpedHelper::Audio);
+                        self.report(CaptureReport::SystemAudioMissing { call_key });
+                    }
+                }
             }
         }
+    }
+
+    /// Whether `service` last read as denied or restricted, which `note_permission` reported.
+    /// A service never read, or read only as unknown or not determined, is not missing.
+    fn is_access_missing(&self, service: PermissionService) -> bool {
+        self.notices.permissions.get(&service) == Some(&Access::Missing)
     }
 
     /// Reports a notice the first time its condition comes up in this call.

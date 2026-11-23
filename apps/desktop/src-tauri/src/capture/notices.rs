@@ -11,6 +11,8 @@ use crate::notifications::{self, NoteAlert};
 pub(super) enum CaptureNotice {
     BothStemsSilent,
     SystemAudioSilent,
+    MicMissing,
+    SystemAudioMissing,
     PermissionMissing(PermissionService),
     MicUnavailable,
     VideoFailed,
@@ -22,17 +24,22 @@ impl CaptureNotice {
         match self {
             Self::BothStemsSilent => "capture.both_stems_silent",
             Self::SystemAudioSilent => "capture.system_audio_silent",
+            Self::MicMissing => "capture.mic_missing",
+            Self::SystemAudioMissing => "capture.system_audio_missing",
             Self::PermissionMissing(_) => "capture.permission_missing",
             Self::MicUnavailable => "capture.mic_unavailable",
             Self::VideoFailed => "capture.video_failed",
         }
     }
 
-    /// A missing permission opens Settings on the Permissions pane; the rest open the menu bar
-    /// menu, whose first row shows the live call.
+    /// A missing permission or a missing stem opens Settings on the Permissions pane, where an
+    /// unreadable permission shows; the rest open the menu bar menu, whose first row shows the
+    /// live call.
     const fn click_target(self) -> &'static str {
         match self {
-            Self::PermissionMissing(_) => notifications::PERMISSIONS_ALERT_ID,
+            Self::PermissionMissing(_) | Self::MicMissing | Self::SystemAudioMissing => {
+                notifications::PERMISSIONS_ALERT_ID
+            }
             Self::BothStemsSilent
             | Self::SystemAudioSilent
             | Self::MicUnavailable
@@ -50,6 +57,16 @@ impl CaptureNotice {
                 "No call audio",
                 "The call has played no sound for a minute. Check the call's output device. \
                  Recording goes on.",
+            ),
+            Self::MicMissing => (
+                "Your mic is not recording",
+                "lifefs has recorded nothing from your mic for a minute. Check Microphone in \
+                 System Settings, Privacy & Security. The call's sound still records.",
+            ),
+            Self::SystemAudioMissing => (
+                "Call audio is not recording",
+                "lifefs has recorded none of the call's sound for a minute. Check Screen & System \
+                 Audio Recording in System Settings, Privacy & Security. Your mic still records.",
             ),
             Self::PermissionMissing(PermissionService::Microphone) => (
                 "Microphone access is off",
@@ -104,6 +121,8 @@ fn log_notice(notice: CaptureNotice, log_id: &str) {
         }
         CaptureNotice::BothStemsSilent
         | CaptureNotice::SystemAudioSilent
+        | CaptureNotice::MicMissing
+        | CaptureNotice::SystemAudioMissing
         | CaptureNotice::MicUnavailable
         | CaptureNotice::VideoFailed => log_capture_problem(notice.kind(), log_id),
     }
