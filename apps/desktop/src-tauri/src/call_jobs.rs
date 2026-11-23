@@ -87,8 +87,8 @@ pub const fn owner_text(action: OwnerAction) -> OwnerText {
             instruction: "The lifefs settings file does not read. Choose Try again to write it from the app's settings.",
         },
         OwnerAction::InstallMultilingualModel => OwnerText {
-            title: "Install the speech model",
-            instruction: "This call's language needs the multilingual speech model. Install it, quit lifefs from the menu bar and open it again, then choose Try again.",
+            title: "Install speech recognition",
+            instruction: "This call's language needs the multilingual speech model. Install speech recognition in Settings, Local models, quit lifefs from the menu bar and open it again, then choose Try again.",
         },
     }
 }

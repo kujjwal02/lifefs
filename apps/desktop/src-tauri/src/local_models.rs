@@ -32,19 +32,6 @@ impl ModelSet {
         }
     }
 
-    /// The catalogue names of the set's models, so the row names what it downloads.
-    fn name(self, catalogue: &ModelCatalogue) -> Result<String, CommandError> {
-        let names = self
-            .ids()
-            .iter()
-            .map(|id| catalogue.model(*id).map(|model| model.name.as_str()))
-            .collect::<Option<Vec<_>>>()
-            .ok_or_else(|| {
-                CommandError::new("A model of this set is not in this build's catalogue.")
-            })?;
-        Ok(names.join(" and "))
-    }
-
     fn on_disk(self, models_dir: &Path) -> ModelInstall {
         match self {
             Self::Speech => installed(models_dir),
@@ -67,9 +54,10 @@ pub enum ModelSetInstall {
     },
 }
 
+/// One model set's row. The page titles it by its `ModelSet` in plain words, so no model name
+/// reaches the user.
 #[derive(Debug, Clone, Serialize, specta::Type)]
 pub struct LocalModelSet {
-    pub name: String,
     pub size_megabytes: u32,
     pub install: ModelSetInstall,
 }
@@ -173,27 +161,27 @@ fn shown(on_disk: ModelInstall, run: InstallRun, total_megabytes: u32) -> ModelS
 ///
 /// # Errors
 ///
-/// A `CommandError` when the pinned catalogue does not parse.
+/// A `CommandError` when the pinned catalogue does not parse or lacks a model of the set.
 #[tauri::command]
 #[specta::specta]
 pub async fn local_models(app: AppHandle, set: ModelSet) -> Result<LocalModelSet, CommandError> {
     let catalogue = ModelCatalogue::pinned()
         .map_err(|_| CommandError::new("The model catalogue in this build is invalid."))?;
-    let name = set.name(&catalogue)?;
-    let size_megabytes = megabytes(
-        set.ids()
-            .iter()
-            .filter_map(|id| catalogue.model(*id))
-            .map(|part| part.size)
-            .sum(),
-    );
+    let size_bytes = set
+        .ids()
+        .iter()
+        .map(|id| catalogue.model(*id).map(|part| part.size))
+        .sum::<Option<u64>>()
+        .ok_or_else(|| {
+            CommandError::new("A model of this set is not in this build's catalogue.")
+        })?;
+    let size_megabytes = megabytes(size_bytes);
     let models_dir = app.state::<DesktopState>().dirs().models();
     let on_disk = tauri::async_runtime::spawn_blocking(move || set.on_disk(&models_dir))
         .await
         .map_err(|_| CommandError::new("The models folder could not be read."))?;
     let run = app.state::<ModelSetInstallRuns>().run(set);
     Ok(LocalModelSet {
-        name,
         size_megabytes,
         install: shown(on_disk, run, size_megabytes),
     })

@@ -27,7 +27,7 @@ function failureReason(reason: CallJobFailure): string {
     case "local":
       return "Transcription failed on this Mac.";
     case "model_not_installed":
-      return "The speech model is not installed. Install it above.";
+      return "Speech recognition is not installed. Install it above.";
     case "retries_spent":
       return "It failed after every retry.";
     case "drive_needs_consent":

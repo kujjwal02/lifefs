@@ -9,6 +9,16 @@ import { modelSetKey, useLocalModelSet } from "./local-models-query";
 import { PaneHeading, SettingError, SettingList, SettingRow } from "./rows";
 import { TranscriptionJobs } from "./transcription-jobs";
 
+/** The row's title in plain words. Model names stay out of the pane. */
+function modelSetTitle(set: ModelSet): string {
+  switch (set) {
+    case "speech":
+      return "Speech recognition";
+    case "speakers":
+      return "Speaker detection";
+  }
+}
+
 function installBadge(install: ModelSetInstall): {
   readonly tone: BadgeTone;
   readonly word: string;
@@ -49,7 +59,7 @@ function InstallProgress({
 }
 
 /** The subtitle: what the set is for, then its size or its install progress. */
-function installDetail(model: LocalModelSet, purpose: string): ReactNode {
+function installDetail(title: string, model: LocalModelSet, purpose: string): ReactNode {
   const size = `${purpose} ${String(model.size_megabytes)} MB`;
   switch (model.install.state) {
     case "not_installed":
@@ -57,7 +67,7 @@ function installDetail(model: LocalModelSet, purpose: string): ReactNode {
     case "installing":
       return (
         <InstallProgress
-          name={model.name}
+          name={title}
           downloadedMegabytes={model.install.downloaded_megabytes}
           totalMegabytes={model.install.total_megabytes}
         />
@@ -84,12 +94,10 @@ function canInstall(install: ModelSetInstall): boolean {
 
 function ModelSetRows({
   set,
-  label,
   purpose,
   model,
 }: {
   readonly set: ModelSet;
-  readonly label: string;
   readonly purpose: string;
   readonly model: LocalModelSet;
 }) {
@@ -99,22 +107,23 @@ function ModelSetRows({
     onSuccess: () => client.invalidateQueries({ queryKey: modelSetKey(set) }),
   });
   const badge = installBadge(model.install);
+  const title = modelSetTitle(set);
   return (
     <div className="flex flex-col gap-2">
-      <SettingList label={label}>
+      <SettingList label={title}>
         <SettingRow
           title={
             <span className="flex items-center gap-2">
-              {model.name}
+              {title}
               <Badge tone={badge.tone}>{badge.word}</Badge>
             </span>
           }
-          subtitle={<span className="tabular-nums">{installDetail(model, purpose)}</span>}
+          subtitle={<span className="tabular-nums">{installDetail(title, model, purpose)}</span>}
           control={
             canInstall(model.install) ? (
               <Button
                 size="sm"
-                aria-label={`Install ${model.name}`}
+                aria-label={`Install ${title.toLowerCase()}`}
                 isPending={install.isPending}
                 onClick={() => {
                   install.mutate();
@@ -132,24 +141,16 @@ function ModelSetRows({
 }
 
 /** One model set's row, from its first read to its install. */
-function ModelSetSetting({
-  set,
-  label,
-  purpose,
-}: {
-  readonly set: ModelSet;
-  readonly label: string;
-  readonly purpose: string;
-}) {
+function ModelSetSetting({ set, purpose }: { readonly set: ModelSet; readonly purpose: string }) {
   const model = useLocalModelSet(set);
   return (
     <AsyncView
       state={asyncState(model, () => false)}
-      loadingLabel={`Loading the ${label.toLowerCase()}`}
+      loadingLabel={`Loading ${modelSetTitle(set).toLowerCase()}`}
       loading={<Skeleton className="h-12 w-full rounded-md" />}
-      empty={{ title: `No ${label.toLowerCase()}` }}
+      empty={{ title: `No ${modelSetTitle(set).toLowerCase()}` }}
     >
-      {(value) => <ModelSetRows set={set} label={label} purpose={purpose} model={value} />}
+      {(value) => <ModelSetRows set={set} purpose={purpose} model={value} />}
     </AsyncView>
   );
 }
@@ -158,12 +159,8 @@ export function LocalModelsPane() {
   return (
     <div className="flex flex-col gap-4">
       <PaneHeading title="Local models">Turns call audio into text on this Mac.</PaneHeading>
-      <ModelSetSetting set="speech" label="Speech model" purpose="Writes the transcript." />
-      <ModelSetSetting
-        set="speakers"
-        label="Speaker models"
-        purpose="Optional. Tells the speakers of a call apart."
-      />
+      <ModelSetSetting set="speech" purpose="Writes the transcript." />
+      <ModelSetSetting set="speakers" purpose="Optional. Tells the speakers of a call apart." />
       <CallLanguageSetting />
       <TranscriptionJobs />
     </div>

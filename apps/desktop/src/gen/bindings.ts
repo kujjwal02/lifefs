@@ -306,8 +306,11 @@ export type DeviceSource = "meet" | "slack-huddle";
 /**  What the page says about its draft. */
 export type DraftState = "clear" | "unsaved";
 
+/**
+ *  One model set's row. The page titles it by its `ModelSet` in plain words, so no model name
+ *  reaches the user.
+ */
 export type LocalModelSet = {
-	name: string,
 	size_megabytes: number,
 	install: ModelSetInstall,
 };
