@@ -2,7 +2,7 @@
 //! tombstone for each one the user deleted. Hashes come from mc's database only (cutover
 //! section 4): recomputing them from disk would turn user edits into app-written text.
 
-use std::path::Path;
+use std::path::{Component, Path};
 
 use lifefs_core::PipelineVersion;
 use lifefs_core::legacy::LegacyMeetingId;
@@ -50,11 +50,23 @@ pub(crate) async fn note_records(
     })))
 }
 
-/// `/`-separated path under the vault, or `None` when the note lies outside it.
+/// `/`-separated path under the vault, or `None` when the note lies outside it. `strip_prefix`
+/// compares components only, so a `..` or `.` after the vault prefix is refused here: the
+/// transcript read joins the result to the vault folder.
 fn vault_relative(absolute: &Path, vault_dir: &Path) -> Option<String> {
     let relative = absolute.strip_prefix(vault_dir).ok()?;
-    let parts: Option<Vec<&str>> = relative.iter().map(|part| part.to_str()).collect();
-    Some(parts?.join("/"))
+    let parts: Option<Vec<&str>> = relative
+        .components()
+        .map(|part| match part {
+            Component::Normal(name) => name.to_str(),
+            Component::Prefix(_)
+            | Component::RootDir
+            | Component::CurDir
+            | Component::ParentDir => None,
+        })
+        .collect();
+    let parts = parts?;
+    (!parts.is_empty()).then(|| parts.join("/"))
 }
 
 fn digest(field: &'static str, text: &str) -> Result<Sha256Digest, ColumnFault> {
